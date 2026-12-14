@@ -12,8 +12,10 @@ import {
   MessagePart,
   useToast,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
@@ -127,7 +129,7 @@ function VisibleMessageTranslation({
   };
   return (
     <BackgroundPressExclusion>
-      <View className="w-full" testID="message-translation">
+      <ContentStack size="fullWidth" testID="message-translation">
         <MessagePart.Translation>
           {state.status === 'running' && !state.content ? (
             <Typography.Description accessibilityLiveRegion="polite">
@@ -157,7 +159,7 @@ function VisibleMessageTranslation({
             {state.status === 'running' ? (
               <Button
                 accessibilityLabel={t('common.cancel')}
-                icon={<XIcon className="text-muted-foreground" size={15} />}
+                icon={<Glyph icon={XIcon} size="message" tone="muted" />}
                 onPress={() => translation.store.cancel(translation.source.messageId)}
                 size="xs"
                 variant="ghost"
@@ -166,7 +168,7 @@ function VisibleMessageTranslation({
             {state.status === 'error' || state.status === 'cancelled' ? (
               <Button
                 accessibilityLabel={t('common.retry')}
-                icon={<RotateCcwIcon className="text-muted-foreground" size={15} />}
+                icon={<Glyph icon={RotateCcwIcon} size="message" tone="muted" />}
                 onPress={() => {
                   if (state.language)
                     void translation.store.start(translation.source, state.language);
@@ -186,9 +188,9 @@ function VisibleMessageTranslation({
                     slotKey={isCopied ? 'copied' : 'copy'}
                   >
                     {isCopied ? (
-                      <CheckIcon className="text-success" size={15} />
+                      <Glyph icon={CheckIcon} size="message" tone="success" />
                     ) : (
-                      <CopyIcon className="text-muted-foreground" size={15} />
+                      <Glyph icon={CopyIcon} size="message" tone="muted" />
                     )}
                   </MorphSlot>
                 }
@@ -201,7 +203,7 @@ function VisibleMessageTranslation({
             <ActionMenu items={items}>
               <Button
                 accessibilityLabel={t('chat.translation.switchLanguage')}
-                icon={<LanguagesIcon className="text-muted-foreground" size={15} />}
+                icon={<Glyph icon={LanguagesIcon} size="message" tone="muted" />}
                 size="xs"
                 testID="message-translation-language-menu"
                 variant="ghost"
@@ -209,7 +211,7 @@ function VisibleMessageTranslation({
             </ActionMenu>
             <Button
               accessibilityLabel={t('chat.translation.hide')}
-              icon={<ChevronUpIcon className="text-muted-foreground" size={15} />}
+              icon={<Glyph icon={ChevronUpIcon} size="message" tone="muted" />}
               onPress={() => translation.store.toggle(translation.source)}
               size="xs"
               testID="message-translation-collapse"
@@ -217,7 +219,7 @@ function VisibleMessageTranslation({
             />
           </View>
         </MessagePart.Translation>
-      </View>
+      </ContentStack>
     </BackgroundPressExclusion>
   );
 }

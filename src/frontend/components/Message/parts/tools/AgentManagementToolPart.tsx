@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button, Typography } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Typography, Glyph } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -68,7 +68,7 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
             {agent.name}
           </Typography.Body>
           <Inline gap="tight" size="fixed">
-            <CheckIcon className="size-3.5 shrink-0 text-success" />
+            <Glyph icon={CheckIcon} size="caption" tone="success" fixed />
             <Typography.Caption numberOfLines={1}>{statusLabel}</Typography.Caption>
           </Inline>
         </Inline>
@@ -116,7 +116,7 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
                 variant="outline"
               >
                 <Button.Label numberOfLines={1}>{t('agent.edit.title')}</Button.Label>
-                <ChevronRightIcon className="size-3.5 shrink-0 text-foreground" />
+                <Glyph icon={ChevronRightIcon} size="caption" fixed />
               </Button>
             )}
           </Inline>

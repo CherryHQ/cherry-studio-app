@@ -1,7 +1,6 @@
 import { Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   AgentUserAnswersSchema,
@@ -40,7 +39,7 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
   );
 
   return (
-    <View className="w-full gap-3" testID="user-question-part">
+    <ContentStack gap="item" size="fullWidth" testID="user-question-part">
       {questions.map((question) => {
         const answer = answers.find((item) => item.questionId === question.id);
         const answerText =
@@ -69,6 +68,6 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
           </ContentStack>
         );
       })}
-    </View>
+    </ContentStack>
   );
 }

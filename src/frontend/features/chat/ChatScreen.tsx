@@ -1,8 +1,11 @@
 import {
+  Composer,
+  getComposerExtraBottomOffset,
   composerContentGap,
   ContentState,
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +28,6 @@ import {
   ComposerDismissArea,
   ComposerDropArea,
   ComposerSessionProvider,
-  getComposerExtraBottomOffset,
   useComposerHandoffAppend,
 } from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
@@ -50,7 +52,6 @@ import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
 import {
   AssistantMessageUsage,
-  ChatComposerClearance,
   ChatEmptyState,
   type ChatTurnNavigator,
   ChatWorkspace,
@@ -489,8 +490,8 @@ function ResolvedChatContent({
                     {/* Native background taps yield to scrolling and excluded message content. */}
                     <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
                       {sessionId && session.error ? (
-                        <ChatComposerClearance className="flex-1">
-                          <View className="flex-1 justify-center px-8 py-16">
+                        <Composer.Clearance>
+                          <StateRegion placement="fill">
                             <ContentState.Error
                               primaryAction={{
                                 children: t('agent.actions.retry'),
@@ -499,8 +500,8 @@ function ResolvedChatContent({
                               prominence="prominent"
                               title={t('navigation.chatsLoadFailed')}
                             />
-                          </View>
-                        </ChatComposerClearance>
+                          </StateRegion>
+                        </Composer.Clearance>
                       ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
                         <ChatWorkspace
                           executionSource="local"

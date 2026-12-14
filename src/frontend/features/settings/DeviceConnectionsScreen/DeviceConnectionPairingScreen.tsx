@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -91,11 +91,14 @@ export function DeviceConnectionPairingScreen() {
               return (
                 <Inline align="start" gap="item" key={event.stage}>
                   {isComplete ? (
-                    <CheckIcon accessible={false} className="size-5 shrink-0 text-foreground" />
+                    <Glyph accessible={false} icon={CheckIcon} size="control" fixed />
                   ) : hasFailed ? (
-                    <CircleAlertIcon
+                    <Glyph
                       accessible={false}
-                      className="size-5 shrink-0 text-destructive"
+                      icon={CircleAlertIcon}
+                      size="control"
+                      tone="destructive"
+                      fixed
                     />
                   ) : (
                     <Text

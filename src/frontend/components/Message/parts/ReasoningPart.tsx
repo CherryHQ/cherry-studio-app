@@ -5,6 +5,7 @@ import {
   ContentState,
   MessagePart,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
@@ -196,7 +197,7 @@ function ReasoningCopyAction({ part, source }: Pick<ReasoningPartProps, 'part' |
     <Button
       accessibilityLabel={t('chat.tool.copyFullText')}
       disabled={!hasText}
-      icon={<CopyIcon className="text-muted-foreground" />}
+      icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
       loading={isCopying}
       onPress={() => void handleCopy()}
       size="sm"

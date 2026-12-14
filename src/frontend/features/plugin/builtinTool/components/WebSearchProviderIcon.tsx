@@ -1,5 +1,5 @@
 import GlobeIcon from '@cherrystudio/app-icons/icons/globe';
-import { Image } from '@cherrystudio/ui/components';
+import { Image, Glyph } from '@cherrystudio/ui/components';
 import { useUniwind } from 'uniwind';
 
 import type { WebSearchProviderId } from '@/shared/data/types/webSearch';
@@ -21,6 +21,6 @@ export function WebSearchProviderIcon({ providerId }: { providerId: WebSearchPro
     />
   ) : (
     // Keeps provider rows aligned when a provider ships no logo.
-    <GlobeIcon className="size-5 shrink-0 text-muted-foreground" />
+    <Glyph icon={GlobeIcon} size="control" tone="muted" fixed />
   );
 }

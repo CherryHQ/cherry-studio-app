@@ -53,12 +53,20 @@ jest.mock('@cherrystudio/ui/utils', () => ({
   cn: (...values: (string | undefined)[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  TextChange: jest.requireActual('@cherrystudio/ui/components').TextChange,
+
   GenerationFrame: jest.requireActual('@cherrystudio/ui/components').GenerationFrame,
   AttachmentImage: () => null,
   FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
-  Composer: { ExpansionMeasure: ({ children }: PropsWithChildren) => children },
+  Composer: {
+    Clearance: () => null,
+    ExpansionMeasure: ({ children }: PropsWithChildren) => children,
+  },
+  getComposerExtraBottomOffset: () => 0,
   composerContentGap: 12,
   ContentState: { Error: () => null },
   getComposerBottomPadding: () => 0,
@@ -87,7 +95,6 @@ jest.mock('@/frontend/components/Composer', () => ({
     const React = jest.requireActual<typeof import('react')>('react');
     return React.useSyncExternalStore(mockText.subscribe, () => select(mockText.get()));
   },
-  getComposerExtraBottomOffset: () => 0,
 }));
 jest.mock('@/frontend/components/ConversationStatus', () => ({
   ConversationStatus: () => null,
@@ -101,7 +108,6 @@ jest.mock('../../share/ChatShareControls', () => ({
   ChatShareSelectionControls: () => null,
 }));
 jest.mock('../../components/ChatWorkspace', () => ({
-  ChatComposerClearance: () => null,
   ChatWorkspace: () => null,
   RemoteAssistantMessageUsage: () => null,
 }));

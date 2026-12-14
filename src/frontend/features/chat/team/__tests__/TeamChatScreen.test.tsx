@@ -49,7 +49,9 @@ jest.mock('react-i18next', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Composer: { Clearance: ({ children }: { children?: ReactNode }) => children },
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    getComposerExtraBottomOffset: () => 0,
     composerContentGap: 0,
     getComposerKeyboardStickyOffset: () => 0,
     ContentState: {
@@ -124,7 +126,6 @@ jest.mock('@/frontend/components/Avatar', () => ({
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerDismissArea: ({ children }: { children?: ReactNode }) => children,
   ComposerSessionProvider: ({ children }: { children?: ReactNode }) => children,
-  getComposerExtraBottomOffset: () => 0,
 }));
 
 jest.mock('../../components/ChatScreenFrame', () => ({
@@ -133,7 +134,6 @@ jest.mock('../../components/ChatScreenFrame', () => ({
 
 let capturedRenderUsage: ((message: unknown) => ReactNode) | undefined;
 jest.mock('../../components/ChatWorkspace', () => ({
-  ChatComposerClearance: ({ children }: { children?: ReactNode }) => children,
   ChatWorkspace: ({ renderUsage }: { renderUsage?: (message: unknown) => ReactNode }) => {
     capturedRenderUsage = renderUsage;
     return null;

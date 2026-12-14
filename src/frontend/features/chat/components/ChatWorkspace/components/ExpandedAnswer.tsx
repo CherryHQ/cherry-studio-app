@@ -5,6 +5,7 @@ import {
   ContextMenuExclusion,
   Skeleton,
   useComposerExpansion,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
@@ -24,7 +25,6 @@ import {
   type NativeSyntheticEvent,
   Platform,
   ScrollView,
-  Text,
   useWindowDimensions,
   View,
   type ScrollViewInstance,
@@ -485,13 +485,14 @@ function ExpandedAnswer({
                     {model ? (
                       <ModelAvatar model={model.model} provider={model.provider} size={20} />
                     ) : null}
-                    <Text
+                    <Typography.Body
                       accessibilityRole="header"
-                      className="min-w-0 shrink font-semibold text-base text-foreground"
+                      emphasis="strong"
+                      fit="compress"
                       numberOfLines={1}
                     >
                       {group.names[shownIndex]}
-                    </Text>
+                    </Typography.Body>
                     <AnswerStatus status={siblings[shownIndex]?.status} />
                     <View className="ml-1 min-w-0 flex-1 items-start">
                       <AnswerDots
@@ -547,7 +548,7 @@ function ExpandedAnswer({
                     {shown && shown.status !== 'pending' ? (
                       <ContextMenuExclusion className="w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <AssistantMessageToolbar message={shown} />
-                        <View className="max-w-full">{renderUsage?.(shown)}</View>
+                        <ContentStack size="contained">{renderUsage?.(shown)}</ContentStack>
                       </ContextMenuExclusion>
                     ) : null}
                   </View>

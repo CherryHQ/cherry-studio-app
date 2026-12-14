@@ -60,6 +60,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     EmptyIllustration: () => null,
 
     Picker: jest.requireActual('@cherrystudio/ui/components').Picker,

@@ -235,9 +235,9 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
             <Typography.Compact fit="fixed" tone="subtle">
               ·
             </Typography.Compact>
-            <Text className="min-w-0 shrink text-sm text-muted-foreground" numberOfLines={1}>
+            <Typography.Description fit="compress" numberOfLines={1}>
               {resolvedWorkspace}
-            </Text>
+            </Typography.Description>
           </Inline>
         </View>
       </Section>

@@ -1,5 +1,11 @@
 import UploadIcon from '@cherrystudio/app-icons/icons/upload';
-import { BottomSheet, Button, TactilePressable, Typography } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  TactilePressable,
+  Typography,
+  Glyph,
+} from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type RefObject, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -139,7 +145,7 @@ export function FilePickerBottomSheet({
         >
           {/* Same width as list previews, so the label shares the filename column. */}
           <View className="size-10 items-center justify-center">
-            <UploadIcon className="size-6 text-foreground" />
+            <Glyph icon={UploadIcon} size="action" />
           </View>
           <Typography.Body fit="remaining">{t('chat.filePicker.upload')}</Typography.Body>
         </TactilePressable>

@@ -1,7 +1,7 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import {
@@ -39,7 +39,7 @@ function TaskSessionStatus({ state, retry }: { state: 'loading' | 'error'; retry
   const { t } = useTranslation();
   return (
     <ChatScreenFrame header={MainHeaderView}>
-      <View className="flex-1 justify-center px-8 py-16">
+      <StateRegion placement="fill">
         {state === 'loading' ? (
           <ContentState.Loading title={t('chat.history.loading')} />
         ) : (
@@ -51,7 +51,7 @@ function TaskSessionStatus({ state, retry }: { state: 'loading' | 'error'; retry
             }}
           />
         )}
-      </View>
+      </StateRegion>
     </ChatScreenFrame>
   );
 }

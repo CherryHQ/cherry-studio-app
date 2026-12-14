@@ -23,6 +23,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     return Component;
   };
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Stepper: jest.requireActual('@cherrystudio/ui/components').Stepper,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

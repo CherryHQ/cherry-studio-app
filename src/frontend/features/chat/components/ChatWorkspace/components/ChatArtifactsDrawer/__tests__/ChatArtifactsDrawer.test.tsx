@@ -97,6 +97,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     FilePlaceholder: (props: object) => React.createElement('FilePlaceholder', props),
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => React.createElement(View, props),

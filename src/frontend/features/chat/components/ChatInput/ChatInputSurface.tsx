@@ -1,5 +1,5 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
-import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
+import { Composer, type ComposerInputProps, Glyph } from '@cherrystudio/ui/components';
 import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type StyleProp, type TextStyle, View } from 'react-native';
@@ -172,7 +172,7 @@ function ChatInputLayout({
             onPress={onStop}
             testID="chat-composer-stop"
           >
-            <PauseIcon className="size-6 text-foreground" />
+            <Glyph icon={PauseIcon} size="action" />
           </Composer.Action>
         ) : null}
         {renderPrimary ? renderPrimary(send) : send}

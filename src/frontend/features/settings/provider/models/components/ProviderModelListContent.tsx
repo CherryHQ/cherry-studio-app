@@ -7,6 +7,7 @@ import {
   Sortable,
   useSortableScrollController,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import {
   LegendList,
@@ -491,7 +492,7 @@ function ProviderModelEndpointButton({
       variant="ghost"
     >
       <Button.Label numberOfLines={1}>{label}</Button.Label>
-      <ChevronDownIcon className="size-4 text-muted-foreground" />
+      <Glyph icon={ChevronDownIcon} tone="muted" />
     </Button>
   );
 }

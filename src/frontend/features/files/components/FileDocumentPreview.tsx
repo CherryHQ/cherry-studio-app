@@ -5,9 +5,9 @@ import {
   PageMessageSchema,
 } from '@cherrystudio/file-preview-webview/protocol';
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useUniwind, withUniwind } from 'uniwind';
@@ -209,9 +209,9 @@ export function FileDocumentPreview({
       overScrollMode="never"
       ref={webViewRef}
       renderLoading={() => (
-        <View className="absolute inset-0 items-center justify-center bg-background p-6">
+        <StateRegion placement="cover" spacing="panel">
           <ContentState.Loading title={t('fileViewer.loading')} />
-        </View>
+        </StateRegion>
       )}
       // The page frame never scrolls; the preview's own panes scroll and zoom.
       scrollEnabled={false}

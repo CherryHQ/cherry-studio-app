@@ -1,4 +1,5 @@
 import { Button, ContentState, Spinner, EmptyIllustration } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -46,7 +47,7 @@ function SkillSourceList({ query, source }: { query: string; source: SkillDiscov
   return (
     <>
       <RouteHeader title={SKILL_SOURCE_TITLES[source]} />
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           empty={<SkillDiscoveryState discovery={discovery} />}
           entries={discovery.entries}
@@ -69,7 +70,7 @@ function SkillSourceList({ query, source }: { query: string; source: SkillDiscov
           }}
           testID="marketplace-browse"
         />
-      </View>
+      </PageContainer>
     </>
   );
 }
@@ -85,7 +86,7 @@ function TemplateCategoryList({ category }: { category: TemplateCollectionId }) 
   return (
     <>
       <RouteHeader title={t(TEMPLATE_COLLECTION_TITLE_KEYS[category])} />
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           empty={
             isLoading ? (
@@ -105,7 +106,7 @@ function TemplateCategoryList({ category }: { category: TemplateCollectionId }) 
           entries={templates.map(toEntry)}
           testID="marketplace-browse"
         />
-      </View>
+      </PageContainer>
     </>
   );
 }

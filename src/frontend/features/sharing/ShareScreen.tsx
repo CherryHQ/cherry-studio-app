@@ -1,8 +1,7 @@
 import { Alert, BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useShareRequest } from '@/frontend/appShell/sharing';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -35,9 +34,9 @@ function ShareRoute({ requestId }: { requestId?: string }) {
         <FileShareSheet request={request} onClose={closeShare} />
       ) : (
         <BottomSheet open onClose={closeShare} size="medium" title={t('common.share')}>
-          <View className="flex-1 justify-center p-6">
+          <StateRegion placement="fill" spacing="panel">
             <ContentState.Error title={t('documentExport.unavailable')} />
-          </View>
+          </StateRegion>
         </BottomSheet>
       )}
     </ContentStack>

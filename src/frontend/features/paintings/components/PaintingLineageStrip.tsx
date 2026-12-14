@@ -1,6 +1,6 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { Image, Spinner } from '@cherrystudio/ui/components';
+import { Image, Spinner, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -62,7 +62,7 @@ export function PaintingLineageStrip({
 }
 
 function Separator() {
-  return <ChevronRightIcon className="size-3.5 text-muted-foreground" />;
+  return <Glyph icon={ChevronRightIcon} size="caption" tone="muted" />;
 }
 
 function LineageCell({
@@ -109,7 +109,7 @@ function LineageCell({
       ) : node.status.kind === 'generating' ? (
         <Spinner color={foreground} size="sm" />
       ) : node.status.kind === 'stopped' ? (
-        <CircleAlertIcon className="size-4 text-destructive" />
+        <Glyph icon={CircleAlertIcon} tone="destructive" />
       ) : null}
     </Pressable>
   );

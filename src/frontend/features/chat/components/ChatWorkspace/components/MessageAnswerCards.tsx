@@ -7,8 +7,9 @@ import {
   Skeleton,
   Spinner,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { EdgeGuard } from '@cherrystudio/ui/materials';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
@@ -224,8 +225,9 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
 
   return (
     <BackgroundPressExclusion>
-      <View
-        className="w-full gap-2.5"
+      <ContentStack
+        gap="control"
+        size="fullWidth"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
       >
         {isError ? (
@@ -281,7 +283,7 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
             showAtIndex(index);
           }}
         />
-      </View>
+      </ContentStack>
     </BackgroundPressExclusion>
   );
 });
@@ -353,7 +355,7 @@ const AnswerCard = memo(function AnswerCard({
                 length: preview.length.toLocaleString(i18n.resolvedLanguage ?? i18n.language),
               })}
             </Typography.Caption>
-            <ChevronRightIcon className="size-3.5 text-foreground-tertiary" />
+            <Glyph icon={ChevronRightIcon} size="caption" tone="subtle" />
           </Inline>
         ) : null}
       </Inline>
@@ -411,7 +413,7 @@ export function AnswerStatus({ status }: { status: MessageListItem['status'] | u
         <Typography.Caption tone="subtle">{t('chat.branch.answering')}</Typography.Caption>
       </Inline>
     );
-  if (status === 'error') return <CircleAlertIcon className="size-3.5 text-destructive" />;
+  if (status === 'error') return <Glyph icon={CircleAlertIcon} size="caption" tone="destructive" />;
   return null;
 }
 

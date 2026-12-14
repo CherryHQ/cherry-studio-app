@@ -5,7 +5,7 @@ import {
   useToast,
   Typography,
 } from '@cherrystudio/ui/components';
-import { PageFooter } from '@cherrystudio/ui/layout';
+import { PageFooter, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
@@ -97,13 +97,13 @@ export function FileTextViewer({
     <>
       <FileViewerHeader file={file} items={items} />
       <View className="flex-1 overflow-hidden">
-        <View className="flex-1 bg-background">
+        <PageContainer flex gutter="none" surface="background">
           {textQuery.isPending ? (
-            <View className="flex-1 items-center justify-center p-6">
+            <StateRegion placement="center" spacing="panel">
               <ContentState.Loading title={t('fileViewer.loading')} />
-            </View>
+            </StateRegion>
           ) : !content ? (
-            <View className="flex-1 items-center justify-center p-6">
+            <StateRegion placement="center" spacing="panel">
               <ContentState.Error
                 description={t('fileViewer.readFailedDescription')}
                 primaryAction={{
@@ -112,7 +112,7 @@ export function FileTextViewer({
                 }}
                 title={t('fileViewer.readFailed')}
               />
-            </View>
+            </StateRegion>
           ) : (
             <>
               {content.isTruncated || hasHtmlFailed ? (
@@ -123,9 +123,9 @@ export function FileTextViewer({
                 </View>
               ) : null}
               {displayText?.length === 0 ? (
-                <View className="flex-1 items-center justify-center p-6">
+                <StateRegion placement="center" spacing="panel">
                   <ContentState.Empty title={t('fileViewer.empty')} />
-                </View>
+                </StateRegion>
               ) : showHtml ? (
                 <View className={addToChat.returnsToSourceChat ? 'flex-1' : 'flex-1 pb-safe'}>
                   <FileHtmlBody html={content.text} onFailure={() => setHasHtmlFailed(true)} />
@@ -145,7 +145,7 @@ export function FileTextViewer({
               )}
             </>
           )}
-        </View>
+        </PageContainer>
       </View>
       {content && addToChat.returnsToSourceChat ? (
         <PageFooter>

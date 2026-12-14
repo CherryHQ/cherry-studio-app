@@ -5,6 +5,7 @@ import {
   ContentState,
   Section,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
@@ -123,7 +124,7 @@ export function FileFolderPicker({
             density="comfortable"
             disabled={isSaving}
             label={item.name}
-            leading={<FolderIcon className="size-6 text-muted-foreground" />}
+            leading={<Glyph icon={FolderIcon} size="action" tone="muted" />}
             onPress={() => setFolderId(item.id)}
             showChevron
             testID={`file-folder-picker-${item.id}`}

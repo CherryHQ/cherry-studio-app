@@ -7,6 +7,7 @@ import {
   TactilePressable,
   Typography,
   ActionList,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { type RefObject, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -66,7 +67,7 @@ export function RemoteComposerMenu({
       renderRows={(menu) =>
         showWorkspaceRow ? (
           <ActionList.Row
-            icon={<FolderIcon className="size-5 text-muted-foreground" />}
+            icon={<Glyph icon={FolderIcon} size="control" tone="muted" />}
             label={t('remoteAgent.workspaceLabel')}
             value={workspaceValue}
             onPress={canChangeWorkspace ? () => menu.openPanel('workspace') : undefined}
@@ -157,11 +158,11 @@ export function RemoteWorkspaceSheet({
                   : `remote-workspace-option-${item.id}`
               }
             >
-              <FolderIcon className="size-5 text-muted-foreground" />
+              <Glyph icon={FolderIcon} size="control" tone="muted" />
               <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
                 {label}
               </Typography.Body>
-              {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
+              {selected ? <Glyph icon={CheckIcon} size="control" /> : null}
             </TactilePressable>
           );
         })}

@@ -1,8 +1,7 @@
-import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
@@ -29,7 +28,6 @@ import { useChatShareSelectionActions } from '../../share/chatShareSelection';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
 import { ChatTranscript } from './ChatTranscript';
 import type { ChatTurnNavigator } from './chatTurns';
-import { ChatComposerClearance } from './components/ChatComposerClearance';
 import { type ChatDraftModelSetup, ChatDraftState } from './components/ChatDraftState';
 import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
@@ -329,8 +327,8 @@ export function ChatWorkspace({
 
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
-      <ChatComposerClearance className="flex-1">
-        <View className="flex-1 justify-center px-8 py-16">
+      <Composer.Clearance>
+        <StateRegion placement="fill">
           <BackgroundPressExclusion>
             <ContentState.Error
               primaryAction={
@@ -349,8 +347,8 @@ export function ChatWorkspace({
               title={historyErrorTitle!}
             />
           </BackgroundPressExclusion>
-        </View>
-      </ChatComposerClearance>
+        </StateRegion>
+      </Composer.Clearance>
     );
   }
 

@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { Button, Spinner, Typography } from '@cherrystudio/ui/components';
+import { Button, Spinner, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
@@ -134,9 +134,9 @@ export function FeedbackScreen() {
             <>
               <View accessibilityLiveRegion="polite" className="items-center gap-4 py-4">
                 {state.status === 'uploaded' ? (
-                  <CheckIcon className="size-8 text-success" />
+                  <Glyph icon={CheckIcon} size="empty" tone="success" />
                 ) : (
-                  <CircleAlertIcon className="size-8 text-muted-foreground" />
+                  <Glyph icon={CircleAlertIcon} size="empty" tone="muted" />
                 )}
                 <Text className="text-center text-sm leading-6 text-muted-foreground">
                   {state.status === 'uploaded'

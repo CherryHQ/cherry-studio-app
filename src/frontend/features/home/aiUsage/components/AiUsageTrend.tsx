@@ -1,7 +1,7 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, InfoPopover, Typography } from '@cherrystudio/ui/components';
+import { Button, InfoPopover, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -163,7 +163,7 @@ export function AiUsageTrend({
               <Typography.Caption>
                 {dateFormatter.format(parseLocalDateKey(selected.date))}
               </Typography.Caption>
-              <View className="min-w-0 shrink flex-row items-center gap-2">
+              <Inline gap="compact" size="compress">
                 <Typography.Caption align="right" emphasis="medium" fit="shrink" tone="default">
                   {selectionValue}
                 </Typography.Caption>
@@ -177,7 +177,7 @@ export function AiUsageTrend({
                     setSelectedIndex(undefined);
                   }}
                 />
-              </View>
+              </Inline>
             </>
           ) : metric === 'tokens' && !isEmpty ? (
             <Inline gap="group" wrap>
@@ -254,7 +254,7 @@ export function AiUsageTrend({
               <Typography.Description>
                 {t(metric !== 'cost' && costs.length > 0 ? 'aiUsage.cost' : 'aiUsage.costInfo')}
               </Typography.Description>
-              <InfoIcon className="size-3.5 text-muted-foreground" />
+              <Glyph icon={InfoIcon} size="caption" tone="muted" />
             </View>
           </InfoPopover>
           {metric !== 'cost' && costs.length > 0 ? (
@@ -286,7 +286,7 @@ export function AiUsageTrend({
               locale,
             )}
           </Typography.Caption>
-          <ChevronRightIcon className="size-4 text-muted-foreground" />
+          <Glyph icon={ChevronRightIcon} tone="muted" />
         </Inline>
       </Pressable>
     </ContentStack>

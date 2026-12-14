@@ -1,11 +1,11 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import { ContentState, Typography } from '@cherrystudio/ui/components';
-import { PageContainer, ContentStack } from '@cherrystudio/ui/layout';
+import { PageContainer, ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
   TeamAgentDetailSheet,
@@ -113,12 +113,12 @@ export function TeamAgentListSection({
               >
                 <AgentAvatar name={item.name} uri={item.avatarUri} />
                 <ContentStack gap="detail" size="remaining">
-                  <View className="min-w-0 flex-row items-center gap-1.5">
-                    <Text className="min-w-0 shrink text-base text-foreground" numberOfLines={1}>
+                  <Inline gap="snug" size="bounded">
+                    <Typography.Body fit="compress" numberOfLines={1}>
                       {item.name}
-                    </Text>
+                    </Typography.Body>
                     <CloudMark />
-                  </View>
+                  </Inline>
                   {subtitle ? (
                     <Typography.Description numberOfLines={1}>{subtitle}</Typography.Description>
                   ) : null}
@@ -148,11 +148,11 @@ export function TeamAgentListSection({
 
   const listEmpty =
     state.phase === 'loading' && !state.agents.length ? (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
-      </View>
+      </StateRegion>
     ) : state.phase === 'error' && !state.agents.length ? (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Error
           primaryAction={{
             children: t('common.retry'),
@@ -160,15 +160,15 @@ export function TeamAgentListSection({
           }}
           title={t('teamAgent.unavailable')}
         />
-      </View>
+      </StateRegion>
     ) : isFiltering ? (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Empty title={t('agent.list.noResults')} />
-      </View>
+      </StateRegion>
     ) : (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Empty title={t('teamAgent.noAgents')} />
-      </View>
+      </StateRegion>
     );
 
   return (

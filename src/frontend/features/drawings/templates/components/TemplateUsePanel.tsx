@@ -3,7 +3,7 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Image, Input, useToast, Typography } from '@cherrystudio/ui/components';
+import { Button, Image, Input, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
 import { PageContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactNode, useState } from 'react';
@@ -209,9 +209,9 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                 >
                   <Typography.Caption>{t('painting.templates.promptPreview')}</Typography.Caption>
                   {isPromptExpanded ? (
-                    <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+                    <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
                   ) : (
-                    <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                    <Glyph icon={ChevronRightIcon} size="caption" tone="muted" />
                   )}
                 </Pressable>
                 {customPrompt !== null ? (
@@ -263,7 +263,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
             >
               {modelItem?.model.name ?? t('settings.model.painting.title')}
             </Text>
-            <ChevronRightIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronRightIcon} tone="muted" />
           </Pressable>
           {input.resolvedMode && paramFields.length > 0 ? (
             <Pressable
@@ -277,7 +277,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
               onPress={() => setIsSettingsOpen(true)}
               testID="painting-template-settings"
             >
-              <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
+              <Glyph icon={Settings2Icon} size="caption" fixed />
               {settingsSummary ? (
                 <Text className="max-w-28 font-medium text-foreground text-xs" numberOfLines={1}>
                   {settingsSummary}
@@ -394,9 +394,9 @@ function PhotoValue({ onRemove, photo }: { onRemove: () => void; photo: Composer
         contentFit="cover"
         source={photo.uri}
       />
-      <Text className="flex-1 text-foreground text-sm" numberOfLines={1}>
+      <Typography.Compact fit="fill" numberOfLines={1}>
         {t('painting.templates.myPhoto')}
-      </Text>
+      </Typography.Compact>
       <Button
         accessibilityLabel={t('painting.templates.removePhoto')}
         icon={<XIcon />}

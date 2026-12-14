@@ -4,10 +4,9 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import HeartIcon from '@cherrystudio/app-icons/icons/heart-pulse';
 import ListTodoIcon from '@cherrystudio/app-icons/icons/list-checks';
 import MapPinIcon from '@cherrystudio/app-icons/icons/map-pin';
-import { Section, Typography } from '@cherrystudio/ui/components';
+import { Section, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   getPermissionStatusKey,
@@ -102,12 +101,12 @@ function PermissionOption({
   const actionLabel = action ? t(`settings.permissions.action.${action}`) : '';
   const blocked = disabled || pending || !action;
   const statusLabel = (
-    <View className="min-w-0 shrink flex-row items-center justify-end gap-1">
-      {settled && !pending ? <CheckIcon className="size-3.5 shrink-0 text-foreground" /> : null}
+    <Inline gap="tight" justify="end" size="compress">
+      {settled && !pending ? <Glyph icon={CheckIcon} size="caption" fixed /> : null}
       <Typography.Caption align="right" fit="shrink">
         {pending ? t('onboarding.loading') : settled ? statusText : actionLabel || statusText}
       </Typography.Caption>
-    </View>
+    </Inline>
   );
 
   return (

@@ -28,6 +28,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     ({ children, ...props }: { children?: ReactNode }) =>
       createElement(type, props, children);
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: host('BottomSheet'),
     Button: host('Button'),

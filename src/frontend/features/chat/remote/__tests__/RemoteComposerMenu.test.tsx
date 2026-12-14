@@ -29,6 +29,8 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     ActionList: jest.requireActual('@cherrystudio/ui/components').ActionList,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

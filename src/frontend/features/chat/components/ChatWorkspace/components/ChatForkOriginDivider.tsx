@@ -1,4 +1,5 @@
 import { Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -44,7 +45,7 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
       testID="chat-fork-origin"
     >
       <View className="h-px flex-1 bg-border" />
-      <View className="min-w-0 shrink flex-row items-center" testID="chat-fork-origin-label">
+      <Inline size="compress" testID="chat-fork-origin-label">
         {/* Every translated fragment is wrapped in Text so the title remains an
             independently constrained flex item without fixing the locale's word order. */}
         <Trans
@@ -63,7 +64,7 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
           parent={null}
           values={{ title }}
         />
-      </View>
+      </Inline>
       <View className="h-px flex-1 bg-border" />
     </Pressable>
   );

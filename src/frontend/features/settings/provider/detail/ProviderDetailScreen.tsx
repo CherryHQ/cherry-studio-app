@@ -1,6 +1,7 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { fadeFastEnter } from '@cherrystudio/ui/motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -315,7 +316,7 @@ function ProviderDetailSettings({
           onBack={requestClose}
           title={providerName ?? t('settings.provider.tabs.configuration')}
         />
-        <View className="flex-1 justify-center px-6">
+        <StateRegion placement="fill" spacing="row">
           <ContentState.Error
             description={t('settings.provider.detail.loadFailedDescription')}
             primaryAction={{
@@ -324,7 +325,7 @@ function ProviderDetailSettings({
             }}
             title={t('settings.provider.detail.loadFailed')}
           />
-        </View>
+        </StateRegion>
       </>
     );
   }
@@ -436,7 +437,7 @@ function ProviderDetailSettings({
                 </View>
               ) : null}
               {!isVirtualPreset && allProviderModelsQuery.isError ? (
-                <View className="px-6 py-10">
+                <StateRegion spacing="sheet">
                   <ContentState.Error
                     primaryAction={{
                       children: t('common.retry'),
@@ -444,7 +445,7 @@ function ProviderDetailSettings({
                     }}
                     title={t('settings.provider.models.management.loadFailed')}
                   />
-                </View>
+                </StateRegion>
               ) : isConfigured || managedModels.length > 0 ? (
                 <ProviderModelList
                   groupByPurpose={effectiveModelPurpose === 'all'}

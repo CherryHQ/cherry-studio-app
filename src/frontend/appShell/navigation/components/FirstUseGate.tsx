@@ -1,3 +1,4 @@
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { ContentState } from '@cherrystudio/ui/shell';
 import { Redirect, type Href } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
@@ -10,7 +11,7 @@ import { usePreference } from '@/frontend/data';
 import { useFirstUseAdmission } from '../FirstUseAdmission';
 
 function Loading() {
-  return <View className="flex-1 bg-background" />;
+  return <PageContainer flex gutter="none" surface="background" />;
 }
 
 /** Commit before leaving, including before the SDK can switch to a new profile. */

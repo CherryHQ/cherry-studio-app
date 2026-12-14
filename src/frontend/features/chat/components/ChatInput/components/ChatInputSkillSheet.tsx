@@ -1,5 +1,5 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Button, Typography, Picker } from '@cherrystudio/ui/components';
+import { Button, Typography, Picker, Glyph } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, type ViewInstance } from 'react-native';
@@ -87,7 +87,7 @@ export function ChatInputSkillSheet({
                 disabled: !isSelected && selected.length >= 8,
                 selected: isSelected,
               }}
-              icon={<ToolCaseIcon className="size-5 text-foreground" />}
+              icon={<Glyph icon={ToolCaseIcon} size="control" />}
               numberOfLines={2}
               onPress={() => select(skill, isSelected)}
               testID={`chat-skill-${skill.id}`}

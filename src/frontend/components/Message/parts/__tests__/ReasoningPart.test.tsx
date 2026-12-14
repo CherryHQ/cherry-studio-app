@@ -17,6 +17,8 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressArea: ({ children, ...props }: { children: ReactNode }) =>
       React.createElement('ReasoningPreview', props, children),

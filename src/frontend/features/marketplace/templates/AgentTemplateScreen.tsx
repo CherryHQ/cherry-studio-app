@@ -1,6 +1,6 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import { Button, ContentState, useToast, Typography, Catalog } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, PageContainer } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -99,7 +99,7 @@ function AgentTemplatePage({ language, template }: { language: string; template:
             : undefined
         }
       />
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <ScrollView
           className="flex-1"
           contentContainerClassName="gap-8 px-4 pt-6 pb-8"
@@ -145,7 +145,7 @@ function AgentTemplatePage({ language, template }: { language: string; template:
             {t('marketplace.templates.create')}
           </Button>
         </View>
-      </View>
+      </PageContainer>
     </>
   );
 }

@@ -9,6 +9,7 @@ import {
   TactilePressable,
   Typography,
   FilePlaceholder,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -237,9 +238,9 @@ function FilePickerItem({
         >
           <View className="size-10 items-center justify-center">
             {expanded ? (
-              <FolderOpenIcon className="size-7 text-muted-foreground" />
+              <Glyph icon={FolderOpenIcon} size="preview" tone="muted" />
             ) : (
-              <FolderIcon className="size-7 text-muted-foreground" />
+              <Glyph icon={FolderIcon} size="preview" tone="muted" />
             )}
           </View>
           <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
@@ -248,9 +249,9 @@ function FilePickerItem({
           {/* Same column as the file rows' selection indicator. */}
           <View className="size-6 items-center justify-center">
             {expanded ? (
-              <ChevronDownIcon className="size-5 text-muted-foreground" />
+              <Glyph icon={ChevronDownIcon} size="control" tone="muted" />
             ) : (
-              <ChevronRightIcon className="size-5 text-muted-foreground" />
+              <Glyph icon={ChevronRightIcon} size="control" tone="muted" />
             )}
           </View>
         </TactilePressable>

@@ -5,6 +5,7 @@ import {
   Button,
   InfoPopover,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
@@ -81,7 +82,7 @@ function AssistantMessageHeader({
   const model = message.branch ? undefined : message.model;
 
   const header = (
-    <View className="w-full flex-row items-start gap-2">
+    <Inline align="start" gap="compact" size="fullWidth">
       <AgentAvatar
         accessibilityLabel={presentation.name}
         avatar={presentation.avatar}
@@ -127,7 +128,7 @@ function AssistantMessageHeader({
           </View>
         ) : null}
       </View>
-    </View>
+    </Inline>
   );
 
   if (!model || isSelecting) return header;
@@ -174,7 +175,11 @@ function AssistantChatMessage({
   const header = <AssistantMessageHeader message={message} presentation={presentation} />;
   const extras = (
     <>
-      {attachments ? <View className="w-full gap-2">{attachments}</View> : null}
+      {attachments ? (
+        <ContentStack gap="compact" size="fullWidth">
+          {attachments}
+        </ContentStack>
+      ) : null}
       {accessories}
       <AssistantMessageFooter
         isSelecting={isSelecting}
@@ -187,16 +192,16 @@ function AssistantChatMessage({
   );
 
   return (
-    <View className="w-full gap-2.5">
+    <ContentStack gap="control" size="fullWidth">
       {header}
       {isGrouped ? (
-        <View className="w-full gap-2.5" pointerEvents={isSelecting ? 'none' : 'auto'}>
+        <ContentStack gap="control" size="fullWidth" pointerEvents={isSelecting ? 'none' : 'auto'}>
           <MessageAnswerGroup message={message}>{extras}</MessageAnswerGroup>
-        </View>
+        </ContentStack>
       ) : (
         <AssistantMessage message={message}>{extras}</AssistantMessage>
       )}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -240,7 +245,7 @@ function AssistantMessageFooter({
             entering={entering}
           >
             <AssistantMessageToolbar message={message} />
-            <View className="max-w-full">{renderUsage?.(message)}</View>
+            <ContentStack size="contained">{renderUsage?.(message)}</ContentStack>
           </Animated.View>
         </BackgroundPressExclusion>
       ) : null}
@@ -286,7 +291,7 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
       <Button
         accessibilityLabel={t('chat.branch.previousQuestion')}
         disabled={index === 0}
-        icon={<ChevronLeftIcon className="size-4 text-muted-foreground" />}
+        icon={<Glyph icon={ChevronLeftIcon} tone="muted" />}
         onPress={() => {
           const targetId = siblings[index - 1];
           if (targetId) {
@@ -311,7 +316,7 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
       <Button
         accessibilityLabel={t('chat.branch.nextQuestion')}
         disabled={index >= siblings.length - 1}
-        icon={<ChevronRightIcon className="size-4 text-muted-foreground" />}
+        icon={<Glyph icon={ChevronRightIcon} tone="muted" />}
         onPress={() => {
           const targetId = siblings[index + 1];
           if (targetId) {
@@ -414,7 +419,7 @@ export const ChatMessage = memo(function ChatMessage({
     );
 
   return (
-    <View className="w-full gap-3" testID={`chat-message-${message.id}`}>
+    <ContentStack gap="item" size="fullWidth" testID={`chat-message-${message.id}`}>
       <MessageQuoteHighlight messageId={message.id} />
       {startsEditingContinuation && !isSelecting ? (
         <Typography.Caption testID="editing-original-continuation">
@@ -438,6 +443,6 @@ export const ChatMessage = memo(function ChatMessage({
         ) : null}
         <ChatShareSelectionRow message={message}>{content}</ChatShareSelectionRow>
       </View>
-    </View>
+    </ContentStack>
   );
 });

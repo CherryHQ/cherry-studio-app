@@ -8,6 +8,7 @@ import {
   useToast,
   Typography,
   Badge,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
@@ -91,14 +92,14 @@ export default function ProfileSettingsScreen() {
 
   const cardDescription = state.privateAddress ? (
     <Inline gap="snug">
-      <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Glyph icon={ServerIcon} size="caption" tone="muted" fixed />
       <Typography.Description fit="shrink" numberOfLines={1}>
         {t('account.kind.private')}
       </Typography.Description>
     </Inline>
   ) : state.isEnterprise ? (
     <Inline gap="snug">
-      <Building2Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Glyph icon={Building2Icon} size="caption" tone="muted" fixed />
       <Typography.Description fit="shrink" numberOfLines={1}>
         {t('account.kind.organization')}
       </Typography.Description>

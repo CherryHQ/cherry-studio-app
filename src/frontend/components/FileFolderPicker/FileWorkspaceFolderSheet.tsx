@@ -9,6 +9,7 @@ import {
   ContentState,
   Typography,
   FilePlaceholder,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -282,14 +283,14 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
           testID={id ? `file-workspace-option-${id}` : 'file-workspace-unlink'}
         >
           {folder ? (
-            <FolderIcon className="size-6 text-muted-foreground" />
+            <Glyph icon={FolderIcon} size="action" tone="muted" />
           ) : (
-            <CircleSlashIcon className="size-6 text-muted-foreground" />
+            <Glyph icon={CircleSlashIcon} size="action" tone="muted" />
           )}
           <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
             {name}
           </Typography.Body>
-          {selected && folder ? <CheckIcon className="size-5 text-foreground" /> : null}
+          {selected && folder ? <Glyph icon={CheckIcon} size="control" /> : null}
         </Pressable>
         {folder ? (
           <Pressable
@@ -303,15 +304,15 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
             testID={`file-workspace-expand-${folder.id}`}
           >
             {expanded ? (
-              <ChevronDownIcon className="size-4 text-muted-foreground" />
+              <Glyph icon={ChevronDownIcon} tone="muted" />
             ) : (
-              <ChevronRightIcon className="size-4 text-muted-foreground" />
+              <Glyph icon={ChevronRightIcon} tone="muted" />
             )}
           </Pressable>
         ) : (
           // Without an expand control, the check takes that column to line up with the chevrons.
           <View className="w-11 items-center">
-            {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
+            {selected ? <Glyph icon={CheckIcon} size="control" /> : null}
           </View>
         )}
       </View>

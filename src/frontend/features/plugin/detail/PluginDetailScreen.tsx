@@ -2,12 +2,19 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import SquareArrowOutUpRightIcon from '@cherrystudio/app-icons/icons/square-arrow-out-up-right';
-import { Button, ContentState, Typography, useAlert, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Typography,
+  useAlert,
+  useToast,
+  Glyph,
+} from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
@@ -154,19 +161,16 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
               <View className="gap-3 rounded-2xl bg-secondary p-5">
                 <Inline gap="compact">
                   {connectionStatus === 'connected' ? (
-                    <CheckIcon className="size-4 text-success" />
+                    <Glyph icon={CheckIcon} tone="success" />
                   ) : (
-                    <CircleAlertIcon className="size-4 text-error" />
+                    <Glyph icon={CircleAlertIcon} tone="error" />
                   )}
-                  <Text
-                    className={
-                      connectionStatus === 'connected'
-                        ? 'text-sm font-medium text-success'
-                        : 'text-sm font-medium text-error'
-                    }
+                  <Typography.Compact
+                    emphasis="medium"
+                    tone={connectionStatus === 'connected' ? 'success' : 'error'}
                   >
                     {t(`plugins.connectionStatus.${connectionStatus}`)}
-                  </Text>
+                  </Typography.Compact>
                 </Inline>
                 <Typography.Heading>{connection.accountLabel}</Typography.Heading>
                 {connection.authorization?.reason ? (

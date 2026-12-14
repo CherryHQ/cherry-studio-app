@@ -1,4 +1,6 @@
 import {
+  Composer,
+  getComposerExtraBottomOffset,
   composerContentGap,
   ContentState,
   getComposerKeyboardStickyOffset,
@@ -49,11 +51,7 @@ import {
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
 import { AgentAvatar } from '@/frontend/components/Avatar';
-import {
-  ComposerDismissArea,
-  ComposerSessionProvider,
-  getComposerExtraBottomOffset,
-} from '@/frontend/components/Composer';
+import { ComposerDismissArea, ComposerSessionProvider } from '@/frontend/components/Composer';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import {
@@ -65,11 +63,7 @@ import {
 } from '@/shared/contracts/teamAgent';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
-import {
-  ChatComposerClearance,
-  ChatWorkspace,
-  RemoteAssistantMessageUsage,
-} from '../components/ChatWorkspace';
+import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
 import { ChatShareSelectionProvider } from '../share/ChatShareSelectionProvider';
 import { TeamComposer } from './TeamComposer';
@@ -347,8 +341,8 @@ function TeamChatContent({
                   renderUsage={renderTeamUsage}
                 />
               ) : (
-                <ChatComposerClearance
-                  className="flex-1 justify-center gap-3 px-8"
+                <Composer.Clearance
+                  layout="notice"
                   contentBottomInset={hasComposer ? composerContentGap : bottom + dockClearance}
                 >
                   {directory.phase === 'loading' ? (
@@ -371,7 +365,7 @@ function TeamChatContent({
                       ) : null}
                     </>
                   ) : null}
-                </ChatComposerClearance>
+                </Composer.Clearance>
               )}
               {state.view?.run?.state === 'failed' ? (
                 <Text accessibilityRole="alert" className="px-5 py-2 text-danger">

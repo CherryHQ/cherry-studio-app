@@ -1,6 +1,6 @@
 import KeyRoundIcon from '@cherrystudio/app-icons/icons/key-round';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Chip, Typography } from '@cherrystudio/ui/components';
+import { Button, Chip, Typography, Glyph } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +16,7 @@ export function PrivateServerChip({ className, form }: { className?: string; for
   if (!form.server) return null;
   return (
     <Chip.Tag className={cn('gap-1.5', className)}>
-      <ServerIcon className="size-4 text-muted-foreground" />
+      <Glyph icon={ServerIcon} tone="muted" />
       <Chip.Label numberOfLines={1}>{form.server.address.replace(/^https:\/\//, '')}</Chip.Label>
       {form.isAddressLocked ? null : (
         <>

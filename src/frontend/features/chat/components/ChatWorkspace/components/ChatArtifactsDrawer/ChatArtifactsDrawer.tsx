@@ -9,6 +9,7 @@ import {
   Surface,
   Typography,
   FilePlaceholder,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { layoutWidths, ContentStack } from '@cherrystudio/ui/layout';
@@ -433,7 +434,7 @@ function ArtifactsHandle({
                     className="border border-border-subtle bg-popover shadow-sm"
                   >
                     <View className="h-11 w-9 items-center justify-center">
-                      <BoxIcon className="size-4 text-foreground" />
+                      <Glyph icon={BoxIcon} />
                     </View>
                   </Surface>
                 </Animated.View>
@@ -552,7 +553,7 @@ function RemoteSessionRow({
       disabled={!target || !onOpen}
       onPress={() => target && onOpen?.(target)}
     >
-      <MonitorIcon className="size-4 shrink-0 text-muted-foreground" />
+      <Glyph icon={MonitorIcon} tone="muted" fixed />
       <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
         {title}
       </Typography.Compact>
@@ -561,7 +562,7 @@ function RemoteSessionRow({
           {status}
         </ShimmerText>
       ) : state === 'completed' ? (
-        <CheckIcon className="size-3.5 text-muted-foreground" />
+        <Glyph icon={CheckIcon} size="caption" tone="muted" />
       ) : (
         <Text
           className={

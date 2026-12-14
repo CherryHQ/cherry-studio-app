@@ -1,10 +1,15 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { BackgroundPressExclusion, Button, Typography } from '@cherrystudio/ui/components';
+import {
+  Composer,
+  BackgroundPressExclusion,
+  Button,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -16,8 +21,6 @@ import {
 import { useModelChoice } from '@/frontend/components/Policy';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
-
-import { ChatComposerClearance } from './ChatComposerClearance';
 
 export type ChatDraftModelSetup = {
   modelId: UniqueModelId | null;
@@ -54,16 +57,13 @@ export function ChatDraftState({
   };
 
   return (
-    <ChatComposerClearance
-      className="flex-1 items-center justify-center px-6"
-      contentBottomInset={contentBottomInset}
-    >
+    <Composer.Clearance layout="greeting" contentBottomInset={contentBottomInset}>
       {modelSetup ? (
         <LocalDraftContent {...modelSetup} {...avatarProps} />
       ) : (
         <DraftGreeting {...avatarProps} />
       )}
-    </ChatComposerClearance>
+    </Composer.Clearance>
   );
 }
 
@@ -86,9 +86,9 @@ function DraftGreeting({
           uri={assistantAvatarUri}
         />
       ) : null}
-      <Text className="text-center font-medium text-foreground text-xl" numberOfLines={2}>
+      <Typography.SubsectionTitle align="center" emphasis="medium" numberOfLines={2}>
         {t('chat.draft.greeting')}
-      </Text>
+      </Typography.SubsectionTitle>
     </View>
   );
 }

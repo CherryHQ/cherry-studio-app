@@ -1,4 +1,5 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Glyph } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
@@ -97,7 +98,7 @@ function StackedReplyModelPill({
         onPress={onClearReplyModels}
         testID="composer-reply-models-clear"
       >
-        <XIcon className="size-3.5 text-muted-foreground" />
+        <Glyph icon={XIcon} size="caption" tone="muted" />
       </Pressable>
     </ComposerModelPill>
   );

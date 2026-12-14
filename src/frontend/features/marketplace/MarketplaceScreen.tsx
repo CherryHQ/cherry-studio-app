@@ -1,5 +1,5 @@
 import { Tabs } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -40,7 +40,7 @@ export function MarketplaceScreen() {
   return (
     <>
       <RouteHeader title={t('marketplace.title')} />
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <InlineSearch onChangeText={changeQuery} value={query} />
         <View className="px-4 pt-2 pb-2">
           <Tabs
@@ -60,7 +60,7 @@ export function MarketplaceScreen() {
         ) : (
           <AgentTemplateCatalog browseHeader={browseHeader} query={query} />
         )}
-      </View>
+      </PageContainer>
     </>
   );
 }

@@ -61,9 +61,9 @@ function AlipayOrderForm({
           </ContentStack>
         </Inline>
         {firstCycle ? (
-          <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
+          <Typography.Heading align="right" emphasis="bold" fit="fixed" format="numeric">
             {firstCycle}
-          </Text>
+          </Typography.Heading>
         ) : null}
       </View>
       <View className="rounded-2xl border border-border bg-card">
@@ -161,20 +161,20 @@ export function AlipayQuoteFooter({
           >
             <SelectionIndicator control="checkbox" disabled={busy} selected={accepted} />
           </Pressable>
-          <Text className="flex-1 text-sm text-foreground">
+          <Typography.Compact fit="fill">
             <Trans
               components={{
                 service: (
-                  <Text
+                  <Typography.Span
                     accessibilityRole="link"
-                    className="underline"
+                    underline
                     onPress={() => void openExternalUrl(service_terms_url)}
                   />
                 ),
                 renewal: (
-                  <Text
+                  <Typography.Span
                     accessibilityRole="link"
-                    className="underline"
+                    underline
                     onPress={() => void openExternalUrl(renewal_terms_url)}
                   />
                 ),
@@ -182,7 +182,7 @@ export function AlipayQuoteFooter({
               i18nKey="cloud.alipay.consentWithLinks"
               t={t}
             />
-          </Text>
+          </Typography.Compact>
         </Inline>
       ) : (
         <Typography.Description accessibilityLiveRegion="polite">
@@ -301,12 +301,9 @@ export function AlipayCheckoutPanel({
             variant="tonal"
           />
         </View>
-        <Text
-          accessibilityRole="header"
-          className="flex-1 text-center text-base font-semibold text-foreground"
-        >
+        <Typography.Body accessibilityRole="header" align="center" emphasis="strong" fit="fill">
           {t('cloud.billing.channelAlipayApp')}
-        </Text>
+        </Typography.Body>
         <View className="w-11" />
       </Inline>
       {view.type === 'loading' ? (

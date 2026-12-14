@@ -1,5 +1,5 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Composer } from '@cherrystudio/ui/components';
+import { Composer, Glyph } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +21,7 @@ export function DictationCancelAction({ onCancel }: { onCancel: () => void }) {
         }}
         testID="chat-composer-dictation-cancel"
       >
-        <XIcon className="size-5 text-foreground" />
+        <Glyph icon={XIcon} size="control" />
       </Composer.Action>
     </Animated.View>
   );

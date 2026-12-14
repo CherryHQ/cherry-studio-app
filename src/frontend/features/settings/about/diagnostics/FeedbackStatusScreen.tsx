@@ -1,11 +1,12 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { BottomSheet, ContentState, Section, Typography } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
@@ -39,9 +40,9 @@ export function FeedbackStatusScreen() {
   ) : (
     <>
       <RouteHeader title={t('settings.about.feedback.status.title')} />
-      <View className="flex-1 items-center justify-center p-6">
+      <StateRegion placement="center" spacing="panel">
         <ContentState.Error title={t('settings.about.feedback.status.unavailable')} />
-      </View>
+      </StateRegion>
     </>
   );
 }
@@ -159,7 +160,7 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
   }
 
   return failure ? (
-    <View className="flex-1 items-center justify-center p-6">
+    <StateRegion placement="center" spacing="panel">
       <ContentState.Error
         title={t(
           failure === 'unavailable'
@@ -174,7 +175,7 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
           },
         }}
       />
-    </View>
+    </StateRegion>
   ) : (
     <StatusWebView
       key={attempt}
@@ -202,9 +203,9 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
       }}
       startInLoadingState
       renderLoading={() => (
-        <View className="absolute inset-0 items-center justify-center bg-background p-6">
+        <StateRegion placement="cover" spacing="panel">
           <ContentState.Loading title={t('settings.about.feedback.status.loading')} />
-        </View>
+        </StateRegion>
       )}
     />
   );

@@ -8,13 +8,14 @@ import {
   type PopoverMenuItem,
   Surface,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useAmbientMotion, useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useRouter } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, Pressable, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, View } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
@@ -168,9 +169,9 @@ export function AccountAvatarMenu({
     ) : undefined
   ) : (
     <View className="rounded-full bg-foreground px-2 py-0.5">
-      <Text className="font-semibold text-xs text-background" numberOfLines={1}>
+      <Typography.Caption emphasis="strong" tone="inverse" numberOfLines={1}>
         {t('cloud.upgrade')}
-      </Text>
+      </Typography.Caption>
     </View>
   );
 
@@ -194,7 +195,7 @@ export function AccountAvatarMenu({
   if (showCloudRow) {
     items.push({
       accessibilityValue: { text: subscriptionA11yLabel },
-      icon: <SparklesIcon className="size-4 text-popover-foreground" />,
+      icon: <Glyph icon={SparklesIcon} tone="popover" />,
       id: 'subscription',
       label: isSubscribed ? planLabel : t('cloud.subscription'),
       onPress: () => {
@@ -212,7 +213,7 @@ export function AccountAvatarMenu({
   if (canSwitchOrganization) {
     items.push({
       disabled: account.isBusy,
-      icon: <Building2Icon className="size-4 text-popover-foreground" />,
+      icon: <Glyph icon={Building2Icon} tone="popover" />,
       id: 'switch-organization',
       label: t('account.switchOrganization'),
       onPress: () => switchOrganization(),
@@ -222,7 +223,7 @@ export function AccountAvatarMenu({
 
   items.push({
     disabled: account.isBusy,
-    icon: <CircleUserRoundIcon className="size-4 text-popover-foreground" />,
+    icon: <Glyph icon={CircleUserRoundIcon} tone="popover" />,
     id: 'switch-account',
     label: t('account.switch'),
     onPress: () => openSignIn(),
@@ -232,7 +233,7 @@ export function AccountAvatarMenu({
   items.push({
     destructive: true,
     disabled: account.isBusy,
-    icon: <LogOutIcon className="size-4 text-destructive" />,
+    icon: <Glyph icon={LogOutIcon} tone="destructive" />,
     id: 'sign-out',
     label: t('account.signOut'),
     onPress: requestSignOut,
@@ -249,9 +250,9 @@ export function AccountAvatarMenu({
         avatarImage
       )}
       <ContentStack size="remaining">
-        <Text className="font-semibold text-sm text-popover-foreground" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" tone="popover" numberOfLines={1}>
           {displayName}
-        </Text>
+        </Typography.Compact>
         <Inline gap="tight">
           {DetailIcon ? <DetailIcon className="size-3 shrink-0 text-muted-foreground" /> : null}
           <Typography.Caption fit="shrink" numberOfLines={1}>

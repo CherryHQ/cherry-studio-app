@@ -1,4 +1,4 @@
-import { BottomSheet, Button, Input, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Input, Section, Typography } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +34,9 @@ export function AgentInstructionsSection({
             testID="agent-instructions-edit"
             variant="ghost"
           >
-            <Text className="font-medium text-primary text-sm">{t('common.edit')}</Text>
+            <Typography.Compact emphasis="medium" tone="primary">
+              {t('common.edit')}
+            </Typography.Compact>
           </Button>
         </Section.Header>
         <View className="px-4 pt-3 pb-2" testID="agent-instructions-preview">
@@ -87,7 +89,9 @@ function AgentInstructionsSheet({
           testID="agent-instructions-done"
           variant="ghost"
         >
-          <Text className="font-medium text-base text-primary">{t('common.done')}</Text>
+          <Typography.Body emphasis="medium" tone="primary">
+            {t('common.done')}
+          </Typography.Body>
         </Button>
       }
       onBack={close}

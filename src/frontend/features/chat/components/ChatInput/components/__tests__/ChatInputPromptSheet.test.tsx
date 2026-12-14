@@ -21,6 +21,8 @@ const mockFiles = {};
 
 jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
   Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
   useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
 

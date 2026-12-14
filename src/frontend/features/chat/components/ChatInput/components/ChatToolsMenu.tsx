@@ -9,6 +9,7 @@ import {
   type ImageEdit,
   useToast,
   ActionList,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
@@ -219,7 +220,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
           onPress={openMenu}
           testID="composer-menu"
         >
-          <PlusIcon className="size-4.5 text-foreground" />
+          <Glyph icon={PlusIcon} size="navigation" />
         </Composer.Action>
       </ContentStack>
       <BottomSheet
@@ -238,20 +239,20 @@ export function ChatToolsMenu<TPanel extends string = never>({
             <ActionList.Tiles>
               <ActionList.Tile
                 disabled={mediaDisabled}
-                icon={<CameraIcon className="size-6 text-foreground" />}
+                icon={<Glyph icon={CameraIcon} size="action" />}
                 label={t('chat.media.camera')}
                 onPress={() => openMedia(captureForCrop)}
               />
               <ActionList.Tile
                 disabled={mediaDisabled}
-                icon={<ImagesIcon className="size-6 text-foreground" />}
+                icon={<Glyph icon={ImagesIcon} size="action" />}
                 label={t('chat.media.photos')}
                 onPress={() => openMedia(openPhotoLibrary)}
               />
               {media === 'all' ? (
                 <ActionList.Tile
                   disabled={mediaDisabled}
-                  icon={<FileTextIcon className="size-6 text-foreground" />}
+                  icon={<Glyph icon={FileTextIcon} size="action" />}
                   label={t('chat.media.file')}
                   onPress={() => setActivePanel({ kind: 'files' })}
                   ref={fileRef}

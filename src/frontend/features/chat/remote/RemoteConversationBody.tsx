@@ -1,10 +1,12 @@
 import {
+  getComposerExtraBottomOffset,
   Composer,
   composerContentGap,
   ContentState,
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,7 +46,6 @@ import {
   ComposerDismissArea,
   ComposerDropArea,
   ComposerSessionProvider,
-  getComposerExtraBottomOffset,
   useComposerActions,
   useComposerDraftSelector,
 } from '@/frontend/components/Composer';
@@ -54,11 +55,7 @@ import { useBackendModule } from '@/frontend/data';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
-import {
-  ChatComposerClearance,
-  ChatWorkspace,
-  RemoteAssistantMessageUsage,
-} from '../components/ChatWorkspace';
+import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
 import { FullScreenLayerHost } from '../components/FullScreenLayer';
 import { type PendingChatSend } from '../runtime';
@@ -395,18 +392,18 @@ export function RemoteConversationBody({
               {/* Native background taps yield to scrolling and excluded message content. */}
               <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
                 {opened.error ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Error
                         prominence="prominent"
                         title={t('remoteAgent.loadFailed')}
                         primaryAction={{ children: t('common.retry'), onPress: opened.retry }}
                       />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : hasAgentsError ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Error
                         prominence="prominent"
                         title={t('remoteAgent.loadFailed')}
@@ -415,20 +412,20 @@ export function RemoteConversationBody({
                           onPress: () => void agents.refetch(),
                         }}
                       />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : hasNoAgents ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Empty title={t('remoteAgent.noAgents')} />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : existing && opened.isLoading && !opened.session ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Loading title={t('chat.history.loading')} />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : (
                   <ChatWorkspace
                     executionSource="desktop"

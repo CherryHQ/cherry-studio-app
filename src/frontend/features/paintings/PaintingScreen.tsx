@@ -1,11 +1,10 @@
 /* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
 import { ContentState, Spinner } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -72,7 +71,7 @@ export function PaintingScreen() {
     ) : (
       <>
         <RouteHeader onBack={close} />
-        <View className="flex-1 justify-center px-8 py-16">
+        <StateRegion placement="fill">
           <ContentState.Error
             description={t('painting.board.unavailableDescription')}
             primaryAction={{
@@ -83,7 +82,7 @@ export function PaintingScreen() {
             secondaryAction={{ children: t('common.back'), onPress: close }}
             title={t('painting.board.unavailable')}
           />
-        </View>
+        </StateRegion>
       </>
     );
   } else {
@@ -100,9 +99,9 @@ export function PaintingScreen() {
   }
 
   return (
-    <View className="flex-1 bg-background">
+    <PageContainer flex gutter="none" surface="background">
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       {content}
-    </View>
+    </PageContainer>
   );
 }

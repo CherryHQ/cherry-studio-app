@@ -1,5 +1,5 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
-import { Button, Image, Typography } from '@cherrystudio/ui/components';
+import { Button, Image, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
@@ -448,7 +448,7 @@ export function TemplateStage({
                 onPress={exitUse}
                 testID="painting-template-use-back"
               >
-                <ArrowLeftIcon className="size-5 text-foreground" />
+                <Glyph icon={ArrowLeftIcon} size="control" />
               </Pressable>
               <Text
                 className="mx-3 flex-1 text-center font-semibold text-foreground text-lg"

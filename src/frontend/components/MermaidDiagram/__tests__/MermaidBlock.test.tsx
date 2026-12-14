@@ -19,6 +19,8 @@ jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: (props: object) => createElement('Button', props),
     Spinner: (props: object) => createElement('Spinner', props),
     useToast: () => ({ toast: { show: jest.fn() } }),

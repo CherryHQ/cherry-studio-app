@@ -1,5 +1,5 @@
 import { CardStack, ContentState } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -143,7 +143,7 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
               </Text>
             ) : null}
             {error ? (
-              <View className="flex-1 justify-center p-6">
+              <StateRegion placement="fill" spacing="panel">
                 <ContentState.Error
                   title={t(
                     isSizeLimit
@@ -154,11 +154,11 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
                   )}
                   primaryAction={{ children: t('common.retry'), onPress: preview.retry }}
                 />
-              </View>
+              </StateRegion>
             ) : preview.isPreparing ? (
-              <View className="flex-1 justify-center p-6">
+              <StateRegion placement="fill" spacing="panel">
                 <ContentState.Loading />
-              </View>
+              </StateRegion>
             ) : (
               <View
                 className="min-h-0 flex-1"
@@ -175,7 +175,7 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
                     page: (page, total) => t('documentExport.page', { page, total }),
                   }}
                   renderItem={(page, frame) => {
-                    if (!frame.isFront) return <View className="flex-1 bg-card" />;
+                    if (!frame.isFront) return <PageContainer flex gutter="none" surface="card" />;
                     const content = (
                       <DocumentPagePreview
                         html={preview.html}

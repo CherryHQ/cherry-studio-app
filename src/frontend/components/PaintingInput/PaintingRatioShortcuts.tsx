@@ -1,7 +1,12 @@
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
-import { Composer, TactilePressable, useComposerExpansion } from '@cherrystudio/ui/components';
+import {
+  Composer,
+  TactilePressable,
+  useComposerExpansion,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import {
   type ImageParamDraft,
@@ -78,16 +83,13 @@ export function PaintingRatioShortcuts({
                       }}
                     />
                   </View>
-                  <Text
-                    className={
-                      isSelected
-                        ? 'font-medium text-background text-xs'
-                        : 'font-medium text-card-foreground text-xs'
-                    }
+                  <Typography.Caption
+                    emphasis="medium"
+                    tone={isSelected ? 'inverse' : 'card'}
                     numberOfLines={1}
                   >
                     {choice.ratio}
-                  </Text>
+                  </Typography.Caption>
                 </TactilePressable>
               );
             })}

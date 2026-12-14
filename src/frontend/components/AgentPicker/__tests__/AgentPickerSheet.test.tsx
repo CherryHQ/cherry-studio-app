@@ -6,6 +6,8 @@ import { AgentPickerSheet, type AgentPickerSheetProps } from '../AgentPickerShee
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
   IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,
 
   Picker: jest.requireActual('@cherrystudio/ui/components').Picker,

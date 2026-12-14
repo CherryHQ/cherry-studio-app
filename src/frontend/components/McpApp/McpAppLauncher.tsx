@@ -1,11 +1,11 @@
 import { createMcpAppHtml, createMcpAppReceiveScript } from '@cherrystudio/mcp-app-webview';
 import { BottomSheet, Button, ContentState, Dialog, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { ScrollView, useWindowDimensions } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useUniwind, withUniwind } from 'uniwind';
 
@@ -201,9 +201,9 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
         closeAction={{ accessibilityLabel: t('mcp.apps.close') }}
       >
         {failed ? (
-          <View className="flex-1 justify-center px-6">
+          <StateRegion placement="fill" spacing="row">
             <ContentState.Error title={t('mcp.apps.failed')} description={t('mcp.apps.fallback')} />
-          </View>
+          </StateRegion>
         ) : !view ? (
           <ContentStack justify="center" size="fill">
             <ContentState.Loading title={t('mcp.apps.loading')} />

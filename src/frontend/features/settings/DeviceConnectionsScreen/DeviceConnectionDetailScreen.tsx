@@ -1,9 +1,10 @@
 import { ContentState, Section, useAlert, useToast } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { remoteChatHref } from '@/frontend/appShell/navigation/chat';
@@ -263,7 +264,9 @@ function StateScreen({ children, title }: { children: ReactNode; title: string }
   return (
     <>
       <RouteHeader title={title} />
-      <View className="flex-1 justify-center px-6">{children}</View>
+      <StateRegion placement="fill" spacing="row">
+        {children}
+      </StateRegion>
     </>
   );
 }

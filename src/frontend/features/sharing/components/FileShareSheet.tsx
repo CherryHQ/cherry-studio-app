@@ -1,5 +1,5 @@
 import { CardStack, ContentState, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
@@ -220,7 +220,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
           </ScrollView>
           <View className="min-h-0 flex-1 pt-3.5 pb-2">
             {current?.error ? (
-              <View className="flex-1 justify-center p-6">
+              <StateRegion placement="fill" spacing="panel">
                 <ContentState.Error
                   title={t(
                     current.error instanceof DocumentExportError &&
@@ -233,7 +233,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
                     onPress: retry,
                   }}
                 />
-              </View>
+              </StateRegion>
             ) : isConverting ? (
               <ContentStack justify="center" size="fill">
                 <ContentState.Loading />

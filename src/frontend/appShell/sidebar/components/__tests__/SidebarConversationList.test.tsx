@@ -188,6 +188,11 @@ jest.mock('../../SidebarSelectionProvider', () => ({
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelectionSnapshot(select) : false,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+    .getComposerExtraBottomOffset,
+
   Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
   useDrawerBranchLayoutRefresh: jest.requireActual('@cherrystudio/ui/components')
     .useDrawerBranchLayoutRefresh,

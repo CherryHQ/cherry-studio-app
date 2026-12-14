@@ -35,6 +35,8 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable } = jest.requireActual('react-native');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Composer: {
       Action: ({ children, ...props }: { children: ReactNode }) => (
         <Pressable {...props}>{children}</Pressable>

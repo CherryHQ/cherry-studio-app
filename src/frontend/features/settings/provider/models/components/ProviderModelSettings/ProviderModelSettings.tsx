@@ -118,12 +118,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
         testID={`model-setting-${field}`}
         trailing={
           shown ? (
-            <Text
-              className="min-w-0 shrink text-right text-base text-muted-foreground"
-              numberOfLines={1}
-            >
+            <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
               {shown}
-            </Text>
+            </Typography.Body>
           ) : undefined
         }
       />
@@ -158,12 +155,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
             showChevron={false}
             testID="model-setting-modelId"
             trailing={
-              <Text
-                className="min-w-0 shrink text-right text-base text-muted-foreground"
-                numberOfLines={1}
-              >
+              <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
                 {value.modelId}
-              </Text>
+              </Typography.Body>
             }
           />
         ) : null}
@@ -245,12 +239,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           showChevron
           testID="model-setting-pricing"
           trailing={
-            <Text
-              className="min-w-0 shrink text-right text-base text-muted-foreground"
-              numberOfLines={1}
-            >
+            <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
               {pricingSummary}
-            </Text>
+            </Typography.Body>
           }
         />
       </Section>

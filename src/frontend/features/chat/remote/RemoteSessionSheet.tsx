@@ -8,6 +8,7 @@ import {
   TactilePressable,
   Typography,
   ActivityDot,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { router, useFocusEffect, usePathname } from 'expo-router';
@@ -22,7 +23,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 
 import {
   ConversationSourceBoundary,
@@ -353,7 +354,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
           onPress={selection.onExit}
           testID="remote-session-modal-close"
         >
-          <XIcon className="size-6 text-foreground" />
+          <Glyph icon={XIcon} size="action" />
         </TactilePressable>
         <Typography.Body
           accessibilityRole="header"
@@ -376,13 +377,13 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
             {displayTitle}
           </Typography.Body>
           {status ? (
-            <View className="min-w-0 flex-row items-center gap-1.5">
+            <Inline gap="snug" size="bounded">
               <ActivityDot tone={dotTone} active={isRunning} />
               {connectionName ? (
                 <>
-                  <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
+                  <Typography.Caption fit="compress" numberOfLines={1}>
                     {connectionName}
-                  </Text>
+                  </Typography.Caption>
                   <Typography.Caption accessible={false} fit="fixed">
                     ·
                   </Typography.Caption>
@@ -391,11 +392,11 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
               <Typography.Caption fit="fixed" numberOfLines={1}>
                 {status}
               </Typography.Caption>
-            </View>
+            </Inline>
           ) : connectionName ? (
-            <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
+            <Typography.Caption fit="compress" numberOfLines={1}>
               {connectionName}
-            </Text>
+            </Typography.Caption>
           ) : null}
         </ContentStack>
       </Inline>
@@ -407,7 +408,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
           onPress={() => onExpand(expandTarget)}
           testID="remote-session-modal-expand"
         >
-          <Maximize2Icon className="size-5 text-foreground" />
+          <Glyph icon={Maximize2Icon} size="control" />
         </TactilePressable>
       ) : null}
     </View>

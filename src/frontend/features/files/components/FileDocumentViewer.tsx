@@ -1,9 +1,8 @@
 import type { FilePreviewSelection } from '@cherrystudio/file-preview-webview/protocol';
 import { Button, ContentState, Typography, OverflowGuide } from '@cherrystudio/ui/components';
-import { PageFooter } from '@cherrystudio/ui/layout';
+import { PageFooter, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   createChatComposerHandoff,
@@ -118,14 +117,14 @@ export function FileDocumentViewer({
           title={t('fileViewer.tooLargeToPreview')}
         />
       ) : status === 'system' ? (
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Empty
             primaryAction={openWithAction}
             title={t('fileViewer.systemPreview')}
           />
-        </View>
+        </StateRegion>
       ) : status === 'failed' || page.isError ? (
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Error
             description={t('fileViewer.readFailedDescription')}
             primaryAction={{
@@ -140,11 +139,11 @@ export function FileDocumentViewer({
             }}
             title={t('fileViewer.previewFailed')}
           />
-        </View>
+        </StateRegion>
       ) : !page.data ? (
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Loading title={t('fileViewer.loading')} />
-        </View>
+        </StateRegion>
       ) : (
         <FileDocumentPreview
           bottomInset={(isSelecting && canSelect) || hasAddFooter ? 0 : undefined}

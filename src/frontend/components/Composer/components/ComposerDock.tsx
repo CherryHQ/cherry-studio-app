@@ -1,5 +1,6 @@
 import {
   Composer,
+  getComposerExtraBottomOffset,
   type ComposerDockProps as CherryComposerDockProps,
 } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +9,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 
 import { useComposerPresentationSignals } from '../context/ComposerProvider';
-import { getComposerExtraBottomOffset } from '../utils/composerDockOffset';
 
 /** Connects CherryUI's dock motion to this composer's input lifecycle. */
 export function ComposerDock(props: CherryComposerDockProps) {

@@ -1,5 +1,5 @@
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
-import { useToast, Picker, Spinner } from '@cherrystudio/ui/components';
+import { useToast, Picker, Spinner, Glyph } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
@@ -192,7 +192,7 @@ export function ChatInputPromptSheet({
             accessibilityLabel={choice.prompt.title}
             accessibilityState={{ busy: loadingKey === promptKey(choice) }}
             description={choice.serverName}
-            icon={<MessageSquareTextIcon className="size-5 text-foreground" />}
+            icon={<Glyph icon={MessageSquareTextIcon} size="control" />}
             onPress={() => select(choice)}
             testID={`chat-prompt-${choice.serverId}-${choice.prompt.key}`}
           />

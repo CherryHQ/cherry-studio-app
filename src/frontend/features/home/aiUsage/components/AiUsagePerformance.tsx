@@ -6,6 +6,7 @@ import {
   InfoPopover,
   TactilePressable,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
@@ -65,7 +66,7 @@ export function AiUsagePerformance({
               variant="ghost"
             >
               <Button.Label>{statisticLabels[statistic]}</Button.Label>
-              <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+              <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
             </Button>
           </ActionMenu>
         </Inline>
@@ -106,7 +107,7 @@ export function AiUsagePerformance({
             text={t('aiUsage.performanceInfoDescription')}
           >
             <View className="size-8 items-center justify-center">
-              <InfoIcon className="size-4 text-muted-foreground" />
+              <Glyph icon={InfoIcon} tone="muted" />
             </View>
           </InfoPopover>
         </Inline>
