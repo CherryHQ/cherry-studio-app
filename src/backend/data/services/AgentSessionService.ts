@@ -142,6 +142,7 @@ export class AgentSessionService {
       tie: query.parentSessionId ? 'asc' : 'desc',
     });
     const condition = and(
+      isNull(agentSessionTable.ownerSessionId),
       query.agentId ? eq(agentSessionTable.agentId, query.agentId) : undefined,
       grouped ? sql`${agentSessionTable.forkedFromSessionId} IS NULL` : undefined,
       query.parentSessionId

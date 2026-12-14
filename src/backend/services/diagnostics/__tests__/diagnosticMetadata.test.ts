@@ -1,5 +1,5 @@
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
-import { sanitizeTraceAttributes } from '@/backend/utils/diagnosticTrace';
+import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
@@ -864,3 +864,78 @@ test.each([
     });
   },
 );
+
+test('projects value-free error.schema.issue facts through trace and log boundaries', () => {
+  const corrupt = {
+    name: 'RuntimeCorruptLaneError',
+    schemaIssue: 'toolRef.name:too_small|input._:invalid_type',
+  };
+  const attrs = traceErrorAttributes(corrupt);
+  expect(attrs).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error: corrupt, operation: 'ai.reconcile', reasonCode: 'invalid_reservation' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+
+  // Free text, unallowlisted dynamic keys, or non-corrupt-lane errors must never pass error.schema.issue.
+  expect(
+    traceErrorAttributes({ name: 'RuntimeCorruptLaneError', schemaIssue: 'Bearer secret token' }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+  expect(
+    traceErrorAttributes({
+      name: 'RuntimeCorruptLaneError',
+      schemaIssue: 'customer.AliceProject:invalid_type',
+    }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+  expect(
+    traceErrorAttributes({
+      name: 'SomeError',
+      schemaIssue: 'toolRef.name:too_small',
+    }),
+  ).toEqual({ 'error.type': 'SomeError' });
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'RuntimeCorruptLaneError',
+        'error.schema.issue': 'customer.AliceProject:invalid_type',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});
+
+test.each([
+  'missing-file',
+  'too-large',
+  'read-failed',
+  'invalid-json',
+  'schema-invalid',
+  'no-usable-message',
+  'rate-limited',
+] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'DeepSeek import failed', 'DeepseekImport', {}, [
+      { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    phase: 'conversation',
+    code: 'invalid',
+    'error.code': 'invalid',
+    reasonCode,
+    skippedConversations: 2,
+  });
+  expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
+});
