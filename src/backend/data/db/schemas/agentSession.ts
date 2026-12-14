@@ -38,6 +38,11 @@ export const agentSessionTable = sqliteTable(
       .notNull()
       .$defaultFn(() => Date.now()),
     ...createUpdateTimestamps,
+    // Private conversations live until their parent session is deleted.
+    ownerSessionId: text().references((): AnySQLiteColumn => agentSessionTable.id, {
+      onDelete: 'cascade',
+    }),
+    spawnToolCallId: text(),
     // Fork provenance (agent-protocol.md "Branching" rule 2). SET NULL, not
     // CASCADE: deleting the source must drop the lineage claim, never the
     // forked Session.
@@ -60,6 +65,9 @@ export const agentSessionTable = sqliteTable(
     familyLastActivityAt: integer('family_last_activity_at').notNull().default(0),
   },
   (t) => [
+    index('agent_session_owner_idx')
+      .on(t.ownerSessionId)
+      .where(sql`${t.ownerSessionId} IS NOT NULL`),
     index('agent_session_agent_id_idx').on(t.agentId),
     index('agent_session_last_activity_at_idx').on(t.lastActivityAt),
     // Mobile loads one expanded sibling list at a time in stable creation order.
