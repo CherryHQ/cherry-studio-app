@@ -997,8 +997,122 @@ describe('AiService.generateImage AI SDK contract', () => {
     },
   );
 
+  describe('OpenAI-compatible image requests', () => {
+    const image = 'data:image/jpeg;base64,/9j/2Q==';
+    const modelId = 'gemini-nano-banana-3';
+    const rejection = () =>
+      Response.json(
+        {
+          detail: [{ loc: ['body'], type: 'model_attributes_type' }],
+        },
+        { status: 422, statusText: '' },
+      );
+    const success = () => Response.json({ data: [{ b64_json: PNG_BASE64 }] });
+
+    beforeEach(() => {
+      restoreProvider = installProviderFactory('openai-compatible', createOpenAICompatible);
+    });
+
+    function generate({
+      presetProviderId,
+      mask,
+      mode = 'edit',
+      inputImages = [image],
+    }: {
+      presetProviderId?: string;
+      mask?: string;
+      mode?: 'generate' | 'edit';
+      inputImages?: string[];
+    } = {}) {
+      const fixture = createContractFixture({
+        modelId,
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION] },
+        providerOverrides: {
+          id: 'hydra-custom',
+          presetProviderId,
+          settings: { extraHeaders: { 'X-Provider': 'custom' } },
+        },
+      });
+      return new AiService(fixture.services).generateImage({
+        mode,
+        inputImages,
+        mask,
+        paramValues: { size: '1024x1024', numImages: 1, quality: 'high' },
+        prompt: 'Add a leaf.',
+        uniqueModelId: fixture.model.id,
+        requestOptions: { headers: { 'X-Request': 'edit-test' } },
+      });
+    }
+
+    test.each(['edit', 'generate'] as const)(
+      'retries a HydraAI body rejection with a JPEG reference in %s mode',
+      async (mode) => {
+        nativeFetch.mockResolvedValueOnce(rejection()).mockResolvedValueOnce(success());
+        await expect(generate({ mode })).resolves.toMatchObject({
+          images: [{ base64: PNG_BASE64 }],
+        });
+        expect(nativeFetch).toHaveBeenCalledTimes(2);
+        const [[url, first], [retryUrl, retry]] = nativeFetch.mock.calls;
+        expect(url).toBe('https://contract.invalid/v1/images/edits');
+        expect(first).toMatchObject({ method: 'POST', body: expect.any(FormData) });
+        expect(retryUrl).toBe(url);
+        expect(retry?.method).toBe('POST');
+        const headers = new Headers(retry?.headers);
+        expect(headers.get('content-type')).toBe('application/json');
+        expect(headers.get('authorization')).toBe('Bearer contract-key');
+        expect(headers.get('x-provider')).toBe('custom');
+        expect(headers.get('x-request')).toBe('edit-test');
+        expect(JSON.parse(retry?.body as string)).toEqual({
+          model: modelId,
+          prompt: 'Add a leaf.',
+          image_url: image,
+          n: 1,
+          size: '1024x1024',
+          quality: 'high',
+        });
+      },
+    );
+
+    test('keeps a successful multipart edit to one submission', async () => {
+      nativeFetch.mockResolvedValueOnce(success());
+      await expect(generate()).resolves.toMatchObject({ images: [{ base64: PNG_BASE64 }] });
+      expect(nativeFetch).toHaveBeenCalledTimes(1);
+      expect(nativeFetch.mock.calls[0][1]?.body).toBeInstanceOf(FormData);
+    });
+
+    test('sends text alone to generations as JSON', async () => {
+      const fetch = jest.mocked(globalThis.fetch).mockResolvedValueOnce(success());
+      await expect(generate({ mode: 'generate', inputImages: [] })).resolves.toMatchObject({
+        images: [{ base64: PNG_BASE64 }],
+      });
+      expect(nativeFetch).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const request = new Request(...fetch.mock.calls[0]);
+      expect(request.url).toBe('https://contract.invalid/v1/images/generations');
+      expect(request.method).toBe('POST');
+      expect(request.headers.get('content-type')).toBe('application/json');
+      expect(await request.json()).toMatchObject({ model: modelId, prompt: 'Add a leaf.' });
+    });
+
+    test.each([{ presetProviderId: 'contract-preset' }, { mask: image }])(
+      'keeps the original rejection for %j',
+      async (options) => {
+        nativeFetch.mockResolvedValueOnce(rejection());
+        await expect(generate(options)).rejects.toBeInstanceOf(AiRequestError);
+        expect(nativeFetch).toHaveBeenCalledTimes(1);
+        expect(nativeFetch.mock.calls[0][1]?.body).toBeInstanceOf(FormData);
+      },
+    );
+  });
+
   test('maps input data URLs into image-edit files without using HTTP', async () => {
-    const fixture = imageFixture();
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'contract-image',
+      modelOverrides: { endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION] },
+      providerOverrides: { presetProviderId: 'contract-preset' },
+    });
     const doGenerate = jest.fn(async (_options: ImageModelV3CallOptions) => imageResult(1));
     const imageModel = new MockImageModelV3({
       doGenerate,

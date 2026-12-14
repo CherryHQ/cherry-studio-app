@@ -1,6 +1,7 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
 import type { AiServiceDependencies } from '@/backend/ai/AiService';
+import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -41,6 +42,7 @@ export function createContractFixture(options: ContractFixtureOptions = {}) {
     },
     providerRegistry: {
       getImageGenerationSupport: jest.fn(() => model.imageGeneration ?? null),
+      isRegistryProvider: jest.fn((id: string) => providerRegistryService.isRegistryProvider(id)),
       listProviderRegistryModels: jest.fn(() => []),
     },
     vertexAuth: { getAccessToken: jest.fn(async () => 'vertex-token') },

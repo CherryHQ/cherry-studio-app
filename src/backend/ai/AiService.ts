@@ -2,6 +2,7 @@ import { normalizeHeaders } from '@ai-sdk/provider-utils';
 import type { RuntimeProviderCallEvent, RuntimeProviderCallHandler } from '@cherrystudio/ai-core';
 import {
   buildImageProviderOptions,
+  createOpenAICompatibleImageEditModel,
   isImageTransportDescriptorSupported,
   splitImageParamValues,
 } from '@cherrystudio/ai-runtime/image';
@@ -37,6 +38,7 @@ import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/s
 import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
@@ -94,7 +96,8 @@ export interface AiServiceDependencies {
   providerRegistry: Pick<
     ProviderRegistryService,
     'getImageGenerationSupport' | 'listProviderRegistryModels'
-  >;
+  > &
+    Partial<Pick<ProviderRegistryService, 'isRegistryProvider'>>;
   vertexAuth: Pick<VertexAuthClient, 'getAccessToken'>;
 }
 
@@ -330,6 +333,22 @@ export class AiService extends BaseService {
         }) satisfies NonNullable<AppProviderSettingsMap['aihubmix']['onImageTaskResult']>,
       }),
     };
+    const isCustomProvider =
+      provider.presetProviderId == null &&
+      provider.id !== CLOUD_PROVIDER_ID &&
+      !(this.services.providerRegistry.isRegistryProvider?.(provider.id) ?? false);
+    const requestImageModel =
+      hasInputImages &&
+      sdkConfig.providerId === 'openai-compatible' &&
+      request.mode !== 'upscale' &&
+      request.mask === undefined &&
+      isCustomProvider
+        ? createOpenAICompatibleImageEditModel({
+            modelId: sdkConfig.modelId,
+            settings: providerSettings as AppProviderSettingsMap['openai-compatible'],
+            inputImages,
+          })
+        : sdkConfig.modelId;
     const imageDownloadSettings = resolveImageDownloadSettings(
       sdkConfig,
       usesNewApiGemini,
@@ -367,7 +386,7 @@ export class AiService extends BaseService {
       sdkConfig.providerId,
       providerSettings as never,
       {
-        model: sdkConfig.modelId,
+        model: requestImageModel,
         prompt: hasInputImages
           ? {
               images: inputImages,
