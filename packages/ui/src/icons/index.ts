@@ -6,4 +6,11 @@ export {
   resolveModelToProviderIcon,
   resolveProviderIcon,
 } from './registry';
-export type { GeneralIconKey, IconSource, ModelIconKey, ProviderIconKey } from './types';
+export { fitProviderIcon } from './provider-icon-fit';
+export type {
+  BrandIconSource,
+  GeneralIconKey,
+  IconSource,
+  ModelIconKey,
+  ProviderIconKey,
+} from './types';

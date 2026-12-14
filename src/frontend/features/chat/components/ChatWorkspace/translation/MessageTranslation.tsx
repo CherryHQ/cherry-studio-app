@@ -11,26 +11,27 @@ import {
   DisclosureContent,
   MessagePart,
   useToast,
+  Typography,
+  Glyph,
+  MessageActions,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { ContentStack } from '@cherrystudio/ui/layout';
+import { MorphSlot } from '@cherrystudio/ui/motion';
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { AppLanguage } from '@/shared/utils/languages';
 
-import { ActionIconMorph } from '../components/ActionIconMorph';
 import { useMessageTranslation } from './MessageTranslationProvider';
-
-const COPIED_FEEDBACK_DURATION_MS = 1_200;
 
 export function MessageTranslationContent({ message }: { message: MessageListItem }) {
   return <MessageTranslationDisclosure key={message.id} message={message} />;
@@ -103,7 +104,7 @@ function VisibleMessageTranslation({
   ).textByPartIndex.get(parts.length - 1);
   const copyText = resolved?.plainText ?? state.content;
   const copyableText = state.status === 'success' ? copyText : undefined;
-  const copiedFeedback = useTransientValue<boolean>(COPIED_FEEDBACK_DURATION_MS, copyableText);
+  const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, copyableText);
   const isCopied = copiedFeedback.value === true;
   const reportCopy = useCommittedCallback((text: string, success: boolean) => {
     if (success) {
@@ -126,12 +127,12 @@ function VisibleMessageTranslation({
   };
   return (
     <BackgroundPressExclusion>
-      <View className="w-full" testID="message-translation">
+      <ContentStack size="fullWidth" testID="message-translation">
         <MessagePart.Translation>
           {state.status === 'running' && !state.content ? (
-            <Text className="text-muted-foreground text-sm" accessibilityLiveRegion="polite">
+            <Typography.Description accessibilityLiveRegion="polite">
               {t('chat.translation.translating')}
-            </Text>
+            </Typography.Description>
           ) : null}
           {state.content ? (
             <MarkdownText
@@ -140,7 +141,7 @@ function VisibleMessageTranslation({
             />
           ) : null}
           {state.status === 'error' || state.status === 'cancelled' ? (
-            <Text className="text-muted-foreground text-sm" accessibilityLiveRegion="polite">
+            <Typography.Description accessibilityLiveRegion="polite">
               {t(
                 state.status === 'cancelled'
                   ? 'chat.translation.cancelled'
@@ -150,13 +151,13 @@ function VisibleMessageTranslation({
                       ? 'chat.errorPart.message.streamingRequired'
                       : 'translation.error.failed',
               )}
-            </Text>
+            </Typography.Description>
           ) : null}
-          <View className="min-h-7 flex-row items-center gap-1">
+          <MessageActions>
             {state.status === 'running' ? (
               <Button
                 accessibilityLabel={t('common.cancel')}
-                icon={<XIcon className="text-muted-foreground" size={15} />}
+                icon={<Glyph icon={XIcon} size="message" tone="muted" />}
                 onPress={() => translation.store.cancel(translation.source.messageId)}
                 size="xs"
                 variant="ghost"
@@ -165,7 +166,7 @@ function VisibleMessageTranslation({
             {state.status === 'error' || state.status === 'cancelled' ? (
               <Button
                 accessibilityLabel={t('common.retry')}
-                icon={<RotateCcwIcon className="text-muted-foreground" size={15} />}
+                icon={<Glyph icon={RotateCcwIcon} size="message" tone="muted" />}
                 onPress={() => {
                   if (state.language)
                     void translation.store.start(translation.source, state.language);
@@ -180,13 +181,13 @@ function VisibleMessageTranslation({
                   isCopied ? 'chat.messageActions.copied' : 'chat.translation.copy',
                 )}
                 icon={
-                  <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'}>
+                  <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'}>
                     {isCopied ? (
-                      <CheckIcon className="text-success" size={15} />
+                      <Glyph icon={CheckIcon} size="message" tone="success" />
                     ) : (
-                      <CopyIcon className="text-muted-foreground" size={15} />
+                      <Glyph icon={CopyIcon} size="message" tone="muted" />
                     )}
-                  </ActionIconMorph>
+                  </MorphSlot>
                 }
                 onPress={() => void copy()}
                 size="xs"
@@ -197,7 +198,7 @@ function VisibleMessageTranslation({
             <ActionMenu items={items}>
               <Button
                 accessibilityLabel={t('chat.translation.switchLanguage')}
-                icon={<LanguagesIcon className="text-muted-foreground" size={15} />}
+                icon={<Glyph icon={LanguagesIcon} size="message" tone="muted" />}
                 size="xs"
                 testID="message-translation-language-menu"
                 variant="ghost"
@@ -205,15 +206,15 @@ function VisibleMessageTranslation({
             </ActionMenu>
             <Button
               accessibilityLabel={t('chat.translation.hide')}
-              icon={<ChevronUpIcon className="text-muted-foreground" size={15} />}
+              icon={<Glyph icon={ChevronUpIcon} size="message" tone="muted" />}
               onPress={() => translation.store.toggle(translation.source)}
               size="xs"
               testID="message-translation-collapse"
               variant="ghost"
             />
-          </View>
+          </MessageActions>
         </MessagePart.Translation>
-      </View>
+      </ContentStack>
     </BackgroundPressExclusion>
   );
 }

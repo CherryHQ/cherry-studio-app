@@ -1,7 +1,5 @@
+import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Tabs } from 'expo-router';
-import { useMemo } from 'react';
-
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { mainTabsRouterOverride } from '../mainTabsRouter';
 import { NAV_ROUTE_MANIFEST } from '../navRouteManifest';
@@ -14,17 +12,7 @@ const renderNoTabBar = () => null;
  * `VerticalNavRail`, and `WideNavRail` drive navigation outside the tab bar.
  */
 export function MainTabsNavigator() {
-  const backgroundColor = useThemeColor('background');
-
-  const screenOptions = useMemo(
-    () => ({
-      animation: 'none' as const,
-      headerShown: false,
-      lazy: true,
-      sceneStyle: { backgroundColor },
-    }),
-    [backgroundColor],
-  );
+  const { tabs: screenOptions } = useStackAppearance();
 
   return (
     <Tabs

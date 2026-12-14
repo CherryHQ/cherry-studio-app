@@ -2,6 +2,7 @@ import { Dialog as HeroDialog } from 'heroui-native/dialog';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 
+import { layoutGaps, type LayoutGap } from '../../layout/content-stack';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
 import { usePortalBackgroundIsolation } from '../portal/portal-accessibility';
 
@@ -14,7 +15,7 @@ export type DialogProps = {
 };
 
 /** A controlled decision surface; caller-owned actions determine when it closes. */
-export function Dialog({ children, onOpenChange, open, testID, title }: DialogProps) {
+function DialogRoot({ children, onOpenChange, open, testID, title }: DialogProps) {
   usePortalBackgroundIsolation(open);
   useNavigationOverlay(open);
 
@@ -50,3 +51,30 @@ export function Dialog({ children, onOpenChange, open, testID, title }: DialogPr
     </HeroDialog>
   );
 }
+
+type BodyProps = {
+  children: ReactNode;
+  gap?: LayoutGap;
+  size?: 'regular' | 'short';
+  interactive?: boolean;
+  nested?: boolean;
+};
+
+/** Bound long material inside a dialog so the primary and cancellation actions remain reachable. */
+function Body({ children, gap, size = 'regular', interactive, nested }: BodyProps) {
+  return (
+    <ScrollView
+      className={size === 'short' ? 'max-h-80' : 'max-h-96'}
+      contentContainerClassName={gap ? layoutGaps[gap] : undefined}
+      keyboardShouldPersistTaps={interactive ? 'handled' : undefined}
+      nestedScrollEnabled={nested}
+      showsVerticalScrollIndicator={nested ? false : undefined}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+function Actions({ children }: { children: ReactNode }) {
+  return <View className="gap-2 pt-4">{children}</View>;
+}
+export const Dialog = Object.assign(DialogRoot, { Body, Actions });

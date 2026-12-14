@@ -1,4 +1,4 @@
-import { type CloudState, getActiveCloudEntitlements } from '../cloud';
+import { CloudPublicPlansSchema, type CloudState, getActiveCloudEntitlements } from '../cloud';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
 const active: CloudState = {
@@ -71,5 +71,43 @@ describe('active cloud subscriptions', () => {
         now,
       ),
     ).toEqual([]);
+  });
+
+  test('normalizes app_store_product_ids on public plans and ignores malformed values', () => {
+    const parsed = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-12T00:00:00Z',
+      plans: [
+        {
+          id: 'plus',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          app_store_product_ids: [' plus.month ', '', 'plus.month', '  plus.monthly  '],
+        },
+        {
+          id: 'empty',
+          display_name: 'Empty',
+          is_free: false,
+          app_store_product_ids: ['  ', ''],
+        },
+        {
+          id: 'null-ids',
+          display_name: 'Null',
+          is_free: false,
+          app_store_product_ids: null,
+        },
+        {
+          id: 'bad-ids',
+          display_name: 'Malformed',
+          is_free: false,
+          app_store_product_ids: 'plus.month',
+        },
+      ],
+    });
+    expect(parsed.available_plans.map((plan) => plan.app_store_product_ids)).toEqual([
+      ['plus.month', 'plus.monthly'],
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

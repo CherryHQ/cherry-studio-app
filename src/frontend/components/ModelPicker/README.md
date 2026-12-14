@@ -15,7 +15,7 @@ This module owns the model selection surface, model metadata UI, and model setti
   current conditions. `ModelPickerDrawer` renders with `presentation="default"` (keeping its header
   visible even when opened over another sheet), remains lazily mounted until opened and through its
   close settlement, and supplies `bodyInset="none"` so `ModelPickerList` and
-  `ModelPickerFastScroller` own the bottom safe-area inset without clipping rows above it. A filtered
+  CherryUI `IndexRail` own the bottom safe-area inset without clipping rows above it. A filtered
   empty state offers one action to clear search and filters.
 - `ModelPickerList` renders the grouped selectable model rows inside that sheet and the onboarding
   page. Onboarding supplies its own discovered or entitled candidates, including models not yet
@@ -26,7 +26,7 @@ This module owns the model selection surface, model metadata UI, and model setti
   floats in a narrow frosted-glass capsule centered in the model-list viewport, capped at 80% of
   that viewport's current height. It grows with the sheet until all providers fit. Provider rows
   retain 48-point targets and 20-point icons; overflow scrolls vertically without a visible scrollbar.
-  A press shows the private `ModelPickerProviderPreview` to the left: a separate glass identity
+  A press shows the `IndexRail` preview to the left: a separate glass identity
   surface 152 points wide and at least 144 points tall, with a rounded 48-point provider avatar
   and a two-line name. It reuses provider identity and uploaded-avatar resolution. The preview
   remains next to the index and may temporarily cover list content or selection marks; it fades
@@ -56,15 +56,15 @@ This module owns the model selection surface, model metadata UI, and model setti
   the shared picker keeps its existing inset by default.
   `density="compact"` pairs 24-point model artwork with compact model text and group labels for
   embedded flows; the standard picker retains its default row size.
-- `ModelPickerSheet` and `ModelPickerSearch` own the shared sheet heights, dismissal and search
-  interaction. Every catalog supplies the same display rows to `ModelPickerList`. It reports the
+- `ModelPickerSheet` and `ModelPickerSearch` adapt translated search and reset actions to CherryUI
+  `useSearchablePickerSheet` and `Picker.Search`. Every catalog supplies the same display rows to `ModelPickerList`. It reports the
   pressed row key through `onPressRow`; the caller resolves the model or action. A row's optional
   selection ID associates it with the current selection. Account actions have a row key but no
   selection ID, so they remain available at the multi-select limit. The local catalog adapter
   supplies account offers and badges. Remote chat supplies the desktop catalog, including the
   inherited Agent default and additional pages, and uses built-in artwork for remote providers.
 - `ModelPickerIcon` renders model identity used by picker consumers.
-- `ModelSearchControls` composes the shared controlled `InlineSearch`: native in the iOS header and
+- `ModelSearchControls` composes `Picker.Filters` with the controlled `InlineSearch`: native in the iOS header and
   embedded in the Android controls frame. The drawer's `chat` and `usage` variants add the two
   high-value model traits (`Free` and `Vision`) as row badges and a compact filter menu. The
   default variant keeps the picker neutral.

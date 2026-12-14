@@ -1,28 +1,21 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { createRef, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
-import { withSpring, withTiming } from 'react-native-reanimated';
+import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { pressMotion, spring } from '../../../motion';
+import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 
 let mockReducedMotion = false;
-
-jest.mock('../../button/use-button-reduced-motion', () => ({
-  useButtonReducedMotion: () => mockReducedMotion,
-}));
-
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = require('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
 
 jest.mock('uniwind', () => ({
   useCSSVariable: (names: string[]) => {
@@ -42,32 +35,9 @@ jest.mock('uniwind', () => ({
   ),
 }));
 
-// `Composer.Menu` reaches for the portal, and heroui ships ESM that jest's
-// transform whitelist does not cover. A plain host is enough here — the menu's
-// own suite is where the portal behavior is pinned.
-jest.mock('heroui-native/portal', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-
-  return {
-    Portal: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement(View, null, children),
-  };
-});
-
-// Harmless when Metro/jest resolves the Android surface instead: mocking a
-// module nothing imports is a no-op.
-jest.mock('expo-glass-effect', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-
-  return {
-    GlassView: ({ children, ...props }: { children?: React.ReactNode }) =>
-      React.createElement(View, { ...props, testID: 'glass-view' }, children),
-    isGlassEffectAPIAvailable: () => false,
-    isLiquidGlassAvailable: () => false,
-  };
-});
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
@@ -76,18 +46,12 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
-    // `bezier` and the interpolation helpers are `Composer.Menu`'s, which the
-    // root pulls in even when nothing renders a menu.
-    Easing: { bezier: () => 'bezier', ease: 'ease', inOut: (easing: unknown) => easing },
-    Extrapolation: { CLAMP: 'clamp' },
+    ...jest.requireActual('react-native-reanimated/src/interpolation'),
+    Easing: jest.requireActual('react-native').Easing,
     ReduceMotion: { Never: 'never', System: 'system' },
-    interpolate: (value: number, _input: number[], output: number[]) =>
-      output[0]! + (output[1]! - output[0]!) * value,
-    runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
     useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (read: () => unknown) => ({ get: read }),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) =>
       React.useRef({
         get() {
@@ -130,14 +94,8 @@ describe('Composer', () => {
     return renderer!;
   }
 
-  // A testID matches both the component that declares it and the `Pressable` it
-  // renders; the innermost one carries what a tap actually hits.
   function press(tree: ReactTestRenderer, testID: string) {
-    const matches = tree.root
-      .findAllByProps({ testID })
-      .filter((node) => typeof node.props.onPress === 'function');
-    const button = matches[matches.length - 1]!;
-
+    const button = findPressTarget(tree, testID);
     act(() => {
       button.props.onPress();
     });
@@ -195,13 +153,8 @@ describe('Composer', () => {
       const props = { onChangeText: jest.fn(), onSend, onStop, testID: 'composer', value: 'Hello' };
       const tree = render(props);
       const icons = () =>
-        tree.root
-          .findAll(
-            (node) =>
-              node.type === View &&
-              node.props.className?.startsWith('absolute inset-0') &&
-              node.props.style?.opacity !== undefined,
-          )
+        findPressTarget(tree, 'composer-send')
+          .findAll((node) => node.type === View && node.props.style?.opacity !== undefined)
           .map((node) => node.props.style);
 
       expect(icons()).toEqual([
@@ -217,22 +170,28 @@ describe('Composer', () => {
       expect(onStop).toHaveBeenCalledTimes(1);
       expect(onSend).not.toHaveBeenCalled();
 
-      if (!reducedMotion) {
-        expect(withSpring).toHaveBeenLastCalledWith(1, spring.morph);
+      const config = { ...spring.morph, reduceMotion: ReduceMotion.Never };
+      if (reducedMotion) {
+        expect(withSpring).not.toHaveBeenCalled();
+      } else {
+        expect(withSpring).toHaveBeenLastCalledWith(1, config);
+        act(() => tree.update(<Composer {...props} streaming />));
       }
-      act(() => tree.update(<Composer {...props} streaming />));
       expect(icons()).toEqual([
         { opacity: 0, transform: [{ scale: 0.85 }] },
         { opacity: 1, transform: [{ scale: 1 }] },
       ]);
 
+      mockReducedMotion = !reducedMotion;
+      jest.mocked(withSpring).mockClear();
       act(() => tree.update(<Composer {...props} />));
       expect(pressSend(tree).props.accessibilityLabel).toBe('Send message');
       expect(onSend).toHaveBeenCalledTimes(1);
-      if (reducedMotion) {
+      if (mockReducedMotion) {
         expect(withSpring).not.toHaveBeenCalled();
+        expect(icons().map(({ opacity }) => opacity)).toEqual([1, 0]);
       } else {
-        expect(withSpring).toHaveBeenLastCalledWith(0, spring.morph);
+        expect(withSpring).toHaveBeenLastCalledWith(0, config);
       }
     },
   );
@@ -629,5 +588,34 @@ describe('Composer', () => {
     ).toThrow('Composer.Send must be rendered inside a Composer');
 
     consoleError.mockRestore();
+  });
+
+  it('resolves Composer.Input placeholder from text-muted-foreground with >=4.5:1 WCAG contrast', () => {
+    render({ children: <Composer.Input placeholder="Write a message" testID="composer-input" /> });
+    expect(useResolveClassNames as jest.Mock).toHaveBeenCalledWith('text-muted-foreground');
+    expect(useResolveClassNames as jest.Mock).not.toHaveBeenCalledWith('text-foreground-tertiary');
+
+    const css = readFileSync(
+      path.resolve(__dirname, '../../../../../design-tokens/src/styles/native.css'),
+      'utf8',
+    );
+    const parseL = (block: string, token: string): number => {
+      const m = block.match(new RegExp(`${token}:\\s*oklch\\(([0-9.]+)\\s+0\\s+0\\)`));
+      if (!m) throw new Error(`Missing achromatic oklch token ${token}`);
+      return Number(m[1]) ** 3;
+    };
+    const contrast = (y1: number, y2: number) =>
+      (Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05);
+
+    const lightBlock = css.slice(css.indexOf('@variant light'), css.indexOf('@variant dark'));
+    const darkBlock = css.slice(css.indexOf('@variant dark'));
+    expect(lightBlock).toContain('--muted-foreground: var(--gray-900);');
+    expect(darkBlock).toContain('--muted-foreground: var(--gray-900);');
+    expect(
+      contrast(parseL(lightBlock, '--background-100'), parseL(lightBlock, '--gray-900')),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(parseL(darkBlock, '--gray-100'), parseL(darkBlock, '--gray-900')),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });

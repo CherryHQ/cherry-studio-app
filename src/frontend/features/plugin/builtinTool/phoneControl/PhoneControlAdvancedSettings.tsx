@@ -1,8 +1,8 @@
-import { DisclosureChevron, Section, useToast } from '@cherrystudio/ui/components';
+import { DisclosureChevron, Section, Typography, useToast } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -83,17 +83,17 @@ export function PhoneControlAdvancedSettings({
   };
   const oemSettings = getOemBackgroundItem(check?.oemFamily, t);
   const permission = (ready: boolean | undefined) => (
-    <Text className="text-sm text-muted-foreground">
+    <Typography.Description>
       {ready === undefined
         ? t('phoneControl.selfCheck.unchecked')
         : ready
           ? t('phoneControl.selfCheck.ready')
           : t('phoneControl.selfCheck.missing')}
-    </Text>
+    </Typography.Description>
   );
 
   return (
-    <View className="gap-3">
+    <ContentStack gap="item">
       <Section variant="plain">
         <Section.Item
           accessibilityState={{ expanded }}
@@ -161,6 +161,6 @@ export function PhoneControlAdvancedSettings({
           </Section>
         </>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

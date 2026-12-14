@@ -1,4 +1,4 @@
-import { AppState, type AppStateStatus, Text } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -36,7 +36,14 @@ jest.mock('@/frontend/hooks/phoneControl', () => ({
   }),
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useFocusedBackPress: jest.fn() }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => ['green', 'white'] }));
+jest.mock('@test/cherry-ui/use-theme-color', () => ({
+  useThemeColor: () => ['primary', 'outline'],
+}));
+jest.mock('@test/cherry-ui/image', () => ({ Image: 'Image' }));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/background-press', () => ({ BackgroundPressExclusion: 'Exclusion' }));
+jest.mock('@test/cherry-ui/surface', () => ({ Surface: 'Surface' }));
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 
 const mockShareApi = { get: jest.fn() };
 const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
@@ -133,9 +140,6 @@ const notifyTestStore = () => {
   testListeners.forEach((listener) => listener());
 };
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
   useNavigationDockClearance: () => mockDockClearance,
@@ -147,7 +151,10 @@ jest.mock('@cherrystudio/ui/components', () => ({
       jest.requireActual('react').createElement('Button', props, children),
     { Label: 'Label' },
   ),
-  Image: 'Image',
+  Chip: { Note: 'Note' },
+  FloatingPreviewDock: jest.requireActual('@cherrystudio/ui/components').FloatingPreviewDock,
+  GestureTargetPreview: jest.requireActual('@cherrystudio/ui/components').GestureTargetPreview,
+  SheetContent: { Fields: 'Fields' },
   BottomSheet: ({
     open,
     children,
@@ -158,10 +165,22 @@ jest.mock('@cherrystudio/ui/components', () => ({
     footer?: React.ReactNode;
   }) => (open ? jest.requireActual('react').createElement('Sheet', {}, children, footer) : null),
   useToast: () => ({ toast: { show: jest.fn() } }),
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+  InteractionCard: {
+    ComposerSlot: ({ children }: { children?: React.ReactNode }) => children,
+    ComposerStack: ({ children }: { children?: React.ReactNode }) => children,
+    Overlay: ({ children }: { children?: React.ReactNode }) => children,
+  },
+  NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),
-  composerContentGap: 24,
-  Composer: { Expansion: ({ children }: { children?: React.ReactNode }) => children },
+  getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+    .getComposerExtraBottomOffset,
+  Composer: {
+    Clearance: ({ children }: { children?: React.ReactNode }) => children,
+    Expansion: ({ children }: { children?: React.ReactNode }) => children,
+  },
   useComposerExpansion: () => null,
   ContentState: {
     Error: () => null,
@@ -170,12 +189,29 @@ jest.mock('@cherrystudio/ui/components', () => ({
   getComposerKeyboardStickyOffset: () => 26,
 }));
 
+jest.mock('@cherrystudio/ui/layout', () => {
+  const layout = jest.requireActual('@cherrystudio/ui/layout');
+  return {
+    dockMetrics: layout.dockMetrics,
+    FullScreenLayerProvider: layout.FullScreenLayerProvider,
+    ConversationFrame: layout.ConversationFrame,
+    useIsFullScreenLayerCoveringChrome: layout.useIsFullScreenLayerCoveringChrome,
+    ContentStack: 'Stack',
+    Inline: 'Inline',
+    StateRegion: layout.StateRegion,
+    FullScreenLayerHost: layout.FullScreenLayerHost,
+    useConversationLayout: layout.useConversationLayout,
+  };
+});
+
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
   Extrapolation: { CLAMP: 'clamp' },
   interpolate: () => 1,
   useAnimatedStyle: () => ({}),
+  useAnimatedReaction: jest.fn(),
+  useDerivedValue: (get: () => number) => ({ get }),
   useSharedValue: (initial: unknown) => {
     const { useRef } = jest.requireActual('react');
     return useRef({
@@ -199,9 +235,6 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Composer', () => ({
-  getComposerExtraBottomOffset: jest.requireActual(
-    '@/frontend/components/Composer/utils/composerDockOffset',
-  ).getComposerExtraBottomOffset,
   ComposerDismissArea: jest.requireActual(
     '@/frontend/components/Composer/components/ComposerDismissArea',
   ).ComposerDismissArea,
@@ -359,7 +392,6 @@ jest.mock('../components/ChatRouteResolver', () => ({
 
 jest.mock('../components/ChatWorkspace', () => ({
   AssistantMessageUsage: () => null,
-  ChatComposerClearance: ({ children }: { children?: React.ReactNode }) => children,
   ChatDraftState: () => null,
   ChatEmptyState: () => null,
   ChatWorkspace: (props: Record<string, unknown>) => {
@@ -387,7 +419,9 @@ describe('ChatScreen composer dock wiring', () => {
   let renderer: ReactTestRenderer | undefined;
 
   const visibleText = () =>
-    renderer!.root.findAllByType(Text).map((node) => String(node.props.children));
+    renderer!.root
+      .findAll((node) => typeof node.type === 'string' && typeof node.props.children === 'string')
+      .map((node) => node.props.children);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -998,7 +1032,7 @@ describe('ChatScreen composer dock wiring', () => {
       });
 
       expect(dockProps).toBeDefined();
-      expect(dockProps?.backgroundClassName).toBeUndefined();
+      expect(dockProps?.surface).toBeUndefined();
     },
   );
 });

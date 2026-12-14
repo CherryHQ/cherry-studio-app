@@ -1,8 +1,8 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, Section, Spinner } from '@cherrystudio/ui/components';
+import { Button, Section, Spinner, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useProviderAccount } from '@/frontend/appShell/account';
 import type { ProviderConfigurationAccount } from '@/frontend/types/providerConfiguration';
@@ -51,15 +51,15 @@ export function ProviderAccountSection({
             label={status.displayName ?? status.email ?? providerName}
             trailing={
               account.capabilities.balance ? (
-                <View className="flex-row items-center gap-1">
-                  <Text className="text-base tabular-nums text-muted-foreground">
+                <Inline gap="tight">
+                  <Typography.Body format="numeric" tone="muted">
                     {status.balance === null
                       ? '—'
                       : new Intl.NumberFormat(i18n.language, {
                           currency: status.balance.currency,
                           style: 'currency',
                         }).format(status.balance.amount)}
-                  </Text>
+                  </Typography.Body>
                   <Button
                     accessibilityLabel={t('settings.provider.account.refresh')}
                     disabled={state.busy || state.refreshing}
@@ -69,7 +69,7 @@ export function ProviderAccountSection({
                     size="sm"
                     variant="ghost"
                   />
-                </View>
+                </Inline>
               ) : undefined
             }
           />
@@ -116,10 +116,10 @@ export function ProviderAccountSection({
           label={t('settings.provider.account.deviceCode')}
           description={t('settings.provider.account.deviceCodeHint')}
           trailing={
-            <View className="flex-row items-center gap-1">
-              <Text selectable className="text-base font-semibold text-foreground">
+            <Inline gap="tight">
+              <Typography.Body selectable emphasis="strong">
                 {state.loginEvent.code}
-              </Text>
+              </Typography.Body>
               <Button
                 accessibilityLabel={t('common.copy')}
                 icon={<CopyIcon />}
@@ -127,7 +127,7 @@ export function ProviderAccountSection({
                 size="sm"
                 variant="ghost"
               />
-            </View>
+            </Inline>
           }
         />
       ) : null}

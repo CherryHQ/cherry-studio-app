@@ -1,6 +1,6 @@
-import { Button, Dialog } from '@cherrystudio/ui/components';
+import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import type { SshProfile } from '@/shared/data/types/ssh';
@@ -26,42 +26,42 @@ export function SshHostTrustDialog({
         if (!open) onClose();
       }}
     >
-      <ScrollView className="max-h-96" contentContainerClassName="gap-4">
-        <Text
+      <Dialog.Body gap="group">
+        <Typography.Compact
           selectable
-          className="font-mono text-sm text-foreground"
-        >{`${profile.username}@${profile.host}:${profile.port}`}</Text>
-        <Text className={changed ? 'text-sm text-destructive' : 'text-sm text-foreground'}>
+          format="code"
+        >{`${profile.username}@${profile.host}:${profile.port}`}</Typography.Compact>
+        <Typography.Compact tone={changed ? 'destructive' : 'default'}>
           {t(changed ? 'ssh.hostKey.warning' : 'ssh.trustDescription', {
             target: `${profile.host}:${profile.port}`,
             fingerprint: probe.fingerprint,
           })}
-        </Text>
+        </Typography.Compact>
         {changed ? (
-          <View className="flex-row gap-4">
-            <View className="min-w-0 flex-1 gap-2">
-              <Text className="text-sm text-foreground">{t('ssh.hostKey.previous')}</Text>
-              <Text selectable className="font-mono text-sm text-muted-foreground">
+          <Inline align="stretch" gap="group">
+            <ContentStack gap="compact" size="remaining">
+              <Typography.Compact>{t('ssh.hostKey.previous')}</Typography.Compact>
+              <Typography.Description selectable format="code">
                 {profile.fingerprint}
-              </Text>
-            </View>
-            <View className="min-w-0 flex-1 gap-2">
-              <Text className="text-sm text-foreground">{t('ssh.hostKey.new')}</Text>
-              <Text selectable className="font-mono text-sm text-destructive">
+              </Typography.Description>
+            </ContentStack>
+            <ContentStack gap="compact" size="remaining">
+              <Typography.Compact>{t('ssh.hostKey.new')}</Typography.Compact>
+              <Typography.Compact selectable format="code" tone="destructive">
                 {probe.fingerprint}
-              </Text>
-            </View>
-          </View>
+              </Typography.Compact>
+            </ContentStack>
+          </Inline>
         ) : null}
-      </ScrollView>
-      <View className="gap-2 pt-4">
+      </Dialog.Body>
+      <Dialog.Actions>
         <Button variant={changed ? 'destructive' : 'default'} onPress={onConfirm}>
           {t(changed ? 'ssh.hostKey.reviewed' : 'ssh.trust')}
         </Button>
         <Button variant="secondary" onPress={onClose}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

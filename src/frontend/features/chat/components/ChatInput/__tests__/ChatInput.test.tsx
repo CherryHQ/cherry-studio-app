@@ -27,7 +27,26 @@ let mockDraft = '';
 let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  BrandAvatar: {
+    Tile: (props: object) => jest.requireActual('react').createElement('BrandTile', props),
+  },
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
+
+  Composer: {
+    EditingBanner: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerEditingBanner,
+    Clear: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerClear,
+    IconStack: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerIconStack,
+  },
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   BottomSheet: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
@@ -99,6 +118,7 @@ const mockSshProfile = {
   id: '11111111-1111-4111-8111-111111111111',
   revision: '22222222-2222-4222-8222-222222222222',
 };
+let mockSshProfiles: (typeof mockSshProfile & { isEnabled: boolean; fingerprint?: string })[] = [];
 let mockSshTarget: { profile: typeof mockSshProfile } | null = null;
 let mockSshClearedContextId: string | undefined;
 const mockSshTargetListeners = new Set<() => void>();
@@ -161,7 +181,7 @@ jest.mock('@/frontend/hooks/ssh', () => ({
   ...jest.requireActual('@/frontend/hooks/ssh'),
   sshErrorLabel: () => 'ssh.error.connection',
   useSshAction: () => ({ busy: false }),
-  useSshProfiles: () => ({ data: [] }),
+  useSshProfiles: () => ({ data: mockSshProfiles }),
 }));
 jest.mock('@/frontend/components/Composer', () => ({
   useChatInputReasoningEffortSelection: () => ({
@@ -293,6 +313,7 @@ beforeEach(() => {
   mockSubscriptionCloud = undefined;
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
+  mockSshProfiles = [];
   mockSshTarget = null;
   mockSshClearedContextId = undefined;
   mockSshAvailable = false;
@@ -444,6 +465,25 @@ test('approval keeps the selected reply models and disables the clear button', a
   expect(clearButton.props.disabled).toBe(true);
   act(() => clearButton.props.onPress());
   expect(mockPickerApi.replyModels).toEqual(['p::m', 'p::next']);
+});
+
+test('the SSH picker names an unverified target and keeps it unavailable', () => {
+  mockSshProfiles = [{ ...mockSshProfile, isEnabled: true }];
+  act(() => {
+    renderer = create(
+      <ChatInputSshSheet
+        canClearDefault={false}
+        contextId="draft:unverified-ssh"
+        onClose={mockNoop}
+        onSelect={mockNoop}
+        open
+      />,
+    );
+  });
+  const row = renderer.root.findByProps({ testID: `chat-ssh-${mockSshProfile.id}` });
+  expect(row.props.accessibilityLabel).toContain(mockSshProfile.name);
+  expect(row.props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+  expect(row.findByProps({ children: 'ssh.untrusted' })).toBeDefined();
 });
 
 test('the SSH picker hides disconnect after the draft explicitly opts out', () => {

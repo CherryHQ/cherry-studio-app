@@ -46,7 +46,7 @@ export function AnchoredInfoPopover({
   placement,
   text,
   testID,
-  width,
+  width: requestedWidth,
 }: {
   anchor?: InfoPopoverAnchor;
   caption?: string;
@@ -58,8 +58,9 @@ export function AnchoredInfoPopover({
   placement?: 'above' | 'below';
   text: string;
   testID?: string;
-  width?: number;
+  width?: number | 'compact';
 }) {
+  const width = requestedWidth === 'compact' ? 272 : requestedWidth;
   const [retained, setRetained] = useState(
     anchor ? { anchor, text, caption, children, footer, width, placement } : undefined,
   );

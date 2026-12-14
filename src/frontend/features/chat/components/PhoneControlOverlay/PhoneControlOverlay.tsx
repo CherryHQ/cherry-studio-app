@@ -1,18 +1,15 @@
-import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
-import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   Button,
-  composerContentGap,
-  Image,
+  FloatingPreviewDock,
+  type FloatingPreviewDockProps,
+  Typography,
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { Fragment, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { usePhoneControl } from '@/frontend/hooks/phoneControl';
@@ -23,7 +20,7 @@ import { PhoneControlConfirmationSheet } from './PhoneControlConfirmationSheet';
 
 type PhoneControlOverlayProps = {
   sessionId?: string;
-  composerHeight?: SharedValue<number>;
+  composerHeight?: FloatingPreviewDockProps['composerHeight'];
 };
 
 export function PhoneControlOverlay({ sessionId, composerHeight }: PhoneControlOverlayProps) {
@@ -107,7 +104,7 @@ function AgentPip({
   notice,
 }: {
   appLabel: string;
-  composerHeight?: SharedValue<number>;
+  composerHeight?: FloatingPreviewDockProps['composerHeight'];
   isFocused: boolean;
   phone: ReturnType<typeof usePhoneControl>;
   notice: ReturnType<typeof taskNotice>;
@@ -115,8 +112,6 @@ function AgentPip({
   const { t } = useTranslation();
   const { toast } = useToast();
   const expansion = useComposerExpansion();
-  const dockLift = expansion?.meta.dockLift;
-  const { bottom } = useSafeAreaInsets();
   const { isRunning, run } = useAsyncAction();
   const { state, setPipState } = phone;
   const { pendingConfirmation, pipState, status } = state;
@@ -126,13 +121,6 @@ function AgentPip({
   const pipVisible = isFocused && !expansion?.state.isPresented && !pendingConfirmation;
   const expanded = pipVisible && !notice && pipState === 'expanded';
   useFocusedBackPress(collapse, expanded);
-
-  const anchorStyle = useAnimatedStyle(() => ({
-    bottom:
-      Math.max(bottom, composerHeight?.get() ?? 0) +
-      (composerHeight ? (dockLift?.get() ?? 0) : 0) +
-      composerContentGap,
-  }));
 
   const canUseMainScreen =
     waiting &&
@@ -177,210 +165,126 @@ function AgentPip({
       });
     }
   };
-  const stepLabel =
-    state.maxSteps == null
-      ? String(state.stepCount)
-      : t('phoneControl.overlay.stepProgress', '{{step}}/{{max}}', {
-          step: state.stepCount,
-          max: state.maxSteps,
-        });
-  const collapseLabel = t('phoneControl.overlay.collapse', 'Collapse');
-
   if (!pipVisible) return null;
+
+  const anchor = { composerHeight, dockLift: expansion?.meta.dockLift };
+  const close = () => setPipState('closed');
   if (notice) {
-    if (pipState === 'closed') return null;
+    return pipState === 'closed' ? null : (
+      <FloatingPreviewDock
+        {...anchor}
+        variant="notice"
+        message={t(notice)}
+        closeLabel={t('common.close')}
+        onClose={close}
+      />
+    );
+  }
+  if (pipState === 'closed') {
     return (
-      <Animated.View
-        className="absolute inset-x-4 z-20 flex-row items-center gap-2 rounded-2xl border border-border bg-card p-3"
-        style={anchorStyle}
-      >
-        <Text accessibilityLiveRegion="polite" className="flex-1 text-sm text-foreground">
-          {t(notice)}
-        </Text>
-        <Button
-          accessibilityLabel={t('common.close')}
-          icon={<XIcon />}
-          onPress={() => setPipState('closed')}
-          size="sm"
-          variant="ghost"
-        />
-      </Animated.View>
+      <FloatingPreviewDock
+        {...anchor}
+        variant="pill"
+        label={
+          waiting
+            ? t('phoneControl.overlay.needsYou', 'Needs you')
+            : t('phoneControl.overlay.show', 'Show screen')
+        }
+        tone={waiting ? 'warning' : undefined}
+        onPress={collapse}
+        testID="phone-control-pip-closed"
+      />
     );
   }
 
   const canTakeOver = status === 'running' && !!state.targetPackageName;
-  const preview = (
-    <ScreenPreview
-      expanded={expanded}
-      screenshot={state.latestScreenshotBase64}
-      onTakeOver={canTakeOver ? () => void runTaskAction() : undefined}
-      disabled={isRunning}
-    />
-  );
+  const card = {
+    ...anchor,
+    title: appLabel,
+    closeLabel: t('phoneControl.overlay.hide', 'Hide screen'),
+    onClose: close,
+    countLabel:
+      state.maxSteps == null
+        ? String(state.stepCount)
+        : t('phoneControl.overlay.stepProgress', '{{step}}/{{max}}', {
+            step: state.stepCount,
+            max: state.maxSteps,
+          }),
+    preview: {
+      screenshotBase64: state.latestScreenshotBase64,
+      accessibilityLabel: t('phoneControl.overlay.preview', 'Current phone screen'),
+      unavailableLabel: t('phoneControl.overlay.noPreview', 'Screen preview unavailable'),
+      action: canTakeOver
+        ? {
+            label: t('phoneControl.overlay.tapToTakeOver'),
+            disabled: isRunning,
+            onPress: () => void runTaskAction(),
+            testID: 'phone-control-preview-takeover',
+          }
+        : undefined,
+    },
+  };
+  if (!expanded) {
+    return (
+      <FloatingPreviewDock
+        {...card}
+        variant="collapsed"
+        expandLabel={t('phoneControl.overlay.expand', 'Expand {{app}} screen', { app: appLabel })}
+        onExpand={() => setPipState('expanded')}
+        testID="phone-control-pip-collapsed"
+      />
+    );
+  }
 
   return (
-    <View className="absolute inset-0 z-20" pointerEvents="box-none">
-      {expanded ? (
-        <Pressable accessible={false} className="absolute inset-0 bg-scrim/40" onPress={collapse} />
-      ) : null}
-      <Animated.View
-        className={
-          expanded
-            ? 'absolute inset-x-4 top-3 items-center justify-end'
-            : 'absolute inset-x-4 top-3 items-end justify-end'
-        }
-        pointerEvents="box-none"
-        style={anchorStyle}
-      >
-        {expanded ? (
-          <View
-            accessibilityViewIsModal
-            className="max-h-full w-[220px] max-w-full shrink overflow-hidden rounded-2xl border-[0.5px] border-border bg-card shadow-sm"
-            onAccessibilityEscape={collapse}
-            testID="phone-control-pip-expanded"
-          >
-            <View className="flex-row items-center justify-between gap-1 px-3">
-              <Text
-                className="min-w-0 flex-1 font-semibold text-sm text-foreground"
-                numberOfLines={2}
-              >
-                {appLabel}
-              </Text>
-              <Button
-                accessibilityLabel={t('phoneControl.overlay.hide', 'Hide screen')}
-                hitSlop={6}
-                icon={<XIcon />}
-                onPress={() => setPipState('closed')}
-                size="sm"
-                variant="ghost"
-              />
-            </View>
-            <ScrollView className="min-h-0 grow-0 shrink" contentContainerClassName="gap-2 pb-2">
-              {preview}
-              <View className="gap-2 px-3">
-                <View className="flex-row flex-wrap items-center justify-between gap-1">
-                  <Text
-                    className={
-                      waiting
-                        ? 'text-sm font-medium text-warning'
-                        : 'text-sm font-medium text-foreground'
-                    }
-                  >
-                    {waiting
-                      ? t('phoneControl.overlay.needsYou', 'Needs you')
-                      : status === 'paused'
-                        ? t('phoneControl.overlay.paused', 'Paused')
-                        : t('phoneControl.overlay.progress', 'In progress')}
-                  </Text>
-                  <StepPill label={stepLabel} />
-                </View>
-                {message || state.currentActionLabel ? (
-                  <Text className="text-sm text-foreground">
-                    {message ? t(message) : state.currentActionLabel}
-                  </Text>
-                ) : null}
-                {state.recentSteps.length > 0 ? <RecentSteps steps={state.recentSteps} /> : null}
-              </View>
-            </ScrollView>
-            <View className="flex-row flex-wrap justify-center gap-1.5 border-t-[0.5px] border-border px-2 py-2">
-              {canUseMainScreen ? (
-                <Button
-                  disabled={isRunning}
-                  onPress={() => void runTaskAction(true)}
-                  size="xs"
-                  testID="phone-control-resume-main"
-                >
-                  <Button.Label>{t('phoneControl.overlay.resumeMain')}</Button.Label>
-                </Button>
-              ) : null}
-              <Button onPress={collapse} size="xs" variant="secondary">
-                <Button.Label>{collapseLabel}</Button.Label>
-              </Button>
-              <Button
-                disabled={isRunning || status === 'confirming'}
-                onPress={() => void runTaskAction()}
-                variant={canUseMainScreen ? 'secondary' : 'default'}
-                size="xs"
-              >
-                <Button.Label>{taskActionLabel}</Button.Label>
-              </Button>
-              <Button
-                disabled={isRunning}
-                onPress={() => void stop()}
-                size="xs"
-                variant="secondary"
-              >
-                <Button.Label>{t('phoneControl.overlay.stop', 'Stop')}</Button.Label>
-              </Button>
-            </View>
-          </View>
-        ) : pipState === 'closed' ? (
-          <ClosedPip onPress={collapse} waiting={waiting} />
-        ) : (
-          <View className="w-24 overflow-hidden rounded-xl border-[0.5px] border-border bg-card shadow-sm">
-            <View className="flex-row items-center gap-0.5 pl-2">
-              <Text
-                className="min-w-0 flex-1 font-medium text-xs text-foreground"
-                numberOfLines={1}
-              >
-                {appLabel}
-              </Text>
-              <Button
-                accessibilityLabel={t('phoneControl.overlay.hide', 'Hide screen')}
-                hitSlop={4}
-                icon={<XIcon />}
-                onPress={() => setPipState('closed')}
-                size="xs"
-                variant="ghost"
-              />
-            </View>
-            {canTakeOver ? preview : null}
-            <Pressable
-              accessibilityLabel={t('phoneControl.overlay.expand', 'Expand {{app}} screen', {
-                app: appLabel,
-              })}
-              accessibilityRole="button"
-              className="active:opacity-80"
-              onPress={() => setPipState('expanded')}
-              testID="phone-control-pip-collapsed"
+    <FloatingPreviewDock
+      {...card}
+      variant="expanded"
+      onCollapse={collapse}
+      testID="phone-control-pip-expanded"
+      status={
+        <Typography.Compact emphasis="medium" tone={waiting ? 'warning' : 'default'}>
+          {waiting
+            ? t('phoneControl.overlay.needsYou', 'Needs you')
+            : status === 'paused'
+              ? t('phoneControl.overlay.paused', 'Paused')
+              : t('phoneControl.overlay.progress', 'In progress')}
+        </Typography.Compact>
+      }
+      actions={
+        <>
+          {canUseMainScreen ? (
+            <Button
+              disabled={isRunning}
+              onPress={() => void runTaskAction(true)}
+              size="xs"
+              testID="phone-control-resume-main"
             >
-              {!canTakeOver ? preview : null}
-              <View className="min-h-12 flex-row items-center justify-center gap-1 px-1 py-1">
-                <MonitorIcon className="size-4 text-muted-foreground" />
-                <StepPill label={stepLabel} />
-              </View>
-            </Pressable>
-          </View>
-        )}
-      </Animated.View>
-    </View>
-  );
-}
-
-function ClosedPip({ onPress, waiting }: { onPress: () => void; waiting: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      className={`min-h-12 flex-row items-center gap-2 rounded-full border-[0.5px] bg-card px-3 py-2 shadow-sm active:bg-secondary ${waiting ? 'border-warning' : 'border-border'}`}
-      onPress={onPress}
-      testID="phone-control-pip-closed"
+              <Button.Label>{t('phoneControl.overlay.resumeMain')}</Button.Label>
+            </Button>
+          ) : null}
+          <Button onPress={collapse} size="xs" variant="secondary">
+            <Button.Label>{t('phoneControl.overlay.collapse', 'Collapse')}</Button.Label>
+          </Button>
+          <Button
+            disabled={isRunning || status === 'confirming'}
+            onPress={() => void runTaskAction()}
+            variant={canUseMainScreen ? 'secondary' : 'default'}
+            size="xs"
+          >
+            <Button.Label>{taskActionLabel}</Button.Label>
+          </Button>
+          <Button disabled={isRunning} onPress={() => void stop()} size="xs" variant="secondary">
+            <Button.Label>{t('phoneControl.overlay.stop', 'Stop')}</Button.Label>
+          </Button>
+        </>
+      }
     >
-      {waiting ? (
-        <View className="size-1.5 rounded-full bg-warning" />
-      ) : (
-        <MonitorIcon className="size-4 text-muted-foreground" />
-      )}
-      <Text
-        className={
-          waiting ? 'font-medium text-sm text-warning' : 'font-medium text-sm text-foreground'
-        }
-      >
-        {waiting
-          ? t('phoneControl.overlay.needsYou', 'Needs you')
-          : t('phoneControl.overlay.show', 'Show screen')}
-      </Text>
-    </Pressable>
+      {message || state.currentActionLabel ? (
+        <Typography.Compact>{message ? t(message) : state.currentActionLabel}</Typography.Compact>
+      ) : null}
+      {state.recentSteps.length > 0 ? <RecentSteps steps={state.recentSteps} /> : null}
+    </FloatingPreviewDock>
   );
 }
 
@@ -399,85 +303,22 @@ const STEP_ACTION_KEYS = {
 function RecentSteps({ steps }: { steps: PhoneControlState['recentSteps'] }) {
   const { t } = useTranslation();
   return (
-    <View className="gap-1">
-      <Text className="font-medium text-xs text-muted-foreground">
+    <ContentStack gap="tight">
+      <Typography.Caption emphasis="medium">
         {t('phoneControl.overlay.recentSteps', 'Recent steps')}
-      </Text>
+      </Typography.Caption>
       {steps.slice(-3).map(({ action, detail, failed, stepIndex }) => {
         const [key, fallback] = STEP_ACTION_KEYS[action];
         return (
-          <Text className="text-xs text-muted-foreground" key={stepIndex} numberOfLines={2}>
+          <Typography.Caption key={stepIndex} numberOfLines={2}>
             {failed
               ? t('phoneControl.overlay.stepFailed', { action: t(key, fallback) })
               : action === 'launch_app'
                 ? t(key, fallback)
                 : detail || t(key, fallback)}
-          </Text>
+          </Typography.Caption>
         );
       })}
-    </View>
-  );
-}
-
-function StepPill({ label }: { label: string }) {
-  return (
-    <View className="rounded-full bg-secondary px-2 py-0.5">
-      <Text className="font-mono text-xs text-muted-foreground">{label}</Text>
-    </View>
-  );
-}
-
-function ScreenPreview({
-  expanded,
-  screenshot,
-  onTakeOver,
-  disabled,
-}: {
-  expanded: boolean;
-  screenshot: string | null;
-  onTakeOver?: () => void;
-  disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const label = t('phoneControl.overlay.noPreview', 'Screen preview unavailable');
-  const content = (
-    <View
-      className={`${expanded ? 'h-52' : 'h-32'} items-center justify-center gap-1 bg-secondary`}
-    >
-      {screenshot ? (
-        <Image
-          accessible={expanded && !onTakeOver}
-          accessibilityLabel={t('phoneControl.overlay.preview', 'Current phone screen')}
-          cachePolicy="none"
-          className="size-full"
-          contentFit="contain"
-          source={`data:image/jpeg;base64,${screenshot}`}
-        />
-      ) : (
-        <>
-          <MonitorIcon
-            className={expanded ? 'size-7 text-muted-foreground' : 'size-5 text-muted-foreground'}
-          />
-          {expanded ? (
-            <Text className="px-2 text-center text-xs text-muted-foreground">{label}</Text>
-          ) : null}
-        </>
-      )}
-    </View>
-  );
-  if (!onTakeOver) return content;
-  const hint = t('phoneControl.overlay.tapToTakeOver');
-  return (
-    <Pressable
-      accessibilityLabel={hint}
-      accessibilityRole="button"
-      className="active:opacity-80"
-      disabled={disabled}
-      onPress={onTakeOver}
-      testID="phone-control-preview-takeover"
-    >
-      {content}
-      <Text className="px-1 pt-1 text-center text-xs font-medium text-primary">{hint}</Text>
-    </Pressable>
+    </ContentStack>
   );
 }

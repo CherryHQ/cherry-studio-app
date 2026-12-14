@@ -1,7 +1,8 @@
-import { Button, Input, TextField } from '@cherrystudio/ui/components';
+import { Button, Input, TextField, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { PhoneControlModule } from '@/shared/contracts/phoneControl';
@@ -72,7 +73,7 @@ export function WirelessPairingForm({
   };
 
   return (
-    <View className="gap-4">
+    <ContentStack gap="group">
       <TextField disabled={isRunning}>
         <TextField.Label>{codeLabel}</TextField.Label>
         <Input
@@ -132,10 +133,10 @@ export function WirelessPairingForm({
         <Button.Label>{t('phoneControl.setup.pairing.reset')}</Button.Label>
       </Button>
       {error !== null ? (
-        <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+        <Typography.Description accessibilityLiveRegion="polite">
           {t(pairingErrorKey(error))}
-        </Text>
+        </Typography.Description>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

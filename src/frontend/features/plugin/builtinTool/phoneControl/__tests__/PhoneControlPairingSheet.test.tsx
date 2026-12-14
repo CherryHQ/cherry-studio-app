@@ -1,4 +1,3 @@
-import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { PhoneControlState } from '@/shared/contracts/phoneControl';
@@ -17,7 +16,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, params?: { seconds: number }) => params?.seconds ?? key,
+    t: (key: string, params?: { seconds: number }) => (params ? `${key} ${params.seconds}` : key),
   }),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -28,16 +27,28 @@ jest.mock('@cherrystudio/ui/components', () => ({
     { Label: 'Label' },
   ),
   DisclosureChevron: 'Chevron',
-  Section: { Item: 'Item' },
-  Surface: 'Surface',
+  Chip: { Tag: 'Tag' },
+  Glyph: 'Glyph',
+  Section: { Item: 'Item', Callout: 'Callout' },
+  SheetContent: 'SheetContent',
+  Spinner: 'Spinner',
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   useToast: () => ({ toast: { show: jest.fn() } }),
+}));
+jest.mock('@cherrystudio/ui/layout', () => ({
+  CardContainer: 'Card',
+  ContentStack: 'Stack',
+  Inline: 'Inline',
 }));
 jest.mock('../WirelessPairingForm', () => ({ WirelessPairingForm: () => null }));
 
 test('expires the USB command and starts a new 120-second window only after a manual refresh', async () => {
   jest.useFakeTimers();
   let renderer: ReactTestRenderer | undefined;
-  const text = () => renderer!.root.findAllByType(Text).map((node) => String(node.props.children));
+  const text = () =>
+    renderer!.root
+      .findAll((node) => typeof node.type === 'string' && typeof node.props.children === 'string')
+      .map((node) => node.props.children);
   const state = {
     pairingStatus: { phase: 'failed', message: 'helper_attach_failed', updatedAt: 1 },
     lastSelfCheck: null,
@@ -58,9 +69,9 @@ test('expires the USB command and starts a new 120-second window only after a ma
     });
     expect(text()).toContain('phoneControl.setup.pairing.helperFailed');
     expect(text()).toContain('first command');
-    expect(text()).toContain('120');
+    expect(text()).toContain('phoneControl.helper.validFor 120');
     act(() => jest.advanceTimersByTime(119_000));
-    expect(text()).toContain('1');
+    expect(text()).toContain('phoneControl.helper.validFor 1');
     act(() => jest.advanceTimersByTime(1000));
     expect(text()).not.toContain('first command');
     expect(text()).toContain('phoneControl.helper.expired');
@@ -69,7 +80,7 @@ test('expires the USB command and starts a new 120-second window only after a ma
       renderer!.root.findByProps({ testID: 'phone-control-usb-refresh' }).props.onPress();
     });
     expect(text()).toContain('new command');
-    expect(text()).toContain('120');
+    expect(text()).toContain('phoneControl.helper.validFor 120');
     expect(text()).not.toContain('phoneControl.helper.expired');
   } finally {
     act(() => renderer?.unmount());

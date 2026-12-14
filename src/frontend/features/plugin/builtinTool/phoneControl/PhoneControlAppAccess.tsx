@@ -1,7 +1,14 @@
-import { BottomSheet, Section, Spinner, useToast } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  DirectoryList,
+  Section,
+  Spinner,
+  Typography,
+  useToast,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Text, View } from 'react-native';
 
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { usePreference } from '@/frontend/data';
@@ -60,7 +67,7 @@ export function PhoneControlAppAccess({
         }}
         showChevron
         testID="phone-control-blocked-apps"
-        trailing={<Text className="text-sm text-muted-foreground">{summary}</Text>}
+        trailing={<Typography.Description>{summary}</Typography.Description>}
       />
       <BottomSheet
         avoidKeyboard
@@ -70,51 +77,50 @@ export function PhoneControlAppAccess({
         size="large"
         title={t('phoneControl.appAccess.blockedApps')}
       >
-        <View className="flex-1 gap-3 px-4 pt-2">
-          <Text className="text-sm text-muted-foreground">
-            {t('phoneControl.appAccess.description')}
-          </Text>
-          <InlineSearch layout="embedded" onChangeText={setQuery} value={query} />
-          {load.isRunning ? (
-            <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2 py-3">
-              <Spinner size="sm" />
-              <Text className="shrink text-sm text-muted-foreground">
-                {t('phoneControl.appAccess.loading')}
-              </Text>
-            </View>
-          ) : apps === 'failed' ? (
-            <Section.Item
-              description={t('phoneControl.appAccess.loadFailed')}
-              label={t('common.retry')}
-              onPress={refresh}
-            />
-          ) : (
-            <FlatList
-              data={results}
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={(app) => app.packageName}
-              renderItem={({ item }) => (
-                <Section.SwitchItem
-                  inset="none"
-                  description={item.packageName}
-                  disabled={save.isRunning}
-                  label={item.label}
-                  onValueChange={(value) => void changeAccess(item.packageName, value)}
-                  value={blocked.includes(item.packageName)}
-                />
-              )}
-              ListEmptyComponent={
-                <Text className="py-3 text-sm text-muted-foreground">
-                  {t(
-                    isFiltering
-                      ? 'phoneControl.appAccess.noMatches'
-                      : 'phoneControl.appAccess.empty',
-                  )}
-                </Text>
-              }
-            />
-          )}
-        </View>
+        <PageContainer flex>
+          <ContentStack size="viewport" gap="item">
+            <Typography.Description>
+              {t('phoneControl.appAccess.description')}
+            </Typography.Description>
+            <InlineSearch layout="embedded" onChangeText={setQuery} value={query} />
+            {load.isRunning ? (
+              <Inline accessibilityLiveRegion="polite" gap="compact">
+                <Spinner size="sm" />
+                <Typography.Description fit="shrink">
+                  {t('phoneControl.appAccess.loading')}
+                </Typography.Description>
+              </Inline>
+            ) : apps === 'failed' ? (
+              <Section.Item
+                description={t('phoneControl.appAccess.loadFailed')}
+                label={t('common.retry')}
+                onPress={refresh}
+              />
+            ) : results.length === 0 ? (
+              <Typography.Description>
+                {t(
+                  isFiltering ? 'phoneControl.appAccess.noMatches' : 'phoneControl.appAccess.empty',
+                )}
+              </Typography.Description>
+            ) : (
+              <DirectoryList
+                data={results}
+                extraData={{ blocked, saving: save.isRunning }}
+                keyExtractor={(app) => app.packageName}
+                renderItem={({ item }) => (
+                  <Section.SwitchItem
+                    inset="none"
+                    description={item.packageName}
+                    disabled={save.isRunning}
+                    label={item.label}
+                    onValueChange={(value) => void changeAccess(item.packageName, value)}
+                    value={blocked.includes(item.packageName)}
+                  />
+                )}
+              />
+            )}
+          </ContentStack>
+        </PageContainer>
       </BottomSheet>
     </>
   );

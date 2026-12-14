@@ -1,11 +1,10 @@
-import { Section, useAlert, useToast } from '@cherrystudio/ui/components';
+import { Section, useAlert, useToast, Typography } from '@cherrystudio/ui/components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import {
   backupContentNoticeKey,
@@ -73,7 +72,7 @@ export function DataScreen() {
   };
 
   return (
-    <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.data.title') }}>
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.data.title') }}>
       <Section
         title={t('backup.title')}
         footer={t(available ? backupContentNoticeKey() : 'backup.unavailable')}
@@ -100,7 +99,7 @@ export function DataScreen() {
           testID="settings-data-cloud-webdav"
           trailing={
             cloudSettings?.webdav ? (
-              <Text className="text-muted-foreground">{t('backup.cloud.configured')}</Text>
+              <Typography.Span tone="muted">{t('backup.cloud.configured')}</Typography.Span>
             ) : undefined
           }
         />
@@ -112,7 +111,7 @@ export function DataScreen() {
           testID="settings-data-cloud-s3"
           trailing={
             cloudSettings?.s3 ? (
-              <Text className="text-muted-foreground">{t('backup.cloud.configured')}</Text>
+              <Typography.Span tone="muted">{t('backup.cloud.configured')}</Typography.Span>
             ) : undefined
           }
         />
@@ -193,9 +192,9 @@ function StorageSection({
         testID="settings-data-clear-runtime-cache"
         trailing={
           size === undefined ? undefined : (
-            <Text className="text-muted-foreground">
+            <Typography.Span tone="muted">
               {formatStorageSize(size, t, i18n.language)}
-            </Text>
+            </Typography.Span>
           )
         }
       />

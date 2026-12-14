@@ -13,7 +13,14 @@ const uiSourceRoot = path.join(repoRoot, 'packages/ui/src');
 
 // Add a package here when it becomes a platform UI implementation dependency. Product source must
 // then use a CherryUI wrapper or a narrow, documented semantic-gateway exemption.
-const platformUiPackages = ['@expo/ui', 'expo-glass-effect', 'heroui-native'];
+const platformUiPackages = [
+  '@expo/ui',
+  '@shopify/react-native-skia',
+  'expo-blur',
+  'expo-glass-effect',
+  'expo-linear-gradient',
+  'heroui-native',
+];
 
 /**
  * App-shell and semantic-gateway imports that intentionally sit outside CherryUI.
@@ -24,9 +31,17 @@ const platformImportExemptions: Record<string, Record<string, string>> = {
     'heroui-native/provider':
       'app root host: mounts the provider once around the complete application tree',
   },
-  'src/frontend/utils/constants.ts': {
-    'expo-glass-effect':
-      'navigation gateway: exposes one capability boolean without leaking provider types',
+  'src/backend/services/file/renderEditedImage.ts': {
+    '@shopify/react-native-skia':
+      'file editing gateway: renders and encodes the edited image at source resolution',
+  },
+  'src/frontend/appShell/fileExport/prepareImageExport.ts': {
+    '@shopify/react-native-skia':
+      'image export gateway: composites the export signature into an offscreen bitmap',
+  },
+  'src/frontend/appShell/sharing/preview/utils/stitchCapturedPngPages.ts': {
+    '@shopify/react-native-skia':
+      'share export gateway: stitches captured PNG tiles into one offscreen image',
   },
 };
 
@@ -252,10 +267,16 @@ async function checkPrivateAdapters() {
   for (const file of productionFiles) {
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
     for (const { line, specifier } of getModuleReferences(file, source)) {
       if (specifier === 'heroui-native') {
         violations.push(
           `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
+        );
+      }
+      if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier} inside a zero-Skia contract/base UI boundary`,
         );
       }
     }
@@ -318,9 +339,71 @@ async function checkPrivateAdapters() {
   }
 }
 
+async function checkUiCapabilities() {
+  const docPath = 'docs/references/ui-capabilities.md';
+  const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
+  const violations: string[] = [];
+
+  for (const [heading, entryPoint] of [
+    ['Components', 'components/index.ts'],
+    ['Materials', 'materials/index.ts'],
+    ['Layout', 'layout/index.ts'],
+    ['Motion', 'motion/index.ts'],
+    ['Motion Preferences', 'motion-preferences.ts'],
+    ['Haptics', 'haptics.ts'],
+  ]) {
+    const file = path.join(uiSourceRoot, entryPoint);
+    const sourceFile = createSourceFile(file, await readFile(file, 'utf8'));
+    const exported = new Set<string>();
+
+    for (const node of sourceFile.statements) {
+      if (ts.isExportDeclaration(node)) {
+        const clause = node.exportClause;
+        if (node.isTypeOnly || !clause || !ts.isNamedExports(clause)) continue;
+        for (const specifier of clause.elements) {
+          if (!specifier.isTypeOnly) exported.add(specifier.name.text);
+        }
+        continue;
+      }
+
+      const declarations = ts.isVariableStatement(node)
+        ? node.declarationList.declarations
+        : [node];
+      for (const declaration of declarations) {
+        if (!ts.isVariableDeclaration(declaration) && !ts.isDeclarationStatement(declaration))
+          continue;
+        const flags = ts.getCombinedModifierFlags(declaration);
+        if (!(flags & ts.ModifierFlags.Export) || flags & ts.ModifierFlags.Ambient) continue;
+        if (ts.isInterfaceDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration))
+          continue;
+        if (declaration.name && ts.isIdentifier(declaration.name))
+          exported.add(declaration.name.text);
+      }
+    }
+
+    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
+    const documented = new Set(
+      Array.from(section.matchAll(/^\|[^|\r\n]*\|([^|\r\n]*)\|/gm), ([, cell]) =>
+        Array.from(cell.matchAll(/`([^`]+)`/g), ([, name]) => name),
+      ).flat(),
+    );
+    const missing = [...exported].filter((name) => !documented.has(name)).sort();
+    const stale = [...documented].filter((name) => !exported.has(name)).sort();
+    if (missing.length) violations.push(`${heading}: add ${missing.join(', ')}`);
+    if (stale.length) violations.push(`${heading}: remove ${stale.join(', ')}`);
+  }
+
+  if (violations.length) {
+    throw new Error(
+      `[ui-boundaries] update the Public exports column in ${docPath}:\n${violations.join('\n')}`,
+    );
+  }
+}
+
 async function main() {
   await checkAppImports();
   await checkPrivateAdapters();
+  await checkUiCapabilities();
   process.stdout.write('UI platform boundaries are current.\n');
 }
 

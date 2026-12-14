@@ -1,6 +1,5 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { Text } from 'react-native';
 
 import { useMcpAppConversation } from '@/frontend/components/McpApp';
 import { McpResourcePreview } from '@/frontend/components/McpContent';
@@ -20,11 +19,7 @@ export function McpResourceLink({
   const [resource, setResource] = useState<McpResourceReference>();
   // Imported local artifacts already have their own file cards; never send their refs to a server.
   if (!conversation || uri.startsWith('cherry://file/'))
-    return (
-      <Text className="text-base text-foreground" selectable>
-        {label}
-      </Text>
-    );
+    return <Typography.Body selectable>{label}</Typography.Body>;
   return (
     <>
       <Button size="sm" variant="secondary" onPress={() => setResource({ source, uri })}>

@@ -5,13 +5,16 @@ import {
   DisclosureChevron,
   Section,
   Spinner,
-  Surface,
+  Chip,
+  Glyph,
+  SheetContent,
+  Typography,
   useToast,
 } from '@cherrystudio/ui/components';
+import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -114,7 +117,7 @@ export function PhoneControlPairingSheet({
     </Button>
   );
   const fallback = (
-    <View className="gap-3">
+    <ContentStack gap="item">
       <Section.Item
         inset="none"
         accessibilityState={{ expanded: manual }}
@@ -133,7 +136,7 @@ export function PhoneControlPairingSheet({
           />
         </>
       ) : null}
-    </View>
+    </ContentStack>
   );
 
   return (
@@ -153,59 +156,52 @@ export function PhoneControlPairingSheet({
       size="large"
       title={t('phoneControl.guided.title')}
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="gap-4 px-5 pt-2 pb-6"
-      >
-        {connected ? (
-          <Surface shape="card" className="p-5">
-            <View accessibilityLiveRegion="polite" className="flex-row items-center gap-3">
-              <CheckIcon className="size-6 text-success" />
-              <View className="min-w-0 flex-1 gap-1">
-                <Text className="text-lg font-semibold text-foreground">
-                  {t('phoneControl.helper.connected')}
-                </Text>
-                <Text className="text-sm text-muted-foreground">
-                  {t('phoneControl.guided.success')}
-                </Text>
-              </View>
-            </View>
-          </Surface>
-        ) : null}
-        {initialManual ? fallback : null}
-        {!connected ? (
-          <>
-            <PairingStep number={1} title={t('phoneControl.guided.enableWireless')}>
-              {openSettingsButton}
-            </PairingStep>
-            <PairingStep number={2} title={t('phoneControl.guided.chooseCode')}>
-              <Text className="text-sm text-muted-foreground">
-                {t('phoneControl.guided.notification')}
-              </Text>
-            </PairingStep>
-            <PairingStep number={3} title={t('phoneControl.guided.status')}>
-              <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2">
-                {busy ? <Spinner size="sm" /> : null}
-                <Text
-                  className={
-                    failed ? 'shrink text-sm text-warning' : 'shrink text-sm text-foreground'
-                  }
-                >
-                  {t(statusKey)}
-                </Text>
-              </View>
-              {needsManual &&
-              message !== 'notifications_unavailable' &&
-              statusKey !== 'phoneControl.guided.manualHint' ? (
-                <Text className="text-sm text-muted-foreground">
-                  {t('phoneControl.guided.manualHint')}
-                </Text>
-              ) : null}
-            </PairingStep>
-          </>
-        ) : null}
-        {!initialManual ? fallback : null}
-      </ScrollView>
+      <SheetContent layout="reading">
+        <ContentStack gap="group">
+          {connected ? (
+            <CardContainer padding="lg">
+              <Inline accessibilityLiveRegion="polite" gap="item">
+                <Glyph icon={CheckIcon} size="action" tone="success" />
+                <ContentStack gap="tight" size="remaining">
+                  <Typography.Heading>{t('phoneControl.helper.connected')}</Typography.Heading>
+                  <Typography.Description>
+                    {t('phoneControl.guided.success')}
+                  </Typography.Description>
+                </ContentStack>
+              </Inline>
+            </CardContainer>
+          ) : null}
+          {initialManual ? fallback : null}
+          {!connected ? (
+            <>
+              <PairingStep number={1} title={t('phoneControl.guided.enableWireless')}>
+                {openSettingsButton}
+              </PairingStep>
+              <PairingStep number={2} title={t('phoneControl.guided.chooseCode')}>
+                <Typography.Description>
+                  {t('phoneControl.guided.notification')}
+                </Typography.Description>
+              </PairingStep>
+              <PairingStep number={3} title={t('phoneControl.guided.status')}>
+                <Inline accessibilityLiveRegion="polite" gap="compact">
+                  {busy ? <Spinner size="sm" /> : null}
+                  <Typography.Compact fit="shrink" tone={failed ? 'warning' : 'default'}>
+                    {t(statusKey)}
+                  </Typography.Compact>
+                </Inline>
+                {needsManual &&
+                message !== 'notifications_unavailable' &&
+                statusKey !== 'phoneControl.guided.manualHint' ? (
+                  <Typography.Description>
+                    {t('phoneControl.guided.manualHint')}
+                  </Typography.Description>
+                ) : null}
+              </PairingStep>
+            </>
+          ) : null}
+          {!initialManual ? fallback : null}
+        </ContentStack>
+      </SheetContent>
     </BottomSheet>
   );
 }
@@ -220,19 +216,17 @@ function PairingStep({
   children: ReactNode;
 }) {
   return (
-    <Surface className="p-4">
-      <View className="flex-row items-start gap-3">
-        <View className="min-h-7 min-w-7 items-center justify-center rounded-full bg-secondary px-1">
-          <Text className="text-sm font-semibold text-foreground">{number}</Text>
-        </View>
-        <View className="min-w-0 flex-1 gap-2">
-          <Text accessibilityRole="header" className="text-base font-semibold text-foreground">
+    <CardContainer>
+      <Inline align="start" gap="item">
+        <Chip.Tag>{number}</Chip.Tag>
+        <ContentStack gap="compact" size="remaining">
+          <Typography.Body accessibilityRole="header" emphasis="strong">
             {title}
-          </Text>
+          </Typography.Body>
           {children}
-        </View>
-      </View>
-    </Surface>
+        </ContentStack>
+      </Inline>
+    </CardContainer>
   );
 }
 
@@ -272,10 +266,10 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
 
   if (command === undefined) return null;
   return (
-    <View className="gap-2 py-2">
-      <Text className="text-sm text-muted-foreground">
+    <ContentStack gap="compact">
+      <Typography.Description>
         {t(command ? 'phoneControl.helper.usb' : 'phoneControl.setup.background.usbInstructions')}
-      </Text>
+      </Typography.Description>
       {command ? (
         <UsbCommand key={command.issuedAt} text={command.text} lifetime={command.lifetime} />
       ) : null}
@@ -287,7 +281,7 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
       >
         <Button.Label>{t('phoneControl.helper.refreshCommand')}</Button.Label>
       </Button>
-    </View>
+    </ContentStack>
   );
 }
 
@@ -296,16 +290,20 @@ function UsbCommand({ text, lifetime }: { text: string; lifetime: number }) {
   const elapsed = useElapsedTime(true);
   const seconds = Math.ceil((lifetime - elapsed) / 1000);
   if (seconds <= 0) {
-    return <Text className="text-sm text-warning">{t('phoneControl.helper.expired')}</Text>;
+    return (
+      <Typography.Compact tone="warning">{t('phoneControl.helper.expired')}</Typography.Compact>
+    );
   }
   return (
     <>
-      <Text selectable className="rounded-xl bg-secondary p-3 font-mono text-sm text-foreground">
-        {text}
-      </Text>
-      <Text className="text-sm text-muted-foreground tabular-nums">
+      <Section.Callout>
+        <Typography.Compact format="code" selectable>
+          {text}
+        </Typography.Compact>
+      </Section.Callout>
+      <Typography.Description format="numeric">
         {t('phoneControl.helper.validFor', { seconds })}
-      </Text>
+      </Typography.Description>
     </>
   );
 }

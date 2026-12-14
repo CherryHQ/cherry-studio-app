@@ -123,6 +123,17 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       bodyInset,
       children,
@@ -695,10 +706,14 @@ describe('ModelPickerDrawer', () => {
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(false);
   });
 
-  test('forwards loginReturnTo or falls back to root when activating a cloud offer', () => {
-    mockCloudState = cloudWithLockedAmd;
-    const onClose = jest.fn();
-    const renderChatOffer = (loginReturnTo?: string) =>
+  test.each([
+    { loginReturnTo: '/chat?sessionId=s1', destination: '/chat?sessionId=s1', resume: true },
+    { loginReturnTo: undefined, destination: '/', resume: false },
+  ])(
+    'routes a cloud offer to $destination with resume=$resume',
+    ({ loginReturnTo, destination, resume }) => {
+      mockCloudState = cloudWithLockedAmd;
+      const onClose = jest.fn();
       act(() => {
         renderer.update(
           <ModelPickerDrawer
@@ -713,34 +728,21 @@ describe('ModelPickerDrawer', () => {
         );
       });
 
-    const pressOffer = () => {
       const row = mockListProps?.listItems.find((item) => item.type === 'model');
       expect(row).toBeDefined();
-      act(() => mockListProps?.onPressRow(row!.key));
-    };
-
-    renderChatOffer('/chat?sessionId=s1');
-    pressOffer();
-    expect(mockCloudPress).toHaveBeenLastCalledWith(
-      'amd/gpt-oss',
-      '/chat?sessionId=s1',
-      expect.any(Function),
-      true,
-    );
-    act(() => {
-      (mockCloudPress.mock.calls.at(-1)?.[2] as (() => void) | undefined)?.();
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    renderChatOffer(undefined);
-    pressOffer();
-    expect(mockCloudPress).toHaveBeenLastCalledWith(
-      'amd/gpt-oss',
-      '/',
-      expect.any(Function),
-      false,
-    );
-  });
+      act(() => mockListProps!.onPressRow(row!.key));
+      expect(mockCloudPress).toHaveBeenCalledWith(
+        'amd/gpt-oss',
+        destination,
+        expect.any(Function),
+        resume,
+      );
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => mockCloudPress.mock.lastCall![2]());
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(renderer.root.findAllByProps({ testID: 'model-picker-surface' })).toHaveLength(0);
+    },
+  );
 });
 
 function localModel(key: string, name = key): ModelPickerModelItem {

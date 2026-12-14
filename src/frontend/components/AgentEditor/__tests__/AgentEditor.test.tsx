@@ -56,13 +56,32 @@ jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
+jest.mock('@test/cherry-ui/input', () => jest.requireActual('@test/cherry-ui').forward('Input'));
+
 jest.mock('@cherrystudio/ui/components', () => {
-  const { Pressable, Text } = jest.requireActual('react-native');
+  const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
+    RecoveryNotice: jest.requireActual('@cherrystudio/ui/components').RecoveryNotice,
+
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+    LongText: jest.requireActual('@cherrystudio/ui/components').LongText,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
     Button: () => null,
+    Input: TextInput,
     OptionPickerBottomSheet: ({
       onValueChange,
       open,
@@ -98,7 +117,6 @@ jest.mock('@cherrystudio/ui/components', () => {
       ),
     }),
     useAlert: () => ({ alert: { show: jest.fn() } }),
-    useFieldText: (value: string, onChangeText: (text: string) => void) => [value, onChangeText],
     useToast: () => ({ toast: mockToast }),
   };
 });
@@ -149,7 +167,7 @@ jest.mock('@/frontend/components/Avatar', () => ({
   AgentAvatar: () => null,
   AvatarImagePicker: () => null,
 }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
 }));
@@ -198,6 +216,7 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
 }));
 jest.mock('@/frontend/components/ModelPicker/hooks/useModelPickerData', () => ({
   useModelPickerData: () => ({
+    cloudState: mockCloudState,
     getModelItem: () => undefined,
     groups: [],
     hasLoadedCatalog: true,
@@ -257,7 +276,6 @@ jest.mock('@/frontend/hooks/skill', () => ({
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ state: mockCloudState, cloud: mockCloud }),
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
 let renderer: ReactTestRenderer;

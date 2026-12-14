@@ -128,11 +128,8 @@ function ModelSettingsView() {
 
   return (
     <>
-      <SettingsScrollPage
-        contentClassName="gap-6"
-        headerProps={{ title: t('settings.pages.model.title') }}
-      >
-        <PolicyGroup contentClassName="gap-6">
+      <SettingsScrollPage gap="section" headerProps={{ title: t('settings.pages.model.title') }}>
+        <PolicyGroup layout="sections">
           <Section>
             {items.map(({ key, ...item }) => (
               <PolicySelectItem field="defaultModel" key={key} {...item} />

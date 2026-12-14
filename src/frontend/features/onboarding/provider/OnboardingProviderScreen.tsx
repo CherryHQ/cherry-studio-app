@@ -1,8 +1,9 @@
+import { FirstUse } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { OnboardingButton, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import { useOnboardingProgress } from '../setup/useOnboardingProgress';
 
 /** The first-use frame; the route supplies the existing provider catalog. */
@@ -13,14 +14,14 @@ export function OnboardingProviderScreen({ children }: { children: ReactNode }) 
   return (
     <OnboardingPage
       footer={
-        <OnboardingButton
+        <FirstUse.Button
           loading={progress.isSaving}
           onPress={() => void progress.skip()}
           testID="onboarding-provider-skip"
           variant="text"
         >
           {t('onboarding.skip')}
-        </OnboardingButton>
+        </FirstUse.Button>
       }
       onBack={progress.isSaving ? undefined : () => router.replace('/onboarding')}
       step={{ current: 1, total: 3, label: t('onboarding.step', { current: 1 }) }}

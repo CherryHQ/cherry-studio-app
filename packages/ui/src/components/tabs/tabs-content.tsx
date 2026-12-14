@@ -21,6 +21,7 @@ export function TabsContent<TValue extends string>({
       className={cn(
         'flex-row',
         layout === 'hug' ? 'self-start' : 'w-full',
+        variant === 'capsule' && 'gap-1 rounded-full bg-secondary p-1',
         variant === 'segmented' && 'gap-1 rounded-xl bg-secondary p-1',
         variant === 'floating' &&
           'gap-0.5 rounded-full bg-[var(--gray-200)]/82 p-[3px] dark:bg-[var(--gray-200)]/88 shadow-lg shadow-constant-black/10',
@@ -42,6 +43,8 @@ export function TabsContent<TValue extends string>({
             className={cn(
               'items-center justify-center disabled:opacity-40',
               layout === 'fill' && 'min-w-0 flex-1',
+              variant === 'capsule' && 'min-h-11 rounded-full px-2 py-1 active:opacity-60',
+              variant === 'capsule' && isSelected && 'bg-card dark:bg-secondary-active',
               variant === 'segmented' && 'rounded-lg px-2 py-1.5',
               variant === 'segmented' && isSelected && 'bg-card',
               variant === 'floating' && 'min-h-9 rounded-full px-3.5 py-2',
@@ -54,7 +57,7 @@ export function TabsContent<TValue extends string>({
               variant === 'pill' && isSelected && 'bg-secondary',
             )}
             disabled={item.disabled}
-            hitSlop={{ top: 5, bottom: 5 }}
+            hitSlop={variant === 'capsule' ? undefined : { top: 5, bottom: 5 }}
             key={item.value}
             onPress={() => onValueChange(item.value)}
             testID={item.testID}
@@ -71,13 +74,14 @@ export function TabsContent<TValue extends string>({
                   'text-center',
                   variant === 'pill'
                     ? 'text-base'
-                    : variant === 'underline'
+                    : variant === 'underline' || variant === 'capsule'
                       ? 'text-sm'
                       : 'text-xs',
                   isSelected
                     ? cn(variant === 'pill' ? 'font-medium' : 'font-semibold', 'text-foreground')
                     : 'text-muted-foreground',
                   variant === 'chips' && isSelected && 'text-background',
+                  variant === 'capsule' && 'font-medium',
                 )}
               >
                 {item.label}

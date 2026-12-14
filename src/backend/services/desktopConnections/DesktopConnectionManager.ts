@@ -751,14 +751,32 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
 
   private reconcileVisibility(id: string, entry: ConnectionEntry): void {
     this.watchBackgroundLoss(id, entry);
-    if (this.canConnect(entry)) this.ensureConnected(id, entry);
-    else {
+    if (!this.canConnect(entry)) {
       this.close(entry);
       for (const lease of entry.leases)
         this.update(lease, {
           status: 'suspended',
           ...(entry.disconnected ? { reason: 'disconnected' as const } : {}),
         });
+    } else if (entry.session?.isOpen) {
+      // Leases acquired in the background missed the existing session's ready transition.
+      const sessionGrants = entry.session.currentAuthorization?.grants;
+      for (const lease of entry.leases) {
+        if (lease.controller.signal.aborted || lease.state.status !== 'suspended') continue;
+        const authorized =
+          !entry.revoked.has(`${lease.domain}:${lease.grantId}`) &&
+          entry.row.grants.some(
+            (grant) => grant.domain === lease.domain && grant.grantId === lease.grantId,
+          ) &&
+          (sessionGrants?.some(
+            (grant) => grant.domain === lease.domain && grant.grantId === lease.grantId,
+          ) ??
+            false);
+        if (authorized) this.update(lease, { status: 'ready' });
+        else this.retire(lease, 'not-authorized');
+      }
+    } else {
+      this.ensureConnected(id, entry);
     }
     this.publishConnections();
   }
@@ -946,7 +964,17 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     if (!unchanged) {
       await this.store!.updateStatus(id, { grants, status: 'paired' }, signal, entry.row);
       signal.throwIfAborted();
-      if (this.entries.get(id) === entry) entry.row = { ...entry.row, grants };
+      if (this.entries.get(id) === entry) {
+        entry.row = { ...entry.row, grants };
+        for (const lease of entry.leases) {
+          if (
+            !grants.some(
+              (grant) => grant.domain === lease.domain && grant.grantId === lease.grantId,
+            )
+          )
+            this.retire(lease, 'not-authorized');
+        }
+      }
     }
     if (!this.hasDemand(entry)) this.close(entry);
   }

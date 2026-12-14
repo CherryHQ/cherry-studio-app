@@ -1,7 +1,7 @@
-import { Button, DisclosureChevron, Section } from '@cherrystudio/ui/components';
+import { Button, DisclosureChevron, Section, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   isHelperConnected,
@@ -85,26 +85,27 @@ export function PhoneControlDiagnostics({
       {expanded ? (
         <>
           {failed ? (
-            <Text
-              accessibilityLiveRegion="polite"
-              className="px-4 py-2 text-sm text-muted-foreground"
-            >
-              {t('phoneControl.selfCheck.failed')}
-            </Text>
+            <PageContainer>
+              <Typography.Description accessibilityLiveRegion="polite">
+                {t('phoneControl.selfCheck.failed')}
+              </Typography.Description>
+            </PageContainer>
           ) : null}
           {rows.map(({ id, label, ready }) => (
             <Section.Item
               density="compact"
               key={id}
               label={label}
-              trailing={<Text className="text-sm text-muted-foreground">{statusLabel(ready)}</Text>}
+              trailing={<Typography.Description>{statusLabel(ready)}</Typography.Description>}
             />
           ))}
-          <View className="items-start px-4 py-2">
-            <Button loading={isChecking} onPress={refresh} size="sm" variant="secondary">
-              <Button.Label>{t('phoneControl.selfCheck.recheck')}</Button.Label>
-            </Button>
-          </View>
+          <Section.Fields>
+            <ContentStack align="start">
+              <Button loading={isChecking} onPress={refresh} size="sm" variant="secondary">
+                <Button.Label>{t('phoneControl.selfCheck.recheck')}</Button.Label>
+              </Button>
+            </ContentStack>
+          </Section.Fields>
         </>
       ) : null}
     </Section>

@@ -1,3 +1,4 @@
+import { Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -12,7 +13,6 @@ import {
   PHONE_CONTROL_READINESS_KEYS,
 } from '../builtinTool/phoneControl/phoneControlReadiness';
 import { usePhoneControlSelfCheck } from '../builtinTool/phoneControl/usePhoneControlSelfCheck';
-import { PluginGroup } from './PluginGroup';
 import { PluginRow } from './PluginRow';
 
 /** Application-owned tools; each row names the provider currently serving it. */
@@ -24,7 +24,7 @@ export function BuiltinToolGroup() {
   const providerIds = { fetchUrls: fetchUrlsProviderId, webSearch: webSearchProviderId };
 
   return (
-    <PluginGroup testID="plugins-builtin-tools" title={t('plugins.builtinTools.title')}>
+    <Section testID="plugins-builtin-tools" title={t('plugins.builtinTools.title')}>
       {BUILTIN_TOOL_IDS.map((toolId) => {
         const tool = BUILTIN_TOOLS[toolId];
         if (toolId === 'phoneControl')
@@ -46,7 +46,7 @@ export function BuiltinToolGroup() {
           />
         );
       })}
-    </PluginGroup>
+    </Section>
   );
 }
 
@@ -92,7 +92,10 @@ function PhoneControlRow() {
       description={t(tool.summaryKey)}
       icon={<PluginIcon glyph={tool.glyph} />}
       onPress={() => router.push(tool.pathname)}
-      status={{ label: t(PHONE_CONTROL_READINESS_KEYS[readiness]), tone: 'default' }}
+      status={{
+        label: t(PHONE_CONTROL_READINESS_KEYS[readiness]),
+        tone: readiness === 'background' || readiness === 'foreground' ? 'success' : 'default',
+      }}
       testID="plugins-builtin-tool-phoneControl"
       title={t(tool.nameKey)}
     />

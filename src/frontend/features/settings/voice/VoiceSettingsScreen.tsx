@@ -39,7 +39,7 @@ export default function VoiceSettingsScreen() {
   const speechEngine = useEffectiveEngine('speech');
 
   return (
-    <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.voice.title') }}>
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.voice.title') }}>
       <VoiceEngineSection capability="dictation" effectiveEngine={dictationEngine ?? null}>
         {dictationEngine === 'system' ? (
           <RecognitionLanguageSetting capability="dictation" />

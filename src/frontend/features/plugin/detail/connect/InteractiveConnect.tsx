@@ -1,8 +1,8 @@
-import { Button, ContentState, useAlert } from '@cherrystudio/ui/components';
+import { Button, ContentState, useAlert, Typography, Section } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import type { PluginCatalogEntry, PluginInteractiveMethod } from '@/shared/data/types/plugin';
@@ -123,7 +123,7 @@ export function InteractiveConnect({
                 ) : (
                   <>
                     {waiting || review ? (
-                      <View className="flex-row flex-wrap items-center justify-center gap-2">
+                      <Inline gap="compact" justify="center" wrap>
                         {waiting?.status === 'waiting' ? (
                           <Button
                             variant="ghost"
@@ -140,7 +140,7 @@ export function InteractiveConnect({
                         <Button variant="ghost" size="sm" onPress={() => void cancel()}>
                           {t('plugins.authorization.cancel')}
                         </Button>
-                      </View>
+                      </Inline>
                     ) : (
                       <>
                         {children}
@@ -192,13 +192,13 @@ export function InteractiveConnect({
         }
       >
         <PluginIdentity entry={entry} />
-        <View
-          className="gap-4"
+        <ContentStack
+          gap="group"
           accessibilityLiveRegion="polite"
           accessibilityState={{ busy: isBusy }}
         >
           {progress ? (
-            <Text className="text-lg font-semibold text-foreground">{progressTitle}</Text>
+            <Typography.Heading>{progressTitle}</Typography.Heading>
           ) : error ? (
             <>
               <ContentState.Error
@@ -231,24 +231,24 @@ export function InteractiveConnect({
               )}
             />
           ) : review ? (
-            <View className="gap-3 rounded-2xl bg-secondary p-5">
-              <Text className="text-lg font-semibold text-foreground">
+            <Section.Callout>
+              <Typography.Heading>
                 {t('plugins.authorization.reviewAccount', { account: review.accountLabel })}
-              </Text>
-              <Text className="text-sm text-muted-foreground">
+              </Typography.Heading>
+              <Typography.Description>
                 {t(
                   review.requiresDisconnect
                     ? 'plugins.authorization.requiresDisconnect'
                     : 'plugins.authorization.confirmAccountHint',
                 )}
-              </Text>
-            </View>
+              </Typography.Description>
+            </Section.Callout>
           ) : waiting ? (
-            <View className="gap-3">
-              <Text className="text-lg font-semibold text-foreground">
+            <ContentStack gap="item">
+              <Typography.Heading>
                 {t(`${textKey}.stages.${waiting.stage}.waiting`)}
-              </Text>
-              <Text className="text-sm text-muted-foreground">
+              </Typography.Heading>
+              <Typography.Description>
                 {t(
                   waiting.status === 'waiting' && waiting.verificationAction === 'copy'
                     ? 'plugins.authorization.returnFromApp'
@@ -257,13 +257,13 @@ export function InteractiveConnect({
                       : 'plugins.authorization.returnToCherry',
                   { name },
                 )}
-              </Text>
+              </Typography.Description>
               {waiting.status === 'waiting' && waiting.userCode ? (
-                <Text selectable className="text-base font-medium text-foreground">
+                <Typography.Body selectable emphasis="medium">
                   {t('plugins.authorization.userCode', { code: waiting.userCode })}
-                </Text>
+                </Typography.Body>
               ) : null}
-            </View>
+            </ContentStack>
           ) : state?.status === 'application-ready' ? (
             <ContentState.Empty
               layout="leading"
@@ -273,9 +273,9 @@ export function InteractiveConnect({
               })}
             />
           ) : (
-            <Text className="text-base text-foreground">
+            <Typography.Body>
               {t(isEditingApplication ? `${textKey}.useExistingSetup` : `${textKey}.setup`)}
-            </Text>
+            </Typography.Body>
           )}
           {isEditingApplication && existingApplication && applicationFields ? (
             <CredentialFields
@@ -295,14 +295,14 @@ export function InteractiveConnect({
               onSubmit={() => void submitExistingApplication()}
             />
           ) : null}
-        </View>
-        <View className="gap-3">
-          <Text accessibilityRole="header" className="text-base font-semibold text-foreground">
+        </ContentStack>
+        <ContentStack gap="item">
+          <Typography.Body accessibilityRole="header" emphasis="strong">
             {t('plugins.privacy')}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{t(`${textKey}.permissions`)}</Text>
-          <Text className="text-sm text-muted-foreground">{t('plugins.credentialPrivacy')}</Text>
-        </View>
+          </Typography.Body>
+          <Typography.Description>{t(`${textKey}.permissions`)}</Typography.Description>
+          <Typography.Description>{t('plugins.credentialPrivacy')}</Typography.Description>
+        </ContentStack>
       </PluginPage>
     </>
   );

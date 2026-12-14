@@ -1,7 +1,7 @@
-import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
+import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
@@ -9,6 +9,7 @@ import {
   type ConversationMessage,
   ConversationReadError,
   type ConversationSnapshot,
+  type ConversationSourceRef,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
@@ -27,7 +28,6 @@ import { useChatShareSelectionActions } from '../../share/chatShareSelection';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
 import { ChatTranscript } from './ChatTranscript';
 import type { ChatTurnNavigator } from './chatTurns';
-import { ChatComposerClearance } from './components/ChatComposerClearance';
 import { type ChatDraftModelSetup, ChatDraftState } from './components/ChatDraftState';
 import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
@@ -45,7 +45,7 @@ const subscribeToNoModelChoice = () => () => {};
 
 type ChatWorkspaceProps = {
   subscriptionModelSource?: ChatSubscriptionModelSource;
-  executionSource: 'local' | 'desktop';
+  executionSource: ConversationSourceRef['kind'];
   onQuoteTargetRestored?: (target: { dataKey: string; messageId: string }) => void;
   onQuoteWindowReady?: () => void;
   onQuoteTakeover?: () => void;
@@ -327,8 +327,8 @@ export function ChatWorkspace({
 
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
-      <ChatComposerClearance className="flex-1">
-        <View className="flex-1 justify-center px-8 py-16">
+      <Composer.Clearance>
+        <StateRegion placement="fill">
           <BackgroundPressExclusion>
             <ContentState.Error
               primaryAction={
@@ -347,15 +347,15 @@ export function ChatWorkspace({
               title={historyErrorTitle!}
             />
           </BackgroundPressExclusion>
-        </View>
-      </ChatComposerClearance>
+        </StateRegion>
+      </Composer.Clearance>
     );
   }
 
   return (
     // No background of its own: the screen paints it, and a layer reaching over the composer leaves
     // the composer visible beneath it.
-    <View className="flex-1" onTouchStart={onQuoteTakeover}>
+    <ContentStack size="fill" onTouchStart={onQuoteTakeover}>
       <MessageTranslationProvider
         isEnabled={isTranslationEnabled}
         readingAidScope={readingAidScope}
@@ -447,6 +447,6 @@ export function ChatWorkspace({
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
-    </View>
+    </ContentStack>
   );
 }

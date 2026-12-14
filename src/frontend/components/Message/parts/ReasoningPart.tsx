@@ -4,7 +4,10 @@ import {
   Button,
   ContentState,
   MessagePart,
+  Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle, ContentStack } from '@cherrystudio/ui/layout';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   createContext,
@@ -17,7 +20,6 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
@@ -26,7 +28,6 @@ import type { AgentReadReasoningInput } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
-import { useMessageListDisclosureToggle } from '../list/MessageListDisclosureContext';
 import type { MessageListItem } from '../types';
 import { findLatestActivityPart } from './partitionMessageParts';
 
@@ -131,7 +132,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
         title={statusText}
       >
         <BackgroundPressArea onPress={showDetail} testID="reasoning-preview">
-          <View
+          <ContentStack
             accessible
             accessibilityActions={[{ name: 'activate' }]}
             accessibilityLabel={t('chat.reasoningDetail.open')}
@@ -150,7 +151,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
             ) : (
               <ReasoningText isStreaming={isThinking} text={part.text} variant="preview" />
             )}
-          </View>
+          </ContentStack>
         </BackgroundPressArea>
       </MessagePart.ToolGroup>
       {isDetailOpen ? (
@@ -195,7 +196,7 @@ function ReasoningCopyAction({ part, source }: Pick<ReasoningPartProps, 'part' |
     <Button
       accessibilityLabel={t('chat.tool.copyFullText')}
       disabled={!hasText}
-      icon={<CopyIcon className="text-muted-foreground" />}
+      icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
       loading={isCopying}
       onPress={() => void handleCopy()}
       size="sm"
@@ -277,9 +278,7 @@ function ReasoningText({
   ) {
     return (
       <MessagePart.SectionBody>
-        <Text className="text-base text-foreground" numberOfLines={SHORT_SETTLED_PREVIEW_MAX_LINES}>
-          {text}
-        </Text>
+        <Typography.Body numberOfLines={SHORT_SETTLED_PREVIEW_MAX_LINES}>{text}</Typography.Body>
       </MessagePart.SectionBody>
     );
   }

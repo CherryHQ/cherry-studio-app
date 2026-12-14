@@ -1,8 +1,17 @@
-import { Button, Chip, Section, Surface, useToast } from '@cherrystudio/ui/components';
+import {
+  ActivityDot,
+  Button,
+  Chip,
+  Section,
+  Surface,
+  Typography,
+  useToast,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -36,14 +45,12 @@ const READINESS_DESCRIPTIONS = {
 
 function ModeLabel({ label, status }: { label: string; status?: string }) {
   return (
-    <View className="flex-row flex-wrap items-center justify-between gap-2">
-      <Text className="shrink text-base font-medium text-foreground">{label}</Text>
-      {status ? (
-        <Chip.Tag className="max-w-full self-center border-0 px-2 py-0.5">
-          <Chip.Label className="text-xs text-muted-foreground">{status}</Chip.Label>
-        </Chip.Tag>
-      ) : null}
-    </View>
+    <Inline gap="compact" justify="between" wrap>
+      <Typography.Body emphasis="medium" fit="shrink">
+        {label}
+      </Typography.Body>
+      {status ? <Chip.Note>{status}</Chip.Note> : null}
+    </Inline>
   );
 }
 
@@ -151,38 +158,46 @@ function PhoneControlSettings() {
   return (
     <>
       <BuiltinToolPage toolId="phoneControl">
-        <Surface shape="card" className="gap-1 px-4 py-2">
-          <Section.SwitchItem
-            accessibilityLabel={t('phoneControl.settings.enabled')}
-            accessibilityHint={statusDescription}
-            density="comfortable"
-            inset="none"
-            description={statusDescription}
-            disabled={isSaving}
-            label={
-              <View className="flex-row items-center gap-2">
-                <View
-                  className={`size-2 rounded-full ${readiness === 'off' ? 'bg-muted-foreground' : readiness === 'setup' ? 'bg-warning' : 'bg-success'}`}
-                />
-                <Text className="min-w-0 shrink text-xl font-semibold text-foreground">
-                  {statusTitle}
-                </Text>
-              </View>
-            }
-            onValueChange={(value) => void savePreference(() => setEnabled(value))}
-            testID="phone-control-enable"
-            value={enabled}
-          />
-          {nextStep ? (
-            <View className="pb-2">
-              <Button
-                disabled={isSaving || (!selfCheck && check.isChecking)}
-                onPress={nextStep.onPress}
-              >
-                <Button.Label>{nextStep.label}</Button.Label>
-              </Button>
-            </View>
-          ) : null}
+        <Surface shape="card">
+          <Section.Fields>
+            <ContentStack gap="tight">
+              <Section.SwitchItem
+                accessibilityLabel={t('phoneControl.settings.enabled')}
+                accessibilityHint={statusDescription}
+                density="comfortable"
+                inset="none"
+                description={statusDescription}
+                disabled={isSaving}
+                label={
+                  <Inline gap="compact">
+                    <ActivityDot
+                      tone={
+                        readiness === 'off'
+                          ? 'muted'
+                          : readiness === 'setup'
+                            ? 'warning'
+                            : 'primary'
+                      }
+                    />
+                    <Typography.SubsectionTitle fit="compress">
+                      {statusTitle}
+                    </Typography.SubsectionTitle>
+                  </Inline>
+                }
+                onValueChange={(value) => void savePreference(() => setEnabled(value))}
+                testID="phone-control-enable"
+                value={enabled}
+              />
+              {nextStep ? (
+                <Button
+                  disabled={isSaving || (!selfCheck && check.isChecking)}
+                  onPress={nextStep.onPress}
+                >
+                  <Button.Label>{nextStep.label}</Button.Label>
+                </Button>
+              ) : null}
+            </ContentStack>
+          </Section.Fields>
         </Surface>
         <Section title={t('phoneControl.mode.title')}>
           <Section.RadioItem
@@ -227,7 +242,7 @@ function PhoneControlSettings() {
             onPress={() => openSettings(phone.openAccessibilitySettings)}
             testID="phone-control-open-accessibility"
             trailing={
-              <Text className="text-sm text-muted-foreground">
+              <Typography.Description>
                 {t(
                   !selfCheck
                     ? 'phoneControl.selfCheck.unchecked'
@@ -235,7 +250,7 @@ function PhoneControlSettings() {
                       ? 'phoneControl.selfCheck.ready'
                       : 'phoneControl.selfCheck.missing',
                 )}
-              </Text>
+              </Typography.Description>
             }
           />
           {selfCheck?.supportsRestrictedSettingsUnlock && !selfCheck.accessibilityEnabled ? (

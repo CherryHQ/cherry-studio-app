@@ -1,13 +1,16 @@
+import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
-import { duration, easing } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
+import { duration, easing, spring } from '../../motion/tokens';
 
 const disclosureIconMotion = {
   duration: duration.fast,
@@ -38,6 +41,29 @@ export function DisclosureChevron({
   return (
     <Animated.View pointerEvents="none" style={animatedStyle}>
       <ChevronRightIcon className={className} />
+    </Animated.View>
+  );
+}
+
+export function PanelChevron({ expanded }: { expanded: boolean }) {
+  const reducedMotion = useLiveReducedMotion();
+  const angle = expanded ? 180 : 0;
+  const rotation = useSharedValue(angle);
+
+  useLayoutEffect(() => {
+    rotation.set(
+      reducedMotion
+        ? angle
+        : withSpring(angle, { ...spring.tactile, reduceMotion: ReduceMotion.Never }),
+    );
+  }, [angle, reducedMotion, rotation]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.get()}deg` }],
+  }));
+  return (
+    <Animated.View pointerEvents="none" style={animatedStyle}>
+      <ChevronDownIcon className="size-4 text-muted-foreground" />
     </Animated.View>
   );
 }
