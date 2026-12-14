@@ -51,12 +51,6 @@
       }
     },
     {
-      "files": ["packages/ui/src/components/image-editor/use-image-pan-responder.ts"],
-      "rules": {
-        "react/refs": "off"
-      }
-    },
-    {
       "files": [
         "src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx",
         "src/frontend/appShell/sidebar/components/SidebarRecents.tsx",

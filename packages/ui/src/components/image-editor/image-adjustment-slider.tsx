@@ -62,6 +62,7 @@ export function ImageAdjustmentSlider({
     if (drag.current.failed) return cancel();
     drag.current.failed = true;
   };
+  /* eslint-disable react-hooks/refs -- Gesture Handler stores these callbacks for touch events without invoking them during render. */
   const pan = Gesture.Pan()
     .enabled(enabled)
     .runOnJS(true)
@@ -95,6 +96,7 @@ export function ImageAdjustmentSlider({
     .maxDuration(Number.MAX_SAFE_INTEGER)
     .runOnJS(true)
     .onFinalize(finalize);
+  /* eslint-enable react-hooks/refs */
 
   return (
     <View>

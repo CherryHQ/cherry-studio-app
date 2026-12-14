@@ -353,6 +353,13 @@ export function BottomTabBar<TValue extends string>({
   const isRTL = I18nManager.isRTL;
   const [rowWidth, setRowWidth] = useState(0);
   const [scrubHoveredValue, setScrubHoveredValue] = useState<TValue | null>(null);
+  const [prevReducedMotion, setPrevReducedMotion] = useState(reducedMotion);
+  if (reducedMotion !== prevReducedMotion) {
+    setPrevReducedMotion(reducedMotion);
+    if (reducedMotion) {
+      setScrubHoveredValue(null);
+    }
+  }
   const [iconSnapshot, setIconSnapshot] = useState<IconSnapshot | null>(null);
 
   const captureRef = useRef<ViewInstance>(null);
@@ -368,7 +375,7 @@ export function BottomTabBar<TValue extends string>({
   const pillTop = (BOTTOM_TAB_BAR_ROW_HEIGHT - BOTTOM_TAB_BAR_PILL_HEIGHT) / 2;
   const previousGeometry = useRef({ isRTL, pillWidth, rowWidth, slotCount });
 
-  const effectiveValue = suppressIndicator ? value : (scrubHoveredValue ?? value);
+  const effectiveValue = suppressIndicator || reducedMotion ? value : (scrubHoveredValue ?? value);
   const activeVisibleIndex = useMemo(
     () => visibleItems.findIndex((item) => item.value === effectiveValue),
     [effectiveValue, visibleItems],
@@ -499,7 +506,6 @@ export function BottomTabBar<TValue extends string>({
     scrubActive.set(false);
     scrubLastSlot.set(-1);
     navCoordinator.setScrubActive(false);
-    setScrubHoveredValue(null);
   }, [navCoordinator, reducedMotion, scrubActive, scrubLastSlot]);
 
   useLayoutEffect(() => {
