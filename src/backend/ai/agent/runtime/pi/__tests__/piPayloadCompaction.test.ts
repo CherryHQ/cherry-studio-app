@@ -1406,7 +1406,7 @@ describe('Pi multi-image payload budget fitting', () => {
 
     const second = await fixture(() => rejected(413, 'payload_too_large', 'Too large'));
     try {
-      const limitsMap = (second.runtime as unknown as { taskPayloadLimits: Map<number, unknown> })
+      const limitsMap = (second.runtime as unknown as { taskPayloadLimits: Map<string, unknown> })
         .taskPayloadLimits;
       const failed413 = await submitAndWait(second.runtime, 'Trigger 413 without history', lane);
       expect(failed413.status).toBe('failed');
@@ -1414,5 +1414,62 @@ describe('Pi multi-image payload budget fitting', () => {
     } finally {
       await second.runtime.close();
     }
+
+    // Summarization 403 after a 413 ends the generation task directly via beforeCompact failure;
+    // taskPayloadLimits must still be cleared immediately.
+    const third = await fixture((body) => {
+      if (isSummaryRequest(body)) return rejected(403, 'quota', 'Summary forbidden');
+      if (body.includes('Trigger compaction 403'))
+        return rejected(413, 'payload_too_large', 'Too large');
+      return chatReply('Answer');
+    });
+    try {
+      const limitsMap = (third.runtime as unknown as { taskPayloadLimits: Map<string, unknown> })
+        .taskPayloadLimits;
+      expect((await submitAndWait(third.runtime, 'Earlier history', lane)).status).toBe(
+        'completed',
+      );
+      const failedSummary = await submitAndWait(third.runtime, 'Trigger compaction 403', lane);
+      expect(failedSummary.status).toBe('failed');
+      expect(limitsMap.size).toBe(0);
+    } finally {
+      await third.runtime.close();
+    }
+  });
+
+  test('applies single-turn floor per image under negative budget even when small+large images sum below N*floor', async () => {
+    const prepare = jest.fn(
+      async (_bytes: Uint8Array, _mimeType: string, limits: { readonly maxBytes: number }) => ({
+        data: 'F'.repeat(Math.floor(limits.maxBytes / 4) * 4),
+        mimeType: 'image/jpeg',
+      }),
+    );
+    const smallImage = 'S'.repeat(4 * 1024);
+    const aboveFloorImage = 'L'.repeat(48 * 1024);
+    const fitted = await fitPiRequestImagesToPayloadBudget(
+      [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', data: smallImage, mimeType: 'image/jpeg' },
+            { type: 'image', data: aboveFloorImage, mimeType: 'image/jpeg' },
+          ],
+          timestamp: 1,
+        },
+      ],
+      {
+        maxPayloadBytes: 2_850_000,
+        extraNonImageBytes: 2_700_000, // negative targetImageBytes after safety margin
+        lastRejectedBytes: 3_800_000,
+        hasCompactableHistory: true,
+        processor: { prepare },
+      },
+    );
+    expect(fitted).toBeDefined();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const parts = fitted![0]!.content as { type: string; data: string }[];
+    expect(parts[0]!.data).toHaveLength(smallImage.length);
+    expect(parts[1]!.data.length).toBeLessThan(aboveFloorImage.length);
+    expect(parts[1]!.data.length).toBeLessThanOrEqual(32 * 1024);
   });
 });

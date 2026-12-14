@@ -173,8 +173,6 @@ export async function fitPiRequestImagesToPayloadBudget(
   const allowFloorFallback = lastRejectedBytes !== undefined || !deferToCompaction;
 
   if (targetImageBytes <= 0 && !allowFloorFallback) return undefined;
-  const effectiveTargetImageBytes =
-    targetImageBytes > 0 ? targetImageBytes : slots.length * singleTurnFloor;
 
   const fixed = new Set<number>();
   const current = slots.map((slot) => slot.image);
@@ -182,7 +180,7 @@ export async function fitPiRequestImagesToPayloadBudget(
 
   for (let round = 0; round <= slots.length; round++) {
     const totalCurrentBytes = current.reduce((sum, image) => sum + image.data.length, 0);
-    if (totalCurrentBytes <= effectiveTargetImageBytes) break;
+    if (totalCurrentBytes <= targetImageBytes) break;
 
     let fixedBytes = 0;
     const adjustableIndices: number[] = [];
@@ -191,7 +189,7 @@ export async function fitPiRequestImagesToPayloadBudget(
       else adjustableIndices.push(i);
     }
     if (adjustableIndices.length === 0) break;
-    const remainingBudget = effectiveTargetImageBytes - fixedBytes;
+    const remainingBudget = targetImageBytes - fixedBytes;
 
     let subBudgets: number[];
     let floorPass = false;
