@@ -8,11 +8,32 @@ export type FileDownloadProgress =
   | { status: 'downloading'; receivedBytes: number; totalBytes: number | null }
   | { status: 'verifying' };
 
+const MAX_RETRY_AFTER_MS = 60_000;
+
+function parseRetryAfterMs(headers: Record<string, string> | undefined): number | undefined {
+  if (!headers) return undefined;
+  let raw: string | undefined;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'retry-after') {
+      raw = value.trim();
+      break;
+    }
+  }
+  if (!raw) return undefined;
+  if (/^\d+$/.test(raw)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Number(raw) * 1000);
+  }
+  const timestamp = Date.parse(raw);
+  if (!Number.isFinite(timestamp)) return undefined;
+  return Math.max(0, Math.min(MAX_RETRY_AFTER_MS, timestamp - Date.now()));
+}
+
 export class FileDownloadError extends Error {
   constructor(
     readonly code: 'download' | 'verification' | 'invalid-request' | 'busy',
     readonly statusCode?: number,
     readonly reason?: 'oversized' | 'disk-space',
+    readonly retryAfterMs?: number,
   ) {
     super(`File download failed: ${code}`);
     this.name = 'FileDownloadError';
@@ -137,8 +158,13 @@ export async function downloadFile(options: FileDownloadOptions): Promise<string
     );
     const response = await task.downloadAsync();
     signal.throwIfAborted();
-    if (!response || response.status < 200 || response.status >= 300)
-      throw new FileDownloadError('download', response?.status);
+    if (!response || response.status < 200 || response.status >= 300) {
+      const retryAfterMs =
+        response && (response.status === 429 || response.status === 503)
+          ? parseRetryAfterMs(response.headers)
+          : undefined;
+      throw new FileDownloadError('download', response?.status, undefined, retryAfterMs);
+    }
     const file = await FileSystem.getInfoAsync(partial);
     if (!file.exists || file.isDirectory || file.size <= 0) throw new FileDownloadError('download');
     if (file.size > maxBytes) throw new FileDownloadError('download', undefined, 'oversized');

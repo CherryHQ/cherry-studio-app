@@ -2,8 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { downloadFile } from '@/backend/services/download';
+import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
+import { DeepseekImportError } from '@/shared/contracts/deepseekImport';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { DeepseekImportRuntime } from '../DeepseekImportRuntime';
@@ -31,8 +32,8 @@ jest.mock('expo-file-system', () => {
   return { File: Entry, Directory: Entry, Paths: { cache: 'file:///cache' } };
 });
 jest.mock('@/backend/services/download', () => ({
+  ...jest.requireActual('@/backend/services/download'),
   downloadFile: jest.fn(async () => 'file:///cache/export.zip'),
-  FileDownloadError: class extends Error {},
 }));
 jest.mock('@/backend/services/file/fileStorage', () => ({
   discardInternalEntries: jest.fn(async () => {}),
@@ -40,7 +41,11 @@ jest.mock('@/backend/services/file/fileStorage', () => ({
 jest.mock('@/backend/services/file/importManagedFile', () => ({ importManagedFile: jest.fn() }));
 jest.mock('../deepseekArchive', () => ({
   readDeepseekImageMediaType: () => 'image/png',
-  readDeepseekJson: async (file: { uri: string }) => mockConversations.get(file.uri),
+  readDeepseekJson: async (file: { uri: string }) => {
+    const entry = mockConversations.get(file.uri);
+    if (entry instanceof Error) throw entry;
+    return entry;
+  },
   unpackDeepseekArchive: async () => ({
     conversations: ['first', 'second'].map((id) => ({ id, insertedAt: 1, updatedAt: 2 })),
     files: mockArchiveFiles,
@@ -55,13 +60,18 @@ let importer: DeepseekImportRuntime;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(downloadFile).mockReset().mockResolvedValue('file:///cache/export.zip');
   jest.mocked(importManagedFile).mockReset();
   mockArchiveFiles.clear();
   sqlite = new DatabaseSync(':memory:');
   db = createTestDb(sqlite);
-  importer = new DeepseekImportRuntime(db.dbService, {
-    get: async () => null,
-  } as unknown as PreferenceService);
+  importer = new DeepseekImportRuntime(
+    db.dbService,
+    {
+      get: async () => null,
+    } as unknown as PreferenceService,
+    { retryDelayMs: () => 0 },
+  );
   sqlite.exec(
     "INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('existing', 'Existing', 'a0', 1, 1)",
   );
@@ -353,6 +363,7 @@ test('cancelling between conversations rolls back imported rows', async () => {
 test.each([
   ['https://example.com/data.zip', 'invalid-link'],
   ['https://chat.deepseek.com/share/example', 'share-link'],
+  ['https://chat.deepseek.com/a/chat/s/example', 'share-link'],
 ])('rejected links never start a download or create an agent (%s)', async (link, code) => {
   await expect(
     importer.importFromUrl(link, {
@@ -363,3 +374,91 @@ test.each([
   expect(downloadFile).not.toHaveBeenCalled();
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent').get()).toEqual({ count: 1 });
 });
+
+test('retries HTTP 429 downloads with Retry-After and succeeds when a later attempt passes', async () => {
+  const delays: { attempt: number; retryAfterMs?: number }[] = [];
+  const retryingImporter = new DeepseekImportRuntime(
+    db.dbService,
+    { get: async () => null } as unknown as PreferenceService,
+    {
+      retryDelayMs: (attempt, retryAfterMs) => {
+        delays.push({ attempt, retryAfterMs });
+        return 0;
+      },
+    },
+  );
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValueOnce(new FileDownloadError('download', 429, undefined, 2_000))
+    .mockResolvedValueOnce('file:///cache/export.zip');
+  try {
+    const result = await retryingImporter.importFromUrl(url, {
+      signal: new AbortController().signal,
+      onProgress: () => {},
+    });
+    expect(result).toMatchObject({ sessions: 2, messages: 4 });
+    expect(downloadFile).toHaveBeenCalledTimes(2);
+    expect(delays).toEqual([{ attempt: 0, retryAfterMs: 2_000 }]);
+  } finally {
+    await retryingImporter.dispose();
+  }
+});
+
+test('reports rate-limited when HTTP 429 persists across download retries', async () => {
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValue(new FileDownloadError('download', 429, undefined, 1_000));
+  await expect(
+    importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+  ).rejects.toMatchObject({ code: 'download', reasonCode: 'rate-limited' });
+  expect(downloadFile).toHaveBeenCalledTimes(3);
+});
+
+test.each([
+  ['oversized', 'too-large'],
+  ['disk-space', 'disk-space'],
+] as const)('maps download %s failures to %s', async (reason, expectedCode) => {
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValueOnce(new FileDownloadError('download', undefined, reason));
+  await expect(
+    importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+  ).rejects.toMatchObject({ code: expectedCode });
+});
+
+test('reports too-large instead of invalid when every conversation JSON exceeds the size bound', async () => {
+  for (const id of ['first', 'second']) {
+    mockConversations.set(`chat_sessions/${id}.json`, new DeepseekImportError('too-large'));
+  }
+  await expect(
+    importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+  ).rejects.toMatchObject({ code: 'too-large', reasonCode: 'too-large' });
+});
+
+test.each([
+  ['missing-file', () => mockArchiveFiles.clear()],
+  [
+    'invalid-json',
+    () => {
+      for (const id of ['first', 'second']) {
+        mockConversations.set(`chat_sessions/${id}.json`, new DeepseekImportError('invalid'));
+      }
+    },
+  ],
+  [
+    'schema-invalid',
+    () => {
+      for (const id of ['first', 'second']) {
+        mockConversations.set(`chat_sessions/${id}.json`, { messages: 'bad' });
+      }
+    },
+  ],
+] as const)(
+  'records diagnostic reasonCode %s when no conversation is readable',
+  async (expectedReason, setup) => {
+    setup();
+    await expect(
+      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+    ).rejects.toMatchObject({ code: 'invalid', reasonCode: expectedReason });
+  },
+);

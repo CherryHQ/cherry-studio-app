@@ -257,3 +257,25 @@ test('forwards headers and allows http only when allowHttp is explicitly enabled
     expect.any(Function),
   );
 });
+
+test('preserves bounded Retry-After duration on HTTP 429 failures', async () => {
+  task.downloadAsync.mockResolvedValueOnce({
+    status: 429,
+    headers: { 'Retry-After': '5' },
+  });
+  await expect(downloadFile(options())).rejects.toMatchObject({
+    code: 'download',
+    statusCode: 429,
+    retryAfterMs: 5_000,
+  });
+
+  task.downloadAsync.mockResolvedValueOnce({
+    status: 429,
+    headers: { 'retry-after': '999' },
+  });
+  await expect(downloadFile(options())).rejects.toMatchObject({
+    code: 'download',
+    statusCode: 429,
+    retryAfterMs: 60_000,
+  });
+});
