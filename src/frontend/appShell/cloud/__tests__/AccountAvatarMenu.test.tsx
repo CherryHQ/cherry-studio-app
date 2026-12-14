@@ -4,7 +4,14 @@ import {
   type PopoverMenuProps,
 } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { AccessibilityInfo, AppState, type AppStateStatus, Platform, Text } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  type AppStateStatus,
+  Platform,
+  Pressable,
+  Text,
+} from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -110,11 +117,18 @@ jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 
+jest.mock('../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
-
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
       lastPopoverProps = props;
@@ -191,8 +205,9 @@ beforeEach(() => {
 test('signed-out avatar opens sign-in directly without an account popover', () => {
   const { renderer } = renderMenu();
   expect(PopoverMenu).not.toHaveBeenCalled();
-  const trigger = renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0];
+  const trigger = renderer.root.findByType(Pressable);
   expect(trigger.props).toMatchObject({
+    testID: 'account-avatar-menu',
     accessibilityLabel: 'account.login.signIn',
     accessibilityRole: 'button',
     accessibilityState: { disabled: false },
@@ -205,7 +220,7 @@ test('signed-out avatar opens sign-in directly without an account popover', () =
 test('disables direct sign-in while the account is busy', () => {
   mockAccountState = { ...baseAccount, isBusy: true };
   const { renderer } = renderMenu();
-  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0].props).toMatchObject({
+  expect(renderer.root.findByType(Pressable).props).toMatchObject({
     disabled: true,
     accessibilityState: { disabled: true },
   });

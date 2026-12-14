@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
@@ -79,7 +79,7 @@ function ManagedProviderDetailView({
             <ProviderModelListContent
               groupByPurpose
               ListEmptyComponent={
-                <View className="mx-4 min-h-12 justify-center rounded-2xl bg-card px-4 py-4">
+                <StateRegion placement="listCard" spacing="card">
                   {modelsQuery.isPending ? (
                     <ContentState.Loading
                       layout="row"
@@ -95,7 +95,7 @@ function ManagedProviderDetailView({
                       )}
                     />
                   )}
-                </View>
+                </StateRegion>
               }
               locked
               models={search.results}

@@ -4,11 +4,11 @@ import {
   Input,
   type InputKeyboardType,
   TextField,
+  SheetContent,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 export type ProviderValueSheetAction = {
   disabled?: boolean;
@@ -86,7 +86,7 @@ export function ProviderValueSheet({
       testID={testID}
       title={title}
     >
-      <View className="gap-3 px-4 pt-1">
+      <SheetContent.Fields layout="editor">
         <TextField invalid={Boolean(error)}>
           <TextField.Label>{label}</TextField.Label>
           <Input
@@ -109,7 +109,7 @@ export function ProviderValueSheet({
           <TextField.Error>{error}</TextField.Error>
         </TextField>
         {children}
-      </View>
+      </SheetContent.Fields>
     </BottomSheet>
   );
 }

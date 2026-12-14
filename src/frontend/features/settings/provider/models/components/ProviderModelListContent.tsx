@@ -1,23 +1,9 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import {
-  Button,
-  LockedGroupSlice,
-  type MenuItem,
-  ScrollInteractionBoundary,
-  Sortable,
-  useSortableScrollController,
-  Typography,
-  Glyph,
-} from '@cherrystudio/ui/components';
-import {
-  LegendList,
-  type LegendListRef,
-  type LegendListRenderItemProps,
-} from '@legendapp/list/react-native';
+import { Button, type MenuItem, Sortable, Glyph, CompactList } from '@cherrystudio/ui/components';
+import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import { type ReactElement, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
 
 import { useListBottomInset } from '@/frontend/components/Selection';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
@@ -35,7 +21,7 @@ import {
   type ProviderModelListItem,
 } from '../utils/providerModelListItems';
 import { filterProviderModelsByPurpose } from '../utils/providerModelPurpose';
-import { ProviderModelRow, providerModelRowEstimatedHeights } from './ProviderModelRow';
+import { ProviderModelRow } from './ProviderModelRow';
 
 export type ProviderModelListContentProps = {
   canReorder?: boolean;
@@ -93,7 +79,6 @@ export function ProviderModelListContent({
 }: ProviderModelListContentProps) {
   const { t } = useTranslation();
   const bottomInset = useListBottomInset();
-  const scroll = useSortableScrollController<LegendListRef>();
   const listItems = useMemo(
     () => buildProviderModelListItems(models, groupByPurpose),
     [groupByPurpose, models],
@@ -170,26 +155,15 @@ export function ProviderModelListContent({
     ({ extraData: itemExtraData, item }: LegendListRenderItemProps<ProviderModelListItem>) => {
       if (item.type === 'section') {
         return (
-          <Sortable.Chrome>
-            <View
-              className={
-                item.isFirstSection
-                  ? 'flex-row items-center justify-between px-4 pt-3 pb-2'
-                  : 'flex-row items-center justify-between px-4 pt-5 pb-2'
-              }
-            >
-              <Typography.Compact emphasis="medium" tone="subtle">
-                {t(
-                  item.purpose === 'chat'
-                    ? 'settings.provider.models.section.chat'
-                    : 'settings.provider.models.section.painting',
-                )}
-              </Typography.Compact>
-              <Typography.Compact format="numeric" tone="subtle">
-                {item.count}
-              </Typography.Compact>
-            </View>
-          </Sortable.Chrome>
+          <CompactList.GroupLabel
+            first={item.isFirstSection}
+            label={t(
+              item.purpose === 'chat'
+                ? 'settings.provider.models.section.chat'
+                : 'settings.provider.models.section.painting',
+            )}
+            count={item.count}
+          />
         );
       }
 
@@ -256,11 +230,9 @@ export function ProviderModelListContent({
   const renderItem = useCallback(
     (props: LegendListRenderItemProps<ProviderModelListItem>) =>
       locked ? (
-        <View className="mx-4">
-          <LockedGroupSlice isFirst={props.index === 0} isLast={props.index === lastIndex}>
-            {renderListItem(props)}
-          </LockedGroupSlice>
-        </View>
+        <CompactList.Locked first={props.index === 0} last={props.index === lastIndex}>
+          {renderListItem(props)}
+        </CompactList.Locked>
       ) : (
         renderListItem(props)
       ),
@@ -268,51 +240,16 @@ export function ProviderModelListContent({
   );
 
   return (
-    <Sortable.Root scrollController={scroll.controller}>
-      {({ isDragging }) => (
-        <ScrollInteractionBoundary>
-          {(scrollHandlers) => (
-            <>
-              {canReorder
-                ? sortableGroups.map((group) => (
-                    <Sortable.Group
-                      estimatedItemHeight={providerModelRowEstimatedHeights.management}
-                      groupId={group.groupId}
-                      itemIds={group.itemIds}
-                      key={group.groupId}
-                      onReorder={({ fromIndex, groupId, toIndex }) =>
-                        handleReorderGroup(groupId, fromIndex, toIndex)
-                      }
-                    />
-                  ))
-                : null}
-              <LegendList
-                {...scrollHandlers}
-                automaticallyAdjustsScrollIndicatorInsets
-                contentContainerStyle={[styles.contentContainer, { paddingBottom: bottomInset }]}
-                contentInsetAdjustmentBehavior="automatic"
-                data={listItems}
-                estimatedItemSize={providerModelRowEstimatedHeights.management}
-                extraData={extraData}
-                getItemType={getProviderModelListItemType}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                keyExtractor={providerModelListKeyExtractor}
-                ListEmptyComponent={ListEmptyComponent}
-                maintainVisibleContentPosition={false}
-                onScroll={scroll.onScroll}
-                recycleItems
-                ref={scroll.setRef}
-                renderItem={renderItem}
-                scrollEnabled={!isDragging}
-                showsVerticalScrollIndicator={false}
-                style={styles.list}
-              />
-            </>
-          )}
-        </ScrollInteractionBoundary>
-      )}
-    </Sortable.Root>
+    <CompactList
+      bottomInset={bottomInset}
+      data={listItems}
+      ordering={canReorder ? { groups: sortableGroups, onReorder: handleReorderGroup } : undefined}
+      extraData={extraData}
+      getItemType={getProviderModelListItemType}
+      keyExtractor={providerModelListKeyExtractor}
+      ListEmptyComponent={ListEmptyComponent}
+      renderItem={renderItem}
+    />
   );
 }
 
@@ -422,14 +359,13 @@ function ManagedModelRow({
     );
   }
   return (
-    <Sortable.Item
+    <CompactList.Item
       accessibilityLabels={{
         moveDown: t('common.moveDown', { name: model.name }),
         moveToTop: t('common.moveToTop'),
         moveUp: t('common.moveUp', { name: model.name }),
       }}
       disabled={isDeleting}
-      estimatedHeight={providerModelRowEstimatedHeights.management}
       groupId={position.groupId}
       groupSize={position.groupSize}
       id={model.id}
@@ -447,7 +383,7 @@ function ManagedModelRow({
       >
         {endpointButton}
       </ProviderModelRow>
-    </Sortable.Item>
+    </CompactList.Item>
   );
 }
 
@@ -504,12 +440,3 @@ function providerModelListKeyExtractor(item: ProviderModelListItem) {
 function getProviderModelListItemType(item: ProviderModelListItem) {
   return item.type;
 }
-
-const styles = StyleSheet.create({
-  contentContainer: {
-    flexGrow: 1,
-  },
-  list: {
-    flex: 1,
-  },
-});

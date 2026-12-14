@@ -1,7 +1,8 @@
 import { Typography } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
 
@@ -27,8 +28,10 @@ export function RestoreRestartScreen() {
   }, [native]);
 
   return (
-    <View
-      className="flex-1 items-center justify-center gap-4 bg-background px-8"
+    <StateRegion
+      placement="centeredScreen"
+      spacing="wide"
+      gap="group"
       accessibilityLiveRegion="polite"
       onLayout={reportReady}
     >
@@ -40,6 +43,6 @@ export function RestoreRestartScreen() {
           {t(Platform.OS === 'android' ? 'backup.restart.android' : 'backup.restart.description')}
         </Typography.Body>
       )}
-    </View>
+    </StateRegion>
   );
 }

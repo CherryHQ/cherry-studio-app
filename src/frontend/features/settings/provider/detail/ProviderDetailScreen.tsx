@@ -1,14 +1,11 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, CompactList } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
-import { fadeFastEnter } from '@cherrystudio/ui/motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { readProviderSetupReturnTo } from '@/frontend/appShell/navigation';
@@ -378,11 +375,7 @@ function ProviderDetailSettings({
         />
       )}
       <ModelRegistryGate>
-        <Animated.View
-          className="flex-1"
-          entering={fadeFastEnter}
-          key={isSyncMode ? 'sync' : 'models'}
-        >
+        <CompactList.Pane key={isSyncMode ? 'sync' : 'models'}>
           {isSyncMode ? (
             <ProviderDetailInlineSyncView
               hasConfiguredModels={managedModels.length > 0}
@@ -409,7 +402,7 @@ function ProviderDetailSettings({
               {!management.isSelecting &&
               !isVirtualPreset &&
               (managedModels.length > 0 || isConfigured) ? (
-                <View className="flex-row items-center justify-between px-4 py-2">
+                <CompactList.Actions>
                   <Typography.Description>
                     {t('settings.provider.models.management.listTitle', {
                       count: managedModels.length,
@@ -425,16 +418,16 @@ function ProviderDetailSettings({
                   >
                     {t('settings.provider.models.syncTitle')}
                   </Button>
-                </View>
+                </CompactList.Actions>
               ) : null}
               {management.isSelecting ||
               managedModels.length === 0 ? null : showsModelPurposeTabs ? (
-                <View className="px-4 pb-3">
+                <CompactList.Filters>
                   <ProviderModelPurposeTabs
                     onChange={setModelPurpose}
                     value={effectiveModelPurpose}
                   />
-                </View>
+                </CompactList.Filters>
               ) : null}
               {!isVirtualPreset && allProviderModelsQuery.isError ? (
                 <StateRegion spacing="sheet">
@@ -469,7 +462,7 @@ function ProviderDetailSettings({
               ) : null}
             </>
           )}
-        </Animated.View>
+        </CompactList.Pane>
       </ModelRegistryGate>
       {management.isSelecting ? (
         <SelectionToolbar

@@ -6,12 +6,13 @@ import {
   TextField,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { ContentStack, CardContainer, ActionRow } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -236,7 +237,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             onPress={() => setIsEditing(true)}
             showChevron
             testID="cloud-backup-edit-s3"
-            trailing={<Text className="text-muted-foreground">{t('common.edit')}</Text>}
+            trailing={<Typography.Span tone="muted">{t('common.edit')}</Typography.Span>}
           />
         </Section>
       </>

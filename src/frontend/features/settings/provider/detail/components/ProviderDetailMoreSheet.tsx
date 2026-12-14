@@ -1,6 +1,5 @@
-import { BottomSheet, ScrollInteractionBoundary, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, Section, SheetContent } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
@@ -70,73 +69,63 @@ export function ProviderDetailMoreSheet({
       testID="provider-detail-more-sheet"
       title={value.name || t('common.more')}
     >
-      <ScrollInteractionBoundary>
-        {(scrollHandlers) => (
-          <ScrollView
-            {...scrollHandlers}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-          >
-            <View className="gap-5 px-4 pt-2 pb-10">
-              {isCustomProvider ? <ProviderIdentitySection value={value} /> : null}
+      <SheetContent layout="settings">
+        {isCustomProvider ? <ProviderIdentitySection value={value} /> : null}
 
-              {showConnectionTest && value.models ? (
-                <ProviderConnectionTestSection
-                  credentials={
-                    value.vertexAuth
-                      ? {
-                          kind: 'service-account',
-                          ready: isVertexAuthConfigured(value.vertexAuth.config),
-                        }
-                      : value.account?.signedIn
-                        ? { kind: 'account' }
-                        : {
-                            kind: 'api-key',
-                            keys: value.apiKeys ?? [],
-                            optional: value.provider?.authOptional ?? false,
-                          }
+        {showConnectionTest && value.models ? (
+          <ProviderConnectionTestSection
+            credentials={
+              value.vertexAuth
+                ? {
+                    kind: 'service-account',
+                    ready: isVertexAuthConfigured(value.vertexAuth.config),
                   }
-                  disabled={value.isBusy}
-                  key={`${value.providerId}:${value.connectionKey ?? ''}`}
-                  models={value.models}
-                  providerId={value.providerId}
-                />
-              ) : null}
+                : value.account?.signedIn
+                  ? { kind: 'account' }
+                  : {
+                      kind: 'api-key',
+                      keys: value.apiKeys ?? [],
+                      optional: value.provider?.authOptional ?? false,
+                    }
+            }
+            disabled={value.isBusy}
+            key={`${value.providerId}:${value.connectionKey ?? ''}`}
+            models={value.models}
+            providerId={value.providerId}
+          />
+        ) : null}
 
-              <ProviderAddressSection value={value} />
+        <ProviderAddressSection value={value} />
 
-              {(value.presetProviderId ?? value.providerId) === 'deepseek' ? (
-                <DeepseekSafetySetting />
-              ) : null}
+        {(value.presetProviderId ?? value.providerId) === 'deepseek' ? (
+          <DeepseekSafetySetting />
+        ) : null}
 
-              {!isVirtualPreset ? (
-                <Section>
-                  <Section.Item
-                    disabled={value.isBusy}
-                    label={t('settings.provider.models.addTitle')}
-                    onPress={handleManualAdd}
-                    showChevron={false}
-                    testID="provider-detail-more-add-model"
-                  />
-                </Section>
-              ) : null}
+        {!isVirtualPreset ? (
+          <Section>
+            <Section.Item
+              disabled={value.isBusy}
+              label={t('settings.provider.models.addTitle')}
+              onPress={handleManualAdd}
+              showChevron={false}
+              testID="provider-detail-more-add-model"
+            />
+          </Section>
+        ) : null}
 
-              {!isVirtualPreset ? (
-                <Section>
-                  <Section.Item
-                    destructive
-                    disabled={isDeleting || value.isBusy}
-                    label={t('settings.provider.deleteProvider')}
-                    onPress={handleDeletePress}
-                    showChevron={false}
-                    testID="provider-detail-more-delete-provider"
-                  />
-                </Section>
-              ) : null}
-            </View>
-          </ScrollView>
-        )}
-      </ScrollInteractionBoundary>
+        {!isVirtualPreset ? (
+          <Section>
+            <Section.Item
+              destructive
+              disabled={isDeleting || value.isBusy}
+              label={t('settings.provider.deleteProvider')}
+              onPress={handleDeletePress}
+              showChevron={false}
+              testID="provider-detail-more-delete-provider"
+            />
+          </Section>
+        ) : null}
+      </SheetContent>
     </BottomSheet>
   );
 }

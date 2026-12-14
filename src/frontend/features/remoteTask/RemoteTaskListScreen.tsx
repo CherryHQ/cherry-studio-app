@@ -1,20 +1,8 @@
-import ClockIcon from '@cherrystudio/app-icons/icons/clock';
-import {
-  Button,
-  ContentState,
-  DisclosureChevron,
-  DisclosureContent,
-  ScrollInteractionBoundary,
-  TactilePressable,
-  Typography,
-} from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
-import { cn } from '@cherrystudio/ui/utils';
+import { Button, ContentState, SessionHistory } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ConversationReadError,
@@ -44,7 +32,7 @@ export function RemoteTaskListScreen() {
 function TaskList({ connectionId }: { connectionId: string }) {
   const focused = useIsFocused();
   const { t, i18n } = useTranslation();
-  const { bottom } = useSafeAreaInsets();
+
   const { availability } = useConversationSourceState();
   const source = useConversationSource();
   const tasks = useRemoteTasks(focused);
@@ -77,81 +65,68 @@ function TaskList({ connectionId }: { connectionId: string }) {
   return (
     <>
       <RouteHeader title={t('remoteTasks.title')} />
-      <ScrollInteractionBoundary>
-        {(handlers) => (
-          <ScrollView
-            {...handlers}
-            className="flex-1 bg-background"
-            contentContainerStyle={{
-              paddingTop: layoutSpacing.listTopPadding,
-              paddingBottom: bottom + layoutSpacing.listBottomPadding,
-            }}
-            contentInsetAdjustmentBehavior="automatic"
-            showsVerticalScrollIndicator={false}
-          >
-            <ConversationStatus
-              availability={availability}
-              onRepair={() => router.push('/settings/device-connections')}
+      <SessionHistory.Page>
+        <ConversationStatus
+          availability={availability}
+          onRepair={() => router.push('/settings/device-connections')}
+        />
+        {tasks.isLoading ? (
+          <StateRegion>
+            <ContentState.Loading title={t('remoteTasks.loading')} />
+          </StateRegion>
+        ) : null}
+        {tasks.isError && !tasks.data ? (
+          <StateRegion>
+            <ContentState.Error
+              title={t('remoteTasks.loadFailed')}
+              description={unsupported ? t('remoteTasks.upgradeRequired') : undefined}
+              primaryAction={{
+                children: t('common.retry'),
+                onPress: () => void tasks.refetch(),
+              }}
             />
-            {tasks.isLoading ? (
-              <StateRegion>
-                <ContentState.Loading title={t('remoteTasks.loading')} />
-              </StateRegion>
-            ) : null}
-            {tasks.isError && !tasks.data ? (
-              <StateRegion>
-                <ContentState.Error
-                  title={t('remoteTasks.loadFailed')}
-                  description={unsupported ? t('remoteTasks.upgradeRequired') : undefined}
-                  primaryAction={{
-                    children: t('common.retry'),
-                    onPress: () => void tasks.refetch(),
-                  }}
-                />
-              </StateRegion>
-            ) : null}
-            {tasks.isSuccess && !tasks.items.length && !tasks.hasNextPage ? (
-              <StateRegion>
-                <ContentState.Empty
-                  title={t('remoteTasks.emptyTitle')}
-                  description={t('remoteTasks.emptyDescription')}
-                />
-              </StateRegion>
-            ) : null}
-            <View key={source.scope} className="gap-2 px-2">
-              {tasks.items.map((task) => (
-                <TaskGroup
-                  key={task.id}
-                  task={task}
-                  connectionId={connectionId}
-                  agentName={
-                    agents.items.find((agent) => agent.id === task.agentId)?.name ??
-                    t('remoteTasks.agent')
-                  }
-                  schedule={taskSchedule(task.trigger, language, t)}
-                  dates={dates}
-                  focused={focused}
-                  selectedSession={selected?.taskId === task.id ? selected.sessionId : undefined}
-                  onSelect={(sessionId) => setSelected({ taskId: task.id, sessionId })}
-                />
-              ))}
-            </View>
-            {tasks.isError && tasks.data ? (
-              <Button variant="ghost" onPress={() => void tasks.refetch()}>
-                {t('common.retry')}
-              </Button>
-            ) : tasks.hasNextPage ? (
-              <Button
-                variant="ghost"
-                loading={tasks.isFetchingNextPage}
-                onPress={() => void tasks.fetchNextPage()}
-              >
-                {t('remoteTasks.loadMore')}
-              </Button>
-            ) : null}
-          </ScrollView>
-        )}
-      </ScrollInteractionBoundary>
+          </StateRegion>
+        ) : null}
+        {tasks.isSuccess && !tasks.items.length && !tasks.hasNextPage ? (
+          <StateRegion>
+            <ContentState.Empty
+              title={t('remoteTasks.emptyTitle')}
+              description={t('remoteTasks.emptyDescription')}
+            />
+          </StateRegion>
+        ) : null}
+        <SessionHistory key={source.scope}>
+          {tasks.items.map((task) => (
+            <TaskGroup
+              key={task.id}
+              task={task}
+              connectionId={connectionId}
+              agentName={
+                agents.items.find((agent) => agent.id === task.agentId)?.name ??
+                t('remoteTasks.agent')
+              }
+              schedule={taskSchedule(task.trigger, language, t)}
+              dates={dates}
+              focused={focused}
+              selectedSession={selected?.taskId === task.id ? selected.sessionId : undefined}
+              onSelect={(sessionId) => setSelected({ taskId: task.id, sessionId })}
+            />
+          ))}
+        </SessionHistory>
+        {tasks.isError && tasks.data ? (
+          <Button variant="ghost" onPress={() => void tasks.refetch()}>
+            {t('common.retry')}
+          </Button>
+        ) : tasks.hasNextPage ? (
+          <Button
+            variant="ghost"
+            loading={tasks.isFetchingNextPage}
+            onPress={() => void tasks.fetchNextPage()}
+          >
+            {t('remoteTasks.loadMore')}
+          </Button>
+        ) : null}
+      </SessionHistory.Page>
     </>
   );
 }
@@ -179,114 +154,71 @@ function TaskGroup({
   const [expanded, setExpanded] = useState(false);
   const sessions = useRemoteTaskSessions(task.id, expanded && focused);
   return (
-    <View testID={`remote-task-${task.id}`}>
-      <TactilePressable
-        accessibilityRole="button"
-        accessibilityLabel={task.name || t('remoteTasks.untitled')}
-        accessibilityHint={t('remoteTasks.subtitle', { agent: agentName, schedule })}
-        accessibilityState={{ expanded }}
-        onPress={() => setExpanded((value) => !value)}
-        testID={`remote-task-toggle-${task.id}`}
-      >
-        {({ pressed }) => (
-          <View
-            className={cn(
-              'flex-row items-center gap-3 rounded-xl px-3 py-2.5',
-              pressed && 'bg-secondary',
-            )}
-          >
-            <View className="w-7 items-center">
-              <ClockIcon className="size-4.75 text-foreground" />
-            </View>
-            <ContentStack gap="detail" size="remaining">
-              <Typography.Body emphasis="medium" numberOfLines={1}>
-                {task.name || t('remoteTasks.untitled')}
-              </Typography.Body>
-              <Typography.Caption numberOfLines={1}>
-                {t('remoteTasks.subtitle', { agent: agentName, schedule })}
-              </Typography.Caption>
-            </ContentStack>
-            <DisclosureChevron expanded={expanded} />
-          </View>
-        )}
-      </TactilePressable>
-      <DisclosureContent>
-        {expanded ? (
-          <View>
-            {sessions.isLoading ? (
-              <View className="py-4 pl-13">
-                <ContentState.Loading title={t('session.list.loading')} />
-              </View>
-            ) : null}
-            {sessions.isError && !sessions.data ? (
-              <View className="py-4 pl-13">
-                <ContentState.Error
-                  title={t('session.list.loadFailed')}
-                  primaryAction={{
-                    children: t('common.retry'),
-                    onPress: () => void sessions.refetch(),
-                  }}
-                />
-              </View>
-            ) : null}
-            {sessions.isSuccess && !sessions.items.length && !sessions.hasNextPage ? (
-              <Text className="py-4 pl-13 text-muted-foreground text-sm">
-                {t('remoteTasks.noSessions')}
-              </Text>
-            ) : null}
-            {sessions.items.map((session) => (
-              <Link
-                key={session.ref.sessionId}
-                asChild
-                href={{
-                  pathname: '/scheduled-tasks/[connectionId]/[taskId]/[sessionId]',
-                  params: { connectionId, taskId: task.id, sessionId: session.ref.sessionId },
+    <SessionHistory.Group
+      title={task.name || t('remoteTasks.untitled')}
+      subtitle={t('remoteTasks.subtitle', { agent: agentName, schedule })}
+      expanded={expanded}
+      onToggle={() => setExpanded((value) => !value)}
+      testID={`remote-task-${task.id}`}
+      toggleTestID={`remote-task-toggle-${task.id}`}
+    >
+      {expanded ? (
+        <>
+          {sessions.isLoading ? (
+            <SessionHistory.State>
+              <ContentState.Loading title={t('session.list.loading')} />
+            </SessionHistory.State>
+          ) : null}
+          {sessions.isError && !sessions.data ? (
+            <SessionHistory.State>
+              <ContentState.Error
+                title={t('session.list.loadFailed')}
+                primaryAction={{
+                  children: t('common.retry'),
+                  onPress: () => void sessions.refetch(),
                 }}
-              >
-                <TactilePressable
-                  accessibilityRole="link"
-                  accessibilityHint={t('remoteTasks.openSession')}
-                  accessibilityState={{ selected: selectedSession === session.ref.sessionId }}
-                  onPress={() => onSelect(session.ref.sessionId)}
-                  testID={`remote-task-session-${session.ref.sessionId}`}
-                >
-                  {({ pressed }) => (
-                    <View
-                      className={cn(
-                        'flex-row items-center gap-3 rounded-xl px-3 py-2.5',
-                        (pressed || selectedSession === session.ref.sessionId) && 'bg-secondary',
-                      )}
-                    >
-                      <View className="w-7" />
-                      <Typography.Body fit="remaining" numberOfLines={1}>
-                        {session.title || t('session.list.untitled')}
-                      </Typography.Body>
-                      {session.updatedAt ? (
-                        <Typography.Caption>
-                          {dates.format(new Date(session.updatedAt))}
-                        </Typography.Caption>
-                      ) : null}
-                    </View>
-                  )}
-                </TactilePressable>
-              </Link>
-            ))}
-            {sessions.isError && sessions.data ? (
-              <Button variant="ghost" onPress={() => void sessions.refetch()}>
-                {t('common.retry')}
-              </Button>
-            ) : sessions.hasNextPage ? (
-              <Button
-                variant="ghost"
-                loading={sessions.isFetchingNextPage}
-                onPress={() => void sessions.fetchNextPage()}
-              >
-                {t('remoteTasks.loadMore')}
-              </Button>
-            ) : null}
-          </View>
-        ) : null}
-      </DisclosureContent>
-    </View>
+              />
+            </SessionHistory.State>
+          ) : null}
+          {sessions.isSuccess && !sessions.items.length && !sessions.hasNextPage ? (
+            <SessionHistory.State>{t('remoteTasks.noSessions')}</SessionHistory.State>
+          ) : null}
+          {sessions.items.map((session) => (
+            <Link
+              key={session.ref.sessionId}
+              asChild
+              href={{
+                pathname: '/scheduled-tasks/[connectionId]/[taskId]/[sessionId]',
+                params: { connectionId, taskId: task.id, sessionId: session.ref.sessionId },
+              }}
+            >
+              <SessionHistory.Item
+                title={session.title || t('session.list.untitled')}
+                timestamp={
+                  session.updatedAt ? dates.format(new Date(session.updatedAt)) : undefined
+                }
+                accessibilityHint={t('remoteTasks.openSession')}
+                selected={selectedSession === session.ref.sessionId}
+                onPress={() => onSelect(session.ref.sessionId)}
+                testID={`remote-task-session-${session.ref.sessionId}`}
+              />
+            </Link>
+          ))}
+          {sessions.isError && sessions.data ? (
+            <Button variant="ghost" onPress={() => void sessions.refetch()}>
+              {t('common.retry')}
+            </Button>
+          ) : sessions.hasNextPage ? (
+            <Button
+              variant="ghost"
+              loading={sessions.isFetchingNextPage}
+              onPress={() => void sessions.fetchNextPage()}
+            >
+              {t('remoteTasks.loadMore')}
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+    </SessionHistory.Group>
   );
 }

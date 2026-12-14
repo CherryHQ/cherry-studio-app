@@ -1,19 +1,9 @@
-import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import {
-  Button,
-  DisclosureContent,
-  ScrollInteractionBoundary,
-  Section,
-  Sortable,
-  useSortableScrollController,
-  RecoveryNotice,
-} from '@cherrystudio/ui/components';
+import { Button, Section, RecoveryNotice, DisclosurePanel } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, type ScrollViewInstance, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { BackendProvider, queryKeys, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -32,8 +22,6 @@ import { ProviderAddressSection } from '../../components/ProviderConfiguration/c
 import { ProviderApiKeysSection } from '../../components/ProviderConfiguration/components/ProviderApiKeysSection';
 import { ProviderVertexAuthSection } from '../../components/ProviderConfiguration/components/ProviderVertexAuthSection';
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
-
-const MAX_DRAWER_SCROLL_HEIGHT = 420;
 
 export type ProviderDetailConfigPanelProps = {
   inlineError?: string | null;
@@ -70,29 +58,21 @@ export function ProviderDetailConfigPanel({
   const expanded = !isConfigured || isOpen || isCompletingSetup;
 
   return (
-    <DisclosureContent animateOnMount={false} testID="provider-detail-config-panel">
-      {expanded ? (
-        <View className="gap-3 px-4 pt-2 pb-3">
-          {inlineError ? (
-            <RecoveryNotice
-              variant="error"
-              message={inlineError}
-              testID="provider-detail-auth-error"
-            />
-          ) : null}
-          <ConfigDrawer
-            isConfigured={isConfigured}
-            isOpen={isOpen}
-            isVirtualPreset={isVirtualPreset}
-            onClose={onClose}
-            onCredentialsCommitted={onCredentialsCommitted}
-            onEnsurePresetImported={onEnsurePresetImported}
-            onSetupPendingChange={setIsCompletingSetup}
-            value={isCompletingSetup ? { ...drawerValue, isBusy: true } : drawerValue}
-          />
-        </View>
+    <DisclosurePanel expanded={expanded} testID="provider-detail-config-panel">
+      {inlineError ? (
+        <RecoveryNotice variant="error" message={inlineError} testID="provider-detail-auth-error" />
       ) : null}
-    </DisclosureContent>
+      <ConfigDrawer
+        isConfigured={isConfigured}
+        isOpen={isOpen}
+        isVirtualPreset={isVirtualPreset}
+        onClose={onClose}
+        onCredentialsCommitted={onCredentialsCommitted}
+        onEnsurePresetImported={onEnsurePresetImported}
+        onSetupPendingChange={setIsCompletingSetup}
+        value={isCompletingSetup ? { ...drawerValue, isBusy: true } : drawerValue}
+      />
+    </DisclosurePanel>
   );
 }
 
@@ -110,7 +90,6 @@ function ConfigDrawer({
   value: ProviderConfigurationValue;
 }) {
   const { t } = useTranslation();
-  const scroll = useSortableScrollController<ScrollViewInstance>();
   const { account, actions, address, apiKeys, vertexAuth } = value;
 
   const commitSetup = useCommittedCallback(() => {
@@ -182,143 +161,90 @@ function ConfigDrawer({
     (!address.baseUrl.trim() || Boolean(value.provider?.authOptional && isVirtualPreset));
   const showQuickKey = !isConfigured && apiKeys?.length === 0;
   const needsSortable = !showQuickKey && apiKeys !== null;
-  const [scrollContentHeight, setScrollContentHeight] = useState<number | null>(null);
-  const updateScrollContentHeight = useCallback((height: number) => {
-    const next = Math.ceil(height);
-    if (next <= 0) return;
-    setScrollContentHeight((previous) =>
-      previous !== null && Math.abs(previous - next) <= 1 ? previous : next,
-    );
-  }, []);
-
-  const estimatedHeight = Math.min(
-    MAX_DRAWER_SCROLL_HEIGHT,
-    (account ? 112 : 0) +
-      (vertexAuth ? 180 : 0) +
-      124 +
-      (apiKeys?.length ?? 0) * 68 +
-      (value.apiKeyUrl ? 48 : 0),
-  );
-  const resolvedContentHeight = scrollContentHeight ?? estimatedHeight;
-  const boundedScrollHeight = Math.min(resolvedContentHeight, MAX_DRAWER_SCROLL_HEIGHT);
 
   const handleContinue = async () => {
     await saveSetup(async () => Boolean(await onEnsurePresetImported()), value);
   };
 
-  const sections = (
-    <ContentStack
-      gap="item"
-      onLayout={
-        needsSortable
-          ? (event) => updateScrollContentHeight(event.nativeEvent.layout.height)
-          : undefined
-      }
-    >
-      {account ? (
-        <ConfigAccountSection
-          isConfigured={isConfigured}
-          isVirtualPreset={isVirtualPreset}
-          onEnsurePresetImported={onEnsurePresetImported}
-          onSetupCommitted={commitSetup}
-          onSetupPendingChange={onSetupPendingChange}
-          value={value}
-          account={account}
-        />
-      ) : null}
-      {vertexAuth ? (
-        <ProviderVertexAuthSection
-          auth={{
-            config: vertexAuth.config,
-            save: (config) =>
-              saveSetup(() => vertexAuth.save(config), {
-                ...value,
-                vertexAuth: { ...vertexAuth, config },
-              }),
-          }}
-          disabled={value.isBusy}
-        />
-      ) : null}
-      {!isConfigured && (needsCustomAddress || needsPrimaryAddress) ? (
-        <ProviderAddressSection value={drawerValue} />
-      ) : null}
-      {value.provider?.authOptional && isVirtualPreset ? (
-        <Button
-          disabled={value.isBusy}
-          loading={value.isBusy}
-          onPress={() => void handleContinue()}
-          testID="provider-detail-auth-optional-continue"
-        >
-          {t('settings.provider.config.continue')}
-        </Button>
-      ) : null}
-      {showQuickKey ? (
-        <Section title={t('settings.provider.apiService.keys.title')}>
-          <Section.Item>
-            <FirstApiKeyField
-              clipboardSuggestion={{ testID: 'provider-detail-paste-api-key' }}
-              disabled={value.isBusy}
-              onAdd={drawerValue.actions.addApiKey}
-              submitOn="submitEditing"
-              testID="provider-detail-first-api-key"
-            />
-          </Section.Item>
-          {value.apiKeyUrl ? (
-            <Section.Item
-              accessibilityRole="link"
-              label={t('onboarding.connection.getKey')}
-              onPress={() => void openExternalUrl(value.apiKeyUrl ?? '')}
-              testID="provider-detail-get-api-key"
-            />
-          ) : null}
-        </Section>
-      ) : apiKeys !== null ? (
-        <ProviderApiKeysSection apiKeys={apiKeys} value={drawerValue} />
-      ) : null}
-    </ContentStack>
-  );
-
   return (
     <>
-      {needsSortable ? (
-        <View style={{ height: boundedScrollHeight }}>
-          <Sortable.Root scrollController={scroll.controller}>
-            {({ isDragging }) => (
-              <ScrollInteractionBoundary>
-                {(scrollHandlers) => (
-                  <ScrollView
-                    {...scrollHandlers}
-                    keyboardDismissMode="on-drag"
-                    keyboardShouldPersistTaps="handled"
-                    nestedScrollEnabled
-                    onContentSizeChange={(_width, height) => updateScrollContentHeight(height)}
-                    onScroll={scroll.onScroll}
-                    ref={scroll.setRef}
-                    scrollEnabled={!isDragging && resolvedContentHeight > MAX_DRAWER_SCROLL_HEIGHT}
-                    className="flex-1"
-                  >
-                    {sections}
-                  </ScrollView>
-                )}
-              </ScrollInteractionBoundary>
-            )}
-          </Sortable.Root>
-        </View>
-      ) : (
-        sections
-      )}
-      {isConfigured && isOpen ? (
-        <ContentStack align="center">
+      <DisclosurePanel.Fields
+        sortable={
+          needsSortable
+            ? {
+                rowCount: apiKeys.length,
+                summary: Boolean(account),
+                form: Boolean(vertexAuth),
+                footer: Boolean(value.apiKeyUrl),
+              }
+            : undefined
+        }
+      >
+        {account ? (
+          <ConfigAccountSection
+            isConfigured={isConfigured}
+            isVirtualPreset={isVirtualPreset}
+            onEnsurePresetImported={onEnsurePresetImported}
+            onSetupCommitted={commitSetup}
+            onSetupPendingChange={onSetupPendingChange}
+            value={value}
+            account={account}
+          />
+        ) : null}
+        {vertexAuth ? (
+          <ProviderVertexAuthSection
+            auth={{
+              config: vertexAuth.config,
+              save: (config) =>
+                saveSetup(() => vertexAuth.save(config), {
+                  ...value,
+                  vertexAuth: { ...vertexAuth, config },
+                }),
+            }}
+            disabled={value.isBusy}
+          />
+        ) : null}
+        {!isConfigured && (needsCustomAddress || needsPrimaryAddress) ? (
+          <ProviderAddressSection value={drawerValue} />
+        ) : null}
+        {value.provider?.authOptional && isVirtualPreset ? (
           <Button
-            icon={<ChevronUpIcon />}
-            onPress={onClose}
-            size="xs"
-            testID="provider-detail-collapse-config"
-            variant="ghost"
+            disabled={value.isBusy}
+            loading={value.isBusy}
+            onPress={() => void handleContinue()}
+            testID="provider-detail-auth-optional-continue"
           >
-            {t('settings.provider.detail.collapse')}
+            {t('settings.provider.config.continue')}
           </Button>
-        </ContentStack>
+        ) : null}
+        {showQuickKey ? (
+          <Section title={t('settings.provider.apiService.keys.title')}>
+            <Section.Item>
+              <FirstApiKeyField
+                clipboardSuggestion={{ testID: 'provider-detail-paste-api-key' }}
+                disabled={value.isBusy}
+                onAdd={drawerValue.actions.addApiKey}
+                submitOn="submitEditing"
+                testID="provider-detail-first-api-key"
+              />
+            </Section.Item>
+            {value.apiKeyUrl ? (
+              <Section.Item
+                accessibilityRole="link"
+                label={t('onboarding.connection.getKey')}
+                onPress={() => void openExternalUrl(value.apiKeyUrl ?? '')}
+                testID="provider-detail-get-api-key"
+              />
+            ) : null}
+          </Section>
+        ) : apiKeys !== null ? (
+          <ProviderApiKeysSection apiKeys={apiKeys} value={drawerValue} />
+        ) : null}
+      </DisclosurePanel.Fields>
+      {isConfigured && isOpen ? (
+        <DisclosurePanel.Collapse onPress={onClose} testID="provider-detail-collapse-config">
+          {t('settings.provider.detail.collapse')}
+        </DisclosurePanel.Collapse>
       ) : null}
     </>
   );

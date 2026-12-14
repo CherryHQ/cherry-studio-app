@@ -54,6 +54,28 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (work: () => void) => work() }));
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/sortable', () => ({
+  get Sortable() {
+    return jest.requireMock('@cherrystudio/ui/components').Sortable;
+  },
+  get useSortableScrollController() {
+    return jest.requireMock('@cherrystudio/ui/components').useSortableScrollController;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/scroll-interaction', () => ({
+  get ScrollInteractionBoundary() {
+    return jest.requireMock('@cherrystudio/ui/components').ScrollInteractionBoundary;
+  },
+}));
+
+jest.mock('../../../../../../../packages/ui/src/components/disclosure/disclosure-title', () => ({
+  DisclosureTitle: () => null,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   function host(name: string) {
@@ -77,11 +99,12 @@ jest.mock('@cherrystudio/ui/components', () => {
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: host('Sheet'),
     Button: Object.assign(host('Button'), { Label: host('ButtonLabel') }),
-    DisclosureContent: jest.requireActual(
-      '../../../../../../../packages/ui/src/components/disclosure/disclosure-content',
-    ).DisclosureContent,
+    DisclosurePanel: jest.requireActual('@cherrystudio/ui/components').DisclosurePanel,
     Input: host('Input'),
+    SheetContent: Object.assign(host('SheetContent'), { Fields: host('SheetFields') }),
     Section: Object.assign(host('Section'), {
+      Fields: host('SectionFields'),
+      Value: host('SectionValue'),
       Header: host('SectionHeader'),
       Item: host('SectionItem'),
     }),

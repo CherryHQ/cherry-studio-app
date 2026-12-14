@@ -1,8 +1,7 @@
-import { Tabs } from '@cherrystudio/ui/components';
+import { Tabs, Catalog } from '@cherrystudio/ui/components';
 import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
@@ -27,9 +26,7 @@ export function MarketplaceScreen() {
   const browseHeader = query.trim() ? null : (
     <ContentStack gap="group">
       {isSkills ? <MarketplaceSkillLibraryPreview /> : <MarketplaceAgentLibraryPreview />}
-      <Text accessibilityRole="header" className="px-4 text-base font-medium text-muted-foreground">
-        {t('marketplace.discover')}
-      </Text>
+      <Catalog.Heading>{t('marketplace.discover')}</Catalog.Heading>
     </ContentStack>
   );
 
@@ -42,7 +39,7 @@ export function MarketplaceScreen() {
       <RouteHeader title={t('marketplace.title')} />
       <PageContainer flex gutter="none" surface="background">
         <InlineSearch onChangeText={changeQuery} value={query} />
-        <View className="px-4 pt-2 pb-2">
+        <Catalog.Controls>
           <Tabs
             accessibilityLabel={t('marketplace.title')}
             items={[
@@ -54,7 +51,7 @@ export function MarketplaceScreen() {
             value={tab}
             variant="pill"
           />
-        </View>
+        </Catalog.Controls>
         {isSkills ? (
           <MarketplaceSkills browseHeader={browseHeader} query={query} />
         ) : (

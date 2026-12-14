@@ -10,7 +10,6 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { type Href, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import {
@@ -227,11 +226,11 @@ function ProviderSelection({
 
   return (
     <>
-      <Text className="px-3 text-sm text-muted-foreground">
+      <Section.Note>
         {t('settings.provider.desktopSync.source', {
           name: loadedPreview.connection.name,
         })}
-      </Text>
+      </Section.Note>
       <Section>
         {loadedPreview.preview.providers.map((provider) => {
           const isUnavailable = Boolean(provider.unavailableReason);
@@ -267,9 +266,7 @@ function ProviderSelection({
         })}
       </Section>
       <ContentStack gap="item">
-        <Text className="px-3 text-center text-xs text-muted-foreground">
-          {t('settings.provider.desktopSync.credentialsNotice')}
-        </Text>
+        <Section.Note caption>{t('settings.provider.desktopSync.credentialsNotice')}</Section.Note>
         <Button disabled={selectedProviderIds.size === 0} loading={isImporting} onPress={onApply}>
           {t('settings.provider.desktopSync.apply', { count: selectedProviderIds.size })}
         </Button>

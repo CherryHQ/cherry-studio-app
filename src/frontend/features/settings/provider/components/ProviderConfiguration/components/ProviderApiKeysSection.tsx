@@ -10,7 +10,6 @@ import {
 import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
@@ -143,21 +142,16 @@ function ApiKeysSection({
                 <Section.Item
                   accessibilityLabel={accessibleKeyName}
                   description={
-                    <Text
-                      className={
-                        error
-                          ? 'text-destructive text-sm'
-                          : revealsKeys
-                            ? 'font-mono text-muted-foreground text-sm'
-                            : 'text-muted-foreground text-sm'
-                      }
+                    <Typography.Description
+                      tone={error ? 'destructive' : undefined}
+                      format={!error && revealsKeys ? 'code' : undefined}
                     >
                       {error
                         ? t(API_KEY_ERROR_LABELS[error])
                         : revealsKeys
                           ? maskProviderApiKey(entry.key)
                           : t('enterprise.managed.hidden')}
-                    </Text>
+                    </Typography.Description>
                   }
                   disabled={value.isBusy}
                   label={name}

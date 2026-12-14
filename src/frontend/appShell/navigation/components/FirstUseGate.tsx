@@ -1,9 +1,8 @@
-import { PageContainer } from '@cherrystudio/ui/layout';
+import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { ContentState } from '@cherrystudio/ui/shell';
 import { Redirect, type Href } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup/useStartupReadyAfterFrames';
 import { usePreference } from '@/frontend/data';
@@ -41,7 +40,7 @@ function OnboardingRedirect({ href, status }: { href: Href; status: 'welcome' })
   if (saved) return <Redirect href={href} />;
   if (failed)
     return (
-      <View className="flex-1 justify-center bg-background px-6" onLayout={reportReadyAfterFrames}>
+      <StateRegion placement="screen" spacing="row" onLayout={reportReadyAfterFrames}>
         <ContentState.Error
           title={t('onboarding.saveFailed')}
           primaryAction={{
@@ -52,7 +51,7 @@ function OnboardingRedirect({ href, status }: { href: Href; status: 'welcome' })
             },
           }}
         />
-      </View>
+      </StateRegion>
     );
   return <Loading />;
 }

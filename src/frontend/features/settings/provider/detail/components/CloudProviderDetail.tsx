@@ -1,10 +1,10 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Usage, Section, Glyph } from '@cherrystudio/ui/components';
+import { Button, ContentState, Usage, Section, Glyph, Badge } from '@cherrystudio/ui/components';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, View } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
@@ -184,14 +184,11 @@ export function CloudProviderDetail() {
                     content: offer.reason ? (
                       <CloudModelLock label={lockLabel} />
                     ) : (
-                      <View
-                        className="w-5 items-center"
-                        importantForAccessibility="no-hide-descendants"
-                      >
+                      <Badge.Slot>
                         {offer.canViewUsage ? (
                           <Glyph icon={ExternalLinkIcon} size="caption" tone="muted" />
                         ) : null}
-                      </View>
+                      </Badge.Slot>
                     ),
                   }}
                   disabled={

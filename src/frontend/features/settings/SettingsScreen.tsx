@@ -11,13 +11,12 @@ import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Button, Section, Typography, Glyph } from '@cherrystudio/ui/components';
+import { Button, Section, Typography, Glyph, AvatarTrigger } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform } from 'react-native';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
 import {
@@ -27,21 +26,17 @@ import {
   openSubscriptionSheet,
   selectCloudSubscriptionSummary,
 } from '@/frontend/appShell/cloud';
-import { RouteHeader } from '@/frontend/appShell/header';
-import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { CapabilityLabel } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud } from '@/frontend/hooks/useCloud';
 
+import { SettingsScrollPage } from './components/SettingsScrollPage';
 import { useProviderListNavigation } from './provider';
-
-const SETTINGS_BOTTOM_PADDING = 24;
 
 export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const [userName] = usePreference('app.user.name');
   const { state: account } = useAccount();
   const { state: cloudState } = useCloud();
@@ -70,7 +65,7 @@ export default function SettingsScreen() {
   const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
   const accountDetail = organization ? (
     <Inline gap="snug" size="contained">
-      {DetailIcon ? <DetailIcon className="size-3.5 text-muted-foreground" /> : null}
+      {DetailIcon ? <Glyph icon={DetailIcon} size="caption" tone="muted" /> : null}
       <Typography.Description fit="shrink" numberOfLines={1}>
         {organization.label}
       </Typography.Description>
@@ -83,7 +78,6 @@ export default function SettingsScreen() {
     t('account.notSignedIn')
   );
   const { openProviderList, prepareProviderList } = useProviderListNavigation();
-  const speechInset = useSpeechPlaybackInset();
 
   const openProfileSettings = useCallback(() => {
     router.push('/settings/profile');
@@ -100,42 +94,19 @@ export default function SettingsScreen() {
     });
     return `${planLabel} · ${remaining}`;
   }, [isSubscribed, planName, quotaRatio, i18n.language, t]);
-  const contentContainerStyle = useMemo(
-    () => ({ paddingBottom: insets.bottom + SETTINGS_BOTTOM_PADDING, paddingTop: speechInset }),
-    [insets.bottom, speechInset],
-  );
 
   return (
     <ContentStack size="fill">
-      <RouteHeader />
-      <ScrollView
-        alwaysBounceVertical={false}
-        contentContainerStyle={contentContainerStyle}
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-      >
-        <View className="gap-6 px-4 pt-3">
-          <Section>
-            {!account.isSignedIn && !account.isEnterprise ? (
-              <View className="flex-row items-center gap-3 px-4 py-3">
-                <Pressable
-                  accessibilityHint={t('settings.profile.edit')}
-                  accessibilityRole="button"
-                  className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
-                  onPress={openProfileSettings}
-                >
-                  {avatar}
-                  <ContentStack size="remaining">
-                    {profileLabel}
-                    {typeof accountDetail === 'string' ? (
-                      <Typography.Description numberOfLines={1}>
-                        {accountDetail}
-                      </Typography.Description>
-                    ) : (
-                      accountDetail
-                    )}
-                  </ContentStack>
-                </Pressable>
+      <SettingsScrollPage layout="overview" headerProps={{}}>
+        <Section>
+          {!account.isSignedIn && !account.isEnterprise ? (
+            <AvatarTrigger.Row
+              hint={t('settings.profile.edit')}
+              avatar={avatar}
+              label={profileLabel}
+              description={accountDetail}
+              onPress={openProfileSettings}
+              action={
                 <Button
                   onPress={() => router.push(accountSignInHref('/settings'))}
                   size="sm"
@@ -143,125 +114,125 @@ export default function SettingsScreen() {
                 >
                   {t('account.login.signIn')}
                 </Button>
-              </View>
-            ) : (
-              <Section.Item
-                accessibilityHint={t('settings.profile.edit')}
-                description={accountDetail}
-                label={profileLabel}
-                leading={
-                  !account.isEnterprise && summary.isSubscribed ? (
-                    <CloudAvatarRing
-                      active={false}
-                      ratio={summary.primaryQuotaWindow?.ratio}
-                      size={48}
-                    >
-                      {avatar}
-                    </CloudAvatarRing>
-                  ) : (
-                    avatar
-                  )
-                }
-                onPress={openProfileSettings}
-                showChevron
-              />
-            )}
-            {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
-              <Section.Item
-                label={t('cloud.subscription')}
-                leading={<Glyph icon={SparklesIcon} />}
-                onPress={() =>
-                  account.isSignedIn && summary.isSubscribed
-                    ? router.push('/settings/usage')
-                    : openSubscriptionSheet({ source: 'settings' })
-                }
-                showChevron
-                testID="settings-cloud-subscription"
-                trailing={
-                  <Typography.Description format="numeric">
-                    {subscriptionTrailing}
-                  </Typography.Description>
-                }
-              />
-            ) : null}
-          </Section>
-          <Section>
-            <Section.Item
-              accessibilityLabel={t('settings.items.modelService')}
-              label={
-                <CapabilityLabel
-                  capability="providerSettings"
-                  label={t('settings.items.modelService')}
-                />
               }
-              leading={<Glyph icon={CloudIcon} />}
-              onPress={openProviderList}
-              onPressIn={prepareProviderList}
             />
+          ) : (
             <Section.Item
-              accessibilityLabel={t('settings.items.defaultModel')}
-              label={
-                <CapabilityLabel
-                  capability="modelSettings"
-                  label={t('settings.items.defaultModel')}
-                />
+              accessibilityHint={t('settings.profile.edit')}
+              description={accountDetail}
+              label={profileLabel}
+              leading={
+                !account.isEnterprise && summary.isSubscribed ? (
+                  <CloudAvatarRing
+                    active={false}
+                    ratio={summary.primaryQuotaWindow?.ratio}
+                    size={48}
+                  >
+                    {avatar}
+                  </CloudAvatarRing>
+                ) : (
+                  avatar
+                )
               }
-              leading={<Glyph icon={PackageIcon} />}
-              onPress={() => router.push('/settings/model')}
+              onPress={openProfileSettings}
+              showChevron
             />
+          )}
+          {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
             <Section.Item
-              label={t('aiUsage.title')}
-              leading={<Glyph icon={ActivityIcon} />}
-              onPress={() => router.push('/home/ai-usage')}
-              testID="settings-ai-usage"
+              label={t('cloud.subscription')}
+              leading={<Glyph icon={SparklesIcon} />}
+              onPress={() =>
+                account.isSignedIn && summary.isSubscribed
+                  ? router.push('/settings/usage')
+                  : openSubscriptionSheet({ source: 'settings' })
+              }
+              showChevron
+              testID="settings-cloud-subscription"
+              trailing={
+                <Typography.Description format="numeric">
+                  {subscriptionTrailing}
+                </Typography.Description>
+              }
             />
-          </Section>
-          <Section>
-            <Section.Item
-              label={t('settings.general.title')}
-              leading={<Glyph icon={Settings2Icon} />}
-              onPress={() => router.push('/settings/appearance')}
-              testID="settings-general"
-            />
-            <Section.Item
-              label={t('settings.voice.title')}
-              leading={<Glyph icon={MicIcon} />}
-              onPress={() => router.push('/settings/voice')}
-              testID="settings-voice"
-            />
-            {Platform.OS === 'ios' || Platform.OS === 'android' ? (
-              <Section.Item
-                label={t('settings.items.notifications')}
-                leading={<Glyph icon={BellIcon} />}
-                onPress={() => router.push('/settings/notifications')}
+          ) : null}
+        </Section>
+        <Section>
+          <Section.Item
+            accessibilityLabel={t('settings.items.modelService')}
+            label={
+              <CapabilityLabel
+                capability="providerSettings"
+                label={t('settings.items.modelService')}
               />
-            ) : null}
+            }
+            leading={<Glyph icon={CloudIcon} />}
+            onPress={openProviderList}
+            onPressIn={prepareProviderList}
+          />
+          <Section.Item
+            accessibilityLabel={t('settings.items.defaultModel')}
+            label={
+              <CapabilityLabel
+                capability="modelSettings"
+                label={t('settings.items.defaultModel')}
+              />
+            }
+            leading={<Glyph icon={PackageIcon} />}
+            onPress={() => router.push('/settings/model')}
+          />
+          <Section.Item
+            label={t('aiUsage.title')}
+            leading={<Glyph icon={ActivityIcon} />}
+            onPress={() => router.push('/home/ai-usage')}
+            testID="settings-ai-usage"
+          />
+        </Section>
+        <Section>
+          <Section.Item
+            label={t('settings.general.title')}
+            leading={<Glyph icon={Settings2Icon} />}
+            onPress={() => router.push('/settings/appearance')}
+            testID="settings-general"
+          />
+          <Section.Item
+            label={t('settings.voice.title')}
+            leading={<Glyph icon={MicIcon} />}
+            onPress={() => router.push('/settings/voice')}
+            testID="settings-voice"
+          />
+          {Platform.OS === 'ios' || Platform.OS === 'android' ? (
             <Section.Item
-              label={t('settings.items.permissions')}
-              leading={<Glyph icon={LockIcon} />}
-              onPress={() => router.push('/settings/permissions')}
+              label={t('settings.items.notifications')}
+              leading={<Glyph icon={BellIcon} />}
+              onPress={() => router.push('/settings/notifications')}
             />
-          </Section>
-          <Section>
-            <Section.Item
-              label={t('settings.data.title')}
-              leading={<Glyph icon={DatabaseIcon} />}
-              onPress={() => router.push('/settings/data')}
-              testID="settings-data"
-            />
-            <Section.Item
-              label={t('settings.privacy.title')}
-              leading={<Glyph icon={ShieldIcon} />}
-              onPress={() => router.push('/settings/privacy')}
-            />
-            <Section.Item
-              label={t('settings.items.aboutUs')}
-              leading={<Glyph icon={InfoIcon} />}
-              onPress={() => router.push('/settings/about')}
-            />
-          </Section>
-        </View>
-      </ScrollView>
+          ) : null}
+          <Section.Item
+            label={t('settings.items.permissions')}
+            leading={<Glyph icon={LockIcon} />}
+            onPress={() => router.push('/settings/permissions')}
+          />
+        </Section>
+        <Section>
+          <Section.Item
+            label={t('settings.data.title')}
+            leading={<Glyph icon={DatabaseIcon} />}
+            onPress={() => router.push('/settings/data')}
+            testID="settings-data"
+          />
+          <Section.Item
+            label={t('settings.privacy.title')}
+            leading={<Glyph icon={ShieldIcon} />}
+            onPress={() => router.push('/settings/privacy')}
+          />
+          <Section.Item
+            label={t('settings.items.aboutUs')}
+            leading={<Glyph icon={InfoIcon} />}
+            onPress={() => router.push('/settings/about')}
+          />
+        </Section>
+      </SettingsScrollPage>
     </ContentStack>
   );
 }

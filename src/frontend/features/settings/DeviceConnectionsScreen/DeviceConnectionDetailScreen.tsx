@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { remoteChatHref } from '@/frontend/appShell/navigation/chat';
@@ -129,39 +128,25 @@ export function DeviceConnectionDetailScreen() {
           label={t('settings.deviceConnections.name')}
           onPress={requestRename}
           trailing={
-            <Text
-              className={
-                connection.alias === null
-                  ? 'min-w-0 shrink text-right text-muted-foreground'
-                  : 'min-w-0 shrink text-right text-foreground'
-              }
-              numberOfLines={1}
-            >
+            <Section.Value tone={connection.alias === null ? 'muted' : 'default'}>
               {connection.name}
-            </Text>
+            </Section.Value>
           }
         />
         <Section.Item
           label={t('settings.deviceConnections.capabilities.label')}
           trailing={
-            <Text className="min-w-0 shrink text-right text-muted-foreground" numberOfLines={1}>
-              {describeCapabilities(connection.capabilities, t)}
-            </Text>
+            <Section.Value>{describeCapabilities(connection.capabilities, t)}</Section.Value>
           }
         />
         <Section.Item
           label={t('settings.deviceConnections.statusLabel')}
           trailing={
-            <Text
-              className={
-                connection.status === 'paired'
-                  ? 'min-w-0 shrink text-right text-success-subtle-foreground'
-                  : 'min-w-0 shrink text-right text-destructive'
-              }
-              numberOfLines={1}
+            <Section.Value
+              tone={connection.status === 'paired' ? 'successContrast' : 'destructive'}
             >
               {t(`settings.deviceConnections.status.${connection.status}`)}
-            </Text>
+            </Section.Value>
           }
         />
       </Section>
@@ -251,11 +236,7 @@ function UuRemoteBindingItem({ connectionId }: { connectionId: string }) {
       disabled={remoteDesktop.isOpening}
       onPress={() => remoteDesktop.bind({ page: 'device', connectionId })}
       showChevron
-      trailing={
-        <Text className="min-w-0 shrink text-right text-muted-foreground" numberOfLines={1}>
-          {status}
-        </Text>
-      }
+      trailing={<Section.Value>{status}</Section.Value>}
     />
   );
 }

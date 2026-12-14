@@ -1,11 +1,15 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import { Button, ContentState, useToast, Typography, Catalog } from '@cherrystudio/ui/components';
-import { ContentStack, Inline, PageContainer } from '@cherrystudio/ui/layout';
+import {
+  ContentStack,
+  Inline,
+  PageContainer,
+  PageFooter,
+  StateRegion,
+} from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
@@ -34,7 +38,7 @@ export function AgentTemplateScreen() {
   return (
     <>
       <RouteHeader title={t('marketplace.templates.details')} />
-      <View className="flex-1 bg-background px-8 py-16">
+      <StateRegion placement="page">
         {isLoading || isFetching ? (
           <ContentState.Loading title={t('marketplace.templates.loading')} />
         ) : (
@@ -47,7 +51,7 @@ export function AgentTemplateScreen() {
             }
           />
         )}
-      </View>
+      </StateRegion>
     </>
   );
 }
@@ -57,7 +61,7 @@ function AgentTemplatePage({ language, template }: { language: string; template:
   const navigation = useNavigation();
   const router = useRouter();
   const { toast } = useToast();
-  const { bottom } = useSafeAreaInsets();
+
   const labels = template.categories.length
     ? template.categories.map((category) => t(TEMPLATE_COLLECTION_TITLE_KEYS[category]))
     : template.group;
@@ -100,21 +104,12 @@ function AgentTemplatePage({ language, template }: { language: string; template:
         }
       />
       <PageContainer flex gutter="none" surface="background">
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName="gap-8 px-4 pt-6 pb-8"
-          contentInsetAdjustmentBehavior="never"
-          testID="template-details-content"
-        >
+        <Catalog.Details testID="template-details-content">
           <ContentStack gap="group">
             <Inline gap="group">
               <Catalog.Mark emoji={template.emoji} name={template.name} size="large" />
               <ContentStack gap="tight" size="remaining">
-                <Typography.SectionTitle
-                  accessibilityRole="header"
-
-                  selectable
-                >
+                <Typography.SectionTitle accessibilityRole="header" selectable>
                   {template.name}
                 </Typography.SectionTitle>
                 {labels.length ? (
@@ -136,15 +131,12 @@ function AgentTemplatePage({ language, template }: { language: string; template:
               <MarkdownText markdown={template.prompt} />
             </ContentStack>
           ) : null}
-        </ScrollView>
-        <View
-          className="border-t border-border-subtle px-4 pt-3"
-          style={{ paddingBottom: Math.max(bottom, 16) }}
-        >
+        </Catalog.Details>
+        <PageFooter divided>
           <Button onPress={createFromTemplate} size="footer" testID="template-create">
             {t('marketplace.templates.create')}
           </Button>
-        </View>
+        </PageFooter>
       </PageContainer>
     </>
   );

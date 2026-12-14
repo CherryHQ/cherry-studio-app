@@ -1,16 +1,11 @@
-import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
-import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   type ActivityDotTone,
   BottomSheet,
   BottomSheetProvider,
   ContentState,
-  TactilePressable,
-  Typography,
-  ActivityDot,
-  Glyph,
+  Toolbar,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, SheetLayer, StateRegion } from '@cherrystudio/ui/layout';
 import { router, useFocusEffect, usePathname } from 'expo-router';
 import {
   createContext,
@@ -23,7 +18,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import {
   ConversationSourceBoundary,
@@ -86,9 +81,9 @@ export function RemoteSessionSheetHost({ children }: PropsWithChildren) {
     <OpenRemoteSessionSheetContext value={open}>
       {children}
       {sheet ? (
-        <View className="absolute inset-0 z-60" pointerEvents="box-none">
+        <SheetLayer>
           <RemoteSessionSheet target={sheet.target} onClosed={close} />
-        </View>
+        </SheetLayer>
       ) : null}
     </OpenRemoteSessionSheetContext>
   );
@@ -199,7 +194,7 @@ function ModalContentState({
     <ModalHeaderContext value={header}>
       <ContentStack size="fill">
         <ModalHeader />
-        <View className="flex-1 justify-center px-8">
+        <StateRegion placement="fill" spacing="wide">
           {state === 'loading' ? (
             <ContentState.Loading title={t('remoteAgent.connecting')} />
           ) : state === 'pending' ? (
@@ -225,7 +220,7 @@ function ModalContentState({
               )}
             />
           )}
-        </View>
+        </StateRegion>
       </ContentStack>
     </ModalHeaderContext>
   );
@@ -346,71 +341,35 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
 
   if (selection) {
     return (
-      <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
-        <TactilePressable
-          accessibilityLabel={t('common.cancel')}
-          accessibilityRole="button"
-          className="-ml-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-          onPress={selection.onExit}
-          testID="remote-session-modal-close"
-        >
-          <Glyph icon={XIcon} size="action" />
-        </TactilePressable>
-        <Typography.Body
-          accessibilityRole="header"
-          emphasis="strong"
-          fit="remaining"
-          numberOfLines={1}
-        >
-          {t('common.selection.count', { count: selection.selectedCount })}
-        </Typography.Body>
-      </View>
+      <Toolbar.Session
+        title={t('common.selection.count', { count: selection.selectedCount })}
+        selection={{
+          closeLabel: t('common.cancel'),
+          onExit: selection.onExit,
+          testID: 'remote-session-modal-close',
+        }}
+      />
     );
   }
-
   return (
-    <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
-      <Inline gap="control" size="remaining">
-        <AgentAvatar emoji={agentEmoji} name={displayTitle} uri={agentAvatarUri} size={28} />
-        <ContentStack size="remaining">
-          <Typography.Body accessibilityRole="header" emphasis="strong" numberOfLines={1}>
-            {displayTitle}
-          </Typography.Body>
-          {status ? (
-            <Inline gap="snug" size="bounded">
-              <ActivityDot tone={dotTone} active={isRunning} />
-              {connectionName ? (
-                <>
-                  <Typography.Caption fit="compress" numberOfLines={1}>
-                    {connectionName}
-                  </Typography.Caption>
-                  <Typography.Caption accessible={false} fit="fixed">
-                    ·
-                  </Typography.Caption>
-                </>
-              ) : null}
-              <Typography.Caption fit="fixed" numberOfLines={1}>
-                {status}
-              </Typography.Caption>
-            </Inline>
-          ) : connectionName ? (
-            <Typography.Caption fit="compress" numberOfLines={1}>
-              {connectionName}
-            </Typography.Caption>
-          ) : null}
-        </ContentStack>
-      </Inline>
-      {expandTarget && onExpand ? (
-        <TactilePressable
-          accessibilityLabel={t('desktopDispatch.modal.expand')}
-          accessibilityRole="button"
-          className="-mr-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-          onPress={() => onExpand(expandTarget)}
-          testID="remote-session-modal-expand"
-        >
-          <Glyph icon={Maximize2Icon} size="control" />
-        </TactilePressable>
-      ) : null}
-    </View>
+    <Toolbar.Session
+      title={displayTitle}
+      renderAvatar={(size) => (
+        <AgentAvatar emoji={agentEmoji} name={displayTitle} uri={agentAvatarUri} size={size} />
+      )}
+      subtitle={connectionName}
+      status={status}
+      tone={dotTone}
+      active={isRunning}
+      expand={
+        expandTarget && onExpand
+          ? {
+              label: t('desktopDispatch.modal.expand'),
+              onPress: () => onExpand(expandTarget),
+              testID: 'remote-session-modal-expand',
+            }
+          : undefined
+      }
+    />
   );
 }
