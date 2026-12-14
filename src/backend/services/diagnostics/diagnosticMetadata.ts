@@ -8,6 +8,7 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticGatewayRequestId,
   diagnosticMessageRoles,
@@ -45,6 +46,8 @@ const LOG_MESSAGES = new Set([
   'Agent projection failed',
   'Agent result remains in Pi until Cherry settlement can be retried',
   'Agent reservation recovered as interrupted',
+  'Agent context checkpoint skipped',
+  'Agent context checkpoint rejected; replaying full history',
   'Pi durable extension failed',
   'Pi durable runtime reported a failure',
   'Pi durable usage delivery failed',
@@ -86,6 +89,8 @@ const LOG_NUMBER_FIELDS = new Set([
   'missingAttachments',
   'durationMs',
   'totalTokens',
+  'byteLength',
+  'messageCount',
   'writeFailures',
   'droppedRecords',
   'taskId',
@@ -118,6 +123,7 @@ const TRACE_FIELDS = new Set([
   'error.provider.code',
   'error.provider.type',
   'error.provider.param',
+  'error.schema.issue',
   'cherry.gateway.request_id',
   'error.product_reason',
   'error.origin',
@@ -161,6 +167,7 @@ const TRACE_FIELDS = new Set([
 ]);
 
 function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
+  if (key === 'error.schema.issue') return sanitizeDiagnosticSchemaIssue(value);
   if (key === 'error.provider.code' || key === 'error.provider.type')
     return diagnosticProviderCode(value);
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);

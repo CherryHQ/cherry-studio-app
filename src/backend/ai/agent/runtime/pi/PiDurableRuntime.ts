@@ -192,7 +192,12 @@ type SubmissionIndex = {
   queued: Map<SubmissionId, SubmissionRecord>;
 };
 
+function conversationOwnership(taskId?: TaskId) {
+  return taskId === undefined ? { kind: 'ownerless' as const } : { kind: 'task' as const, taskId };
+}
+
 type PiConversationSeed = {
+  ownerTaskId?: TaskId;
   sessionId: string;
   revision: number;
   agent: AgentChange;
@@ -249,7 +254,9 @@ export class PiDurableRuntime {
         return binding.conversationId;
       }
       if (seed.configuration) await tx.doc(Configuration, seed.sessionId, seed.configuration);
-      const conversation = await tx.createConversation({ ownership: { kind: 'ownerless' } });
+      const conversation = await tx.createConversation({
+        ownership: conversationOwnership(seed.ownerTaskId),
+      });
       await configure(tx, conversation.id, seed.agent);
       const instructions = await tx.doc(ToolInstructions, conversation.id);
       instructions.sections = [...(seed.initialInstructions ?? [])];
@@ -283,7 +290,7 @@ export class PiDurableRuntime {
       if (binding.conversationId !== null) throw new Error('The working copy already exists.');
       if (seed.configuration) await tx.doc(Configuration, seed.sessionId, seed.configuration);
       const conversation = await tx.forkConversation(parent.id, seed.at, {
-        ownership: { kind: 'ownerless' },
+        ownership: conversationOwnership(seed.ownerTaskId),
       });
       await configure(tx, conversation.id, seed.agent);
       const instructions = await tx.doc(ToolInstructions, conversation.id);
