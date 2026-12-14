@@ -1,4 +1,4 @@
-import { Offer, Order, Tabs, Usage } from '@cherrystudio/ui/components';
+import { Offer, Order, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
@@ -16,8 +16,15 @@ function Plans() {
       title="Plans"
       close={{ label: 'Close', onPress: fn() }}
       footer={
-        <Offer.Consent control="radio" checked={agreed} onPress={() => setAgreed(!agreed)}>
-          Accept service terms
+        <Offer.Consent
+          accessibilityLabel="Accept service terms"
+          checked={agreed}
+          onPress={() => setAgreed(!agreed)}
+        >
+          Accept{' '}
+          <Typography.Span accessibilityRole="link" onPress={fn()} tone="link" underline>
+            service terms
+          </Typography.Span>
         </Offer.Consent>
       }
     >
@@ -54,12 +61,7 @@ export const Progress: Story = {
       />
       <Order.Header title="Order" back={{ label: 'Back', onPress: fn() }} />
       <Order.Status title="Waiting for confirmation" hint="You can check again later." busy />
-      <Offer.Consent
-        control="checkbox"
-        accessibilityLabel="Accept terms"
-        checked={false}
-        onPress={fn()}
-      >
+      <Offer.Consent accessibilityLabel="Accept terms" checked={false} onPress={fn()}>
         Accept these terms
       </Offer.Consent>
     </ContentStack>

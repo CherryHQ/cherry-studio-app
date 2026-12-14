@@ -157,7 +157,7 @@ export function DiagnosticEvidenceDetail({
               key={fact.label}
               label={fact.label}
               value={fact.value}
-              variant="fact"
+              variant="detail"
               selectable
             />
           ))}

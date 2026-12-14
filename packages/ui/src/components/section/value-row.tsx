@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Inline } from '../../layout/content-stack';
 import { Typography } from '../typography';
@@ -7,31 +7,20 @@ import { Typography } from '../typography';
 export type ValueRowProps = {
   label: string;
   value: string;
-  variant: 'compact' | 'detail' | 'overview' | 'fact';
+  variant: 'compact' | 'detail' | 'overview';
   selectable?: boolean;
 };
 
 function ValueRowRoot({ label, value, variant, selectable }: ValueRowProps) {
   switch (variant) {
-    case 'fact':
-      return (
-        <View className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-          <Text className="min-w-24 flex-1 text-xs text-muted-foreground">{label}</Text>
-          <Text
-            className="max-w-full shrink text-right text-xs text-foreground"
-            selectable={selectable}
-          >
-            {value}
-          </Text>
-        </View>
-      );
     case 'detail':
       return (
-        <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <Typography.Caption>{label}</Typography.Caption>
+        <View className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
+          <Typography.Caption className="max-w-full">{label}</Typography.Caption>
           <Typography.Caption
-            className="min-w-0"
-            fit="shrink"
+            align="right"
+            className="ml-auto max-w-full"
+            fit="compress"
             format="numeric"
             selectable={selectable}
             tone="default"

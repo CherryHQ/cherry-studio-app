@@ -18,8 +18,8 @@ export const Facts: Story = {
     <SheetContent layout="sections">
       <Chip.Note>Local</Chip.Note>
       <Section.Facts grouped>
-        <ValueRow variant="fact" label="Time" value="240 ms" selectable />
-        <ValueRow variant="fact" label="Storage location" value="On this device" selectable />
+        <ValueRow variant="detail" label="Time" value="240 ms" selectable />
+        <ValueRow variant="detail" label="Storage location" value="On this device" selectable />
       </Section.Facts>
     </SheetContent>
   ),
