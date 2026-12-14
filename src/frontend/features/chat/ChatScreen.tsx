@@ -5,7 +5,7 @@ import {
   ContentState,
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
-import { StateRegion } from '@cherrystudio/ui/layout';
+import { StateRegion, FullScreenLayerHost } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,7 +57,6 @@ import {
   ChatWorkspace,
 } from './components/ChatWorkspace';
 import { ConversationInteractionHost } from './components/ConversationInteractionDock';
-import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';

@@ -38,6 +38,8 @@ jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -116,7 +118,7 @@ describe('UserMessageToolbar', () => {
     expect(updatedCopy.props.accessibilityLabel).toBe('chat.messageActions.copied');
     expect(updatedCopy.props.icon.props).toMatchObject({
       slotKey: 'copied',
-      children: { props: { className: 'text-success' } },
+      children: { props: { tone: 'success', size: 'message' } },
     });
   });
 

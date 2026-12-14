@@ -6,7 +6,7 @@ import {
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
-import { StateRegion } from '@cherrystudio/ui/layout';
+import { StateRegion, FullScreenLayerHost } from '@cherrystudio/ui/layout';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,7 +57,6 @@ import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
-import { FullScreenLayerHost } from '../components/FullScreenLayer';
 import { type PendingChatSend } from '../runtime';
 import { createPendingChatMessages } from '../runtime/agentMessageProjection';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from '../share/ChatShareControls';

@@ -20,11 +20,14 @@ const mockTurnDirectory = jest.fn(
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => mockHeaderHeight }));
 
 jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: jest.requireActual('react-native').View },
   useDerivedValue: (read: () => unknown) => ({ get: read }),
   useSharedValue: <T,>(initial: T) => ({ get: () => initial, set: jest.fn(), value: initial }),
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Transcript: jest.requireActual('@cherrystudio/ui/components').Transcript,
   useComposerExpansion: () =>
     mockComposerPresented ? { meta: {}, state: { isPresented: true } } : null,
 }));
@@ -71,12 +74,14 @@ jest.mock('../components/ChatTurnDirectory', () => ({
   MAX_TRIGGER_TICKS: 7,
 }));
 
-jest.mock('../components/ChatInitialRenderCover', () => ({ ChatInitialRenderCover: () => null }));
-
-jest.mock('../components/ChatOlderMessagesIndicator', () => ({
-  ChatOlderMessagesIndicator: () => null,
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('../../../../../../../packages/ui/src/motion/presets', () => ({ fadeExit: undefined }));
+jest.mock('../../../../../../../packages/ui/src/utils/use-theme-color', () => ({
+  useThemeColor: () => 'gray',
 }));
-
+jest.mock('../../../../../../../packages/ui/src/components/loading/spinner', () => ({
+  Spinner: () => null,
+}));
 jest.mock('@cherrystudio/ui/materials', () => ({
   TranscriptEdges: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
 }));

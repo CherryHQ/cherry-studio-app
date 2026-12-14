@@ -18,8 +18,13 @@ const mockMeta = {
   inputRef: { current: { focus: mockFocus, insertLink: mockInsertLink, insertText: jest.fn() } },
 };
 const mockSubscribe = () => () => {};
-jest.mock('@cherrystudio/ui/components', () => ({ AnchoredInfoPopover: () => null }));
-jest.mock('@cherrystudio/ui/motion', () => ({ easing: { settle: jest.fn() } }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  MessageQuote: jest.requireActual('@cherrystudio/ui/components').MessageQuote,
+  AnchoredInfoPopover: () => null,
+}));
+jest.mock('../../../../../../packages/ui/src/motion/tokens', () => ({
+  easing: { settle: jest.fn() },
+}));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: 'AnimatedView' },

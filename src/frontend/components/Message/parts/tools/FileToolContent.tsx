@@ -1,9 +1,12 @@
 import { Typography } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
+import {
+  layoutSpacing,
+  ContentStack,
+  useMessageListDisclosureToggle,
+} from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useMessageListDisclosureToggle } from '../../list/MessageListDisclosureContext';
 import {
   type FileToolTextChunk,
   getFileToolContent,

@@ -181,6 +181,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    MessageQuote: jest.requireActual('@cherrystudio/ui/components').MessageQuote,
+
     InputQueue: jest.requireActual('@cherrystudio/ui/components').InputQueue,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,

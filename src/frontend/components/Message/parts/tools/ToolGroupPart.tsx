@@ -1,12 +1,12 @@
 import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
-import { useMessageListDisclosureToggle } from '../../list/MessageListDisclosureContext';
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';
 import {

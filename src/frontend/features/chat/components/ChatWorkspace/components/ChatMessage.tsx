@@ -1,18 +1,16 @@
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   BackgroundPressExclusion,
   Button,
-  InfoPopover,
   Typography,
-  Glyph,
+  MessageAuthor,
+  MessageActions,
+  MessageBubble,
+  MessageFooter,
+  PageControls,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { duration, easing } from '@cherrystudio/ui/motion';
-import { memo, type ReactNode, useState } from 'react';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -56,18 +54,6 @@ type ChatMessageProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-// Keeps the model icon on the line of the name's last character.
-const WORD_JOINER = '\u2060';
-const settledEntrance = FadeIn.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
-
-/**
- * The agent's name always shows in full and wraps rather than truncating. The
- * model gives way first: its name shows only when it fits whole on the name's
- * line, and otherwise its icon alone trails the name. Tapping the header names
- * the model either way.
- */
 function AssistantMessageHeader({
   message,
   presentation,
@@ -76,75 +62,38 @@ function AssistantMessageHeader({
   presentation: AssistantMessagePresentation;
 }) {
   const { t } = useTranslation();
-  const [isNameWrapped, setIsNameWrapped] = useState(false);
   const isSelecting = useIsChatShareSelecting();
   // Several answers name their models on their own cards instead.
   const model = message.branch ? undefined : message.model;
 
-  const header = (
-    <Inline align="start" gap="compact" size="fullWidth">
-      <AgentAvatar
-        accessibilityLabel={presentation.name}
-        avatar={presentation.avatar}
-        emoji={presentation.emoji}
-        name={presentation.name}
-        size={24}
-        uri={presentation.avatarUri}
-      />
-      {/* Centres the first line on the avatar. A model name that does not fit wraps onto a
-          zero-height line below the name, which this row clips away. */}
-      <View className="mt-0.5 min-w-0 flex-1 flex-row flex-wrap gap-x-1 overflow-hidden">
-        <Text
-          className={
-            isSelecting
-              ? 'min-w-0 shrink font-medium text-foreground text-sm'
-              : 'min-w-0 shrink font-semibold text-foreground text-sm'
-          }
-          onTextLayout={
-            model ? (event) => setIsNameWrapped(event.nativeEvent.lines.length > 1) : undefined
-          }
-        >
-          {presentation.name}
-          {model ? (
-            <>
-              {WORD_JOINER}
-              {/* An inline view rests on the baseline; per-platform offsets centre it on the
-                  glyphs. */}
-              <View className="translate-y-px pl-1.5 android:translate-y-[3px]">
-                <ModelAvatar model={model} size={16} />
-              </View>
-            </>
-          ) : null}
-        </Text>
-        {/* A wrapped name leaves no line to share, even where its first line has room. Text
-            measures no taller than its parent, so a hidden copy sizes the slot and the shown
-            copy floats free of it. */}
-        {model && !isNameWrapped ? (
-          <View className="h-0">
-            <Text className="text-sm opacity-0">{model.name}</Text>
-            <Text className="absolute top-0 left-0 text-foreground-tertiary text-sm">
-              {model.name}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-    </Inline>
-  );
-
-  if (!model || isSelecting) return header;
   return (
-    <BackgroundPressExclusion>
-      <InfoPopover
-        accessibilityLabel={t('chat.message.answeredBy', {
-          agent: presentation.name,
-          model: model.name,
-        })}
-        testID="assistant-message-model"
-        text={model.name}
-      >
-        {header}
-      </InfoPopover>
-    </BackgroundPressExclusion>
+    <MessageAuthor
+      avatar={
+        <AgentAvatar
+          accessibilityLabel={presentation.name}
+          avatar={presentation.avatar}
+          emoji={presentation.emoji}
+          name={presentation.name}
+          size={24}
+          uri={presentation.avatarUri}
+        />
+      }
+      isSelecting={isSelecting}
+      name={presentation.name}
+      testID="assistant-message-model"
+      secondary={
+        model
+          ? {
+              text: model.name,
+              icon: <ModelAvatar model={model} size={16} />,
+              accessibilityLabel: t('chat.message.answeredBy', {
+                agent: presentation.name,
+                model: model.name,
+              }),
+            }
+          : undefined
+      }
+    />
   );
 }
 
@@ -221,59 +170,34 @@ function AssistantMessageFooter({
   const { t } = useTranslation();
   const { id, status } = message;
   const phase = status === 'pending' ? 'pending' : isSelecting ? 'hidden' : 'settled';
-  const showDisclaimer = shouldShowDisclaimer && phase === 'settled';
-  const [footer, setFooter] = useState({ id, phase, showDisclaimer, entering: false });
-  // The guarded update is applied before the new footer mounts. Reset it whenever a
-  // visibility change can cause another mount, including share selection or a recycled row.
-  if (footer.id !== id || footer.phase !== phase || footer.showDisclaimer !== showDisclaimer) {
-    setFooter({
-      id,
-      phase,
-      showDisclaimer,
-      entering: footer.id === id && footer.phase === 'pending' && phase === 'settled',
-    });
-  }
-  const entering = footer.entering ? settledEntrance : undefined;
 
   return (
-    <>
-      {phase === 'settled' ? (
-        <BackgroundPressExclusion>
-          <Animated.View
-            className="w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1"
-            collapsable={false}
-            entering={entering}
-          >
-            <AssistantMessageToolbar message={message} />
-            <ContentStack size="contained">{renderUsage?.(message)}</ContentStack>
-          </Animated.View>
-        </BackgroundPressExclusion>
-      ) : null}
+    <MessageFooter
+      id={id}
+      phase={phase}
+      actions={<AssistantMessageToolbar message={message} />}
+      usage={phase === 'settled' ? renderUsage?.(message) : null}
+      disclaimer={shouldShowDisclaimer ? t('chat.input.disclaimer') : undefined}
+      disclaimerTestID="assistant-message-disclaimer"
+      notice={
+        subscriptionPrompt && phase === 'settled' ? (
+          <BackgroundPressExclusion>
+            <Inline gap="compact" wrap testID="chat-subscription-prompt">
+              <Typography.Caption>
+                {t('chat.subscription.switchNotice', {
+                  plan: subscriptionPrompt.planName || 'CherryAI',
+                })}
+              </Typography.Caption>
+              <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="tonal">
+                {t('cloud.subscription.useModel')}
+              </Button>
+            </Inline>
+          </BackgroundPressExclusion>
+        ) : null
+      }
+    >
       <MessageTranslationContent message={message} />
-      {phase === 'settled' && subscriptionPrompt ? (
-        <BackgroundPressExclusion>
-          <Inline gap="compact" wrap testID="chat-subscription-prompt">
-            <Typography.Caption>
-              {t('chat.subscription.switchNotice', {
-                plan: subscriptionPrompt.planName || 'CherryAI',
-              })}
-            </Typography.Caption>
-            <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="tonal">
-              {t('cloud.subscription.useModel')}
-            </Button>
-          </Inline>
-        </BackgroundPressExclusion>
-      ) : null}
-      {showDisclaimer ? (
-        <Animated.Text
-          className="text-xs text-foreground-tertiary"
-          entering={entering}
-          testID="assistant-message-disclaimer"
-        >
-          {t('chat.input.disclaimer')}
-        </Animated.Text>
-      ) : null}
-    </>
+    </MessageFooter>
   );
 }
 
@@ -286,49 +210,23 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
   const siblings = message.questionBranch?.siblings;
   if (!siblings || siblings.length < 2 || !selectBranch) return null;
   const index = Math.max(0, siblings.indexOf(message.id));
+
+  const show = (targetId: string) => {
+    preserveReadingPosition();
+    void selectBranch({ messageId: message.id, targetId });
+  };
+  const previous = siblings[index - 1];
+  const next = siblings[index + 1];
   return (
-    <Inline>
-      <Button
-        accessibilityLabel={t('chat.branch.previousQuestion')}
-        disabled={index === 0}
-        icon={<Glyph icon={ChevronLeftIcon} tone="muted" />}
-        onPress={() => {
-          const targetId = siblings[index - 1];
-          if (targetId) {
-            preserveReadingPosition();
-            void selectBranch({ messageId: message.id, targetId });
-          }
-        }}
-        size="xs"
-        testID="question-version-previous"
-        variant="ghost"
-      />
-      <Typography.Caption
-        accessibilityLabel={t('chat.branch.questionPage', {
-          index: index + 1,
-          total: siblings.length,
-        })}
-        accessibilityLiveRegion="polite"
-        format="numeric"
-      >
-        {(index + 1).toLocaleString(locale)}/{siblings.length.toLocaleString(locale)}
-      </Typography.Caption>
-      <Button
-        accessibilityLabel={t('chat.branch.nextQuestion')}
-        disabled={index >= siblings.length - 1}
-        icon={<Glyph icon={ChevronRightIcon} tone="muted" />}
-        onPress={() => {
-          const targetId = siblings[index + 1];
-          if (targetId) {
-            preserveReadingPosition();
-            void selectBranch({ messageId: message.id, targetId });
-          }
-        }}
-        size="xs"
-        testID="question-version-next"
-        variant="ghost"
-      />
-    </Inline>
+    <PageControls
+      previousLabel={t('chat.branch.previousQuestion')}
+      nextLabel={t('chat.branch.nextQuestion')}
+      countLabel={`${(index + 1).toLocaleString(locale)}/${siblings.length.toLocaleString(locale)}`}
+      pageLabel={t('chat.branch.questionPage', { index: index + 1, total: siblings.length })}
+      onPrevious={previous ? () => show(previous) : undefined}
+      onNext={next ? () => show(next) : undefined}
+      testID="question-version"
+    />
   );
 }
 
@@ -346,12 +244,10 @@ function UserMessageFooter({
   const showToolbar = isMessageActionsEnabled && message.status !== 'pending';
   if (!hasBranch && !showToolbar) return null;
   return (
-    <BackgroundPressExclusion>
-      <View className="min-h-7 w-full flex-row items-center justify-end gap-2">
-        {hasBranch ? <UserQuestionBranch message={message} /> : null}
-        {showToolbar ? <UserMessageToolbar message={message} /> : null}
-      </View>
-    </BackgroundPressExclusion>
+    <MessageActions.User>
+      {hasBranch ? <UserQuestionBranch message={message} /> : null}
+      {showToolbar ? <UserMessageToolbar message={message} /> : null}
+    </MessageActions.User>
   );
 }
 
@@ -431,18 +327,12 @@ export const ChatMessage = memo(function ChatMessage({
           {createdAt}
         </Typography.Caption>
       ) : null}
-      <View>
-        {/* Keep descendant body/attachment contrast intact. The grouping edge and quieter
-            question surfaces lower emphasis without dimming readable content to 35%. */}
-        {editingContext === 'continuation' && !isSelecting ? (
-          <View
-            pointerEvents="none"
-            className="absolute -left-2 top-0 bottom-0 border-l border-border-subtle"
-            testID="editing-continuation-edge"
-          />
-        ) : null}
+      <MessageBubble.Group
+        continuation={editingContext === 'continuation' && !isSelecting}
+        edgeTestID="editing-continuation-edge"
+      >
         <ChatShareSelectionRow message={message}>{content}</ChatShareSelectionRow>
-      </View>
+      </MessageBubble.Group>
     </ContentStack>
   );
 });

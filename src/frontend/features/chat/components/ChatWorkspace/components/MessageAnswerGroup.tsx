@@ -1,7 +1,5 @@
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button, Typography, Glyph } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { AnswerCarousel } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -46,7 +44,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
   const { t, i18n } = useTranslation();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
-  const { models, names, siblings } = useAnswerGroup(message);
+  const { models, names, siblings, pageLabel } = useAnswerGroup(message);
   const index = Math.max(
     0,
     siblings.findIndex((sibling) => sibling.id === message.id),
@@ -64,44 +62,18 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
   };
 
   return (
-    <BackgroundPressExclusion>
-      <Inline gap="compact" size="fullWidth">
-        {model ? <ModelAvatar model={model.model} provider={model.provider} size={24} /> : null}
-        <Typography.Compact emphasis="strong" fit="remaining" numberOfLines={1}>
-          {names[index]}
-        </Typography.Compact>
-        <Inline testID="message-answer-navigation">
-          <Button
-            accessibilityLabel={t('chat.branch.previous')}
-            disabled={!selectBranch || index === 0}
-            icon={<Glyph icon={ChevronLeftIcon} tone="muted" />}
-            onPress={() => show(index - 1)}
-            size="xs"
-            testID="message-answer-previous"
-            variant="ghost"
-          />
-          <Typography.Caption
-            accessibilityLabel={t('chat.branch.page', {
-              index: index + 1,
-              total: siblings.length,
-              model: names[index],
-            })}
-            accessibilityLiveRegion="polite"
-            format="numeric"
-          >
-            {(index + 1).toLocaleString(locale)} / {siblings.length.toLocaleString(locale)}
-          </Typography.Caption>
-          <Button
-            accessibilityLabel={t('chat.branch.next')}
-            disabled={!selectBranch || index >= siblings.length - 1}
-            icon={<Glyph icon={ChevronRightIcon} tone="muted" />}
-            onPress={() => show(index + 1)}
-            size="xs"
-            testID="message-answer-next"
-            variant="ghost"
-          />
-        </Inline>
-      </Inline>
-    </BackgroundPressExclusion>
+    <AnswerCarousel.Navigation
+      title={names[index]}
+      avatar={
+        model ? <ModelAvatar model={model.model} provider={model.provider} size={24} /> : null
+      }
+      pageLabel={pageLabel(index)}
+      countLabel={`${(index + 1).toLocaleString(locale)} / ${siblings.length.toLocaleString(locale)}`}
+      previousLabel={t('chat.branch.previous')}
+      nextLabel={t('chat.branch.next')}
+      onPrevious={selectBranch && index > 0 ? () => show(index - 1) : undefined}
+      onNext={selectBranch && index < siblings.length - 1 ? () => show(index + 1) : undefined}
+      testID="message-answer"
+    />
   );
 }

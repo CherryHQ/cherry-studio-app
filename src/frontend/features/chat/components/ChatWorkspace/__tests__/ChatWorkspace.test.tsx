@@ -59,6 +59,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('../../../share/chatShareSelection', () => ({
+  ...jest.requireActual('../../../share/chatShareSelection'),
   useChatShareSelectionActions: () => ({ beginSelection: jest.fn() }),
   useIsChatShareSelecting: () => false,
   useChatShareFooterHeight: () => ({ height: 0 }),
@@ -159,9 +160,61 @@ jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 jest.mock('../../../../../../../packages/ui/src/components/disclosure/disclosure-content', () => ({
   DisclosureContent: jest.requireActual('react-native').View,
 }));
+jest.mock('../../../../../../../packages/ui/src/components/info-popover', () => ({
+  get InfoPopover() {
+    return jest.requireMock('@cherrystudio/ui/components').InfoPopover;
+  },
+}));
+
+jest.mock('../../../../../../../packages/ui/src/motion/presets', () => ({
+  fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
+}));
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    TranscriptSelection: ({ children }: { children: ReactNode }) => children,
+    MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+    MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
+    MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
+    PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+    MessageQuote: ({ text }: { text: string }) =>
+      jest.requireActual('react').createElement('MessageQuote', { text }),
+
+    InfoPopover: ({ children }: { children: ReactNode }) => children,
+    AnswerCarousel: { Navigation: () => null },
+
+    Transcript: ({
+      children,
+      error,
+      isLoadingMore,
+      isCoverVisible,
+    }: {
+      children: ReactNode;
+      error: ReactNode;
+      isLoadingMore: boolean;
+      isCoverVisible: boolean;
+    }) => {
+      mockCoverVisible = isCoverVisible;
+      mockIsLoadingOlder = isLoadingMore;
+      return (
+        <>
+          {isLoadingMore ? null : error}
+          {children}
+        </>
+      );
+    },
     TurnDirectory: { maxTicks: 7 },
     AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
 
@@ -332,24 +385,10 @@ function ChatWorkspace(
 
 jest.mock('../../../quotes/MessageQuoteHighlight', () => ({ MessageQuoteHighlight: () => null }));
 
-jest.mock('../components/ChatInitialRenderCover', () => ({
-  ChatInitialRenderCover: ({ isVisible }: { isVisible: boolean }) => {
-    mockCoverVisible = isVisible;
-    return null;
-  },
-}));
-
 jest.mock('../components/ChatForkOriginDivider', () => ({
   ChatForkOriginDivider: ({ sourceSessionId }: { sourceSessionId: string }) => {
     const { createElement } = jest.requireActual('react');
     return createElement('ChatForkOriginDivider', { sourceSessionId });
-  },
-}));
-
-jest.mock('../components/ChatOlderMessagesIndicator', () => ({
-  ChatOlderMessagesIndicator: ({ isLoading }: { isLoading: boolean }) => {
-    mockIsLoadingOlder = isLoading;
-    return null;
   },
 }));
 
