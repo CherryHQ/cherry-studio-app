@@ -60,25 +60,29 @@ export function durableRuntimeTiming(turn: RuntimeDurableTurn): MessageRuntimeTi
   const timing = turn.timing;
   if (!timing) return undefined;
   const spans: MessageRuntimeSpan[] = [
-    ...timing.tools.map((tool) => ({
-      id: `tool:${tool.toolCallId}`,
-      kind: 'tool-execution' as const,
-      toolCallId: tool.toolCallId,
-      toolName: tool.toolName,
-      startedAt: tool.startedAt,
-      completedAt: Math.max(tool.startedAt, tool.completedAt),
-    })),
-    ...(timing.approvals ?? []).map((approval) => ({
-      id: `approval:${approval.approvalId}`,
-      kind: 'approval-wait' as const,
-      approvalId: approval.approvalId,
-      toolCallId: approval.toolCallId,
-      ...(approval.toolName ? { toolName: approval.toolName } : {}),
-      startedAt: approval.startedAt,
-      ...(approval.completedAt !== undefined
-        ? { completedAt: Math.max(approval.startedAt, approval.completedAt) }
-        : {}),
-    })),
+    ...timing.tools
+      .filter((tool) => tool.toolCallId.trim().length > 0)
+      .map((tool) => ({
+        id: `tool:${tool.toolCallId}`,
+        kind: 'tool-execution' as const,
+        toolCallId: tool.toolCallId,
+        toolName: tool.toolName,
+        startedAt: tool.startedAt,
+        completedAt: Math.max(tool.startedAt, tool.completedAt),
+      })),
+    ...(timing.approvals ?? [])
+      .filter((approval) => approval.toolCallId.trim().length > 0)
+      .map((approval) => ({
+        id: `approval:${approval.approvalId}`,
+        kind: 'approval-wait' as const,
+        approvalId: approval.approvalId,
+        toolCallId: approval.toolCallId,
+        ...(approval.toolName ? { toolName: approval.toolName } : {}),
+        startedAt: approval.startedAt,
+        ...(approval.completedAt !== undefined
+          ? { completedAt: Math.max(approval.startedAt, approval.completedAt) }
+          : {}),
+      })),
   ].sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id));
   return {
     startedAt: timing.startedAt,

@@ -71,6 +71,40 @@ export function getToolStatusTone(
   return isError ? 'danger' : 'default';
 }
 
+export function isSubagentToolPart(part: ToolMessagePart) {
+  return (
+    part.toolRef?.source === 'meta' &&
+    part.toolRef.name === getToolName(part) &&
+    ['subagent', 'list_subagents', 'message_subagent', 'stop_subagent', 'retry_subagent'].includes(
+      part.toolRef.name,
+    )
+  );
+}
+
+/** A copied answer can retain a successful tool call whose delegated work did not finish. */
+export function incompleteSubagentState(part: ToolMessagePart) {
+  if (part.state !== 'output-available' || !isRecord(part.output)) return;
+  const state = part.output.state;
+  if (state === 'failed' || state === 'interrupted' || state === 'stopped') return state;
+}
+
+export function subagentProgress(part: ToolMessagePart) {
+  const output =
+    part.state === 'output-available' && isRecord(part.output) ? part.output : undefined;
+  // A retry can identify an earlier task before its own receipt arrives.
+  const id = output?.id ?? (isRecord(part.input) ? part.input.id : undefined);
+  const state =
+    output?.state === 'completed'
+      ? 'completed'
+      : (incompleteSubagentState(part) ??
+        (getToolDisplayState(part) === 'running' ? 'running' : undefined));
+  return {
+    callId: part.toolCallId,
+    id: typeof id === 'string' && id ? id : undefined,
+    state,
+  } as const;
+}
+
 export function isWebSearchToolPart(part: ToolMessagePart) {
   return WEB_SEARCH_TOOL_NAMES.has(getToolName(part));
 }

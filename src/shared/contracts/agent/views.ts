@@ -289,6 +289,7 @@ export type DeferredToolResultRef = z.infer<typeof DeferredToolResultRefSchema>;
 const summaryText = z.string().max(512).optional();
 const summaryNumber = z.number().optional();
 export const DeferredToolOutputSummarySchema = z.strictObject({
+  id: summaryText,
   isError: z.boolean().optional(),
   status: summaryText,
   exitCode: summaryNumber,
