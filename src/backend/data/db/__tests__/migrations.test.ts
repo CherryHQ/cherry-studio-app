@@ -6,79 +6,45 @@ type MigrationJournal = {
 };
 
 describe('bundled SQLite migrations', () => {
-  test('moves private transcripts and unsubmitted calls to their owning sessions and answers', () => {
+  test('preserves existing chats and removes private sessions with their spawning answer', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec('PRAGMA foreign_keys = ON');
-      const index = readMigrationJournal().entries.findIndex(
-        ({ tag }) => tag === '0027_session_delegations',
-      );
-      expect(index).toBe(27);
+      const { entries } = readMigrationJournal();
+      const index = entries.findIndex(({ tag }) => tag === '0026_session_delegations');
+      expect(entries[index - 1]?.tag).toBe('0025_agent_default_workspace_folder');
       const files = readMigrationSqlFiles();
       for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
       database.exec(`
         INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Agent', 'a', 1, 1);
-        INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at)
-        VALUES ('main', 'agent', 1, 1, 1), ('child', 'agent', 2, 2, 2);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('main', 'agent', 'Existing chat', 1, 1, 1);
         INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
-        VALUES ('first', 'main', 'assistant', '{}', 'success', 1, 1),
-               ('later', 'main', 'assistant', '{}', 'pending', 2, 2),
-               ('result', 'child', 'assistant', '{}', 'success', 2, 2);
+        VALUES ('answer', 'main', 'assistant', '{}', 'success', 1, 1);
       `);
-      const insert = database.prepare(`INSERT INTO agent_subagent
-        (id, parent_id, origin_id, call_id, created_at, pending, data)
-        VALUES (?, 'main', ?, ?, 1, 1, ?)`);
-      const task = { description: 'Check', fork: false, modelId: 'mock::mock' };
-      insert.run(
-        'child',
-        'first',
-        'a',
-        JSON.stringify({
-          ...task,
-          runs: [
-            { originId: 'first', callId: 'a', answerId: 'result', state: 'completed', endedAt: 2 },
-            { originId: 'later', callId: 'b', answerId: 'follow', state: 'queued' },
-          ],
-        }),
-      );
-      insert.run(
-        'queued',
-        'later',
-        'c',
-        JSON.stringify({
-          ...task,
-          fork: true,
-          runs: [{ originId: 'later', callId: 'c', answerId: 'new', state: 'queued' }],
-        }),
-      );
       applyMigrationSql(database, files[index]!);
-      expect(columnNames(database, 'agent_subagent')).toEqual([]);
-      const children = database.prepare(
-        "SELECT id FROM agent_session WHERE owner_session_id = 'main' ORDER BY id",
-      );
-      expect(children.all()).toEqual([{ id: 'child' }, { id: 'queued' }]);
-      const calls = database.prepare('SELECT delegations FROM agent_session_message WHERE id = ?');
-      const readCalls = (id: string) =>
-        JSON.parse((calls.get(id) as { delegations: string }).delegations);
-      expect(readCalls('first')).toMatchObject({
-        pending: 0,
-        calls: [{ sessionId: 'child', answerId: 'result', fork: false }],
-      });
-      expect(readCalls('later')).toMatchObject({
-        pending: 1,
-        calls: [
-          { sessionId: 'child', callId: 'b' },
-          { sessionId: 'queued', callId: 'c', fork: true },
-        ],
-      });
       expect(
-        database.prepare("SELECT status FROM agent_session_message WHERE id = 'result'").get(),
-      ).toEqual({ status: 'success' });
-      database.exec("DELETE FROM agent_session_message WHERE id = 'first'");
-      expect(children.all()).toEqual([{ id: 'queued' }]);
-      expect(calls.get('result')).toBeUndefined();
-      database.exec("DELETE FROM agent_session WHERE id = 'main'");
-      expect(children.all()).toEqual([]);
+        database
+          .prepare(`
+        SELECT name, owner_session_id, status, delegations FROM agent_session
+        JOIN agent_session_message ON agent_session_message.session_id = agent_session.id
+      `)
+          .get(),
+      ).toEqual({
+        name: 'Existing chat',
+        owner_session_id: null,
+        status: 'success',
+        delegations: null,
+      });
+
+      database.exec(`
+        UPDATE agent_session_message SET delegations = '{"calls":[{"sessionId":"child"}]}' WHERE id = 'answer';
+        INSERT INTO agent_session (id, agent_id, owner_session_id, spawn_message_id, spawn_tool_call_id,
+                                   last_activity_at, created_at, updated_at)
+        VALUES ('child', 'agent', 'main', 'answer', 'call', 2, 2, 2);
+        DELETE FROM agent_session_message WHERE id = 'answer';
+      `);
+      expect(database.prepare('SELECT id FROM agent_session').all()).toEqual([{ id: 'main' }]);
       expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     } finally {
       database.close();

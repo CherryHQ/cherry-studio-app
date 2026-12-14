@@ -28,7 +28,7 @@ Mobile Drizzle schemas migrated from the desktop `src/main/data/db/schemas` dire
   `agent_session_message_pending_reply_idx` for unsettled linked assistants, and
   `agent_session_message_part_approval_requested_idx` for tool parts awaiting approval.
   See [Agent Persistence](../../../../../docs/references/agent/agent-persistence.md#tables).
-- Migration `0027` uses Desktop's `agent_session.owner_session_id` relationship for private
+- Migration `0026` uses Desktop's `agent_session.owner_session_id` relationship for private
   conversations. Mobile records the spawning answer and tool call on that Session and the
   requests on each owning answer because Pi working copies can be rebuilt from Cherry history.
   See [Agent Persistence](../../../../../docs/references/agent/agent-persistence.md#agent_session).

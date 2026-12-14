@@ -302,7 +302,7 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `ftsRowid` | integer | NULL, UNIQUE | Stable FTS5 `content_rowid`, trigger-assigned |
 | `createdAt` / `updatedAt` | integer | helper defaults | Physical row timestamps; hard delete via session cascade |
 
-Migration `0027` moves delegated work into these two tables. The first request reserves a
+Migration `0026` adds delegation fields to Sessions and messages. The first request reserves a
 private Session and records the call on the parent answer in one transaction. A follow-up
 records a new call on its own parent answer. The child assistant message provides the
 execution status. An indexed pending marker lets recovery find calls that still need

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "14b05fe6-a82d-4bff-b23a-c758f3da9a22",
+  "id": "3d62c540-0c79-4729-8656-db5403655164",
   "prevId": "a0028662-7fb1-43f7-8b5d-6ee93633ff40",
   "tables": {
     "agent_global_skill": {
@@ -323,6 +323,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "delegations": {
+          "name": "delegations",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -411,6 +418,18 @@
         }
       },
       "indexes": {
+        "agent_session_message_delegations_idx": {
+          "name": "agent_session_message_delegations_idx",
+          "columns": ["session_id"],
+          "isUnique": false,
+          "where": "\"agent_session_message\".\"delegations\" IS NOT NULL"
+        },
+        "agent_session_message_delegations_pending_idx": {
+          "name": "agent_session_message_delegations_pending_idx",
+          "columns": ["session_id"],
+          "isUnique": false,
+          "where": "json_extract(\"agent_session_message\".\"delegations\", '$.pending') = 1"
+        },
         "agent_session_message_session_created_idx": {
           "name": "agent_session_message_session_created_idx",
           "columns": ["session_id", "created_at"],
@@ -570,6 +589,27 @@
           "notNull": true,
           "autoincrement": false
         },
+        "owner_session_id": {
+          "name": "owner_session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "spawn_message_id": {
+          "name": "spawn_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "spawn_tool_call_id": {
+          "name": "spawn_tool_call_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "forked_from_session_id": {
           "name": "forked_from_session_id",
           "type": "text",
@@ -616,6 +656,18 @@
         }
       },
       "indexes": {
+        "agent_session_owner_idx": {
+          "name": "agent_session_owner_idx",
+          "columns": ["owner_session_id"],
+          "isUnique": false,
+          "where": "\"agent_session\".\"owner_session_id\" IS NOT NULL"
+        },
+        "agent_session_spawn_uniq": {
+          "name": "agent_session_spawn_uniq",
+          "columns": ["spawn_message_id", "spawn_tool_call_id"],
+          "isUnique": true,
+          "where": "\"agent_session\".\"spawn_message_id\" IS NOT NULL"
+        },
         "agent_session_agent_id_idx": {
           "name": "agent_session_agent_id_idx",
           "columns": ["agent_id"],
@@ -675,6 +727,15 @@
           "columnsFrom": ["workspace_folder_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "agent_session_owner_session_id_agent_session_id_fk": {
+          "name": "agent_session_owner_session_id_agent_session_id_fk",
+          "tableFrom": "agent_session",
+          "tableTo": "agent_session",
+          "columnsFrom": ["owner_session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "agent_session_forked_from_session_id_agent_session_id_fk": {
@@ -859,100 +920,6 @@
           "name": "agent_skill_agent_id_skill_id_pk"
         }
       },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "agent_subagent": {
-      "name": "agent_subagent",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "origin_id": {
-          "name": "origin_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "call_id": {
-          "name": "call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "pending": {
-          "name": "pending",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "data": {
-          "name": "data",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "agent_subagent_origin_call_idx": {
-          "name": "agent_subagent_origin_call_idx",
-          "columns": ["origin_id", "call_id"],
-          "isUnique": true
-        },
-        "agent_subagent_parent_idx": {
-          "name": "agent_subagent_parent_idx",
-          "columns": ["parent_id", "created_at"],
-          "isUnique": false
-        },
-        "agent_subagent_pending_idx": {
-          "name": "agent_subagent_pending_idx",
-          "columns": ["pending", "created_at"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "agent_subagent_parent_id_agent_session_id_fk": {
-          "name": "agent_subagent_parent_id_agent_session_id_fk",
-          "tableFrom": "agent_subagent",
-          "tableTo": "agent_session",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_subagent_origin_id_agent_session_message_id_fk": {
-          "name": "agent_subagent_origin_id_agent_session_message_id_fk",
-          "tableFrom": "agent_subagent",
-          "tableTo": "agent_session_message",
-          "columnsFrom": ["origin_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
