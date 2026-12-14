@@ -580,6 +580,26 @@ value and persistence. The default grouped `Section` supplies its surface and se
 </Section>
 ```
 
+`RadioGroup` provides single selection for cards and custom layouts. Its items expose the
+checked state to assistive technology and play a selection haptic when the choice changes.
+For a fixed set of strings or numbers, pass `options` and render one item per value. The
+group infers the controlled value and callback from the options. Give `RadioGroup.Item`
+the same type to check its value independently. For unrestricted strings or numbers,
+you can also place items directly inside the group without `options`.
+
+```tsx
+const modes = ['system', 'light', 'dark'] as const;
+type Mode = (typeof modes)[number];
+
+<RadioGroup options={modes} value={mode} onValueChange={setMode}>
+  {(value) => (
+    <RadioGroup.Item<Mode> key={value} value={value} accessibilityLabel={labels[value]}>
+      {({ selected }) => <PreviewCard label={labels[value]} selected={selected} />}
+    </RadioGroup.Item>
+  )}
+</RadioGroup>;
+```
+
 `Switch` and `Slider` keep one controlled CherryUI contract. Android and Web use Cherry-owned
 controls with circular switch thumbs, thin slider tracks, and mobile touch targets. Their geometry
 follows the desktop visual direction while colors use Mobile theme tokens. Switches use
@@ -790,14 +810,14 @@ children compose a visual readout while `text` supplies its accessible descripti
 requests a compact panel within the usual safe-area bounds, and `placement="above"` prefers the
 space above the anchor. The composed presentation remains stable through dismissal.
 
-`ActionMenu` and `ContextMenu` are the shared action menus. Each accepts one trigger element
-and a flat, stable `items` array; the package owns presentation, action dispatch, and the
-menu's recognition ownership. Call sites express which interaction they mean by choosing the
-component instead of configuring a trigger:
+`ActionMenu` and `ContextMenu` each accept one trigger element and a flat, stable `items` array.
+On Android, `ActionMenu`’s `AnchoredTrigger` owns the press and accessibility target. Give its
+child an accessible label and use a ghost button or non-interactive artwork for the visual.
 
 ```tsx
 import {
   ActionMenu,
+  Button,
   ContextMenu,
   ScrollInteractionBoundary,
   type MenuItem,
@@ -808,9 +828,8 @@ const items = [
   { destructive: true, id: 'delete', label: 'Delete', onPress: remove },
 ] satisfies readonly MenuItem[];
 
-// A tap-triggered dropdown: the tap is button behavior the menu owns outright.
 <ActionMenu items={items}>
-  <MoreButton />
+  <Button accessibilityLabel="More actions" variant="ghost">More</Button>
 </ActionMenu>;
 
 // A long-press contextual menu that keeps the child's normal tap behavior.

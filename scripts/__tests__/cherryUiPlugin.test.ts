@@ -388,6 +388,10 @@ describe('React Native UI imports', () => {
     'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
     'src/frontend/utils/openExternalUrl.ts',
   ];
+  const flatListReplacement =
+    "Use LegendList from '@legendapp/list/react-native' for vertical/paginated lists (specialized pagers/grids require an explicit allowlist entry).";
+  const sectionListReplacement =
+    "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.";
 
   async function lintImports(filePath: string, names: string[], source = 'react-native') {
     const imports = names.join(', ');
@@ -409,6 +413,8 @@ describe('React Native UI imports', () => {
       TextInput: textInputReplacement,
       Modal:
         "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
+      FlatList: flatListReplacement,
+      SectionList: sectionListReplacement,
     };
     const messages = await lintImports(filePath, Object.keys(replacements));
     const restricted = messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports');
@@ -419,6 +425,45 @@ describe('React Native UI imports', () => {
       ),
     );
   });
+
+  it.each(legacyUiAllowlist.imports.FlatList)(
+    'exempts only the native FlatList in %s',
+    async (filePath) => {
+      const messages = await lintImports(filePath, ['FlatList', 'SectionList', 'Button']);
+      expect(messages.map(({ message }) => message)).toEqual([
+        `'SectionList' import from 'react-native' is restricted. ${sectionListReplacement}`,
+        expect.stringContaining("'Button' import"),
+      ]);
+    },
+  );
+
+  it.each([
+    ['FlatList', "FlashList from '@shopify/flash-list'"],
+    ['SectionList', "SectionList from '@legendapp/list/section-list'"],
+  ])('blocks Gesture Handler %s in product code', async (name, replacement) => {
+    for (const filePath of [productFiles[0], ...legacyUiAllowlist.imports.FlatList]) {
+      const messages = await lintImports(filePath, [name], gestureHandler);
+      expect(messages).toEqual([
+        expect.objectContaining({
+          ruleId: 'no-restricted-imports',
+          message: expect.stringContaining(replacement),
+        }),
+      ]);
+    }
+  });
+
+  it.each(['react-native', gestureHandler])(
+    'allows lists from %s inside CherryUI',
+    async (source) => {
+      expect(
+        await lintImports(
+          'packages/ui/src/components/list.tsx',
+          ['FlatList', 'SectionList'],
+          source,
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it.each([
     ['react-native', 'TextInputInstance'],
@@ -475,6 +520,7 @@ describe('React Native UI imports', () => {
   it.each([
     ['Pressable', 'GestureDetector'],
     ['ScrollView', 'Gesture'],
+    ['Swipeable', 'Gesture'],
   ])('allows Gesture Handler %s and %s in product code', async (...names) => {
     const messages = await lintImports(
       'src/frontend/components/fixture.tsx',
