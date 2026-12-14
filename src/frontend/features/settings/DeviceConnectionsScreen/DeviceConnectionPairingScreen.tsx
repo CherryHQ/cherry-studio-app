@@ -1,12 +1,10 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { Button, ContentState, Typography, Glyph } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, Verification } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { usePendingDesktopInvitation } from '@/frontend/appShell/devicePairing';
+import { PairingSteps } from '@/frontend/components/DesktopPairing';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { desktopConnectionErrorMessage } from '../desktopConnectionError';
@@ -68,62 +66,17 @@ export function DeviceConnectionPairingScreen() {
             </Typography.Body>
           </ContentStack>
           {current?.stage === 'waiting' && !error && (
-            <View className="items-center gap-2 rounded-2xl bg-card p-6">
-              <Typography.Description>
-                {t('settings.deviceConnections.scan.verificationCode')}
-              </Typography.Description>
-              <Text
-                accessibilityLabel={`${t('settings.deviceConnections.scan.verificationCode')}: ${current.claim.verificationCode.split('').join(' ')}`}
-                className="font-mono text-3xl text-foreground"
-                selectable
-              >
-                {current.claim.verificationCode}
-              </Text>
-            </View>
+            <Verification.Code
+              value={current.claim.verificationCode}
+              label={t('settings.deviceConnections.scan.verificationCode')}
+            />
           )}
-          <ContentStack gap="group">
-            <Typography.Description accessibilityRole="header" emphasis="medium">
-              {t('settings.deviceConnections.pairing.progress')}
-            </Typography.Description>
-            {progress.map((event, index) => {
-              const isComplete = Boolean(connection) || index < progress.length - 1;
-              const hasFailed = Boolean(error) && !isComplete;
-              return (
-                <Inline align="start" gap="item" key={event.stage}>
-                  {isComplete ? (
-                    <Glyph accessible={false} icon={CheckIcon} size="control" fixed />
-                  ) : hasFailed ? (
-                    <Glyph
-                      accessible={false}
-                      icon={CircleAlertIcon}
-                      size="control"
-                      tone="destructive"
-                      fixed
-                    />
-                  ) : (
-                    <Text
-                      accessible={false}
-                      className="w-5 shrink-0 text-center text-sm text-muted-foreground"
-                    >
-                      {index + 1}
-                    </Text>
-                  )}
-                  <ContentStack gap="tight" size="remaining">
-                    <Typography.Body>
-                      {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
-                    </Typography.Body>
-                    <Typography.Description>
-                      {isComplete
-                        ? t('common.done')
-                        : hasFailed
-                          ? t('settings.deviceConnections.pairing.failed')
-                          : t('settings.deviceConnections.pairing.inProgress')}
-                    </Typography.Description>
-                  </ContentStack>
-                </Inline>
-              );
-            })}
-          </ContentStack>
+          <PairingSteps
+            progress={progress}
+            complete={Boolean(connection)}
+            failed={Boolean(error)}
+            detailed
+          />
           {error ? (
             <ContentState.Error
               title={t('settings.deviceConnections.pairing.failed')}

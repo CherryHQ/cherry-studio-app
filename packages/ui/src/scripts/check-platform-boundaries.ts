@@ -43,14 +43,6 @@ const platformImportExemptions: Record<string, Record<string, string>> = {
     '@shopify/react-native-skia':
       'share export gateway: stitches captured PNG tiles into one offscreen image',
   },
-  'src/frontend/features/onboarding/components/LogoDraw/components/LogoDrawAnimation.tsx': {
-    '@shopify/react-native-skia':
-      'onboarding artwork: renders the brand logo reveal with path masks',
-  },
-  'src/frontend/features/onboarding/components/LogoDraw/hooks/useLogoDrawProgress.ts': {
-    '@shopify/react-native-skia':
-      'onboarding artwork: types the canvas attachment used to start and cancel the timeline',
-  },
 };
 
 type ModuleReference = {

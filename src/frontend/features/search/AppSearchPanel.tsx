@@ -8,7 +8,7 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
-import { cn } from '@cherrystudio/ui/utils';
+import { cn, useResetScrollOnChange } from '@cherrystudio/ui/utils';
 import {
   LegendList,
   type LegendListRef,
@@ -26,7 +26,6 @@ import {
   type AppSearchRequest,
   useAppSearchResults,
 } from '@/frontend/appShell/search';
-import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 
 const SEARCH_RESULT_ESTIMATED_HEIGHT = 72;
 

@@ -1,6 +1,7 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BottomSheet, Button, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -11,12 +12,10 @@ import type {
   UndeliveredMessage,
 } from '@/frontend/appShell/conversation/remote';
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 
 import { conversationFailureKey } from '../runtime/conversationFailure';
 import { RemoteModelPicker } from './RemoteModelPicker';
 
-const DELIVERED_MS = 2000;
 const REASON_KEYS = {
   changed: 'remoteAgent.undelivered.reason.changed',
   agentNoModel: 'remoteAgent.agentNoModel',
@@ -90,7 +89,7 @@ export function UndeliveredMessageRow({
   const { runInputReplacement } = useComposerPresentationActions();
   // A resend replaces the record as soon as it is admitted; keep showing it until the outcome.
   const [resending, setResending] = useState<UndeliveredMessage>();
-  const deliveredFeedback = useTransientValue<boolean>(DELIVERED_MS);
+  const deliveredFeedback = useTransientValue<boolean>(feedbackDuration.delivered);
   const delivered = deliveredFeedback.value === true;
   const [details, setDetails] = useState(false);
   const [modelPickerFor, setModelPickerFor] = useState<UndeliveredMessage['id']>();

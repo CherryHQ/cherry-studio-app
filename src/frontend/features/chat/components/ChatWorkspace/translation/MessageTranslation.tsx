@@ -17,6 +17,7 @@ import {
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { MorphSlot } from '@cherrystudio/ui/motion';
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,15 +26,12 @@ import { View } from 'react-native';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import { useMessageTranslation } from './MessageTranslationProvider';
-
-const COPIED_FEEDBACK_DURATION_MS = 1_200;
 
 export function MessageTranslationContent({ message }: { message: MessageListItem }) {
   return <MessageTranslationDisclosure key={message.id} message={message} />;
@@ -106,7 +104,7 @@ function VisibleMessageTranslation({
   ).textByPartIndex.get(parts.length - 1);
   const copyText = resolved?.plainText ?? state.content;
   const copyableText = state.status === 'success' ? copyText : undefined;
-  const copiedFeedback = useTransientValue<boolean>(COPIED_FEEDBACK_DURATION_MS, copyableText);
+  const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, copyableText);
   const isCopied = copiedFeedback.value === true;
   const reportCopy = useCommittedCallback((text: string, success: boolean) => {
     if (success) {

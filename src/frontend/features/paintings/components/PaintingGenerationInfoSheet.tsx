@@ -10,15 +10,13 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { formatImageParamDisplay } from '@/frontend/components/PaintingInput';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 import type { Painting } from '@/shared/data/types/painting';
-
-const COPIED_FEEDBACK_MS = 1500;
 
 /** What produced a board image: the request as the user wrote it, the model, and when. */
 export function PaintingGenerationInfoSheet({
@@ -36,7 +34,7 @@ export function PaintingGenerationInfoSheet({
 }) {
   const { i18n, t } = useTranslation();
   const { toast } = useToast();
-  const copiedFeedback = useTransientValue<boolean>(COPIED_FEEDBACK_MS, painting.id);
+  const copiedFeedback = useTransientValue<boolean>(feedbackDuration.excerptCopied, painting.id);
   const copied = copiedFeedback.value === true;
 
   const createdAt = new Date(painting.createdAt).toLocaleString(i18n.resolvedLanguage, {

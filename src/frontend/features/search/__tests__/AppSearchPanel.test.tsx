@@ -16,7 +16,10 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: unknown[]) => classes.join(' ') }));
+jest.mock('@cherrystudio/ui/utils', () => ({
+  useResetScrollOnChange: jest.requireActual('@cherrystudio/ui/utils').useResetScrollOnChange,
+  cn: (...classes: unknown[]) => classes.join(' '),
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {

@@ -1,18 +1,9 @@
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import {
-  Button,
-  Image,
-  SelectionIndicator,
-  Spinner,
-  Typography,
-} from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Button, Offer, Order, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { CloudAlipayPurchase, CloudAlipayQuote } from '@/shared/contracts/cloud';
@@ -49,37 +40,13 @@ function AlipayOrderForm({
   ];
 
   return (
-    <>
-      <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-        <Inline gap="control" size="remaining">
-          <View className="size-9 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary">
-            <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
-          </View>
-          <ContentStack size="remaining">
-            <Text className="font-semibold text-foreground">{planTitle}</Text>
-            {intervalLabel ? <Typography.Caption>{intervalLabel}</Typography.Caption> : null}
-          </ContentStack>
-        </Inline>
-        {firstCycle ? (
-          <Typography.Heading align="right" emphasis="bold" fit="fixed" format="numeric">
-            {firstCycle}
-          </Typography.Heading>
-        ) : null}
-      </View>
-      <View className="rounded-2xl border border-border bg-card">
-        {details.map(({ label, value }, index) => (
-          <View key={label}>
-            {index > 0 ? <View className="h-px bg-border/60" /> : null}
-            <View className="flex-row items-center justify-between gap-3 px-4 py-2.5">
-              <Typography.Description fit="shrink">{label}</Typography.Description>
-              <Typography.Compact align="right" emphasis="medium" fit="shrink" format="numeric">
-                {value}
-              </Typography.Compact>
-            </View>
-          </View>
-        ))}
-      </View>
-    </>
+    <Order.Summary
+      title={planTitle}
+      source={getAppLogo()}
+      intervalLabel={intervalLabel}
+      amount={firstCycle}
+      details={details}
+    />
   );
 }
 
@@ -116,13 +83,10 @@ function AlipayFooterActions({
       >
         {t('cloud.alipay.confirmAndPay')}
       </Button>
-      <Text
-        accessibilityRole="link"
-        className="self-center text-xs text-muted-foreground underline"
-        onPress={() => void openExternalUrl(privacyUrl)}
-      >
+
+      <Order.PolicyLink onPress={() => void openExternalUrl(privacyUrl)}>
         {t('cloud.sheet.privacyPolicy')}
-      </Text>
+      </Order.PolicyLink>
     </ContentStack>
   );
 }
@@ -148,42 +112,35 @@ export function AlipayQuoteFooter({
   return (
     <AlipayFooterActions busy={busy} canPay={canPay} onConfirm={() => onConfirm(accepted)}>
       {hasAgreements && service_terms_url && renewal_terms_url ? (
-        <Inline gap="compact">
-          <Pressable
-            accessibilityLabel={t('cloud.alipay.consent')}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: accepted, disabled: busy }}
-            className="min-h-11 items-center justify-center px-1 active:opacity-60"
-            disabled={busy}
-            hitSlop={6}
-            onPress={() => setAcceptedQuote(accepted ? undefined : quote)}
-            testID="alipay-checkout-consent"
-          >
-            <SelectionIndicator control="checkbox" disabled={busy} selected={accepted} />
-          </Pressable>
-          <Typography.Compact fit="fill">
-            <Trans
-              components={{
-                service: (
-                  <Typography.Span
-                    accessibilityRole="link"
-                    underline
-                    onPress={() => void openExternalUrl(service_terms_url)}
-                  />
-                ),
-                renewal: (
-                  <Typography.Span
-                    accessibilityRole="link"
-                    underline
-                    onPress={() => void openExternalUrl(renewal_terms_url)}
-                  />
-                ),
-              }}
-              i18nKey="cloud.alipay.consentWithLinks"
-              t={t}
-            />
-          </Typography.Compact>
-        </Inline>
+        <Offer.Consent
+          control="checkbox"
+          accessibilityLabel={t('cloud.alipay.consent')}
+          checked={accepted}
+          disabled={busy}
+          onPress={() => setAcceptedQuote(accepted ? undefined : quote)}
+          controlTestID="alipay-checkout-consent"
+        >
+          <Trans
+            components={{
+              service: (
+                <Typography.Span
+                  accessibilityRole="link"
+                  underline
+                  onPress={() => void openExternalUrl(service_terms_url)}
+                />
+              ),
+              renewal: (
+                <Typography.Span
+                  accessibilityRole="link"
+                  underline
+                  onPress={() => void openExternalUrl(renewal_terms_url)}
+                />
+              ),
+            }}
+            i18nKey="cloud.alipay.consentWithLinks"
+            t={t}
+          />
+        </Offer.Consent>
       ) : (
         <Typography.Description accessibilityLiveRegion="polite">
           {t('cloud.alipay.agreementsUnavailable')}
@@ -241,17 +198,14 @@ export function AlipayAwaitingReturnFooter({
         {t('cloud.alipay.checkPaymentNow')}
       </Button>
       {onReopenAlipay ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: actionDisabled }}
-          className="self-center py-1 active:opacity-60"
+        <Offer.TextAction
+          standalone
           disabled={actionDisabled}
-          hitSlop={6}
           onPress={onReopenAlipay}
-          testID="alipay-checkout-reopen"
+          controlTestID="alipay-checkout-reopen"
         >
-          <Typography.Caption>{t('cloud.alipay.reopenAlipay')}</Typography.Caption>
-        </Pressable>
+          {t('cloud.alipay.reopenAlipay')}
+        </Offer.TextAction>
       ) : null}
     </ContentStack>
   );
@@ -282,34 +236,17 @@ export function AlipayCheckoutPanel({
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
-  const foregroundColor = useThemeColor('foreground');
   const awaitingCopy =
     view.type === 'awaiting_return' ? AWAITING_STATUS_KEYS[view.phase] : undefined;
 
   return (
     <>
-      <Inline gap="compact">
-        <View className="w-11 items-center">
-          <Button
-            accessibilityLabel={t('common.back')}
-            hitSlop={5}
-            icon={<ChevronLeftIcon />}
-            onPress={onDismiss}
-            shape="pill"
-            size="sm"
-            testID="alipay-checkout-back"
-            variant="tonal"
-          />
-        </View>
-        <Typography.Body accessibilityRole="header" align="center" emphasis="strong" fit="fill">
-          {t('cloud.billing.channelAlipayApp')}
-        </Typography.Body>
-        <View className="w-11" />
-      </Inline>
+      <Order.Header
+        title={t('cloud.billing.channelAlipayApp')}
+        back={{ label: t('common.back'), onPress: onDismiss, testID: 'alipay-checkout-back' }}
+      />
       {view.type === 'loading' ? (
-        <Text accessibilityLiveRegion="polite" className="p-3 text-center text-muted-foreground">
-          {t('cloud.alipay.loadingQuote')}
-        </Text>
+        <Order.Loading>{t('cloud.alipay.loadingQuote')}</Order.Loading>
       ) : (
         <>
           <AlipayOrderForm
@@ -327,19 +264,12 @@ export function AlipayCheckoutPanel({
             }
           />
           {awaitingCopy ? (
-            <View
-              accessibilityLiveRegion="polite"
-              className="items-center gap-1.5 rounded-2xl border border-border bg-secondary px-4 py-3.5"
+            <Order.Status
+              title={t(awaitingCopy.title)}
+              hint={t(awaitingCopy.hint)}
+              busy={view.type === 'awaiting_return' && view.phase === 'checking'}
               testID="alipay-checkout-awaiting-status"
-            >
-              {view.type === 'awaiting_return' && view.phase === 'checking' ? (
-                <Spinner color={foregroundColor} size="sm" />
-              ) : null}
-              <Typography.Compact align="center" emphasis="medium">
-                {t(awaitingCopy.title)}
-              </Typography.Compact>
-              <Typography.Caption align="center">{t(awaitingCopy.hint)}</Typography.Caption>
-            </View>
+            />
           ) : null}
         </>
       )}

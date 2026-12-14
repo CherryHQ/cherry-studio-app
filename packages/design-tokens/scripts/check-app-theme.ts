@@ -42,8 +42,6 @@ const colorLiteralAllowlist: Record<string, string> = {
     'outside the render tree: Android notification badge colour, mirrors BackgroundExecution.kt',
   'packages/ui/src/components/first-use/mark/logo-palette.ts':
     'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
-  'src/frontend/features/onboarding/components/LogoDraw/utils/logoPalette.ts':
-    'artwork: the logo colours encode relationships with each other, not roles',
 };
 
 const forbiddenPatterns = [

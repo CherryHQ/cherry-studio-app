@@ -1,4 +1,11 @@
-import { Button, Section, useAlert, useToast, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ProgressTrack,
+  Section,
+  useAlert,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
@@ -119,14 +126,11 @@ export function OfflineModelSetting() {
           </View>
         </Inline>
         {state.status === 'downloading' ? (
-          <View
+          <ProgressTrack
             accessibilityLabel={t('settings.voice.model.downloading')}
-            accessibilityRole="progressbar"
-            accessibilityValue={{ max: 100, min: 0, now: percent }}
-            className="h-1 overflow-hidden rounded-full bg-secondary"
-          >
-            <View className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-          </View>
+            variant="download"
+            percent={percent}
+          />
         ) : null}
       </ContentStack>
     </Section.Item>
