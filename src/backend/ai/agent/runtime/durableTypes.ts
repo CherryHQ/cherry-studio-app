@@ -274,7 +274,6 @@ export type RuntimeConversationConfiguration = {
   options: RuntimeOptions;
   /** Only standard, single-answer turns may delegate tasks. */
   subagents?: boolean;
-  maxTurns?: number;
   /** The current offered schema/catalog; execution resolves the owning durable run through ports. */
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];

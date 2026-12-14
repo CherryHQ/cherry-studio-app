@@ -580,7 +580,6 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       initialInstructions: stored.initialInstructions,
       options: { ...stored.options },
       ...(stored.subagents ? { subagents: true } : {}),
-      ...(stored.maxTurns ? { maxTurns: stored.maxTurns } : {}),
       tools: stored.tools.map((tool) => this.toolTemplate(tool)),
       ...(stored.mcpNamespaces
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
@@ -1111,8 +1110,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       const desiredCompaction = agent.compaction ?? null;
       const compactionChanged =
         JSON.stringify(desiredCompaction) !== JSON.stringify(state?.compaction ?? null);
+      // Older child conversations stored the round limit in both Cherry and Pi.
+      const hasLegacyTurnLimit = stored?.maxTurns !== undefined || state?.maxTurns !== undefined;
       signal?.throwIfAborted();
-      if (stored?.version === 1 || extensionsDiffer || compactionChanged) {
+      if (stored?.version === 1 || extensionsDiffer || compactionChanged || hasLegacyTurnLimit) {
         // Update the selected extensions without resetting deferred tools or loaded instructions.
         await runtime.restoreConfiguration(
           key,
@@ -1121,6 +1122,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             ? { ...agent, compaction: desiredCompaction }
             : {
                 extensions: agent.extensions,
+                ...(hasLegacyTurnLimit ? { maxTurns: null } : {}),
                 ...(compactionChanged ? { compaction: desiredCompaction } : {}),
               },
         );
@@ -1447,7 +1449,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       },
       // The reserved instructions section renders last; the extension keeps fixed rules first.
       instructions: null,
-      maxTurns: configuration.maxTurns ?? null,
+      maxTurns: null,
       extensions: [capabilities, ...mcpExtensions, ...(fitImages ? [fitImages] : [])],
       ...(compaction ? { compaction } : {}),
     };

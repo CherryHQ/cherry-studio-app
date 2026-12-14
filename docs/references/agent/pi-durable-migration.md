@@ -141,13 +141,13 @@ complete JSON objects after supported string repairs. Truncated input fails vali
 A supported standard single-model turn offers five model-only tools for starting, listing,
 messaging, stopping and retrying delegated work. The selected native web route can exclude
 function tools. A child gets its own normal Pi conversation, provider affinity, permission
-checks, managed files, usage attribution and bounded tool rounds. Children cannot delegate.
+checks, managed files and usage attribution. Children cannot delegate.
 A fresh child sees the task prompt. A fork imports the origin branch through the question
 and uses the origin model. A live native continuation or a restored checkpoint already owns
 that history.
 
 Each call records the owning answer and tool call before admission. Independent calls
-run concurrently (up to three active children per conversation, 24 rounds each). The
+run concurrently. Mobile sets no child concurrency cap or tool-round limit. The
 coordinator recovers a run by its reserved answer ID. It waits outside the queue lock
 and returns each result to Pi in the original tool round, so the main model sees all
 results before it answers. Follow-ups and retries keep their own answer identities.

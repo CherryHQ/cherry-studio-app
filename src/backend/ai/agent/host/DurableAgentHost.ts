@@ -1771,7 +1771,6 @@ export class DurableAgentHost implements AgentProtocol {
     if (child) {
       for (const { plan } of targets) {
         plan.subagents = false;
-        plan.childMaxTurns = child.maxTurns;
         plan.agent = {
           ...plan.agent,
           instructions:
@@ -2080,7 +2079,6 @@ export class DurableAgentHost implements AgentProtocol {
       ...(plan.subagents && this.subagents && this.ports.subagentsEnabled?.()
         ? { subagents: true }
         : {}),
-      ...(plan.childMaxTurns ? { maxTurns: plan.childMaxTurns } : {}),
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
         plan.agent.mode === 'standard'
@@ -4244,7 +4242,7 @@ export class DurableAgentHost implements AgentProtocol {
     if (
       turn.status === 'completed' &&
       prepared &&
-      !prepared.plan.childMaxTurns &&
+      !state.parentSessionId &&
       (isForkFirstAnswer || (slot === 0 && !prepared.plan.hasMessages)) &&
       view.assistant
     ) {

@@ -1532,7 +1532,6 @@ describe('Subagent tools', () => {
       createdAt: 1,
       description: 'Compare notes',
       modelId: 'mock::mock' as const,
-      maxTurns: 24,
       fork: false,
       runs: [
         {
@@ -1576,22 +1575,68 @@ describe('Subagent tools', () => {
     }
   });
 
-  test('a bounded child has no delegation tools', async () => {
-    const state = fixture();
-    state.ports.subagent = jest.fn();
-    const runtime = state.create();
-    await runtime.initialize(state.database, state.ports);
+  test('a child can finish after 25 tool rounds without gaining delegation tools', async () => {
+    const chat = delegatedChat([
+      [delegate],
+      ...Array.from({ length: 25 }, () => [{ name: 'read_file', arguments: {} }]),
+    ]);
+    const read = jest.fn(async () => ({ value: 'Read.', artifacts: [] }));
+    chat.ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read a file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          execute: read,
+        },
+      ],
+    };
     try {
-      await runtime.ensureConversation({
-        ...seed,
-        configuration: { ...seed.configuration, maxTurns: 12 },
-      });
-      await submitAndWait(runtime, input('child'));
-      expect(getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name)).not.toContain(
-        'subagent',
-      );
-      expect((await runtime.configuration(lane)).maxTurns).toBe(12);
+      await chat.host.initialize();
+      const done = chat.completed();
+      await chat.start();
+      await done;
+      expect(await chat.host.subagents!.activity(chat.sessionId)).toMatchObject([
+        { state: 'completed' },
+      ]);
+      expect(read).toHaveBeenCalledTimes(25);
+      const tools = getCurrentTools(chat.state.requests[1]!.messages).map((tool) => tool.name);
+      expect(tools).toContain('read_file');
+      expect(tools.filter((name) => name.includes('subagent'))).toEqual([]);
     } finally {
+      await chat.close();
+    }
+  });
+
+  test('restoring a legacy child clears the saved tool-round limit in Cherry and Pi', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation(seed);
+      const engine = await opened.mock.results[0]!.value;
+      const key = lane.sessionId;
+      await engine.restoreConfiguration(
+        key,
+        { ...(await engine.configuration(key)), maxTurns: 24 },
+        { maxTurns: 24 },
+      );
+      await runtime.close();
+
+      jest.spyOn(runtime, 'unfinishedLanes').mockResolvedValueOnce([lane]);
+      await runtime.initialize(state.database, state.ports);
+      const restored = await opened.mock.results[1]!.value;
+      const conversation = (await restored.conversation(key))!;
+      expect(await restored.configuration(key)).not.toHaveProperty('maxTurns');
+      expect(
+        (await restored.snapshotDocument(AgentDoc, conversation.id))?.maxTurns,
+      ).toBeUndefined();
+    } finally {
+      opened.mockRestore();
       await runtime.close();
     }
   });

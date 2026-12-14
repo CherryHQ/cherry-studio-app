@@ -144,7 +144,6 @@ export type TurnPlan = {
   inputParts: AgentInputPart[];
   modelPreflight: RuntimeModelPreflight | null;
   subagents?: boolean;
-  childMaxTurns?: number;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;

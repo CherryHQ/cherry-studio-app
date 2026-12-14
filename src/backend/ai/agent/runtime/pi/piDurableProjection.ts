@@ -91,7 +91,6 @@ export const PiConfigurationSchema = z
       .default([]),
     options: RuntimeOptionsSchema,
     subagents: z.boolean().optional(),
-    maxTurns: z.number().int().positive().optional(),
     tools: z.array(PiToolBlueprintSchema),
     mcpNamespaces: z
       .array(
