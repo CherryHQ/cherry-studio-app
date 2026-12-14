@@ -29,7 +29,8 @@ jest.mock('@/frontend/components/Composer', () =>
   jest.requireActual('@/frontend/components/Composer/context/ComposerProvider'),
 );
 
-jest.mock('@/frontend/components/Composer/hooks/useComposerPresentation', () => ({
+jest.mock('@cherrystudio/ui/layout', () => ({
+  ...jest.requireActual('@cherrystudio/ui/layout'),
   useComposerPresentation: () => ({ state: {}, actions: {} }),
 }));
 

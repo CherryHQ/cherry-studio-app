@@ -10,6 +10,8 @@ const mockTranslate = (key: string) => `translated:${key}`;
 const mockUseTranslation = jest.fn(() => ({ t: mockTranslate }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   MarkdownText: (props: Record<string, unknown>) => mockCherryMarkdownText(props),

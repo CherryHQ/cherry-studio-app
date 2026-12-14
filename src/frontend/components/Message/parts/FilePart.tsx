@@ -4,7 +4,6 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useAudioTranscriptionActivity, useFileOcrState } from '@/frontend/hooks/file';
@@ -68,9 +67,9 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
         transcription ? (
           <Typography.Caption numberOfLines={1}>{transcriptionLabel}</Typography.Caption>
         ) : ocr ? (
-          <Text
+          <Typography.Caption
             // Fixed-width page counts do not shift as recognition advances.
-            className={`${recognizing?.kind === 'image' ? '' : 'font-mono '}text-muted-foreground text-xs`}
+            format={recognizing?.kind === 'image' ? undefined : 'code'}
             numberOfLines={1}
           >
             {recognizing
@@ -78,7 +77,7 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
                 ? t('attachments.ocr.recognizingImage')
                 : `${recognizing.completedPages}/${recognizing.totalPages}`
               : t('attachments.ocr.queued')}
-          </Text>
+          </Typography.Caption>
         ) : undefined
       }
       entryId={fileEntryId}

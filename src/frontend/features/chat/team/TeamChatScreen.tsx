@@ -5,8 +5,9 @@ import {
   ContentState,
   getComposerKeyboardStickyOffset,
   Typography,
+  ComposerNotice,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   createContext,
@@ -19,7 +20,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View, type ViewInstance } from 'react-native';
+import { Keyboard, type ViewInstance } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -53,7 +54,6 @@ import {
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { ComposerDismissArea, ComposerSessionProvider } from '@/frontend/components/Composer';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import {
   teamAgentDraftKey,
   teamDraftKey,
@@ -87,9 +87,9 @@ const HeaderContext = createContext<Header | null>(null);
 function TeamLoading() {
   const { t } = useTranslation();
   return (
-    <View className="flex-1 items-center justify-center bg-chat-background">
+    <StateRegion placement="conversation" spacing="none">
       <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
-    </View>
+    </StateRegion>
   );
 }
 function renderTeamLoading() {
@@ -137,10 +137,7 @@ export function TeamChatScreen() {
   if (!state.context || (target.bindingId && target.bindingId !== state.context.bindingId))
     return (
       <ChatScreenFrame header={TeamHeader}>
-        <View
-          className="flex-1 justify-center px-8"
-          style={{ paddingBottom: bottom + dockClearance }}
-        >
+        <StateRegion placement="fill" spacing="wide" bottomInset={bottom + dockClearance}>
           <ContentState.Empty
             title={t('teamAgent.title')}
             description={t('teamAgent.accountRequired')}
@@ -149,7 +146,7 @@ export function TeamChatScreen() {
               onPress: () => router.push('/login'),
             }}
           />
-        </View>
+        </StateRegion>
       </ChatScreenFrame>
     );
   return (
@@ -299,7 +296,7 @@ function TeamChatContent({
           <ComposerSessionProvider key={observationKey} initialDraft={() => module.readDraft(key)}>
             <ComposerDismissArea disabled={!hasComposer}>
               {unavailable ? (
-                <View className="px-5 py-2">
+                <StateRegion spacing="announcement">
                   <ContentState.Error
                     title={t('teamAgent.unavailable')}
                     primaryAction={
@@ -322,7 +319,7 @@ function TeamChatContent({
                           }
                     }
                   />
-                </View>
+                </StateRegion>
               ) : null}
               {session && !invalid ? (
                 <ChatWorkspace
@@ -368,15 +365,13 @@ function TeamChatContent({
                 </Composer.Clearance>
               )}
               {state.view?.run?.state === 'failed' ? (
-                <Text accessibilityRole="alert" className="px-5 py-2 text-danger">
-                  {t('teamAgent.runFailed')}
-                </Text>
+                <ComposerNotice variant="failure">{t('teamAgent.runFailed')}</ComposerNotice>
               ) : null}
             </ComposerDismissArea>
             {hasComposer && agent ? (
               <ConversationInteractionHost
                 composerDockProps={{
-                  backgroundClassName: isLiquidGlassAvailable ? undefined : 'bg-chat-background',
+                  surface: 'conversation',
                   layoutMode: 'expandable-overlay',
                   onHeightChange: setComposerHeight,
                 }}

@@ -6,17 +6,20 @@ import {
   useToast,
   SurfaceStatusBar,
 } from '@cherrystudio/ui/components';
-import { ContentStack, PageFooter } from '@cherrystudio/ui/layout';
+import {
+  ContentStack,
+  PageFooter,
+  PageContainer,
+  StateRegion,
+  useImageBalanceInset,
+} from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
-import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
@@ -28,7 +31,6 @@ import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { useFileImageEdit } from '../hooks/useFileImageEdit';
-import { resolveFileImageViewerBottomBalanceInset } from '../utils/imageViewerLayout';
 import { readPngDimensions } from '../utils/readPngDimensions';
 import { FileViewerHeader } from './FileViewerHeader';
 
@@ -43,7 +45,7 @@ export function FileImageViewer({
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const insets = useSafeAreaInsets();
+
   const reportedHeaderHeight = useHeaderHeight();
   const editing = useFileImageEdit(initialFile, imageEditRequestId);
   // A pane is not a stack screen: it has no screen options to set, and sits below the status bar.
@@ -56,14 +58,11 @@ export function FileImageViewer({
   const [width, setWidth] = useState(0);
   const isDocument =
     file.entry.provenance === 'document-export' && file.entry.mediaType === 'image/png';
-  const bottomBalanceInset = resolveFileImageViewerBottomBalanceInset({
-    bottomInset: insets.bottom,
-    defaultHeaderRowHeight: mainHeaderRowHeight,
+  const bottomBalanceInset = useImageBalanceInset({
     headerHeight: reportedHeaderHeight,
-    isDocument,
+    isPaged: isDocument,
     isInPane,
-    returnsToSourceChat: addToChat.returnsToSourceChat,
-    topInset: insets.top,
+    hasFooter: addToChat.returnsToSourceChat,
   });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -103,12 +102,11 @@ export function FileImageViewer({
 
   if (editing.isEditing) {
     return (
-      <View
-        className={
-          isInPane
-            ? 'flex-1 bg-background px-safe pb-safe'
-            : 'flex-1 bg-background px-safe pt-safe pb-safe'
-        }
+      <PageContainer
+        flex
+        gutter="none"
+        surface="background"
+        safeArea={isInPane ? 'sidesAndBottom' : 'all'}
       >
         {isInPane ? null : <Stack.Screen options={{ gestureEnabled: false, headerShown: false }} />}
         <SurfaceStatusBar />
@@ -124,7 +122,7 @@ export function FileImageViewer({
             toast.show({ label: t('fileViewer.previewFailed'), variant: 'danger' });
           }}
         />
-      </View>
+      </PageContainer>
     );
   }
 
@@ -134,12 +132,11 @@ export function FileImageViewer({
         <Stack.Screen options={{ gestureEnabled: !isZoomed, headerShown: true }} />
       )}
       <FileViewerHeader file={file} items={items} />
-      <View
-        className={
-          addToChat.returnsToSourceChat
-            ? 'flex-1 bg-background px-safe'
-            : 'flex-1 bg-background px-safe pb-safe'
-        }
+      <PageContainer
+        flex
+        gutter="none"
+        surface="background"
+        safeArea={addToChat.returnsToSourceChat ? 'sides' : 'sidesAndBottom'}
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       >
         <ContentStack size="fill">
@@ -152,7 +149,7 @@ export function FileImageViewer({
               uri={file.uri}
             />
           ) : failed || dimensionsQuery.isError ? (
-            <View className="flex-1 justify-center bg-background p-6">
+            <StateRegion placement="screen" spacing="panel">
               <ContentState.Error
                 title={t('fileViewer.previewFailed')}
                 primaryAction={{
@@ -165,7 +162,7 @@ export function FileImageViewer({
                   },
                 }}
               />
-            </View>
+            </StateRegion>
           ) : dimensions && width > 0 ? (
             <ArtifactImagePages
               key={attempt}
@@ -178,12 +175,12 @@ export function FileImageViewer({
               width={width}
             />
           ) : (
-            <View className="flex-1 justify-center bg-background p-6">
+            <StateRegion placement="screen" spacing="panel">
               <ContentState.Loading title={t('fileViewer.loading')} />
-            </View>
+            </StateRegion>
           )}
         </ContentStack>
-      </View>
+      </PageContainer>
       {addToChat.returnsToSourceChat ? (
         <PageFooter>
           <Button disabled={addToChat.isResolving} onPress={addToChat.add}>

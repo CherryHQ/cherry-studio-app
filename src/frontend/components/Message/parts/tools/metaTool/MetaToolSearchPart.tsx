@@ -1,7 +1,6 @@
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, TaskCard } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 
@@ -39,16 +38,12 @@ function MetaToolSearchPartContent({ part }: { part: ToolMessagePart }) {
           ) : null}
           <ContentStack gap="tight">
             {group.tools.map((tool) => (
-              <View
-                className="flex-row items-center gap-2 py-0.5"
+              <TaskCard.Operation
                 key={`${group.namespace}-${tool.name}`}
                 testID="meta-tool-search-result"
               >
-                <View className="size-1.5 shrink-0 rounded-full bg-muted-foreground" />
-                <Typography.Compact fit="remaining" format="code" selectable>
-                  {tool.name}
-                </Typography.Compact>
-              </View>
+                {tool.name}
+              </TaskCard.Operation>
             ))}
           </ContentStack>
         </ContentStack>

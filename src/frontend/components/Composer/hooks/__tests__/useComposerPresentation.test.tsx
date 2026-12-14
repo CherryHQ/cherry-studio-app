@@ -1,4 +1,5 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
+import { useComposerPresentation } from '@cherrystudio/ui/layout';
 import { useLayoutEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import {
@@ -7,8 +8,6 @@ import {
   useReanimatedFocusedInput,
 } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-
-import { useComposerPresentation } from '../useComposerPresentation';
 
 jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),

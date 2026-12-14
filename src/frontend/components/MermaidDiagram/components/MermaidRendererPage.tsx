@@ -1,8 +1,8 @@
 import { parseMermaidPageMessage } from '@cherrystudio/mermaid-webview/protocol';
+import { WebSurface } from '@cherrystudio/ui/components';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
@@ -69,12 +69,7 @@ function RendererPageView({ html, onReset }: { html: string; onReset: () => void
   const fail = () => mermaidRenderer.fail(page);
 
   return (
-    <View
-      accessibilityElementsHidden
-      className="absolute top-0 left-0 size-96"
-      importantForAccessibility="no-hide-descendants"
-      pointerEvents="none"
-    >
+    <WebSurface.Measure>
       <RendererWebView
         ref={webView}
         allowFileAccess={false}
@@ -100,6 +95,6 @@ function RendererPageView({ html, onReset }: { html: string; onReset: () => void
         textZoom={100}
         thirdPartyCookiesEnabled={false}
       />
-    </View>
+    </WebSurface.Measure>
   );
 }

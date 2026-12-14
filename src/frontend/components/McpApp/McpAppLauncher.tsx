@@ -1,13 +1,20 @@
 import { createMcpAppHtml, createMcpAppReceiveScript } from '@cherrystudio/mcp-app-webview';
-import { BottomSheet, Button, ContentState, Dialog, Typography } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Dialog,
+  Typography,
+  WebSurface,
+} from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWindowDimensions } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { useUniwind, withUniwind } from 'uniwind';
+import type { WebView } from 'react-native-webview';
+import { useUniwind } from 'uniwind';
 
 import { useBackendModule } from '@/frontend/data';
 import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
@@ -21,7 +28,6 @@ import {
 
 import { useMcpAppConversation } from './McpAppConversationProvider';
 
-const AppWebView = withUniwind(WebView);
 const SHELL_ORIGIN = 'https://mcp-app.invalid';
 
 type LauncherProps = { reference: McpAppReference; input: unknown; result: unknown };
@@ -215,10 +221,9 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
               setDimensions({ width: nativeEvent.layout.width, height: nativeEvent.layout.height })
             }
           >
-            <AppWebView
+            <WebSurface
+              surface="embedded"
               ref={webView}
-              className="flex-1 bg-background"
-              containerClassName="flex-1"
               source={source}
               originWhitelist={['*']}
               incognito

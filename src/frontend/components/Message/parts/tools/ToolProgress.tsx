@@ -1,7 +1,6 @@
-import { Typography } from '@cherrystudio/ui/components';
+import { TaskCard } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { AgentToolProgress } from '@/shared/contracts/agent';
@@ -24,14 +23,11 @@ export function ToolProgress({ progress }: { progress: AgentToolProgress }) {
         const display = getBuiltInToolDisplay(call.name);
         return (
           <ContentStack key={call.id} gap="item">
-            <View className="flex-row flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <Typography.Compact emphasis="medium" fit="compress">
-                {display ? t(display.titleKey) : (call.title ?? call.name)}
-              </Typography.Compact>
-              <Typography.Caption tone={call.status === 'error' ? 'error' : 'muted'}>
-                {labels[call.status]}
-              </Typography.Caption>
-            </View>
+            <TaskCard.Progress
+              title={display ? t(display.titleKey) : (call.title ?? call.name)}
+              status={labels[call.status]}
+              failed={call.status === 'error'}
+            />
             <MessageDetailText
               language="json"
               title={t('chat.tool.arguments')}

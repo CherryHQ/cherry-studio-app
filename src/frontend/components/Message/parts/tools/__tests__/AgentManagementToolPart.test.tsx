@@ -28,12 +28,25 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => {
   return (props: object) => createElement('ChevronRightIcon', props);
 });
 
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = Object.assign((props: object) => createElement('Button', props), {
     Label: (props: object) => createElement('ButtonLabel', props),
   });
   return {
+    TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

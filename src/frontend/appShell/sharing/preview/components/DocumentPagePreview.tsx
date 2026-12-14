@@ -1,6 +1,6 @@
-import { ExportPreview } from '@cherrystudio/ui/components';
+import { ExportPreview, WebSurface } from '@cherrystudio/ui/components';
 import { useEffect, useMemo, useRef } from 'react';
-import { WebView } from 'react-native-webview';
+import type { WebView } from 'react-native-webview';
 
 import type { ExportImageLayout } from '@/shared/contracts/documentExport';
 
@@ -93,7 +93,7 @@ function PageContent({
     web.current?.injectJavaScript(position);
   }, [position]);
   return (
-    <WebView<object>
+    <WebSurface.Fixed
       ref={web}
       source={source}
       originWhitelist={['*']}
@@ -120,7 +120,7 @@ function PageContent({
           onError(error);
         }
       }}
-      style={viewport}
+      viewport={viewport}
     />
   );
 }

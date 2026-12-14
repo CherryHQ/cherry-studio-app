@@ -16,9 +16,17 @@ jest.mock('uniwind', () => ({
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
+jest.mock('../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Button: (props: object) => createElement('Button', props),

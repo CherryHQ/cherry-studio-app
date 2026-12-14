@@ -3,14 +3,12 @@ import {
   Composer,
   composerContentGap,
   ContentState,
-  getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
-import { StateRegion, FullScreenLayerHost } from '@cherrystudio/ui/layout';
+import { StateRegion, FullScreenLayerHost, ContentStack } from '@cherrystudio/ui/layout';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -52,7 +50,6 @@ import {
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
@@ -355,7 +352,7 @@ export function RemoteConversationBody({
     ComponentProps<typeof ConversationInteractionHost>['composerDockProps']
   >(
     () => ({
-      backgroundClassName: isSheet || isLiquidGlassAvailable ? undefined : 'bg-chat-background',
+      surface: isSheet ? undefined : 'conversation',
       ...(isSheet ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking } : {}),
       layoutMode: 'expandable-overlay',
       onHeightChange: setComposerHeight,
@@ -453,9 +450,9 @@ export function RemoteConversationBody({
               </ComposerDismissArea>
             </FullScreenLayerHost>
             {!hasComposer && availability.state !== 'enabled' ? (
-              <View style={{ paddingBottom: isSheet ? bottom : extraBottomOffset }}>
+              <StateRegion spacing="none" bottomInset={isSheet ? bottom : extraBottomOffset}>
                 {conversationStatus}
-              </View>
+              </StateRegion>
             ) : null}
             {hasComposer ? (
               <ChatShareComposerGuard>
@@ -464,7 +461,6 @@ export function RemoteConversationBody({
                   isSheet={isSheet}
                   sessionId={target.sessionId}
                   interactionSnapshot={interactionSnapshot}
-                  bottom={bottom}
                   conversationStatus={conversationStatus}
                   composerKey={existing ? 'session' : composerGeneration}
                   hasSession={Boolean(session)}
@@ -546,7 +542,6 @@ export function hasRemoteDraftAgentsError(
 }
 
 const RemoteConversationComposerDock = memo(function RemoteConversationComposerDock({
-  bottom,
   composerDockProps,
   composerKey,
   conversationStatus,
@@ -559,7 +554,6 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
     ComponentProps<typeof ConversationInteractionHost>,
     'composerDockProps' | 'isSheet' | 'sessionId'
   > & {
-    bottom: number;
     composerKey: string | number;
     conversationStatus: ReactNode;
     interactionSnapshot: ComponentProps<typeof ConversationInteractionHost>['snapshot'];
@@ -571,20 +565,12 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
       sessionId={sessionId}
       snapshot={interactionSnapshot}
     >
-      <View pointerEvents="box-none">
-        {isSheet ? (
-          <View
-            className="absolute -inset-x-4 top-6 bg-background dark:bg-popover"
-            pointerEvents="none"
-            style={{ bottom: -getComposerBottomPadding(bottom) }}
-          >
-            <View className="absolute inset-0 dark:bg-secondary" />
-          </View>
-        ) : null}
+      <ContentStack pointerEvents="box-none">
+        {isSheet ? <Composer.SheetBackdrop /> : null}
         <Composer.ExpansionMeasure>{conversationStatus}</Composer.ExpansionMeasure>
         {/* Agent-scoped workspace controls reset on agent switch; initial hydration stays mounted. */}
         <RemoteComposer key={composerKey} {...composerProps} />
-      </View>
+      </ContentStack>
     </ConversationInteractionHost>
   );
 });

@@ -102,6 +102,25 @@ jest.mock('@/frontend/components/MarkdownText', () => {
   };
 });
 
+jest.mock('../../../../../../../packages/ui/src/components/image', () => ({
+  get Image() {
+    return jest.requireMock('@cherrystudio/ui/components').Image;
+  },
+}));
+jest.mock(
+  '../../../../../../../packages/ui/src/components/background-press/background-press',
+  () => ({
+    get BackgroundPressExclusion() {
+      return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+    },
+  }),
+);
+jest.mock('../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  get TactilePressable() {
+    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
@@ -157,6 +176,12 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    DocumentReader: jest.requireActual('@cherrystudio/ui/components').DocumentReader,
+
+    TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
+    Citation: jest.requireActual('@cherrystudio/ui/components').Citation,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     AttachmentImage: () => null,

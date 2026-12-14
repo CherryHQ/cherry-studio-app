@@ -4,13 +4,13 @@ import {
   type FilePreviewSelection,
   PageMessageSchema,
 } from '@cherrystudio/file-preview-webview/protocol';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, WebSurface } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { useUniwind, withUniwind } from 'uniwind';
+import type { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { useUniwind } from 'uniwind';
 
 import { useFileDocumentPreviewBridge } from '@/frontend/appShell/filePreview';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -25,7 +25,7 @@ import {
 } from '../utils/documentPreviewNavigation';
 
 const logger = loggerService.withContext('FileDocumentPreview');
-const PreviewWebView = withUniwind(WebView);
+
 // All navigation reaches our policy instead of the wrapper opening unknown schemes.
 const ORIGIN_WHITELIST = ['*'];
 // Touch-sized toolbar controls; the package default is 1.75rem.
@@ -162,15 +162,13 @@ export function FileDocumentPreview({
   };
 
   return (
-    <PreviewWebView
+    <WebSurface
       allowFileAccess={false}
       allowFileAccessFromFileURLs={false}
       allowUniversalAccessFromFileURLs={false}
       // The preview reserves the bottom safe area itself through `--file-preview-bottom-inset`.
       automaticallyAdjustContentInsets={false}
       bounces={false}
-      className="flex-1 bg-background"
-      containerClassName="flex-1 bg-background"
       contentInsetAdjustmentBehavior="never"
       contentMode="mobile"
       incognito
