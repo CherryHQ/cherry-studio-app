@@ -16,7 +16,11 @@ import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { usePreference } from '@/frontend/data/hooks';
 import { queryKeys } from '@/frontend/data/queryKeys';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import type { AppUpdateDownload, AppUpdateRelease } from '@/shared/contracts/appUpdate';
+import type {
+  ApkUpdateRelease,
+  AppUpdateDownload,
+  AppUpdateRelease,
+} from '@/shared/contracts/appUpdate';
 
 import { appUpdateReleaseNotesQueryOptions, useAppUpdateDownload } from './appUpdateQueries';
 
@@ -25,6 +29,7 @@ export type AppUpdateDialogActions = {
   close(): void;
   install(): Promise<void>;
   checkAndStart(): Promise<void>;
+  openBrowserDownload(release: ApkUpdateRelease): Promise<void>;
   start(release: AppUpdateRelease): void;
 };
 
@@ -32,6 +37,12 @@ const STORE_KEYS = {
   'app-store': 'appUpdate.openAppStore',
   'google-play': 'appUpdate.openGooglePlay',
   'domestic-stores': 'appUpdate.openStore',
+} as const;
+
+const FAILED_REASON_KEYS = {
+  download: 'appUpdate.downloadFailed',
+  verification: 'appUpdate.verificationFailed',
+  incompatiblePackage: 'appUpdate.incompatiblePackage',
 } as const;
 
 /**
@@ -146,6 +157,7 @@ function AppUpdateDialogContent({
           />
           <AppUpdateDialogActionsView
             actions={actions}
+            checking={checking}
             release={current}
             transfer={transfer}
             required={!!requiredVersion}
@@ -215,11 +227,13 @@ function ReleaseNotes({
 
 function AppUpdateDialogActionsView({
   actions,
+  checking,
   release,
   required,
   transfer,
 }: {
   actions: AppUpdateDialogActions;
+  checking: boolean;
   release: AppUpdateRelease;
   required: boolean;
   transfer: AppUpdateDownload;
@@ -270,22 +284,49 @@ function AppUpdateDialogActionsView({
           {later}
         </ContentStack>
       );
-    case 'failed':
+    case 'failed': {
+      const incompatible = transfer.reason === 'incompatiblePackage';
+      const retryButton = (
+        <Button
+          disabled={checking}
+          loading={checking}
+          onPress={() => void actions.checkAndStart()}
+          testID="app-update-retry"
+          variant={incompatible ? 'secondary' : 'default'}
+        >
+          {t('appUpdate.retryDownload')}
+        </Button>
+      );
+      const browserDownloadButton = (
+        <Button
+          disabled={checking}
+          onPress={() => void actions.openBrowserDownload(transfer.release)}
+          testID="app-update-browser-download"
+          variant={incompatible ? 'default' : 'secondary'}
+        >
+          {t('appUpdate.downloadInBrowser')}
+        </Button>
+      );
       return (
         <ContentStack gap="item">
           <Typography.Compact tone="error">
-            {t(
-              transfer.reason === 'verification'
-                ? 'appUpdate.verificationFailed'
-                : 'appUpdate.downloadFailed',
-            )}
+            {t(FAILED_REASON_KEYS[transfer.reason])}
           </Typography.Compact>
-          <Button onPress={() => void actions.checkAndStart()} testID="app-update-retry">
-            {t('appUpdate.retryDownload')}
-          </Button>
+          {incompatible ? (
+            <>
+              {browserDownloadButton}
+              {retryButton}
+            </>
+          ) : (
+            <>
+              {retryButton}
+              {browserDownloadButton}
+            </>
+          )}
           {later}
         </ContentStack>
       );
+    }
     case 'idle':
       return (
         <ContentStack gap="item">

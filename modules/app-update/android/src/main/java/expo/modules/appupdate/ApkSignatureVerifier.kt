@@ -28,9 +28,13 @@ internal class ApkSignatureVerifier(private val packageManager: PackageManager) 
       packageManager.getPackageArchiveInfo(path, flags)
     }
 
-  fun requireMatchingSigners(installed: PackageInfo, archive: PackageInfo) {
+  fun hasMatchingSigners(installed: PackageInfo, archive: PackageInfo): Boolean {
     val installedSigners = signers(installed)
-    check(installedSigners.isNotEmpty() && installedSigners == signers(archive)) {
+    return installedSigners.isNotEmpty() && installedSigners == signers(archive)
+  }
+
+  fun requireMatchingSigners(installed: PackageInfo, archive: PackageInfo) {
+    check(hasMatchingSigners(installed, archive)) {
       "APK signing certificate does not match"
     }
   }

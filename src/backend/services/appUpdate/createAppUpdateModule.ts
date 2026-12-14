@@ -29,6 +29,7 @@ import { parseReleaseVersion } from './releaseVersion';
 import { runningUpdate } from './runningUpdate';
 
 const CHECK_FAILURE_COOLDOWN_MS = 15 * 60 * 1000;
+const logger = loggerService.withContext('AppUpdate');
 
 function apkCheckCooldown(error: unknown, now: number) {
   const retryAfterUntil = apkRetryAfterDeadline(error, now);
@@ -55,9 +56,7 @@ export function createAppUpdateModule(dependencies: {
     try {
       store = getNativeAppUpdate()?.getDomesticStore() ?? null;
     } catch (error) {
-      loggerService
-        .withContext('AppUpdate')
-        .warn('Domestic store resolution is unavailable', error as Error);
+      logger.warn('Domestic store resolution is unavailable', error as Error);
     }
   }
   let installation: ReturnType<AppUpdateModule['install']> | undefined;
@@ -259,6 +258,11 @@ export function createAppUpdateModule(dependencies: {
       }
       await Linking.openURL(release.storeUrl);
     },
+    async openBrowserDownload(release) {
+      requireApk();
+      assertApkRelease(release, Application.nativeApplicationVersion?.trim() ?? '');
+      await Linking.openURL(release.downloadUrl);
+    },
     async download(release) {
       requireApk();
       assertApkRelease(release, Application.nativeApplicationVersion?.trim() ?? '');
@@ -271,12 +275,20 @@ export function createAppUpdateModule(dependencies: {
     async install() {
       const native = requireApk();
       if (installation) return installation;
-      if (download.getDownload().status !== 'ready') throw new Error('No verified APK is ready');
+      const currentDownload = download.getDownload();
+      if (currentDownload.status !== 'ready') throw new Error('No verified APK is ready');
       installation = native
         .installApk()
         .then((result) => {
-          if (result === 'invalidPackage') download.invalidateReady();
-          return result;
+          if (result === 'opened' || result === 'permissionRequired') return result;
+          logger.warn('APK installation package validation failed', {
+            operation: 'apk.install',
+            reasonCode: result,
+          });
+          download.invalidateReady(
+            result === 'missingPackage' ? 'verification' : 'incompatiblePackage',
+          );
+          return 'invalidPackage' as const;
         })
         .finally(() => {
           installation = undefined;
