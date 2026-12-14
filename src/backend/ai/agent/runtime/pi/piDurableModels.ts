@@ -29,7 +29,7 @@ import {
   piModelTerminalErrorAttributes,
   type PiModelFailureStage,
 } from './piModelDiagnostics';
-import type { PiRuntimeDependencies } from './piModelTypes';
+import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
 import { resolvePiConversationOutputBudget } from './piOutputReservation';
 import { providerErrorEvent } from './piStreamEvents';
 import { applyPiWebReplay, PiWebResponse } from './PiWebResponse';
@@ -65,6 +65,8 @@ export function createPiDurableModels(
   webRoutes?: (signal: AbortSignal | undefined) => PiWebToolRoutes | undefined,
   /** Optional serialized request payload guard that triggers auto-compaction before sending. */
   maxPayloadBytes?: number,
+  /** Optional per-request image payload fitting & wire byte observer. */
+  payloadBudget?: (signal: AbortSignal | undefined) => PiStreamPayloadBudget | undefined,
 ) {
   const models = createModels({
     authContext: { env: async () => undefined, fileExists: async () => false },
@@ -203,6 +205,7 @@ export function createPiDurableModels(
               ...options,
               trace,
               maxPayloadBytes,
+              payloadBudget: payloadBudget?.(options?.signal),
               onPayload: async (payload: unknown, wire: Model<Api>) => {
                 // A credential retry sends the request again; its metadata starts over.
                 if (!continuedContent) web?.reset();

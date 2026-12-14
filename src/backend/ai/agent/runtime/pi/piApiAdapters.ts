@@ -28,6 +28,7 @@ import {
   isPiGeminiChat,
 } from './piContextCompatibility';
 import { redactResponsesFileEcho } from './piDurableStream';
+import { fitPiRequestImagesToPayloadBudget, hasPiRequestImages } from './piImagePayloadBudget';
 import { piModelPayloadAttributes } from './piModelDiagnostics';
 import type { PiStreamFn } from './piModelTypes';
 import {
@@ -227,6 +228,7 @@ function withRetryableBodyFailure(
   trace?: TraceSpan,
   maxPayloadBytes?: number,
   isCloudGateway?: boolean,
+  onRequestPayloadBytes?: (bytes: number) => void,
 ): FetchFunction {
   const gatewayTrace = isCloudGateway ? trace : undefined;
   return async (input, init) => {
@@ -246,6 +248,7 @@ function withRetryableBodyFailure(
                   ? (await input.clone().arrayBuffer()).byteLength
                   : 0;
         trace?.setAttributes({ 'gen_ai.request.payload_bytes': bytes });
+        onRequestPayloadBytes?.(bytes);
         if (bytes > maxPayloadBytes) {
           return new Response(
             JSON.stringify({
@@ -412,7 +415,8 @@ export async function bindPiStream(
       : await adapter.loadStreamSimple();
 
   return (model, context, options) => {
-    const { reportFetchFailure, trace, maxPayloadBytes, ...providerOptions } = options ?? {};
+    const { reportFetchFailure, trace, maxPayloadBytes, payloadBudget, ...providerOptions } =
+      options ?? {};
     const transportFetch = adapter.supportsCustomFetch
       ? withRetryableBodyFailure(
           binding.fetch,
@@ -420,6 +424,7 @@ export async function bindPiStream(
           trace,
           maxPayloadBytes,
           binding.isCloudGateway,
+          payloadBudget?.onRequestPayloadBytes,
         )
       : undefined;
     const fetch =
@@ -500,15 +505,43 @@ export async function bindPiStream(
       signal: options?.signal,
       temperature,
     } as Parameters<PiStreamFn>[2];
-    const stream = streamSimple(model, responseFiles?.context ?? outboundContext, streamOptions);
-    if (binding.shouldStream && !responseFiles) return stream;
-    return lazyStream(model, async () =>
-      classifyRequestRejections(
-        await stream,
+    const baseContext = responseFiles?.context ?? outboundContext;
+    const targetBudget = payloadBudget?.targetPayloadBytes ?? maxPayloadBytes;
+    const shouldFitImages =
+      payloadBudget?.processor !== undefined &&
+      targetBudget !== undefined &&
+      targetBudget > 0 &&
+      hasPiRequestImages(baseContext.messages);
+    if (!shouldFitImages) {
+      const stream = streamSimple(model, baseContext, streamOptions);
+      if (binding.shouldStream && !responseFiles) return stream;
+      return lazyStream(model, async () =>
+        classifyRequestRejections(
+          await stream,
+          adapter.api,
+          binding.shouldStream,
+          Boolean(responseFiles),
+        ),
+      );
+    }
+    return lazyStream(model, async () => {
+      const inlinePdfBytes = responseFiles ? await responseFiles.resolveBytes() : 0;
+      const fittedMessages = await fitPiRequestImagesToPayloadBudget(baseContext.messages, {
+        maxPayloadBytes: targetBudget,
+        extraNonImageBytes: inlinePdfBytes,
+        hasCompactableHistory: payloadBudget.hasCompactableHistory,
+        processor: payloadBudget.processor,
+        signal: options?.signal,
+      });
+      const contextToSend = fittedMessages
+        ? { ...baseContext, messages: fittedMessages }
+        : baseContext;
+      return classifyRequestRejections(
+        await streamSimple(model, contextToSend, streamOptions),
         adapter.api,
         binding.shouldStream,
         Boolean(responseFiles),
-      ),
-    );
+      );
+    });
   };
 }

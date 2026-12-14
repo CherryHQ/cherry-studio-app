@@ -4,8 +4,8 @@ import { toByteArray } from 'base64-js';
 import type { RuntimeImageProcessor } from '../durableTypes';
 
 const DEFAULT_MAX_IMAGE_DIMENSION = 2000;
-const MAX_PAYLOAD_SAFETY_MARGIN_BYTES = 512 * 1024;
-const PAYLOAD_SAFETY_MARGIN_RATIO = 0.2;
+const MAX_PAYLOAD_SAFETY_MARGIN_BYTES = 384 * 1024;
+const PAYLOAD_SAFETY_MARGIN_RATIO = 0.15;
 const PER_IMAGE_WIRE_OVERHEAD_BYTES = 256;
 const MULTI_TURN_MIN_IMAGE_BASE64_BYTES = 256 * 1024;
 const SINGLE_TURN_MIN_IMAGE_BASE64_BYTES = 32 * 1024;
@@ -47,20 +47,23 @@ export function allocateImagePayloadBudgets(
   return budgets;
 }
 
+/** Measure only the non-image parts of messages using the exact same image scope as `collectImageSlots`. */
 function serializedBytesWithoutImageData(messages: readonly Message[]): number {
-  const stripped = JSON.stringify(messages, (_key, value: unknown) => {
+  const stripped = messages.map((message) => {
     if (
-      value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      (value as { type?: unknown }).type === 'image' &&
-      typeof (value as { data?: unknown }).data === 'string'
+      (message.role !== 'user' && message.role !== 'toolResult') ||
+      !Array.isArray(message.content)
     ) {
-      return { ...(value as Record<string, unknown>), data: '' };
+      return message;
     }
-    return value;
+    return {
+      ...message,
+      content: message.content.map((part) =>
+        part.type === 'image' ? { ...part, data: '' } : part,
+      ),
+    };
   });
-  return new TextEncoder().encode(stripped).byteLength;
+  return new TextEncoder().encode(JSON.stringify(stripped)).byteLength;
 }
 
 function collectImageSlots(messages: readonly Message[]): ImageSlot[] {
@@ -81,24 +84,62 @@ function collectImageSlots(messages: readonly Message[]): ImageSlot[] {
   return slots;
 }
 
+export function hasPiRequestImages(messages: readonly Message[]): boolean {
+  return collectImageSlots(messages).length > 0;
+}
+
+function inferCompactableHistory(
+  messages: readonly Message[],
+  slots: readonly ImageSlot[],
+  maxPayloadBytes: number,
+): boolean {
+  let lastUserIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') {
+      lastUserIndex = i;
+      break;
+    }
+  }
+  if (lastUserIndex <= 0) return false;
+  // System messages are never compactable by Pi's `selectPayloadCut`.
+  const priorNonSystem = messages
+    .slice(0, lastUserIndex)
+    .filter((message) => message.role !== 'system');
+  if (priorNonSystem.length === 0) return false;
+  const priorImageBytes = slots
+    .filter(
+      (slot) => slot.messageIndex < lastUserIndex && messages[slot.messageIndex]?.role !== 'system',
+    )
+    .reduce((sum, slot) => sum + slot.image.data.length, 0);
+  if (priorImageBytes > 0) return true;
+  const priorNonImageBytes = serializedBytesWithoutImageData(priorNonSystem);
+  return priorNonImageBytes > Math.floor(maxPayloadBytes * PRIOR_TEXT_DEFERRAL_RATIO);
+}
+
 /**
- * Downscale inline images on the outgoing wire view when a multi-image request would otherwise
- * exceed the local serialized payload ceiling, without mutating stored managed files or history.
- * Defers to Pi's overflow compaction when older turns dominate and fitting everything would crush
- * image quality below the multi-turn floor.
+ * Downscale inline images on the outgoing wire view when a multi-image (or mixed PDF + image)
+ * request would otherwise exceed the serialized payload ceiling, without mutating stored managed
+ * files or history. Reallocates remaining budget across compressible images when any image cannot
+ * be re-encoded (such as an animated GIF), and defers to Pi's overflow compaction only when genuine
+ * compactable history precedes the active run and fitting everything would crush image quality
+ * below the multi-turn floor.
  */
 export async function fitPiRequestImagesToPayloadBudget(
   messages: readonly Message[],
   {
     maxPayloadBytes,
+    extraNonImageBytes = 0,
+    hasCompactableHistory,
     processor,
     signal,
   }: {
     maxPayloadBytes: number;
+    extraNonImageBytes?: number;
+    hasCompactableHistory?: boolean;
     processor: RuntimeImageProcessor | undefined;
     signal?: AbortSignal;
   },
-): Promise<readonly Message[] | undefined> {
+): Promise<Message[] | undefined> {
   if (!processor || !Number.isFinite(maxPayloadBytes) || maxPayloadBytes <= 0) return undefined;
 
   const slots = collectImageSlots(messages);
@@ -108,7 +149,7 @@ export async function fitPiRequestImagesToPayloadBudget(
     MAX_PAYLOAD_SAFETY_MARGIN_BYTES,
     Math.floor(maxPayloadBytes * PAYLOAD_SAFETY_MARGIN_RATIO),
   );
-  const nonImageBytes = serializedBytesWithoutImageData(messages);
+  const nonImageBytes = serializedBytesWithoutImageData(messages) + Math.max(0, extraNonImageBytes);
   const targetImageBytes =
     maxPayloadBytes -
     safetyMarginBytes -
@@ -118,14 +159,6 @@ export async function fitPiRequestImagesToPayloadBudget(
   if (totalImageBytes <= targetImageBytes) return undefined;
   if (targetImageBytes <= 0) return undefined;
 
-  const budgets = allocateImagePayloadBudgets(
-    slots.map((slot) => slot.image.data.length),
-    targetImageBytes,
-  );
-  const shrunkBudgets = budgets.filter((budget, index) => budget < slots[index]!.image.data.length);
-  if (shrunkBudgets.length === 0) return undefined;
-  const minShrunkBudget = Math.min(...shrunkBudgets);
-
   const singleTurnFloor = Math.min(
     SINGLE_TURN_MIN_IMAGE_BASE64_BYTES,
     Math.max(4, Math.floor(maxPayloadBytes / 64)),
@@ -134,66 +167,98 @@ export async function fitPiRequestImagesToPayloadBudget(
     MULTI_TURN_MIN_IMAGE_BASE64_BYTES,
     Math.max(singleTurnFloor, Math.floor(maxPayloadBytes / 16)),
   );
+  const deferToCompaction =
+    hasCompactableHistory ?? inferCompactableHistory(messages, slots, maxPayloadBytes);
 
-  // Determine whether older turns before the current user turn hold enough bytes that compacting
-  // them first would meaningfully increase the budget available to the current turn's images.
-  let lastUserIndex = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]?.role === 'user') {
-      lastUserIndex = i;
+  const fixed = new Set<number>();
+  const current = slots.map((slot) => slot.image);
+  const updates = new Map<number, Map<number, ImageContent>>();
+
+  for (let round = 0; round <= slots.length; round++) {
+    const totalCurrentBytes = current.reduce((sum, image) => sum + image.data.length, 0);
+    if (totalCurrentBytes <= targetImageBytes) break;
+
+    let fixedBytes = 0;
+    const adjustableIndices: number[] = [];
+    for (let i = 0; i < slots.length; i++) {
+      if (fixed.has(i)) fixedBytes += current[i]!.data.length;
+      else adjustableIndices.push(i);
+    }
+    const remainingBudget = targetImageBytes - fixedBytes;
+    if (adjustableIndices.length === 0 || remainingBudget <= 0) break;
+
+    const subBudgets = allocateImagePayloadBudgets(
+      adjustableIndices.map((index) => current[index]!.data.length),
+      remainingBudget,
+    );
+    const shrunkBudgets = subBudgets.filter(
+      (budget, pos) => budget < current[adjustableIndices[pos]!]!.data.length,
+    );
+    if (shrunkBudgets.length === 0) break;
+    const minShrunkBudget = Math.min(...shrunkBudgets);
+    if (deferToCompaction && minShrunkBudget < multiTurnFloor) {
+      if (updates.size === 0) return undefined;
       break;
     }
-  }
-  if (lastUserIndex > 0 && minShrunkBudget < multiTurnFloor) {
-    const priorMessages = messages.slice(0, lastUserIndex);
-    const priorImageBytes = slots
-      .filter((slot) => slot.messageIndex < lastUserIndex)
-      .reduce((sum, slot) => sum + slot.image.data.length, 0);
-    const priorNonImageBytes = serializedBytesWithoutImageData(priorMessages);
-    if (
-      priorImageBytes > 0 ||
-      priorNonImageBytes > Math.floor(maxPayloadBytes * PRIOR_TEXT_DEFERRAL_RATIO)
-    ) {
-      return undefined;
-    }
-  }
-  if (minShrunkBudget < singleTurnFloor) return undefined;
+    if (minShrunkBudget < singleTurnFloor) break;
 
-  const updates = new Map<number, Map<number, ImageContent>>();
-  for (let i = 0; i < slots.length; i++) {
-    signal?.throwIfAborted();
-    const slot = slots[i]!;
-    const maxBytes = budgets[i]!;
-    if (slot.image.data.length <= maxBytes) continue;
-    let bytes: Uint8Array;
-    try {
-      bytes = toByteArray(slot.image.data);
-    } catch {
-      continue;
-    }
-    let prepared: Awaited<ReturnType<RuntimeImageProcessor['prepare']>>;
-    try {
-      prepared = await processor.prepare(bytes, slot.image.mimeType, {
-        maxWidth: DEFAULT_MAX_IMAGE_DIMENSION,
-        maxHeight: DEFAULT_MAX_IMAGE_DIMENSION,
-        maxBytes,
-      });
-    } catch {
+    let addedFixed = false;
+    for (let pos = 0; pos < adjustableIndices.length; pos++) {
       signal?.throwIfAborted();
-      continue;
+      const slotIndex = adjustableIndices[pos]!;
+      const slot = slots[slotIndex]!;
+      const maxBytes = subBudgets[pos]!;
+      if (current[slotIndex]!.data.length <= maxBytes) continue;
+
+      let bytes: Uint8Array;
+      try {
+        // Always decode from the original image so reallocation never double-compresses.
+        bytes = toByteArray(slot.image.data);
+      } catch {
+        fixed.add(slotIndex);
+        addedFixed = true;
+        continue;
+      }
+
+      let prepared: Awaited<ReturnType<RuntimeImageProcessor['prepare']>>;
+      try {
+        prepared = await processor.prepare(bytes, slot.image.mimeType, {
+          maxWidth: DEFAULT_MAX_IMAGE_DIMENSION,
+          maxHeight: DEFAULT_MAX_IMAGE_DIMENSION,
+          maxBytes,
+        });
+      } catch {
+        signal?.throwIfAborted();
+        fixed.add(slotIndex);
+        addedFixed = true;
+        continue;
+      }
+      signal?.throwIfAborted();
+      if (
+        !prepared ||
+        prepared.data.length >= slot.image.data.length ||
+        prepared.data.length > maxBytes
+      ) {
+        fixed.add(slotIndex);
+        addedFixed = true;
+        continue;
+      }
+
+      const nextImage: ImageContent = {
+        ...slot.image,
+        data: prepared.data,
+        mimeType: prepared.mimeType,
+      };
+      current[slotIndex] = nextImage;
+      let messageUpdates = updates.get(slot.messageIndex);
+      if (!messageUpdates) {
+        messageUpdates = new Map();
+        updates.set(slot.messageIndex, messageUpdates);
+      }
+      messageUpdates.set(slot.partIndex, nextImage);
     }
-    signal?.throwIfAborted();
-    if (!prepared || prepared.data.length >= slot.image.data.length) continue;
-    let messageUpdates = updates.get(slot.messageIndex);
-    if (!messageUpdates) {
-      messageUpdates = new Map();
-      updates.set(slot.messageIndex, messageUpdates);
-    }
-    messageUpdates.set(slot.partIndex, {
-      ...slot.image,
-      data: prepared.data,
-      mimeType: prepared.mimeType,
-    });
+
+    if (!addedFixed) break;
   }
 
   if (updates.size === 0) return undefined;

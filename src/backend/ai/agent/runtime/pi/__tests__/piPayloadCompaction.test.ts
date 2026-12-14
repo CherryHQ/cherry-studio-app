@@ -1084,4 +1084,219 @@ describe('Pi multi-image payload budget fitting', () => {
     expect(result).toBeUndefined();
     expect(prepare).toHaveBeenCalledTimes(2);
   });
+
+  test('reallocates remaining budget to compressible JPEGs when an animated GIF cannot be re-encoded', async () => {
+    const prepare = jest.fn(
+      async (_bytes: Uint8Array, mimeType: string, limits: { readonly maxBytes: number }) => {
+        if (mimeType === 'image/gif') return undefined;
+        return {
+          data: 'J'.repeat(Math.floor(limits.maxBytes / 4) * 4),
+          mimeType: 'image/jpeg',
+        };
+      },
+    );
+    const messages = [
+      {
+        role: 'user' as const,
+        content: [
+          { type: 'image' as const, data: 'G'.repeat(3_000_000), mimeType: 'image/gif' },
+          { type: 'image' as const, data: 'A'.repeat(1_000_000), mimeType: 'image/jpeg' },
+          { type: 'image' as const, data: 'B'.repeat(1_000_000), mimeType: 'image/jpeg' },
+        ],
+        timestamp: 1,
+      },
+    ];
+    const fitted = await fitPiRequestImagesToPayloadBudget(messages, {
+      maxPayloadBytes: limit,
+      processor: { prepare },
+    });
+    expect(fitted).toBeDefined();
+    expect(Buffer.byteLength(JSON.stringify(fitted), 'utf8')).toBeLessThan(limit);
+    const parts = fitted![0]!.content as { type: string; data: string; mimeType: string }[];
+    expect(parts[0]!.data).toHaveLength(3_000_000);
+    expect(parts[1]!.data.length).toBeLessThan(500_000);
+    expect(parts[2]!.data.length).toBeLessThan(500_000);
+  });
+
+  test('treats oversized processor output exceeding maxBytes as fixed and reallocates remaining slots', async () => {
+    let call = 0;
+    const prepare = jest.fn(
+      async (_bytes: Uint8Array, _mimeType: string, limits: { readonly maxBytes: number }) => {
+        call += 1;
+        if (call === 1) {
+          // Slightly smaller than original (2.5M) yet still exceeds limits.maxBytes.
+          return { data: 'X'.repeat(2_400_000), mimeType: 'image/jpeg' };
+        }
+        return {
+          data: 'Y'.repeat(Math.floor(limits.maxBytes / 4) * 4),
+          mimeType: 'image/jpeg',
+        };
+      },
+    );
+    const fitted = await fitPiRequestImagesToPayloadBudget(
+      [
+        {
+          role: 'user' as const,
+          content: [
+            { type: 'image' as const, data: 'A'.repeat(2_500_000), mimeType: 'image/jpeg' },
+            { type: 'image' as const, data: 'B'.repeat(2_500_000), mimeType: 'image/jpeg' },
+          ],
+          timestamp: 1,
+        },
+      ],
+      { maxPayloadBytes: limit, processor: { prepare } },
+    );
+    expect(fitted).toBeDefined();
+    expect(Buffer.byteLength(JSON.stringify(fitted), 'utf8')).toBeLessThan(limit);
+  });
+
+  test('does not mistake a large first-turn system prompt for compactable history', async () => {
+    const prepare = jest.fn(
+      async (_bytes: Uint8Array, _mimeType: string, limits: { readonly maxBytes: number }) => ({
+        data: 'K'.repeat(Math.floor(limits.maxBytes / 4) * 4),
+        mimeType: 'image/jpeg',
+      }),
+    );
+    const thirteenImages = Array.from({ length: 13 }, () => ({
+      type: 'image' as const,
+      data: 'A'.repeat(400_000),
+      mimeType: 'image/jpeg',
+    }));
+    const fitted = await fitPiRequestImagesToPayloadBudget(
+      [
+        { role: 'system', content: 'S'.repeat(450_000), timestamp: 0 },
+        { role: 'user', content: thirteenImages, timestamp: 1 },
+      ],
+      { maxPayloadBytes: limit, processor: { prepare } },
+    );
+    expect(fitted).toBeDefined();
+    expect(prepare).toHaveBeenCalledTimes(13);
+    expect(Buffer.byteLength(JSON.stringify(fitted), 'utf8')).toBeLessThan(limit);
+  });
+
+  test('fits images around an expanded Responses inline PDF in a single pass without double-reading', async () => {
+    const sent: string[] = [];
+    const pdfBase64 = 'P'.repeat(2_796_204);
+    const readPdf = jest.fn(async () => pdfBase64);
+    const prepare = jest.fn(
+      async (_bytes: Uint8Array, _mimeType: string, limits: { readonly maxBytes: number }) => ({
+        data: 'I'.repeat(Math.floor(limits.maxBytes / 4) * 4),
+        mimeType: 'image/jpeg',
+      }),
+    );
+    const stream = await bindPiStream(
+      {
+        ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES),
+        loadStreamSimple: async () => streamResponses as PiStreamFn,
+      },
+      {
+        apiKey: 'fixture',
+        fetch: async (_url, init) => {
+          sent.push(String(init?.body));
+          const events = [
+            {
+              type: 'response.output_item.done',
+              output_index: 0,
+              item: {
+                id: 'msg-1',
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: 'Done', annotations: [] }],
+              },
+            },
+            { type: 'response.completed', response: { id: 'resp-pdf-img', status: 'completed' } },
+          ];
+          return new Response(
+            events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          );
+        },
+        headers: {},
+        maxRetries: 0,
+        maxTokens: 256,
+        readResponsesPdf: readPdf,
+        shouldStream: true,
+      },
+    );
+    const pdfPart = {
+      type: 'text' as const,
+      text: '[PDF: report.pdf]',
+      cherryProviderDocument: {
+        fileEntryId: '00000000-0000-7000-8000-000000000001',
+        mediaType: 'application/pdf',
+        inlinePdfName: 'report.pdf',
+      },
+    };
+    const source = await stream(
+      { ...wire, api: 'openai-responses', reasoning: true },
+      normalizeContext({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              pdfPart,
+              { type: 'image', data: 'A'.repeat(1_000_000), mimeType: 'image/jpeg' },
+              { type: 'image', data: 'B'.repeat(1_000_000), mimeType: 'image/jpeg' },
+            ],
+            timestamp: 1,
+          },
+        ],
+      }),
+      {
+        maxPayloadBytes: limit,
+        payloadBudget: { processor: { prepare }, hasCompactableHistory: false },
+      },
+    );
+    const message = await source.result();
+    expect(message.stopReason).toBe('stop');
+    expect(readPdf).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('"type":"input_file"');
+    expect(Buffer.byteLength(sent[0]!, 'utf8')).toBeLessThan(limit);
+  });
+
+  test('tightens image payload budget monotonically when an upstream gateway rejects below 4 MiB with 413', async () => {
+    const gatewayCap = 2_800_000;
+    const prepare = jest.fn(
+      async (bytes: Uint8Array, _mimeType: string, limits: { readonly maxBytes: number }) => {
+        const marker = String.fromCharCode(bytes[0] ?? 65);
+        return {
+          data: marker.repeat(Math.floor(limits.maxBytes / 4) * 4),
+          mimeType: 'image/jpeg',
+        };
+      },
+    );
+    const { runtime, sent } = await fixture(
+      (body) => {
+        if (isSummaryRequest(body)) return chatReply('Retained history');
+        if (Buffer.byteLength(body, 'utf8') > gatewayCap) {
+          return rejected(413, 'payload_too_large', 'Gateway payload limit exceeded');
+        }
+        return chatReply('Answer');
+      },
+      undefined,
+      { prepare },
+    );
+    try {
+      const first = await submitAndWait(runtime, 'First turn', lane, [image('A', 0.2)]);
+      expect(first.status).toBe('completed');
+      sent.length = 0;
+
+      const second = await submitAndWait(runtime, 'Three photos vs 2.8MB gateway', lane, [
+        image('Q', 2.5),
+        image('U', 2.5),
+        image('Y', 2.5),
+      ]);
+      expect(second.status).toBe('completed');
+      const modelRequests = sent.filter((body) => !isSummaryRequest(body));
+      expect(modelRequests.length).toBeGreaterThanOrEqual(2);
+      const sizes = modelRequests.map((body) => Buffer.byteLength(body, 'utf8'));
+      expect(sizes[0]).toBeGreaterThan(gatewayCap);
+      expect(sizes.at(-1)!).toBeLessThan(sizes[0]!);
+      expect(sizes.at(-1)!).toBeLessThanOrEqual(gatewayCap);
+    } finally {
+      await runtime.close();
+    }
+  });
 });
