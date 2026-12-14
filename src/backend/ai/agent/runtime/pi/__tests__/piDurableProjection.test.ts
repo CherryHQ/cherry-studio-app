@@ -187,9 +187,9 @@ describe('Pi turn projection', () => {
     }
   });
 
-  test.each(['', '   '])(
-    'normalizes an empty provider tool call name %j so host projection stays valid',
-    (emptyName) => {
+  test.each(['', '   ', null, undefined, 123])(
+    'normalizes an empty or non-string provider tool call name %j so host projection stays valid',
+    (invalidName) => {
       const hostMetadata = piSubmissionMetadata(
         {
           requestId: 'request-empty-tool',
@@ -220,7 +220,14 @@ describe('Pi turn projection', () => {
       const turn = projectTerminal(
         {
           ...call('', 2_000),
-          content: [{ type: 'toolCall', id: 'call-empty', name: emptyName, arguments: {} }],
+          content: [
+            {
+              type: 'toolCall',
+              id: 'call-empty',
+              name: invalidName as unknown as string,
+              arguments: null as never,
+            },
+          ],
           stopReason: 'toolUse',
         },
         { metadata: hostMetadata },
@@ -241,6 +248,79 @@ describe('Pi turn projection', () => {
       });
     },
   );
+
+  test('omits optional tool timing when provider returns an empty toolCallId so host projection succeeds', () => {
+    const hostMetadata = piSubmissionMetadata(
+      {
+        requestId: 'request-empty-id',
+        turnId: 'turn-empty-id',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+          hasHistoryBeforeActiveTurn: false,
+        },
+      },
+      [{ ...writeFile, execute: async () => ({ value: { ok: true }, artifacts: [] }) }],
+    );
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata: hostMetadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 3 } as SubmissionRecord,
+      entries: [
+        {
+          id: 2,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_000),
+              content: [{ type: 'toolCall', id: '', name: 'write_file', arguments: {} }],
+              stopReason: 'toolUse',
+            },
+          ],
+        },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.tool-result',
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: '',
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'saved' }],
+              isError: false,
+              timestamp: 2_100,
+              durationMs: 100,
+            },
+          ],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    const projected = projectDurableHostTurn(turn);
+    expect(projected.assistant?.parts[0]).toMatchObject({
+      type: 'dynamic-tool',
+      toolCallId: '',
+      state: 'output-available',
+    });
+    expect(projected.assistant?.stats?.runtimeTiming?.spans).toEqual([]);
+  });
 
   test('keeps coalesced input placeholders without an answer entry completed', () => {
     const turn = projectPiTurn({

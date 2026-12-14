@@ -170,7 +170,7 @@ type CompletedPartWrite = {
 /** Presentation state of one observed working copy. */
 type LiveSession = {
   lane: RuntimeLane;
-  waiters: Set<{ requestId: string; resolve: () => void }>;
+  waiters: Set<{ requestId: string; resolve: () => void; reject: (error: unknown) => void }>;
   users: Set<string>;
   /** Steered queued assistant placeholders already announced to live listeners. */
   queuedAssistants: Set<string>;
@@ -501,6 +501,7 @@ export class DurableAgentHost implements AgentProtocol {
         if (!session || !(await this.isCurrentConversation(identity)))
           fail('SESSION_NOT_FOUND', 'The execution no longer has a current Cherry owner.');
         if (identity.requestId) await this.waitForOwner(identity, identity.requestId, signal);
+        this.assertSessionRecovered(identity.sessionId);
         const prepared = identity.requestId
           ? this.prepared.get(executionKey(identity, identity.requestId))
           : undefined;
@@ -511,6 +512,7 @@ export class DurableAgentHost implements AgentProtocol {
           for (const id of await this.conversations.resourceFileEntryIds(identity))
             prepared.plan.resources.inheritFile(FileEntryIdSchema.parse(id));
         signal.throwIfAborted();
+        this.assertSessionRecovered(identity.sessionId);
       },
       resolveTool: (identity, ref, signal) => this.resolveTool(identity, ref, signal),
       requestApproval: (identity, approval, signal) =>
@@ -3562,6 +3564,9 @@ export class DurableAgentHost implements AgentProtocol {
         if (state.active) this.present(state.active, state);
         installed = true;
         for (const event of pending) this.consume(state, event);
+        if (this.live.get(key) !== state || this.recoveryFailures.has(lane.sessionId)) {
+          this.assertSessionRecovered(lane.sessionId);
+        }
         this.reconcileScreenAwake();
         return state;
       },
@@ -3621,6 +3626,8 @@ export class DurableAgentHost implements AgentProtocol {
     const states = this.liveStates(lane.sessionId);
     for (const state of states) {
       state.background?.retire();
+      for (const waiter of state.waiters) waiter.reject(recoveryFailureError());
+      state.waiters.clear();
       this.live.delete(laneKey(state.lane));
     }
     const detached = await Promise.allSettled(states.map((state) => state.unsubscribe()));
@@ -3647,55 +3654,69 @@ export class DurableAgentHost implements AgentProtocol {
       return;
     }
     const previousRequestId = state.active?.identity.requestId;
-    if (event.type === 'snapshot') {
-      state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
-      this.updateDurableInteractions(
-        state,
-        event.snapshot.pendingApprovals ?? [],
-        event.snapshot.pendingQuestion ?? null,
-      );
-      this.updateQueue(state, event.snapshot.queue);
-      state.contextStatus = event.snapshot.contextStatus ?? null;
-      state.contextUsage = event.snapshot.contextUsage ?? null;
-      this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
-      this.publishContextUsages(sessionId);
-      if (state.active) this.present(state.active, state);
-    } else if (event.type === 'context.updated') {
-      state.contextStatus = event.status;
-      this.publish(sessionId, event);
-      this.publishContextUsages(sessionId);
-    } else if (event.type === 'context.usage.updated') {
-      state.contextUsage = event.usage;
-      this.publishContextUsages(sessionId);
-    } else if (event.type === 'queue.updated') {
-      this.updateQueue(state, event.queue);
-    } else if (event.type === 'approvals.updated') {
-      this.updateDurableInteractions(state, event.approvals);
-    } else if (event.type === 'question.updated') {
-      this.updateDurableInteractions(state, undefined, event.question);
-    } else {
-      const turn = this.timed(event.turn);
-      if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
-        state.admittingNonQueued.set(turn.identity.requestId, true);
-      if (
-        turn.status !== 'queued' &&
-        state.queue.some((item) => item.identity.turnId === turn.identity.turnId)
-      )
-        this.updateQueue(
+    try {
+      if (event.type === 'snapshot') {
+        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
+        this.updateDurableInteractions(
           state,
-          state.queue.filter((item) => item.identity.turnId !== turn.identity.turnId),
+          event.snapshot.pendingApprovals ?? [],
+          event.snapshot.pendingQuestion ?? null,
         );
-      if (turn.status === 'running') state.active = turn;
-      if (turn.status !== 'running' && turn.status !== 'queued')
-        this.screenSuppressedRequests.delete(turn.identity.requestId);
-      this.present(turn, state);
-      if (
-        turn.status !== 'running' &&
-        turn.status !== 'queued' &&
-        state.active?.identity.requestId === turn.identity.requestId
-      )
-        state.active = null;
+        this.updateQueue(state, event.snapshot.queue);
+        state.contextStatus = event.snapshot.contextStatus ?? null;
+        state.contextUsage = event.snapshot.contextUsage ?? null;
+        this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
+        this.publishContextUsages(sessionId);
+        if (state.active) this.present(state.active, state);
+      } else if (event.type === 'context.updated') {
+        state.contextStatus = event.status;
+        this.publish(sessionId, event);
+        this.publishContextUsages(sessionId);
+      } else if (event.type === 'context.usage.updated') {
+        state.contextUsage = event.usage;
+        this.publishContextUsages(sessionId);
+      } else if (event.type === 'queue.updated') {
+        this.updateQueue(state, event.queue);
+      } else if (event.type === 'approvals.updated') {
+        this.updateDurableInteractions(state, event.approvals);
+      } else if (event.type === 'question.updated') {
+        this.updateDurableInteractions(state, undefined, event.question);
+      } else {
+        const turn = this.timed(event.turn);
+        if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
+          state.admittingNonQueued.set(turn.identity.requestId, true);
+        if (
+          turn.status !== 'queued' &&
+          state.queue.some((item) => item.identity.turnId === turn.identity.turnId)
+        )
+          this.updateQueue(
+            state,
+            state.queue.filter((item) => item.identity.turnId !== turn.identity.turnId),
+          );
+        if (turn.status === 'running') state.active = turn;
+        if (turn.status !== 'running' && turn.status !== 'queued')
+          this.screenSuppressedRequests.delete(turn.identity.requestId);
+        this.present(turn, state);
+        if (
+          turn.status !== 'running' &&
+          turn.status !== 'queued' &&
+          state.active?.identity.requestId === turn.identity.requestId
+        )
+          state.active = null;
+      }
+    } catch (error) {
+      if (error instanceof RuntimeCorruptLaneError || isStorageOutOfMemoryError(error)) {
+        void this.isolateInvalidSession(state.lane, error, 'ai.observe').catch((detachError) => {
+          logger.warn('Could not detach the failed Agent observation', detachError as Error, {
+            sessionId,
+          });
+        });
+        return;
+      }
+      throw error;
     }
+    if (this.live.get(laneKey(state.lane)) !== state || this.recoveryFailures.has(sessionId))
+      return;
     if (previousRequestId && state.active && state.active.identity.requestId !== previousRequestId)
       this.screenSuppressedRequests.delete(previousRequestId);
     for (const waiter of state.waiters)
@@ -4255,18 +4276,22 @@ export class DurableAgentHost implements AgentProtocol {
   private async waitForOwner(lane: RuntimeLane, requestId: string, signal: AbortSignal) {
     const state = await this.attach(lane);
     signal.throwIfAborted();
+    this.assertSessionRecovered(lane.sessionId);
     if (state.active?.identity.requestId === requestId) return;
     let resolve!: () => void;
-    const promise = new Promise<void>((done) => {
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<void>((done, failWait) => {
       resolve = done;
+      reject = failWait;
     });
-    const waiter = { requestId, resolve };
+    const waiter = { requestId, resolve, reject };
     state.waiters.add(waiter);
     try {
       await raceAbort(promise, signal);
     } finally {
       state.waiters.delete(waiter);
     }
+    this.assertSessionRecovered(lane.sessionId);
   }
   private publish(sessionId: string, event: AgentEvent) {
     const listeners = this.listeners.get(sessionId);

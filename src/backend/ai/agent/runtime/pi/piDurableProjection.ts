@@ -536,46 +536,55 @@ export function projectPiTurn(options: {
   }
 
   function appendToolCall(id: string, call: ToolCall, streaming: boolean) {
-    const fallbackName = call.name.trim().length > 0 ? call.name : 'unknown_tool';
+    const rawName = typeof call.name === 'string' ? call.name : '';
+    const rawCallId = typeof call.id === 'string' ? call.id : '';
+    const fallbackName = rawName.trim().length > 0 ? rawName : 'unknown_tool';
+    const rawArgs =
+      call.arguments !== null &&
+      typeof call.arguments === 'object' &&
+      !Array.isArray(call.arguments)
+        ? (call.arguments as Record<string, unknown>)
+        : undefined;
     const binding = stored.tools.find(
       (tool) =>
         tool.providerName ===
-        (call.name === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : call.name),
+        (rawName === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : rawName),
     );
     const target =
-      call.name === 'tool_call' && typeof call.arguments.name === 'string'
+      rawName === 'tool_call' && typeof rawArgs?.name === 'string'
         ? stored.tools.find(
-            (tool) => tool.ref.source === 'mcp' && tool.providerName === call.arguments.name,
+            (tool) => tool.ref.source === 'mcp' && tool.providerName === rawArgs.name,
           )
         : binding;
     const args =
-      target && call.name === 'tool_call' ? (call.arguments.params ?? null) : call.arguments;
+      target && rawName === 'tool_call' ? (rawArgs?.params ?? null) : (call.arguments ?? null);
     // A growing file body streams as a bounded preview instead of its full partial input.
     const inputPreview =
       streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
-    const approvalId = !streaming && options.active ? options.approvalIds?.get(call.id) : undefined;
+    const approvalId =
+      !streaming && options.active ? options.approvalIds?.get(rawCallId) : undefined;
     const part: ToolPart = {
       id,
       type: 'tool',
-      toolCallId: call.id,
+      toolCallId: rawCallId,
       toolRef: target?.ref ?? { source: 'meta', name: fallbackName },
       // Code Mode keeps its own name so the transcript tells it from stored run_js results.
       providerName:
-        call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? fallbackName),
+        rawName === CODEMODE_TOOL_NAME ? rawName : (target?.providerName ?? fallbackName),
       displayName: target?.displayName ?? fallbackName,
       state: streaming
         ? 'input-streaming'
         : approvalId
           ? 'awaiting-approval'
-          : (options.toolStates?.get(call.id) ?? 'input-available'),
+          : (options.toolStates?.get(rawCallId) ?? 'input-available'),
       ...(approvalId ? { approvalId } : {}),
       ...(inputPreview
         ? { inputPreview }
         : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
     };
-    toolIndexes.set(call.id, parts.length);
+    toolIndexes.set(rawCallId, parts.length);
     parts.push(part);
-    const nested = options.active ? options.nestedToolsByParent?.get(call.id) : undefined;
+    const nested = options.active ? options.nestedToolsByParent?.get(rawCallId) : undefined;
     if (nested?.length)
       part.progress = {
         calls: nested.map((child) => {
@@ -696,7 +705,11 @@ export function projectPiTurn(options: {
     if (previous?.type !== 'tool' || index === undefined) return;
     updatedAt = Math.max(updatedAt, message.timestamp);
     endedAt = Math.max(endedAt ?? 0, message.timestamp);
-    if (message.durationMs !== undefined)
+    if (
+      message.durationMs !== undefined &&
+      typeof message.toolCallId === 'string' &&
+      message.toolCallId.trim().length > 0
+    )
       toolTimes.push({
         toolCallId: message.toolCallId,
         toolName: previous.providerName,

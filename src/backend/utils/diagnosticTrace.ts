@@ -3,6 +3,7 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticProviderCode,
   readProviderErrorDiagnostics,
@@ -103,9 +104,11 @@ export function sanitizeTraceAttributes(
     let safe: string | number | boolean;
     if (typeof value === 'string') {
       const identifier =
-        key === 'error.provider.code' || key === 'error.provider.type'
-          ? diagnosticProviderCode(value)
-          : diagnosticIdentifier(value);
+        key === 'error.schema.issue'
+          ? sanitizeDiagnosticSchemaIssue(value)
+          : key === 'error.provider.code' || key === 'error.provider.type'
+            ? diagnosticProviderCode(value)
+            : diagnosticIdentifier(value);
       if (!identifier) continue;
       safe = identifier;
     } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))
@@ -148,7 +151,10 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       'error.provider.code': provider.providerCode,
       'error.provider.type': provider.providerType,
       'error.provider.param': provider.parameter,
-      'error.schema.issue': typeof source.schemaIssue === 'string' ? source.schemaIssue : undefined,
+      'error.schema.issue':
+        name === 'RuntimeCorruptLaneError'
+          ? sanitizeDiagnosticSchemaIssue(source.schemaIssue)
+          : undefined,
       'error.product_reason': productReason?.success ? productReason.data : undefined,
       'error.origin': typeof origin === 'string' ? origin : undefined,
       'error.retryable': typeof source.retryable === 'boolean' ? source.retryable : undefined,

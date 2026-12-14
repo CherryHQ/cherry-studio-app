@@ -8,6 +8,7 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticGatewayRequestId,
   diagnosticMessageRoles,
@@ -162,6 +163,7 @@ const TRACE_FIELDS = new Set([
 ]);
 
 function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
+  if (key === 'error.schema.issue') return sanitizeDiagnosticSchemaIssue(value);
   if (key === 'error.provider.code' || key === 'error.provider.type')
     return diagnosticProviderCode(value);
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);

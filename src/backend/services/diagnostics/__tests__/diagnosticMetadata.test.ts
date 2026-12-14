@@ -889,8 +889,29 @@ test('projects value-free error.schema.issue facts through trace and log boundar
     'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
   });
 
-  // Free text or credential-like payloads must never pass through error.schema.issue.
+  // Free text, unallowlisted dynamic keys, or non-corrupt-lane errors must never pass error.schema.issue.
   expect(
     traceErrorAttributes({ name: 'RuntimeCorruptLaneError', schemaIssue: 'Bearer secret token' }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+  expect(
+    traceErrorAttributes({
+      name: 'RuntimeCorruptLaneError',
+      schemaIssue: 'customer.AliceProject:invalid_type',
+    }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+  expect(
+    traceErrorAttributes({
+      name: 'SomeError',
+      schemaIssue: 'toolRef.name:too_small',
+    }),
+  ).toEqual({ 'error.type': 'SomeError' });
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'RuntimeCorruptLaneError',
+        'error.schema.issue': 'customer.AliceProject:invalid_type',
+      },
+    })?.attributes,
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
 });
