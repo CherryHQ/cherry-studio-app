@@ -1,7 +1,7 @@
 import { createRef, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
-import { withSpring, withTiming } from 'react-native-reanimated';
+import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { pressMotion, spring } from '../../../motion';
@@ -11,10 +11,6 @@ import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 
 let mockReducedMotion = false;
-
-jest.mock('../../button/use-button-reduced-motion', () => ({
-  useButtonReducedMotion: () => mockReducedMotion,
-}));
 
 jest.mock('heroui-native/utils', () => {
   const { twMerge } = require('tailwind-merge');
@@ -69,6 +65,10 @@ jest.mock('expo-glass-effect', () => {
   };
 });
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -87,7 +87,6 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (read: () => unknown) => ({ get: read }),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) =>
       React.useRef({
         get() {
@@ -217,22 +216,28 @@ describe('Composer', () => {
       expect(onStop).toHaveBeenCalledTimes(1);
       expect(onSend).not.toHaveBeenCalled();
 
-      if (!reducedMotion) {
-        expect(withSpring).toHaveBeenLastCalledWith(1, spring.morph);
+      const config = { ...spring.morph, reduceMotion: ReduceMotion.Never };
+      if (reducedMotion) {
+        expect(withSpring).not.toHaveBeenCalled();
+      } else {
+        expect(withSpring).toHaveBeenLastCalledWith(1, config);
+        act(() => tree.update(<Composer {...props} streaming />));
       }
-      act(() => tree.update(<Composer {...props} streaming />));
       expect(icons()).toEqual([
         { opacity: 0, transform: [{ scale: 0.85 }] },
         { opacity: 1, transform: [{ scale: 1 }] },
       ]);
 
+      mockReducedMotion = !reducedMotion;
+      jest.mocked(withSpring).mockClear();
       act(() => tree.update(<Composer {...props} />));
       expect(pressSend(tree).props.accessibilityLabel).toBe('Send message');
       expect(onSend).toHaveBeenCalledTimes(1);
-      if (reducedMotion) {
+      if (mockReducedMotion) {
         expect(withSpring).not.toHaveBeenCalled();
+        expect(icons().map(({ opacity }) => opacity)).toEqual([1, 0]);
       } else {
-        expect(withSpring).toHaveBeenLastCalledWith(0, spring.morph);
+        expect(withSpring).toHaveBeenLastCalledWith(0, config);
       }
     },
   );

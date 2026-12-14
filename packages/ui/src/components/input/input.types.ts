@@ -17,10 +17,13 @@ type InputBaseProps = Omit<
   TextInputProps,
   | 'accessibilityLabel'
   | 'autoCapitalize'
+  | 'cursorColor'
   | 'keyboardType'
   | 'onChangeText'
   | 'returnKeyType'
   | 'secureTextEntry'
+  | 'selectionColor'
+  | 'selectionHandleColor'
   | 'style'
   | 'type'
   | 'value'

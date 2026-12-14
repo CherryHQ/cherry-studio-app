@@ -37,7 +37,6 @@ import { BlurBackdrop, BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materi
 <View>
   <BlurTargetView ref={target}>{content}</BlurTargetView>
   <BlurBackdrop
-    blurMethod="dimezisBlurViewSdk31Plus"
     blurTarget={target}
     className="absolute inset-x-0 bottom-0 h-12"
     intensity={30}

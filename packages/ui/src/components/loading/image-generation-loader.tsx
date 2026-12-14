@@ -1,14 +1,10 @@
 import { Canvas, Rect, Shader, Skia } from '@shopify/react-native-skia';
-import { useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, AppState, StyleSheet, type ViewProps, View } from 'react-native';
-import {
-  useDerivedValue,
-  useFrameCallback,
-  useReducedMotion,
-  useSharedValue,
-} from 'react-native-reanimated';
+import { useEffect, useMemo } from 'react';
+import { StyleSheet, type ViewProps, View } from 'react-native';
+import { useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 
+import { useAmbientMotion } from '../../motion-preferences';
 import { cn } from '../../utils/cn';
 import { getImageGenerationLoaderEffect } from './image-generation-loader-effect';
 
@@ -43,23 +39,7 @@ export function ImageGenerationLoader({
   width,
   ...props
 }: ImageGenerationLoaderProps) {
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
-  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
-  useEffect(() => {
-    const appState = AppState.addEventListener('change', (state) => {
-      setIsForeground(state === 'active');
-    });
-    const reduceMotion = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setReducedMotion,
-    );
-    return () => {
-      appState.remove();
-      reduceMotion.remove();
-    };
-  }, []);
-  const isAnimating = active && isForeground && !reducedMotion;
+  const isAnimating = useAmbientMotion(active);
   const previewHeight = height ?? size;
   const previewWidth = width ?? size;
   return (
