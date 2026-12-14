@@ -44,7 +44,7 @@ export function SidebarNavRow({
             pressed && 'bg-sidebar-accent',
           )}
         >
-          <Icon className="size-[18px] text-sidebar-foreground" strokeWidth={1.6} />
+          <Icon className="size-4.5 text-sidebar-foreground" strokeWidth={1.6} />
           <Text className={cn('text-base text-sidebar-foreground', isSelected && 'font-medium')}>
             {label}
           </Text>

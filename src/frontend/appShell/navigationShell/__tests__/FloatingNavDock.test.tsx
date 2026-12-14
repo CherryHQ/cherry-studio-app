@@ -290,7 +290,7 @@ describe('FloatingNavDock', () => {
 
     const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
     const slots = () =>
-      row.findAllByType(View).filter((view) => view.props.className?.includes('max-w-[100px]'));
+      row.findAllByType(View).filter((view) => view.props.className?.includes('max-w-25'));
     expect(slots().length).toBeGreaterThan(0);
     expect(slots().every((slot) => slot.props.layout === undefined)).toBe(true);
 
@@ -361,13 +361,13 @@ describe('FloatingNavDock', () => {
       .findAllByType(View)
       .find(
         (view) =>
-          view.props.className?.split(' ').includes('h-[46px]') &&
+          view.props.className?.split(' ').includes('h-11.5') &&
           view.findAllByProps({ testID: 'floating-nav-tab-more' }).length > 0,
       );
     expect(activeClip).toBeDefined();
     expect(activeClip!.props.collapsable).toBe(false);
     expect(activeClip!.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['h-[46px]', 'w-full', 'overflow-hidden', 'rounded-full']),
+      expect.arrayContaining(['h-11.5', 'w-full', 'overflow-hidden', 'rounded-full']),
     );
     expect(activeClip!.props.className).not.toMatch(/border/);
 
@@ -375,11 +375,11 @@ describe('FloatingNavDock', () => {
       .findAllByType(View)
       .find(
         (view) =>
-          view.props.className?.split(' ').includes('max-w-[100px]') &&
+          view.props.className?.split(' ').includes('max-w-25') &&
           view.findAllByProps({ testID: 'floating-nav-tab-more' }).length > 0,
       );
     expect(activeSlotWrapper?.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['flex-1', 'max-w-[100px]']),
+      expect.arrayContaining(['flex-1', 'max-w-25']),
     );
 
     const activePill = renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' });
@@ -420,7 +420,7 @@ describe('FloatingNavDock', () => {
     const preview = renderer!.root.findByProps({ testID: 'floating-nav-preview-drawings' });
     const previewCapsule = preview
       .findAllByType(View)
-      .find((view) => view.props.className?.split(' ').includes('h-[46px]'));
+      .find((view) => view.props.className?.split(' ').includes('h-11.5'));
     expect(previewCapsule?.props.collapsable).toBe(false);
     expect(previewCapsule?.props.className.split(' ')).toEqual(
       expect.arrayContaining(['rounded-full', 'bg-secondary', 'dark:bg-secondary-active']),

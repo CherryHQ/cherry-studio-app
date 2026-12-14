@@ -167,7 +167,7 @@ export function PaintingFocusChrome({
               onPress={handleBack}
               testID="painting-focus-back"
             >
-              <ArrowLeftIcon className="size-[18px] text-foreground" />
+              <ArrowLeftIcon className="size-4.5 text-foreground" />
             </Pressable>
           </Surface>
           <View className="max-w-56 shrink items-start" pointerEvents="box-none">
@@ -200,7 +200,7 @@ export function PaintingFocusChrome({
                 className="size-11 items-center justify-center"
                 testID="painting-focus-more"
               >
-                <EllipsisIcon className="size-[18px] text-foreground" />
+                <EllipsisIcon className="size-4.5 text-foreground" />
               </View>
             </ActionMenu>
           </Surface>

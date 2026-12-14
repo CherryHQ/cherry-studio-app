@@ -71,7 +71,7 @@ export function ThemePreviewSelector({ onThemeChange, selectedTheme }: ThemePrev
 function ThemePreview({ mode }: { mode: ThemeMode }) {
   if (mode === ThemeMode.system) {
     return (
-      <View className="relative h-[70px] w-[88px] overflow-hidden rounded-2xl">
+      <View className="relative h-17.5 w-22 overflow-hidden rounded-2xl">
         <ScopedTheme theme="light">
           <ThemePreviewCanvas />
         </ScopedTheme>

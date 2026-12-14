@@ -4,6 +4,7 @@ import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, Image, Input, useToast } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -128,7 +129,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
   );
 
   return (
-    <View className="mx-auto w-full max-w-[720px] flex-1">
+    <PageContainer flex gutter="none" maxWidth="reading">
       {/* The fields scroll inside the card, so a long template never cuts its edge. */}
       <View className="mx-4 shrink overflow-hidden rounded-3xl border border-border-subtle bg-card/85">
         <KeyboardAwareScrollView
@@ -351,7 +352,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
         selectedModelId={selectedModelId}
         title={t('settings.model.painting.title')}
       />
-    </View>
+    </PageContainer>
   );
 }
 

@@ -958,6 +958,27 @@ module.exports = {
         return classNameVisitors(check);
       },
     },
+    'no-arbitrary-pixel-size': {
+      meta: {
+        schema: [],
+        messages: {
+          arbitrarySize:
+            '[cherry-ui] Arbitrary size "{{className}}" -> Use the Tailwind spacing scale or CONTENT_WIDTH_CLASSES from @cherrystudio/ui/layout.',
+        },
+      },
+      create({ sourceCode, report }) {
+        const size = /(?:^|:)!?-?(?:(?:min|max)-)?(?:w|h|size)-\[([^\]]+)\]!?$/;
+        return classNameVisitors((node, text) => {
+          if (typeof text !== 'string' || !text.includes('-[')) return;
+          for (const className of text.split(/\s+/)) {
+            const value = size.exec(className)?.[1];
+            if (!value) continue;
+            if (/\d(?:%|vw|vh)/i.test(value) && !/\d(?:px|rem|em)/i.test(value)) continue;
+            report({ node, messageId: 'arbitrarySize', data: { className } });
+          }
+        }, sourceCode);
+      },
+    },
     'no-numeric-border-radius': {
       meta: {
         schema: [],

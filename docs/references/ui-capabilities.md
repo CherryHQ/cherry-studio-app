@@ -100,9 +100,16 @@ Import from `@cherrystudio/ui/layout`. Page gutters and card padding are indepen
 class maps when a container already owns its view. For numeric styles, `layoutSpacing` provides
 `pageGutter`, `sheetGutter`, `compactGap`, `itemGap`, `sectionGap`, `listTopPadding`, and `listBottomPadding`.
 
+Set `PageContainer`'s optional `maxWidth` to center a column that fills smaller screens.
+The `ContentWidth` type covers `compact` (460 points for sign-in), `sheet` (720 for sheets),
+`reading` (720 for forms and conversations), `wide` (800 for file lists), and `gallery` (880 for grids).
+Use `CONTENT_WIDTH_CLASSES` on existing containers that own their alignment, and `layoutWidths`
+for measurements and native styles.
+
 | Use case | Public exports |
 | --- | --- |
-| Horizontal page gutters and optional fill | `PageContainer`, `PAGE_GUTTER_CLASSES` |
+| Horizontal page gutters, optional fill and centered content width | `PageContainer`, `PAGE_GUTTER_CLASSES` |
+| Full-width columns with semantic maximum widths and matching numeric limits | `CONTENT_WIDTH_CLASSES`, `layoutWidths` |
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
 | Numeric gaps, gutters, and list padding for native styles and safe-area calculations | `layoutSpacing` |
 | Shared maximum width and continuous top corners for sheets and docks | `SHEET_GEOMETRY`, `SHEET_SURFACE_STYLE` |
@@ -172,6 +179,11 @@ and success, warning, or error for a confirmed outcome.
 - `cherry-ui/no-arbitrary-spacing-radius` rejects bracket values for padding, margin, gap, and
   radius in static `className` and `cn(...)` text under `src/`. Use the
   [spacing and radius scales](../../DESIGN.md#shape-and-spacing) and [Layout](#layout).
+- `cherry-ui/no-arbitrary-pixel-size` checks width, height, size and their minimum and maximum
+  variants in `src/` and `packages/ui/src/`. It checks static class props, `cn(...)`, and
+  `useResolveClassNames(...)`. Use scale classes such as `size-4.5` or [Layout](#layout).
+  Percentage and viewport bounds can use brackets. Fixed `px`, `rem`, and `em` lengths are
+  rejected even inside calculations.
 - `cherry-ui/no-static-inline-style` checks product layout literals, continuous corners and
   tabular numbers in style props and style sheets. Use `className` and `contentContainerClassName`.
   Keep measured values, animated styles and shared layout calculations in JavaScript.

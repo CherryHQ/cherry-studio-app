@@ -1,6 +1,6 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { ScrollInteractionBoundary } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { PageContainer, layoutSpacing } from '@cherrystudio/ui/layout';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -141,7 +141,7 @@ export function MoreScreen() {
             scrollEnabled={!dragState && !armedCardId}
             showsVerticalScrollIndicator={false}
           >
-            <View className="mx-auto w-full max-w-[720px] pb-2">
+            <PageContainer className="pb-2" gutter="none" maxWidth="reading">
               {modules.length === 0 ? (
                 <View className="flex-1 items-center justify-center py-16">
                   <Text className="text-muted-foreground text-center text-sm leading-6">
@@ -184,7 +184,7 @@ export function MoreScreen() {
               >
                 {hint}
               </Text>
-            </View>
+            </PageContainer>
           </ScrollView>
         )}
       </ScrollInteractionBoundary>

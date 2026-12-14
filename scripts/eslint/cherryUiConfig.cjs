@@ -77,6 +77,7 @@ const namespaces = {
   'cherry-ui': [
     'no-input-color-overrides',
     'no-arbitrary-spacing-radius',
+    'no-arbitrary-pixel-size',
     'no-static-inline-style',
     'no-raw-black-white',
     'no-numeric-border-radius',
@@ -102,7 +103,7 @@ function uiRuleBlocks(files) {
           files:
             namespace === 'cherry-ui' &&
             !productOnlyRules.has(name) &&
-            name !== 'no-raw-black-white'
+            !['no-raw-black-white', 'no-arbitrary-pixel-size'].includes(name)
               ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
               : files,
           ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
