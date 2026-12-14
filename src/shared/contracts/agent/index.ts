@@ -133,6 +133,7 @@ export {
   AgentUserAnswerSchema,
   AgentUserAnswersSchema,
   AgentRespondQuestionSchema,
+  isQuestionControlValue,
   validateUserAnswers,
   type AgentUserQuestion,
   type AgentUserQuestions,
