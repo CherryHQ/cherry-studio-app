@@ -22,7 +22,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   MessageQuote: jest.requireActual('@cherrystudio/ui/components').MessageQuote,
   AnchoredInfoPopover: () => null,
 }));
-jest.mock('../../../../../../packages/ui/src/motion/tokens', () => ({
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
   easing: { settle: jest.fn() },
 }));
 jest.mock('react-native-reanimated', () => ({

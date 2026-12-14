@@ -6,11 +6,9 @@ import type { CloudState } from '@/shared/contracts/cloud';
 
 import { ModelPickerCherryAiEntry } from '../ModelPickerCherryAiEntry';
 
-jest.mock('../../../../../../packages/ui/src/components/loading/spinner', () => ({
-  get Spinner() {
-    return jest.requireMock('@cherrystudio/ui/components').Spinner;
-  },
-}));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText } = jest.requireActual('react-native');

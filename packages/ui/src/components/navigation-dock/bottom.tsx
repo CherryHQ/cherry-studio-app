@@ -198,9 +198,7 @@ export function BottomDock<Id extends string>({
       <NavDragStatusPill
         status={drag?.status}
         containerClassName="items-center"
-
         pillTestID="floating-dock-status-pill"
-
         style={{ bottom: 60 + bottomPadding, left: 16, position: 'absolute', right: 16 }}
       />
       <View className="relative" pointerEvents="box-none">
@@ -217,12 +215,10 @@ export function BottomDock<Id extends string>({
         {Platform?.OS === 'ios' ? (
           <IosDockTabBar
             {...tabs}
-
             foregroundColor={foregroundColor}
             visible={visible}
             mutedForegroundColor={mutedForegroundColor}
             onLayout={handleRowLayout}
-
             rowRef={rowRef}
           />
         ) : (
@@ -235,12 +231,9 @@ export function BottomDock<Id extends string>({
           >
             <NavTabStrip
               {...tabs}
-
               foregroundColor={foregroundColor}
               mutedForegroundColor={mutedForegroundColor}
-
               orientation="horizontal"
-
               rippleColor={rippleColor}
             />
           </View>

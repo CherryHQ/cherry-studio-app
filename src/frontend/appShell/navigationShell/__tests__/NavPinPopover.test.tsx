@@ -20,7 +20,7 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'ChevronRightIcon
 jest.mock('@cherrystudio/app-icons/icons/pin', () => 'PinIcon');
 jest.mock('@cherrystudio/app-icons/icons/pin-off', () => 'PinOffIcon');
 
-jest.mock('../../../../../packages/ui/src/components/surface', () => ({
+jest.mock('@test/cherry-ui/surface', () => ({
   Surface: ({ children }: { children?: ReactNode }) => children,
 }));
 

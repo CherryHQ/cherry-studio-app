@@ -44,18 +44,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
 
-jest.mock('../../../../../packages/ui/src/components/chip', () => ({
-  get Chip() {
-    return jest.requireMock('@cherrystudio/ui/components').Chip;
-  },
-}));
+jest.mock('@test/cherry-ui/chip', () => jest.requireActual('@test/cherry-ui').forward('Chip'));
 
-jest.mock('../../../../../packages/ui/src/components/menu', () => ({}));
-jest.mock('../../../../../packages/ui/src/components/button', () => ({}));
-jest.mock(
-  '../../../../../packages/ui/src/components/file-preview/components/file-placeholder',
-  () => ({}),
-);
+jest.mock('@test/cherry-ui/menu', () => ({}));
+jest.mock('@test/cherry-ui/button', () => ({}));
+jest.mock('@test/cherry-ui/file-placeholder', () => ({}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Chip = Object.assign(() => null, {

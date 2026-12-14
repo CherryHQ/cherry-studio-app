@@ -28,7 +28,7 @@ const mockTiming = jest.fn(
     return target;
   },
 );
-jest.mock('../../../../../../../packages/ui/src/motion/tokens', () => ({
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
   duration: { base: 250, slow: 350 },
   easing: { overshoot: 'overshoot', settle: 'settle' },
 }));
@@ -52,7 +52,7 @@ jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: () => undefined,
 }));
 
-jest.mock('../../../../../../../packages/ui/src/layout/use-layout-width', () => ({
+jest.mock('@test/cherry-ui/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
 
@@ -91,26 +91,16 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../../../../../packages/ui/src/components/background-press', () => ({
-  get BackgroundPressExclusion() {
-    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
-  },
-}));
-jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock('../../../../../../../packages/ui/src/components/loading/spinner', () => ({
-  get Spinner() {
-    return jest.requireMock('@cherrystudio/ui/components').Spinner;
-  },
-}));
-jest.mock('../../../../../../../packages/ui/src/components/surface', () => ({
-  get Surface() {
-    return jest.requireMock('@cherrystudio/ui/components').Surface;
-  },
-}));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');

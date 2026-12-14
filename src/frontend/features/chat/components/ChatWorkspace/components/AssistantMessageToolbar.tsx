@@ -17,9 +17,10 @@ import {
   type MenuItem,
   Glyph,
   MessageActions,
+  type ButtonProps,
 } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
-import { memo, useCallback, useMemo, useState, type ReactElement } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
@@ -329,7 +330,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
 });
 
 type AssistantToolbarAction = Omit<MenuItem, 'icon'> & {
-  icon?: ReactElement<{ className?: string }>;
+  icon?: ButtonProps['icon'];
   testID?: string;
 };
 

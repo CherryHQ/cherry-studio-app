@@ -38,16 +38,10 @@ jest.mock('@tanstack/react-query', () => ({
           ],
   }),
 }));
-jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock('../../../../../../../packages/ui/src/components/section', () => ({
-  get Section() {
-    return jest.requireMock('@cherrystudio/ui/components').Section;
-  },
-}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/section', () =>
+  jest.requireActual('@test/cherry-ui').forward('Section'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => ({
   Picker: jest.requireActual('@cherrystudio/ui/components').Picker,

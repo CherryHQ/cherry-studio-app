@@ -80,7 +80,7 @@ function readAnimatedStyle(style: unknown): Record<string, unknown> {
   return {};
 }
 
-jest.mock('../../../../../packages/ui/src/components/bottom-tab-bar', () => {
+jest.mock('@test/cherry-ui/bottom-tab-bar', () => {
   const { createElement, Fragment } = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
@@ -131,14 +131,14 @@ jest.mock('../../../../../packages/ui/src/components/bottom-tab-bar', () => {
   };
 });
 
-jest.mock('../../../../../packages/ui/src/components/surface', () => {
+jest.mock('@test/cherry-ui/surface', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
 });
-jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
   TactilePressable: 'TactilePressable',
 }));
 jest.mock('react-native-gesture-handler', () => {
@@ -155,7 +155,7 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   },
 }));
 
-jest.mock('../../../../../packages/ui/src/materials/edge-scrim', () => ({
+jest.mock('@test/cherry-ui/edge-scrim', () => ({
   EdgeScrim: 'EdgeScrim',
 }));
 

@@ -93,21 +93,15 @@ jest.mock('react-i18next', () => ({
     i18n: { resolvedLanguage: 'en-US' },
   }),
 }));
-jest.mock('../../../../../../../../../packages/ui/src/components/background-press', () => ({
-  get BackgroundPressExclusion() {
-    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
-  },
-}));
-jest.mock('../../../../../../../../../packages/ui/src/components/shimmer-text', () => ({
-  get ShimmerText() {
-    return jest.requireMock('@cherrystudio/ui/components').ShimmerText;
-  },
-}));
-jest.mock('../../../../../../../../../packages/ui/src/components/surface', () => ({
-  get Surface() {
-    return jest.requireMock('@cherrystudio/ui/components').Surface;
-  },
-}));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/shimmer-text', () =>
+  jest.requireActual('@test/cherry-ui').forward('ShimmerText'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
@@ -135,10 +129,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { light: () => mockHaptic() } }));
-jest.mock('../../../../../../../../../packages/ui/src/motion/tokens', () =>
-  jest.requireMock('@cherrystudio/ui/motion'),
-);
-jest.mock('../../../../../../../../../packages/ui/src/motion/use-breathing-opacity', () =>
+jest.mock('@test/cherry-ui/motion-tokens', () => jest.requireMock('@cherrystudio/ui/motion'));
+jest.mock('@test/cherry-ui/use-breathing-opacity', () =>
   jest.requireMock('@cherrystudio/ui/motion'),
 );
 jest.mock('@cherrystudio/ui/motion', () => ({

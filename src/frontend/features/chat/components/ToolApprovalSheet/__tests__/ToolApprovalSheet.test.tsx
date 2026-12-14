@@ -30,11 +30,7 @@ jest.mock('@/frontend/components/MarkdownText', () => {
   return { MarkdownText: ({ markdown }: { markdown: string }) => <MockText>{markdown}</MockText> };
 });
 
-jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');

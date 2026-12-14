@@ -153,29 +153,16 @@ jest.mock('@/frontend/components/FileEntryPreview/FileEntryImage', () => ({
   FileEntryImage: () => null,
 }));
 
-jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
-  get TactilePressable() {
-    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/disclosure', () => ({
-  get DisclosureContent() {
-    return jest.requireMock('@cherrystudio/ui/components').DisclosureContent;
-  },
-  get DisclosureChevron() {
-    return jest.requireMock('@cherrystudio/ui/components').DisclosureChevron;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/surface', () => ({
-  get Surface() {
-    return jest.requireMock('@cherrystudio/ui/components').Surface;
-  },
-}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
+jest.mock('@test/cherry-ui/disclosure', () =>
+  jest.requireActual('@test/cherry-ui').forward('DisclosureContent', 'DisclosureChevron'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual<typeof import('react')>('react');

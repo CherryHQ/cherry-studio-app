@@ -31,11 +31,7 @@ jest.mock('@/frontend/appShell/navigation/chat', () =>
   jest.requireActual('@/frontend/appShell/navigation/chat/chatRoute'),
 );
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('../../../../../../../../packages/ui/src/components/image', () => ({
-  get Image() {
-    return jest.requireMock('@cherrystudio/ui/components').Image;
-  },
-}));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => ({
   Picker: jest.requireActual('@cherrystudio/ui/components').Picker,

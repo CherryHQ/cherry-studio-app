@@ -30,7 +30,6 @@ export function MermaidSvgView({ diagram, variant }: MermaidSvgViewProps) {
       originWhitelist={ORIGIN_WHITELIST}
       sharedCookiesEnabled={false}
       source={source}
-
       thirdPartyCookiesEnabled={false}
     />
   );

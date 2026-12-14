@@ -8,20 +8,16 @@ import { ProviderModelRow } from '../ProviderModelRow';
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/eye', () => () => null);
-jest.mock('../../../../../../../../packages/ui/src/components/selection-indicator', () => ({
-  get SelectionIndicator() {
-    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
-  },
-}));
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => ({
   Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   CompactList: {
-    Row: jest.requireActual(
-      '../../../../../../../../packages/ui/src/components/catalog/compact-row',
-    ).CompactRow,
+    Row: jest.requireActual('@test/cherry-ui/compact-row').CompactRow,
   },
   SelectionIndicator: () => null,
 }));

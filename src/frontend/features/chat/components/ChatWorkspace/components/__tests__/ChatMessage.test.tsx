@@ -47,24 +47,16 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../../../../../../packages/ui/src/components/background-press', () => ({
-  get BackgroundPressExclusion() {
-    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 
-jest.mock('../../../../../../../../packages/ui/src/components/info-popover', () => ({
-  get InfoPopover() {
-    return jest.requireMock('@cherrystudio/ui/components').InfoPopover;
-  },
-}));
+jest.mock('@test/cherry-ui/info-popover', () =>
+  jest.requireActual('@test/cherry-ui').forward('InfoPopover'),
+);
 
-jest.mock('../../../../../../../../packages/ui/src/motion/presets', () => ({
+jest.mock('@test/cherry-ui/motion-presets', () => ({
   fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -77,9 +69,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
     jest.requireActual('react').createElement('MessageQuote', { text }),
 
   AnswerCarousel: {
-    Navigation: jest.requireActual(
-      '../../../../../../../../packages/ui/src/components/answer-carousel/navigation',
-    ).AnswerNavigation,
+    Navigation: jest.requireActual('@test/cherry-ui/answer-navigation').AnswerNavigation,
   },
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 

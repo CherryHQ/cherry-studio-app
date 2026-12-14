@@ -646,14 +646,69 @@ function noStaticInlineStyle({ sourceCode, report }) {
   };
 }
 
+// Check what reaches the JSX surface, not objects named "style" used by formatters or APIs.
+const presentationProp =
+  /^(?:[a-zA-Z]+(?:Style|ClassName)|style|className|hitSlop|textZoom|entering|exiting|animatedProps)$/;
+const dimensionProp =
+  /^(?:size|iconSize|gap|width|height|inset|preferredWidth|(?:min|max)(?:Height|Width)|[a-zA-Z]+Inset|estimated(?:Item)?Height)$/;
+function noPresentationProps({ sourceCode, report }) {
+  function check(node, prop, value) {
+    if (!prop) return;
+    if (
+      presentationProp.test(prop) ||
+      (dimensionProp.test(prop) && numericLiteral(localValue(sourceCode, value)) !== undefined)
+    ) {
+      report({ node, messageId: 'presentation', data: { prop } });
+    }
+  }
+
+  // Resolve simple local spreads without trying to infer the shape of a host callback.
+  const seen = new Set();
+  function spread(node) {
+    const value = localValue(sourceCode, node);
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    if (value.type === 'ObjectExpression') {
+      for (const entry of value.properties) {
+        if (entry.type === 'SpreadElement') spread(entry.argument);
+        else check(entry, propertyName(entry), entry.value);
+      }
+    } else if (value.type === 'ConditionalExpression') {
+      spread(value.consequent);
+      spread(value.alternate);
+    } else if (value.type === 'LogicalExpression') {
+      if (value.operator !== '&&') spread(value.left);
+      spread(value.right);
+    }
+  }
+  return {
+    JSXAttribute(node) {
+      check(node, node.name.name, node.value?.expression ?? node.value);
+    },
+    JSXSpreadAttribute(node) {
+      spread(node.argument);
+    },
+  };
+}
+
 module.exports = {
   rules: {
+    'no-presentation-props': {
+      meta: {
+        schema: [],
+        messages: {
+          presentation:
+            '[cherry-ui] Move "{{prop}}" to the owning component in packages/ui. Pass a semantic variant, a slot or a measured host constraint.',
+        },
+      },
+      create: noPresentationProps,
+    },
     'no-static-inline-style': {
       meta: {
         schema: [],
         messages: {
           staticStyle:
-            '[cherry-ui] Static "{{prop}}" style -> Use Uniwind className or contentContainerClassName. Use layoutSpacing for numeric layout APIs.',
+            '[cherry-ui] Static "{{prop}}" style -> Use a CherryUI layout or move the style into the owning component in packages/ui.',
         },
       },
       create: noStaticInlineStyle,

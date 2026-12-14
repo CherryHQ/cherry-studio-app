@@ -102,7 +102,6 @@ function RemoteConnectionStatus({ name }: { name: string }) {
     <Drawer.Status
       state="success"
       accessibilityLabel={t('remoteAgent.connected', { name })}
-
       testID="sidebar-remote-connected"
     />
   ) : null;

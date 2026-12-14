@@ -102,24 +102,13 @@ jest.mock('@/frontend/components/MarkdownText', () => {
   };
 });
 
-jest.mock('../../../../../../../packages/ui/src/components/image', () => ({
-  get Image() {
-    return jest.requireMock('@cherrystudio/ui/components').Image;
-  },
-}));
-jest.mock(
-  '../../../../../../../packages/ui/src/components/background-press/background-press',
-  () => ({
-    get BackgroundPressExclusion() {
-      return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
-    },
-  }),
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+jest.mock('@test/cherry-ui/background-press-root', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
 );
-jest.mock('../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
-  get TactilePressable() {
-    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
-  },
-}));
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');

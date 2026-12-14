@@ -544,11 +544,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
           <Inline gap="group">
             <PluginIcon size="large" source={mcpIcon} />
             <ContentStack gap="tight" size="remaining">
-              <Typography.SectionTitle
-                accessibilityRole="header"
-
-                numberOfLines={1}
-              >
+              <Typography.SectionTitle accessibilityRole="header" numberOfLines={1}>
                 {t('settings.mcp.defaultName')}
               </Typography.SectionTitle>
               <Typography.Description>{t('plugins.custom.summary')}</Typography.Description>

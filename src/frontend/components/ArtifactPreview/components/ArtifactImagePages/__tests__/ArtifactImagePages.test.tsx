@@ -5,11 +5,9 @@ import { ArtifactImagePages } from '../ArtifactImagePages';
 jest.mock('@legendapp/list/react-native', () => ({ LegendList: 'LegendList' }));
 jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));
 jest.mock('react-native-webview', () => ({ WebView: 'WebView' }));
-jest.mock('../../../../../../../packages/ui/src/components/image-viewport/zoomable-image', () => ({
-  get ZoomableImage() {
-    return jest.requireMock('@cherrystudio/ui/components').ZoomableImage;
-  },
-}));
+jest.mock('@test/cherry-ui/zoomable-image', () =>
+  jest.requireActual('@test/cherry-ui').forward('ZoomableImage'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => ({
   WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,

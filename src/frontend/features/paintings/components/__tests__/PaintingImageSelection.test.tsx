@@ -34,27 +34,19 @@ jest.mock('expo-router', () => ({ usePreventRemove: jest.fn() }));
 jest.mock('expo-router/react-navigation', () => ({
   useHeaderHeight: () => mockReportedHeaderHeight,
 }));
-jest.mock('../../../../../../packages/ui/src/layout/selection-footer', () => ({
+jest.mock('@test/cherry-ui/selection-footer', () => ({
   SelectionFooter: 'SelectionFooter',
 }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));
-jest.mock('../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/selection-indicator', () => ({
-  get SelectionIndicator() {
-    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/tactile-pressable', () => ({
-  get TactilePressable() {
-    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
-  },
-}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -85,7 +77,7 @@ jest.mock('@/frontend/components/Selection', () => ({
     return next;
   },
 }));
-jest.mock('../../../../../../packages/ui/src/layout/use-layout-width', () => ({
+jest.mock('@test/cherry-ui/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
 

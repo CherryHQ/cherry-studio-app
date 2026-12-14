@@ -21,16 +21,12 @@ jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder-open', () => () => null);
 
 jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-jest.mock('../../../../../../../../packages/ui/src/components/selection-indicator', () => ({
-  get SelectionIndicator() {
-    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
-  get TactilePressable() {
-    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
-  },
-}));
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');

@@ -14,9 +14,32 @@ interaction primitive. Product code imports shared components from the component
 import { Button, Section, TextField } from '@cherrystudio/ui/components';
 ```
 
-Keep a component feature-local when its state, language, or interaction belongs to one business
-workflow. Move it into CherryUI only when it is reusable across independent features and fits the
-package's platform-neutral interaction ownership.
+Choose the owner by the decision it makes. A screen can keep a feature-specific name, controller
+and translations while every visible part uses a package component.
+
+1. **Primitives** in `packages/ui` define text roles, actions, fields, feedback, focus treatment,
+   accessibility defaults and platform fallbacks. Use the existing palette and icon sources.
+2. **Compositions** in the same package arrange slots and own geometry, keyboard and safe-area
+   adjustments, gesture arbitration, materials and motion. Keep a family-specific mechanism
+   private to its owner. Promote it to a separate public capability when callers need it.
+3. **Features and hosts** in `src` decide what to show and when. They read confirmed state, keep
+   drafts and validation, assemble content, request permissions, run commands, navigate and
+   reconcile results. They can pass a measured header height, an item ID or a content limit.
+
+For example, the skill picker reads mentions from the active draft. Its command checks the
+selection limit and inserts a mention in that draft. The picker displays the selected and busy
+states and handles search focus and dismissal. Reopening reads the draft again. An unsuccessful
+insertion cannot leave a second, stale selection inside the picker.
+
+Use an existing role or named variant before adding a control. When two treatments perform the
+same action, record their callers, trigger, interruption and reduced-motion behavior before
+retiring either one. Check long content, keyboard, touch and accessibility with the real host.
+Preserve the active route, selection and unsaved input when replacing presentation.
+
+`cherry-ui/no-presentation-props` and the import restrictions catch explicit style props,
+simple local spreads and direct imports of restricted renderers. Review forwarding, external
+adapters and measurements too. A prop that merely renames a color or padding value still moves
+a design decision to the caller.
 
 When CherryUI lacks a qualifying reusable component, implement it in CherryUI and keep the component
 and feature integration in the same PR by default. Only when the user explicitly requests a stack

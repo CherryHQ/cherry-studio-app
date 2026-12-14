@@ -15,10 +15,11 @@ import {
   Typography,
   FormPage,
   Glyph,
+  type GlyphProps,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
-import { useMemo, useState, type ComponentType } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
@@ -44,10 +45,7 @@ const FEATURES = {
   desktop: [NetworkIcon, 'settings.about.feedback.form.features.desktop'],
   backup: [DatabaseIcon, 'settings.about.feedback.form.features.backup'],
   other: [EllipsisIcon, 'settings.about.feedback.form.features.other'],
-} as const satisfies Record<
-  DiagnosticFeedbackFeature,
-  readonly [ComponentType<{ className?: string }>, string]
->;
+} as const satisfies Record<DiagnosticFeedbackFeature, readonly [GlyphProps['icon'], string]>;
 const PROBLEMS = {
   error: [
     'settings.about.feedback.form.problems.error',

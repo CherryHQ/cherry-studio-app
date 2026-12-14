@@ -21,7 +21,7 @@ let mockCanUpgrade = true;
 jest.mock('@/frontend/appShell/account', () => ({ useAccount: () => ({ state: mockAccount }) }));
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: {} }) }));
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
-jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
   TactilePressable: 'TactilePressable',
 }));
 

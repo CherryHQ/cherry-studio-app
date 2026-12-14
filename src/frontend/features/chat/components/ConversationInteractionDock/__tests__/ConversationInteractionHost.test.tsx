@@ -44,23 +44,23 @@ jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
-jest.mock('../../../../../../../packages/ui/src/components/background-press', () => ({
+jest.mock('@test/cherry-ui/background-press', () => ({
   BackgroundPressExclusion: jest.requireActual('react-native').View,
 }));
-jest.mock('../../../../../../../packages/ui/src/components/button', () => {
+jest.mock('@test/cherry-ui/button', () => {
   const { createElement } = jest.requireActual('react');
   const { Pressable, Text } = jest.requireActual('react-native');
   return {
     Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
   };
 });
-jest.mock('../../../../../../../packages/ui/src/components/input', () => ({
+jest.mock('@test/cherry-ui/input', () => ({
   Input: jest.requireActual('react-native').TextInput,
 }));
-jest.mock('../../../../../../../packages/ui/src/components/surface', () => ({
+jest.mock('@test/cherry-ui/surface', () => ({
   Surface: jest.requireActual('react-native').View,
 }));
-jest.mock('../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
   TactilePressable: jest.requireActual('react-native').Pressable,
 }));
 jest.mock('@cherrystudio/ui/components', () => {

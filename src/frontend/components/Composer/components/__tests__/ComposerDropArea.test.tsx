@@ -25,7 +25,7 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
-jest.mock('../../../../../../packages/ui/src/components/disclosure/disclosure-content', () => ({
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
   DisclosureContent: jest.requireActual('react-native').View,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({

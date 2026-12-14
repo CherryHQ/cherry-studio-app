@@ -69,11 +69,11 @@ jest.mock('../components/ChatTurnDirectory', () => ({
 }));
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('../../../../../../../packages/ui/src/motion/presets', () => ({ fadeExit: undefined }));
-jest.mock('../../../../../../../packages/ui/src/utils/use-theme-color', () => ({
+jest.mock('@test/cherry-ui/motion-presets', () => ({ fadeExit: undefined }));
+jest.mock('@test/cherry-ui/use-theme-color', () => ({
   useThemeColor: () => 'gray',
 }));
-jest.mock('../../../../../../../packages/ui/src/components/loading/spinner', () => ({
+jest.mock('@test/cherry-ui/spinner', () => ({
   Spinner: () => null,
 }));
 jest.mock('@cherrystudio/ui/materials', () => ({

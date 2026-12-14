@@ -336,7 +336,6 @@ export function ProviderCatalogContent({
         ) : (
           <DirectoryList.Catalog<ProviderCatalogItem, ProviderCatalogSection>
             extraData={pendingProviderId}
-
             keyExtractor={keyExtractor}
             ListEmptyComponent={
               <DirectoryList.Feedback>
@@ -366,11 +365,9 @@ export function ProviderCatalogContent({
                 </DirectoryList.Footer>
               ) : null
             }
-
             renderItem={renderProviderRow}
             renderSectionHeader={renderProviderSectionHeader}
             sections={sections}
-
             testID={intent === 'chat' ? 'onboarding-provider-list' : 'provider-catalog-list'}
           />
         )}

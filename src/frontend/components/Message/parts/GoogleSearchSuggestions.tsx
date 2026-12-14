@@ -19,7 +19,6 @@ export function GoogleSearchSuggestions({ html }: { html: string }) {
         overScrollMode="never"
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
-
         originWhitelist={ORIGINS}
         javaScriptEnabled={false}
         javaScriptCanOpenWindowsAutomatically={false}
