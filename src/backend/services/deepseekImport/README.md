@@ -13,9 +13,13 @@ entry can be skipped, and readable conversations are still imported.
 
 The shared URL parser admits any HTTPS link whose host contains `deepseek`, so export storage can
 move between buckets, regions or providers without an app update. Credentials in the authority are
-rejected. The settings field shows the same invalid export link message for a
-`chat.deepseek.com/share/` link as for other invalid links. An `Expires` query value in the past
-is reported before downloading.
+rejected. DeepSeek chat or share links (`chat.deepseek.com/share/...`, `chat.deepseek.com/a/chat/...`)
+report a dedicated guidance error (`share-link`) directing the user to export their data from
+DeepSeek Settings. An `Expires` query value in the past is reported before downloading.
+Transient HTTP 429 rate-limit responses during archive download are retried up to two times with
+abortable backoff. When the server sends a valid `Retry-After` header within 60 seconds, the
+importer waits the full requested duration before retrying; if `Retry-After` exceeds 60 seconds,
+it stops immediately and surfaces `rate-limited` instead of retrying early.
 The original signed URL is passed unchanged to the native downloader. The application does not log
 or persist it. The archive is untrusted whatever its source and is validated after download.
 

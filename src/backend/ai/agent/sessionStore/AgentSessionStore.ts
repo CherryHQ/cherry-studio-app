@@ -1,4 +1,5 @@
 import type {
+  SubagentTask,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -61,6 +62,8 @@ export type ReserveSubmissionInput = ReservedAnswerInput & {
    * continues the Session's selected leaf. The new answer becomes the selected leaf.
    */
   parentMessageId?: string | null;
+  /** A new or delegated turn must still have access to its captured workspace at reservation. */
+  workspaceFolderId?: string;
   /** Answers by further models, reserved in one multi-model sibling group. */
   additionalReplies?: ReservedAnswerInput[];
 };
@@ -74,7 +77,6 @@ export type ReserveAnswerInput = ReservedAnswerInput & {
 export type ReserveInitialSubmissionInput = Omit<ReserveSubmissionInput, 'parentMessageId'> & {
   agentId: string;
   sessionModelId?: ReservedAnswerInput['modelId'];
-  workspaceFolderId?: string;
 };
 
 export type ReserveInitialSubmissionResult = ReserveSubmissionResult & {
@@ -83,7 +85,7 @@ export type ReserveInitialSubmissionResult = ReserveSubmissionResult & {
 
 export type ReserveRetryInput = Omit<
   ReserveSubmissionInput,
-  'parentMessageId' | 'additionalReplies'
+  'parentMessageId' | 'additionalReplies' | 'workspaceFolderId'
 > & {
   /** Recorded prefix the replacement execution keeps; empty restarts the answer. */
   assistantParts: AgentMessagePart[];
@@ -173,6 +175,25 @@ export type FinalizeAssistantMessageInput = {
   };
 };
 
+export interface SubagentStore {
+  parentId(id: string): Promise<string | null>;
+  list(parentId: string): Promise<{ id: string; callId: string | null }[]>;
+  create(task: SubagentTask): Promise<void>;
+  path(parentId: string, through: string): Promise<Set<string>>;
+  findStart(
+    parentId: string,
+    id: string,
+    through: string,
+  ): Promise<
+    | {
+        originId: string;
+        callId: string;
+        fork: number;
+      }
+    | undefined
+  >;
+}
+
 /**
  * Host-owned storage port for Agent Sessions and their message trees
  * (docs/references/agent/agent-persistence.md).
@@ -188,6 +209,7 @@ export type FinalizeAssistantMessageInput = {
  * and the only Session creation operation reserves the first message pair with it.
  */
 export interface AgentSessionStore {
+  readonly subagents?: SubagentStore;
   getSession(sessionId: string): Promise<AgentSessionView | null>;
   getRuntimeRevision(sessionId: string): Promise<number | null>;
   renameSession(sessionId: string, name: string): Promise<AgentSessionView | null>;

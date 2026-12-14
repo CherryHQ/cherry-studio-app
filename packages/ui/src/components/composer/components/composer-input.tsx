@@ -70,7 +70,7 @@ export function ComposerInput({
     );
     return { link, linkVariants };
   }, [linkColor, markdownStyle, mentions]);
-  const placeholderStyle = useResolveClassNames('text-foreground-tertiary');
+  const placeholderStyle = useResolveClassNames('text-muted-foreground');
   const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
     '--color-muted-foreground',
     '--color-selection-highlight',

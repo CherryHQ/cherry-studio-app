@@ -915,3 +915,27 @@ test('projects value-free error.schema.issue facts through trace and log boundar
     })?.attributes,
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
 });
+
+test.each([
+  'missing-file',
+  'too-large',
+  'read-failed',
+  'invalid-json',
+  'schema-invalid',
+  'no-usable-message',
+  'rate-limited',
+] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'DeepSeek import failed', 'DeepseekImport', {}, [
+      { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    phase: 'conversation',
+    code: 'invalid',
+    'error.code': 'invalid',
+    reasonCode,
+    skippedConversations: 2,
+  });
+  expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
+});
