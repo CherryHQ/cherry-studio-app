@@ -2,7 +2,7 @@ import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { Button, Typography, Picker, Glyph } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { useSkillsApi } from '@/frontend/hooks/skill';
@@ -63,7 +63,7 @@ export function ChatInputSkillSheet({
       title={t('skills.title')}
     >
       {isLoading || error || skills.length === 0 ? (
-        <View className="gap-2 px-3 py-2">
+        <Picker.Feedback>
           <Typography.Description>
             {t(
               isLoading ? 'skills.loading' : error ? 'skills.loadFailed' : 'skills.composer.empty',
@@ -74,7 +74,7 @@ export function ChatInputSkillSheet({
               {t('common.retry')}
             </Button>
           ) : null}
-        </View>
+        </Picker.Feedback>
       ) : (
         skills.map((skill, index) => {
           const isSelected = selected.some((item) => item.id === skill.id);

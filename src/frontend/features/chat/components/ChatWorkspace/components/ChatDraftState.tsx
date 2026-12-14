@@ -6,10 +6,9 @@ import {
   Button,
   Typography,
 } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -76,7 +75,7 @@ function DraftGreeting({
   const { t } = useTranslation();
 
   return (
-    <View className="w-full max-w-xs items-center gap-6">
+    <ContentStack size="narrow" align="center" gap="section">
       {assistantName ? (
         <AgentAvatar
           avatar={assistantAvatar}
@@ -89,7 +88,7 @@ function DraftGreeting({
       <Typography.SubsectionTitle align="center" emphasis="medium" numberOfLines={2}>
         {t('chat.draft.greeting')}
       </Typography.SubsectionTitle>
-    </View>
+    </ContentStack>
   );
 }
 
@@ -131,16 +130,16 @@ function LocalDraftContent({
 
   if (!canAddProvider) {
     return (
-      <View className="w-full max-w-xs items-center gap-2">
+      <ContentStack size="narrow" align="center" gap="compact">
         <Typography.SubsectionTitle align="center" numberOfLines={2}>
           {t('chat.draft.noAvailableModel')}
         </Typography.SubsectionTitle>
-      </View>
+      </ContentStack>
     );
   }
 
   return (
-    <View className="w-full max-w-xs items-center gap-5">
+    <ContentStack size="narrow" align="center" gap="panel">
       <Typography.SubsectionTitle align="center" numberOfLines={2}>
         {t('chat.draft.noProviderTitle')}
       </Typography.SubsectionTitle>
@@ -175,6 +174,6 @@ function LocalDraftContent({
           </Button>
         </Inline>
       </BackgroundPressExclusion>
-    </View>
+    </ContentStack>
   );
 }

@@ -2,7 +2,6 @@ import { Button, ContentState, Spinner, Typography } from '@cherrystudio/ui/comp
 import { Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -73,14 +72,14 @@ export function LocalMessageUsageDetail({
           <Typography.Caption>{t('chat.messageUsage.loading')}</Typography.Caption>
         </Inline>
       ) : records.length === 0 ? (
-        <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <Inline wrap justify="between" gap="wrapped">
           <Typography.Caption fit="compress">{t('chat.messageUsage.noRecords')}</Typography.Caption>
           <Button onPress={() => void refresh()} size="inline" variant="ghost">
             <Typography.Caption emphasis="medium" tone="default">
               {t('common.retry')}
             </Typography.Caption>
           </Button>
-        </View>
+        </Inline>
       ) : null}
     </MessageUsageDetail>
   );

@@ -5,7 +5,7 @@ import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useUniwind, withUniwind } from 'uniwind';
 
@@ -263,13 +263,13 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
           }}
           title={t(confirmation.kind === 'link' ? 'mcp.apps.openLink' : 'mcp.apps.message')}
         >
-          <ScrollView className="max-h-80">
+          <Dialog.Body size="short">
             <Typography.Body selectable>
               {confirmation.kind === 'link'
                 ? `${new URL(confirmation.value).host}\n\n${confirmation.value}`
                 : confirmation.value}
             </Typography.Body>
-          </ScrollView>
+          </Dialog.Body>
           <Button onPress={() => confirmation.finish(true)}>
             {t(confirmation.kind === 'link' ? 'mcp.interaction.open' : 'mcp.content.add')}
           </Button>

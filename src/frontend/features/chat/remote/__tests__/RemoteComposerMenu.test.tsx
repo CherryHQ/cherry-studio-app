@@ -26,9 +26,17 @@ jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+jest.mock('../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  get TactilePressable() {
+    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     ActionList: jest.requireActual('@cherrystudio/ui/components').ActionList,

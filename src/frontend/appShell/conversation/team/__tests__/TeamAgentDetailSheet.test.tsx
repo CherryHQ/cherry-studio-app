@@ -27,6 +27,12 @@ jest.mock('@cherrystudio/ui/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 
+jest.mock('../../../../../../packages/ui/src/components/chip', () => ({
+  get Chip() {
+    return jest.requireMock('@cherrystudio/ui/components').Chip;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const BottomSheet = ({ children, ...props }: Record<string, unknown>) =>
@@ -44,6 +50,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
   );
   return {
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet,
     Chip: { Tag: ChipTag, Label: ChipLabel },

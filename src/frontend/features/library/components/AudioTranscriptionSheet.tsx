@@ -4,10 +4,11 @@ import {
   ContentState,
   useToast,
   Typography,
+  SheetContent,
 } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule, usePreference } from '@/frontend/data';
@@ -95,7 +96,7 @@ export function AudioTranscriptionSheet({
         )
       }
     >
-      <ScrollView contentContainerClassName="gap-4 px-4 py-2">
+      <SheetContent layout="progress">
         <Typography.Body emphasis="medium">{state.file.name}</Typography.Body>
         {state.status === 'running' ? (
           <>
@@ -129,7 +130,7 @@ export function AudioTranscriptionSheet({
         ) : (
           <ContentState.Error title={t(voiceErrorLabelKey(state.error))} />
         )}
-      </ScrollView>
+      </SheetContent>
     </BottomSheet>
   );
 }

@@ -9,12 +9,11 @@ import {
   useToast,
   Typography,
 } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useBackendModule, usePersistCache } from '@/frontend/data';
 import type {
@@ -142,15 +141,13 @@ export function FeedbackHistoryScreen() {
                   }
                   trailing={
                     <Inline gap="compact" size="contained">
-                      <Chip.Tag className="shrink px-2 py-1">
-                        <Chip.Label className="text-xs" numberOfLines={1}>
-                          {t(
-                            record.isUnavailable
-                              ? 'settings.about.feedback.status.unavailable'
-                              : STATUS_KEYS[record.processingStatus],
-                          )}
-                        </Chip.Label>
-                      </Chip.Tag>
+                      <Chip.Note truncate>
+                        {t(
+                          record.isUnavailable
+                            ? 'settings.about.feedback.status.unavailable'
+                            : STATUS_KEYS[record.processingStatus],
+                        )}
+                      </Chip.Note>
                       <Button
                         accessibilityLabel={t('settings.about.feedback.history.delete', {
                           description: record.description.replace(/\s+/g, ' '),
@@ -196,7 +193,7 @@ export function FeedbackHistoryScreen() {
             )}
           </>
         ) : (
-          <View className="py-12">
+          <StateRegion spacing="empty">
             <ContentState.Empty
               title={t('settings.about.feedback.history.emptyTitle')}
               description={t('settings.about.feedback.history.emptyDescription')}
@@ -205,7 +202,7 @@ export function FeedbackHistoryScreen() {
                 onPress: () => router.push('/settings/about/feedback/new'),
               }}
             />
-          </View>
+          </StateRegion>
         )}
       </SettingsScrollPage>
     </>

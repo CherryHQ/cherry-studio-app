@@ -17,6 +17,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const element = (type: string) => (props: object) => createElement(type, props);
   return {
+    SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: element('BottomSheet'),
     Button: element('Button'),

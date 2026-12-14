@@ -6,12 +6,13 @@ import {
   Section,
   Typography,
   EmptyIllustration,
+  Picker,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
@@ -116,10 +117,7 @@ function SkillsSection({
         size="medium"
         title={t('agent.skills.add')}
       >
-        <ScrollView
-          contentContainerClassName={hasSkillOptions ? 'pt-2' : 'grow justify-center px-6 py-8'}
-          showsVerticalScrollIndicator={false}
-        >
+        <Picker.Options empty={!hasSkillOptions}>
           {hasSkillOptions ? (
             <Section variant="plain">
               {availableSkills.map((skill) => (
@@ -145,7 +143,7 @@ function SkillsSection({
               title={t('agent.skills.empty')}
             />
           )}
-        </ScrollView>
+        </Picker.Options>
       </BottomSheet>
     </>
   );

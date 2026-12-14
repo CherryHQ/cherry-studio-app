@@ -1,10 +1,15 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import { BottomSheet, Button, Section, Typography } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  Section,
+  Typography,
+  InteractionCard,
+} from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailValue } from '@/frontend/components/MessageDetail';
@@ -128,16 +133,10 @@ export function ToolApprovalSheet({
       size={approval.toolName === 'create_skill' || isDesktopDispatch ? 'large' : 'medium'}
       title={titleKey ? t(titleKey) : approval.displayName}
     >
-      <ScrollView
-        key={approval.approvalId}
-        className="min-h-0 flex-1"
-        contentContainerClassName="gap-4 px-5 pt-2 pb-4"
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <InteractionCard.SheetBody key={approval.approvalId} layout="approval">
         <ToolApprovalContent approval={approval} />
         {children}
-      </ScrollView>
+      </InteractionCard.SheetBody>
     </BottomSheet>
   );
 }
@@ -216,41 +215,18 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
   return (
     <>
       <Section>
-        <View
+        <InteractionCard.Path
           accessibilityLabel={targetSummary}
-          accessible
-          className="flex-row items-center gap-2 px-4 py-3"
-        >
-          <View className="size-1.5 shrink-0 rounded-full bg-primary" />
-          <Inline gap="snug" size="remaining">
-            <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
-              {connectionName}
-            </Typography.Compact>
-            <Typography.Compact fit="fixed" tone="subtle">
-              ›
-            </Typography.Compact>
-            <Typography.Compact fit="shrink" numberOfLines={1}>
-              {agentName}
-            </Typography.Compact>
-            <Typography.Compact fit="fixed" tone="subtle">
-              ·
-            </Typography.Compact>
-            <Typography.Description fit="compress" numberOfLines={1}>
-              {resolvedWorkspace}
-            </Typography.Description>
-          </Inline>
-        </View>
+          source={connectionName}
+          target={agentName}
+          detail={resolvedWorkspace}
+        />
       </Section>
       <Section>
-        <View className="gap-3 p-4">
-          <Inline align="start" gap="item" justify="between">
-            <Typography.Body emphasis="strong" fit="remaining" selectable>
-              {title}
-            </Typography.Body>
-            <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">
-              {t('desktopDispatch.approval.characterCount', { count: textCharLength })}
-            </Text>
-          </Inline>
+        <InteractionCard.Summary
+          title={title}
+          count={t('desktopDispatch.approval.characterCount', { count: textCharLength })}
+        >
           <MarkdownText markdown={preview} />
           {textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH ? (
             <Typography.Caption>
@@ -269,20 +245,16 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
                   ? ImageIcon
                   : FileTextIcon;
                 return (
-                  <View
+                  <InteractionCard.Attachment
                     key={file.fileEntryId}
-                    className="flex-row items-center gap-1.5 rounded-lg bg-secondary px-2.5 py-1"
-                  >
-                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <Text className="max-w-48 text-xs text-foreground" numberOfLines={1}>
-                      {file.name}
-                    </Text>
-                  </View>
+                    icon={Icon}
+                    label={file.name}
+                  />
                 );
               })}
             </Inline>
           ) : null}
-        </View>
+        </InteractionCard.Summary>
       </Section>
     </>
   );
@@ -298,25 +270,13 @@ function ToolApprovalArguments({
   hideLabel?: string;
 }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
   return (
-    <ContentStack gap="compact">
-      <View className="items-start px-1">
-        <Button
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded((value) => !value)}
-          size="inline"
-          variant="ghost"
-        >
-          <Button.Label>
-            {expanded
-              ? (hideLabel ?? t('skills.approval.hideDetails'))
-              : (showLabel ?? t('skills.approval.showDetails'))}
-          </Button.Label>
-        </Button>
-      </View>
-      {expanded ? <MessageDetailValue title={t('chat.tool.arguments')} value={value} /> : null}
-    </ContentStack>
+    <InteractionCard.Details
+      showLabel={showLabel ?? t('skills.approval.showDetails')}
+      hideLabel={hideLabel ?? t('skills.approval.hideDetails')}
+    >
+      <MessageDetailValue title={t('chat.tool.arguments')} value={value} />
+    </InteractionCard.Details>
   );
 }
 

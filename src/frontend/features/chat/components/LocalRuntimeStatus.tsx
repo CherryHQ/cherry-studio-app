@@ -1,7 +1,7 @@
 import { ContentState, Typography } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useFeedbackActions } from '@/frontend/appShell/feedback';
 import { useStartNewChat } from '@/frontend/appShell/navigation/chat';
@@ -82,7 +82,7 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
           : null;
   if (!failed && !notice) return null;
   return (
-    <View className="px-4 py-2">
+    <StateRegion spacing="strip">
       {failed ? (
         <LocalRuntimeErrorState error={state.error} sessionId={sessionId} />
       ) : (
@@ -90,6 +90,6 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
           {notice}
         </Typography.Caption>
       )}
-    </View>
+    </StateRegion>
   );
 });

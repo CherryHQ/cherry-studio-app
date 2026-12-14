@@ -11,6 +11,7 @@ import {
   useToast,
   Typography,
   Glyph,
+  Section,
 } from '@cherrystudio/ui/components';
 import { CONTENT_WIDTH_CLASSES, ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -297,7 +298,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
                 .join(' · ');
               return (
                 <Fragment key={entry.name}>
-                  {index > 0 ? <View className="h-px bg-border" /> : null}
+                  {index > 0 ? <Section.Separator inset="none" /> : null}
                   <FileBrowserRow
                     description={
                       description ||
@@ -390,10 +391,10 @@ function SshUploadPicker({
         if (!open) onClose();
       }}
     >
-      <ScrollView className="max-h-96">
+      <Dialog.Body>
         {files.entries.map(({ entry, libraryFile, uri, previewUri }, index) => (
           <Fragment key={entry.id}>
-            {index > 0 ? <View className="h-px bg-border" /> : null}
+            {index > 0 ? <Section.Separator inset="none" /> : null}
             <FileBrowserRow
               description={t('library.modifiedAt', { date: dateFormatter.format(entry.updatedAt) })}
               disabled={!uri}
@@ -430,12 +431,12 @@ function SshUploadPicker({
             {t('workspace.loadMore')}
           </Button>
         ) : null}
-      </ScrollView>
-      <View className="pt-4">
+      </Dialog.Body>
+      <Dialog.Actions>
         <Button variant="secondary" onPress={onClose}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

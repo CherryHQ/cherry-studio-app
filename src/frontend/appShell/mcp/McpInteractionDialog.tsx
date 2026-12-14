@@ -3,7 +3,6 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
@@ -115,11 +114,7 @@ function McpInteraction({
       }}
       title={t('mcp.interaction.title', { name: pending.serverName })}
     >
-      <ScrollView
-        className="max-h-96"
-        contentContainerClassName="gap-4"
-        keyboardShouldPersistTaps="handled"
-      >
+      <Dialog.Body gap="group" interactive>
         <Typography.Description selectable>
           {new URL(pending.endpointUrl).host}
         </Typography.Description>
@@ -247,9 +242,11 @@ function McpInteraction({
             })}
           </>
         )}
-        {invalid && <Text className="text-sm text-danger">{t('mcp.interaction.invalid')}</Text>}
-      </ScrollView>
-      <View className="gap-2 pt-4">
+        {invalid && (
+          <Typography.Compact tone="error">{t('mcp.interaction.invalid')}</Typography.Compact>
+        )}
+      </Dialog.Body>
+      <Dialog.Actions>
         <Button disabled={request.mode === 'url' && !opened} onPress={submit}>
           {t(
             pending.toolApproval
@@ -265,7 +262,7 @@ function McpInteraction({
         <Button variant="ghost" onPress={() => respond({ action: 'cancel' })}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

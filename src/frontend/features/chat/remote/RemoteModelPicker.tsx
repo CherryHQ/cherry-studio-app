@@ -1,8 +1,7 @@
 import { Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
@@ -144,7 +143,9 @@ export function RemoteModelPicker({
             onFocus={expand}
           />
           {error && !rows.length ? (
-            <View className="flex-1 justify-center px-6 py-8">{error}</View>
+            <StateRegion placement="fill" spacing="picker">
+              {error}
+            </StateRegion>
           ) : (
             <ModelPickerList
               listItems={rows}

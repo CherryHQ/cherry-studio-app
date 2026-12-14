@@ -48,6 +48,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement, useLayoutEffect } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

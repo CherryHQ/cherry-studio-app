@@ -1,7 +1,12 @@
-import { BottomSheet, Chip, ContentState, Section, Typography } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import {
+  BottomSheet,
+  ContentState,
+  Section,
+  Typography,
+  Profile,
+} from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
@@ -9,7 +14,6 @@ import type { TeamAgent, TeamAgentModule } from '@/shared/contracts/teamAgent';
 
 import { useTeamAgentDetail, useTeamAgentPortrait } from './useTeamAgentResources';
 
-const DETAIL_AVATAR_SIZE = 96;
 const STATUS_LABELS = {
   preparing: 'teamAgent.statusPreparing',
   stopped: 'teamAgent.statusStopped',
@@ -46,33 +50,14 @@ export function TeamAgentDetailSheet({
       size="content"
       title={t('teamAgent.details')}
     >
-      <View className="gap-6 px-4 pt-3 pb-4">
-        <View className="items-center gap-4 pb-2">
-          <AgentAvatar name={agent.name} size={DETAIL_AVATAR_SIZE} uri={avatarUri} />
-          <View className="items-center gap-1.5 self-stretch">
-            <View className="max-w-full flex-row items-center gap-1.5 px-2">
-              <Typography.SectionTitle accessibilityRole="header" align="center" fit="shrink">
-                {agent.name}
-              </Typography.SectionTitle>
-              <CloudMark />
-            </View>
-            {groupLabel || statusLabel ? (
-              <View className="flex-row flex-wrap items-center justify-center gap-1.5 px-2">
-                {groupLabel ? (
-                  <Typography.Description align="center">{groupLabel}</Typography.Description>
-                ) : null}
-                {statusLabel ? (
-                  <Chip.Tag className="px-2.5 py-0.5">
-                    <Chip.Label className="text-xs text-muted-foreground">{statusLabel}</Chip.Label>
-                  </Chip.Tag>
-                ) : null}
-              </View>
-            ) : null}
-            {description ? (
-              <Text className="px-2 text-center text-sm text-muted-foreground">{description}</Text>
-            ) : null}
-          </View>
-        </View>
+      <Profile.Details>
+        <Profile.Header>
+          <AgentAvatar name={agent.name} size={Profile.avatarSize} uri={avatarUri} />
+          <Profile.Identity>
+            <Profile.Title mark={<CloudMark />}>{agent.name}</Profile.Title>
+            <Profile.Subtitle group={groupLabel} status={statusLabel} description={description} />
+          </Profile.Identity>
+        </Profile.Header>
         {detail ? (
           hasDetails ? (
             <>
@@ -98,14 +83,12 @@ export function TeamAgentDetailSheet({
                         label={skill.name}
                         description={skillDescription || undefined}
                         trailing={
-                          <Text
-                            className={cn(
-                              'text-right text-sm',
-                              skill.disabled ? 'text-muted-foreground' : 'text-foreground',
-                            )}
+                          <Typography.Compact
+                            align="right"
+                            tone={skill.disabled ? 'muted' : 'default'}
                           >
                             {t(skill.disabled ? 'teamAgent.disabled' : 'teamAgent.enabled')}
-                          </Text>
+                          </Typography.Compact>
                         }
                       />
                     );
@@ -119,35 +102,29 @@ export function TeamAgentDetailSheet({
                       key={server.name}
                       label={server.name}
                       trailing={
-                        <Text
-                          className={cn(
-                            'text-right text-sm',
-                            server.enabled ? 'text-foreground' : 'text-muted-foreground',
-                          )}
+                        <Typography.Compact
+                          align="right"
+                          tone={server.enabled ? 'default' : 'muted'}
                         >
                           {t(server.enabled ? 'teamAgent.enabled' : 'teamAgent.disabled')}
-                        </Text>
+                        </Typography.Compact>
                       }
                     />
                   ))}
                 </Section>
               ) : null}
-              <Text className="px-3 text-xs text-muted-foreground">
-                {t('teamAgent.memoryNotice')}
-              </Text>
+              <Profile.Note>{t('teamAgent.memoryNotice')}</Profile.Note>
             </>
           ) : (
             <>
-              <View className="py-4">
+              <StateRegion spacing="group">
                 <ContentState.Empty title={t('teamAgent.noDetails')} />
-              </View>
-              <Text className="px-3 text-center text-xs text-muted-foreground">
-                {t('teamAgent.memoryNotice')}
-              </Text>
+              </StateRegion>
+              <Profile.Note centered>{t('teamAgent.memoryNotice')}</Profile.Note>
             </>
           )
         ) : error ? (
-          <View className="py-4">
+          <StateRegion spacing="group">
             <ContentState.Error
               title={t('teamAgent.unavailable')}
               primaryAction={{
@@ -155,13 +132,13 @@ export function TeamAgentDetailSheet({
                 onPress: retry,
               }}
             />
-          </View>
+          </StateRegion>
         ) : (
-          <View className="min-h-24 items-center justify-center">
+          <StateRegion spacing="status">
             <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
-          </View>
+          </StateRegion>
         )}
-      </View>
+      </Profile.Details>
     </BottomSheet>
   );
 }

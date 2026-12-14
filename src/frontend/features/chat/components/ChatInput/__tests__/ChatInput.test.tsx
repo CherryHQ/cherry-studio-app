@@ -39,6 +39,9 @@ jest.mock('../../../../../../../packages/ui/src/components/surface', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
+
   Composer: {
     EditingBanner: jest.requireActual(
       '../../../../../../../packages/ui/src/components/composer/components/composer-accessories',

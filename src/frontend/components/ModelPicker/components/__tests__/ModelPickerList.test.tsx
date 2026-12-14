@@ -15,9 +15,22 @@ import { buildLocalModelPickerList } from '../../utils/buildLocalModelPickerList
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
 import { ModelPickerList } from '../ModelPickerList';
 
+jest.mock('../../../../../../packages/ui/src/components/index-rail/index-rail', () => ({
+  get IndexRail() {
+    return jest.requireMock('@cherrystudio/ui/components').IndexRail;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/selection-indicator', () => ({
+  get SelectionIndicator() {
+    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable: MockPressable, Text: MockText } = jest.requireActual('react-native');
   return {
+    IndexedPicker: jest.requireActual('@cherrystudio/ui/components').IndexedPicker,
+
     Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
 
     Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
@@ -39,7 +52,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
-jest.mock('@cherrystudio/ui/materials', () => ({
+jest.mock('../../../../../../packages/ui/src/materials/blur-backdrop', () => ({
   BlurTargetView: jest.requireActual('react-native').View,
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));

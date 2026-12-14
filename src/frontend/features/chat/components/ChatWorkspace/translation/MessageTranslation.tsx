@@ -13,6 +13,7 @@ import {
   useToast,
   Typography,
   Glyph,
+  MessageActions,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack } from '@cherrystudio/ui/layout';
@@ -21,7 +22,6 @@ import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -153,7 +153,7 @@ function VisibleMessageTranslation({
               )}
             </Typography.Description>
           ) : null}
-          <View className="min-h-7 flex-row items-center gap-1">
+          <MessageActions>
             {state.status === 'running' ? (
               <Button
                 accessibilityLabel={t('common.cancel')}
@@ -181,10 +181,7 @@ function VisibleMessageTranslation({
                   isCopied ? 'chat.messageActions.copied' : 'chat.translation.copy',
                 )}
                 icon={
-                  <MorphSlot
-                    className="items-center justify-center"
-                    slotKey={isCopied ? 'copied' : 'copy'}
-                  >
+                  <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'}>
                     {isCopied ? (
                       <Glyph icon={CheckIcon} size="message" tone="success" />
                     ) : (
@@ -215,7 +212,7 @@ function VisibleMessageTranslation({
               testID="message-translation-collapse"
               variant="ghost"
             />
-          </View>
+          </MessageActions>
         </MessagePart.Translation>
       </ContentStack>
     </BackgroundPressExclusion>

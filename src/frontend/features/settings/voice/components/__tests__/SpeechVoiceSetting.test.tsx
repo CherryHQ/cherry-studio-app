@@ -21,7 +21,10 @@ jest.mock('@/frontend/data', () => ({
       ? ['saved', mockSetSystemVoice]
       : ['stella', mockSetDeepseekVoice],
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#ffffff' }));
+jest.mock('uniwind', () => ({
+  ...jest.requireActual('uniwind'),
+  useCSSVariable: () => ['#ffffff'],
+}));
 jest.mock('@cherrystudio/app-icons/icons/play', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/square', () => () => null);
 jest.mock('@tanstack/react-query', () => ({
@@ -35,7 +38,20 @@ jest.mock('@tanstack/react-query', () => ({
           ],
   }),
 }));
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/section', () => ({
+  get Section() {
+    return jest.requireMock('@cherrystudio/ui/components').Section;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
   BottomSheet: ({ open, children }: { open: boolean; children: ReactNode }) =>
     open ? children : null,
   Button: ({ icon }: { icon?: ReactNode }) => icon ?? null,

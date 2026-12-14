@@ -4,10 +4,34 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { UserQuestionSheet } from '../UserQuestionSheet';
 
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  get TactilePressable() {
+    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/input', () => ({
+  get Input() {
+    return jest.requireMock('@cherrystudio/ui/components').Input;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/selection-indicator', () => ({
+  get SelectionIndicator() {
+    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
   return {
+    InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
+    PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+
     TextChange: jest.requireActual('@cherrystudio/ui/components').TextChange,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

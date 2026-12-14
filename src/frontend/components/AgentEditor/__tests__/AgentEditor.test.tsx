@@ -56,10 +56,21 @@ jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
+jest.mock('../../../../../packages/ui/src/components/input', () => ({
+  get Input() {
+    return jest.requireMock('@cherrystudio/ui/components').Input;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
+    RecoveryNotice: jest.requireActual('@cherrystudio/ui/components').RecoveryNotice,
+
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+    LongText: jest.requireActual('@cherrystudio/ui/components').LongText,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     EmptyIllustration: () => null,

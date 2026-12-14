@@ -5,13 +5,12 @@ import {
   Section,
   useToast,
   Typography,
+  SheetContent,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, StyleSheet, Text } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { Keyboard } from 'react-native';
 
 import { PolicySelectItem } from '@/frontend/components/Policy';
 
@@ -296,26 +295,19 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           testID="model-pricing-sheet"
           title={t('settings.provider.models.pricing.title')}
         >
-          <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-            <ScrollView
-              contentContainerStyle={styles.pricingContent}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <ProviderModelPricingEditor
-                disabled={disabled}
-                draft={pricingEdit.draft}
-                errors={pricingErrors}
-                onChange={(draft) =>
-                  setPricingEdit((current) => current && { ...current, draft, error: undefined })
-                }
-              />
-              {pricingEdit.error ? (
-                <Text className="px-4 text-error text-sm">{pricingEdit.error}</Text>
-              ) : null}
-            </ScrollView>
-          </KeyboardAvoidingView>
+          <SheetContent layout="form">
+            <ProviderModelPricingEditor
+              disabled={disabled}
+              draft={pricingEdit.draft}
+              errors={pricingErrors}
+              onChange={(draft) =>
+                setPricingEdit((current) => current && { ...current, draft, error: undefined })
+              }
+            />
+            {pricingEdit.error ? (
+              <SheetContent.Error>{pricingEdit.error}</SheetContent.Error>
+            ) : null}
+          </SheetContent>
         </BottomSheet>
       ) : null}
 
@@ -333,8 +325,3 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  pricingContent: { paddingBottom: layoutSpacing.listBottomPadding },
-});

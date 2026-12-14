@@ -1,10 +1,17 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BottomSheet, Button, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  useToast,
+  Typography,
+  Glyph,
+  SheetContent,
+} from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import type { ConversationFailure } from '@/frontend/appShell/conversation';
 import type {
@@ -237,7 +244,7 @@ export function UndeliveredMessageRow({
             </Inline>
           }
         >
-          <ScrollView contentContainerClassName="gap-3 px-4 pb-4">
+          <SheetContent layout="details">
             <Typography.Body selectable>{text}</Typography.Body>
             <Typography.Description>
               {shown.failure
@@ -245,7 +252,7 @@ export function UndeliveredMessageRow({
                 : t('remoteAgent.undelivered.interruptedDetail')}
             </Typography.Description>
             <FailureDetail failure={shown.failure} />
-          </ScrollView>
+          </SheetContent>
         </BottomSheet>
       ) : null}
     </>

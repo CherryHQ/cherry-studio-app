@@ -1,9 +1,8 @@
-import CameraIcon from '@cherrystudio/app-icons/icons/camera';
-import { BrandAvatar, type MenuItem, Typography, Glyph } from '@cherrystudio/ui/components';
+import { BrandAvatar, type MenuItem, Typography, Profile } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { AvatarImagePicker, ProviderBrandAvatar } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
@@ -13,12 +12,11 @@ import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderValueSheet } from '../../ProviderValueSheet';
 import { ProviderBuiltInIconSheet } from './ProviderBuiltInIconSheet';
 
-const IDENTITY_AVATAR_SIZE = 56;
 const logger = loggerService.withContext('ProviderIdentitySection');
 
 function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
   return value.avatarUri ? (
-    <BrandAvatar label={value.name} size={IDENTITY_AVATAR_SIZE}>
+    <BrandAvatar label={value.name} size={Profile.compactAvatarSize}>
       <BrandAvatar.Photo uri={value.avatarUri} />
     </BrandAvatar>
   ) : (
@@ -28,7 +26,7 @@ function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
       providerId={value.providerId}
       // The generated initial comes from the real name, never the placeholder.
       providerName={value.name}
-      size={IDENTITY_AVATAR_SIZE}
+      size={Profile.compactAvatarSize}
     />
   );
 }
@@ -87,19 +85,19 @@ function IdentitySection({
 
   if (!canEditIdentity) {
     return (
-      <View className="flex-row items-center gap-4 px-1">
+      <Profile.Header layout="inline">
         <IdentityAvatar value={value} />
         <Typography.SubsectionTitle fit="compress" numberOfLines={1}>
           {displayName}
         </Typography.SubsectionTitle>
-      </View>
+      </Profile.Header>
     );
   }
 
   return (
     <>
       {/* Bottom-aligned so the name's underline meets the avatar's lower edge. */}
-      <View className="flex-row items-end gap-4 px-1">
+      <Profile.Header layout="editableRow">
         <AvatarImagePicker
           accessibilityLabel={t('settings.provider.add.setAvatar')}
           extraMenuItems={avatarMenuItems}
@@ -108,36 +106,23 @@ function IdentitySection({
           onSelect={async (uri) => {
             await value.actions.setAvatar(uri);
           }}
-          size={IDENTITY_AVATAR_SIZE}
+          size={Profile.compactAvatarSize}
         >
-          <View>
+          <Profile.EditableAvatar compact>
             <IdentityAvatar value={value} />
-            <View className="absolute -right-1 -bottom-1 size-6 items-center justify-center rounded-full border border-border bg-card">
-              <Glyph icon={CameraIcon} size="caption" tone="muted" />
-            </View>
-          </View>
+          </Profile.EditableAvatar>
         </AvatarImagePicker>
         {/* The name itself is the rename control; the underline reads as a field to edit. */}
-        <Pressable
+        <Profile.Rename
           accessibilityHint={t('common.rename')}
-          accessibilityRole="button"
-          // Sized to the name with a little room after it, so the underline reads as a field
-          // without stretching across the row.
-          className="min-w-0 shrink border-border-strong border-b pr-6 pb-1.5 active:opacity-70"
           disabled={value.isBusy}
           onPress={openRename}
           testID="provider-rename"
+          placeholder={!value.name}
         >
-          <Text
-            className={
-              value.name ? 'text-xl font-semibold text-foreground' : 'text-xl text-muted-foreground'
-            }
-            numberOfLines={1}
-          >
-            {displayName}
-          </Text>
-        </Pressable>
-      </View>
+          {displayName}
+        </Profile.Rename>
+      </Profile.Header>
       {renameDraft ? (
         <ProviderValueSheet
           label={t('settings.provider.add.name')}

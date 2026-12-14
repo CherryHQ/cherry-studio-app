@@ -2,7 +2,6 @@ import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { createContext, type PropsWithChildren, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView } from 'react-native';
 
 import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
@@ -82,7 +81,7 @@ export function McpAppContextNotice() {
         {t('mcp.apps.context')}
       </Button>
       <Dialog open={reviewing} onOpenChange={setReviewing} title={t('mcp.apps.contextTitle')}>
-        <ScrollView className="max-h-96" contentContainerClassName="gap-4">
+        <Dialog.Body gap="group">
           {entries.map((entry) => (
             <ContentStack gap="compact" key={entry.key}>
               <Typography.Body emphasis="strong">{entry.title}</Typography.Body>
@@ -95,7 +94,7 @@ export function McpAppContextNotice() {
               </Button>
             </ContentStack>
           ))}
-        </ScrollView>
+        </Dialog.Body>
         <Button onPress={() => setReviewing(false)}>{t('common.ok')}</Button>
       </Dialog>
     </>

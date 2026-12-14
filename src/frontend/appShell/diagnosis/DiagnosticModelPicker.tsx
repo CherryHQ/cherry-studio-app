@@ -1,9 +1,8 @@
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
-import { SearchField, Typography } from '@cherrystudio/ui/components';
+import { SearchField, Typography, Picker } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   buildLocalModelPickerList,
@@ -61,7 +60,7 @@ function DiagnosticModelList({
   );
 
   return (
-    <View className="min-h-0 flex-1 gap-4 px-4 pt-2">
+    <Picker.Panel>
       <ContentStack gap="item">
         <Typography.Description>{t('diagnosis.modelPurpose')}</Typography.Description>
         <SearchField
@@ -87,6 +86,6 @@ function DiagnosticModelList({
         {...picker}
         selectedModelId={selectedModelId}
       />
-    </View>
+    </Picker.Panel>
   );
 }
