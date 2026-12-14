@@ -1,12 +1,14 @@
-import type { MenuIcon, MenuItem } from '@cherrystudio/ui/components';
+import {
+  Toolbar,
+  type HeaderActionTone,
+  type HeaderToolbarAction,
+  type MenuIcon,
+  type MenuItem,
+} from '@cherrystudio/ui/components';
 import { Stack } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { View } from 'react-native';
 
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
-
-import { HeaderAction } from './HeaderAction';
-import type { HeaderActionTone, HeaderToolbarAction } from './HeaderAction.types';
 
 const MENU_ICONS = { branch: 'arrow.triangle.branch' } satisfies Record<
   MenuIcon,
@@ -20,10 +22,7 @@ const MENU_ICONS = { branch: 'arrow.triangle.branch' } satisfies Record<
  * vertical rail. Every other action keeps its custom view and, before iOS 26, the fallback surface.
  * A plain function, not a component: Expo reads the toolbar's direct children before rendering them.
  */
-export function renderHeaderToolbarItem(
-  action: HeaderToolbarAction,
-  { surfaceClassName, tone }: { surfaceClassName?: string; tone?: HeaderActionTone } = {},
-) {
+export function renderHeaderToolbarItem(action: HeaderToolbarAction, tone?: HeaderActionTone) {
   if (isLiquidGlassAvailable && action.type === 'icon' && action.nativeIcon) {
     return (
       <Stack.Toolbar.Button
@@ -53,9 +52,9 @@ export function renderHeaderToolbarItem(
 
   return (
     <Stack.Toolbar.View key={action.key}>
-      <View className={surfaceClassName}>
-        <HeaderAction action={action} tone={tone} />
-      </View>
+      <Toolbar.Item systemSurface={isLiquidGlassAvailable} tone={tone}>
+        <Toolbar.Action action={action} tone={tone} />
+      </Toolbar.Item>
     </Stack.Toolbar.View>
   );
 }

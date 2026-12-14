@@ -80,7 +80,7 @@ function readAnimatedStyle(style: unknown): Record<string, unknown> {
   return {};
 }
 
-jest.mock('@cherrystudio/ui/components', () => {
+jest.mock('../../../../../packages/ui/src/components/bottom-tab-bar', () => {
   const { createElement, Fragment } = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
@@ -128,11 +128,19 @@ jest.mock('@cherrystudio/ui/components', () => {
           );
         }),
       ),
+  };
+});
+
+jest.mock('../../../../../packages/ui/src/components/surface', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
 });
-
+jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  TactilePressable: 'TactilePressable',
+}));
 jest.mock('react-native-gesture-handler', () => {
   const { createElement } = jest.requireActual('react');
   return {
@@ -147,7 +155,9 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   },
 }));
 
-jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
+jest.mock('../../../../../packages/ui/src/materials/edge-scrim', () => ({
+  EdgeScrim: 'EdgeScrim',
+}));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
   fadeFastEnter: {},
@@ -191,15 +201,12 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((token) => token.replace('--color-', '')),
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens,
 }));
 
 jest.mock('../NavIcon', () => {

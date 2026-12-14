@@ -23,6 +23,8 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
+
     Surface: ({ children, ...props }: { children: ReactNode }) =>
       createElement('Surface', props, children),
   };
@@ -116,3 +118,5 @@ test('is disabled while the footer is unavailable', () => {
   const entry = renderButton(true).findByProps({ testID: 'sidebar-subscription' });
   expect(entry.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true } });
 });
+
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));

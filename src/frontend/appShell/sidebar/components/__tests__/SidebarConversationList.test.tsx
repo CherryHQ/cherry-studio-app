@@ -1,3 +1,4 @@
+import type { RenderDrawerViewport } from '@cherrystudio/ui/components';
 import { Fragment, type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -14,7 +15,6 @@ import type {
   useSidebarSelection,
   useSidebarSelectionSnapshot,
 } from '../../SidebarSelectionProvider';
-import type { RenderSidebarViewport } from '../SidebarBranchScrollView';
 import { ConversationDestinationList, SidebarConversationList } from '../SidebarConversationList';
 
 const mockAgent: AgentSummary = {
@@ -164,6 +164,7 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({}),
   useUniwind: () => ({ theme: 'light' }),
+  useCSSVariable: (tokens: string[]) => tokens.map(() => 'currentColor'),
 }));
 jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
@@ -180,10 +181,6 @@ jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatu
 jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string | string[]) =>
-    Array.isArray(tokens) ? tokens.map(() => 'currentColor') : 'currentColor',
-}));
 jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelection: () =>
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelection() : mockDrawerSelection(),
@@ -191,6 +188,12 @@ jest.mock('../../SidebarSelectionProvider', () => ({
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelectionSnapshot(select) : false,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
+  useDrawerBranchLayoutRefresh: jest.requireActual('@cherrystudio/ui/components')
+    .useDrawerBranchLayoutRefresh,
+  useDrawerBranchTransition: jest.requireActual('@cherrystudio/ui/components')
+    .useDrawerBranchTransition,
+
   AttachmentImage: () => null,
   FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
 
@@ -220,6 +223,7 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
+  useSelectionProgress: jest.requireActual('@cherrystudio/ui/motion').useSelectionProgress,
   fadeFastEnter: {},
   fadeExit: {},
   rowLayoutTransition: {},
@@ -238,8 +242,12 @@ jest.mock('react-native-worklets', () => ({
 jest.mock('@legendapp/list/reanimated', () => ({ AnimatedLegendList: () => null }));
 jest.mock('react-native-reanimated', () => {
   return {
+    ...jest.requireActual('react-native-reanimated/mock'),
     __esModule: true,
-    default: { View: jest.requireActual('react-native').View },
+    default: {
+      ...jest.requireActual('react-native-reanimated/mock').default,
+      View: jest.requireActual('react-native').View,
+    },
     ReduceMotion: { System: 'system' },
     cancelAnimation: jest.fn(),
     useSharedValue: () => mockProgress,
@@ -474,7 +482,7 @@ it('keeps flat viewport references stable while drawer visibility gates desktop 
   };
 
   let viewport: { renderItem?: unknown; extraData?: unknown } = {};
-  const renderViewport: RenderSidebarViewport = (header, list) => {
+  const renderViewport: RenderDrawerViewport = (header, list) => {
     viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
     return header;
   };
@@ -598,7 +606,7 @@ it('releases auto-expanded roots on family changes and retains manually expanded
   }));
 
   let alwaysRenderKeys: string[] | undefined;
-  const renderViewport: RenderSidebarViewport = (header, list) => {
+  const renderViewport: RenderDrawerViewport = (header, list) => {
     alwaysRenderKeys = list?.alwaysRender?.keys;
     return (
       <>
@@ -1224,7 +1232,7 @@ it('does not recreate flat viewport extraData when chat source target changes wi
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
   mockIsSessionTreeEnabled = false;
   let viewport: { extraData?: unknown } = {};
-  const renderViewport: RenderSidebarViewport = (header, list) => {
+  const renderViewport: RenderDrawerViewport = (header, list) => {
     viewport = { extraData: list?.extraData };
     return header;
   };

@@ -1,4 +1,5 @@
 import { useComposerExpansion } from '@cherrystudio/ui/components';
+import { TranscriptEdges } from '@cherrystudio/ui/materials';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { type ComponentProps, useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -22,7 +23,6 @@ import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
-import { ChatTranscriptEdgeScrims } from './components/ChatTranscriptEdgeScrims';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
 
@@ -157,7 +157,9 @@ export function ChatTranscript({
         />
       </ChatShareDragSelection>
       {surface === 'default' && !composer?.state.isPresented ? (
-        <ChatTranscriptEdgeScrims
+        <TranscriptEdges
+          topTestID="chat-transcript-top-scrim"
+          bottomTestID="chat-transcript-bottom-scrim"
           bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
           contentTopInset={contentTopInset}
           statusBarInset={top}

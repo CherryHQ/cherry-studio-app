@@ -21,7 +21,9 @@ let mockCanUpgrade = true;
 jest.mock('@/frontend/appShell/account', () => ({ useAccount: () => ({ state: mockAccount }) }));
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: {} }) }));
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
-jest.mock('@cherrystudio/ui/components', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  TactilePressable: 'TactilePressable',
+}));
 
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
@@ -55,8 +57,8 @@ jest.mock('@/frontend/appShell/cloud', () => {
   };
 });
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens,
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((name) => name.replace('--color-', '')),
 }));
 
 jest.mock('../NavIcon', () => {
@@ -99,7 +101,9 @@ describe('WideNavRail', () => {
     const scrollView = renderer!.root.findByType(ScrollView);
     const chatTab = scrollView.findByProps({ testID: 'wide-rail-tab-chat' });
     const agentsTab = scrollView.findByProps({ testID: 'wide-rail-tab-agents' });
-    const settingsButton = renderer!.root.findByProps({ testID: 'wide-rail-settings' });
+    const settingsButton = renderer!.root
+      .findByProps({ testID: 'wide-rail-settings' })
+      .findByType(TactilePressable);
     const avatarMenu = renderer!.root.findByProps({ testID: 'wide-rail-account-menu' });
 
     expect(agentsTab.type).toBe(TactilePressable);
@@ -130,8 +134,9 @@ describe('WideNavRail', () => {
       renderer = create(<WideNavRail />);
     });
     const actions = renderer!.root.findAll(
-      ({ props }) =>
-        props.testID === 'wide-rail-subscription' || props.testID === 'wide-rail-settings',
+      ({ props, type }) =>
+        type === TactilePressable &&
+        (props.testID === 'wide-rail-subscription' || props.testID === 'wide-rail-settings'),
     );
     expect([...new Set(actions.map(({ props }) => props.testID))]).toEqual([
       'wide-rail-subscription',

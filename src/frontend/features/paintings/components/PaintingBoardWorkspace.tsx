@@ -16,21 +16,13 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
+import { EdgeGuard } from '@cherrystudio/ui/materials';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Keyboard,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Keyboard, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   useAnimatedStyle,
@@ -38,7 +30,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ScopedTheme, useResolveClassNames, useUniwind } from 'uniwind';
+import { ScopedTheme, useUniwind } from 'uniwind';
 
 import {
   feedbackFailureContext,
@@ -171,9 +163,6 @@ function PaintingBoardContent({
   const { alert } = useAlert();
   const { toast } = useToast();
   const insets = useSafeAreaInsets();
-  const { backgroundColor: topScrimColor } = useResolveClassNames('bg-constant-black/55');
-  const { backgroundColor: bottomScrimColor } = useResolveClassNames('bg-constant-black/65');
-  const { backgroundColor: clearScrimColor } = useResolveClassNames('bg-constant-black/0');
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const generation = usePaintingBoardGeneration(initialBoardId);
   const { boardId } = generation;
@@ -715,18 +704,7 @@ function PaintingBoardContent({
           />
         </Animated.View>
         {showBoardChrome ? (
-          <>
-            <EdgeScrim
-              colors={[topScrimColor ?? 'transparent', clearScrimColor ?? 'transparent']}
-              pointerEvents="none"
-              style={[styles.topEdgeScrim, { height: (isInPane ? 0 : insets.top) + 72 }]}
-            />
-            <EdgeScrim
-              colors={[clearScrimColor ?? 'transparent', bottomScrimColor ?? 'transparent']}
-              pointerEvents="none"
-              style={[styles.bottomEdgeScrim, { height: Math.max(insets.bottom, 16) + 168 }]}
-            />
-          </>
+          <EdgeGuard.Media topInset={isInPane ? 0 : insets.top} bottomInset={insets.bottom} />
         ) : null}
       </View>
     );
@@ -1122,18 +1100,3 @@ function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackC
       ),
   };
 }
-
-const styles = StyleSheet.create({
-  bottomEdgeScrim: {
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-    right: 0,
-  },
-  topEdgeScrim: {
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-  },
-});

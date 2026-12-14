@@ -1,4 +1,5 @@
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
+import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
 import { ContentState } from '@cherrystudio/ui/components';
 import { type ReactElement, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,6 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 import { useUniwind } from 'uniwind';
 
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
-import SidebarExpandIcon from '@/frontend/appShell/icons/SidebarExpandIcon';
 import { isAcross, PaneChromeProvider, useFoldRegion } from '@/frontend/appShell/layout';
 import {
   FILES_MASTER_WIDTH,

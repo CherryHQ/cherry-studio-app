@@ -6,13 +6,13 @@ import {
   type ComposerInputProps,
   useComposerExpansion,
   Typography,
+  ToolbarLabel,
+  type LabelMeasurement,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
-import MaskedView from '@react-native-masked-view/masked-view';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import {
@@ -31,7 +31,6 @@ import {
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
 import { usePreference } from '@/frontend/data/hooks';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 import { getImageParamFields, type ImageParamDraft } from '@/shared/utils/imageGenerationParams';
@@ -270,13 +269,13 @@ function PaintingInputControls({
                     label={selectedModelLabel}
                     onPress={openModelPicker}
                     renderLabel={(label) => (
-                      <FadingModelLabel label={label} naturalWidth={modelTextWidth} />
+                      <ToolbarLabel.Title label={label} naturalWidth={modelTextWidth} />
                     )}
                   />
-                  <ToolbarLabelMeasure
+                  <ToolbarLabel.Measure
                     label={measuredModelLabel}
                     onMeasure={setModelMeasurement}
-                    textClassName={MODEL_LABEL_CLASS}
+                    role="primary"
                   />
                 </>
               ),
@@ -294,14 +293,14 @@ function PaintingInputControls({
                   testID="painting-workspace-settings-button"
                 >
                   <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
-                  {showSummary ? (
-                    <Text className={SETTINGS_LABEL_CLASS}>{settingsSummary}</Text>
+                  {showSummary && settingsSummary ? (
+                    <ToolbarLabel.Detail label={settingsSummary} />
                   ) : null}
                   {settingsSummary ? (
-                    <ToolbarLabelMeasure
+                    <ToolbarLabel.Measure
                       label={settingsSummary}
                       onMeasure={setSettingsMeasurement}
-                      textClassName={SETTINGS_LABEL_CLASS}
+                      role="detail"
                     />
                   ) : null}
                   {!input.isParamDraftValid ? (
@@ -464,87 +463,6 @@ function PaintingInputControls({
         title={modelSelection ? undefined : t('settings.model.painting.title')}
       />
     </>
-  );
-}
-
-const MODEL_LABEL_CLASS = 'font-semibold text-foreground text-sm';
-const SETTINGS_LABEL_CLASS = 'font-medium text-foreground text-xs';
-
-type LabelMeasurement = { label: string; width: number };
-
-function ToolbarLabelMeasure({
-  label,
-  onMeasure,
-  textClassName,
-}: {
-  label: string;
-  onMeasure: (measurement: LabelMeasurement) => void;
-  textClassName: string;
-}) {
-  return (
-    <View
-      accessibilityElementsHidden
-      className="absolute start-0 top-0 w-250 flex-row opacity-0"
-      importantForAccessibility="no-hide-descendants"
-      pointerEvents="none"
-    >
-      <Text
-        className={textClassName}
-        numberOfLines={1}
-        onLayout={(event) => onMeasure({ label, width: event.nativeEvent.layout.width })}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function FadingModelLabel({ label, naturalWidth }: { label: string; naturalWidth: number }) {
-  const foreground = useThemeColor('foreground');
-  const [{ width, height }, setTextBox] = useState({ width: 0, height: 0 });
-  const shouldFade = width > 0 && height > 0 && naturalWidth > width + 1;
-
-  return (
-    <View
-      className="min-w-0 shrink overflow-hidden"
-      onLayout={({ nativeEvent: { layout } }) => {
-        setTextBox((current) =>
-          current.width === layout.width && current.height === layout.height
-            ? current
-            : { width: layout.width, height: layout.height },
-        );
-      }}
-      style={naturalWidth > 0 ? { width: naturalWidth } : undefined}
-    >
-      {shouldFade ? (
-        <MaskedView
-          maskElement={
-            <EdgeScrim
-              colors={[foreground, foreground, 'transparent']}
-              end={{ x: 1, y: 0.5 }}
-              locations={[0, Math.max(0, 1 - 16 / width), 1]}
-              start={{ x: 0, y: 0.5 }}
-              pointerEvents="auto"
-              style={StyleSheet.absoluteFill}
-            />
-          }
-          style={{ height, width }}
-        >
-          <Text
-            className={MODEL_LABEL_CLASS}
-            ellipsizeMode="clip"
-            numberOfLines={1}
-            style={{ width: naturalWidth }}
-          >
-            {label}
-          </Text>
-        </MaskedView>
-      ) : (
-        <Text className={MODEL_LABEL_CLASS} ellipsizeMode="clip" numberOfLines={1}>
-          {label}
-        </Text>
-      )}
-    </View>
   );
 }
 

@@ -1,21 +1,12 @@
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
-import { BottomSheet, Button, ProgressiveBlur } from '@cherrystudio/ui/components';
+import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materials';
+import { BlurTargetView, EdgeGuard } from '@cherrystudio/ui/materials';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
-import { useResolveClassNames, useUniwind } from 'uniwind';
-
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { View, type ViewInstance } from 'react-native';
 
 const MIN_PREVIEW_BOTTOM_INSET = 96;
-const SHARE_SHEET_IOS_BLUR_BANDS = [
-  { ratio: 1, intensity: 1 },
-  { ratio: 0.72, intensity: 3 },
-  { ratio: 0.46, intensity: 6 },
-  { ratio: 0.22, intensity: 9 },
-] as const;
 
 export function ShareSheet({
   children,
@@ -39,11 +30,6 @@ export function ShareSheet({
   onShare(): void;
 }) {
   const { t } = useTranslation();
-  const { theme } = useUniwind();
-  const surface = useThemeColor(theme === 'dark' ? 'popover' : 'background');
-  const { backgroundColor: clearSurface } = useResolveClassNames(
-    theme === 'dark' ? 'bg-popover/0' : 'bg-background/0',
-  );
   const blurTarget = useRef<ViewInstance>(null);
   const [controlsHeight, setControlsHeight] = useState(0);
   const bottomInset = formatControls ? Math.max(MIN_PREVIEW_BOTTOM_INSET, controlsHeight + 24) : 0;
@@ -88,22 +74,7 @@ export function ShareSheet({
         </BlurTargetView>
         {formatControls ? (
           <>
-            <View
-              pointerEvents="none"
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: bottomInset }}
-            >
-              <ProgressiveBlur
-                blurTarget={blurTarget}
-                edge="bottom"
-                iosBands={SHARE_SHEET_IOS_BLUR_BANDS}
-              />
-              <EdgeScrim
-                colors={[clearSurface ?? 'transparent', surface, surface]}
-                locations={[0, 0.72, 1]}
-                pointerEvents="auto"
-                style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
-              />
-            </View>
+            <EdgeGuard.Controls height={bottomInset} blurTarget={blurTarget} />
             <View
               className="absolute right-0 bottom-0 left-0 pt-3 pb-3.5"
               pointerEvents="box-none"

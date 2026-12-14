@@ -20,8 +20,7 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'ChevronRightIcon
 jest.mock('@cherrystudio/app-icons/icons/pin', () => 'PinIcon');
 jest.mock('@cherrystudio/app-icons/icons/pin-off', () => 'PinOffIcon');
 
-jest.mock('@cherrystudio/ui/components', () => ({
-  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+jest.mock('../../../../../packages/ui/src/components/surface', () => ({
   Surface: ({ children }: { children?: ReactNode }) => children,
 }));
 
@@ -29,8 +28,8 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => mockUseThemeColor(),
+jest.mock('uniwind', () => ({
+  useCSSVariable: () => mockUseThemeColor(),
 }));
 
 jest.mock('../state', () => ({

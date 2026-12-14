@@ -61,8 +61,8 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
   useThemeColor: () => ['#ffffff', '#f5f5f5', '#e5e5e5', '#00000066'],
 }));
 
-jest.mock('@/frontend/utils/constants', () => ({
-  appSidebar: { swipeActivationDistance: 24 },
+jest.mock('@cherrystudio/ui/layout', () => ({
+  drawerMetrics: { swipeActivationDistance: 24 },
 }));
 
 function ScreenOptionsHost(_props: { options: ReturnType<typeof useSidebarDrawerScreenOptions> }) {

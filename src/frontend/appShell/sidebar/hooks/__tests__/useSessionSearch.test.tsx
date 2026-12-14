@@ -122,3 +122,5 @@ describe('conversation search result highlighting', () => {
     expect(subtitle.props.children).toBe(message.item.snippet);
   });
 });
+
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));

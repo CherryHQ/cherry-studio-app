@@ -1,21 +1,18 @@
 import { Button, SelectionIndicator, TactilePressable } from '@cherrystudio/ui/components';
-import { layoutSpacing, Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
+import { layoutSpacing, Inline, ContentStack, SelectionFooter } from '@cherrystudio/ui/layout';
 import { FlashList } from '@shopify/flash-list';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useResolveClassNames } from 'uniwind';
 
 import { mainHeaderRowHeight, RouteHeader } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { orderedSelection, toggleSelection } from '@/frontend/components/Selection';
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export function PaintingImageSelection({
   fileIds,
@@ -30,8 +27,6 @@ export function PaintingImageSelection({
 }) {
   const { t } = useTranslation();
   const { bottom, left, right, top } = useSafeAreaInsets();
-  const background = useThemeColor('background');
-  const { backgroundColor: clearBackground } = useResolveClassNames('bg-background/0');
   const [ids] = useState(() => [...new Set(fileIds)]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set(initialId && ids.includes(initialId) ? [initialId] : []),
@@ -81,21 +76,11 @@ export function PaintingImageSelection({
           )}
         />
       </View>
-      <View
-        className="absolute right-0 bottom-0 left-0 pt-7"
-        onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)}
-        style={{
-          paddingLeft: left + 16,
-          paddingRight: right + 16,
-          paddingBottom: Math.max(bottom, 12),
-        }}
+      <SelectionFooter
+        bottomInset={bottom}
+        onHeightChange={setFooterHeight}
+        sideInsets={{ left, right }}
       >
-        <EdgeScrim
-          colors={[clearBackground ?? 'transparent', background, background]}
-          locations={[0, 0.38, 1]}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
         <Inline gap="item">
           <Button
             onPress={() => setSelected(selected.size === ids.length ? new Set() : new Set(ids))}
@@ -120,7 +105,7 @@ export function PaintingImageSelection({
             </Button>
           </ContentStack>
         </Inline>
-      </View>
+      </SelectionFooter>
     </View>
   );
 }

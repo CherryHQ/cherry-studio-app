@@ -65,18 +65,18 @@ jest.mock('expo-router', () => {
 });
 
 jest.mock('expo-router/drawer', () => ({ useDrawerStatus: () => mockDrawerStatus }));
-jest.mock('@cherrystudio/ui/motion', () => ({
-  duration: { fast: 200, instant: 120 },
-  easing: { settle: (value: number) => value },
-}));
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
   return {
+    ...jest.requireActual('react-native-reanimated/mock'),
     __esModule: true,
-    default: { View: jest.requireActual('react-native').View },
+    default: {
+      ...jest.requireActual('react-native-reanimated/mock').default,
+      View: jest.requireActual('react-native').View,
+    },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (style: () => object) => style(),
     useSharedValue: (initial: number) => {
@@ -106,9 +106,9 @@ jest.mock('expo-router/react-navigation', () => ({
   TabActions: { replace: (name: string) => ({ payload: { name }, type: 'REPLACE' }) },
 }));
 
-jest.mock('uniwind', () => ({ useUniwind: () => ({ theme: 'light' }) }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string | string[]) => tokens,
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((token) => token.replace('--color-', '')),
+  useUniwind: () => ({ theme: 'light' }),
 }));
 
 const mockCreateNewConversationHref = jest.fn(

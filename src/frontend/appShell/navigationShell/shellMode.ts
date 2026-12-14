@@ -1,52 +1,20 @@
+import { dockMetrics } from '@cherrystudio/ui/layout';
+
 import { isAcross, type FoldRegion, type WindowClass } from '@/frontend/appShell/layout';
 
 export type NavigationShellMode = 'compact-dock' | 'wide-rail' | 'vertical-rail';
 
-export const WIDE_RAIL_WIDTH = 60;
-export const VERTICAL_RAIL_WIDTH = 64;
+export const {
+  WIDE_RAIL_WIDTH,
+  VERTICAL_RAIL_WIDTH,
+  DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
+  FLOATING_DOCK_CLEARANCE_GAP,
+  IOS_FLOATING_DOCK_CLEARANCE_GAP,
+  FLOATING_DOCK_ANDROID_BOTTOM_GAP,
+  FLOATING_DOCK_MIN_BOTTOM_PADDING,
+} = dockMetrics;
 export const FILES_MASTER_WIDTH = 288;
-export const DEFAULT_FLOATING_DOCK_ROW_HEIGHT = 46;
-export const DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT = 48;
-export const FLOATING_DOCK_CLEARANCE_GAP = 16;
-export const IOS_FLOATING_DOCK_CLEARANCE_GAP = 10;
-const FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
-const IOS_FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
-export const FLOATING_DOCK_ANDROID_BOTTOM_GAP = 8;
-export const FLOATING_DOCK_MIN_BOTTOM_PADDING = 12;
-const IOS_FLOATING_DOCK_MIN_BOTTOM_PADDING = 10;
-
-export function resolveFloatingDockBottomPadding(
-  bottomInset: number,
-  platform: string = 'ios',
-): number {
-  if (platform === 'android') {
-    return Math.max(
-      bottomInset + FLOATING_DOCK_ANDROID_BOTTOM_GAP,
-      FLOATING_DOCK_MIN_BOTTOM_PADDING,
-    );
-  }
-  if (platform === 'ios') {
-    return Math.max(
-      bottomInset - IOS_FLOATING_DOCK_SAFE_AREA_OFFSET,
-      IOS_FLOATING_DOCK_MIN_BOTTOM_PADDING,
-    );
-  }
-  return Math.max(bottomInset - FLOATING_DOCK_SAFE_AREA_OFFSET, FLOATING_DOCK_MIN_BOTTOM_PADDING);
-}
-
-/** Bottom clearance above `bottomInset` needed for overlays/composers to rest clear of the dock. */
-export function resolveFloatingDockClearance(
-  rowHeight: number,
-  bottomInset: number,
-  platform: string = 'ios',
-): number {
-  const gap = platform === 'ios' ? IOS_FLOATING_DOCK_CLEARANCE_GAP : FLOATING_DOCK_CLEARANCE_GAP;
-  return (
-    Math.max(0, resolveFloatingDockBottomPadding(bottomInset, platform) + rowHeight - bottomInset) +
-    gap
-  );
-}
-
 const VERTICAL_LEADING_INSET_MAX = 24;
 const VERTICAL_SYSTEM_INSET_MIN = 44;
 const VERTICAL_TOP_INSET_MAX = 24;
@@ -89,3 +57,7 @@ export function resolveNavigationShellMode({
 
   return windowClass === 'wide' ? 'wide-rail' : 'compact-dock';
 }
+export {
+  resolveFloatingDockBottomPadding,
+  resolveFloatingDockClearance,
+} from '@cherrystudio/ui/layout';

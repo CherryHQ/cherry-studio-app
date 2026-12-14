@@ -1,10 +1,10 @@
+import { Toolbar } from '@cherrystudio/ui/components';
 import { Stack } from 'expo-router';
 import { useMemo } from 'react';
-import { View } from 'react-native';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
 
-import { headerScreenOptions, mainHeaderRowHeight } from '../../headerScreenOptions';
+import { headerScreenOptions } from '../../headerScreenOptions';
 import { HeaderActionGroup } from '../HeaderActionGroup/HeaderActionGroup';
 import type { HeaderChromeProps } from './HeaderChrome.types';
 import { InlineHeaderChrome } from './InlineHeaderChrome';
@@ -40,13 +40,7 @@ function NativeHeaderChrome({
       headerRight: rightContent ? () => rightContent : undefined,
       // The toolbar hands a custom title the full bar height and lays its content out from the
       // top, so a title shorter than the bar has to centre itself against the bar's action buttons.
-      headerTitle: titleElement
-        ? () => (
-            <View style={{ height: mainHeaderRowHeight, justifyContent: 'center' }}>
-              {titleElement}
-            </View>
-          )
-        : undefined,
+      headerTitle: titleElement ? () => <Toolbar.Title>{titleElement}</Toolbar.Title> : undefined,
       headerTitleAlign: titleAlign,
       title: titleElement ? '' : title,
     }),

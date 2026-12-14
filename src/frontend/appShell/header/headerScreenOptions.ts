@@ -1,4 +1,6 @@
-export const mainHeaderRowHeight = 56;
+import { toolbarMetrics } from '@cherrystudio/ui/layout';
+
+export const mainHeaderRowHeight = toolbarMetrics.rowHeight;
 
 /** Invariants shared by every native top header in the app. */
 export const headerScreenOptions = {

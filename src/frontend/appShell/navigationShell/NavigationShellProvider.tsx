@@ -1,3 +1,4 @@
+import { sameDockDragMetrics } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useToast } from '@cherrystudio/ui/shell';
 import { type Href, usePathname, useRouter } from 'expo-router';
@@ -36,7 +37,6 @@ import {
   resolveNavDestination,
   unpinTab,
 } from './dockTabs';
-import { sameDragMetrics } from './dragMetrics';
 import {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
   DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
@@ -104,7 +104,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const localBackHandlersRef = useRef<{ id: number; handler: () => void }[]>([]);
   const nextLocalBackIdRef = useRef(0);
   const platform = Platform?.OS ?? 'ios';
-  const [restingDockHeight, setRestingDockHeight] = useState(
+  const [restingDockHeight, setRestingDockHeight] = useState<number>(
     platform === 'ios' ? DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT : DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
   );
   const [columnWidths, setColumnWidths] = useState<{ files: number; sidebar: number }>({
@@ -317,7 +317,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
   const updateDragMetrics = useCallback((metrics: NavDragMetrics) => {
     const current = dragStateRef.current;
-    if (!current || sameDragMetrics(current, metrics)) return;
+    if (!current || sameDockDragMetrics(current, metrics)) return;
 
     if ((!current.overDock && metrics.overDock) || (!current.draggingOut && metrics.draggingOut)) {
       haptics.light();
