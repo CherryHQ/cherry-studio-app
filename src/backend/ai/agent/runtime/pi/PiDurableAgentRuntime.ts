@@ -83,6 +83,7 @@ import {
 } from './piDurableProjection';
 import { hasRunnablePiTasks, PiDurableRuntime } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
+import { fitPiRequestImagesToPayloadBudget } from './piImagePayloadBudget';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies } from './piModelTypes';
 import {
@@ -1373,7 +1374,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
             )
               this.webRequests.set(signal, routes);
-            return omitRejectedInlinePdfs(request.messages, api, context);
+            const withoutRejectedPdfs = await omitRejectedInlinePdfs(
+              request.messages,
+              api,
+              context,
+            );
+            const baseMessages = withoutRejectedPdfs?.messages ?? request.messages;
+            const fittedMessages = await fitPiRequestImagesToPayloadBudget(baseMessages, {
+              maxPayloadBytes: this.maxRequestPayloadBytes,
+              processor: this.ports?.imageProcessor,
+              signal,
+            });
+            if (fittedMessages) return { messages: fittedMessages };
+            return withoutRejectedPdfs;
           },
           planOverflowCompaction: async (message, api, context) => {
             const plan = planPiOverflowCompaction(message, this.maxRequestPayloadBytes);
