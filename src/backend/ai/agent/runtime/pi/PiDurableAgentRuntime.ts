@@ -28,6 +28,7 @@ import {
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { createFitImagesExtension } from '@earendil-works/pi-durable/images/fit';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
 import type { AgentUserAnswers } from '@/shared/contracts/agent';
@@ -96,6 +97,7 @@ import {
 import type { PiProviderDocument } from './piProviderDocument';
 import { createPiReplyEdits } from './piReplyEditing';
 import { isPiResponsesFileRejection } from './piResponsesFiles';
+import { createPiSubagentTools } from './piSubagent';
 import { PiToolBudget } from './piToolBudget';
 import {
   PI_WEB_FAILURE_GROUP,
@@ -578,6 +580,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       instructions: stored.instructions,
       initialInstructions: stored.initialInstructions,
       options: { ...stored.options },
+      ...(stored.subagents ? { subagents: true } : {}),
       tools: stored.tools.map((tool) => this.toolTemplate(tool)),
       ...(stored.mcpNamespaces
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
@@ -623,6 +626,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       runtime.ensureConversation({
         sessionId: key,
         revision: seed.revision,
+        ownerTaskId: seed.ownerTaskId as TaskId | undefined,
         agent,
         options: configuration.options,
         configuration: serializePiConfiguration(configuration),
@@ -657,6 +661,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       runtime.forkConversation(fromKey, {
         sessionId: laneKey(seed.lane),
         revision: seed.revision,
+        ownerTaskId: seed.ownerTaskId as TaskId | undefined,
         agent: { ...agent, compaction: agent.compaction ?? null },
         options: configuration.options,
         configuration: serializePiConfiguration(configuration),
@@ -1108,8 +1113,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       const desiredCompaction = agent.compaction ?? null;
       const compactionChanged =
         JSON.stringify(desiredCompaction) !== JSON.stringify(state?.compaction ?? null);
+      // Older child conversations stored the round limit in both Cherry and Pi.
+      const hasLegacyTurnLimit = stored?.maxTurns !== undefined || state?.maxTurns !== undefined;
       signal?.throwIfAborted();
-      if (stored?.version === 1 || extensionsDiffer || compactionChanged) {
+      if (stored?.version === 1 || extensionsDiffer || compactionChanged || hasLegacyTurnLimit) {
         // Update the selected extensions without resetting deferred tools or loaded instructions.
         await runtime.restoreConfiguration(
           key,
@@ -1118,6 +1125,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             ? { ...agent, compaction: desiredCompaction }
             : {
                 extensions: agent.extensions,
+                ...(hasLegacyTurnLimit ? { maxTurns: null } : {}),
                 ...(compactionChanged ? { compaction: desiredCompaction } : {}),
               },
         );
@@ -1304,6 +1312,59 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       });
     }
     this.replaceMcpExtensions(key, mcpExtensions);
+    if (configuration.subagents && this.requirePorts().subagent) {
+      capabilityTools.push(
+        ...createPiSubagentTools(async (command, api, context) => {
+          const signal = requireSignal(context);
+          const identity = await this.taskIdentity(lane, api, context);
+          const ports = this.requirePorts();
+          await ports.assertExecutionAllowed(identity, signal);
+          // A replay can land on either side of the Cherry message reservation.
+          // The memo belongs to this Pi task, even if a provider reuses a tool call ID.
+          const ids = await api.memo(
+            'cherry.subagent',
+            {
+              sessionId: 'id' in command ? command.id : uuid(),
+              userId: uuid(),
+              answerId: uuid(),
+            },
+            context,
+          );
+          const result = await ports.subagent!(
+            identity,
+            { ...ids, taskId: api.taskId, callId: api.callId },
+            command,
+            signal,
+          );
+          const artifacts =
+            !Array.isArray(result) &&
+            command.action !== 'stop' &&
+            result.runs.at(-1)?.state === 'completed'
+              ? result.files.flatMap((file) =>
+                  file.filename
+                    ? [
+                        {
+                          ref: { kind: 'managed-file' as const, fileEntryId: file.fileEntryId },
+                          name: file.filename,
+                          mediaType: file.mediaType,
+                          kind: 'created' as const,
+                        },
+                      ]
+                    : [],
+                )
+              : [];
+          if (artifacts.length) {
+            await ports.admitArtifacts(identity, artifacts, signal);
+            await this.requireRuntime().grantFiles(
+              key,
+              artifacts.map((item) => item.ref.fileEntryId),
+              context,
+            );
+          }
+          return { result, artifacts };
+        }),
+      );
+    }
     const modelId = configuration.model.modelId.trim();
     const capabilities: Extension = {
       ...extension,
@@ -1407,6 +1468,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       },
       // The reserved instructions section renders last; the extension keeps fixed rules first.
       instructions: null,
+      maxTurns: null,
       extensions: [capabilities, ...mcpExtensions, ...(fitImages ? [fitImages] : [])],
       ...(compaction ? { compaction } : {}),
     };
@@ -1434,13 +1496,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             .nativeWebTools?.(input.model, input.options)
             .catch(() => undefined)
         : undefined;
+    const webRoutes = input.webTools
+      ? resolvePiWebToolRoutes(input.webTools, native, input.tools)
+      : undefined;
+    // Preserve the selected native search route on endpoints that reject function tools alongside it.
+    const nativeOnly =
+      !native?.functionToolMixing &&
+      (webRoutes?.search === 'server' || webRoutes?.fetch === 'server');
     return PiConfigurationSchema.parse({
       ...input,
       version: 2,
       tools: input.tools.map(piToolBlueprint),
-      ...(input.webTools
-        ? { webRoutes: resolvePiWebToolRoutes(input.webTools, native, input.tools) }
-        : {}),
+      ...(webRoutes ? { webRoutes } : {}),
+      ...(input.subagents && (input.kind === 'image' || nativeOnly) ? { subagents: false } : {}),
     });
   }
 

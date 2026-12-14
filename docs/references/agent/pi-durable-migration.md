@@ -136,14 +136,41 @@ use ordinary JSON Schema, including its additional-property semantics. Final too
 complete JSON objects after supported string repairs. Truncated input fails validation with
 `argumentsError`, and unoffered tools cannot execute. Error results retain their diagnostics.
 
+## Subagents
+
+A supported standard single-model turn offers five model-only tools for starting, listing,
+messaging, stopping and retrying delegated work. The selected native web route can exclude
+function tools. A child gets its own normal Pi conversation, provider affinity, permission
+checks, managed files and usage attribution. Children cannot delegate.
+A fresh child sees the task prompt. A fork imports the origin branch through the question
+and uses the origin model. A live native continuation or a restored checkpoint already owns
+that history.
+
+Pi owns each new private conversation through the task that created it. A task memo
+keeps the Cherry Session ID and the two message IDs stable across a restart. On replay
+the Host reattaches to the child answer if it exists. If the call was interrupted
+before reservation, the Host can admit it while the parent answer is still open.
+The normal Pi replay policy applies to tools run by the child.
+
+Live controls track active attempts in memory. Independent children run concurrently,
+with no mobile limit on child count or tool rounds. Each follow-up or retry has its own
+answer ID. When Pi requests a continuation after a restart, the Host checks the owner
+and the original call on the current branch. Rebuilding model history from Cherry omits
+delegation calls and their results. There is no startup scan to resubmit past calls.
+
+Stopping an answer cancels its running and queued work, including preflight. Only the
+parent owns background presentation. Questions and approvals still resolve against
+the requesting private session.
+
+The task summary reads the child transcript and its ordinary usage projection. It returns
+the report and managed outputs without copying intermediate tools or billing the parent
+again. Session search and history hide child sessions. Private transcripts survive answer deletion
+and are removed when the parent Session is deleted.
+
 ## Deferred Pi Durable APIs
 
-- **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** A submission can notify a
-  waiting task in its settlement commit, and a nonblocking tool call returns a child task
-  handle the parent can park on. These are foundations for subagents. Mobile needs a product
-  contract for child ownership, cancellation, transcript and usage attribution, and permission
-  inheritance before admitting independently scheduled child work. Code Mode keeps its
-  existing nested-call lifecycle.
+- **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** Code Mode keeps its existing nested-call lifecycle.
+  The Host coordinates private sessions through the original parallel tool calls.
 - **`afterTools` and `onYield` `HookTask`.** These hooks can schedule work at tool-round or
   generation boundaries. Mobile already projects Pi's durable tool and turn results to Cherry.
   A boundary task would need a defined user-visible purpose and ownership for failure, replay,
