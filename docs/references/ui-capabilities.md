@@ -1,0 +1,98 @@
+# UI Capabilities
+
+Find the CherryUI export and import path for a product UI task. See [UI Components](./ui-components.md)
+for ownership and platform behavior, and the [UI package README](../../packages/ui/README.md) for
+props and composition examples.
+
+## Components
+
+Import all entries in this table from `@cherrystudio/ui/components`.
+
+| Use case | Public exports |
+| --- | --- |
+| Buttons and actions | `Button` |
+| Custom press surface with shared press scale and recovery | `TactilePressable` |
+| Press handlers with an animated style or shared scale value | `useTactilePress`, `useTactilePressScale` |
+| In-place content swap keyed by state | `MorphSlot` |
+| Background taps and excluded targets | `BackgroundPressArea`, `BackgroundPressExclusion` |
+| Tags, removable chips, and selectable chips | `Chip` |
+| Check or radio selection marks | `SelectionIndicator` |
+| Native-adapted on/off control | `Switch` |
+| Adjustable values | `Slider` |
+| Field input and field text state | `Input`, `useFieldText` |
+| Labeled text fields and validation | `TextField` |
+| Search input | `SearchField` |
+| Labeled option selection | `SelectField` |
+| Controlled calendar range | `DateRangePicker` |
+| Groups and settings rows | `Section` |
+| Surface shape and tone | `Surface` |
+| Horizontal navigation among peer views | `Tabs` |
+| Floating bottom navigation and its geometry | `BottomTabBar`, `BOTTOM_TAB_BAR_PILL_HEIGHT`, `BOTTOM_TAB_BAR_PILL_WIDTH`, `BOTTOM_TAB_BAR_ROW_HEIGHT` |
+| Path navigation | `Breadcrumbs` |
+| Sheet, host, and bounds for constrained layouts | `BottomSheet`, `BottomSheetProvider`, `BottomSheetBoundsProvider` |
+| Option selection in a sheet | `OptionPickerBottomSheet` |
+| Icon selection in a sheet | `IconPickerBottomSheet` |
+| Declarative blocking dialog | `Dialog` |
+| Imperative alerts, confirmation, and prompts | `Alert`, `useAlert` |
+| Anchored information with measured trigger or supplied anchor | `InfoPopover`, `AnchoredInfoPopover` |
+| Action, popover, and long-press menus | `ActionMenu`, `PopoverMenu`, `ContextMenu`, `ContextMenuExclusion` |
+| Overlay host and navigation | `Portal`, `OverlayNavigationProvider`, `useOverlayNavigation` |
+| Transient outcome or undo feedback | `Toast`, `useToast` |
+| Scroll and tap arbitration | `ScrollInteractionBoundary` |
+| Scroll edge fades and blur | `ScrollShadow`, `ProgressiveBlur` |
+| Return-to-bottom action and layout size | `ScrollToBottomButton`, `scrollToBottomButtonSize` |
+| Expandable content and disclosure indicator | `DisclosureContent`, `DisclosureChevron` |
+| Drag reordering and scroll integration | `Sortable`, `useSortableScrollController` |
+| Sortable geometry and gesture calculations | `computeDropSlotDelta`, `computeRubberBandOffset`, `computeSiblingShift`, `computeSlotMetrics`, `computeTargetIndex`, `exceedsDragSlop`, `computeAutoScrollDelta` |
+| Sortable gesture and scroll thresholds | `SORTABLE_DRAG_SLOP`, `SORTABLE_LONG_PRESS_MS`, `SORTABLE_AUTO_SCROLL_EDGE`, `SORTABLE_AUTO_SCROLL_MAX_SPEED` |
+| Sortable visual feedback | `SORTABLE_LIFT_SCALE`, `SORTABLE_RUBBER_BAND_OVERSHOOT`, `SORTABLE_CHROME_DIM_OPACITY`, `SORTABLE_SIBLING_DIM_OPACITY` |
+| Composer and presentation hooks | `Composer`, `useComposerDockLayout`, `useComposerExpansion`, `useComposerMenu` |
+| Composer layout and keyboard clearance | `COMPOSER_MAX_TEXT_HEIGHT`, `composerContentGap`, `getComposerActionCenterOffset`, `getComposerBottomPadding`, `getComposerKeyboardStickyOffset` |
+| Markdown and code rendering | `MarkdownText`, `MarkdownStyleProvider`, `CodeBlock` |
+| Message part presentation and value formatting | `MessagePart`, `formatMessagePartValue`, `hasMessagePartValue` |
+| Empty, loading, and error states | `ContentState` |
+| Loading indicators and placeholders | `Spinner`, `Skeleton`, `ShimmerText`, `TextAnimation` |
+| Activity and generation visuals | `DotMatrixSquare2`, `DotMatrixSquare6`, `DotMatrixSquare19`, `DotMatrixSquare20`, `ImageGenerationLoader`, `PrismSweep` |
+| Identity image, fallback, and badge | `Avatar` |
+| Image display, crop editor, and preview controls | `Image`, `ImageEditor`, `ImagePreviewToolbar` |
+| File and folder row | `FileBrowserRow` |
+| Inline attachment and file preview, plugins, and native open | `FileAttachmentPreview`, `FilePreview`, `FilePreviewPluginProvider`, `openFilePreview` |
+| Small ordered preview stack | `CardStack` |
+| Locked control marking, grouping, and appearance | `LockedMark`, `LockedTrigger`, `LockedGroup`, `LockedGroupSlice`, `LockedAppearanceProvider`, `useIsInLockedGroup` |
+
+## Motion
+
+Import all entries in this table from `@cherrystudio/ui/motion`. Pair a shared curve and duration for
+the gesture, or choose a spring for physics-based settling. The [Design Spec](../../DESIGN.md#motion)
+defines the tactile, morph, spatial, and ambient tiers.
+
+| Use case | Public exports |
+| --- | --- |
+| Timing curves for progress, arrivals, morphs, and sheets | `easing` |
+| Springs for presses, morphs, snap targets, and gentle entrances | `spring` |
+| Timing presets for micro-state swaps, fades, and transitions | `duration` |
+| Press-in scale, timing, and spring recovery | `pressMotion` |
+| Pulse and shimmer timing for active progress | `ambientMotion` |
+| Timing and easing for continuous glyph highlights | `shimmerTextMotion` |
+
+## Motion Preferences
+
+Import from `@cherrystudio/ui/motion-preferences`.
+
+| Use case | Public exports |
+| --- | --- |
+| Track the system Reduce Motion setting live and stay static during the initial native read | `useLiveReducedMotion` |
+| Run ambient motion only while caller activity, app foreground, and system preference allow it | `useAmbientMotion` |
+
+## Haptics
+
+Import from `@cherrystudio/ui/haptics`. Use selection, light, or medium for interaction feedback,
+and success, warning, or error for a confirmed outcome.
+
+| Use case | Public exports |
+| --- | --- |
+| Trigger a haptic from a semantic intent value | `triggerHaptic` |
+| Call a named semantic haptic directly, such as `haptics.selection()` | `haptics` |
+
+Static UI, motion, haptics, and platform-boundary rules are enforced by `pnpm lint` and
+`pnpm ui:check-boundaries`. Update the **Public exports** cells above when any entry point changes.

@@ -6,7 +6,8 @@ boundaries live in [UI Components](../references/ui-components.md).
 
 ## Start With CherryUI
 
-Search `@cherrystudio/ui/components` and read `packages/ui/README.md` before creating a product
+Check [UI Capabilities](../references/ui-capabilities.md) first for the public export map and
+guardrails, then read the relevant section of `packages/ui/README.md` before creating a product
 interaction primitive. Product code imports shared components from the component-only entry point:
 
 ```tsx
@@ -123,6 +124,7 @@ follow live progress, or needs to take action:
     and in-place confirmations are not duplicated by toasts.
   - **Graceful degradation:** reduced-motion and silent-haptic modes remain complete, operable, and
     self-explanatory, with target-specific adaptation owned by the interaction component.
-- Visual changes are inspected in light and dark themes on a device.
-- iOS device work in parallel worktrees follows
-  [Parallel Device Testing](./parallel-device-testing.md).
+- **Visual self-verification:** when authorized for device runs, exercise changed flows with
+  `pnpm verify:device run --flow <flow>` (bare `pnpm verify:device` only prints help; see
+  [Parallel Device Testing](./parallel-device-testing.md)) across Light, Dark, and Reduce Motion —
+  check clipping/alpha leaks, z-index occlusion, contrast, micro-copy noise, and theme parity.
