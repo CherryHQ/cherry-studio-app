@@ -911,6 +911,7 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
 });
 
 it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const onComposerHiddenChange = jest.fn();
   const unregisterHideDock = jest.fn();
   const registerHideDock = jest.fn(() => unregisterHideDock);
   const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
@@ -925,6 +926,7 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
           <QueryClientProvider client={queryClient}>
             <ConversationInteractionHost
               composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              onComposerHiddenChange={onComposerHiddenChange}
               isSheet={isSheet}
               sessionId={sessionId}
               snapshot={test.snapshot}
@@ -947,10 +949,12 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
   test.update({ ...test.snapshot, interactions: pendingInteractions });
   await renderWithNavShell();
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(true);
   expect(registerHideDock).toHaveBeenCalledTimes(1);
   expect(unregisterHideDock).not.toHaveBeenCalled();
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(false);
   expect(unregisterHideDock).toHaveBeenCalledTimes(1);
 
   await act(async () => findByTestID('interaction-dock-expand').props.onPress());

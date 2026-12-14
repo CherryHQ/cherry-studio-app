@@ -54,6 +54,7 @@ import {
 } from './components/ChatWorkspace';
 import { ConversationInteractionHost } from './components/ConversationInteractionDock';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
+import { ChatDraftAvailableContext } from './context/ChatDraftContext';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
 import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
@@ -70,6 +71,7 @@ import {
 } from './runtime';
 import { resolveMessageModel, toAgentMessageDisplayParts } from './runtime/agentMessageProjection';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/ChatShareControls';
+import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import type { ChatShareTarget } from './share/chatShareTarget';
 
@@ -99,12 +101,21 @@ function ChatRouteContent() {
 function ChatComposerDropArea({
   children,
   enabled,
+  hidden,
 }: {
   children: React.ReactNode;
   enabled: boolean;
+  hidden: boolean;
 }) {
   const { editing } = useChatEditing();
-  return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
+  const selecting = useIsChatShareSelecting();
+  return (
+    <ComposerDropArea enabled={enabled && !editing}>
+      <ChatDraftAvailableContext value={enabled && !editing && !selecting && !hidden}>
+        {children}
+      </ChatDraftAvailableContext>
+    </ComposerDropArea>
+  );
 }
 
 function ChatScreenFocusObserver({
@@ -134,6 +145,7 @@ function ResolvedChatContent({
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
+  const [composerHidden, setComposerHidden] = useState(false);
   const [focusSource] = useState(() => createComposerValue(false));
   const [subscriptionModelSource] = useState(() =>
     createComposerValue<ChatSubscriptionModelChoice | undefined>(undefined),
@@ -449,7 +461,7 @@ function ResolvedChatContent({
               <PolicyScope policy={agentPolicy(agent.agent)}>
                 {/* A drop without a composer could import files with nothing to attach
                 them to, so the area refuses sessions in preview and error states. */}
-                <ChatComposerDropArea enabled={hasComposer}>
+                <ChatComposerDropArea enabled={hasComposer} hidden={composerHidden}>
                   {!isPreview && sessionId && session.data && !session.error ? (
                     <InterruptedSessionTracker
                       sessionId={sessionId}
@@ -536,6 +548,7 @@ function ResolvedChatContent({
                   {hasComposer ? (
                     <ChatShareComposerGuard>
                       <ConversationInteractionHost
+                        onComposerHiddenChange={setComposerHidden}
                         composerDockProps={composerDockProps}
                         sessionId={sessionId}
                         snapshot={interactionSnapshot}

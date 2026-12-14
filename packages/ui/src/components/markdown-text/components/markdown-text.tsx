@@ -65,7 +65,7 @@ export type MarkdownSelectionAction = {
 };
 
 export type MarkdownBlockRenderer = (block: {
-  /** Opening fence offset within this Markdown body. */
+  /** Stable per-language fence ordinal within this Markdown body. */
   blockKey: string;
   source: string;
   fallback: ReactElement;

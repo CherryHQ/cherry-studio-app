@@ -417,7 +417,7 @@ describe('MarkdownText', () => {
       />,
     );
     expect(renderBlock).toHaveBeenCalledWith(
-      expect.objectContaining({ blockKey: String(first.length), source: 'unknown()\n' }),
+      expect.objectContaining({ blockKey: 'block:openui-lang:0', source: 'unknown()\n' }),
     );
     expect(
       renderer.root.findAllByType('EnrichedMarkdownText').map((text) => text.props.markdown),
