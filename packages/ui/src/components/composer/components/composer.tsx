@@ -13,7 +13,7 @@ import {
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
-import { ComposerDock } from './composer-dock';
+import { ComposerClearance, ComposerDock } from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
@@ -150,6 +150,7 @@ export const Composer = Object.assign(ComposerRoot, {
   Action: ComposerAction,
   Collapsible: ComposerCollapsible,
   Dock: ComposerDock,
+  Clearance: ComposerClearance,
   Editor: ComposerEditor,
   EditorAccessories: ComposerEditorAccessories,
   EditorLeading: ComposerEditorLeading,

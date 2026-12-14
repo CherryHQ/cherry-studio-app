@@ -21,7 +21,7 @@ imports here remain available alongside the dedicated entry points below.
 | Background taps and excluded targets | `BackgroundPressArea`, `BackgroundPressExclusion` |
 | Tags, removable chips, and selectable chips | `Chip` |
 | Check or radio selection marks | `SelectionIndicator` |
-| Single selection in cards and custom layouts | `RadioGroup` |
+| Single selection in cards, custom layouts and compact segmented choices | `RadioGroup` |
 | Native-adapted on/off control | `Switch` |
 | Adjustable values and bounded discrete steps | `Slider`, `Stepper` |
 | Field input, numeric draft entry and field text state | `Input`, `NumericInput`, `useFieldText` |
@@ -61,7 +61,7 @@ imports here remain available alongside the dedicated entry points below.
 | Sortable geometry and gesture calculations | `computeDropSlotDelta`, `computeRubberBandOffset`, `computeSiblingShift`, `computeSlotMetrics`, `computeTargetIndex`, `exceedsDragSlop`, `computeAutoScrollDelta` |
 | Sortable gesture and scroll thresholds | `SORTABLE_DRAG_SLOP`, `SORTABLE_LONG_PRESS_MS`, `SORTABLE_AUTO_SCROLL_EDGE`, `SORTABLE_AUTO_SCROLL_MAX_SPEED` |
 | Sortable visual feedback | `SORTABLE_LIFT_SCALE`, `SORTABLE_RUBBER_BAND_OVERSHOOT`, `SORTABLE_CHROME_DIM_OPACITY`, `SORTABLE_SIBLING_DIM_OPACITY` |
-| Composer and presentation hooks | `Composer`, `useComposerDockLayout`, `useComposerExpansion`, `useComposerMenu` |
+| Composer, clearance above an expanding editor and presentation hooks | `Composer`, `useComposerDockLayout`, `useComposerExpansion`, `useComposerMenu` |
 | Composer layout and keyboard clearance | `COMPOSER_MAX_TEXT_HEIGHT`, `composerContentGap`, `getComposerActionCenterOffset`, `getComposerBottomPadding`, `getComposerKeyboardStickyOffset` |
 | Markdown and code rendering | `MarkdownText`, `MarkdownStyleProvider`, `CodeBlock` |
 | Message part presentation and value formatting | `MessagePart`, `formatMessagePartValue`, `hasMessagePartValue` |
@@ -91,6 +91,10 @@ imports here remain available alongside the dedicated entry points below.
 | Scrolling trees, selection, search and drawer actions | `Drawer`, `useDrawerBranchLayoutRefresh`, `useDrawerBranchTransition` |
 | Native and inline toolbar actions, titles and batch controls | `Toolbar`, `HeaderIconButton` |
 | Bottom, trailing and permanent navigation with drag previews, status, module badges, pin actions and gesture cancellation | `NavigationDock`, `useDockDragGesture`, `sameDockDragMetrics` |
+| Pending actions, step navigation, numbered choices, compact answers and lazy details | `InteractionCard`, `TextChange` |
+| Position empty or unavailable content over a resting or expanding editor | `getComposerExtraBottomOffset` |
+| Offer labeled stops above an editor with a gauge trigger, gesture preview, keyboard overlay and reversible dismissal | `EffortPicker` |
+| Render a deep-imported app icon with a semantic size and foreground tone, including the message toolbar and button slots | `Glyph` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -154,6 +158,7 @@ for measurements and native styles.
 | Shared rail and drawer action geometry | `drawerMetrics` |
 | Toolbar clearance, identity constraints and stable selection insets | `toolbarMetrics`, `useToolbarIdentityWidth`, `getSelectionListInset` |
 | Navigation rail widths, bottom padding and overlay clearance | `dockMetrics`, `resolveFloatingDockBottomPadding`, `resolveFloatingDockClearance` |
+| Reserve consistent loading, empty and error space in a page, sheet, panel or row | `StateRegion` |
 
 ## Motion
 
@@ -215,6 +220,10 @@ when a component already owns the color.
 
 Import `useCommittedCallback` from `@cherrystudio/ui/utils` when a stable gesture or native
 handler must read the latest committed callback without replacing the recognizer.
+
+Use `useNextFrame` from `@cherrystudio/ui/utils` for cancellable layout work or
+`useAfterNextFrame` to react once when a condition becomes active. Both cancel pending work
+on unmount.
 
 ## Enforcement
 

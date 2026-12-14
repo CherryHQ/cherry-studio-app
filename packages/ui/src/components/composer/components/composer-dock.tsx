@@ -313,3 +313,48 @@ function ComposerDockFade({
     </Animated.View>
   );
 }
+
+const clearanceClasses = {
+  fill: 'flex-1',
+  greeting: 'flex-1 items-center justify-center px-6',
+  empty: 'flex-1 items-center justify-center px-8',
+  notice: 'flex-1 justify-center gap-3 px-8',
+} as const;
+
+type ComposerClearanceProps = PropsWithChildren<{
+  layout?: 'fill' | 'greeting' | 'empty' | 'notice';
+  /** Space kept above the floating composer's compact height. */
+  contentBottomInset?: number;
+}>;
+
+/** A centered state that stays above the floating composer without rerendering as it resizes. */
+export function ComposerClearance({
+  children,
+  layout = 'fill',
+  contentBottomInset = 0,
+}: ComposerClearanceProps) {
+  const composer = useComposerExpansion()?.meta;
+  const composerInset = composer?.contentInset;
+  const dockLift = composer?.dockLift;
+  const liveDockHeight = composer?.compactDockHeight;
+  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
+  const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
+  // Match the live dock top while holding layout padding steady through the editor morph.
+  const style = useAnimatedStyle(() => {
+    const settledHeight = composerInset?.get() ?? 0;
+    const lift =
+      dockLift?.get() ??
+      Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
+    const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
+    return {
+      paddingBottom: contentBottomInset + settledHeight,
+      transform: [{ translateY: -(lift + heightDelta) / 2 }],
+    };
+  });
+
+  return (
+    <Animated.View className={clearanceClasses[layout]} style={style}>
+      {children}
+    </Animated.View>
+  );
+}

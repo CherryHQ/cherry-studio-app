@@ -14,7 +14,7 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
 | `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
-| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, text and scale helpers |
+| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, text and scale helpers |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
 Existing material and motion components remain available through `@cherrystudio/ui/components`.
@@ -151,6 +151,11 @@ actions. Keep list padding stable during selection with `getSelectionListInset` 
 `dockMetrics` shares initial bar heights and rail widths. Use `resolveFloatingDockBottomPadding`
 when placing the bar. `resolveFloatingDockClearance` returns additional space above the existing
 safe-area inset. Pass the measured row height once it is available.
+
+`StateRegion` reserves the same space when switching between loading, empty or error content.
+Choose `flow` in a list, `fill` for an available viewport, `center` to constrain both axes or
+`cover` for a temporary opaque overlay. `PageContainer` can paint the page or card surface
+without changing the screen gutter.
 
 ## Components
 
@@ -1418,6 +1423,38 @@ per destination, including a detached source until release. `.Wide` holds a perm
 `useDockDragGesture` handles arming, movement thresholds and cancellation. Keep the live coordinates
 in shared values. Check `sameDockDragMetrics` before publishing changes to the drop target.
 The caller persists confirmed changes.
+
+### Pending interactions
+
+`InteractionCard` owns the keyboard spacer, bounded content, action area and focus tracking.
+Use `.ComposerSlot` to hide an editor while keeping its native buffer mounted and `.ComposerStack`
+to reintroduce a collapsed banner. Pass the request identity to `.Preview` with a lazy render
+function. Only the active request can show its expanded details. `TextChange` takes the original
+and replacement values, the reason and localized labels. An absent or empty replacement denotes removal.
+
+Use `RadioGroup.Segments` for a short mutually exclusive choice, including an unanswered yes/no
+question. Set `allowDeselect` for an optional choice. A switch represents a known boolean value.
+Keep validation, the interpretation of cleared values and submission in the caller.
+
+`Composer.Clearance` reserves the settled dock inset and translates content with the keyboard
+and expansion. `getComposerExtraBottomOffset` accounts for any resting navigation clearance beyond
+the dock’s own bottom padding.
+
+### Effort picker
+
+Wrap the existing editor in `EffortPicker` and place `EffortPicker.Trigger` in its toolbar.
+The app supplies an ordered list of translated options, the committed value, editing scope and a
+route-aware `BackHandler` when needed. A drag previews each stop. Only a successful release
+commits, and changing scope invalidates an old gesture without replacing the draft.
+See [interaction and geometry](src/components/effort-picker/README.md).
+
+### Icons and nested copy
+
+Use `Glyph` with one deep import from `@cherrystudio/app-icons/icons/*`. Use `size="inherit"`
+inside a button that provides icon size and tint, and `size="message"` for the fixed message
+action strip. A tone overrides only the tint. Brand artwork remains an image.
+`Typography.Span` inherits nested text styles. `fit="compress"` lets a text or flow shrink
+beside fixed controls without claiming the remaining row.
 
 ## Motion
 

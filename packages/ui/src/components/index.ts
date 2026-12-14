@@ -67,14 +67,17 @@ export type { ChipLabelProps, ChipRemovableProps, ChipSelectableProps, ChipTagPr
 export {
   COMPOSER_MAX_TEXT_HEIGHT,
   Composer,
-  composerContentGap,
-  getComposerActionCenterOffset,
-  getComposerBottomPadding,
-  getComposerKeyboardStickyOffset,
   useComposerDockLayout,
   useComposerExpansion,
   useComposerMenu,
 } from './composer';
+export {
+  composerContentGap,
+  getComposerActionCenterOffset,
+  getComposerBottomPadding,
+  getComposerExtraBottomOffset,
+  getComposerKeyboardStickyOffset,
+} from './composer/utils/composer-dock-layout';
 export type {
   ComposerActionProps,
   ComposerCollapsibleProps,
@@ -430,3 +433,9 @@ export type {
   NavigationDockItem,
   NavigationDockProps,
 } from './navigation-dock/types';
+export { InteractionCard } from './interaction-card';
+export { TextChange } from './interaction-card/text-change';
+export { EffortPicker } from './effort-picker/effort-picker';
+export type { EffortPickerProps } from './effort-picker/effort-picker';
+export { Glyph } from './typography/glyph';
+export type { GlyphProps } from './typography/glyph';
