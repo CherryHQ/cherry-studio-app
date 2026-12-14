@@ -34,7 +34,10 @@ jest.mock('expo-router', () => ({ usePreventRemove: jest.fn() }));
 jest.mock('expo-router/react-navigation', () => ({
   useHeaderHeight: () => mockReportedHeaderHeight,
 }));
-jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
+jest.mock('@cherrystudio/ui/layout', () => ({
+  ...jest.requireActual('@cherrystudio/ui/layout'),
+  SelectionFooter: 'SelectionFooter',
+}));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));
@@ -136,6 +139,6 @@ describe('PaintingImageSelection', () => {
     expect(buttons).toHaveLength(2);
     expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'footer', variant: 'tonal' });
     expect(buttons[1].props).toMatchObject({ disabled: true, shape: 'pill', size: 'footer' });
-    expect(renderer.root.findAllByType('EdgeScrim' as never)).toHaveLength(1);
+    expect(renderer.root.findAllByType('SelectionFooter' as never)).toHaveLength(1);
   });
 });

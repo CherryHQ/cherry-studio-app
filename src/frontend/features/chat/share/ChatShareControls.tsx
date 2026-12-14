@@ -3,18 +3,16 @@ import {
   BackgroundPressExclusion,
   Button,
   SelectionIndicator,
+  SelectionExcerpt,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
-import { memo, type PropsWithChildren, useState } from 'react';
+import { Inline, ContentStack, SelectionFooter } from '@cherrystudio/ui/layout';
+import { memo, type PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useResolveClassNames } from 'uniwind';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { useChatMessageRow } from '../components/ChatWorkspace/context/ChatMessageRowContext';
 import { useChatShareDragRow } from './ChatShareDragSelection';
@@ -56,8 +54,6 @@ export const ChatShareSelectionControls = memo(function ChatShareSelectionContro
 function ActiveChatShareSelectionControls() {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
-  const background = useThemeColor('chat-background');
-  const { backgroundColor: clearBackground } = useResolveClassNames('bg-chat-background/0');
   const { isEditing, isSharing, isSelectingAll, allSelected } = useChatShareSelectionState();
   const { cancelSelection, confirmSelection, toggleAll } = useChatShareSelectionActions();
   const { onHeightChange } = useChatShareFooterHeight();
@@ -65,17 +61,7 @@ function ActiveChatShareSelectionControls() {
   useFocusedBackPress(cancelSelection, isEditing);
   if (!isEditing) return null;
   return (
-    <View
-      className="absolute right-0 bottom-0 left-0 px-4 pt-7"
-      onLayout={({ nativeEvent }) => onHeightChange(nativeEvent.layout.height)}
-      style={{ paddingBottom: Math.max(bottom, 12) }}
-    >
-      <EdgeScrim
-        colors={[clearBackground ?? 'transparent', background, background]}
-        locations={[0, 0.38, 1]}
-        pointerEvents="none"
-        style={StyleSheet.absoluteFill}
-      />
+    <SelectionFooter bottomInset={bottom} onHeightChange={onHeightChange} tone="transcript">
       <BackgroundPressExclusion>
         <Inline gap="item">
           <Button
@@ -101,7 +87,7 @@ function ActiveChatShareSelectionControls() {
           </ContentStack>
         </Inline>
       </BackgroundPressExclusion>
-    </View>
+    </SelectionFooter>
   );
 }
 
@@ -191,41 +177,6 @@ function ActiveMessageSelection({
           )}
         </ContentStack>
       </BackgroundPressArea>
-    </View>
-  );
-}
-
-function SelectionExcerpt({ children, selected }: PropsWithChildren<{ selected: boolean }>) {
-  const [isClipped, setIsClipped] = useState(false);
-  const limit = 234;
-  return (
-    <View style={{ maxHeight: limit, overflow: 'hidden' }}>
-      <View onLayout={({ nativeEvent }) => setIsClipped(nativeEvent.layout.height > limit)}>
-        {children}
-      </View>
-      {isClipped ? <SelectionExcerptFade selected={selected} /> : null}
-    </View>
-  );
-}
-
-function SelectionExcerptFade({ selected }: { selected: boolean }) {
-  const [background, selection] = useThemeColor(['chat-background', 'secondary']);
-  const { backgroundColor: clearBackground } = useResolveClassNames('bg-chat-background/0');
-  const { backgroundColor: clearSelection } = useResolveClassNames('bg-secondary/0');
-  return (
-    <View pointerEvents="none" className="absolute right-0 bottom-0 left-0 h-14">
-      <EdgeScrim
-        colors={[clearBackground ?? 'transparent', background]}
-        pointerEvents="auto"
-        style={StyleSheet.absoluteFill}
-      />
-      {selected ? (
-        <EdgeScrim
-          colors={[clearSelection ?? 'transparent', selection]}
-          pointerEvents="auto"
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
     </View>
   );
 }

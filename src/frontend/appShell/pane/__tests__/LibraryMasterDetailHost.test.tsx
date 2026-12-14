@@ -15,7 +15,7 @@ const mockToggleCollapsed = jest.fn(() => {
 const mockReportWidth = jest.fn();
 
 jest.mock('@cherrystudio/app-icons/icons/folder-open', () => () => null);
-jest.mock('@/frontend/appShell/icons/SidebarExpandIcon', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/sidebar-expand', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const Node = ({ children }: { children?: ReactNode; testID?: string }) =>

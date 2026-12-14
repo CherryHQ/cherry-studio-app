@@ -1,3 +1,4 @@
+import { drawerMetrics } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import type { LegacyPanGesture } from 'react-native-gesture-handler';
@@ -12,19 +13,18 @@ import {
   useNavigationShellVisibility,
 } from '@/frontend/appShell/navigationShell/state';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { appSidebar } from '@/frontend/utils/constants';
 
 import { resolveSidebarDrawer, resolveSidebarOverlayWidth } from '../resolveSidebarColumn';
 import { useSidebarColumn } from '../SidebarColumn';
 
 // Module-level so the drawer's memoized pan gesture is not rebuilt per render.
 // The swipe commits after native horizontal scroll surfaces in chat have had
-// their chance to claim the touch (see appSidebar.swipeActivationDistance). The
+// their chance to claim the touch (see drawerMetrics.swipeActivationDistance). The
 // vertical fail distance scales with it so the accepted swipe angle stays the
 // same as the library default; vertical intent is already claimed earlier by
 // the message list.
 function configureDrawerGesture(gesture: LegacyPanGesture) {
-  const distance = appSidebar.swipeActivationDistance;
+  const distance = drawerMetrics.swipeActivationDistance;
   return gesture.activeOffsetX([-distance, distance]).failOffsetY([-distance, distance]);
 }
 

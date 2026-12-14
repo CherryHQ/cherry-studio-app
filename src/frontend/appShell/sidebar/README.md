@@ -44,7 +44,7 @@ leading edge, so a trailing safe area such as an iPhone Duo's status bar never r
 theme-colored translucent layer covers the full width behind the profile row through the bottom
 safe area, with a soft fade above the row. It keeps scrolling rows subdued on Android and layers
 over the existing progressive blur on iOS.
-`useSidebarHeaderTop` places the title row below the top safe area, except where the chat header
+`Drawer.Header` places the title row below the top safe area, except where the chat header
 fills that inset (an upright iPhone Duo inner display) or keeps its own margin below a zero inset
 (the same display on its side); there the row centers on the header's controls.
 
@@ -86,7 +86,7 @@ time and id so new replies do not move sibling nodes. Collapsing it releases the
 Root groups are paginated by the family's latest activity. A lightweight root-first path read
 restores the selected conversation's ancestors when the drawer opens, including ancestors outside
 the loaded pages. It never loads transcripts. Relationship rails use the ordinary row's measured
-height and retain 12-point indentation for every generation. `SidebarBranchScrollView` owns the
+height and retain 12-point indentation for every generation. `Drawer.Body` owns the
 vertical viewport and measures mounted rows against its native content view after layout changes;
 the catalog's actual depth supplies their horizontal coordinates. As a row crosses the visible top
 edge below the floating header, the common offset interpolates toward the next row's depth. Text,
@@ -136,7 +136,7 @@ existing bottom padding keeps the final conversation reachable above the dock.
 The drawer title names whose chats it shows: "Cherry Studio" for this phone (unifying local and overlaid enterprise Team chats under one phone source), or the selected
 desktop's name. The name always reads in full and never ends in an ellipsis: a long one shrinks
 from 24 to at most 18 points, and one that still overflows is clipped and scrolls by in a single
-marquee lap each time the drawer opens or the name changes (`SidebarTitle` documents the motion;
+marquee lap each time the drawer opens or the name changes (`Drawer.Title` documents the motion;
 reduced motion keeps it still). Without a paired desktop (`connections.length === 0`) it stays plain text with no switcher chevron. Once any desktop is saved, a centered
 disclosure chevron follows it and tapping opens a native menu listing "Cherry Studio" first, then
 every saved desktop, with a separate "Manage devices" entry that opens Device Connections; pairing,
@@ -194,5 +194,5 @@ summary to the caller without closing a drawer or mounting rename/delete/multise
 The ordinary sidebar retains its full-row expansion and management behavior. The name and
 arrow are sibling press targets; scroll cancellation remains with Gesture Handler and the shared
 scroll interaction boundary. The picker changes neither row typography nor the avatar/text columns.
-Its caller owns scrolling; without `SidebarBranchScrollView`, the shared row frames keep their
+Its caller owns scrolling; without `Drawer.Body`, the shared row frames keep their
 ordinary static indentation and do not acquire the drawer's automatic horizontal following.

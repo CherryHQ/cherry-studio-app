@@ -1,7 +1,5 @@
-import { Button, Typography } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import { Button, RecoveryNotice } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { Availability } from '@/frontend/appShell/conversation';
 
@@ -53,13 +51,13 @@ export function resolveConversationStatusActions(
 /** Source presentation only; action admission is checked by each bound action. */
 export function ConversationStatus({
   availability,
-  className,
+  placement,
   onRepair,
   onOpenDeviceSettings,
   onReconnect,
 }: {
   availability: Availability;
-  className?: string;
+  placement?: 'drawer' | 'page';
   onRepair(): void;
   onOpenDeviceSettings?: () => void;
   onReconnect?: () => void;
@@ -76,43 +74,42 @@ export function ConversationStatus({
   );
   const hasActions = showRepair || showReconnect || showOpenDeviceSettings;
   return (
-    <View
-      className={cn(
-        'flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-2',
-        className,
+    <RecoveryNotice
+      variant="actions"
+      placement={placement}
+      message={t(
+        connectionMessage ??
+          (showRepair
+            ? 'remoteAgent.pairAgain'
+            : availability.reason === 'upgrade-required'
+              ? 'remoteAgent.upgradeRequired'
+              : availability.reason === 'synchronizing'
+                ? 'remoteAgent.connecting'
+                : 'remoteAgent.disconnected'),
       )}
-    >
-      <Typography.Description fit="remaining" numberOfLines={2}>
-        {t(
-          connectionMessage ??
-            (showRepair
-              ? 'remoteAgent.pairAgain'
-              : availability.reason === 'upgrade-required'
-                ? 'remoteAgent.upgradeRequired'
-                : availability.reason === 'synchronizing'
-                  ? 'remoteAgent.connecting'
-                  : 'remoteAgent.disconnected'),
-        )}
-      </Typography.Description>
-      {hasActions ? (
-        <View className="max-w-full shrink-0 flex-row flex-wrap items-center gap-1">
-          {showRepair ? (
-            <Button size="sm" variant="ghost" onPress={onRepair}>
-              <Button.Label numberOfLines={1}>{t('remoteAgent.repair')}</Button.Label>
-            </Button>
-          ) : null}
-          {showReconnect && onReconnect ? (
-            <Button size="sm" variant="ghost" onPress={onReconnect}>
-              <Button.Label numberOfLines={1}>{t('remoteAgent.reconnect')}</Button.Label>
-            </Button>
-          ) : null}
-          {showOpenDeviceSettings && onOpenDeviceSettings ? (
-            <Button size="sm" variant="ghost" onPress={onOpenDeviceSettings}>
-              <Button.Label numberOfLines={1}>{t('settings.deviceConnections.title')}</Button.Label>
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
+      actions={
+        hasActions ? (
+          <>
+            {showRepair ? (
+              <Button size="sm" variant="ghost" onPress={onRepair}>
+                <Button.Label numberOfLines={1}>{t('remoteAgent.repair')}</Button.Label>
+              </Button>
+            ) : null}
+            {showReconnect && onReconnect ? (
+              <Button size="sm" variant="ghost" onPress={onReconnect}>
+                <Button.Label numberOfLines={1}>{t('remoteAgent.reconnect')}</Button.Label>
+              </Button>
+            ) : null}
+            {showOpenDeviceSettings && onOpenDeviceSettings ? (
+              <Button size="sm" variant="ghost" onPress={onOpenDeviceSettings}>
+                <Button.Label numberOfLines={1}>
+                  {t('settings.deviceConnections.title')}
+                </Button.Label>
+              </Button>
+            ) : null}
+          </>
+        ) : null
+      }
+    />
   );
 }

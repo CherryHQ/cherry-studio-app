@@ -10,15 +10,19 @@ import {
   EmptyIllustration,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { layoutWidths, PageContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
+import {
+  layoutWidths,
+  PageContainer,
+  ContentStack,
+  Inline,
+  SelectionFooter,
+} from '@cherrystudio/ui/layout';
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useResolveClassNames } from 'uniwind';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
@@ -100,7 +104,6 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const contentWidth = Math.max(0, galleryWidth - pageEdge * 2);
   const columnWidth = Math.max(1, (contentWidth - columnGap * (columns - 1)) / columns);
   const backgroundColor = useThemeColor('background');
-  const { backgroundColor: clearBackground } = useResolveClassNames('bg-background/0');
   const boards = usePaintingBoards();
   const { cards } = usePaintingBoardCards(boards.boards);
   const boardIds = useMemo(() => cards.map((card) => card.board.id), [cards]);
@@ -228,17 +231,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
         />
       </ScrollShadow>
       {isEditing ? (
-        <View
-          className="absolute right-0 bottom-0 left-0 px-4 pt-7"
-          onLayout={({ nativeEvent }) => setSelectionFooterHeight(nativeEvent.layout.height)}
-          style={{ paddingBottom: Math.max(bottom, 12) }}
-        >
-          <EdgeScrim
-            colors={[clearBackground ?? 'transparent', backgroundColor, backgroundColor]}
-            locations={[0, 0.38, 1]}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-          />
+        <SelectionFooter bottomInset={bottom} onHeightChange={setSelectionFooterHeight}>
           <Inline gap="item">
             <Button
               disabled={isSharing || boardIds.length === 0}
@@ -261,7 +254,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
               </Button>
             </ContentStack>
           </Inline>
-        </View>
+        </SelectionFooter>
       ) : null}
     </>
   );

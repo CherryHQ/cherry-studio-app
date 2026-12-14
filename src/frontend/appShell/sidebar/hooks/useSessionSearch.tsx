@@ -1,16 +1,13 @@
-import MessageCircleIcon from '@cherrystudio/app-icons/icons/message-circle';
-import { Typography, EmptyIllustration } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { Drawer, EmptyIllustration } from '@cherrystudio/ui/components';
 import * as Crypto from 'expo-crypto';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search';
 import { useApiClient } from '@/frontend/data';
+import { getSearchHighlightSegments } from '@/frontend/utils/searchHighlight';
 
-import { HighlightedText } from '../components/HighlightedText';
 import { searchSessions, type SessionSearchResult } from './sessionSearch';
 
 /** The conversation search shared by the `/search` page and the wide sidebar's search column. */
@@ -101,30 +98,17 @@ function SessionSearchResultRow({
       ? result.item.snippet
       : new Date(result.item.lastActivityAt).toLocaleString(i18n.language);
 
-  return (
-    <View className="flex-row items-center gap-4 py-3">
-      <View className="size-11 items-center justify-center rounded-xl border border-border">
-        <MessageCircleIcon className="size-6 text-foreground" />
-      </View>
-      <ContentStack gap="detail" size="fill">
-        <HighlightedText
-          className="text-base text-foreground"
-          mode={result.kind === 'session' ? 'literal' : undefined}
-          numberOfLines={1}
-          query={query}
-          text={title}
-        />
-        {result.kind === 'message' ? (
-          <HighlightedText
-            className="text-muted-foreground text-sm"
-            numberOfLines={2}
-            query={query}
-            text={subtitle}
-          />
-        ) : (
-          <Typography.Description numberOfLines={2}>{subtitle}</Typography.Description>
-        )}
-      </ContentStack>
-    </View>
+  const titleMatch = useMemo(
+    () =>
+      query
+        ? getSearchHighlightSegments(title, query, result.kind === 'session' ? 'literal' : 'terms')
+        : title,
+    [query, result.kind, title],
   );
+  const description = useMemo(
+    () =>
+      result.kind === 'message' && query ? getSearchHighlightSegments(subtitle, query) : subtitle,
+    [query, result.kind, subtitle],
+  );
+  return <Drawer.Result title={titleMatch} description={description} />;
 }

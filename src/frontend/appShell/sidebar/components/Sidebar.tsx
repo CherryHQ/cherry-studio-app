@@ -1,6 +1,5 @@
-import { ContentStack } from '@cherrystudio/ui/layout';
-import { duration, easing } from '@cherrystudio/ui/motion';
-import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
+import { Drawer } from '@cherrystudio/ui/components';
+import { ContentStack, drawerMetrics } from '@cherrystudio/ui/layout';
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import type { DrawerContentComponentProps } from 'expo-router/drawer';
 import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
@@ -15,15 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
-import Animated, {
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
-import { useUniwind } from 'uniwind';
+import { Keyboard } from 'react-native';
 
 import { useCanDockSidebar } from '@/frontend/appShell/layout';
 import {
@@ -35,8 +26,6 @@ import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigatio
 import type { AppSearchPanelProps } from '@/frontend/appShell/search';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { appSidebar } from '@/frontend/utils/constants';
 
 import { type SidebarActions, SidebarActionsContext } from '../context';
 import type { SessionSearchResult } from '../hooks/sessionSearch';
@@ -49,7 +38,6 @@ import {
 import { OverlaySidebarPresenceProvider, useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarColumn } from '../SidebarColumn';
 import { SidebarSelectionProvider } from '../SidebarSelectionProvider';
-import { getSidebarSurface } from '../sidebarSurface';
 import { SidebarBody } from './SidebarBody';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarHeader } from './SidebarHeader';
@@ -142,35 +130,14 @@ const readyForNavigation = (signal: AbortSignal) => Promise.resolve(!signal.abor
 /** The permanent column sits beside both stack cards, including Settings. */
 export function DockedSidebar({ searchPanel }: SidebarProps) {
   const { column } = useSidebarColumn();
-  const isVisible = column.kind === 'permanent';
-  const [mounted, setMounted] = useState(isVisible);
-  if (isVisible && !mounted) {
-    setMounted(true);
-  }
-  const { theme } = useUniwind();
-  const [backgroundColor, borderColor] = useThemeColor([
-    getSidebarSurface(theme).token,
-    'sidebar-border',
-  ]);
   return (
-    <View
-      className="shrink-0 overflow-hidden"
-      pointerEvents={isVisible ? 'auto' : 'none'}
-      style={{
-        backgroundColor,
-        borderEndColor: borderColor,
-        borderEndWidth: isVisible ? StyleSheet.hairlineWidth : 0,
-        width: isVisible ? column.width : 0,
-      }}
-    >
-      {mounted ? (
-        <SidebarContent
-          cancelPending={cancelNothing}
-          waitForClose={readyForNavigation}
-          searchPanel={searchPanel}
-        />
-      ) : null}
-    </View>
+    <Drawer.Column width={column.kind === 'permanent' ? column.width : undefined}>
+      <SidebarContent
+        cancelPending={cancelNothing}
+        waitForClose={readyForNavigation}
+        searchPanel={searchPanel}
+      />
+    </Drawer.Column>
   );
 }
 
@@ -184,7 +151,7 @@ function SidebarContent({
   drawer?: SidebarNavigation;
   waitForClose: SidebarActions['prepareExternalNavigation'];
 }) {
-  const [dockHeight, setDockHeight] = useState<number>(appSidebar.dockHeight);
+  const [dockHeight, setDockHeight] = useState<number>(drawerMetrics.dockHeight);
   const [isRouteCovered, setIsRouteCovered] = useState(false);
   const routeRef = useRef<SidebarRoute | null>(null);
   const settingsOrigin = useRef<SettingsOrigin | null>(null);
@@ -193,9 +160,6 @@ function SidebarContent({
   const canDock = useCanDockSidebar();
   const { column, setContent } = useSidebarColumn();
   const navigateToDestination = useOptionalNavigationShellActions()?.navigateToDestination;
-  const { theme } = useUniwind();
-  const surfaceColor = useThemeColor(getSidebarSurface(theme).token);
-
   const isOverlay = column.kind === 'overlay';
 
   // Conversation actions assume the chat is on screen. Beside a wide window's page, return to the
@@ -410,57 +374,6 @@ function SidebarContent({
     SearchPanel && column.kind === 'permanent' && column.content === 'search',
   );
   const activeSearchWidth = isSearching && column.kind === 'permanent' ? column.width : undefined;
-  const [closingSearchWidth, setClosingSearchWidth] = useState<number | undefined>(
-    activeSearchWidth,
-  );
-  if (activeSearchWidth !== undefined && closingSearchWidth !== activeSearchWidth) {
-    setClosingSearchWidth(activeSearchWidth);
-  }
-  const [isSearchVisible, setIsSearchVisible] = useState(isSearching);
-  const reducedMotion = useLiveReducedMotion();
-  const searchOpacity = useSharedValue(reducedMotion && isSearching ? 1 : 0);
-  const searchOverlayStyle = useAnimatedStyle(() => ({ opacity: searchOpacity.get() }));
-
-  // Keep the panel mounted for the fade only while it is still supplied and motion is enabled.
-  if (isSearchVisible !== isSearching && (isSearching || !SearchPanel || reducedMotion)) {
-    setIsSearchVisible(isSearching);
-  }
-
-  useLayoutEffect(() => {
-    if (reducedMotion || !isSearchVisible) {
-      searchOpacity.set(isSearching ? 1 : 0);
-      return;
-    }
-    if (isSearching) {
-      searchOpacity.set(
-        withTiming(1, {
-          duration: duration.fast,
-          easing: easing.settle,
-          reduceMotion: ReduceMotion.Never,
-        }),
-      );
-      return;
-    }
-
-    let current = true;
-    const finishClose = () => {
-      // Reopening can commit while the completion is queued on the React Native runtime.
-      if (current) setIsSearchVisible(false);
-    };
-    searchOpacity.set(
-      withTiming(
-        0,
-        { duration: duration.instant, easing: easing.settle, reduceMotion: ReduceMotion.Never },
-        (finished) => {
-          if (finished) scheduleOnRN(finishClose);
-        },
-      ),
-    );
-    return () => {
-      current = false;
-    };
-  }, [isSearching, isSearchVisible, reducedMotion, searchOpacity]);
-
   return (
     <SidebarActionsContext value={actions}>
       <SidebarRouteObserver
@@ -476,55 +389,31 @@ function SidebarContent({
       <SidebarSelectionProvider
         scope={`${source === 'remote' ? `remote:${remoteTarget.connectionId ?? ''}` : 'phone'}:${viewMode}`}
       >
-        {/* A fold at the column's trailing edge stays empty. */}
-        <View
-          accessibilityElementsHidden={isColumnHidden}
-          className="flex-1"
-          importantForAccessibility={isColumnHidden ? 'no-hide-descendants' : 'auto'}
-          style={{ marginEnd: foldGap }}
+        <Drawer.Panel
           testID="sidebar"
+          foldGap={foldGap}
+          hidden={isColumnHidden}
+          activeSearchWidth={activeSearchWidth}
+          search={
+            SearchPanel ? (
+              <SidebarSearchPanel
+                SearchPanel={SearchPanel}
+                onClose={closeSearch}
+                onSelect={openSearchResult}
+                request={searchRequest}
+              />
+            ) : null
+          }
         >
-          {/* Search covers the sidebar instead of replacing it, so its list keeps its place. */}
-          <ContentStack
-            accessibilityElementsHidden={isSearching}
-            size="fill"
-            importantForAccessibility={isSearching ? 'no-hide-descendants' : 'auto'}
-          >
-            <SidebarBody dockHeight={dockHeight} />
-            <SidebarHeader />
-            <SidebarFooter
-              accountMenuCovered={isSearching}
-              covered={isSearching || (isOverlay && isRouteCovered)}
-              dockHeight={dockHeight}
-              onDockHeightChange={setDockHeight}
-            />
-          </ContentStack>
-          {isSearchVisible && SearchPanel ? (
-            <Animated.View
-              accessibilityElementsHidden={!isSearching}
-              className="absolute inset-0"
-              importantForAccessibility={isSearching ? 'auto' : 'no-hide-descendants'}
-              pointerEvents={isSearching ? 'auto' : 'none'}
-              style={[{ backgroundColor: surfaceColor }, searchOverlayStyle]}
-            >
-              <View
-                className="flex-1"
-                style={
-                  !isSearching && closingSearchWidth !== undefined
-                    ? { width: closingSearchWidth }
-                    : undefined
-                }
-              >
-                <SidebarSearchPanel
-                  SearchPanel={SearchPanel}
-                  onClose={closeSearch}
-                  onSelect={openSearchResult}
-                  request={searchRequest}
-                />
-              </View>
-            </Animated.View>
-          ) : null}
-        </View>
+          <SidebarBody dockHeight={dockHeight} />
+          <SidebarHeader />
+          <SidebarFooter
+            accountMenuCovered={isSearching}
+            covered={isSearching || (isOverlay && isRouteCovered)}
+            dockHeight={dockHeight}
+            onDockHeightChange={setDockHeight}
+          />
+        </Drawer.Panel>
       </SidebarSelectionProvider>
     </SidebarActionsContext>
   );

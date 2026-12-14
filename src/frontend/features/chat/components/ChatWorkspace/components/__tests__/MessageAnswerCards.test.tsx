@@ -26,7 +26,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
 
-jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: () => null }));
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeGuard: { FoldedCard: () => null } }));
 
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 

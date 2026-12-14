@@ -1,8 +1,8 @@
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Surface } from '@cherrystudio/ui/components';
+import { Drawer, Surface } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import {
@@ -11,9 +11,6 @@ import {
   selectCloudSubscriptionSummary,
 } from '@/frontend/appShell/cloud';
 import { useCloud } from '@/frontend/hooks/useCloud';
-import { appSidebar } from '@/frontend/utils/constants';
-
-import { SidebarPressable } from './SidebarPressable';
 
 export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
@@ -35,21 +32,18 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   return (
     <ContentStack size="shrink">
       <Surface interactive shape="pill">
-        <SidebarPressable
+        <Drawer.Button
           accessibilityLabel={label}
           accessibilityRole="button"
           accessibilityState={{ disabled }}
           disabled={disabled}
           onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
-          className="flex-row items-center justify-center gap-1.5 px-3.5"
-          style={{ height: appSidebar.dockHeight }}
+          variant="offer"
           testID="sidebar-subscription"
         >
-          <SparklesIcon className="size-4 shrink-0 text-sidebar-foreground" />
-          <Text className="shrink font-medium text-sm text-sidebar-foreground" numberOfLines={1}>
-            {label}
-          </Text>
-        </SidebarPressable>
+          <Drawer.Glyph icon={SparklesIcon} tone="compact" />
+          <Drawer.Caption role="offer">{label}</Drawer.Caption>
+        </Drawer.Button>
       </Surface>
     </ContentStack>
   );

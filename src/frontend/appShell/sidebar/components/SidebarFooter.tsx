@@ -1,14 +1,10 @@
+import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
-import { Spinner, Surface } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
+import { Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import {
   ConversationSourceBoundary,
@@ -19,17 +15,11 @@ import { useChatSource, useConversationTarget } from '@/frontend/appShell/naviga
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { usePersistCache } from '@/frontend/data';
 import { useAgentSession } from '@/frontend/hooks/agent';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { appSidebar } from '@/frontend/utils/constants';
 
-import NewConversationIcon from '../../icons/NewConversationIcon';
 import { useSidebarActions } from '../context';
-import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
-import { getSidebarSurface } from '../sidebarSurface';
-import { SidebarPressable } from './SidebarPressable';
 import { SidebarProfileButton } from './SidebarProfileButton';
 import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 
@@ -47,18 +37,6 @@ export function SidebarFooter({
   onDockHeightChange: (height: number) => void;
 }) {
   const { t } = useTranslation();
-  const { bottomPadding, insetEnd, insetStart } = useDockMetrics();
-  const { theme } = useUniwind();
-  const surface = getSidebarSurface(theme);
-  const surfaceColor = useThemeColor(surface.token);
-  const { backgroundColor: transparentSurfaceColor } = useResolveClassNames(
-    surface.transparentClassName,
-  );
-  // iOS needs the surface RGB at zero alpha to avoid interpolating through black.
-  const fadeStartColor =
-    Platform.OS === 'ios' ? (transparentSurfaceColor ?? 'transparent') : 'transparent';
-  const fadeHeight = appSidebar.headerGapY * 2;
-  const backgroundHeight = bottomPadding + dockHeight + fadeHeight;
   const { openSettings } = useSidebarActions('SidebarFooter');
   const { source, remoteTarget } = useChatSource();
   const selection = useSidebarSelection();
@@ -67,14 +45,6 @@ export function SidebarFooter({
   const isDeleting = useSidebarSelectionSnapshot((state) => state.isDeleting);
   const selectedCount = useSidebarSelectionSnapshot((state) => state.selectedIds.size);
   const deleteDisabled = isDeleting || !selectedCount;
-  const normalStyle = useAnimatedStyle(() => ({
-    opacity: 1 - progress.get(),
-    transform: [{ translateY: -8 * progress.get() }],
-  }));
-  const selectionStyle = useAnimatedStyle(() => ({
-    opacity: progress.get(),
-    transform: [{ translateY: 8 * (1 - progress.get()) }],
-  }));
   const layout = useOptionalNavigationShellLayout();
   const isWideRail = layout?.shellMode === 'wide-rail';
   const hasNewChatAction = source !== 'remote' || Boolean(remoteTarget.connectionId);
@@ -87,83 +57,30 @@ export function SidebarFooter({
   const accountMenuDisabled = (accountMenuCovered ?? covered) || isSelecting || isDeleting;
 
   return (
-    <View
-      className="absolute right-0 bottom-0 left-0 z-2"
-      pointerEvents="box-none"
-      style={{
-        paddingBottom: bottomPadding,
-        paddingEnd: insetEnd,
-        paddingStart: insetStart,
-      }}
-    >
-      {/* Tint the dock row through the bottom safe area, with a soft leading edge above it. */}
-      <View
-        className="absolute right-0 bottom-0 left-0"
-        pointerEvents="none"
-        style={{ height: backgroundHeight }}
-      >
-        <EdgeScrim
-          colors={[fadeStartColor, surfaceColor, surfaceColor]}
-          locations={[0, fadeHeight / backgroundHeight, 1]}
-          pointerEvents="auto"
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
-      <View onLayout={(event) => onDockHeightChange(event.nativeEvent.layout.height)}>
-        <Animated.View
-          accessibilityElementsHidden={isSelecting}
-          className={
-            isWideRail
-              ? 'flex-row items-center justify-end'
-              : 'flex-row items-center justify-between gap-2'
-          }
-          importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isSelecting ? 'none' : 'auto'}
-          style={normalStyle}
-        >
-          {!isWideRail ? <SidebarProfileButton disabled={accountMenuDisabled} /> : null}
-          <View
-            className={
-              isWideRail
-                ? 'flex-row items-center gap-2'
-                : 'min-w-0 flex-1 flex-row items-center justify-end gap-2'
-            }
-          >
-            {!isWideRail ? <SidebarSubscriptionButton disabled={normalDisabled} /> : null}
-            {!isWideRail ? (
-              <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
-            ) : null}
-            {hasNewChatAction ? <SidebarFooterNewChatButton disabled={normalDisabled} /> : null}
-          </View>
-        </Animated.View>
-        <Animated.View
-          accessibilityElementsHidden={!isSelecting}
-          className="absolute inset-0 flex-row items-center justify-between gap-2"
-          importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
-          pointerEvents={isSelecting ? 'auto' : 'none'}
-          style={selectionStyle}
-        >
+    <Drawer.Footer
+      dockHeight={dockHeight}
+      onDockHeightChange={onDockHeightChange}
+      isSelecting={isSelecting}
+      progress={progress}
+      isWideRail={isWideRail}
+      leading={!isWideRail ? <SidebarProfileButton disabled={accountMenuDisabled} /> : null}
+      selection={
+        <>
           <Surface interactive shape="pill">
-            <SidebarPressable
+            <Drawer.Button
               accessibilityLabel={t('common.cancel')}
               accessibilityRole="button"
               accessibilityState={{ disabled: isDeleting }}
               disabled={isDeleting}
               onPress={selection.exit}
-              className="items-center justify-center"
-              style={{
-                height: appSidebar.dockHeight,
-                paddingHorizontal: layoutSpacing.sheetGutter,
-              }}
+              variant="cancel"
               testID="sidebar-cancel-selection"
             >
-              <Text className="font-medium text-[15px] text-sidebar-foreground">
-                {t('common.cancel')}
-              </Text>
-            </SidebarPressable>
+              <Drawer.Caption role="cancel">{t('common.cancel')}</Drawer.Caption>
+            </Drawer.Button>
           </Surface>
           <Surface interactive shape="circle">
-            <SidebarPressable
+            <Drawer.Button
               accessibilityLabel={
                 isDeleting
                   ? t('session.selection.deleting')
@@ -173,23 +90,27 @@ export function SidebarFooter({
               accessibilityState={{ busy: isDeleting, disabled: deleteDisabled }}
               disabled={deleteDisabled}
               onPress={selection.requestDelete}
-              className="items-center justify-center"
-              disabledOpacity={1}
-              style={{ height: appSidebar.dockHeight, width: appSidebar.dockHeight }}
+              variant="dock"
+              keepContrast
+
               testID="sidebar-delete-selected"
             >
               {isDeleting ? (
                 <Spinner size="sm" />
               ) : (
-                <TrashIcon
-                  className={selectedCount ? 'size-5 text-error' : 'size-5 text-muted-foreground'}
-                />
+                <Drawer.Glyph icon={TrashIcon} tone={selectedCount ? 'danger' : 'muted'} />
               )}
-            </SidebarPressable>
+            </Drawer.Button>
           </Surface>
-        </Animated.View>
-      </View>
-    </View>
+        </>
+      }
+    >
+      {!isWideRail ? <SidebarSubscriptionButton disabled={normalDisabled} /> : null}
+      {!isWideRail ? (
+        <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
+      ) : null}
+      {hasNewChatAction ? <SidebarFooterNewChatButton disabled={normalDisabled} /> : null}
+    </Drawer.Footer>
   );
 }
 
@@ -205,18 +126,18 @@ function SidebarFooterSettingsButton({
 
   return (
     <Surface interactive shape="circle">
-      <SidebarPressable
+      <Drawer.Button
         accessibilityLabel={t('navigation.settings')}
         accessibilityRole="button"
         accessibilityState={{ disabled, selected }}
         disabled={disabled}
         onPress={onPress}
-        className="items-center justify-center"
-        style={{ height: appSidebar.dockHeight, width: appSidebar.dockHeight }}
+        variant="dock"
+
         testID="sidebar-settings"
       >
-        <SettingsIcon className="size-5 text-sidebar-foreground" />
-      </SidebarPressable>
+        <Drawer.Glyph icon={SettingsIcon} />
+      </Drawer.Button>
     </Surface>
   );
 }
@@ -369,18 +290,18 @@ function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () 
 
   return (
     <Surface interactive shape="circle">
-      <SidebarPressable
+      <Drawer.Button
         accessibilityLabel={t('navigation.newChat')}
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        className="items-center justify-center"
-        style={{ height: appSidebar.dockHeight, width: appSidebar.dockHeight }}
+        variant="dock"
+
         testID="sidebar-new-chat"
       >
-        <NewConversationIcon className="size-5 text-sidebar-foreground" />
-      </SidebarPressable>
+        <Drawer.Glyph icon={NewConversationIcon} />
+      </Drawer.Button>
     </Surface>
   );
 }

@@ -77,8 +77,8 @@ jest.mock('../components/ChatOlderMessagesIndicator', () => ({
   ChatOlderMessagesIndicator: () => null,
 }));
 
-jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
-  ChatTranscriptEdgeScrims: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
+jest.mock('@cherrystudio/ui/materials', () => ({
+  TranscriptEdges: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
 }));
 
 jest.mock('../components/ChatHistoryErrorBanner', () => {

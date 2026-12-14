@@ -32,8 +32,8 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: () => null,
 }));
-jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
-  ChatTranscriptEdgeScrims: () => null,
+jest.mock('@cherrystudio/ui/materials', () => ({
+  TranscriptEdges: () => null,
 }));
 
 jest.mock('../../../hooks/useMessageCitationSources', () => ({

@@ -9,7 +9,7 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
-import { EdgeScrim } from '@cherrystudio/ui/materials';
+import { EdgeGuard } from '@cherrystudio/ui/materials';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -26,13 +26,11 @@ import {
   type ViewInstance,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useResolveClassNames } from 'uniwind';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { type ModelPickerModelItem, useModelPickerData } from '@/frontend/components/ModelPicker';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { useAgentAnswers } from '../../../runtime';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
@@ -45,7 +43,6 @@ const CARD_GAP = 8;
 const CARD_PEEK = 20;
 /** A folded card's body height as a share of the window, so every card is one height. */
 const FOLDED_BODY_SHARE = 0.36;
-const FADE_HEIGHT = 48;
 
 type AnswerModel = Readonly<{
   model: NonNullable<MessageListItem['model']>;
@@ -317,8 +314,6 @@ const AnswerCard = memo(function AnswerCard({
   width: number;
 }) {
   const { t, i18n } = useTranslation();
-  const cardColor = useThemeColor('card');
-  const { backgroundColor: transparentCardColor } = useResolveClassNames('bg-card/0');
   const preview = useMemo(() => answerPreview(answer?.data.parts), [answer?.data.parts]);
   const [contentHeight, setContentHeight] = useState(0);
   const measuredHeight = useRef(0);
@@ -401,19 +396,7 @@ const AnswerCard = memo(function AnswerCard({
             </Typography.Body>
           )}
         </View>
-        {isFolded ? (
-          <EdgeScrim
-            colors={[transparentCardColor ?? 'transparent', cardColor]}
-            pointerEvents="auto"
-            style={{
-              bottom: 0,
-              height: Math.min(FADE_HEIGHT, bodyHeight),
-              left: 0,
-              position: 'absolute',
-              right: 0,
-            }}
-          />
-        ) : null}
+        {isFolded ? <EdgeGuard.FoldedCard bodyHeight={bodyHeight} /> : null}
       </View>
     </Pressable>
   );

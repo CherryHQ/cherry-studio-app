@@ -157,6 +157,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     Label: ({ children }: { children: React.ReactNode }) => children,
   });
   return {
+    Toolbar: jest.requireActual('@cherrystudio/ui/components').Toolbar,
+
     IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,
 
     Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
@@ -232,7 +234,10 @@ describe('MainHeaderAgentLabel', () => {
       renderer = create(<Harness />);
     });
 
-    const label = renderer?.root.findByProps({ testID: 'current-agent-label' });
+    const label = renderer?.root.findByProps({
+      testID: 'current-agent-label',
+      accessibilityRole: 'text',
+    });
     expect(label?.props.accessibilityLabel).toBe('Peanut');
     expect(label?.props.accessibilityRole).toBe('text');
     expect(label?.props.onPress).toBeUndefined();

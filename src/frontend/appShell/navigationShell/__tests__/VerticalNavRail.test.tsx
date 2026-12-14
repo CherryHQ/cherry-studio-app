@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { navPreviewEnter } from '../NavTabStrip';
 import type { NavDragState } from '../state';
 import { VerticalNavRail } from '../VerticalNavRail';
 
@@ -46,14 +45,23 @@ let mockShellState = {
   shellMode: 'vertical-rail' as 'compact-dock' | 'vertical-rail' | 'wide-rail',
 };
 
-jest.mock('@cherrystudio/ui/components', () => {
+jest.mock('../../../../../packages/ui/src/components/surface', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    TactilePressable: 'TactilePressable',
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
 });
+jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  TactilePressable: 'TactilePressable',
+}));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: { children: ReactNode }) => children,
+}));
+jest.mock('../../../../../packages/ui/src/components/bottom-tab-bar', () => ({
+  BottomTabBar: () => null,
+}));
+jest.mock('../../../../../packages/ui/src/materials/edge-scrim', () => ({ EdgeScrim: () => null }));
 
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
@@ -95,8 +103,8 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens,
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((name) => name.replace('--color-', '')),
 }));
 
 jest.mock('../NavIcon', () => {
@@ -235,7 +243,8 @@ describe('VerticalNavRail', () => {
     ]);
     expect(renderer!.root.findByProps({ testID: 'vertical-rail-status-pill' })).toBeTruthy();
 
-    const previewMotion = navPreviewEnter({} as never);
+    const preview = renderer!.root.findByProps({ testID: 'vertical-rail-preview-marketplace' });
+    const previewMotion = preview.props.entering({});
     expect(previewMotion.initialValues).toEqual({
       opacity: 0,
       transform: [{ scale: 0.94 }],

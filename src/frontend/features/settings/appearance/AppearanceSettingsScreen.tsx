@@ -4,6 +4,7 @@ import {
   Section,
   useToast,
   Typography,
+  ThemeChoices,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
@@ -12,6 +13,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { ThemeMode } from '@/shared/data/preference';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { useSettingPreferences } from '../hooks/useSettingPreferences';
@@ -20,7 +22,8 @@ import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSett
 import { EnterToSendSetting } from './components/EnterToSendSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
-import { ThemePreviewSelector } from './components/ThemePreviewSelector';
+
+const themeModes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark] as const;
 
 export default function AppearanceSettingsScreen() {
   const { t } = useTranslation();
@@ -57,9 +60,12 @@ export default function AppearanceSettingsScreen() {
       <SettingsScrollPage gap="section" headerProps={{ title: t('settings.general.title') }}>
         <Section title={t('settings.items.theme')}>
           <Section.Item testID="theme-preview-section-item">
-            <ThemePreviewSelector
-              onThemeChange={settingPreferences.theme.onValueChange}
-              selectedTheme={settingPreferences.theme.value}
+            <ThemeChoices
+              options={themeModes}
+              accessibilityLabel={t('settings.items.theme')}
+              labelFor={(mode) => t(`settings.options.theme.${mode}`)}
+              onValueChange={settingPreferences.theme.onValueChange}
+              value={settingPreferences.theme.value}
             />
           </Section.Item>
         </Section>
