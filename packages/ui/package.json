@@ -145,6 +145,7 @@
     "expo-widgets": "*",
     "markdown-it": "*",
     "@cherrystudio/app-icons": "workspace:*",
+    "@cherrystudio/cherry-avatar": "*",
     "react": "*",
     "react-native": "*",
     "react-native-enriched-markdown": "*",

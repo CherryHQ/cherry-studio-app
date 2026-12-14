@@ -1,4 +1,11 @@
 export { Avatar } from './components/avatar';
+export {
+  AvatarPresetPickerSheet,
+  type AvatarPresetColorOption,
+  type AvatarPresetOutfitOption,
+  type AvatarPresetPickerSheetProps,
+} from './avatar-preset-picker-sheet';
+export { CherryIpAvatar, type CherryIpAvatarProps } from './cherry-ip-avatar';
 export type {
   AvatarBadgePlacement,
   AvatarBadgeProps,

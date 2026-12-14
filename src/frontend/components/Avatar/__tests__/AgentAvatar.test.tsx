@@ -1,4 +1,5 @@
 import { IdentityAvatar } from '@cherrystudio/ui/components';
+import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
@@ -6,7 +7,19 @@ import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
 import { AgentAvatar } from '../components/AgentAvatar';
 
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
-jest.mock('@cherrystudio/ui/components', () => ({ IdentityAvatar: () => null }));
+jest.mock('@cherrystudio/ui/components', () => {
+  const React = jest.requireActual('react');
+  return {
+    CherryIpAvatar: (props: object) => React.createElement('cherry-ip-avatar', props),
+    IdentityAvatar: ({
+      fallbackContent,
+      source,
+    }: {
+      fallbackContent?: ReactNode;
+      source?: unknown;
+    }) => (source ? null : (fallbackContent ?? null)),
+  };
+});
 function face() {
   return tree.root.findByType(IdentityAvatar).props;
 }
@@ -68,4 +81,39 @@ test('renders the bundled DeepSeek avatar until a custom image is selected', () 
     uri: 'file:///custom.webp',
   });
   expect(parse).not.toHaveBeenCalled();
+});
+
+test('renders Cherry IP presets statically by default and degrades unknown future slugs safely', () => {
+  const parse = jest.spyOn(AgentEmojiAvatarSchema, 'safeParse');
+  act(() => {
+    tree = create(<AgentAvatar name="Explorer" avatar="cherry-ip:whale:cobalt" size={40} />);
+  });
+
+  const ip = tree.root.findByType('cherry-ip-avatar' as never);
+  expect(ip.props).toMatchObject({
+    outfit: 'whale',
+    color: 'cobalt',
+    animated: false,
+    size: 34,
+    state: 'idle',
+  });
+  expect(parse).not.toHaveBeenCalled();
+
+  act(() => {
+    tree.update(<AgentAvatar name="Explorer" emoji="cherry-ip:future-bot:neon" size={40} />);
+  });
+  expect(tree.root.findByType('cherry-ip-avatar' as never).props).toMatchObject({
+    outfit: 'sprout',
+    color: 'cherry',
+  });
+
+  act(() => {
+    tree.update(
+      <AgentAvatar name="Explorer" avatar="cherry-ip:whale:cobalt" uri="file:///custom.webp" />,
+    );
+  });
+  expect(tree.root.findAllByType('cherry-ip-avatar' as never)).toHaveLength(0);
+  expect(face().source).toEqual({
+    uri: 'file:///custom.webp',
+  });
 });

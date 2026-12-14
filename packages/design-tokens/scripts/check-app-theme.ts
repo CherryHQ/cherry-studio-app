@@ -42,6 +42,8 @@ const colorLiteralAllowlist: Record<string, string> = {
     'outside the render tree: Android notification badge colour, mirrors BackgroundExecution.kt',
   'packages/ui/src/components/first-use/mark/logo-palette.ts':
     'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
+  'packages/ui/src/components/avatar/cherry-ip-avatar.tsx':
+    'artwork: celebratory star accent gold (#FFB62E) from the Cherry IP vector spec',
 };
 
 const forbiddenPatterns = [

@@ -24,6 +24,7 @@
         "exclude": [
           "@cherrystudio/ai-runtime",
           "@cherrystudio/app-icons",
+          "@cherrystudio/cherry-avatar",
           "@cherrystudio/crash-reporting",
           "@cherrystudio/design-tokens",
           "@cherrystudio/device-location",
@@ -129,6 +130,7 @@
     "@cherrystudio/ai-sdk-provider": "0.1.15",
     "@cherrystudio/analytics-client": "^1.4.0",
     "@cherrystudio/app-icons": "workspace:*",
+    "@cherrystudio/cherry-avatar": "0.1.0",
     "@cherrystudio/design-tokens": "workspace:*",
     "@cherrystudio/file-preview-webview": "workspace:*",
     "@cherrystudio/mcp-app-webview": "workspace:*",

@@ -403,6 +403,14 @@ export { BrandAvatar } from './avatar/brand-avatar';
 export type { BrandAvatarProps, BrandTileProps } from './avatar/brand-avatar';
 export { IdentityAvatar } from './avatar/identity-avatar';
 export type { IdentityAvatarProps } from './avatar/identity-avatar';
+export { CherryIpAvatar } from './avatar/cherry-ip-avatar';
+export type { CherryIpAvatarProps } from './avatar/cherry-ip-avatar';
+export { AvatarPresetPickerSheet } from './avatar/avatar-preset-picker-sheet';
+export type {
+  AvatarPresetColorOption,
+  AvatarPresetOutfitOption,
+  AvatarPresetPickerSheetProps,
+} from './avatar/avatar-preset-picker-sheet';
 export { AvatarRing } from './avatar/avatar-ring';
 export type { AvatarRingProps } from './avatar/avatar-ring';
 export { SelectionExcerpt } from './selection-excerpt';
