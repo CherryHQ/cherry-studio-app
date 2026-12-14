@@ -14,6 +14,10 @@ describe('Typography', () => {
 
   it.each([
     ['Body', 'text-base text-foreground'],
+    ['Compact', 'text-sm text-foreground'],
+    ['Heading', 'text-lg font-semibold text-foreground'],
+    ['SubsectionTitle', 'text-xl font-semibold text-foreground'],
+    ['Title', 'text-3xl font-semibold text-foreground'],
     ['Description', 'text-sm text-muted-foreground'],
     ['Caption', 'text-xs text-muted-foreground'],
     ['SectionTitle', 'text-2xl font-semibold text-foreground'],
@@ -28,6 +32,27 @@ describe('Typography', () => {
     expect(text.props.allowFontScaling).toBeUndefined();
     expect(text.props.maxFontSizeMultiplier).toBeUndefined();
     expect(text.props.numberOfLines).toBeUndefined();
+  });
+
+  it('keeps semantic modifiers off the native text props', () => {
+    act(() => {
+      renderer = create(
+        <Typography.Caption
+          align="right"
+          emphasis="medium"
+          fit="fixed"
+          format="numeric"
+          tone="error"
+        >
+          4.50
+        </Typography.Caption>,
+      );
+    });
+    const { props } = renderer.root.findByType(Text);
+    expect(props.className).toBe('text-xs text-error font-medium tabular-nums text-right shrink-0');
+    for (const key of ['align', 'emphasis', 'fit', 'format', 'tone']) {
+      expect(props).not.toHaveProperty(key);
+    }
   });
 
   it('merges caller styles while keeping native reading and selection options', () => {

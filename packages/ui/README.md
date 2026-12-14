@@ -51,6 +51,31 @@ need to receive touches.
 
 ## Layout
 
+Use `ContentStack` for vertical groups and `Inline` for horizontal rows. Each renders one native
+view. Both leave the gap unset unless requested. `Inline` centers its children on the cross axis
+by default. Use `align="stretch"` for equal-height columns or `wrap` for a row of tags.
+Use `size="remaining"` for a shrinking text column beside fixed actions, `size="viewport"` for
+a vertically constrained scrolling region and `size="fill"` for unconstrained flex space.
+Leave gutters and card insets on the outer container.
+
+| `gap` | `detail` | `tight` | `snug` | `compact` | `control` | `item` | `group` | `panel` | `section` | `page` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Points | 2 | 4 | 6 | 8 | 10 | 12 | 16 | 20 | 24 | 32 |
+
+```tsx
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+
+<Inline gap="item">
+  {avatar}
+  <ContentStack gap="detail" size="remaining">
+    <Typography.Body emphasis="medium" numberOfLines={1}>{name}</Typography.Body>
+    <Typography.Caption>{description}</Typography.Caption>
+  </ContentStack>
+  {action}
+</Inline>;
+```
+
 `PageContainer` owns the horizontal gutter and adds `flex-1` when `flex` is set. `CardContainer`
 owns its inner padding and uses `bg-card rounded-2xl`. Set `bordered` to add a subtle border.
 Both accept `className`, `style`, `testID`, and children.
@@ -380,15 +405,21 @@ changed.
 
 `Typography` and `TypographyProps` are exported from `@cherrystudio/ui/components`.
 Each role renders a single React Native `Text` and accepts its props, including `ref`, scaling,
-selection, truncation, and accessibility. Use `className` to extend or override the defaults.
+selection, truncation, and accessibility. Use `tone` for semantic color, `emphasis` for
+medium or strong text, `format` for code or tabular numbers and `fit` for constraints in a row.
+`align` allows centered and right-aligned text. Existing `className` overrides continue to work.
 Set `accessibilityRole="header"` where a title identifies a heading for screen readers.
 
 | Role | Default classes |
 | --- | --- |
 | `Typography.Body` | `text-base text-foreground` |
+| `Typography.Compact` | `text-sm text-foreground` |
 | `Typography.Description` | `text-sm text-muted-foreground` |
 | `Typography.Caption` | `text-xs text-muted-foreground` |
+| `Typography.Heading` | `text-lg font-semibold text-foreground` |
+| `Typography.SubsectionTitle` | `text-xl font-semibold text-foreground` |
 | `Typography.SectionTitle` | `text-2xl font-semibold text-foreground` |
+| `Typography.Title` | `text-3xl font-semibold text-foreground` |
 
 Typography utilities are exported from `@cherrystudio/ui/utils`: `normalizeFontSizeStep`,
 `resolveTypographyScale`, and `createTypographyCSSVariables` keep native style objects, runtime CSS
