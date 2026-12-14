@@ -1,10 +1,8 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { BottomSheet, Button } from '@cherrystudio/ui/components';
-import { useFocusEffect } from 'expo-router';
-import { type RefObject, useCallback, useRef } from 'react';
+import { Button } from '@cherrystudio/ui/components';
+import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
+import { Text, View, type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { useSkillsApi } from '@/frontend/hooks/skill';
@@ -12,6 +10,7 @@ import type { SkillListItem } from '@/shared/data/types/skill';
 
 import { createMentionLabel } from '../utils/mentionLabels';
 import { createSkillMentionUrl, readSkillMentions } from '../utils/skillMentions';
+import { ComposerPickerSheet, PickerOptionRow } from './ComposerPickerSheet';
 
 /** Selects an installed Skill into the mounted composer without changing its Agent binding. */
 export function ChatInputSkillSheet({
@@ -35,19 +34,10 @@ export function ChatInputSkillSheet({
   const { inputRef } = useComposerMeta();
   const { draft } = useComposerState();
   const selected = readSkillMentions(draft).skills;
-  const initialFocusRef = useRef<ViewInstance>(null);
   // Follow installations while the picker is open.
   const { skills, error, isLoading, refetch, hasNext, loadNext, isLoadingMore } = useSkillsApi(
     { agentId, scope: 'composer' },
     { enabled: Boolean(agentId) },
-  );
-  useFocusEffect(
-    useCallback(
-      () => () => {
-        onClose();
-      },
-      [onClose],
-    ),
   );
 
   function select(skill: SkillListItem, isSelected: boolean) {
@@ -58,12 +48,19 @@ export function ChatInputSkillSheet({
     }
   }
 
-  const content = (
-    <ScrollView
-      className="min-h-0 flex-1"
-      contentContainerClassName="gap-1 px-5 py-2"
-      keyboardDismissMode="none"
-      keyboardShouldPersistTaps="always"
+  return (
+    <ComposerPickerSheet
+      footer={
+        <Button onPress={onAdd} testID="chat-skill-add">
+          {t('skills.composer.add')}
+        </Button>
+      }
+      onClosed={onClosed}
+      onClose={onClose}
+      open={open}
+      returnFocusRef={returnFocusRef}
+      testID="chat-skill-sheet"
+      title={t('skills.title')}
     >
       {isLoading || error || skills.length === 0 ? (
         <View className="gap-2 px-3 py-2">
@@ -81,25 +78,20 @@ export function ChatInputSkillSheet({
       ) : (
         skills.map((skill, index) => {
           const isSelected = selected.some((item) => item.id === skill.id);
-          const isDisabled = !isSelected && selected.length >= 8;
           return (
-            <Pressable
-              accessibilityLabel={skill.name}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: isDisabled, selected: isSelected }}
-              className="min-h-14 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50"
-              disabled={isDisabled}
+            <PickerOptionRow
               key={skill.id}
+              index={index}
+              accessibilityLabel={skill.name}
+              accessibilityState={{
+                disabled: !isSelected && selected.length >= 8,
+                selected: isSelected,
+              }}
+              icon={<ToolCaseIcon className="size-5 text-foreground" />}
+              numberOfLines={2}
               onPress={() => select(skill, isSelected)}
-              ref={index === 0 ? initialFocusRef : undefined}
               testID={`chat-skill-${skill.id}`}
-            >
-              <ToolCaseIcon className="size-5 text-foreground" />
-              <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={2}>
-                {skill.name}
-              </Text>
-              {isSelected ? <CheckIcon className="size-5 text-primary" /> : null}
-            </Pressable>
+            />
           );
         })
       )}
@@ -108,27 +100,6 @@ export function ChatInputSkillSheet({
           {t('skills.loadMore')}
         </Button>
       ) : null}
-    </ScrollView>
-  );
-
-  return (
-    <BottomSheet
-      footer={
-        <Button onPress={onAdd} testID="chat-skill-add">
-          {t('skills.composer.add')}
-        </Button>
-      }
-      onClosed={onClosed}
-      initialFocusRef={initialFocusRef}
-      onClose={onClose}
-      open={open}
-      presentation="overlay"
-      returnFocusRef={returnFocusRef}
-      sizes={['large', 'full']}
-      testID="chat-skill-sheet"
-      title={t('skills.title')}
-    >
-      {content}
-    </BottomSheet>
+    </ComposerPickerSheet>
   );
 }
