@@ -679,6 +679,228 @@ describe('Pi turn projection', () => {
     ]);
   });
 
+  test.each(['', '   ', null, undefined, 123])(
+    'normalizes an empty or non-string provider tool call name %j so host projection stays valid',
+    (invalidName) => {
+      const hostMetadata = piSubmissionMetadata(
+        {
+          requestId: 'request-empty-tool',
+          turnId: 'turn-empty-tool',
+          userMessageId: 'user-1',
+          assistantMessageId: 'assistant-1',
+          createdAt: 1_000,
+          input: [{ type: 'text', text: 'Question' }],
+          metadata: {
+            userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+            inferenceSnapshot: {
+              version: 1,
+              model: {
+                uniqueModelId: 'provider::model',
+                providerId: 'provider',
+                modelId: 'model',
+                name: 'Model',
+              },
+              parameters: {},
+              tools: [],
+            },
+            referencedFileEntryIds: [],
+            hasHistoryBeforeActiveTurn: false,
+          },
+        },
+        [],
+      );
+      const turn = projectTerminal(
+        {
+          ...call('', 2_000),
+          content: [
+            {
+              type: 'toolCall',
+              id: 'call-empty',
+              name: invalidName as unknown as string,
+              arguments: null as never,
+            },
+          ],
+          stopReason: 'toolUse',
+        },
+        { metadata: hostMetadata },
+      );
+      expect(turn.parts).toEqual([
+        expect.objectContaining({
+          type: 'tool',
+          toolRef: { source: 'meta', name: 'unknown_tool' },
+          providerName: 'unknown_tool',
+          displayName: 'unknown_tool',
+        }),
+      ]);
+      const projected = projectDurableHostTurn(turn);
+      expect(projected.assistant?.parts[0]).toMatchObject({
+        type: 'dynamic-tool',
+        toolRef: { source: 'meta', name: 'unknown_tool' },
+        toolName: 'unknown_tool',
+      });
+    },
+  );
+
+  test('correlates numeric toolCallId between call and result instead of marking the tool interrupted', () => {
+    const hostMetadata = piSubmissionMetadata(
+      {
+        requestId: 'request-numeric-id',
+        turnId: 'turn-numeric-id',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+          hasHistoryBeforeActiveTurn: false,
+        },
+      },
+      [{ ...writeFile, execute: async () => ({ value: { ok: true }, artifacts: [] }) }],
+    );
+    const numericId = 123 as unknown as string;
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session-1', slot: 0 },
+      metadata: hostMetadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [
+        {
+          id: 2,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_000),
+              content: [{ type: 'toolCall', id: numericId, name: 'write_file', arguments: {} }],
+              stopReason: 'toolUse',
+            },
+          ],
+        },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.tool-result',
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: numericId,
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'file written' }],
+              isError: false,
+              timestamp: 2_500,
+              durationMs: 500,
+            },
+          ],
+        },
+        {
+          id: 4,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [call('Done', 3_000)],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    expect(turn.parts[0]).toMatchObject({
+      type: 'tool',
+      toolCallId: '123',
+      state: 'output-available',
+    });
+    expect(turn.timing?.tools).toEqual([
+      expect.objectContaining({ toolCallId: '123', toolName: 'write_file' }),
+    ]);
+    const projected = projectDurableHostTurn(turn);
+    expect(projected.assistant?.parts[0]).toMatchObject({
+      type: 'dynamic-tool',
+      toolCallId: '123',
+      state: 'output-available',
+    });
+  });
+
+  test('omits optional tool timing when provider returns an empty toolCallId so host projection succeeds', () => {
+    const hostMetadata = piSubmissionMetadata(
+      {
+        requestId: 'request-empty-id',
+        turnId: 'turn-empty-id',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+          hasHistoryBeforeActiveTurn: false,
+        },
+      },
+      [{ ...writeFile, execute: async () => ({ value: { ok: true }, artifacts: [] }) }],
+    );
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata: hostMetadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 3 } as SubmissionRecord,
+      entries: [
+        {
+          id: 2,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_000),
+              content: [{ type: 'toolCall', id: '', name: 'write_file', arguments: {} }],
+              stopReason: 'toolUse',
+            },
+          ],
+        },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.tool-result',
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: '',
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'saved' }],
+              isError: false,
+              timestamp: 2_100,
+              durationMs: 100,
+            },
+          ],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    const projected = projectDurableHostTurn(turn);
+    expect(projected.assistant?.parts[0]).toMatchObject({
+      type: 'dynamic-tool',
+      toolCallId: '',
+      state: 'output-available',
+    });
+    expect(projected.assistant?.stats?.runtimeTiming?.spans).toEqual([]);
+  });
+
   test('keeps coalesced input placeholders without an answer entry completed', () => {
     const turn = projectPiTurn({
       lane: { sessionId: 'session', slot: 0 },

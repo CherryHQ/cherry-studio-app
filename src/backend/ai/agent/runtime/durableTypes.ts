@@ -6,6 +6,7 @@ import type {
   AgentUserQuestions,
 } from '@/shared/contracts/agent';
 import { MAX_PARALLEL_ANSWERS } from '@/shared/contracts/agent/inputs';
+import { summarizeDiagnosticZodIssues } from '@/shared/utils/diagnosticSchemaIssue';
 
 import type { TraceSpan } from '../../observability';
 import type {
@@ -37,11 +38,13 @@ export const DURABLE_QUESTION_TOOL_NAME = 'ask_user_question';
 /** Durable lane payload or configuration failed schema validation and must be isolated. */
 export class RuntimeCorruptLaneError extends Error {
   readonly lane?: RuntimeLane;
+  readonly schemaIssue?: string;
 
   constructor(message: string, options?: { lane?: RuntimeLane; cause?: unknown }) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'RuntimeCorruptLaneError';
     this.lane = options?.lane;
+    this.schemaIssue = summarizeDiagnosticZodIssues(options?.cause);
   }
 }
 

@@ -1,6 +1,6 @@
 import { ReasoningEffortOptionSchema } from '@cherrystudio/universal/types/aiSdk';
 import { v7 as uuidv7 } from 'uuid';
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type {
@@ -175,7 +175,7 @@ type LiveSession = {
   lane: RuntimeLane;
   /** Private conversations surface decisions through the parent's single background reply. */
   parentSessionId?: string;
-  waiters: Set<{ requestId: string; resolve: () => void }>;
+  waiters: Set<{ requestId: string; resolve: () => void; reject: (error: unknown) => void }>;
   users: Set<string>;
   /** Steered queued assistant placeholders already announced to live listeners. */
   queuedAssistants: Set<string>;
@@ -561,6 +561,7 @@ export class DurableAgentHost implements AgentProtocol {
           fail('SESSION_NOT_FOUND', 'The execution no longer has a current Cherry owner.');
         if (identity.requestId) {
           await this.waitForOwner(identity, identity.requestId, signal);
+          this.assertSessionRecovered(identity.sessionId);
           const state = this.live.get(laneKey(identity));
           if (
             state?.parentSessionId &&
@@ -570,6 +571,7 @@ export class DurableAgentHost implements AgentProtocol {
           )
             fail('EXECUTION_UNAVAILABLE', 'The owning answer stopped.');
         }
+        this.assertSessionRecovered(identity.sessionId);
         const prepared = identity.requestId
           ? this.prepared.get(executionKey(identity, identity.requestId))
           : undefined;
@@ -580,6 +582,7 @@ export class DurableAgentHost implements AgentProtocol {
           for (const id of await this.conversations.resourceFileEntryIds(identity))
             prepared.plan.resources.inheritFile(FileEntryIdSchema.parse(id));
         signal.throwIfAborted();
+        this.assertSessionRecovered(identity.sessionId);
       },
       resolveTool: (identity, ref, signal) => this.resolveTool(identity, ref, signal),
       requestApproval: (identity, approval, signal) =>
@@ -3648,7 +3651,8 @@ export class DurableAgentHost implements AgentProtocol {
         try {
           // Pi has already settled and will not deliver this result again to the live observer.
           await this.persistTurn(turn).catch((error: unknown) => {
-            if (isStorageOutOfMemoryError(error)) throw error;
+            if (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError)
+              throw error;
             return this.persistTurn(turn);
           });
           const execution = this.sessionExecutions.get(sessionId);
@@ -3663,7 +3667,10 @@ export class DurableAgentHost implements AgentProtocol {
         }
       })
       .catch(async (error: unknown) => {
-        if (isStorageOutOfMemoryError(error) && !this.controller.signal.aborted) {
+        if (
+          (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError) &&
+          !this.controller.signal.aborted
+        ) {
           await this.isolateInvalidSession(turn.identity, error, 'ai.settlement');
           return;
         }
@@ -3766,13 +3773,27 @@ export class DurableAgentHost implements AgentProtocol {
         if (state.active) this.present(state.active, state);
         installed = true;
         for (const event of pending) this.consume(state, event);
+        if (this.live.get(key) !== state || this.recoveryFailures.has(lane.sessionId)) {
+          this.assertSessionRecovered(lane.sessionId);
+        }
         this.reconcileScreenAwake();
         return state;
       },
       this.controller.signal,
     ).catch(async (error: unknown) => {
-      if (error instanceof RuntimeCorruptLaneError || isStorageOutOfMemoryError(error)) {
-        await this.isolateInvalidSession(lane, error, 'ai.observe');
+      if (
+        error instanceof RuntimeCorruptLaneError ||
+        error instanceof ZodError ||
+        isStorageOutOfMemoryError(error)
+      ) {
+        const isolationError =
+          error instanceof ZodError
+            ? new RuntimeCorruptLaneError('The durable session snapshot is invalid.', {
+                lane,
+                cause: error,
+              })
+            : error;
+        await this.isolateInvalidSession(lane, isolationError, 'ai.observe');
         this.assertSessionRecovered(lane.sessionId);
       }
       throw error;
@@ -3825,6 +3846,8 @@ export class DurableAgentHost implements AgentProtocol {
     const states = this.liveStates(lane.sessionId);
     for (const state of states) {
       state.background?.retire();
+      for (const waiter of state.waiters) waiter.reject(recoveryFailureError());
+      state.waiters.clear();
       this.live.delete(laneKey(state.lane));
     }
     const detached = await Promise.allSettled(states.map((state) => state.unsubscribe()));
@@ -3851,55 +3874,82 @@ export class DurableAgentHost implements AgentProtocol {
       return;
     }
     const previousRequestId = state.active?.identity.requestId;
-    if (event.type === 'snapshot') {
-      state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
-      this.updateDurableInteractions(
-        state,
-        event.snapshot.pendingApprovals ?? [],
-        event.snapshot.pendingQuestion ?? null,
-      );
-      this.updateQueue(state, event.snapshot.queue);
-      state.contextStatus = event.snapshot.contextStatus ?? null;
-      state.contextUsage = event.snapshot.contextUsage ?? null;
-      this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
-      this.publishContextUsages(sessionId);
-      if (state.active) this.present(state.active, state);
-    } else if (event.type === 'context.updated') {
-      state.contextStatus = event.status;
-      this.publish(sessionId, event);
-      this.publishContextUsages(sessionId);
-    } else if (event.type === 'context.usage.updated') {
-      state.contextUsage = event.usage;
-      this.publishContextUsages(sessionId);
-    } else if (event.type === 'queue.updated') {
-      this.updateQueue(state, event.queue);
-    } else if (event.type === 'approvals.updated') {
-      this.updateDurableInteractions(state, event.approvals);
-    } else if (event.type === 'question.updated') {
-      this.updateDurableInteractions(state, undefined, event.question);
-    } else {
-      const turn = this.timed(event.turn);
-      if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
-        state.admittingNonQueued.set(turn.identity.requestId, true);
-      if (
-        turn.status !== 'queued' &&
-        state.queue.some((item) => item.identity.turnId === turn.identity.turnId)
-      )
-        this.updateQueue(
+    try {
+      if (event.type === 'snapshot') {
+        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
+        this.updateDurableInteractions(
           state,
-          state.queue.filter((item) => item.identity.turnId !== turn.identity.turnId),
+          event.snapshot.pendingApprovals ?? [],
+          event.snapshot.pendingQuestion ?? null,
         );
-      if (turn.status === 'running') state.active = turn;
-      if (turn.status !== 'running' && turn.status !== 'queued')
-        this.screenSuppressedRequests.delete(turn.identity.requestId);
-      this.present(turn, state);
+        this.updateQueue(state, event.snapshot.queue);
+        state.contextStatus = event.snapshot.contextStatus ?? null;
+        state.contextUsage = event.snapshot.contextUsage ?? null;
+        this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
+        this.publishContextUsages(sessionId);
+        if (state.active) this.present(state.active, state);
+      } else if (event.type === 'context.updated') {
+        state.contextStatus = event.status;
+        this.publish(sessionId, event);
+        this.publishContextUsages(sessionId);
+      } else if (event.type === 'context.usage.updated') {
+        state.contextUsage = event.usage;
+        this.publishContextUsages(sessionId);
+      } else if (event.type === 'queue.updated') {
+        this.updateQueue(state, event.queue);
+      } else if (event.type === 'approvals.updated') {
+        this.updateDurableInteractions(state, event.approvals);
+      } else if (event.type === 'question.updated') {
+        this.updateDurableInteractions(state, undefined, event.question);
+      } else {
+        const turn = this.timed(event.turn);
+        if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
+          state.admittingNonQueued.set(turn.identity.requestId, true);
+        if (
+          turn.status !== 'queued' &&
+          state.queue.some((item) => item.identity.turnId === turn.identity.turnId)
+        )
+          this.updateQueue(
+            state,
+            state.queue.filter((item) => item.identity.turnId !== turn.identity.turnId),
+          );
+        if (turn.status === 'running') state.active = turn;
+        if (turn.status !== 'running' && turn.status !== 'queued')
+          this.screenSuppressedRequests.delete(turn.identity.requestId);
+        this.present(turn, state);
+        if (
+          turn.status !== 'running' &&
+          turn.status !== 'queued' &&
+          state.active?.identity.requestId === turn.identity.requestId
+        )
+          state.active = null;
+      }
+    } catch (error) {
       if (
-        turn.status !== 'running' &&
-        turn.status !== 'queued' &&
-        state.active?.identity.requestId === turn.identity.requestId
-      )
-        state.active = null;
+        error instanceof RuntimeCorruptLaneError ||
+        error instanceof ZodError ||
+        isStorageOutOfMemoryError(error)
+      ) {
+        const isolationError =
+          error instanceof ZodError
+            ? new RuntimeCorruptLaneError('The durable session snapshot is invalid.', {
+                lane: state.lane,
+                cause: error,
+              })
+            : error;
+        void this.isolateInvalidSession(state.lane, isolationError, 'ai.observe').catch(
+          (detachError) => {
+            logger.warn('Could not detach the failed Agent observation', detachError as Error, {
+              sessionId,
+            });
+          },
+        );
+        return;
+      }
+      throw error;
     }
+    if (this.live.get(laneKey(state.lane)) !== state || this.recoveryFailures.has(sessionId))
+      return;
     if (previousRequestId && state.active && state.active.identity.requestId !== previousRequestId)
       this.screenSuppressedRequests.delete(previousRequestId);
     for (const waiter of state.waiters)
@@ -4012,14 +4062,34 @@ export class DurableAgentHost implements AgentProtocol {
       this.settle(turn, state);
       return;
     }
+    const { sessionId, requestId } = turn.identity;
+    const isolateProjectionFailure = (error: unknown) => {
+      if (!(error instanceof RuntimeCorruptLaneError)) throw error;
+      void this.isolateInvalidSession(state.lane, error, 'ai.observe').catch((detachError) => {
+        logger.warn('Could not detach the failed Agent observation', detachError as Error, {
+          sessionId,
+        });
+      });
+    };
     if (turn.status === 'queued') {
-      if (this.isCurrentPresentation(state) && turn.metadata.steer === true) this.publishRows(turn);
+      if (this.isCurrentPresentation(state) && turn.metadata.steer === true) {
+        try {
+          this.publishRows(turn);
+        } catch (error) {
+          isolateProjectionFailure(error);
+        }
+      }
       return;
     }
 
-    const { sessionId, requestId } = turn.identity;
     if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
-    const view = projectDurableHostTurn(turn);
+    let view: ReturnType<typeof projectDurableHostTurn>;
+    try {
+      view = projectDurableHostTurn(turn);
+    } catch (error) {
+      isolateProjectionFailure(error);
+      return;
+    }
     if (view.assistant) this.saveCompletedParts(turn, view.assistant, state);
     if (!this.isCurrentPresentation(state)) return;
 
@@ -4443,18 +4513,22 @@ export class DurableAgentHost implements AgentProtocol {
   private async waitForOwner(lane: RuntimeLane, requestId: string, signal: AbortSignal) {
     const state = await this.attach(lane);
     signal.throwIfAborted();
+    this.assertSessionRecovered(lane.sessionId);
     if (state.active?.identity.requestId === requestId) return;
     let resolve!: () => void;
-    const promise = new Promise<void>((done) => {
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<void>((done, failWait) => {
       resolve = done;
+      reject = failWait;
     });
-    const waiter = { requestId, resolve };
+    const waiter = { requestId, resolve, reject };
     state.waiters.add(waiter);
     try {
       await raceAbort(promise, signal);
     } finally {
       state.waiters.delete(waiter);
     }
+    this.assertSessionRecovered(lane.sessionId);
   }
   private publish(sessionId: string, event: AgentEvent) {
     const listeners = this.listeners.get(sessionId);
@@ -4618,7 +4692,7 @@ export class DurableAgentHost implements AgentProtocol {
       })
       .catch(async (error: unknown) => {
         if (this.storageOutOfMemory) throw storageUnavailableError();
-        if (isStorageOutOfMemoryError(error)) {
+        if (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError) {
           await this.isolateInvalidSession(runtimeLane(sessionId), error, 'ai.admission');
           throw recoveryFailureError();
         }
