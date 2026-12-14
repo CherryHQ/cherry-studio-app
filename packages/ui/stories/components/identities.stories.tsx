@@ -1,0 +1,35 @@
+import { AvatarRing, BrandAvatar, IdentityAvatar } from '@cherrystudio/ui/components';
+import { fitProviderIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import type { Meta, StoryObj } from '@storybook/react-native';
+
+const meta = { title: 'Components/Identities' } satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const IdentityAndBrand: Story = {
+  render: () => {
+    const artwork = fitProviderIcon(resolveProviderIcon('openai')!);
+    return (
+      <ContentStack gap="group">
+        <Inline gap="item" align="center">
+          <BrandAvatar label="Example" />
+          <BrandAvatar label="OpenAI">
+            <BrandAvatar.Icon source={artwork} />
+          </BrandAvatar>
+          <BrandAvatar label="OpenAI" shape="circle" size={40}>
+            <BrandAvatar.Icon source={artwork} />
+          </BrandAvatar>
+          <BrandAvatar.Mark initial="O" artwork={artwork} />
+        </Inline>
+        <Inline gap="item" align="center">
+          <IdentityAvatar accessibilityLabel="Profile" emoji="🍒" />
+          <IdentityAvatar accessibilityLabel="Edit" initial="A" size={60} editIcon="pencil" />
+          <AvatarRing active artwork={artwork.light} ratio={0.72}>
+            <IdentityAvatar accessibilityLabel="Usage" initial="J" size={36} />
+          </AvatarRing>
+        </Inline>
+      </ContentStack>
+    );
+  },
+};

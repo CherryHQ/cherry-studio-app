@@ -14,7 +14,7 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
 | `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
-| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups for native color inputs, class merging, text and scale helpers |
+| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, text and scale helpers |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
 Existing material and motion components remain available through `@cherrystudio/ui/components`.
@@ -129,6 +129,10 @@ classes. `cherry-ui/no-arbitrary-pixel-size` checks sizing classes in product co
 `cherry-ui/no-numeric-border-radius` also checks individual physical and logical corners
 in styles. See [UI enforcement](../../docs/references/ui-capabilities.md#enforcement) for scope
 and exceptions.
+
+`PageFooter` takes bottom actions as children. Use it outside the scrolling viewport only when
+the host has not already reserved the bottom safe area. `PageAction` provides a single button and
+an optional disabled hint for a narrower use case.
 
 ## Components
 
@@ -1327,6 +1331,34 @@ Use `Spinner color="foreground" size="sm"` in place of a toolbar icon.
 the translated explanation and actions. Use `NoticeLine` for a selectable advisory, `RecoveryNotice`
 for a retry within a row or banner and its `error` variant for a failed field group. Supply a
 controlled retry state and keep the command, failure interpretation and navigation in product code.
+
+`ZoomableImage` preserves the whole hit area while subtracting a host-supplied bottom balance
+inset from its image. The pan recognizer only activates when zoomed. The enclosing page list
+stays locked until the reset animation finishes. `AnnotatedImage` owns hit testing, fixed-size
+markers and tap, long press, pinch and swipe arbitration. Pass the original URI, decode mode,
+normalized coordinates, labels and callbacks. The feature owns the notes and the active page.
+
+Use `FilePlaceholder` and its `Attachment` and `List` forms while the URI or row is unresolved.
+`GenerationFrame` reserves the target ratio before the first measurement. `AttachmentImage` fits
+a decoded image into the message width or displays its filename and a translated failure label.
+`OverflowGuide` points at the header action without taking touches.
+
+`MediaBoard` consumes ordered nodes and edges. Features identify source nodes and supply
+resolved cards, localized labels and actions. A missing card keeps its place in the graph.
+The board handles column layout, image measurement, selection outlines, camera bounds and
+gesture arbitration. Pan and pinch suppress accidental card actions. Selection and the result
+of a second press are controlled by the feature.
+
+`BrandAvatar` supplies a hairline frame with a deterministic initial. Use `BrandAvatar.Icon`
+for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, and `BrandAvatar.Mark` for a
+small unframed round control. The `fitProviderIcon` helper in `@cherrystudio/ui/icons` returns
+the optical inset for a resolved provider mark. Supply raw artwork for a full canvas. Component
+imports stay independent of the generated icon registries.
+
+`IdentityAvatar` shows a resolved image, emoji or initial with an optional edit badge.
+`AvatarRing` takes a decorative image and an optional fraction. A visible rim glints once,
+then follows the fraction. Reduced motion switches immediately. Identity lookup, active
+entitlements, and the choice of artwork remain with the caller.
 
 ## Motion
 

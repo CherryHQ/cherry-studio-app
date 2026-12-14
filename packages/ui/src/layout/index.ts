@@ -16,3 +16,4 @@ export { ScrollPage } from './scroll-page';
 export type { ScrollPageProps } from './scroll-page';
 export { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from './sheet-geometry';
 export { layoutSpacing } from './spacing';
+export { PageFooter } from './page-footer';

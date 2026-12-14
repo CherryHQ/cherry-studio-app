@@ -373,3 +373,27 @@ export { NoticeLine } from './content-state/notice-line';
 export type { NoticeLineProps } from './content-state/notice-line';
 export { RecoveryNotice } from './content-state/recovery-notice';
 export type { RecoveryNoticeProps } from './content-state/recovery-notice';
+export { ZoomableImage } from './image-viewport/zoomable-image';
+export type { ZoomableImageProps } from './image-viewport/zoomable-image';
+export { AnnotatedImage } from './image-viewport/annotated-image';
+export type { AnnotatedImageProps, ImageAnnotation } from './image-viewport/annotated-image';
+export { OverflowGuide } from './content-state/overflow-guide';
+export type { OverflowGuideProps } from './content-state/overflow-guide';
+export { FilePlaceholder } from './file-preview/components/file-placeholder';
+export type {
+  FilePlaceholderProps,
+  FileAttachmentPlaceholderProps,
+  FileListPlaceholderProps,
+} from './file-preview/components/file-placeholder';
+export { GenerationFrame } from './loading/generation-frame';
+export type { GenerationFrameProps } from './loading/generation-frame';
+export { AttachmentImage } from './image-viewport/attachment-image';
+export type { AttachmentImageProps } from './image-viewport/attachment-image';
+export { MediaBoard } from './media-board/media-board';
+export type { MediaBoardCard, MediaBoardNode, MediaBoardProps } from './media-board/media-board';
+export { BrandAvatar } from './avatar/brand-avatar';
+export type { BrandAvatarProps } from './avatar/brand-avatar';
+export { IdentityAvatar } from './avatar/identity-avatar';
+export type { IdentityAvatarProps } from './avatar/identity-avatar';
+export { AvatarRing } from './avatar/avatar-ring';
+export type { AvatarRingProps } from './avatar/avatar-ring';

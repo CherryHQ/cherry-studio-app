@@ -5,6 +5,11 @@ import type { IconSource } from '../icons-webp/types';
 
 export type { IconSource };
 
+/** A built-in mark may need an inset after the source canvas was trimmed. */
+export type BrandIconSource = IconSource & {
+  fit?: { rounded: number; circle: number };
+};
+
 export type GeneralIconKey = keyof typeof GENERAL_ICONS;
 export type ModelIconKey = keyof typeof MODEL_ICONS;
 export type ProviderIconKey = keyof typeof PROVIDER_ICONS;

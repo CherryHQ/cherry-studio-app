@@ -78,6 +78,13 @@ imports here remain available alongside the dedicated entry points below.
 | Resource use with a bounded arc and an independently formatted value | `CapacityMeter` |
 | Active, paused and recording indicators | `PlaybackWaveform`, `ActivityDot` |
 | Decorative scenes, advisory text and recoverable errors | `EmptyIllustration`, `NoticeLine`, `RecoveryNotice` |
+| Read-only zoom, pan, and editable image annotations | `ZoomableImage`, `AnnotatedImage` |
+| Reserved dimensions for files, pending images and decoded attachments | `FilePlaceholder`, `GenerationFrame`, `AttachmentImage` |
+| Explain an overflow action when an inline preview is unavailable | `OverflowGuide` |
+| Zoomable graph of media, captions, edges and selection | `MediaBoard` |
+| Framed brand marks, plain round logos and uploaded artwork | `BrandAvatar` |
+| Photo, emoji or initial with optional edit badge | `IdentityAvatar` |
+| Decorative rim transitioning to fractional usage | `AvatarRing` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -133,6 +140,7 @@ for measurements and native styles.
 | Shared maximum width and continuous top corners for sheets and docks | `SHEET_GEOMETRY`, `SHEET_SURFACE_STYLE` |
 | In-flow space above a moving keyboard, accounting for the host’s existing bottom inset | `KeyboardSpacer` |
 | Keyboard lift and default clearance for sheets and docks | `computeKeyboardLift`, `KEYBOARD_CLEARANCE_GAP` |
+| Opaque reading-width actions that consume the bottom inset once | `PageFooter` |
 
 ## Motion
 
@@ -185,11 +193,14 @@ and success, warning, or error for a confirmed outcome.
 | Trigger a haptic from a semantic intent value | `triggerHaptic` |
 | Call a named semantic haptic directly, such as `haptics.selection()` | `haptics` |
 
-## Theme values
+## Utilities
 
 Import `useThemeColor` and `ThemeColorName` from `@cherrystudio/ui/utils` for native color
 inputs such as SVG strokes. Token names come from the design contract. Prefer semantic props
 when a component already owns the color.
+
+Import `useCommittedCallback` from `@cherrystudio/ui/utils` when a stable gesture or native
+handler must read the latest committed callback without replacing the recognizer.
 
 ## Enforcement
 
