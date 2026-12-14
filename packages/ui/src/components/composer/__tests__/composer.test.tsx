@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { createRef, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { pressMotion, spring } from '../../../motion';
 import { findPressTarget } from '../../__tests__/_press-target';
@@ -584,5 +588,34 @@ describe('Composer', () => {
     ).toThrow('Composer.Send must be rendered inside a Composer');
 
     consoleError.mockRestore();
+  });
+
+  it('resolves Composer.Input placeholder from text-muted-foreground with >=4.5:1 WCAG contrast', () => {
+    render({ children: <Composer.Input placeholder="Write a message" testID="composer-input" /> });
+    expect(useResolveClassNames as jest.Mock).toHaveBeenCalledWith('text-muted-foreground');
+    expect(useResolveClassNames as jest.Mock).not.toHaveBeenCalledWith('text-foreground-tertiary');
+
+    const css = readFileSync(
+      path.resolve(__dirname, '../../../../../design-tokens/src/styles/native.css'),
+      'utf8',
+    );
+    const parseL = (block: string, token: string): number => {
+      const m = block.match(new RegExp(`${token}:\\s*oklch\\(([0-9.]+)\\s+0\\s+0\\)`));
+      if (!m) throw new Error(`Missing achromatic oklch token ${token}`);
+      return Number(m[1]) ** 3;
+    };
+    const contrast = (y1: number, y2: number) =>
+      (Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05);
+
+    const lightBlock = css.slice(css.indexOf('@variant light'), css.indexOf('@variant dark'));
+    const darkBlock = css.slice(css.indexOf('@variant dark'));
+    expect(lightBlock).toContain('--muted-foreground: var(--gray-900);');
+    expect(darkBlock).toContain('--muted-foreground: var(--gray-900);');
+    expect(
+      contrast(parseL(lightBlock, '--background-100'), parseL(lightBlock, '--gray-900')),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(parseL(darkBlock, '--gray-100'), parseL(darkBlock, '--gray-900')),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });

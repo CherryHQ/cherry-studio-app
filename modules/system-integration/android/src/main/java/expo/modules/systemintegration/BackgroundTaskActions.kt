@@ -21,9 +21,10 @@ internal object BackgroundTaskActions {
     val token = intent.getStringExtra("token") ?: return
     val actionId = intent.getStringExtra("actionId") ?: return
     val id = intent.getIntExtra("notificationId", -1)
-    val notification = context.getSystemService(NotificationManager::class.java)
-      .activeNotifications.firstOrNull { it.id == id }?.notification ?: return
-    if (notification.extras.getString("actionToken") != token) return
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    val notification = BackgroundExecution.activeNotificationsOrEmpty(manager)
+      .firstOrNull { it.id == id }?.notification ?: return
+    if (notification.extras?.getString("actionToken") != token) return
     val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("reply")?.toString()
     if (text != null && text.length > 4000) return
     val store = context.getSharedPreferences("background-task-actions", Context.MODE_PRIVATE)
