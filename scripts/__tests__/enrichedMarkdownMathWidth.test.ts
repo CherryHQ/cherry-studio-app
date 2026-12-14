@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const patchPath = 'patches/react-native-enriched-markdown@1.1.1.patch';
+const patchPath = 'patches/react-native-enriched-markdown@1.2.0.patch';
 const patch = readFileSync(patchPath, 'utf8');
 const attachmentFile = 'ios/attachments/ENRMMathInlineAttachment.m';
 const attachmentHeaderFile = 'ios/attachments/ENRMMathInlineAttachment.h';
@@ -30,7 +30,7 @@ describe('Enriched Markdown iOS math width patch', () => {
   test('pins the patch with its current lockfile digest', () => {
     const hash = createHash('sha256').update(patch).digest('hex');
     const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
-    expect(lockfile).toContain(`  react-native-enriched-markdown@1.1.1: ${hash}\n`);
+    expect(lockfile).toContain(`  react-native-enriched-markdown@1.2.0: ${hash}\n`);
   });
 
   test('executes the display-only column fit policy from the native patch', () => {
@@ -160,7 +160,7 @@ int main(void)
         'utf8',
       ),
     );
-    expect(source).toContain('if(lineHeightConfig>0){style.minimumLineHeight=lineHeightConfig;}');
+    expect(source).toContain('if(lineHeight>0){style.minimumLineHeight=lineHeight;}');
     expect(source).not.toContain('maximumLineHeight');
   });
 

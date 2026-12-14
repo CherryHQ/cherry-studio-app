@@ -1,4 +1,5 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
+import { ScrollView } from 'react-native';
 
 import { createCodeBlockMarkdown } from '../../../markdown';
 import type { TypographySizeStep } from '../../../utils/typography-scale';
@@ -16,7 +17,7 @@ export type CodeBlockProps = Pick<MessagePartSectionProps, 'title' | 'tone'> & {
   onCopy: (code: string) => void;
 };
 
-/** One source for scrolling and copying; native layout owns the complete code viewport. */
+/** One source for scrolling and copying; CommonMark highlighting without a duplicate header. */
 export function CodeBlock({
   code,
   copyLabel,
@@ -43,12 +44,20 @@ export function CodeBlock({
         />
       }
     >
-      <MarkdownContent
-        externalCodeBlockControls
-        fontSizeStep={fontSizeStep}
-        markdown={createCodeBlockMarkdown(code, language)}
-        onLinkPress={ignoreLink}
-      />
+      <ScrollView
+        className="max-h-48 rounded-xl bg-code-block"
+        nestedScrollEnabled
+        showsVerticalScrollIndicator
+      >
+        <MarkdownContent
+          enableBlockContextMenu={false}
+          flavor="commonmark"
+          fontSizeStep={fontSizeStep}
+          markdown={createCodeBlockMarkdown(code, language)}
+          onLinkPress={ignoreLink}
+          selectable={false}
+        />
+      </ScrollView>
     </MessagePartSection>
   );
 }

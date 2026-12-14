@@ -240,7 +240,6 @@ function getMarkdownStyle(
   sharedTheme: MarkdownTheme,
   fontSizeStep: TypographySizeStep,
   citationLinkPrefix: string | undefined,
-  externalCodeBlockControls: boolean,
 ): MarkdownStyle {
   const {
     background,
@@ -262,7 +261,7 @@ function getMarkdownStyle(
     styleCache = new Map();
     markdownStyleCache.set(sharedTheme, styleCache);
   }
-  const key = `${fontSizeStep}|${citationLinkPrefix ?? ''}|${externalCodeBlockControls ? '1' : '0'}`;
+  const key = `${fontSizeStep}|${citationLinkPrefix ?? ''}`;
   const cached = styleCache.get(key);
   if (cached) return cached;
 
@@ -297,7 +296,6 @@ function getMarkdownStyle(
     },
     codeBlock: {
       ...typography.codeBlock,
-      externalControls: externalCodeBlockControls,
       backgroundColor: codeBlock,
       borderColor: border,
       color: foreground,
@@ -346,7 +344,10 @@ function getMarkdownStyle(
   return style;
 }
 
-type MarkdownContentProps = MarkdownTextProps & { externalCodeBlockControls?: boolean };
+type MarkdownContentProps = MarkdownTextProps & {
+  enableBlockContextMenu?: boolean;
+  flavor?: 'commonmark' | 'github';
+};
 
 /** Private shared renderer. Standalone CodeBlock owns its header and exact-source copy. */
 export function MarkdownContent(props: MarkdownContentProps) {
@@ -365,7 +366,8 @@ function StandaloneMarkdownContent(props: MarkdownContentProps) {
 
 function ThemedMarkdownContent({
   citationLinkPrefix,
-  externalCodeBlockControls = false,
+  enableBlockContextMenu,
+  flavor = 'github',
   fontSizeStep,
   isStreaming = false,
   markdown,
@@ -413,12 +415,7 @@ function ThemedMarkdownContent({
       ],
     [selectionAction],
   );
-  const markdownStyle = getMarkdownStyle(
-    sharedTheme,
-    fontSizeStep,
-    citationLinkPrefix,
-    externalCodeBlockControls,
-  );
+  const markdownStyle = getMarkdownStyle(sharedTheme, fontSizeStep, citationLinkPrefix);
   const { mutedForeground, secondary, selectionHighlight } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
@@ -438,7 +435,8 @@ function ThemedMarkdownContent({
       key={`${sharedTheme.theme}:${key}`}
       allowTrailingMargin={false}
       contextMenuItems={contextMenuItems}
-      flavor="github"
+      enableBlockContextMenu={enableBlockContextMenu}
+      flavor={flavor}
       markdown={markdown}
       markdownStyle={markdownStyle}
       md4cFlags={MD4C_FLAGS}

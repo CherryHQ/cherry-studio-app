@@ -47,7 +47,9 @@ test.each(['light', 'dark'])('%s: renders and copies the complete original code'
 
   const native = renderer.root.findByType('NativeMarkdown');
   expect(native.props.markdown).toBe(createCodeBlockMarkdown(code, 'javascript'));
-  expect(native.props.markdownStyle.codeBlock.externalControls).toBe(true);
+  expect(native.props.flavor).toBe('commonmark');
+  expect(native.props.enableBlockContextMenu).toBe(false);
+  expect(native.props.selectable).toBe(false);
   expect(renderer.root.findAllByType('Button')).toHaveLength(1);
   expect(onCopy).not.toHaveBeenCalled();
 

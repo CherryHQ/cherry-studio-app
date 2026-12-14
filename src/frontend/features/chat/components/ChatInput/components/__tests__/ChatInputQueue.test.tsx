@@ -254,6 +254,8 @@ function createInputHandle(): EnrichedMarkdownTextInputInstance {
     startMention: jest.fn(),
     removeLink: jest.fn(),
     copyToClipboard: jest.fn(),
+    undo: jest.fn(),
+    redo: jest.fn(),
     getMarkdown: jest.fn(() => Promise.resolve('')),
     getCaretRect: jest.fn(() => Promise.resolve({ x: 0, y: 0, width: 0, height: 0 })),
   };
