@@ -78,7 +78,9 @@ jest.mock(
 );
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
   return {
+    CompactList: { Pane: View, Filters: View, Actions: View },
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: (props: object) => createElement('Button', props),
     ContentState: {

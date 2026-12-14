@@ -1,8 +1,13 @@
-import { Button, ContentState, Spinner, EmptyIllustration } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Spinner,
+  EmptyIllustration,
+  Catalog,
+} from '@cherrystudio/ui/components';
 import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
@@ -53,15 +58,15 @@ function SkillSourceList({ query, source }: { query: string; source: SkillDiscov
           entries={discovery.entries}
           footer={
             pages.isFetchingNextPage ? (
-              <View className="items-center py-6">
+              <Catalog.Pagination loading>
                 <Spinner accessibilityLabel={t('skills.loading')} size="sm" />
-              </View>
+              </Catalog.Pagination>
             ) : pages.isFetchNextPageError ? (
-              <View className="items-center py-4">
+              <Catalog.Pagination>
                 <Button onPress={() => void pages.fetchNextPage()} size="sm" variant="ghost">
                   {t('common.retry')}
                 </Button>
-              </View>
+              </Catalog.Pagination>
             ) : null
           }
           onEndReached={() => {

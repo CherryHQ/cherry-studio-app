@@ -6,11 +6,11 @@ import {
   Typography,
   EmptyIllustration,
   Glyph,
+  Catalog,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useAppSearch } from '@/frontend/appShell/search';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
@@ -45,12 +45,7 @@ export function useSkillLibrarySearch() {
         return { groups: [{ key: 'installed', items: page.items }] };
       },
       placeholder: t('skills.search'),
-      renderItem: (skill) => (
-        <View className="gap-0.5 py-3">
-          <Typography.Body>{skill.name}</Typography.Body>
-          <Typography.Description numberOfLines={2}>{skill.description}</Typography.Description>
-        </View>
-      ),
+      renderItem: (skill) => <Catalog.Result title={skill.name} description={skill.description} />,
       search: async ({ cursor, query, signal }) => {
         const page = await apiClient.get('/skills', {
           query: { scope: 'library', search: query, cursor },

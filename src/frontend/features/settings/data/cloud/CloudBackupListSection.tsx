@@ -109,7 +109,7 @@ export function CloudBackupListSection({
 
   return (
     <Section
-      contentClassName={showCardPadding ? 'p-4' : undefined}
+      padded={showCardPadding}
       footer={entries.length > 0 ? t('backup.cloud.list.footer') : undefined}
     >
       <Section.Header title={t('backup.cloud.list.title')}>

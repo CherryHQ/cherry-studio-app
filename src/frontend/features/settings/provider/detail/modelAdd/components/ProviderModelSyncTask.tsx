@@ -2,7 +2,6 @@ import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
@@ -111,7 +110,7 @@ export function ProviderModelSyncTask({
       />
       <ContentStack size="fill">
         {modelListUrl && !hasSavedModels ? (
-          <View className="gap-2 px-6 py-3">
+          <StateRegion spacing="progress" gap="compact">
             <ProviderRequestUrl
               label={t('settings.provider.apiService.modelListUrl')}
               url={modelListUrl}
@@ -119,7 +118,7 @@ export function ProviderModelSyncTask({
             <Typography.Caption>
               {t('settings.provider.apiService.modelListHint')}
             </Typography.Caption>
-          </View>
+          </StateRegion>
         ) : null}
         {hasSavedModels && shouldEnableProvider ? (
           <ProviderModelSetupCompletion

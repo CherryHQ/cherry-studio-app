@@ -8,6 +8,7 @@ import {
   useAlert,
   useToast,
   Typography,
+  Section,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,7 +22,7 @@ import {
 } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
@@ -145,7 +146,7 @@ function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
       <PluginPage testID="mcp-server">
         <McpServerIdentity server={server} summary={summaries[server.id]} />
         <PolicyGroup>
-          <View className="gap-4 px-4 pt-3 pb-2">
+          <Section.Fields>
             <TextField label={t('settings.mcp.oauth.authentication')}>
               <Tabs
                 items={[
@@ -169,7 +170,7 @@ function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
                 value=""
               />
             </TextField>
-          </View>
+          </Section.Fields>
           <McpToolsSection onToggleTool={ignoreChange} server={server} />
         </PolicyGroup>
       </PluginPage>
@@ -200,17 +201,11 @@ function McpServerIdentity({
           </Typography.SectionTitle>
         </Inline>
         <Typography.Description>
-          <Text
-            className={
-              status === 'connected'
-                ? 'text-success'
-                : status === 'error'
-                  ? 'text-error'
-                  : 'text-muted-foreground'
-            }
+          <Typography.Span
+            tone={status === 'connected' ? 'success' : status === 'error' ? 'error' : 'muted'}
           >
             {t(`settings.mcp.list.status.${status}`)}
-          </Text>
+          </Typography.Span>
           {summary?.toolCount === undefined
             ? null
             : ` · ${t('settings.mcp.list.toolCount', { count: summary.toolCount })}`}

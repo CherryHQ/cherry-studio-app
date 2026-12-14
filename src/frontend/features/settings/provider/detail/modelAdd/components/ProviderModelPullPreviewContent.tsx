@@ -1,9 +1,7 @@
-import { Button, Typography } from '@cherrystudio/ui/components';
-import { layoutSpacing, PageContainer, ContentStack } from '@cherrystudio/ui/layout';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Button, Typography, CompactList } from '@cherrystudio/ui/components';
+import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet } from 'react-native';
 
 import { ModelSearchControls } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
@@ -11,10 +9,7 @@ import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { ProviderModelPurposeTabs } from '../../../models/components/ProviderModelPurposeTabs';
-import {
-  ProviderModelRow,
-  providerModelRowEstimatedHeights,
-} from '../../../models/components/ProviderModelRow';
+import { ProviderModelRow } from '../../../models/components/ProviderModelRow';
 import { useProtectedProviderModelIds } from '../../../models/hooks/useProtectedProviderModelIds';
 import {
   buildProviderModelPullListItems,
@@ -153,37 +148,22 @@ export function ProviderModelPullPreviewContent({
         {purposeTabs}
       </ModelSearchControls>
     ) : purposeTabs ? (
-      <PageContainer className="pt-1 pb-2">{purposeTabs}</PageContainer>
+      <CompactList.Filters preview>{purposeTabs}</CompactList.Filters>
     ) : null;
 
   return (
-    <LegendList
-      alwaysBounceVertical={false}
-      contentContainerStyle={styles.listContent}
-      contentInsetAdjustmentBehavior="automatic"
+    <CompactList.Preview
       data={listItems}
-      drawDistance={320}
-      estimatedItemSize={providerModelRowEstimatedHeights.synchronization}
       extraData={listExtraData}
       getItemType={getPullListItemType}
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
       keyExtractor={pullListKeyExtractor}
       ListFooterComponent={
         isSearchEmpty ? (
-          <PageContainer className="items-center justify-center py-10">
-            <Typography.Body align="center">
-              {t('settings.provider.models.search.empty')}
-            </Typography.Body>
-          </PageContainer>
+          <CompactList.Empty>{t('settings.provider.models.search.empty')}</CompactList.Empty>
         ) : null
       }
       ListHeaderComponent={listHeader}
-      maintainVisibleContentPosition={false}
-      recycleItems
       renderItem={renderPullListItem}
-      showsVerticalScrollIndicator={false}
-      style={styles.list}
     />
   );
 }
@@ -261,25 +241,15 @@ const PullSectionHeader = memo(function PullSectionHeader({
   const actionLabel = t(isSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll');
 
   return (
-    <PageContainer
-      className={
-        isFirstSection
-          ? 'flex-row items-center gap-2 pb-2'
-          : 'mt-3 flex-row items-center gap-2 pb-2'
-      }
-    >
-      <Typography.Compact emphasis="medium" tone="subtle">
-        {t(
-          section === 'added'
-            ? 'settings.provider.models.pullAddedSection'
-            : 'settings.provider.models.pullMissingSection',
-        )}
-      </Typography.Compact>
-      <Typography.Compact format="numeric" tone="subtle">
-        {count}
-      </Typography.Compact>
-      <ContentStack size="fill" />
-      <ContentStack size="fixed">
+    <CompactList.GroupLabel
+      first={isFirstSection}
+      count={count}
+      label={t(
+        section === 'added'
+          ? 'settings.provider.models.pullAddedSection'
+          : 'settings.provider.models.pullMissingSection',
+      )}
+      action={
         <Button
           accessibilityLabel={actionLabel}
           disabled={isApplying || ids.length === 0}
@@ -289,8 +259,8 @@ const PullSectionHeader = memo(function PullSectionHeader({
         >
           <Button.Label>{actionLabel}</Button.Label>
         </Button>
-      </ContentStack>
-    </PageContainer>
+      }
+    />
   );
 });
 
@@ -336,13 +306,4 @@ const PullModelRow = memo(function PullModelRow({
       ) : null}
     </ProviderModelRow>
   );
-});
-
-const styles = StyleSheet.create({
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    paddingBottom: layoutSpacing.listBottomPadding,
-  },
 });

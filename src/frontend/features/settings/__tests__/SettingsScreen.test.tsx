@@ -69,8 +69,9 @@ jest.mock('@cherrystudio/ui/components', () => {
     createElement('Section', props, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
   return {
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+    AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
     Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
-
     Image: () => null,
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
@@ -140,9 +141,6 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
   }),
 }));
 
-jest.mock('../components/SettingsScrollPage', () => ({
-  SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
-}));
 jest.mock('../provider/models/components/ProviderModelRow', () => ({
   ProviderModelRow: (props: object) => jest.requireActual('react').createElement('ModelRow', props),
 }));

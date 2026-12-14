@@ -4,9 +4,9 @@ import {
   type OptionPickerOption,
   useToast,
 } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { StateRegion } from '@cherrystudio/ui/layout';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useReorder } from '@/frontend/data';
 import { dataApiCollectionFilters } from '@/frontend/data/utils/optimisticQueryUpdate';
@@ -104,11 +104,11 @@ export function ProviderModelList({
         isEndpointSelectionDisabled={isEndpointSelectionDisabled}
         ListEmptyComponent={
           hasNoVisibleModels && isFiltered ? (
-            <View className="flex-1 justify-center px-6 pb-24">
+            <StateRegion placement="results" spacing="row">
               <ContentState.Empty title={t('settings.provider.models.search.empty')} />
-            </View>
+            </StateRegion>
           ) : (
-            <ProviderModelStateCard>
+            <StateRegion placement="listCard" spacing="card">
               {isLoading ? (
                 <ContentState.Loading
                   layout="row"
@@ -137,7 +137,7 @@ export function ProviderModelList({
                   title={t('settings.provider.models.empty')}
                 />
               )}
-            </ProviderModelStateCard>
+            </StateRegion>
           )
         }
         models={visibleModels}
@@ -158,11 +158,5 @@ export function ProviderModelList({
         />
       ) : null}
     </>
-  );
-}
-
-function ProviderModelStateCard({ children }: { children: ReactNode }) {
-  return (
-    <View className="mx-4 min-h-12 justify-center rounded-2xl bg-card px-4 py-4">{children}</View>
   );
 }

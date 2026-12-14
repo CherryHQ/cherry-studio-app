@@ -2,7 +2,6 @@ import { Typography, FirstUse } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
@@ -60,10 +59,10 @@ export function OnboardingConnectionScreen({
       variant="content"
     >
       {isError ? (
-        <View className="gap-3 px-6">
+        <FirstUse.Group compact>
           <FirstUse.Message>{t('settings.provider.setup.loadFailed')}</FirstUse.Message>
           <FirstUse.Button onPress={back}>{t('common.back')}</FirstUse.Button>
-        </View>
+        </FirstUse.Group>
       ) : (
         children
       )}

@@ -1,7 +1,6 @@
-import { Button, Input, Typography } from '@cherrystudio/ui/components';
+import { Button, Input, Typography, Section } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { ProviderSignInPrompt } from '@/shared/contracts/providerAccounts';
 
@@ -17,7 +16,7 @@ export function ProviderSignInPromptRow({
   const [value, setValue] = useState('');
   const enterprise = prompt.type === 'enterprise-domain';
   return (
-    <View className="gap-3 p-4">
+    <Section.Fields layout="prompt">
       <Typography.Body>
         {t(
           enterprise
@@ -45,6 +44,6 @@ export function ProviderSignInPromptRow({
       <Button disabled={!value.trim()} onPress={() => onAnswer(value.trim())}>
         <Button.Label>{t('common.ok')}</Button.Label>
       </Button>
-    </View>
+    </Section.Fields>
   );
 }

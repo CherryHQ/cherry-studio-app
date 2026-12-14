@@ -9,12 +9,12 @@ import {
   useAlert,
   useToast,
   Glyph,
+  Section,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
@@ -158,7 +158,7 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
               </ContentStack>
             )}
             {connection ? (
-              <View className="gap-3 rounded-2xl bg-secondary p-5">
+              <Section.Callout>
                 <Inline gap="compact">
                   {connectionStatus === 'connected' ? (
                     <Glyph icon={CheckIcon} tone="success" />
@@ -178,7 +178,7 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                     {t(`plugins.errors.${connection.authorization.reason}`)}
                   </Typography.Description>
                 ) : null}
-              </View>
+              </Section.Callout>
             ) : null}
             {disconnectResult?.revocation === 'unconfirmed' && !connection ? (
               <ContentStack gap="item">

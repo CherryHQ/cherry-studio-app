@@ -1,4 +1,4 @@
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ScreenCover } from '@cherrystudio/ui/layout';
 import { ContentState, useOverlayNavigation } from '@cherrystudio/ui/shell';
 import {
   useGlobalSearchParams,
@@ -14,7 +14,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { View } from 'react-native';
 
 import { setCurrentAccountRoute } from './accountNavigation';
 import {
@@ -81,21 +80,8 @@ export function AccountSessionGate({ children }: PropsWithChildren) {
   ]);
 
   return (
-    <ContentStack size="fill">
-      <View
-        accessibilityElementsHidden={covered}
-        className="flex-1"
-        importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={covered ? 'none' : 'auto'}
-        style={{ opacity: covered ? 0 : 1 }}
-      >
-        {children}
-      </View>
-      {covered ? (
-        <View className="absolute inset-0 justify-center bg-background">
-          <ContentState.Loading />
-        </View>
-      ) : null}
-    </ContentStack>
+    <ScreenCover covered={covered} fallback={<ContentState.Loading />}>
+      {children}
+    </ScreenCover>
   );
 }

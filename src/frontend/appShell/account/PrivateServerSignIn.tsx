@@ -1,26 +1,23 @@
 import KeyRoundIcon from '@cherrystudio/app-icons/icons/key-round';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Chip, Typography, Glyph } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
-import { cn } from '@cherrystudio/ui/utils';
+import { Button, Glyph, SignInPage } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
 type Form = ReturnType<typeof useAccountSignInForm>;
 
 /** The reached deployment; an unlocked form can return to address entry from here. */
-export function PrivateServerChip({ className, form }: { className?: string; form: Form }) {
+export function PrivateServerChip({ centered, form }: { centered?: boolean; form: Form }) {
   const { t } = useTranslation();
   if (!form.server) return null;
   return (
-    <Chip.Tag className={cn('gap-1.5', className)}>
-      <Glyph icon={ServerIcon} tone="muted" />
-      <Chip.Label numberOfLines={1}>{form.server.address.replace(/^https:\/\//, '')}</Chip.Label>
-      {form.isAddressLocked ? null : (
-        <>
-          <View className="mx-1 h-3.5 w-px bg-border" />
+    <SignInPage.Identity
+      centered={centered}
+      icon={<Glyph icon={ServerIcon} tone="muted" />}
+      label={form.server.address.replace(/^https:\/\//, '')}
+      action={
+        form.isAddressLocked ? null : (
           <Button
             disabled={form.isBusy}
             onPress={form.changeServer}
@@ -30,9 +27,9 @@ export function PrivateServerChip({ className, form }: { className?: string; for
           >
             {t('account.login.changeServer')}
           </Button>
-        </>
-      )}
-    </Chip.Tag>
+        )
+      }
+    />
   );
 }
 
@@ -57,13 +54,3 @@ export function PrivateSsoButton({ form, onSignedIn }: { form: Form; onSignedIn?
 }
 
 /** Separates single sign-on from the password fields that follow it. */
-export function PasswordSignInDivider() {
-  const { t } = useTranslation();
-  return (
-    <Inline gap="item">
-      <View className="h-px flex-1 bg-border" />
-      <Typography.Description>{t('account.login.ssoDivider')}</Typography.Description>
-      <View className="h-px flex-1 bg-border" />
-    </Inline>
-  );
-}

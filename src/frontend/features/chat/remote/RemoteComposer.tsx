@@ -1,9 +1,15 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { Button, Composer, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Composer,
+  useToast,
+  Typography,
+  Glyph,
+  ComposerNotice,
+} from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   type AgentSummary,
@@ -236,16 +242,7 @@ export const RemoteComposer = memo(function RemoteComposer({
           }}
         />
         {draftError ? (
-          <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-            <View className="size-2 shrink-0 rounded-full bg-destructive" />
-            <Typography.Description
-              accessibilityLiveRegion="polite"
-              fit="remaining"
-              numberOfLines={1}
-            >
-              {t('remoteAgent.loadFailed')}
-            </Typography.Description>
-          </View>
+          <ComposerNotice.Delivery state="error" label={t('remoteAgent.loadFailed')} />
         ) : null}
       </Composer.ExpansionMeasure>
       <ComposerSurface
@@ -312,33 +309,23 @@ export const RemoteComposer = memo(function RemoteComposer({
           />
           {!needsDefaultModel &&
           preparation?.draft?.items.some((item) => item.state === 'failed') ? (
-            <View className="flex-row items-center justify-end px-4">
-              <Button
-                size="xs"
-                variant="ghost"
-                onPress={() =>
-                  preparation.reviseModel
-                    ? void runInputReplacement(() => setChoosingModel(true))
-                    : stageAttachments(attachments)
-                }
-              >
-                {t(preparation.reviseModel ? 'chat.model.select' : 'common.retry')}
-              </Button>
-            </View>
+            <ComposerNotice.Transfer
+              label={t(preparation.reviseModel ? 'chat.model.select' : 'common.retry')}
+              onPress={() =>
+                preparation.reviseModel
+                  ? void runInputReplacement(() => setChoosingModel(true))
+                  : stageAttachments(attachments)
+              }
+            />
           ) : null}
           {upload ? (
-            <View className="flex-row items-center gap-2 px-4">
-              <Typography.Description fit="remaining" numberOfLines={1}>
-                {t('remoteAgent.uploadProgress', {
-                  percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
-                })}
-              </Typography.Description>
-              <ContentStack size="fixed">
-                <Button size="xs" variant="ghost" onPress={upload.cancel}>
-                  <Button.Label numberOfLines={1}>{t('common.cancel')}</Button.Label>
-                </Button>
-              </ContentStack>
-            </View>
+            <ComposerNotice.Transfer
+              progress={t('remoteAgent.uploadProgress', {
+                percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
+              })}
+              label={t('common.cancel')}
+              onPress={upload.cancel}
+            />
           ) : null}
         </ChatInputAccessories>
         <ChatInputSurface
@@ -390,12 +377,8 @@ export const RemoteComposer = memo(function RemoteComposer({
                   </ContentStack>
                 ) : null}
                 {isWorkspaceRequired ? (
-                  <View
-                    className={
-                      canSelectModel || needsDefaultModel
-                        ? 'min-w-0 max-w-[45%] shrink-0'
-                        : 'min-w-0 shrink'
-                    }
+                  <ContentStack
+                    size={canSelectModel || needsDefaultModel ? 'pairedAccessory' : 'compress'}
                   >
                     <Composer.Pill
                       accessibilityLabel={t('remoteAgent.workspace')}
@@ -408,7 +391,7 @@ export const RemoteComposer = memo(function RemoteComposer({
                         {t('remoteAgent.workspace')}
                       </Typography.Compact>
                     </Composer.Pill>
-                  </View>
+                  </ContentStack>
                 ) : null}
               </Inline>
             ) : undefined

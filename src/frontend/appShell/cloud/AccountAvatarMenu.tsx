@@ -6,16 +6,16 @@ import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
   PopoverMenu,
   type PopoverMenuItem,
-  Surface,
   Typography,
   Glyph,
+  AvatarTrigger,
+  Badge,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { useAmbientMotion, useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useRouter } from 'expo-router';
-import { type PropsWithChildren, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, Pressable, View } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
@@ -27,10 +27,7 @@ import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/
 import { canShowCloudUpgradeEntries } from './billingChannel';
 import { CloudAvatarRing } from './CloudAvatarRing';
 import { formatQuotaPercent, formatQuotaWindow } from './cloudQuotaFormatting';
-import {
-  type CloudQuotaWindowEntry,
-  selectCloudSubscriptionSummary,
-} from './cloudSubscriptionSummary';
+import { selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
 import { openSubscriptionSheet, type SubscriptionSheetSource } from './subscriptionSheetStore';
 
 export type AccountAvatarMenuProps = {
@@ -111,19 +108,14 @@ export function AccountAvatarMenu({
   if (!isSignedIn) {
     const signInDisabled = disabled || account.isBusy;
     return (
-      <Pressable
+      <AvatarTrigger.Action
         accessibilityLabel={t('account.login.signIn')}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: signInDisabled }}
-        className="active:opacity-60"
         disabled={signInDisabled}
         onPress={() => openSignIn()}
         testID={testID}
       >
-        <AccountTriggerAvatar active={false} isSubscribed={false} quotas={quotas}>
-          {avatarImage}
-        </AccountTriggerAvatar>
-      </Pressable>
+        {avatarImage}
+      </AvatarTrigger.Action>
     );
   }
 
@@ -168,11 +160,7 @@ export function AccountAvatarMenu({
       </Typography.Caption>
     ) : undefined
   ) : (
-    <View className="rounded-full bg-foreground px-2 py-0.5">
-      <Typography.Caption emphasis="strong" tone="inverse" numberOfLines={1}>
-        {t('cloud.upgrade')}
-      </Typography.Caption>
-    </View>
+    <Badge.Action>{t('cloud.upgrade')}</Badge.Action>
   );
 
   const items: PopoverMenuItem[] = [];
@@ -254,7 +242,7 @@ export function AccountAvatarMenu({
           {displayName}
         </Typography.Compact>
         <Inline gap="tight">
-          {DetailIcon ? <DetailIcon className="size-3 shrink-0 text-muted-foreground" /> : null}
+          {DetailIcon ? <Glyph icon={DetailIcon} size="indicator" tone="muted" fixed /> : null}
           <Typography.Caption fit="shrink" numberOfLines={1}>
             {subtitle}
           </Typography.Caption>
@@ -292,13 +280,13 @@ export function AccountAvatarMenu({
       preferredWidth={256}
       testID={testID}
     >
-      <AccountTriggerAvatar
+      <AvatarTrigger
         active={active && !disabled}
-        isSubscribed={isSubscribed}
-        quotas={quotas}
+        ring={isSubscribed ? CloudAvatarRing : undefined}
+        ratios={quotas.map((quota) => quota.ratio)}
       >
         {avatarImage}
-      </AccountTriggerAvatar>
+      </AvatarTrigger>
     </PopoverMenu>
   );
 }
@@ -323,47 +311,4 @@ function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) =>
     subscription.remove();
     clearTimeout(timer);
   };
-}
-
-function AccountTriggerAvatar({
-  active,
-  children,
-  isSubscribed,
-  quotas,
-}: PropsWithChildren<{
-  active: boolean;
-  isSubscribed: boolean;
-  quotas: readonly CloudQuotaWindowEntry[];
-}>) {
-  const reducedMotion = useLiveReducedMotion();
-  const ringActive = useAmbientMotion(active);
-  // Frame 0 renders the rainbow subscription rim; subsequent frames step through quota windows.
-  const [activeIndex, setActiveIndex] = useState(0);
-  const frameCount = quotas.length + 1;
-  const rotating = Boolean(isSubscribed && ringActive && quotas.length);
-  if (!rotating && activeIndex !== 0) setActiveIndex(0);
-  const index = activeIndex % frameCount;
-
-  useEffect(() => {
-    if (!rotating) return;
-    const timer = setTimeout(
-      () => setActiveIndex((current) => (current + 1) % frameCount),
-      index === 0 ? 4000 : 3000,
-    );
-    return () => clearTimeout(timer);
-  }, [frameCount, index, rotating]);
-
-  const activeQuota = reducedMotion ? quotas[0] : quotas[index - 1];
-
-  return isSubscribed ? (
-    <View className="size-11 items-center justify-center">
-      <CloudAvatarRing active={ringActive} ratio={activeQuota?.ratio}>
-        {children}
-      </CloudAvatarRing>
-    </View>
-  ) : (
-    <Surface interactive shape="circle">
-      <View className="size-11 items-center justify-center">{children}</View>
-    </Surface>
-  );
 }

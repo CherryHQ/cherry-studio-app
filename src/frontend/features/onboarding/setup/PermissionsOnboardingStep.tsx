@@ -120,7 +120,7 @@ function PermissionOption({
       inset="none"
     >
       <Inline gap="group">
-        <Icon className="size-5 shrink-0 text-foreground" />
+        <Glyph icon={Icon} size="control" fixed />
         <ContentStack gap="tight" size="remaining">
           <Inline gap="item" justify="between">
             <Typography.Body emphasis="medium" fit="shrink">

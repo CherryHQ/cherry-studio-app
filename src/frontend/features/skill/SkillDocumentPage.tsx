@@ -121,7 +121,7 @@ function DocumentContent({
       }}
     >
       {/* An organization's Skill reads inside its locked group; its menu offers no changes. */}
-      <PolicyGroup contentClassName="gap-4 px-4 pt-3 pb-3">
+      <PolicyGroup layout="document">
         {children}
         <MarkdownText
           markdown={showTranslation && translation.data ? translation.data : markdown}

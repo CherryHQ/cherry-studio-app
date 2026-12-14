@@ -1,14 +1,7 @@
-import {
-  Button,
-  ContentState,
-  Typography,
-  Catalog,
-  EmptyIllustration,
-} from '@cherrystudio/ui/components';
+import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
@@ -52,12 +45,9 @@ export function AgentTemplateCatalog({
   // Saved templates stay usable; a failed refresh is a quiet, repeatable note.
   const staleNote =
     error && catalog ? (
-      <View className="flex-row items-center gap-2 px-4 pb-2">
-        <Typography.Caption fit="remaining">{t('marketplace.templates.cached')}</Typography.Caption>
-        <Button onPress={() => void refetch()} size="inline" variant="ghost">
-          {t('common.retry')}
-        </Button>
-      </View>
+      <Catalog.Retry onPress={() => void refetch()} label={t('common.retry')}>
+        {t('marketplace.templates.cached')}
+      </Catalog.Retry>
     ) : null;
 
   if (keywords.length)

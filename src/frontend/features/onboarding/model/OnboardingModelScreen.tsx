@@ -4,7 +4,7 @@ import { useQuery as useWorkflowQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -167,7 +167,7 @@ function OnboardingModelSelection({
       variant="list"
     >
       {!registry.data && registry.isError ? (
-        <View className="gap-4 px-6">
+        <FirstUse.Group>
           <FirstUse.Message>{t('models.registry.failed')}</FirstUse.Message>
           <FirstUse.Button
             disabled={progress.isSaving}
@@ -178,7 +178,7 @@ function OnboardingModelSelection({
           >
             {t('common.retry')}
           </FirstUse.Button>
-        </View>
+        </FirstUse.Group>
       ) : selectionMode === 'manual' && data.provider ? (
         <PageContainer gutter="wide">
           <FirstUse.Field
@@ -196,7 +196,7 @@ function OnboardingModelSelection({
           <FirstUse.Message loading>{t('onboarding.model.loading')}</FirstUse.Message>
         </PageContainer>
       ) : data.loadError ? (
-        <View className="gap-4 px-6">
+        <FirstUse.Group>
           <FirstUse.Message>
             {t(`onboarding.model.error.${data.loadError.reason}`)}
           </FirstUse.Message>
@@ -206,9 +206,9 @@ function OnboardingModelSelection({
           >
             {t(shouldEditConnection ? 'onboarding.connection.edit' : 'common.retry')}
           </FirstUse.Button>
-        </View>
+        </FirstUse.Group>
       ) : data.items.length === 0 ? (
-        <View className="gap-4 px-6">
+        <FirstUse.Group>
           <FirstUse.Message>
             {t(
               providerId || connectionId ? 'onboarding.model.empty' : 'onboarding.model.noProvider',
@@ -241,7 +241,7 @@ function OnboardingModelSelection({
               {t('onboarding.welcome.connect')}
             </FirstUse.Button>
           ) : null}
-        </View>
+        </FirstUse.Group>
       ) : (
         <OnboardingModelList
           disabled={isBusy}

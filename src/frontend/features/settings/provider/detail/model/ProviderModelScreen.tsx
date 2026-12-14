@@ -2,7 +2,6 @@ import { Section, Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { PolicyDeletable, PolicyGroup, withResourcePolicy } from '@/frontend/components/Policy';
@@ -50,7 +49,7 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
       headerProps={{ title: t('settings.provider.models.detail.title') }}
       keyboardShouldPersistTaps="handled"
     >
-      <View className="gap-4 px-1">
+      <Section.Fields layout="summary">
         <Inline gap="group">
           <ModelAvatar model={model} provider={provider} size={56} />
           <ContentStack gap="tight" size="remaining">
@@ -65,7 +64,7 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
         {model.description?.trim() ? (
           <Typography.Description>{model.description}</Typography.Description>
         ) : null}
-      </View>
+      </Section.Fields>
 
       <PolicyGroup>
         <ProviderModelSettings value={settings} />

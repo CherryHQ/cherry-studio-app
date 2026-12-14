@@ -6,12 +6,12 @@ import {
   Typography,
   Glyph,
   SheetContent,
+  ComposerNotice,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
 
 import type { ConversationFailure } from '@/frontend/appShell/conversation';
 import type {
@@ -104,12 +104,7 @@ export function UndeliveredMessageRow({
   const shown = resending ?? message;
   if (!shown) {
     return delivered ? (
-      <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-        <View className="size-2 shrink-0 rounded-full bg-success" />
-        <Typography.Description fit="remaining" numberOfLines={1}>
-          {t('remoteAgent.undelivered.delivered')}
-        </Typography.Description>
-      </View>
+      <ComposerNotice.Delivery state="delivered" label={t('remoteAgent.undelivered.delivered')} />
     ) : null;
   }
   const { reason, edit } = describe(shown);
@@ -158,46 +153,38 @@ export function UndeliveredMessageRow({
 
   return (
     <>
-      <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint={t('remoteAgent.details')}
-          className="min-w-0 flex-1 flex-row items-center gap-2 py-1.5"
-          onPress={() => void runInputReplacement(() => setDetails(true))}
-          testID="undelivered-message"
-        >
-          <View className="size-2 shrink-0 rounded-full bg-destructive" />
-          <Typography.Compact numberOfLines={1} fit="remaining">
-            {summary}
-          </Typography.Compact>
-        </Pressable>
-        <Inline gap="tight" size="fixed">
-          {edit || modelRecovery ? (
-            <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
-              <Button.Label numberOfLines={1}>{editLabel}</Button.Label>
-            </Button>
-          ) : (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={shown.resend.availability.state !== 'enabled' || !!resending}
-              loading={!!resending}
-              onPress={() => void resend()}
-              testID="undelivered-message-resend"
-            >
-              <Button.Label numberOfLines={1}>{t('remoteAgent.undelivered.resend')}</Button.Label>
-            </Button>
-          )}
+      <ComposerNotice.Delivery
+        state="undelivered"
+        detailsHint={t('remoteAgent.details')}
+        label={summary}
+        onDetails={() => void runInputReplacement(() => setDetails(true))}
+        testID="undelivered-message"
+      >
+        {edit || modelRecovery ? (
+          <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
+            <Button.Label numberOfLines={1}>{editLabel}</Button.Label>
+          </Button>
+        ) : (
           <Button
             size="xs"
             variant="ghost"
-            accessibilityLabel={t('remoteAgent.undelivered.discard')}
-            disabled={!!resending}
-            icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
-            onPress={discard}
-          />
-        </Inline>
-      </View>
+            disabled={shown.resend.availability.state !== 'enabled' || !!resending}
+            loading={!!resending}
+            onPress={() => void resend()}
+            testID="undelivered-message-resend"
+          >
+            <Button.Label numberOfLines={1}>{t('remoteAgent.undelivered.resend')}</Button.Label>
+          </Button>
+        )}
+        <Button
+          size="xs"
+          variant="ghost"
+          accessibilityLabel={t('remoteAgent.undelivered.discard')}
+          disabled={!!resending}
+          icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
+          onPress={discard}
+        />
+      </ComposerNotice.Delivery>
       {!modelRecovery?.defaultOnly && modelRecovery?.availability.state === 'enabled' && (
         <RemoteModelPicker
           key={shown.id}

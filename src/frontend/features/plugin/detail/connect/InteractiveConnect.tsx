@@ -1,9 +1,8 @@
-import { Button, ContentState, useAlert, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, useAlert, Typography, Section } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import type { PluginCatalogEntry, PluginInteractiveMethod } from '@/shared/data/types/plugin';
@@ -232,7 +231,7 @@ export function InteractiveConnect({
               )}
             />
           ) : review ? (
-            <View className="gap-3 rounded-2xl bg-secondary p-5">
+            <Section.Callout>
               <Typography.Heading>
                 {t('plugins.authorization.reviewAccount', { account: review.accountLabel })}
               </Typography.Heading>
@@ -243,7 +242,7 @@ export function InteractiveConnect({
                     : 'plugins.authorization.confirmAccountHint',
                 )}
               </Typography.Description>
-            </View>
+            </Section.Callout>
           ) : waiting ? (
             <ContentStack gap="item">
               <Typography.Heading>

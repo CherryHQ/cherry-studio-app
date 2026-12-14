@@ -5,13 +5,12 @@ import {
   Spinner,
   useToast,
   Badge,
+  DirectoryList,
 } from '@cherrystudio/ui/components';
-import { SectionList } from '@legendapp/list/section-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -28,7 +27,6 @@ import {
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 
-const CATALOG_ROW_ESTIMATED_HEIGHT = 56;
 const CUSTOM_PROVIDER_ITEM_ID = 'custom-provider' as const;
 const EMPTY_CATALOG_ENTRIES: ProviderCatalogEntry[] = [];
 
@@ -313,84 +311,70 @@ export function ProviderCatalogContent({
   return (
     <>
       {searchLayout === 'embedded' ? (
-        <View className="px-4 pb-2">
+        <DirectoryList.Search>
           <InlineSearch layout="embedded" onChangeText={setQuery} value={query} />
-        </View>
+        </DirectoryList.Search>
       ) : (
         <InlineSearch onChangeText={setQuery} value={query} />
       )}
       {header}
-      <View
-        className="min-h-0 flex-1 gap-3 px-4 pb-5"
+      <DirectoryList.Pane
+        catalog
         testID={intent === 'chat' ? 'onboarding-provider' : 'provider-catalog'}
       >
         {catalogQuery.isPending ? (
-          <View className="px-1 py-8">
+          <DirectoryList.Feedback inset>
             <ContentState.Loading title={t('settings.provider.catalog.loading')} />
-          </View>
+          </DirectoryList.Feedback>
         ) : catalogQuery.isError ? (
-          <View className="px-1 py-8">
+          <DirectoryList.Feedback inset>
             <ContentState.Error
               primaryAction={{ children: t('common.retry'), onPress: retry }}
               title={t('settings.provider.catalog.loadFailed')}
             />
-          </View>
+          </DirectoryList.Feedback>
         ) : (
-          <View className="-mx-4 min-h-0 flex-1">
-            <SectionList
-              contentInsetAdjustmentBehavior="automatic"
-              estimatedItemSize={CATALOG_ROW_ESTIMATED_HEIGHT}
-              extraData={pendingProviderId}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={keyExtractor}
-              ListEmptyComponent={
-                <View className="px-4 py-8">
-                  <ContentState.Empty title={t('onboarding.provider.noResults')} />
-                </View>
-              }
-              ListFooterComponent={
-                intent === 'chat' ? (
-                  <View className="gap-3 px-4 py-5">
-                    {!query && !showsAllProviders ? (
-                      <Button
-                        onPress={() => setShowsAllProviders(true)}
-                        testID="onboarding-provider-show-all"
-                        variant="outline"
-                      >
-                        {t('onboarding.provider.showAll')}
-                      </Button>
-                    ) : null}
+          <DirectoryList.Catalog<ProviderCatalogItem, ProviderCatalogSection>
+            extraData={pendingProviderId}
+
+            keyExtractor={keyExtractor}
+            ListEmptyComponent={
+              <DirectoryList.Feedback>
+                <ContentState.Empty title={t('onboarding.provider.noResults')} />
+              </DirectoryList.Feedback>
+            }
+            ListFooterComponent={
+              intent === 'chat' ? (
+                <DirectoryList.Footer>
+                  {!query && !showsAllProviders ? (
                     <Button
-                      disabled={importPending}
-                      onPress={openCustomProvider}
-                      testID="onboarding-provider-custom"
+                      onPress={() => setShowsAllProviders(true)}
+                      testID="onboarding-provider-show-all"
                       variant="outline"
                     >
-                      {t('settings.provider.catalog.custom')}
+                      {t('onboarding.provider.showAll')}
                     </Button>
-                  </View>
-                ) : null
-              }
-              maintainVisibleContentPosition={false}
-              recycleItems
-              renderItem={renderProviderRow}
-              renderSectionHeader={renderProviderSectionHeader}
-              sections={sections}
-              showsVerticalScrollIndicator={false}
-              stickySectionHeadersEnabled={false}
-              style={styles.list}
-              testID={intent === 'chat' ? 'onboarding-provider-list' : 'provider-catalog-list'}
-            />
-          </View>
+                  ) : null}
+                  <Button
+                    disabled={importPending}
+                    onPress={openCustomProvider}
+                    testID="onboarding-provider-custom"
+                    variant="outline"
+                  >
+                    {t('settings.provider.catalog.custom')}
+                  </Button>
+                </DirectoryList.Footer>
+              ) : null
+            }
+
+            renderItem={renderProviderRow}
+            renderSectionHeader={renderProviderSectionHeader}
+            sections={sections}
+
+            testID={intent === 'chat' ? 'onboarding-provider-list' : 'provider-catalog-list'}
+          />
         )}
-      </View>
+      </DirectoryList.Pane>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  list: {
-    flex: 1,
-  },
-});

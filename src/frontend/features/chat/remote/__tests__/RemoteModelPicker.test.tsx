@@ -57,6 +57,8 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  ComposerNotice: jest.requireActual('@cherrystudio/ui/components').ComposerNotice,
+
   SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
 
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,

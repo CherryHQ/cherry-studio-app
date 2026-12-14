@@ -1,9 +1,8 @@
-import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, Catalog } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
@@ -112,20 +111,12 @@ export function SkillCandidateScreen() {
         {issues.map((issue) => {
           const message = formatSkillIssue(issue, t, language);
           return (
-            <View
-              className="gap-0.5 border-t border-border-subtle pt-3"
+            <Catalog.Issue
               key={`${issue.code}:${issue.subject ?? ''}`}
-            >
-              <Typography.Compact emphasis="medium">{message.title}</Typography.Compact>
-              {message.subject ? (
-                <Typography.Caption format="code" selectable>
-                  {message.subject}
-                </Typography.Caption>
-              ) : null}
-              {message.description ? (
-                <Typography.Caption>{message.description}</Typography.Caption>
-              ) : null}
-            </View>
+              title={message.title}
+              subject={message.subject}
+              description={message.description}
+            />
           );
         })}
       </ContentStack>

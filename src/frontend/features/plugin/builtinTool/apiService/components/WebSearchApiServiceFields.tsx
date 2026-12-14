@@ -2,7 +2,6 @@ import ActivityIcon from '@cherrystudio/app-icons/icons/activity';
 import { Button, Section, TextField } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
 
 import { useWebSearchApiManagementContext } from '../../context/WebSearchApiManagementContext';
 import {
@@ -65,7 +64,7 @@ function FieldRow({
     <TextField invalid={Boolean(error)}>
       <TextField.Label>{label}</TextField.Label>
       <Inline gap="compact">
-        <View className="min-w-0 flex-1 overflow-hidden">{children}</View>
+        <ContentStack size="clipped">{children}</ContentStack>
         {check}
       </Inline>
       <TextField.Error>{error}</TextField.Error>

@@ -1,8 +1,4 @@
-import { Image, Typography, ProgressBar } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
-import { use } from 'react';
-import { Text, View } from 'react-native';
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { ProgressPage } from '@cherrystudio/ui/components';
 import { useUniwind } from 'uniwind';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -27,7 +23,6 @@ export function StartupMigrationScreen({
   progress: { completed: number; total: number };
 }) {
   const reportReady = useStartupReadyAfterFrames();
-  const insets = use(SafeAreaInsetsContext) ?? { bottom: 0, left: 0, right: 0, top: 0 };
   const { theme } = useUniwind();
   const logo = getAppLogo(theme === 'dark' ? 'dark' : 'light');
 
@@ -40,38 +35,14 @@ export function StartupMigrationScreen({
     progress.total > 0 ? Math.floor((progress.completed / progress.total) * 100) : null;
 
   return (
-    <View
-      className="flex-1 bg-background px-8"
+    <ProgressPage
       onLayout={reportReady}
-      style={{ paddingBottom: Math.max(insets.bottom, 16), paddingTop: insets.top }}
-    >
-      <ContentStack align="center" justify="center" size="fill">
-        <View className="w-full -translate-y-3.5 items-center">
-          <View className="mb-6 size-18 overflow-hidden rounded-3xl border border-border">
-            <Image
-              accessibilityIgnoresInvertColors
-              className="size-full"
-              contentFit="cover"
-              source={logo}
-            />
-          </View>
-          <ContentStack align="center" gap="compact">
-            <Typography.SubsectionTitle align="center">{title}</Typography.SubsectionTitle>
-            <Text className="max-w-71 text-center text-sm text-muted-foreground">
-              {description}
-            </Text>
-          </ContentStack>
-          <ProgressBar
-            layout="panel"
-            percent={percent}
-            preparingLabel={preparingLabel}
-            label={title}
-          />
-        </View>
-      </ContentStack>
-      <View className="items-center pb-2">
-        <Text className="max-w-72 text-center text-xs text-muted-foreground">{resumeHint}</Text>
-      </View>
-    </View>
+      title={title}
+      description={description}
+      logo={logo}
+      percent={percent}
+      preparingLabel={preparingLabel}
+      resumeHint={resumeHint}
+    />
   );
 }
