@@ -13,6 +13,7 @@ const cherryUiLayoutClipPrimitives = [
   'packages/ui/src/components/composer/components/composer-editor.tsx',
   'packages/ui/src/components/composer/components/morph-menu/morph-menu.tsx',
   'packages/ui/src/components/disclosure/disclosure-content.tsx',
+  'packages/ui/src/components/docked-panel/use-panel-clip.ts',
   'packages/ui/src/components/drawer/use-branch-canvas.ts',
   'packages/ui/src/components/effort-picker/use-effort-clip.ts',
   'packages/ui/src/components/image-editor/image-crop-canvas.tsx',

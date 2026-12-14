@@ -11,6 +11,13 @@ import {
   ComposerValueContext,
 } from '../hooks/use-composer-context';
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
+import {
+  ComposerEditingBanner,
+  ComposerNote,
+  ComposerActionDot,
+  ComposerStackedIcon,
+  ComposerEditorTrailing,
+} from './composer-accessories';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
 import { ComposerClearance, ComposerDock } from './composer-dock';
@@ -148,6 +155,11 @@ ComposerRoot.displayName = 'Composer';
 
 export const Composer = Object.assign(ComposerRoot, {
   Action: ComposerAction,
+  EditingBanner: ComposerEditingBanner,
+  Note: ComposerNote,
+  ActionDot: ComposerActionDot,
+  StackedIcon: ComposerStackedIcon,
+  EditorTrailing: ComposerEditorTrailing,
   Collapsible: ComposerCollapsible,
   Dock: ComposerDock,
   Clearance: ComposerClearance,

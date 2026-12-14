@@ -108,7 +108,12 @@ export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
 export { FileBrowserRow } from './file-browser-row';
-export type { FileBrowserRowProps } from './file-browser-row';
+export type {
+  FileBrowserRowProps,
+  FileChoiceProps,
+  FileCollectionEntryProps,
+  FileListProps,
+} from './file-browser-row';
 export { DisclosureChevron, DisclosureContent } from './disclosure';
 export type { DisclosureContentProps } from './disclosure';
 export {
@@ -439,3 +444,15 @@ export { EffortPicker } from './effort-picker/effort-picker';
 export type { EffortPickerProps } from './effort-picker/effort-picker';
 export { Glyph } from './typography/glyph';
 export type { GlyphProps } from './typography/glyph';
+export { RecordingControl } from './composer/components/recording-control';
+export { AttachmentTray } from './composer/components/attachment-tray';
+export { InputQueue } from './composer/components/input-queue';
+export { FileTree } from './file-browser-row/file-tree';
+export { FileCollection } from './file-browser-row/file-collection';
+export { TurnDirectory } from './turn-directory/turn-directory';
+export type { TurnDirectoryProps } from './turn-directory/turn-directory';
+export { useTurnDirectory } from './turn-directory/use-turn-directory';
+export { DockedPanel } from './docked-panel/docked-panel';
+export type { DockedPanelProps } from './docked-panel/docked-panel';
+export { useDockedPanel } from './docked-panel/use-docked-panel';
+export type { PanelDock } from './docked-panel/panel-geometry';

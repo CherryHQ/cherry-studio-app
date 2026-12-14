@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { ViewProps } from 'react-native';
 
+import { cn } from '../../utils/cn';
 import { BackgroundPressAdapter } from './background-press-adapter/background-press-adapter';
 import type { BackgroundPressAreaProps } from './background-press.types';
 
@@ -12,6 +13,8 @@ const ignorePress = () => {};
  */
 export function BackgroundPressArea({
   disabled = false,
+  fill,
+  className,
   onPress,
   ...props
 }: BackgroundPressAreaProps) {
@@ -23,6 +26,7 @@ export function BackgroundPressArea({
     <BackgroundPressAdapter
       {...props}
       accessible={false}
+      className={fill ? cn('flex-1', className) : className}
       enabled={!disabled}
       mode="background"
       onBackgroundPress={handlePress}

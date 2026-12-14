@@ -95,6 +95,12 @@ imports here remain available alongside the dedicated entry points below.
 | Position empty or unavailable content over a resting or expanding editor | `getComposerExtraBottomOffset` |
 | Offer labeled stops above an editor with a gauge trigger, gesture preview, keyboard overlay and reversible dismissal | `EffortPicker` |
 | Render a deep-imported app icon with a semantic size and foreground tone, including the message toolbar and button slots | `Glyph` |
+| Display removable attachment previews and pending imports with native drag feedback | `AttachmentTray` |
+| Switch the primary action between send and recording, including live level, status and cancellation | `RecordingControl` |
+| Display pending input order, preview and mutually exclusive submit and removal states | `InputQueue` |
+| Browse a collection, select attachments or choose folders | `FileCollection`, `FileTree` |
+| Jump within paginated history from a scroll-linked index | `TurnDirectory`, `useTurnDirectory` |
+| Drag a task and file handle along the viewport edges | `DockedPanel`, `useDockedPanel` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -159,6 +165,8 @@ for measurements and native styles.
 | Toolbar clearance, identity constraints and stable selection insets | `toolbarMetrics`, `useToolbarIdentityWidth`, `getSelectionListInset` |
 | Navigation rail widths, bottom padding and overlay clearance | `dockMetrics`, `resolveFloatingDockBottomPadding`, `resolveFloatingDockClearance` |
 | Reserve consistent loading, empty and error space in a page, sheet, panel or row | `StateRegion` |
+| Align file and inline previews | `fileBrowserMetrics` |
+| Measure the available width inside a split pane or window | `useLayoutWidth` |
 
 ## Motion
 
