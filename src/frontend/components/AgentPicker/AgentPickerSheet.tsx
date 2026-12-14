@@ -1,18 +1,15 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import {
   BottomSheet,
   Button,
   ContentState,
   SearchField,
-  TactilePressable,
-  Typography,
+  Picker,
+  IdentityChoice,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import type { AgentSummary, ConversationSourceRef } from '@/frontend/appShell/conversation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -156,7 +153,7 @@ export function AgentPickerSheet({
       title={title ?? t('agent.list.title')}
     >
       {searchable ? (
-        <View className="px-4 pt-1 pb-2">
+        <Picker.Search placement="sheet">
           <SearchField
             accessibilityLabel={t('navigation.search')}
             clearAccessibilityLabel={t('common.clear')}
@@ -166,16 +163,9 @@ export function AgentPickerSheet({
             testID={`${testID}-search`}
             value={query}
           />
-        </View>
+        </Picker.Search>
       ) : null}
-      <ScrollView
-        className="min-h-0 flex-1"
-        contentContainerClassName="px-4 pt-2 pb-4"
-        showsVerticalScrollIndicator={false}
-      >
-        {description ? (
-          <Text className="px-3 pb-3 text-sm text-muted-foreground">{description}</Text>
-        ) : null}
+      <Picker.List description={description}>
         {isLoading ? (
           <ContentState.Loading title={t('agent.list.loading')} />
         ) : isError ? (
@@ -225,7 +215,7 @@ export function AgentPickerSheet({
           </Button>
         ) : null}
         {notice}
-      </ScrollView>
+      </Picker.List>
     </BottomSheet>
   );
 }
@@ -253,49 +243,36 @@ function AgentPickerRowView({
     (agent.configuration !== 'unknown' ? t('agent.model.none') : undefined);
 
   return (
-    <View className="min-w-0 flex-row items-center gap-2">
-      <TactilePressable
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="radio"
-        accessibilityState={{ checked: selected }}
-        className="min-w-0 flex-1 rounded-xl active:bg-secondary-active"
-        contentClassName="flex-row items-center gap-3 py-1"
-        onPress={() => onSelect(agent)}
-      >
+    <IdentityChoice
+      accessibilityLabel={accessibilityLabel}
+      description={subtitle}
+      edit={
+        onEdit && !isCloud
+          ? {
+              accessibilityLabel: `${t('common.edit')}: ${agent.name}`,
+              onPress: () => onEdit(agent.id),
+            }
+          : undefined
+      }
+      label={agent.name}
+      marks={
+        <>
+          {isCloud ? <CloudMark /> : null}
+          <ManagedMark />
+        </>
+      }
+      onPress={() => onSelect(agent)}
+      renderAvatar={(size) => (
         <AgentAvatar
           avatar={agent.avatar}
           emoji={agent.emoji}
           name={agent.name}
-          size={36}
+          size={size}
           uri={agent.avatarUri}
         />
-        <ContentStack gap="detail" size="remaining">
-          <View className="min-w-0 flex-row items-center gap-1.5">
-            <Text
-              className="min-w-0 shrink font-semibold text-base text-foreground"
-              numberOfLines={1}
-            >
-              {agent.name}
-            </Text>
-            {isCloud ? <CloudMark /> : null}
-            <ManagedMark />
-          </View>
-          {subtitle ? <Typography.Caption numberOfLines={1}>{subtitle}</Typography.Caption> : null}
-        </ContentStack>
-        {selected ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
-      </TactilePressable>
-      {onEdit && !isCloud ? (
-        <TactilePressable
-          accessibilityLabel={`${t('common.edit')}: ${agent.name}`}
-          accessibilityRole="button"
-          className="size-10 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-          hitSlop={4}
-          onPress={() => onEdit(agent.id)}
-        >
-          <SquarePenIcon className="size-5 text-muted-foreground" />
-        </TactilePressable>
-      ) : null}
-    </View>
+      )}
+      selected={selected}
+    />
   );
 }
 

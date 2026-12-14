@@ -1,7 +1,7 @@
+import { ReadingFrame, useReadingWidthConstrained } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
-import { FormContentFrame, useIsFormContentConstrained } from '@/frontend/appShell/layout';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
@@ -13,7 +13,7 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function AgentsStackLayout() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
-  const isFormContentConstrained = useIsFormContentConstrained();
+  const isReadingWidthConstrained = useReadingWidthConstrained();
 
   // The editor is a form, not a list: nothing scrolls far enough for a floating
   // header to be worth the glass, and an opaque one lets the native stack own the
@@ -28,15 +28,15 @@ export default function AgentsStackLayout() {
   return (
     <NavRouteHeaderScope destination="agents">
       <Stack
-        screenLayout={FormContentFrame}
+        screenLayout={ReadingFrame}
         screenOptions={withCrossTabStackOptions({
           ...headerScreenOptions,
           contentStyle: { backgroundColor },
           // Wide-window search is a content row; the header must reserve its own space.
-          headerTransparent: isLiquidGlassAvailable && !isFormContentConstrained,
+          headerTransparent: isLiquidGlassAvailable && !isReadingWidthConstrained,
           headerTintColor: foregroundColor,
           scrollEdgeEffects: isLiquidGlassAvailable
-            ? ({ top: isFormContentConstrained ? 'automatic' : 'soft' } as const)
+            ? ({ top: isReadingWidthConstrained ? 'automatic' : 'soft' } as const)
             : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}

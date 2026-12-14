@@ -7,6 +7,7 @@ import {
   SelectionIndicator,
   Spinner,
   Typography,
+  EmptyIllustration,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { layoutWidths, PageContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
@@ -21,7 +22,6 @@ import { useResolveClassNames } from 'uniwind';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
   areAllSelected,
   orderedSelection,

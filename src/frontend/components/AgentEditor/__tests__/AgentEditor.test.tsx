@@ -60,6 +60,14 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
@@ -150,7 +158,7 @@ jest.mock('@/frontend/components/Avatar', () => ({
   AgentAvatar: () => null,
   AvatarImagePicker: () => null,
 }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
 }));

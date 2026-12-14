@@ -1,5 +1,12 @@
-import { Button, ContentState, SelectionIndicator, Typography } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
+import {
+  Button,
+  ContentState,
+  SelectionIndicator,
+  Typography,
+  Picker,
+  IndexRail,
+} from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { BlurTargetView } from '@cherrystudio/ui/materials';
 import { cn } from '@cherrystudio/ui/utils';
 import {
@@ -18,9 +25,9 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { StyleSheet, View, type ViewInstance } from 'react-native';
 
-import { ModelAvatar } from '@/frontend/components/Avatar';
+import { ModelAvatar, ProviderAvatar } from '@/frontend/components/Avatar';
 
 import { modelPickerBadgeLabelKeys } from '../utils/modelPickerBadges';
 import {
@@ -29,10 +36,6 @@ import {
 } from '../utils/modelPickerFastScroll';
 import type { ModelPickerListItem, ModelPickerOption } from '../utils/modelPickerListItems';
 import { ModelPickerBadge } from './ModelPickerBadge';
-import {
-  MODEL_PICKER_FAST_SCROLLER_WIDTH,
-  ModelPickerFastScroller,
-} from './ModelPickerFastScroller';
 
 const modelPickerEstimatedItemSize = 60;
 type ModelPickerDensity = 'default' | 'compact';
@@ -91,6 +94,7 @@ export function ModelPickerList({
   selectedModelIds,
   maxSelectedCount = Infinity,
 }: ModelPickerListProps) {
+  const { t } = useTranslation();
   const listRef = useRef<LegendListRef>(null);
   const blurTarget = useRef<ViewInstance>(null);
   const navigationFrameRef = useRef<number | null>(null);
@@ -157,9 +161,7 @@ export function ModelPickerList({
       selectedModelId,
       selectedModelIds,
       isFull: (selectedModelIds?.length ?? 0) >= maxSelectedCount,
-      trailingInset: isFastScrollerVisible
-        ? MODEL_PICKER_FAST_SCROLLER_WIDTH + layoutSpacing.compactGap
-        : undefined,
+      trailingInset: isFastScrollerVisible ? IndexRail.width + layoutSpacing.compactGap : undefined,
     }),
     [
       contentInset,
@@ -175,14 +177,14 @@ export function ModelPickerList({
     ({ extraData, item }: LegendListRenderItemProps<ModelPickerListItem>) => {
       if (item.type === 'groupHeader') {
         return (
-          <ModelPickerGroupHeader
+          <Picker.Group
             contentInset={extraData.contentInset}
             isFirstGroup={item.isFirstGroup}
             title={item.title}
             trailingInset={extraData.trailingInset}
           >
             {item.content}
-          </ModelPickerGroupHeader>
+          </Picker.Group>
         );
       }
 
@@ -331,7 +333,24 @@ export function ModelPickerList({
         />
       </BlurTargetView>
       {isFastScrollerVisible ? (
-        <ModelPickerFastScroller
+        <IndexRail
+          accessibilityLabel={t('modelPicker.fastScroll')}
+          accessibilityHint={t('modelPicker.fastScrollHint')}
+          accessibilityValueText={(anchor) => `${anchor.label}, ${t('modelPicker.providerMarker')}`}
+          renderIcon={({ provider }, size) => (
+            <ProviderAvatar
+              builtinOnly={provider.builtinOnly}
+              logoKey={provider.logoKey}
+              presetProviderId={provider.presetProviderId}
+              providerId={provider.id}
+              providerName={provider.name}
+              shape="rounded"
+              size={size}
+            />
+          )}
+          testID="model-picker-fast-scroller"
+          scrollTestID="model-picker-provider-scroll"
+          previewTestID="model-picker-provider-preview"
           activeIndex={activeAnchorIndex}
           anchors={fastScrollAnchors}
           blurTarget={blurTarget}
@@ -340,34 +359,6 @@ export function ModelPickerList({
         />
       ) : null}
     </ContentStack>
-  );
-}
-
-function ModelPickerGroupHeader({
-  children,
-  contentInset,
-  isFirstGroup,
-  title,
-  trailingInset,
-}: {
-  children?: ReactNode;
-  contentInset: 'default' | 'none';
-  isFirstGroup: boolean;
-  title: string;
-  trailingInset?: number;
-}) {
-  return (
-    <View
-      className={cn(
-        children ? 'gap-2 pb-2' : 'pb-1',
-        contentInset === 'default' && 'px-5',
-        isFirstGroup ? 'pt-1' : 'pt-3',
-      )}
-      style={children && trailingInset !== undefined ? { paddingRight: trailingInset } : undefined}
-    >
-      <Typography.Caption emphasis="medium">{title}</Typography.Caption>
-      {children}
-    </View>
   );
 }
 
@@ -400,70 +391,43 @@ const ModelPickerRow = memo(function ModelPickerRow({
   ]
     .filter(Boolean)
     .join(', ');
+  const avatar = item.avatar;
   return (
-    <Pressable
+    <Picker.Result
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole={multiple ? 'checkbox' : 'button'}
-      accessibilityState={
-        multiple
-          ? { checked: isSelected, disabled: isDisabled }
-          : { selected: isSelected, disabled: isDisabled }
-      }
-      className={cn(
-        'flex-row items-center gap-3 active:bg-secondary-active dark:active:bg-secondary-active/50',
-        density === 'compact' ? 'min-h-11 py-2' : 'min-h-14 py-2.5',
-        contentInset === 'default' && 'px-5',
-        isSelected && 'bg-secondary',
-        isDisabled && !item.description && 'opacity-40',
-      )}
+      contentInset={contentInset}
+      density={density}
       disabled={isDisabled}
+      selected={isSelected}
+      multiple={multiple}
       onPress={() => onPressRow(item.key)}
-      style={trailingInset === undefined ? undefined : { paddingRight: trailingInset }}
-    >
-      <View className={cn('h-6 justify-center', density === 'compact' ? 'w-6' : 'w-7')}>
-        {item.avatar ? (
-          <ModelAvatar
-            {...item.avatar}
-            artwork={density === 'compact' ? 'brand' : 'model'}
-            size={density === 'compact' ? 24 : 28}
-          />
-        ) : null}
-      </View>
-      <ContentStack gap="detail" size="remaining">
-        <Text
-          className={cn(
-            isDisabled && item.description ? 'text-muted-foreground' : 'text-foreground',
-            density === 'compact' ? 'text-sm' : 'text-base',
-            isSelected ? 'font-semibold' : 'font-medium',
-          )}
-          ellipsizeMode="middle"
-          numberOfLines={1}
-        >
-          {item.name}
-        </Text>
-        {item.description ? (
-          <Typography.Caption numberOfLines={item.disabled ? undefined : 1}>
-            {item.description}
-          </Typography.Caption>
-        ) : null}
-        {item.badges?.length ? (
-          <Inline gap="tight">
-            {item.badges.map((badge) => (
+      trailingInset={trailingInset}
+      label={item.name}
+      description={item.description}
+      expandDescription={item.disabled}
+      renderIcon={
+        avatar
+          ? (size) => (
+              <ModelAvatar
+                {...avatar}
+                artwork={density === 'compact' ? 'brand' : 'model'}
+                size={size}
+              />
+            )
+          : undefined
+      }
+      badges={
+        item.badges?.length
+          ? item.badges.map((badge) => (
               <ModelPickerBadge badge={badge} key={badge} variant="icon" />
-            ))}
-          </Inline>
-        ) : null}
-      </ContentStack>
-      {item.trailing ? (
-        item.trailing.content
-      ) : (
-        <View className="size-6 shrink-0 items-center justify-center">
-          {multiple || isSelected ? (
-            <SelectionIndicator className="size-5" recyclingKey={item.key} selected={isSelected} />
-          ) : null}
-        </View>
-      )}
-    </Pressable>
+            ))
+          : null
+      }
+      trailing={item.trailing ? <>{item.trailing.content}</> : undefined}
+      indicator={
+        <SelectionIndicator className="size-5" recyclingKey={item.key} selected={isSelected} />
+      }
+    />
   );
 });
 

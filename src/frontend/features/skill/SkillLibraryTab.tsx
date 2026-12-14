@@ -1,12 +1,17 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Button, ContentState, Section, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Section,
+  Typography,
+  EmptyIllustration,
+} from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { useAppSearch } from '@/frontend/appShell/search';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
 import { useApiClient } from '@/frontend/data';
 import { useSkillsApi } from '@/frontend/hooks/skill';

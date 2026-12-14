@@ -17,8 +17,8 @@ The page is one continuous surface, without cards or separators. Top to bottom:
 4. The discovery section previews each market collection with up to three rows per column. If it has
    more entries, its title opens `/skills/browse` with the full list.
 
-Phones use one column; windows wider than the form column use two (`useMarketplaceColumns`).
-`MarketplaceRow` shows a 48-point rounded mark, a one-line name and a one-line purpose. Skills use
+Phones use one column; windows wider than the form column use two (CherryUI `Catalog`).
+`Catalog.Entry` shows a 48-point rounded mark, a one-line name and up to two lines of purpose. Skills use
 the shared tool-case glyph in both the market and My Skills. Templates use their emoji or initial.
 Tapping anywhere on the row opens the entry's page. Sections and lists own the row gutter.
 

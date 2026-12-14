@@ -1,18 +1,13 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { ContentState, TactilePressable, Typography } from '@cherrystudio/ui/components';
-import { PageContainer, Inline } from '@cherrystudio/ui/layout';
+import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
+import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import { useSkillsApi } from '@/frontend/hooks/skill';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-
-import { MarketplaceIcon } from './MarketplaceIcon';
 
 const PREVIEW_SIZE = 4;
 
@@ -33,7 +28,7 @@ export function MarketplaceSkillLibraryPreview() {
         loading: t('skills.loading'),
       }}
       items={library.skills.slice(0, PREVIEW_SIZE).map((skill) => (
-        <LibraryItem
+        <Catalog.LibraryItem
           key={skill.id}
           name={skill.name}
           onPress={() =>
@@ -41,8 +36,8 @@ export function MarketplaceSkillLibraryPreview() {
           }
           testID={`marketplace-installed-skill-${skill.id}`}
         >
-          <MarketplaceIcon kind="skill" />
-        </LibraryItem>
+          <Catalog.Mark icon={ToolCaseIcon} />
+        </Catalog.LibraryItem>
       ))}
       onOpen={() =>
         router.push({
@@ -73,7 +68,7 @@ export function MarketplaceAgentLibraryPreview() {
         loading: t('agent.list.loading'),
       }}
       items={library.agents.slice(0, PREVIEW_SIZE).map((agent) => (
-        <LibraryItem
+        <Catalog.LibraryItem
           key={agent.id}
           name={agent.name}
           onPress={() =>
@@ -82,7 +77,7 @@ export function MarketplaceAgentLibraryPreview() {
           testID={`marketplace-owned-agent-${agent.id}`}
         >
           <AgentAvatar avatar={agent.avatar} name={agent.name} size={48} uri={agent.avatarUri} />
-        </LibraryItem>
+        </Catalog.LibraryItem>
       ))}
       onOpen={() => router.push('/agents')}
       state={library}
@@ -110,72 +105,27 @@ function LibraryPreview({
   const { t } = useTranslation();
 
   return (
-    <PageContainer className="gap-2" maxWidth="gallery" testID={testID}>
-      <TactilePressable
-        accessibilityLabel={title}
-        accessibilityRole="link"
-        className="self-start active:opacity-60"
-        contentClassName="min-h-11 flex-row items-center gap-1"
-        onPress={onOpen}
-        testID={`${testID}-open`}
-      >
-        <Typography.Body emphasis="medium" fit="shrink" tone="muted">
-          {title}
-        </Typography.Body>
-        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-      </TactilePressable>
-      {items.length ? (
-        <Inline align="stretch" gap="item">
-          {items}
-        </Inline>
-      ) : (
-        <View className="min-h-8 justify-center">
-          {state.isLoading ? (
-            <ContentState.Loading layout="row" title={copy.loading} />
-          ) : state.error ? (
-            <ContentState.Error
-              layout="leading"
-              primaryAction={{ children: t('common.retry'), onPress: () => void state.refetch() }}
-              title={copy.failed}
-            />
-          ) : (
-            <ContentState.Empty
-              icon={<EmptyIllustration scene="collection" size="panel" />}
-              title={copy.empty}
-            />
-          )}
-        </View>
-      )}
-    </PageContainer>
-  );
-}
-
-function LibraryItem({
-  children,
-  name,
-  onPress,
-  testID,
-}: {
-  children: ReactNode;
-  name: string;
-  onPress(): void;
-  testID: string;
-}) {
-  return (
-    <TactilePressable
-      accessibilityLabel={name}
-      accessibilityRole="link"
-      className="max-w-24 min-w-0 flex-1 rounded-xl active:bg-secondary"
-      contentClassName="items-center gap-2 px-1 py-1"
-      onPress={onPress}
+    <Catalog.Library
+      items={items}
+      onOpen={onOpen}
+      state={
+        state.isLoading ? (
+          <ContentState.Loading layout="row" title={copy.loading} />
+        ) : state.error ? (
+          <ContentState.Error
+            layout="leading"
+            primaryAction={{ children: t('common.retry'), onPress: () => void state.refetch() }}
+            title={copy.failed}
+          />
+        ) : (
+          <ContentState.Empty
+            icon={<EmptyIllustration scene="collection" size="panel" />}
+            title={copy.empty}
+          />
+        )
+      }
       testID={testID}
-    >
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {children}
-      </View>
-      <Text className="w-full text-center text-sm text-foreground" numberOfLines={2}>
-        {name}
-      </Text>
-    </TactilePressable>
+      title={title}
+    />
   );
 }

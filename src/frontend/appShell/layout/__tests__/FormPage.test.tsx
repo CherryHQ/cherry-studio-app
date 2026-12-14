@@ -1,4 +1,3 @@
-import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import { ScrollView, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -32,10 +31,9 @@ describe('FormPage', () => {
 
   it('leaves room for both the safe area and the dock inside the page background', () => {
     const root = renderPage(34, {
-      background: 'page',
+      layout: 'column',
       bottomClearance: 60,
-      contentContainerClassName: `mx-auto ${CONTENT_WIDTH_CLASSES.reading} gap-8 px-6 py-6`,
-      scrollProps: { testID: 'plugin-form' },
+      testID: 'plugin-form',
     });
     const keyboard = root.findByProps({ behavior: 'padding' });
     expect(keyboard.props.keyboardVerticalOffset).toBe(52);
@@ -55,8 +53,7 @@ describe('FormPage', () => {
   it('keeps the header outside keyboard avoidance and applies the safe area once', () => {
     const root = renderPage(34, {
       header: <Text>Header</Text>,
-      contentContainerClassName: 'flex-grow gap-6 px-6 py-6',
-      scrollProps: { contentInsetAdjustmentBehavior: 'never', testID: 'skill-form' },
+      testID: 'skill-form',
     });
     const keyboard = root.findByProps({ behavior: 'padding' });
     expect(root.findAllByType(Text).map((node) => node.props.children)).toEqual([
@@ -79,7 +76,6 @@ describe('FormPage', () => {
   ])('moves bottom spacing to the fixed actions for a safe area of %i', (bottom, paddingBottom) => {
     const root = renderPage(bottom, {
       bottomClearance: 60,
-      contentContainerClassName: 'px-6 py-6',
       footer: <Text>Save</Text>,
     });
     const keyboard = root.findByProps({ behavior: 'padding' });

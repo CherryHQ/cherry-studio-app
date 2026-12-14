@@ -8,6 +8,7 @@ import {
   SearchField,
   TactilePressable,
   Typography,
+  ValueRow,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
@@ -16,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AiUsageDetail, AiUsageDetailRow } from '@/frontend/components/AiUsageDetail';
+import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { useInfiniteQuery, useQuery } from '@/frontend/data';
 import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
@@ -359,7 +360,9 @@ function AiUsageRecordDetail({
             {(Object.keys(costLabels) as (keyof typeof costLabels)[]).map((key) => {
               const value = entry.costBreakdown?.[key];
               return value === undefined ? null : (
-                <AiUsageDetailRow
+                <ValueRow
+                  selectable
+                  variant="detail"
                   key={key}
                   label={t(costLabels[key])}
                   value={formatAiUsageCost(value, entry.costCurrency!, locale)}
@@ -388,17 +391,28 @@ function AiUsageRecordDetail({
         {metadataOpen ? (
           <ContentStack gap="group">
             {entry.modelId ? (
-              <AiUsageDetailRow label={t('aiUsage.modelId')} value={entry.modelId} />
+              <ValueRow
+                selectable
+                variant="detail"
+                label={t('aiUsage.modelId')}
+                value={entry.modelId}
+              />
             ) : null}
-            <AiUsageDetailRow
+            <ValueRow
+              selectable
+              variant="detail"
               label={t('aiUsage.source')}
               value={entry.sourceName || entry.sourceId || t('aiUsage.unknown')}
             />
-            <AiUsageDetailRow
+            <ValueRow
+              selectable
+              variant="detail"
               label={t('aiUsage.modality')}
               value={t(MODALITY_LABELS[entry.modality])}
             />
-            <AiUsageDetailRow
+            <ValueRow
+              selectable
+              variant="detail"
               label={t('settings.provider.apiService.apiKey')}
               value={
                 [entry.apiKeyLabel, entry.apiKeyMasked].filter(Boolean).join(' · ') ||
@@ -406,7 +420,9 @@ function AiUsageRecordDetail({
                 t('aiUsage.unknown')
               }
             />
-            <AiUsageDetailRow
+            <ValueRow
+              selectable
+              variant="detail"
               label={t('chat.messageUsage.message')}
               value={entry.messageId || t('aiUsage.noConversation')}
             />

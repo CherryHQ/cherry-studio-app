@@ -146,7 +146,7 @@ function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
         <McpServerIdentity server={server} summary={summaries[server.id]} />
         <PolicyGroup>
           <View className="gap-4 px-4 pt-3 pb-2">
-            <FormField label={t('settings.mcp.oauth.authentication')}>
+            <TextField label={t('settings.mcp.oauth.authentication')}>
               <Tabs
                 items={[
                   { value: 'headers', label: t('settings.mcp.fields.headers') },
@@ -155,20 +155,20 @@ function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
                 onValueChange={ignoreChange}
                 value={server.oauth ? 'oauth' : 'headers'}
               />
-            </FormField>
-            <FormField label={t('settings.mcp.fields.endpointUrl')}>
+            </TextField>
+            <TextField label={t('settings.mcp.fields.endpointUrl')}>
               <Input
                 accessibilityLabel={t('settings.mcp.fields.endpointUrl')}
                 value={getEndpointOrigin(server.endpointUrl)}
               />
-            </FormField>
-            <FormField label={t('settings.mcp.fields.headers')}>
+            </TextField>
+            <TextField label={t('settings.mcp.fields.headers')}>
               <Input
                 accessibilityLabel={t('settings.mcp.fields.headers')}
                 placeholder={t('enterprise.managed.hidden')}
                 value=""
               />
-            </FormField>
+            </TextField>
           </View>
           <McpToolsSection onToggleTool={ignoreChange} server={server} />
         </PolicyGroup>
@@ -559,7 +559,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
           </Inline>
         )}
         <ContentStack gap="group">
-          <FormField label={t('settings.mcp.oauth.authentication')}>
+          <TextField label={t('settings.mcp.oauth.authentication')}>
             <Tabs
               items={[
                 { value: 'headers', label: t('settings.mcp.fields.headers') },
@@ -570,9 +570,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               }}
               value={form.authorization}
             />
-          </FormField>
+          </TextField>
           {form.authorization === 'oauth' ? (
-            <FormField label={t('settings.mcp.oauth.clientId')}>
+            <TextField label={t('settings.mcp.oauth.clientId')}>
               <Input
                 accessibilityLabel={t('settings.mcp.oauth.clientId')}
                 autoCapitalize="none"
@@ -596,9 +596,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
                   </Button>
                 </Inline>
               ) : null}
-            </FormField>
+            </TextField>
           ) : null}
-          <FormField label={t('settings.mcp.fields.name')}>
+          <TextField label={t('settings.mcp.fields.name')}>
             <Input
               accessibilityLabel={t('settings.mcp.fields.name')}
               autoCorrect={false}
@@ -607,8 +607,8 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               placeholder={t('settings.mcp.fields.name')}
               value={form.name}
             />
-          </FormField>
-          <FormField label={t('settings.mcp.fields.endpointUrl')}>
+          </TextField>
+          <TextField label={t('settings.mcp.fields.endpointUrl')}>
             <Input
               accessibilityLabel={t('settings.mcp.fields.endpointUrl')}
               autoCapitalize="none"
@@ -623,8 +623,8 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
                 {t('settings.mcp.fields.httpWarning')}
               </Typography.Caption>
             ) : null}
-          </FormField>
-          <FormField label={t('settings.mcp.fields.headers')}>
+          </TextField>
+          <TextField label={t('settings.mcp.fields.headers')}>
             <Input
               accessibilityLabel={t('settings.mcp.fields.headers')}
               autoCapitalize="none"
@@ -637,7 +637,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               value={form.headers}
             />
             <Typography.Caption>{t('settings.mcp.fields.headersHint')}</Typography.Caption>
-          </FormField>
+          </TextField>
         </ContentStack>
         {saveFailure ? (
           <ContentState.Error
@@ -650,15 +650,6 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
         ) : null}
       </PluginPage>
     </>
-  );
-}
-
-function FormField({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <TextField>
-      <TextField.Label>{label}</TextField.Label>
-      {children}
-    </TextField>
   );
 }
 

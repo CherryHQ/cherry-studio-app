@@ -119,7 +119,7 @@ export function DeviceConnectionDetailScreen() {
     !capabilityPolicy('desktopConfigImport').canEdit('desktopConfigImport');
 
   return (
-    <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: connection.name }}>
+    <SettingsScrollPage gap="section" headerProps={{ title: connection.name }}>
       <Section footer={t('settings.deviceConnections.localNetworkNotice')}>
         <Section.Item
           accessibilityHint={t('common.rename')}

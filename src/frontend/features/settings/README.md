@@ -8,7 +8,7 @@ This page tree owns the settings home and every page reached beneath `/settings`
 - Reusable model selection lives in `src/frontend/components/ModelPicker`; settings screens consume
   that module instead of owning it.
 - The page shell shared by settings child pages lives in `components/SettingsScrollPage`.
-- Provider pages use the settings-local row from `components/SettingsServiceRow`.
+- Provider and device rows compose `Section.IdentityItem` with translated labels and actions.
 - Generic rows, selectors, pickers, chips, buttons, and selection marks come from CherryUI. Provider,
   model, profile, and Agent visual identity comes from `src/frontend/components/Avatar`.
 

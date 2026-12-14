@@ -54,10 +54,7 @@ export default function AppearanceSettingsScreen() {
 
   return (
     <>
-      <SettingsScrollPage
-        contentClassName="gap-6"
-        headerProps={{ title: t('settings.general.title') }}
-      >
+      <SettingsScrollPage gap="section" headerProps={{ title: t('settings.general.title') }}>
         <Section title={t('settings.items.theme')}>
           <Section.Item testID="theme-preview-section-item">
             <ThemePreviewSelector

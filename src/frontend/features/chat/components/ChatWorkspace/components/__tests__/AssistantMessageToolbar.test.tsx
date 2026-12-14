@@ -72,10 +72,6 @@ jest.mock('../../../../voice/useMessageSpeech', () => ({
     source?: unknown,
   ) => mockSpeech(messageId, text, context, source),
 }));
-const mockUseThemeColor = jest.fn(() => 'foreground-test');
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => mockUseThemeColor(),
-}));
 
 const mockSetStringAsync = jest.fn(async (_text: string) => undefined);
 const mockToastShow = jest.fn();
@@ -343,12 +339,12 @@ describe('AssistantMessageToolbar', () => {
   test('reads the answer text aloud from the toolbar lazily without full parsing at mount', () => {
     const extractSpy = jest.spyOn(speechAssistantModule, 'speechAssistantMessageText');
     renderToolbar(createMessage('success', 'Plain prose answer'));
-    expect(mockUseThemeColor).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('Spinner' as never)).toHaveLength(0);
     expect(extractSpy).not.toHaveBeenCalled();
     extractSpy.mockRestore();
 
     renderToolbar(createMessage('success', '**Answer** <https://example.com>'));
-    expect(mockUseThemeColor).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('Spinner' as never)).toHaveLength(0);
 
     const [id, textOrGetter, contextOrGetter, speechSource] = mockSpeech.mock.lastCall!;
     expect(id).toBe('assistant-1');
@@ -376,7 +372,6 @@ describe('AssistantMessageToolbar', () => {
   test('exposes the cancellable button as busy and hides its spinner from accessibility', () => {
     mockSpeechPhase = 'preparing';
     renderToolbar(createMessage('success', ''));
-    expect(mockUseThemeColor).toHaveBeenCalledTimes(1);
     const button = renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' });
     expect(button.props).toMatchObject({
       accessibilityLabel: 'voice.speech.stop',
@@ -389,7 +384,7 @@ describe('AssistantMessageToolbar', () => {
       accessibilityElementsHidden: true,
       accessible: false,
       importantForAccessibility: 'no-hide-descendants',
-      color: 'foreground-test',
+      color: 'foreground',
     });
     act(() => button.props.onPress());
     expect(mockToggleSpeech).toHaveBeenCalledTimes(1);

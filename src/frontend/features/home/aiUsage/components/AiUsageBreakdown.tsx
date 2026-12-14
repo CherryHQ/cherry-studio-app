@@ -9,12 +9,13 @@ import {
   OptionPickerBottomSheet,
   TactilePressable,
   Typography,
+  ValueRow,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useQuery } from '@/frontend/data';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
@@ -300,7 +301,7 @@ function AiUsageRanking({
         );
       })}
       {(metric === 'cost' ? data.stats.other.costRecordCount : data.stats.other.recordCount) > 0 ? (
-        <AiUsageValueRow label={t('aiUsage.other')} value={format(other)} />
+        <ValueRow variant="overview" label={t('aiUsage.other')} value={format(other)} />
       ) : null}
     </ContentStack>
   );
@@ -337,17 +338,6 @@ export function AiUsageMetricSelect({
         <ChevronDownIcon className="size-3.5 text-muted-foreground" />
       </Button>
     </ActionMenu>
-  );
-}
-
-export function AiUsageValueRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View className="flex-row justify-between gap-4 py-2">
-      <Text className="flex-1 text-muted-foreground text-sm">{label}</Text>
-      <Text className="max-w-[60%] text-right font-medium text-foreground text-sm tabular-nums">
-        {value}
-      </Text>
-    </View>
   );
 }
 
@@ -440,7 +430,8 @@ export function AiUsageComposition({
         ))}
       </Inline>
       {parts.unclassified > 0 ? (
-        <AiUsageValueRow
+        <ValueRow
+          variant="overview"
           label={t('aiUsage.unclassifiedTokens')}
           value={format(parts.unclassified)}
         />

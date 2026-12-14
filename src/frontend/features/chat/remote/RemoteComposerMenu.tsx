@@ -6,6 +6,7 @@ import {
   ContentState,
   TactilePressable,
   Typography,
+  ActionList,
 } from '@cherrystudio/ui/components';
 import { type RefObject, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +14,7 @@ import { ScrollView, View, type ViewInstance } from 'react-native';
 
 import type { useConversationWorkspaces, WorkspaceSummary } from '@/frontend/appShell/conversation';
 
-import { ChatToolsMenu, ChatToolsMenuRow } from '../components/ChatInput';
+import { ChatToolsMenu } from '../components/ChatInput';
 
 export const REMOTE_MAX_ATTACHMENTS = 8;
 
@@ -64,7 +65,7 @@ export function RemoteComposerMenu({
       mediaDisabled={attachmentsCount >= REMOTE_MAX_ATTACHMENTS}
       renderRows={(menu) =>
         showWorkspaceRow ? (
-          <ChatToolsMenuRow
+          <ActionList.Row
             icon={<FolderIcon className="size-5 text-muted-foreground" />}
             label={t('remoteAgent.workspaceLabel')}
             value={workspaceValue}

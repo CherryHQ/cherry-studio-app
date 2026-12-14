@@ -1,5 +1,5 @@
 import MessageCircleIcon from '@cherrystudio/app-icons/icons/message-circle';
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, EmptyIllustration } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Crypto from 'expo-crypto';
 import { useCallback, useMemo } from 'react';
@@ -8,7 +8,6 @@ import { View } from 'react-native';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useApiClient } from '@/frontend/data';
 
 import { HighlightedText } from '../components/HighlightedText';

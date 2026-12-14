@@ -1,5 +1,5 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Button, Typography } from '@cherrystudio/ui/components';
+import { Button, Typography, Picker } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, type ViewInstance } from 'react-native';
@@ -10,7 +10,7 @@ import type { SkillListItem } from '@/shared/data/types/skill';
 
 import { createMentionLabel } from '../utils/mentionLabels';
 import { createSkillMentionUrl, readSkillMentions } from '../utils/skillMentions';
-import { ComposerPickerSheet, PickerOptionRow } from './ComposerPickerSheet';
+import { ComposerPickerSheet } from './ComposerPickerSheet';
 
 /** Selects an installed Skill into the mounted composer without changing its Agent binding. */
 export function ChatInputSkillSheet({
@@ -79,7 +79,7 @@ export function ChatInputSkillSheet({
         skills.map((skill, index) => {
           const isSelected = selected.some((item) => item.id === skill.id);
           return (
-            <PickerOptionRow
+            <Picker.Option
               key={skill.id}
               index={index}
               accessibilityLabel={skill.name}

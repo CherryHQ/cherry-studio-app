@@ -1,7 +1,7 @@
+import { ReadingFrame } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
-import { FormContentFrame } from '@/frontend/appShell/layout';
 import { NavRouteHeaderScope } from '@/frontend/appShell/navigationShell';
 import { DesktopPairingProvider } from '@/frontend/features/settings/DeviceConnectionsScreen';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -14,7 +14,7 @@ export default function SettingsStackLayout() {
     <NavRouteHeaderScope destination="settings">
       <DesktopPairingProvider>
         <Stack
-          screenLayout={FormContentFrame}
+          screenLayout={ReadingFrame}
           screenOptions={{
             ...headerScreenOptions,
             contentStyle: { backgroundColor },

@@ -65,7 +65,7 @@ export default function AboutSettingsScreen() {
   return (
     <>
       <SettingsScrollPage
-        contentClassName="gap-4"
+        gap="group"
         headerProps={{
           rightActions: [
             {

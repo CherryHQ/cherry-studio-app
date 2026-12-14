@@ -1,4 +1,4 @@
-import { Button, Input, TextField, Typography } from '@cherrystudio/ui/components';
+import { Button, Input, TextField, Typography, PageAction } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
@@ -6,7 +6,6 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 
-import { ProviderBottomAction } from '../../../components/ProviderBottomAction';
 import {
   ProviderModelSettings,
   useNewModelSettings,
@@ -104,7 +103,7 @@ export function ProviderModelManualForm({
             </ContentStack>
             <ProviderModelSettings value={settings} />
           </KeyboardAwareScrollView>
-          <ProviderBottomAction
+          <PageAction
             disabled={!add.canSubmit || isBusy}
             label={isBusy ? t('common.saving') : t('settings.provider.models.add')}
             loading={isBusy}

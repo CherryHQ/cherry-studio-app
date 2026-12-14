@@ -2,7 +2,15 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { ActionMenu, Button, Spinner, Surface, Typography } from '@cherrystudio/ui/components';
+import {
+  ActionMenu,
+  Button,
+  Spinner,
+  Surface,
+  Typography,
+  ProgressTrack,
+  PlaybackWaveform,
+} from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -15,8 +23,6 @@ import {
   type SpeechPlaybackRate,
   type SpeechProgress,
 } from '@/shared/contracts/voice';
-
-import { SpeechWaveform } from './SpeechWaveform';
 
 export type SpeechPlaybackBarProps = {
   title: string;
@@ -89,17 +95,7 @@ export function SpeechPlaybackBar({
       </Inline>
       <Typography.Caption numberOfLines={1}>{statusLine}</Typography.Caption>
       {hasProgress ? (
-        <View
-          accessibilityRole="progressbar"
-          accessibilityValue={{ max: 100, min: 0, now: progressPercent }}
-          className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-secondary"
-          testID="speech-playback-progress"
-        >
-          <View
-            className="h-full rounded-full bg-primary"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </View>
+        <ProgressTrack percent={progressPercent} trackTestID="speech-playback-progress" />
       ) : null}
     </>
   );
@@ -119,7 +115,7 @@ export function SpeechPlaybackBar({
             {isPreparing ? (
               <Spinner color={primaryColor} size="sm" testID="speech-playback-spinner" />
             ) : (
-              <SpeechWaveform phase={phase} />
+              <PlaybackWaveform playing={phase === 'playing'} testID={`speech-waveform-${phase}`} />
             )}
           </View>
 

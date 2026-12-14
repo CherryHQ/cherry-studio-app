@@ -7,7 +7,7 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, CardContainer, ActionRow } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,7 +56,7 @@ export function S3BackupScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{ title: t('backup.cloud.s3.title') }}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
@@ -246,115 +246,109 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
   return (
     <>
       <ContentStack gap="group">
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.s3.endpointLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.s3.endpointLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            onChangeText={setEndpoint}
-            placeholder="https://s3.us-east-1.amazonaws.com"
-            testID="s3-input-endpoint"
-            value={endpoint}
-          />
-        </TextField>
+        <CardContainer>
+          <ContentStack gap="group">
+            <TextField disabled={busy} label={t('backup.cloud.s3.endpointLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.s3.endpointLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                onChangeText={setEndpoint}
+                placeholder="https://s3.us-east-1.amazonaws.com"
+                testID="s3-input-endpoint"
+                value={endpoint}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.s3.regionLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.s3.regionLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setRegion}
-            placeholder="us-east-1 / auto"
-            testID="s3-input-region"
-            value={region}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.s3.regionLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.s3.regionLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setRegion}
+                placeholder="us-east-1 / auto"
+                testID="s3-input-region"
+                value={region}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.s3.bucketLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.s3.bucketLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setBucket}
-            placeholder={t('backup.cloud.s3.bucketPlaceholder')}
-            testID="s3-input-bucket"
-            value={bucket}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.s3.bucketLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.s3.bucketLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setBucket}
+                placeholder={t('backup.cloud.s3.bucketPlaceholder')}
+                testID="s3-input-bucket"
+                value={bucket}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.s3.accessKeyIdLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.s3.accessKeyIdLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setAccessKeyId}
-            placeholder={t('backup.cloud.s3.accessKeyIdPlaceholder')}
-            testID="s3-input-access-key"
-            value={accessKeyId}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.s3.accessKeyIdLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.s3.accessKeyIdLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setAccessKeyId}
+                placeholder={t('backup.cloud.s3.accessKeyIdPlaceholder')}
+                testID="s3-input-access-key"
+                value={accessKeyId}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.s3.secretAccessKeyLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.s3.secretAccessKeyLabel')}
-            onChangeText={setSecretAccessKey}
-            placeholder={
-              canReuseSavedSecret
-                ? t('backup.cloud.secretSavedPlaceholder')
-                : t('backup.cloud.s3.secretAccessKeyPlaceholder')
-            }
-            testID="s3-input-secret-key"
-            type="password"
-            value={secretAccessKey}
-            visibilityAccessibilityLabels={{
-              hide: t('backup.cloud.hideSecret'),
-              show: t('backup.cloud.showSecret'),
-            }}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.s3.secretAccessKeyLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.s3.secretAccessKeyLabel')}
+                onChangeText={setSecretAccessKey}
+                placeholder={
+                  canReuseSavedSecret
+                    ? t('backup.cloud.secretSavedPlaceholder')
+                    : t('backup.cloud.s3.secretAccessKeyPlaceholder')
+                }
+                testID="s3-input-secret-key"
+                type="password"
+                value={secretAccessKey}
+                visibilityAccessibilityLabels={{
+                  hide: t('backup.cloud.hideSecret'),
+                  show: t('backup.cloud.showSecret'),
+                }}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.s3.rootLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.s3.rootLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setRoot}
-            placeholder={DEFAULT_S3_BACKUP_ROOT}
-            testID="s3-input-root"
-            value={root}
-          />
-        </TextField>
-
-        <Inline align="stretch" gap="item">
-          <ContentStack size="fill">
-            <Button
-              disabled={busy}
-              loading={saving}
-              onPress={handleSave}
-              testID="cloud-backup-save-s3"
-            >
-              {t('common.save')}
-            </Button>
+            <TextField disabled={busy} label={t('backup.cloud.s3.rootLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.s3.rootLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setRoot}
+                placeholder={DEFAULT_S3_BACKUP_ROOT}
+                testID="s3-input-root"
+                value={root}
+              />
+            </TextField>
           </ContentStack>
-          <ContentStack size="fill">
-            <Button
-              disabled={busy}
-              loading={testing}
-              onPress={handleTest}
-              testID="cloud-backup-test-s3"
-              variant="secondary"
-            >
-              {t('backup.cloud.testConnection')}
-            </Button>
-          </ContentStack>
-        </Inline>
+        </CardContainer>
+        <ActionRow>
+          <Button
+            disabled={busy}
+            loading={saving}
+            onPress={handleSave}
+            testID="cloud-backup-save-s3"
+          >
+            {t('common.save')}
+          </Button>
+
+          <Button
+            disabled={busy}
+            loading={testing}
+            onPress={handleTest}
+            testID="cloud-backup-test-s3"
+            variant="secondary"
+          >
+            {t('backup.cloud.testConnection')}
+          </Button>
+        </ActionRow>
 
         {isConfigured ? (
           <Button

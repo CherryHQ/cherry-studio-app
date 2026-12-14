@@ -27,7 +27,8 @@ jest.mock('react-native', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    ShortcutGrid: jest.requireActual('@cherrystudio/ui/components').ShortcutGrid,
+
     ScrollInteractionBoundary: ({
       children,
     }: {
@@ -93,6 +94,8 @@ describe('MoreScreen tab customization', () => {
   test('renders draggable unpinned cards on iOS compact mode with dock clearance padding', () => {
     const screen = render();
     const [card] = screen.findAllByProps({ testID: 'more-module-card-plugins' });
+    const labels = card.findAll((node: ReactTestInstance) => node.props.numberOfLines === 2);
+    expect(labels.length).toBeGreaterThan(0);
     expect(mockUsePinDragGesture).toHaveBeenCalledWith('plugins', 'more', expect.any(Object));
     expect(screen.findAllByType('GestureDetector' as never).length).toBeGreaterThan(0);
 

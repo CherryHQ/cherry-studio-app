@@ -123,6 +123,14 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       bodyInset,

@@ -181,7 +181,7 @@ jest.mock('../../hooks/useSessionSearch', () => ({
   ...jest.requireActual('../../hooks/useSessionSearch'),
   useSessionSearchRequest: () => ({}),
 }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('../../hooks/useCloseDrawerForNavigation', () => ({
   useCloseDrawerForNavigation: () => ({
     cancelPending: mockCancelPending,

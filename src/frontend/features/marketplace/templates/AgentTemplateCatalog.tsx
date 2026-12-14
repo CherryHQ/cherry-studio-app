@@ -1,17 +1,21 @@
-import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Typography,
+  Catalog,
+  EmptyIllustration,
+} from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 
 import { MarketplaceList } from '../components/MarketplaceList';
-import { MarketplaceSection } from '../components/MarketplaceSection';
+import { renderMarketplaceEntry } from '../components/MarketplaceRow';
 import { TEMPLATE_COLLECTION_TITLE_KEYS, templateCollections } from './templateCategories';
 import { useTemplateEntries } from './useTemplateEntries';
 
@@ -25,7 +29,6 @@ export function AgentTemplateCatalog({
 }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
@@ -77,20 +80,20 @@ export function AgentTemplateCatalog({
     );
 
   return (
-    <ScrollView
-      className="flex-1"
-      contentContainerClassName="gap-4 pt-2"
-      contentContainerStyle={{ paddingBottom: bottom + dockClearance + 24 }}
-      contentInsetAdjustmentBehavior="never"
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
+    <Catalog.Browse
+      bottomClearance={dockClearance}
+      header={
+        <>
+          {browseHeader}
+          {staleNote}
+        </>
+      }
+      empty={templates.length ? null : state}
       testID="marketplace-templates"
     >
-      {browseHeader}
-      {staleNote}
-      {templates.length ? null : <View className="px-8 py-10">{state}</View>}
       {templateCollections(templates).map(({ id, templates: members }) => (
-        <MarketplaceSection
+        <Catalog.Preview
+          renderEntry={renderMarketplaceEntry}
           entries={members.map(toEntry)}
           key={id}
           onOpen={() => router.push({ pathname: '/skills/browse', params: { kind: 'agents', id } })}
@@ -98,6 +101,6 @@ export function AgentTemplateCatalog({
           title={t(TEMPLATE_COLLECTION_TITLE_KEYS[id])}
         />
       ))}
-    </ScrollView>
+    </Catalog.Browse>
   );
 }

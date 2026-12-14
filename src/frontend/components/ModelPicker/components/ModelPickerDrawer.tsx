@@ -1,5 +1,5 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
-import { ActionMenu, Button, ContentState } from '@cherrystudio/ui/components';
+import { ActionMenu, Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
 import { selectCloudPaidModelPlanNames } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';

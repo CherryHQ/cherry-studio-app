@@ -88,7 +88,7 @@ export function CloudProviderDetail() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{
         title: CLOUD_PROVIDER_NAME,
         rightActions: [

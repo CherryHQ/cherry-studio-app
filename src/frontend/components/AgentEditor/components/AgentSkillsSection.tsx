@@ -5,6 +5,7 @@ import {
   ContentState,
   Section,
   Typography,
+  EmptyIllustration,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
@@ -12,7 +13,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, ScrollView } from 'react-native';
 
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { withPolicy } from '@/frontend/components/Policy';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
 import type { SkillListItem } from '@/shared/data/types/skill';

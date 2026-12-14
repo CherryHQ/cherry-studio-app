@@ -37,10 +37,7 @@ export default function FontSizeSettingsScreen() {
   };
 
   return (
-    <SettingsScrollPage
-      contentClassName="gap-6"
-      headerProps={{ title: t('settings.fontSize.title') }}
-    >
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.fontSize.title') }}>
       <Section>
         <Section.Item density="comfortable">
           <Slider

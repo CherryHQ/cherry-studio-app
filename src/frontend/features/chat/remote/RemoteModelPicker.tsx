@@ -1,4 +1,4 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
 import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
   buildModelPickerListItems,
   ModelPickerList,

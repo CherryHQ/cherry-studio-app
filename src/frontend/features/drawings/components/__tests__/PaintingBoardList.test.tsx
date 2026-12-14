@@ -71,6 +71,8 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    EmptyIllustration: () => null,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: (props: object) => createElement('ActionMenu', props),
     Button: (props: object) => createElement('Button', props),
@@ -92,7 +94,7 @@ jest.mock('@/frontend/appShell/layout', () => ({
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useOptionalNavigationShellLayout: () => ({ restingDockClearance: 64, restingDockHeight: 64 }),
 }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('@/frontend/components/Selection', () => ({
   areAllSelected: (selected: ReadonlySet<string>, allIds: readonly string[]) =>
     allIds.length > 0 && allIds.every((id) => selected.has(id)),

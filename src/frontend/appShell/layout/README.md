@@ -1,12 +1,11 @@
 # Page Layout
 
-The app shell owns screen-level width constraints and horizontal safe areas. `FormContentFrame`
-limits forms and management pages and `ReadingContentFrame` limits conversations and their
-composers, both to 720 logical points. Both fill smaller parent regions and retain the same component tree
-while the window changes size. Existing headers, scroll views, and composers keep top, bottom, and
-keyboard inset ownership.
+CherryUI's `ReadingFrame` constrains forms, management pages and conversations to a safe
+720-point column. The host chooses which screens use it and supplies the native header height
+to `KeyboardForm` through `FormPage`. Pages supply content and actions. The keyboard-aware layout
+owns scrolling and applies the bottom safe area once, either to content or to its fixed footer.
 
-`useIsFormContentConstrained` shares the form-width threshold with navigation and search adapters.
+`useReadingWidthConstrained` shares the form-width threshold with navigation and search adapters.
 It compares the current window width, minus horizontal safe areas, with the same 720-point limit.
 On wider iOS windows, search lives inside the content column and the Agent list uses an opaque
 header so the native stack reserves space above that row.

@@ -4,9 +4,7 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import {
   BackgroundPressExclusion,
   Button,
@@ -14,6 +12,7 @@ import {
   Surface,
   TactilePressable,
   Typography,
+  NoticeLine,
 } from '@cherrystudio/ui/components';
 import {
   KeyboardSpacer,
@@ -339,27 +338,8 @@ export function DockPreviewStrip({
   );
 }
 
-const noticeIconColor = {
-  danger: 'text-error',
-  info: 'text-muted-foreground',
-  warning: 'text-warning',
-} as const;
-
 export function DockNoticeLine({ notice, testID }: { notice: InteractionNotice; testID?: string }) {
-  const Icon = notice.tone === 'info' ? InfoIcon : TriangleAlertIcon;
-
-  return (
-    <Inline align="start" gap="snug" testID={testID}>
-      <Icon className={`mt-0.5 size-3.5 shrink-0 ${noticeIconColor[notice.tone]}`} />
-      <Typography.Caption
-        accessibilityRole={notice.tone === 'info' ? undefined : 'alert'}
-        fit="remaining"
-        selectable
-      >
-        {notice.text}
-      </Typography.Caption>
-    </Inline>
-  );
+  return <NoticeLine text={notice.text} tone={notice.tone} testID={testID} />;
 }
 
 export function DockActionPill({
