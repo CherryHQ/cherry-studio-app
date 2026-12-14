@@ -55,6 +55,7 @@ export type TeamToolContentRef = {
   encoding: 'text' | 'json';
 };
 export type TeamMessage = Pick<AgentMessageView, 'id' | 'role' | 'status'> & {
+  requestId?: string;
   parts: readonly (
     | Extract<AgentMessageView['parts'][number], { type: 'text' | 'reasoning' }>
     | { type: 'tool'; id: string }
@@ -107,6 +108,7 @@ export type TeamConversationState = {
   view: TeamChatView | null;
   submitting: boolean;
   loadingOlder?: boolean;
+  pendingSubmission?: TeamSubmission;
   unknown?: TeamSubmission;
   accepted?: TeamSubmission;
   failure?: TeamAgentFailure;
@@ -118,7 +120,7 @@ export interface TeamConversation {
   loadOlder(): Promise<void>;
   readPartContent(ref: TeamToolContentRef, signal: AbortSignal): Promise<string>;
   setActive(active: boolean): void;
-  send(input: string, confirmDuplicate?: boolean): Promise<TeamSubmitResult>;
+  send(input: string, confirmDuplicate?: boolean, requestId?: string): Promise<TeamSubmitResult>;
   stop(): Promise<void>;
   respond(pendingId: string, requestId: string, reply: TeamReply): Promise<void>;
   dispose(): void;

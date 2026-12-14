@@ -70,7 +70,15 @@ it('blocks sending and session creation while an existing session is loading', a
 });
 
 const composerProps = {
-  module: { writeDraft: jest.fn() } as unknown as TeamAgentModule,
+  module: {
+    getState: () => ({
+      context: { bindingId: 'enterprise', key: 'account' },
+      phase: 'ready',
+      agents: [],
+    }),
+    readDraft: jest.fn(() => ''),
+    writeDraft: jest.fn(),
+  } as unknown as TeamAgentModule,
   contextKey: 'account',
   draftKey: 'draft',
   agent: { id: 'agent', name: 'Agent', canCreateSession: true },
@@ -195,3 +203,121 @@ it.each(['accepted', 'unknown'] as const)(
     }
   },
 );
+
+it('uses optimistic send policy, blocks double-send during pendingSubmission or draftSubmitting, and notifies draft lifecycle', async () => {
+  const onDraftSendStart = jest.fn();
+  const onDraftSendEnd = jest.fn();
+  const startMock = jest.mocked(startTeamSessionAndSend);
+  startMock.mockResolvedValueOnce({
+    session: { agentId: 'agent', sessionId: 's1', canDelete: true },
+    status: 'accepted',
+  });
+
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <TeamComposer
+        {...composerProps}
+        hasSessionTarget={false}
+        state={{ phase: 'loading', view: null, submitting: false }}
+        onDraftSendStart={onDraftSendStart}
+        onDraftSendEnd={onDraftSendEnd}
+      />,
+    );
+  });
+  try {
+    const surface = renderer.root.findByType(ComposerSurface);
+    expect(surface.props.sendPolicy).toBeUndefined();
+    expect(surface.props.canSend).toBe(true);
+
+    await act(async () => {
+      await surface.props.onSend({ text: 'hello', attachments: [] });
+    });
+
+    expect(onDraftSendStart).toHaveBeenCalledTimes(1);
+    const { requestId, input } = onDraftSendStart.mock.calls[0][0];
+    expect(input).toBe('hello');
+    expect(startMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent',
+        text: 'hello',
+        requestId,
+      }),
+    );
+    expect(onDraftSendEnd).toHaveBeenCalledWith(requestId);
+
+    act(() => {
+      renderer.update(
+        <TeamComposer
+          {...composerProps}
+          hasSessionTarget={false}
+          draftSubmitting
+          state={{ phase: 'loading', view: null, submitting: false }}
+        />,
+      );
+    });
+    expect(renderer.root.findByType(ComposerSurface).props.canSend).toBe(false);
+
+    act(() => {
+      renderer.update(
+        <TeamComposer
+          {...composerProps}
+          conversation={{} as TeamConversation}
+          hasSessionTarget
+          state={{
+            phase: 'current',
+            view: { ...readonlyView, canSend: true },
+            submitting: false,
+            pendingSubmission: { requestId: 'req-1', input: 'hello' },
+          }}
+        />,
+      );
+    });
+    expect(renderer.root.findByType(ComposerSurface).props.canSend).toBe(false);
+  } finally {
+    act(() => renderer.unmount());
+  }
+});
+
+it('restores unsent draft in module when an in-flight send fails after unmount', async () => {
+  const sendDeferred = Promise.withResolvers<'accepted' | 'rejected' | 'unknown'>();
+  const writeDraft = jest.fn();
+  const readDraft = jest.fn(() => '');
+  const module = {
+    getState: () => ({
+      context: { bindingId: 'enterprise', key: 'account' },
+      phase: 'ready',
+      agents: [],
+    }),
+    readDraft,
+    writeDraft,
+  } as unknown as TeamAgentModule;
+  const send = jest.fn(() => sendDeferred.promise);
+
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <TeamComposer
+        {...composerProps}
+        module={module}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{
+          phase: 'current',
+          view: { ...readonlyView, canSend: true },
+          submitting: false,
+        }}
+      />,
+    );
+  });
+
+  const pendingSend = renderer.root
+    .findByType(ComposerSurface)
+    .props.onSend({ text: 'unsent text', attachments: [] });
+  act(() => renderer.unmount());
+  writeDraft.mockClear();
+
+  sendDeferred.resolve('rejected');
+  await expect(pendingSend).rejects.toMatchObject({ name: 'AbortError' });
+  expect(writeDraft).toHaveBeenCalledWith('draft', 'unsent text');
+});

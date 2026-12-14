@@ -13,6 +13,7 @@ import { startTeamSessionAndSend } from '../startTeamSessionAndSend';
 function createFakeModule({
   contextKey = 'ctx-1',
   initialDraft = '',
+  initialState = { phase: 'current', view: null, submitting: false },
   createSession = async (agentId: string) => ({
     agentId,
     sessionId: 'session-1',
@@ -23,6 +24,7 @@ function createFakeModule({
 }: {
   contextKey?: string | null;
   initialDraft?: string;
+  initialState?: ReturnType<TeamConversation['getState']>;
   createSession?: (agentId: string) => Promise<TeamSession>;
   refresh?: () => Promise<void>;
   send?: (input: string) => Promise<TeamSubmitResult>;
@@ -32,7 +34,7 @@ function createFakeModule({
   if (initialDraft) drafts.set(draftKey, initialDraft);
   const dispose = jest.fn();
   const conversation: TeamConversation = {
-    getState: () => ({ phase: 'current', view: null, submitting: false }),
+    getState: () => initialState,
     subscribe: () => () => {},
     refresh: jest.fn(refresh),
     loadOlder: jest.fn(async () => {}),
@@ -107,13 +109,54 @@ describe('startTeamSessionAndSend', () => {
     expect(fake.module.createSession).toHaveBeenCalledWith('agent-1');
     expect(fake.conversation.refresh).toHaveBeenCalledTimes(1);
     expect(fake.conversation.send).toHaveBeenCalledWith('hello team');
-    expect(onSessionCreated).toHaveBeenCalledWith({
-      agentId: 'agent-1',
-      sessionId: 'session-1',
-      canDelete: true,
-    });
+    expect(onSessionCreated).toHaveBeenCalledWith(
+      {
+        agentId: 'agent-1',
+        sessionId: 'session-1',
+        canDelete: true,
+      },
+      fake.conversation,
+    );
     expect(fake.dispose).toHaveBeenCalledTimes(1);
     expect(fake.drafts.size).toBe(0);
+  });
+
+  it('skips refresh for a seeded sendable session, forwards requestId, and transfers ownership when handed off', async () => {
+    const fake = createFakeModule({
+      initialDraft: 'hello fast',
+      initialState: {
+        phase: 'current',
+        submitting: false,
+        view: {
+          messages: [],
+          run: null,
+          pending: [],
+          canSend: true,
+          canStop: false,
+          canRespond: false,
+        },
+      },
+    });
+    const onSessionCreated = jest.fn(() => true);
+
+    const result = await startTeamSessionAndSend({
+      module: fake.module,
+      contextKey: 'ctx-1',
+      agentId: 'agent-1',
+      text: 'hello fast',
+      draftKey: fake.draftKey,
+      requestId: 'req-42',
+      onSessionCreated,
+    });
+
+    expect(result.status).toBe('accepted');
+    expect(fake.conversation.refresh).not.toHaveBeenCalled();
+    expect(fake.conversation.send).toHaveBeenCalledWith('hello fast', false, 'req-42');
+    expect(onSessionCreated).toHaveBeenCalledWith(
+      { agentId: 'agent-1', sessionId: 'session-1', canDelete: true },
+      fake.conversation,
+    );
+    expect(fake.dispose).not.toHaveBeenCalled();
   });
 
   it('keeps the original draft intact and does not call onSessionCreated when createSession fails', async () => {
@@ -209,11 +252,14 @@ describe('startTeamSessionAndSend', () => {
       }),
     ).rejects.toThrow(TeamAgentError);
 
-    expect(onSessionCreated).toHaveBeenCalledWith({
-      agentId: 'agent-1',
-      sessionId: 'session-1',
-      canDelete: true,
-    });
+    expect(onSessionCreated).toHaveBeenCalledWith(
+      {
+        agentId: 'agent-1',
+        sessionId: 'session-1',
+        canDelete: true,
+      },
+      fake.conversation,
+    );
     expect(
       fake.module.readDraft(teamDraftKey('ctx-1', { agentId: 'agent-1', sessionId: 'session-1' })),
     ).toBe('retry me');

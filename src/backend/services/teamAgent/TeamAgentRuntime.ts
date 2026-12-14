@@ -12,8 +12,10 @@ import {
   type TeamConversation,
   type TeamConversationState,
   type TeamDirectoryState,
+  type TeamMessage,
   type TeamSessionRef,
   type TeamSessionStatus,
+  type TeamSubmission,
   type TeamChatView,
 } from '@/shared/contracts/teamAgent';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -24,6 +26,11 @@ const EMPTY: TeamDirectoryState = { context: null, phase: 'disabled', agents: []
 const sessionKey = (target: TeamSessionRef) => JSON.stringify([target.agentId, target.sessionId]);
 const failure = (error: unknown) =>
   error instanceof TeamAgentError ? error.code : ('offline' as const);
+type PendingSubmissionState = {
+  submission: TeamSubmission;
+  baselineIds: ReadonlySet<string>;
+  submitted: boolean;
+};
 type Entry = {
   target: TeamSessionRef;
   connection: TeamAgentConnection;
@@ -36,6 +43,37 @@ type Entry = {
   stream?: AbortController;
   reading?: Promise<void>;
   loadingOlder?: Promise<void>;
+  pending?: PendingSubmissionState;
+  skipNextInitialRead?: boolean;
+};
+
+function messageText(message: TeamMessage): string {
+  return message.parts
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('\n')
+    .trim();
+}
+
+function hasSubmittedUserMessage(
+  messages: readonly TeamMessage[],
+  pending: PendingSubmissionState,
+): boolean {
+  const expected = pending.submission.input.trim();
+  return messages.some(
+    (message) =>
+      message.role === 'user' &&
+      (message.requestId === pending.submission.requestId ||
+        (!pending.baselineIds.has(message.id) && messageText(message) === expected)),
+  );
+}
+
+const FRESH_SESSION_VIEW: TeamChatView = {
+  messages: [],
+  run: null,
+  pending: [],
+  canSend: true,
+  canStop: false,
+  canRespond: false,
 };
 
 function sessionStatus(view?: TeamChatView | null): TeamSessionStatus | undefined {
@@ -55,6 +93,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
   private readonly changes = new Emitter<void>();
   private readonly sessionChanges = new Emitter<string | undefined>();
   private readonly entries = new Map<string, Entry>();
+  private readonly freshSessions = new Set<string>();
   private readonly sessionStatusListeners = new Map<string, Set<() => void>>();
   private readonly drafts = new Map<string, string>();
   private readonly portraits = new Map<string, { key: string; uri: string }>();
@@ -105,6 +144,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
     if (connection?.context.key === this.connection?.context.key) return;
     this.lifetime.abort();
     for (const entry of this.entries.values()) this.retireEntry(entry);
+    this.freshSessions.clear();
     this.drafts.clear();
     this.portraits.clear();
     this.portraitInFlight.clear();
@@ -139,6 +179,10 @@ export class TeamAgentRuntime implements TeamAgentModule {
             for (const entry of this.entries.values()) {
               if (!portraitKeys.has(entry.target.agentId)) this.retireEntry(entry, 'not-visible');
             }
+            for (const key of this.freshSessions) {
+              const [agentId] = JSON.parse(key) as [string, string];
+              if (!portraitKeys.has(agentId)) this.freshSessions.delete(key);
+            }
             for (const [id, { key }] of this.portraits)
               if (portraitKeys.get(id) !== key) this.portraits.delete(id);
             for (const [id, { key }] of this.portraitInFlight)
@@ -162,6 +206,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
               const code = failure(error);
               if (code === 'not-visible') {
                 for (const entry of this.entries.values()) this.retireEntry(entry, code);
+                this.freshSessions.clear();
                 this.drafts.clear();
                 this.portraits.clear();
                 this.portraitInFlight.clear();
@@ -205,6 +250,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
       throw new TeamAgentError('unavailable');
     const session = await connection.createSession(agentId, this.lifetime.signal);
     this.current(connection);
+    this.freshSessions.add(sessionKey(session));
     this.sessionChanges.fire(agentId);
     return session;
   };
@@ -215,6 +261,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
       throw new TeamAgentError('unsupported');
     await connection.deleteSession(target, this.lifetime.signal);
     this.current(connection);
+    this.freshSessions.delete(sessionKey(target));
     this.drafts.delete(teamDraftKey(connection.context.key, target));
     const entry = this.entries.get(sessionKey(target));
     if (entry) this.retireEntry(entry);
@@ -346,10 +393,17 @@ export class TeamAgentRuntime implements TeamAgentModule {
         ? unknown
         : undefined;
     if (accepted) this.clearAcceptedDraft(entry, accepted.input);
+    const pending = entry.pending;
+    const clearPending =
+      pending !== undefined &&
+      (hasSubmittedUserMessage(view.messages, pending) ||
+        (pending.submitted && view.run?.state !== 'running'));
+    if (clearPending) entry.pending = undefined;
     this.publish(entry, {
       phase: 'current',
       failure: undefined,
       view: { ...view, messages },
+      ...(clearPending ? { pendingSubmission: undefined } : {}),
       ...(accepted ? { unknown: undefined, accepted } : {}),
     });
     entry.revision++;
@@ -370,6 +424,9 @@ export class TeamAgentRuntime implements TeamAgentModule {
     const key = sessionKey(entry.target);
     if (this.entries.get(key) !== entry) return;
     this.entries.delete(key);
+    this.freshSessions.delete(key);
+    entry.pending = undefined;
+    entry.skipNextInitialRead = false;
     this.stopStream(entry);
     entry.lifetime.abort();
     entry.connection.releaseSession?.(entry.target);
@@ -380,8 +437,9 @@ export class TeamAgentRuntime implements TeamAgentModule {
     entry.changes.fire();
     if (previous) this.notifySessionStatus(key);
   }
-  private read(entry: Entry): Promise<void> {
+  private read(entry: Entry, markFreshIfInactive = false): Promise<void> {
     this.assertEntry(entry);
+    entry.skipNextInitialRead = false;
     if (!entry.reading) {
       const revision = entry.revision;
       const attempt = entry.connection
@@ -389,14 +447,25 @@ export class TeamAgentRuntime implements TeamAgentModule {
         .then(
           (view) => {
             this.assertEntry(entry);
-            if (entry.revision === revision) this.installView(entry, view);
+            if (entry.revision === revision) {
+              this.installView(entry, view);
+              if (markFreshIfInactive && entry.active === 0) {
+                entry.skipNextInitialRead = true;
+              }
+            }
           },
           (error: unknown) => {
             const code = failure(error);
             if (!entry.lifetime.signal.aborted) {
               if (code === 'not-visible') {
+                entry.pending = undefined;
                 this.stopStream(entry);
-                this.publish(entry, { phase: 'error', failure: code, view: null });
+                this.publish(entry, {
+                  phase: 'error',
+                  failure: code,
+                  view: null,
+                  pendingSubmission: undefined,
+                });
               } else if (entry.revision === revision) {
                 this.publish(entry, { phase: 'error', failure: code });
               }
@@ -519,10 +588,18 @@ export class TeamAgentRuntime implements TeamAgentModule {
     const key = sessionKey(target);
     let entry = this.entries.get(key);
     if (!entry) {
+      const fresh = this.freshSessions.delete(key);
       entry = {
         target,
         connection,
-        state: { phase: 'loading', view: null, submitting: false, loadingOlder: false },
+        state: fresh
+          ? {
+              phase: 'current',
+              view: FRESH_SESSION_VIEW,
+              submitting: false,
+              loadingOlder: false,
+            }
+          : { phase: 'loading', view: null, submitting: false, loadingOlder: false },
         changes: new Emitter(),
         users: 0,
         active: 0,
@@ -570,33 +647,71 @@ export class TeamAgentRuntime implements TeamAgentModule {
         if (disposed || own.lifetime.signal.aborted || next === active) return;
         active = next;
         own.active += next ? 1 : -1;
-        if (!own.active) this.stopStream(own);
-        else void this.read(own).catch(() => {});
+        if (!own.active) {
+          own.skipNextInitialRead = false;
+          this.stopStream(own);
+        } else if (own.skipNextInitialRead) {
+          own.skipNextInitialRead = false;
+          this.watch(own);
+        } else {
+          void this.read(own).catch(() => {});
+        }
       },
-      send: async (input, confirmDuplicate = false) => {
+      send: async (input, confirmDuplicate = false, requestId = uuid()) => {
         assertCurrent();
         if (own.state.submitting || own.state.phase !== 'current' || !own.state.view?.canSend)
           throw new TeamAgentError('busy');
         if (own.state.unknown && !confirmDuplicate) return 'unknown';
-        const submission = { requestId: uuid(), input };
-        this.publish(own, { submitting: true });
+        const submission = { requestId, input };
+        own.pending = {
+          submission,
+          baselineIds: new Set(own.state.view.messages.map((message) => message.id)),
+          submitted: false,
+        };
+        this.publish(own, { submitting: true, pendingSubmission: submission });
+        let accepted = false;
         try {
           const result = await connection.submit(target, submission, own.lifetime.signal);
           this.assertEntry(own);
           if (result === 'accepted') {
+            accepted = true;
+            if (own.pending?.submission.requestId === submission.requestId) {
+              own.pending.submitted = true;
+            }
+            own.revision++;
+            own.reading = undefined;
             this.clearAcceptedDraft(own, input);
-            this.publish(own, { unknown: undefined, accepted: submission });
+            this.publish(own, {
+              unknown: undefined,
+              accepted: submission,
+              pendingSubmission: own.pending?.submission,
+            });
           } else if (result === 'unknown') {
-            this.publish(own, { unknown: submission });
+            own.pending = undefined;
+            this.publish(own, { unknown: submission, pendingSubmission: undefined });
+          } else {
+            own.pending = undefined;
+            this.publish(own, { pendingSubmission: undefined });
           }
           if (result === 'accepted' || result === 'unknown')
             this.sessionChanges.fire(target.agentId);
           return result;
+        } catch (error) {
+          if (
+            !own.lifetime.signal.aborted &&
+            own.pending?.submission.requestId === submission.requestId
+          ) {
+            own.pending = undefined;
+            this.publish(own, { pendingSubmission: undefined });
+          }
+          throw error;
         } finally {
           if (!own.lifetime.signal.aborted) {
             this.publish(own, { submitting: false });
             this.releaseEntry(own);
-            if (!own.lifetime.signal.aborted) void this.read(own).catch(() => {});
+            if (!own.lifetime.signal.aborted) {
+              void this.read(own, accepted && own.active === 0).catch(() => {});
+            }
           }
         }
       },
@@ -639,6 +754,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.lifetime.abort();
     for (const entry of this.entries.values()) this.retireEntry(entry);
+    this.freshSessions.clear();
     this.sessionStatusListeners.clear();
     this.drafts.clear();
     this.portraits.clear();

@@ -827,3 +827,151 @@ it('preserves unchanged message object references across installView snapshots',
   expect(conversation.getState().view?.messages[0]).toBe(initialRef);
   runtime.dispose();
 });
+
+it('seeds a freshly created session so initial send skips refresh and setActive skips duplicate read', async () => {
+  const { runtime, connection } = fixture();
+  await runtime.refresh();
+  const created = await runtime.createSession(target.agentId);
+  const conversation = runtime.observe(created);
+  expect(conversation.getState()).toMatchObject({
+    phase: 'current',
+    view: { messages: [], run: null, canSend: true },
+  });
+
+  const runningView: TeamChatView = {
+    messages: [
+      {
+        id: 'u-1',
+        role: 'user',
+        requestId: 'req-1',
+        status: 'success',
+        parts: [{ id: 'u-1:0', type: 'text', text: 'hello', state: 'done' }],
+        tools: [],
+      },
+    ],
+    run: { id: 'req-1', state: 'running' },
+    pending: [],
+    canSend: false,
+    canStop: true,
+    canRespond: false,
+  };
+  const postSendRead = Promise.withResolvers<TeamChatView>();
+  connection.readView.mockReturnValueOnce(postSendRead.promise);
+  const stream = Promise.withResolvers<boolean>();
+  connection.watch.mockReturnValueOnce(stream.promise);
+
+  await expect(conversation.send('hello', false, 'req-1')).resolves.toBe('accepted');
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-1',
+    input: 'hello',
+  });
+  expect(connection.readView).toHaveBeenCalledTimes(1);
+
+  postSendRead.resolve(runningView);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  // Activating the handed-off conversation after the post-send read already settled opens SSE
+  // directly without issuing a duplicate GET.
+  conversation.setActive(true);
+  expect(connection.readView).toHaveBeenCalledTimes(1);
+  expect(connection.watch).toHaveBeenCalledTimes(1);
+
+  // Subsequent background → foreground transitions still refresh to catch up missed events.
+  conversation.setActive(false);
+  connection.readView.mockResolvedValueOnce(runningView);
+  conversation.setActive(true);
+  expect(connection.readView).toHaveBeenCalledTimes(2);
+
+  stream.resolve(true);
+  conversation.dispose();
+  runtime.dispose();
+});
+
+it('tracks pendingSubmission, avoids matching prior identical turns, and clears on failure or settlement', async () => {
+  const priorUser = {
+    id: 'u-old',
+    role: 'user' as const,
+    status: 'success' as const,
+    parts: [{ id: 'u-old:0', type: 'text' as const, text: 'hello', state: 'done' as const }],
+    tools: [],
+  };
+  const baseView: TeamChatView = { ...idle, messages: [priorUser] };
+  const { runtime, connection, submit } = fixture(baseView);
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+
+  const pendingSubmit = Promise.withResolvers<TeamSubmitResult>();
+  submit.mockReturnValueOnce(pendingSubmit.promise);
+  const sending = conversation.send('hello', false, 'req-2');
+  expect(conversation.getState()).toMatchObject({
+    submitting: true,
+    pendingSubmission: { requestId: 'req-2', input: 'hello' },
+  });
+
+  // A read containing only the old identical message must not clear the new pending submission.
+  connection.readView.mockResolvedValueOnce(baseView);
+  await conversation.refresh();
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-2',
+    input: 'hello',
+  });
+
+  // Accepting supersedes in-flight pre-send reads and keeps pendingSubmission until a new user
+  // message or terminal run arrives.
+  const postRead = Promise.withResolvers<TeamChatView>();
+  connection.readView.mockReturnValueOnce(postRead.promise);
+  pendingSubmit.resolve('accepted');
+  await expect(sending).resolves.toBe('accepted');
+  expect(conversation.getState()).toMatchObject({
+    submitting: false,
+    pendingSubmission: { requestId: 'req-2', input: 'hello' },
+  });
+
+  // Running view without the new user message still retains pendingSubmission.
+  postRead.resolve({ ...baseView, run: { id: 'req-2', state: 'running' }, canSend: false });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-2',
+    input: 'hello',
+  });
+
+  // Once the new user message arrives (even without requestId), pendingSubmission clears.
+  connection.readView.mockResolvedValueOnce({
+    ...baseView,
+    messages: [
+      priorUser,
+      {
+        id: 'u-new',
+        role: 'user',
+        status: 'success',
+        parts: [{ id: 'u-new:0', type: 'text', text: 'hello', state: 'done' }],
+        tools: [],
+      },
+    ],
+    run: { id: 'req-2', state: 'running' },
+    canSend: false,
+  });
+  await conversation.refresh();
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  // Rejected, unknown, and thrown sends immediately clear pendingSubmission.
+  connection.readView.mockResolvedValue(idle);
+  await conversation.refresh();
+  submit.mockResolvedValueOnce('rejected');
+  await expect(conversation.send('reject me')).resolves.toBe('rejected');
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  submit.mockResolvedValueOnce('unknown');
+  await expect(conversation.send('uncertain')).resolves.toBe('unknown');
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  submit.mockRejectedValueOnce(new TeamAgentError('offline'));
+  await expect(conversation.send('retry', true)).rejects.toMatchObject({ code: 'offline' });
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  conversation.dispose();
+  runtime.dispose();
+});

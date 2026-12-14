@@ -1,6 +1,7 @@
 import { useAlert, useToast, ComposerNotice } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
+import { v4 as uuid } from 'uuid';
 
 import {
   startTeamSessionAndSend,
@@ -18,6 +19,7 @@ import {
   type TeamConversation,
   type TeamConversationState,
   type TeamSession,
+  type TeamSubmission,
 } from '@/shared/contracts/teamAgent';
 
 import { ChatInputSurface } from '../components/ChatInput';
@@ -28,6 +30,18 @@ const READ_ONLY_LABELS = {
   'awaiting-response': 'teamAgent.awaitingApproval',
 } as const;
 
+function restoreDraftInModule(
+  module: TeamAgentModule,
+  contextKey: string,
+  draftKey: string,
+  text: string,
+) {
+  if (module.getState().context?.key !== contextKey) return;
+  const current = module.readDraft(draftKey);
+  if (current.trim() === text.trim()) return;
+  module.writeDraft(draftKey, current ? [text, current].join('\n') : text);
+}
+
 export function TeamComposer({
   module,
   contextKey,
@@ -36,6 +50,9 @@ export function TeamComposer({
   conversation,
   state,
   agent,
+  draftSubmitting = false,
+  onDraftSendStart,
+  onDraftSendEnd,
   onSessionCreated,
 }: {
   module: TeamAgentModule;
@@ -45,7 +62,10 @@ export function TeamComposer({
   conversation?: TeamConversation;
   state: TeamConversationState;
   agent?: TeamAgent;
-  onSessionCreated(session: TeamSession): void;
+  draftSubmitting?: boolean;
+  onDraftSendStart?(submission: TeamSubmission): void;
+  onDraftSendEnd?(requestId: string): void;
+  onSessionCreated(session: TeamSession, conversation: TeamConversation): boolean | void;
 }) {
   const { t } = useTranslation();
   const { alert } = useAlert();
@@ -61,8 +81,12 @@ export function TeamComposer({
   });
   const tooLong = agent?.maxInputLength !== undefined && draft.length > agent.maxInputLength;
   const ready = conversation
-    ? state.phase === 'current' && Boolean(state.view?.canSend) && !state.submitting && !tooLong
-    : !hasSessionTarget && Boolean(agent?.canCreateSession) && !tooLong;
+    ? state.phase === 'current' &&
+      Boolean(state.view?.canSend) &&
+      !state.submitting &&
+      !state.pendingSubmission &&
+      !tooLong
+    : !hasSessionTarget && !draftSubmitting && Boolean(agent?.canCreateSession) && !tooLong;
   const readOnlyReason =
     conversation && state.phase === 'current'
       ? state.view?.readOnlyReason
@@ -75,20 +99,34 @@ export function TeamComposer({
       description: t('teamAgent.unknownDescription'),
       confirmLabel: t('teamAgent.sendAgain'),
       onConfirm: () => {
-        const input = draft.trim();
+        const rawDraft = draft;
+        const input = rawDraft.trim();
         if (!conversation || !ready || !input) return;
+        setDraft((current) => (current === rawDraft ? '' : current));
         void conversation
           .send(input, true)
           .then((result) => {
-            if (!lifetime.current) return;
-            if (result === 'accepted')
+            if (!lifetime.current) {
+              if (result !== 'accepted') {
+                restoreDraftInModule(module, contextKey, draftKey, rawDraft);
+              }
+              return;
+            }
+            if (result === 'accepted') {
               setDraft((current) => (current.trim() === input ? '' : current));
-            else if (result === 'rejected')
-              toast.show({ label: t('remoteAgent.sendFailed'), variant: 'danger' });
+            } else {
+              setDraft((current) => (current ? [rawDraft, current].join('\n') : rawDraft));
+              if (result === 'rejected')
+                toast.show({ label: t('remoteAgent.sendFailed'), variant: 'danger' });
+            }
           })
           .catch(() => {
-            if (lifetime.current)
-              toast.show({ label: t('teamAgent.unavailable'), variant: 'danger' });
+            if (!lifetime.current) {
+              restoreDraftInModule(module, contextKey, draftKey, rawDraft);
+              return;
+            }
+            setDraft((current) => (current ? [rawDraft, current].join('\n') : rawDraft));
+            toast.show({ label: t('teamAgent.unavailable'), variant: 'danger' });
           });
       },
     });
@@ -111,7 +149,6 @@ export function TeamComposer({
         </ComposerNotice>
       ) : null}
       <ComposerSurface
-        sendPolicy="confirmed"
         canSend={Boolean(ready && !state.unknown && draft.trim())}
         streaming={Boolean(conversation && state.phase === 'current' && state.view?.canStop)}
         getSendErrorLabel={(error) =>
@@ -124,16 +161,29 @@ export function TeamComposer({
           if (conversation) {
             try {
               const result = await conversation.send(text);
-              if (!lifetime.current) throw new DOMException('Observation ended', 'AbortError');
+              if (!lifetime.current) {
+                if (result !== 'accepted') {
+                  restoreDraftInModule(module, contextKey, draftKey, text);
+                }
+                throw new DOMException('Observation ended', 'AbortError');
+              }
               if (result !== 'accepted')
                 throw new TeamAgentError(result === 'unknown' ? 'busy' : 'unavailable');
             } catch (error) {
-              if (!lifetime.current) throw new DOMException('Observation ended', 'AbortError');
+              if (!lifetime.current) {
+                if (!(error instanceof DOMException && error.name === 'AbortError')) {
+                  restoreDraftInModule(module, contextKey, draftKey, text);
+                }
+                throw new DOMException('Observation ended', 'AbortError');
+              }
               throw error;
             }
             return;
           }
           if (!agent?.canCreateSession) throw new TeamAgentError('unavailable');
+          const requestId = uuid();
+          let sessionCreated = false;
+          onDraftSendStart?.({ requestId, input: text });
           try {
             const { status } = await startTeamSessionAndSend({
               module,
@@ -141,14 +191,23 @@ export function TeamComposer({
               agentId: agent.id,
               text,
               draftKey,
-              onSessionCreated,
+              requestId,
+              onSessionCreated: (created, createdConversation) => {
+                sessionCreated = true;
+                return onSessionCreated(created, createdConversation);
+              },
             });
             if (status === 'accepted') return;
             if (!lifetime.current) throw new DOMException('Observation ended', 'AbortError');
             throw new TeamAgentError(status === 'unknown' ? 'busy' : 'unavailable');
           } catch (error) {
-            if (!lifetime.current) throw new DOMException('Observation ended', 'AbortError');
+            if (!lifetime.current) {
+              if (!sessionCreated) restoreDraftInModule(module, contextKey, draftKey, text);
+              throw new DOMException('Observation ended', 'AbortError');
+            }
             throw error;
+          } finally {
+            onDraftSendEnd?.(requestId);
           }
         }}
         onStop={() =>

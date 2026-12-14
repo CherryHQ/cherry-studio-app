@@ -1270,3 +1270,101 @@ it('reuses projected tool entries across live-delta chunks on the same streaming
   expect(snapshots[1].messages[0].tools[0]).toBe(snapshots[0].messages[0].tools[0]);
   expect(snapshots[2].messages[0].tools[0]).toBe(snapshots[0].messages[0].tools[0]);
 });
+
+it.each(['astra', 'hermes'] as const)(
+  'submits immediately after %s createSession without preflight GET requests',
+  async (runtimeKind) => {
+    const connection = await fixture(runtimeKind, runtimeKind === 'astra');
+    const createdId = '88888888-8888-4888-8888-888888888888';
+    const createdTarget = { agentId: id, sessionId: createdId };
+    mockRequest.mockClear();
+    mockRequest.mockImplementation(async ({ path, method }) => {
+      if (method === 'POST' && path.endsWith('/sessions')) {
+        return { data: { id: createdId } };
+      }
+      if (method === 'POST' && path.endsWith(`/sessions/${createdId}/inputs`)) {
+        return { data: { requestId: submission.requestId, state: 'running' } };
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+
+    const { signal } = new AbortController();
+    await connection.createSession(id, signal);
+    await expect(connection.submit(createdTarget, submission, signal)).resolves.toBe('accepted');
+    expect(mockRequest.mock.calls.map(([req]) => `${req.method} ${req.path}`)).toEqual([
+      `POST /ai-employees/${employeeId}/agents/${agentId}/sessions`,
+      `POST /ai-employees/${employeeId}/agents/${agentId}/sessions/${createdId}/inputs`,
+    ]);
+  },
+);
+
+it('lazily loads view to check idempotentSubmit when a fresh Astra submit recovers from a network error', async () => {
+  const connection = await fixture('astra', true);
+  const createdId = '99999999-9999-4999-8999-999999999999';
+  const createdTarget = { agentId: id, sessionId: createdId };
+  let postAttempts = 0;
+  mockRequest.mockClear();
+  mockRequest.mockImplementation(async ({ path, method }) => {
+    if (method === 'POST' && path.endsWith('/sessions')) {
+      return { data: { id: createdId, channel: false, canDelete: true } };
+    }
+    if (method === 'POST' && path.endsWith(`/sessions/${createdId}/inputs`)) {
+      postAttempts++;
+      if (postAttempts === 1) throw new Error('network reset');
+      return { data: { requestId: submission.requestId, state: 'running' } };
+    }
+    if (
+      method === 'GET' &&
+      path.endsWith(`/sessions/${createdId}/inputs/${submission.requestId}`)
+    ) {
+      return { data: { requestId: submission.requestId, state: 'missing' } };
+    }
+    if (method === 'GET' && path.endsWith(`/sessions/${createdId}?protocol=v2`)) {
+      return {
+        data: {
+          messages: [],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: true,
+        },
+      };
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+
+  const { signal } = new AbortController();
+  await connection.createSession(id, signal);
+  await expect(connection.submit(createdTarget, submission, signal)).resolves.toBe('accepted');
+  expect(postAttempts).toBe(2);
+});
+
+it('projects server message requestId onto TeamMessage for optimistic reconciliation', async () => {
+  const connection = await fixture('astra', true);
+  mockRequest.mockImplementationOnce(async () => ({
+    data: { sessions: [{ id: sessionId, channel: false, canDelete: true }] },
+  }));
+  mockRequest.mockImplementationOnce(async () => ({
+    data: {
+      messages: [
+        {
+          id: 'u-1',
+          role: 'user',
+          requestId: submission.requestId,
+          parts: [{ type: 'text', text: 'hello' }],
+        },
+      ],
+      pending: [],
+      run: { requestId: submission.requestId, state: 'running' },
+      canApprove: true,
+      idempotentSubmit: true,
+    },
+  }));
+
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view.messages[0]).toMatchObject({
+    id: 'u-1',
+    role: 'user',
+    requestId: submission.requestId,
+  });
+});
