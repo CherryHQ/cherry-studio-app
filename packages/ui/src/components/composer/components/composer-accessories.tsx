@@ -1,7 +1,7 @@
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import type { PropsWithChildren, ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { Inline } from '../../../layout/content-stack';
 import { Button } from '../../button';
@@ -104,5 +104,53 @@ export function ComposerEditorTrailing({
     >
       {children}
     </View>
+  );
+}
+
+/** Keep up to three leading icons. If an entry is unavailable, the next visible icon leads. */
+export function ComposerIconStack<Id extends string>({
+  ids,
+  renderIcon,
+}: {
+  ids: readonly Id[];
+  renderIcon: (id: Id, size: number) => ReactNode;
+}) {
+  const icons: ReactNode[] = [];
+  for (const id of ids.slice(0, 3)) {
+    const icon = renderIcon(id, 18);
+    if (icon != null)
+      icons.push(
+        <ComposerStackedIcon index={icons.length} key={id}>
+          {icon}
+        </ComposerStackedIcon>,
+      );
+  }
+  return <Inline align="stretch">{icons}</Inline>;
+}
+
+/** An independent clear action inside a pill. The parent already supplies press feedback. */
+export function ComposerClear({
+  accessibilityLabel,
+  disabled = false,
+  onPress,
+  testID,
+}: {
+  accessibilityLabel: string;
+  disabled?: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      testID={testID}
+    >
+      <Glyph icon={XIcon} size="caption" tone="muted" />
+    </Pressable>
   );
 }

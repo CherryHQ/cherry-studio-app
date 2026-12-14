@@ -529,6 +529,8 @@ function Value({
 }
 
 export const Section = Object.assign(SectionRoot, {
+  /** Initial drag slots for a label plus a description, replaced by each measured height. */
+  estimatedDescriptionHeight: 68,
   Note,
   LeadingImage,
   Value,

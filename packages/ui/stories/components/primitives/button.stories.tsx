@@ -162,6 +162,20 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+export const TouchTargets: Story = {
+  render: () => (
+    <View className="items-start gap-6">
+      <Button onPress={fn()} size="sm" touchTarget="control">
+        Retry
+      </Button>
+      <Button accessibilityLabel="Add" icon={<PlusIcon />} onPress={fn()} touchTarget="control" />
+      <Button onPress={fn()} size="inline" touchTarget="compact" variant="ghost">
+        More details
+      </Button>
+    </View>
+  ),
+};
+
 export const Playground: Story = {
   render: (args) => (
     <View className="gap-4">

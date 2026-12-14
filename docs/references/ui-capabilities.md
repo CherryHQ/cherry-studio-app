@@ -147,6 +147,9 @@ imports here remain available alongside the dedicated entry points below.
 | Dense selectable or ordered collections with optional review actions | `CompactList` |
 | Grouped directories with keyboard search, ordering, locked sections or catalog browsing | `DirectoryList` |
 | Adaptive sign-in, setup identities and startup progress | `SignInPage`, `ProgressPage` |
+| Root gestures, wide navigation rail and sheet bounds | `NavigationFrame` |
+| Synchronize a navigation dock, drag coordinates and measured column widths | `useNavigationDockLayout` |
+| Feed live microphone samples to the recording control | `useRecordingLevel` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -222,6 +225,17 @@ for measurements and native styles.
 | Track the composer keyboard, native field focus and picker handoff | `useComposerPresentation` |
 | Layer a route-scoped sheet above active content | `SheetLayer` |
 | Keep a screen mounted while hiding its content, interaction and accessibility | `ScreenCover` |
+| Track a fold in host and window coordinates and ignore stale measurements | `FoldRegionProvider`, `FoldRegionReporter`, `useFoldRegion`, `useFoldRegionLayout`, `useIsFoldRegionLayoutCurrent`, `useWindowFoldRegion`, `WindowFoldRegion` |
+| Resolve readable window, rail and column geometry and apply safe areas once | `isAcross`, `resolveFilePaneWidth`, `windowRegionWidths`, `resolveNavigationShellMode`, `resolveMasterColumnWidth`, `useCanDockSidebar`, `useWindowClass`, `MasterDetail` |
+| Present visited native iOS tabs with a leading-edge gesture or a local back preview | `IosTabDeck` |
+| Use native route appearance and transitions without a router dependency | `routeOptions`, `useStackAppearance`, `useNavigationTheme` |
+| Sidebar columns, fold gaps and native drawer gestures | `useSidebarLayout`, `useDrawerAppearance` |
+| Insets, live height and keyboard ownership for conversation composers | `useConversationLayout`, `useDockInsets` |
+| Await actual drawer motion before leaving a route | `useDrawerDismissal` |
+| Native search styling, header overlays and stable selection clearance | `useNativeSearchAppearance`, `useHeaderInset`, `useSelectionListInset` |
+| Provide the resolved scheme and available dimensions to embedded content | `useEmbeddedViewport` |
+| Reader variables, export colors, type scale and watermark contrast | `useDocumentAppearance`, `useWatermarkAppearance`, `useExportAppearance` |
+| Size identities by their placement, including avatar and ring pairs | `avatarMetrics` |
 
 ## Motion
 
@@ -245,6 +259,7 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Keyed content swaps and anchored inline reveals | `MorphSlot`, `AnchoredDrawer` |
 | Directional digit changes and drag confirmation | `RollingNumber`, `SlideToConfirm` |
 | Synchronized selection controls | `useSelectionProgress` |
+| Switch themes under a native fade or immediately with Reduce Motion | `useThemeTransition` |
 
 Use `duration.micro` for early editor transitions, `duration.washIn` and `duration.washOut` for
 tab feedback, and `duration.loupeBloom`, `duration.loupeHold`, and `duration.loupeSettle` for the
@@ -277,6 +292,12 @@ and success, warning, or error for a confirmed outcome.
 
 ## Utilities
 
+Import `applyTheme`, `applyThemeMode` and `applyFontSizeStep` from `@cherrystudio/ui/utils`
+to apply stored values at startup or restore a failed change. Use `getProductColorScheme`
+outside React for integrations that need a snapshot of the resolved scheme.
+
+Use `useProductColorScheme` from `@cherrystudio/ui/utils` to select theme-specific resources.
+
 Use `useResetScrollOnChange` from `@cherrystudio/ui/utils` for a mounted result list.
 Pass the query or sort identity, excluding the page cursor, so pagination preserves position.
 
@@ -290,6 +311,10 @@ handler must read the latest committed callback without replacing the recognizer
 Use `useNextFrame` from `@cherrystudio/ui/utils` for cancellable layout work or
 `useAfterNextFrame` to react once when a condition becomes active. Both cancel pending work
 on unmount.
+
+Use `useLoadingFeedback` from `@cherrystudio/ui/utils` to delay a loading indicator when
+switching sources. Pass the selected source key on every render. Read the actual loading
+state from the request.
 
 Use `useTransientValue` from `@cherrystudio/ui/utils` with `feedbackDuration` for a copy
 confirmation, temporary highlight or delivery receipt. Pass the item identity as a reset key

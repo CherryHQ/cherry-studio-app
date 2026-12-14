@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { Inline, ContentStack } from '../../layout/content-stack';
+import type { ChartSeries } from '../bar-chart/series';
 import { InfoPopover } from '../info-popover';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
@@ -67,6 +68,11 @@ function Metrics({ header, items }: { header: ReactNode; items: readonly Metric[
 }
 
 export const Analytics = {
+  /** Keep the legend, composition and plotted segments on the same palette. */
+  series: { primary: 1, secondary: 2, comparison: 3, unclassified: 5 } as const satisfies Record<
+    string,
+    ChartSeries
+  >,
   Records,
   RecordHeader,
   RecordFooter,

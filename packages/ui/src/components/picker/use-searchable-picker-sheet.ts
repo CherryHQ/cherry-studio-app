@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { BottomSheetProps, BottomSheetSize } from '../bottom-sheet';
 
@@ -13,7 +14,12 @@ export type SearchablePickerSheetProps = {
   headerAction?: ReactNode;
   footer?: ReactNode;
   testID?: string;
-  children(actions: { expand(): void; close(): void; closeForNavigation(): void }): ReactNode;
+  children(actions: {
+    bottomInset: number;
+    expand(): void;
+    close(): void;
+    closeForNavigation(): void;
+  }): ReactNode;
 };
 
 /** Keep the expanded content visible during dismissal. An interrupted close starts a fresh search. */
@@ -27,6 +33,8 @@ export function useSearchablePickerSheet({
   testID,
   children,
 }: SearchablePickerSheetProps): BottomSheetProps | null {
+  // The sheet renders through a portal. Measure at its origin, before crossing that boundary.
+  const { bottom } = useSafeAreaInsets();
   const [mounted, setMounted] = useState(open);
   const [size, setSize] = useState<BottomSheetSize>('medium');
   const [previousOpen, setPreviousOpen] = useState(open);
@@ -63,7 +71,7 @@ export function useSearchablePickerSheet({
   return {
     avoidKeyboard: true,
     bodyInset: 'none',
-    children: children({ expand, close: onClose, closeForNavigation }),
+    children: children({ bottomInset: bottom, expand, close: onClose, closeForNavigation }),
     footer,
     headerAction,
     onClose: closeForNavigation,

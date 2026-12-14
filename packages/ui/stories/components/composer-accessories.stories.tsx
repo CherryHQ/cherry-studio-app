@@ -1,6 +1,7 @@
 import {
   AttachmentTray,
   Composer,
+  Typography,
   InputQueue,
   RecordingControl,
   useParameterToolbar,
@@ -14,6 +15,19 @@ import { fn } from 'storybook/test';
 const meta = { title: 'Components/Composer/Accessories' } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const MultipleIdentities: Story = {
+  render: () => (
+    <Inline gap="compact">
+      <Composer.IconStack
+        ids={['A', 'B', 'C', 'D']}
+        renderIcon={(id) => <Typography.Caption>{id}</Typography.Caption>}
+      />
+      <Typography.Compact>4 selected</Typography.Compact>
+      <Composer.Clear accessibilityLabel="Clear selection" onPress={fn()} />
+    </Inline>
+  ),
+};
 
 function PendingQueue() {
   const [expanded, setExpanded] = useState(true);

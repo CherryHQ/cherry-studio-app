@@ -1,4 +1,4 @@
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const toolbarMetrics = {
@@ -13,6 +13,22 @@ export function getSelectionListInset(bottomInset: number, dockClearance: number
   return (
     bottomInset + toolbarMetrics.selectionHeight + toolbarMetrics.selectionGap * 2 + dockClearance
   );
+}
+
+/** Native iOS headers report their full height. On Android only a custom overlay covers content. */
+export function useHeaderInset(
+  reportedHeight: number,
+  mode: 'native' | 'overlay' | 'selection' = 'native',
+) {
+  const { top } = useSafeAreaInsets();
+  const overlayHeight = top + toolbarMetrics.rowHeight;
+  const inset = Platform.OS === 'ios' ? reportedHeight : mode === 'native' ? 0 : overlayHeight;
+  return mode === 'selection' ? Math.max(inset, overlayHeight) : inset;
+}
+
+/** Selection and browse mode reserve the same space to keep the list stationary. */
+export function useSelectionListInset(dockClearance: number) {
+  return getSelectionListInset(useSafeAreaInsets().bottom, dockClearance);
 }
 
 const MAX_IDENTITY_WIDTH = 176;

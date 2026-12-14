@@ -429,8 +429,10 @@ export type {
 export { sameDragMetrics as sameDockDragMetrics } from './navigation-dock/drag-metrics';
 export { NavigationDock } from './navigation-dock';
 export { useDockDragGesture } from './navigation-dock/use-dock-drag-gesture';
+export { useNavigationDockLayout } from './navigation-dock/use-navigation-dock-layout';
 export type {
   DockDragController,
+  DockIconProps,
   DockFeedback,
   DockRect,
   NavDragLayout,
@@ -446,6 +448,7 @@ export type { EffortPickerProps } from './effort-picker/effort-picker';
 export { Glyph } from './typography/glyph';
 export type { GlyphProps } from './typography/glyph';
 export { RecordingControl } from './composer/components/recording-control';
+export { useRecordingLevel } from './composer/hooks/use-recording-level';
 export { AttachmentTray } from './composer/components/attachment-tray';
 export { InputQueue } from './composer/components/input-queue';
 export { FileTree } from './file-browser-row/file-tree';
@@ -552,3 +555,4 @@ export { SignInPage } from './first-use/sign-in-page';
 export type { SignInPageProps } from './first-use/sign-in-page';
 export { ProgressPage } from './progress/progress-page';
 export type { ProgressPageProps } from './progress/progress-page';
+export { NavigationFrame } from './navigation-dock/frame';

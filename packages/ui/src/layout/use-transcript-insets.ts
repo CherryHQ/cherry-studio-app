@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { type SharedValue, useDerivedValue } from 'react-native-reanimated';
+import { type SharedValue, useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Preserve the last measured header under an overlay. Selection temporarily replaces the input. */
 export function useTranscriptInsets({
@@ -26,6 +27,9 @@ export function useTranscriptInsets({
     setHeaderHeight(reportedHeaderHeight);
   }
 
+  // A newly opened transcript starts at the most recent turn.
+  const scrollProgress = useSharedValue(1);
+  const { top: statusBarInset } = useSafeAreaInsets();
   const bottomAccessoryHeight = useDerivedValue(
     () => selectionFooterHeight ?? composerInset?.get() ?? 0,
   );
@@ -34,6 +38,8 @@ export function useTranscriptInsets({
   );
 
   return {
+    scrollProgress,
+    statusBarInset,
     bottomAccessoryHeight,
     visualBottomAccessoryHeight,
     contentTopInset: (topInsetOverride ?? headerHeight) + speechInset,

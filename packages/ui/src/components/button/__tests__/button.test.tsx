@@ -326,6 +326,36 @@ describe('Button', () => {
     expect(icon.props.className).not.toContain('text-foreground');
   });
 
+  test('extends the control touch target without changing its visible size', () => {
+    expect(
+      findPressable(render('Continue', { size: 'sm', touchTarget: 'control' })).props.hitSlop,
+    ).toBe(4);
+    expect(
+      findPressable(
+        render(null, {
+          accessibilityLabel: 'Add',
+          icon: <View />,
+          size: 'default',
+          touchTarget: 'control',
+        }),
+      ).props.hitSlop,
+    ).toBe(2);
+    expect(
+      findPressable(render('Continue', { size: 'sm', touchTarget: 'control', hitSlop: 10 })).props
+        .hitSlop,
+    ).toBe(10);
+  });
+
+  test.each([
+    ['body', 6],
+    ['compact', 8],
+    ['caption', 9],
+  ] as const)('extends an inline %s label', (touchTarget, inset) => {
+    expect(findPressable(render('Continue', { size: 'inline', touchTarget })).props.hitSlop).toBe(
+      inset,
+    );
+  });
+
   test('keeps the xs hitSlop directly on the outermost host view so parents cannot clip it', () => {
     const tree = render(null, {
       accessibilityLabel: 'More',

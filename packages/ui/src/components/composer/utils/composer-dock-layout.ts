@@ -8,6 +8,7 @@ const composerBottomLift = 4;
 const composerMinBottomPadding = 8;
 export const composerHorizontalScreenInset = 16;
 export const composerContentGap = 24;
+export const previewBottomInset = 12;
 
 export function getComposerBottomPadding(bottomInset: number) {
   return Math.max(bottomInset, composerMinBottomPadding) + composerBottomLift;

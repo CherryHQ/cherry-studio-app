@@ -23,3 +23,4 @@ export { TactilePressable, useTactilePress } from '../components/tactile-pressab
 export type { TactilePressableProps } from '../components/tactile-pressable';
 export type { UseTactilePressOptions } from '../components/button/use-tactile-press';
 export { useSelectionProgress } from './use-selection-progress';
+export { useThemeTransition } from './use-theme-transition';
