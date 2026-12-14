@@ -13,7 +13,14 @@ function getParser() {
 
 export type MarkdownPart =
   | { kind: 'markdown'; key: string; markdown: string }
-  | { kind: 'block'; language: string; key: string; markdown: string; source: string };
+  | {
+      kind: 'block';
+      pending?: true;
+      language: string;
+      key: string;
+      markdown: string;
+      source: string;
+    };
 
 type BlockRegistry = Readonly<Record<string, unknown>>;
 
@@ -25,14 +32,33 @@ function hasRegisteredFence(markdown: string, registry: BlockRegistry) {
   return false;
 }
 
-/** Extract only complete, top-level registered fences without breaking nested Markdown containers. */
+function supportsStreaming(renderer: unknown) {
+  return (
+    typeof renderer === 'function' &&
+    'streamingFallback' in renderer &&
+    renderer.streamingFallback != null
+  );
+}
+
+/** A partial language name is only meaningful on the last, still growing line. */
+function pendingLanguage(markdown: string, registry: BlockRegistry) {
+  const tail = markdown.slice(markdown.lastIndexOf('\n') + 1);
+  const prefix = /^ {0,3}(?:`{3,}|~{3,})[ \t]*([^\s`~]*)$/.exec(tail)?.[1].toLowerCase();
+  if (prefix === undefined || Object.hasOwn(registry, prefix)) return;
+  return Object.keys(registry).find(
+    (name) => name.startsWith(prefix) && supportsStreaming(registry[name]),
+  );
+}
+
+/** Split top-level blocks. Only opted-in renderers can reserve an unfinished streaming slot. */
 export function splitMarkdownBlocks(
   markdown: string,
   isStreaming: boolean,
   registry: BlockRegistry,
 ): MarkdownPart[] {
   const unchanged: MarkdownPart[] = [{ kind: 'markdown', key: '0', markdown }];
-  if (!hasRegisteredFence(markdown, registry)) return unchanged;
+  const partial = isStreaming ? pendingLanguage(markdown, registry) : undefined;
+  if (!partial && !hasRegisteredFence(markdown, registry)) return unchanged;
 
   const environment: Env = {};
   const tokens = getParser().parse(markdown, environment);
@@ -48,20 +74,25 @@ export function splitMarkdownBlocks(
   let copiedUntil = 0;
   for (const token of tokens) {
     if (token.type !== 'fence' || token.level !== 0 || !token.map) continue;
-    const language = token.info.trim().split(/\s+/, 1)[0].toLowerCase();
-    if (!Object.hasOwn(registry, language)) continue;
     const [firstLine, endLine] = token.map;
+    const language =
+      partial && firstLine === lines.length - 1
+        ? partial
+        : token.info.trim().split(/\s+/, 1)[0].toLowerCase();
+    if (!Object.hasOwn(registry, language)) continue;
     const closingLine = lines[endLine - 1];
     const closingFence = new RegExp(`^ {0,3}${token.markup[0]}{${token.markup.length},}[\\t ]*$`);
     const end = lineStarts[endLine] ?? markdown.length;
-    if (
+    const pending =
       endLine - firstLine < 2 ||
       !closingFence.test(closingLine) ||
       // A closing marker at the streaming tail can still become an ordinary code line.
-      (isStreaming && end === markdown.length && !/[\r\n]$/.test(markdown))
-    ) {
+      (isStreaming && end === markdown.length && !/[\r\n]$/.test(markdown));
+    if (
+      pending &&
+      !(isStreaming && end === markdown.length && supportsStreaming(registry[language]))
+    )
       continue;
-    }
     const start = lineStarts[firstLine];
     if (start > copiedUntil) {
       parts.push({
@@ -70,6 +101,9 @@ export function splitMarkdownBlocks(
         markdown: markdown.slice(copiedUntil, start),
       });
     }
+    copiedUntil = end;
+    // The opening marker alone has no language yet. Hold it without guessing a renderer.
+    if (pending && !token.info.trim()) continue;
     const ordinal = counts.get(language) ?? 0;
     counts.set(language, ordinal + 1);
     parts.push({
@@ -78,10 +112,10 @@ export function splitMarkdownBlocks(
       key: `block:${language}:${ordinal}`,
       markdown: markdown.slice(start, end),
       source: token.content,
+      ...(pending ? { pending: true as const } : {}),
     });
-    copiedUntil = end;
   }
-  if (!parts.length) return unchanged;
+  if (!copiedUntil) return unchanged;
   if (copiedUntil < markdown.length) {
     parts.push({
       kind: 'markdown',

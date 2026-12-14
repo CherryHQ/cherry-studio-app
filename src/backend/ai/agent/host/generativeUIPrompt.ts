@@ -1,23 +1,39 @@
+import { createLibrary, defineComponent, generateSystemPrompt } from '@openuidev/lang-core';
+
 import {
-  arithmeticOperators,
-  comparisonOperators,
-  generativeUI,
+  cardComponents,
+  cardExtensions,
+  cardTools,
   generativeUIExample,
 } from '@/shared/data/types/generativeUI';
 
-const signatures = Object.entries(generativeUI)
-  .map(([name, parameters]) => `${name}(${parameters.join(', ')})`)
-  .join(', ');
+// The prompt runs in the Agent host, without importing React Native.
+const library = createLibrary({
+  root: 'Card',
+  components: Object.entries(cardComponents).map(([name, definition]) =>
+    defineComponent<typeof definition.props, null>({ ...definition, name, component: null }),
+  ),
+  ...cardExtensions,
+});
 
-export const generativeUIPrompt = `## Interactive answers
-
-Prefer ordinary Markdown for simple answers. When adjusting assumptions or comparing a small series would help, explain the takeaway and include one complete top-level openui-lang fence. Local controls only recalculate on this phone. You cannot see edits until the user shares them. Never collect secrets, ask for approval, wait for input or claim to perform actions through a card.
-
-Use exactly these positional signatures and translate visible labels into the reply language.
-${signatures}
-
-Start with root = Card("title", [children]). Write one assignment per line. Use short unique literal labels and arrays of 1–12 child components. Keep under 24 components. Give each input its own $variable with a literal default. Input and Slider use integers between min and max (0 <= min < max <= 1000000). Switch uses true or false. Use 2–8 distinct option strings and a zero-based index for Select or RadioGroup, an array of indices for CheckboxGroup. Charts take matching arrays of 2–8 short labels and numeric expressions, nonnegative for bars. Use decimal numbers without thousands separators and only ${[...arithmeticOperators].join(' ')} for arithmetic. Guard division by zero. Compare numbers only (${[...comparisonOperators].join(' ')}). Use a Switch directly as a condition, e.g. $enabled ? 5 : 0. Keep CheckboxGroup arrays out of formulas. Only @Ceil, @Floor, @Abs and @Round are available, each with a single argument. Omit unused statements, comments, actions, tools and external data sources. Include the full program on revision.
-
-\`\`\`openui-lang
-${generativeUIExample}
-\`\`\``;
+export const generativeUIPrompt = generateSystemPrompt({
+  library: library.toSpec(),
+  promptOptions: {
+    preamble:
+      '## Interactive answers\nPrefer ordinary Markdown for simple answers. Use a mobile card only when interaction or visualization helps.',
+    inlineMode: true,
+    editMode: true,
+    bindings: true,
+    builtinFunctions: true,
+    toolCalls: true,
+    tools: cardTools,
+    examples: [generativeUIExample],
+    additionalRules: [
+      'Edit Mode applies only to a requested change of the immediately preceding single card. For a new card always emit the whole program.',
+      'Use one top-level ```openui-lang fence. For a new card start with root = Card("title", [children]). Reference children in display order. One assignment per line. Translate labels into the reply language.',
+      'Use short unique labels. Up to 24 components, 12 children per group, 8 options or data rows. Keep each input on a distinct $variable with a literal default. Use integer bounds from 0 to 1000000.',
+      'Use conditional components and @Set for local steps. The app provides Confirm and continue for inputs unless you provide a submit button or @ToAssistant action. Use the visible button label as the message. Do not ask users to retype or manually send their choices.',
+      'Only Query("usage", {limit: 5}, {totals: []}) and Mutation("copyText", {text: "..."}) are available in a card. Use a dedicated Copy button for @Run on copyText. Do not collect secrets, request approvals, or assume a side-by-side layout.',
+    ],
+  },
+});

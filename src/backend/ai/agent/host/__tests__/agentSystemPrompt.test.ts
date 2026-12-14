@@ -406,11 +406,21 @@ test('local standard language replies advertise the native catalog even without 
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);
   expect(prompt).toContain('```openui-lang');
-  expect(prompt).toContain('CheckboxGroup(label, value, options)');
+  expect(prompt).toContain('CheckboxGroup(');
   expect(prompt).toContain('Prefer ordinary Markdown');
-  expect(prompt).toContain('Compare numbers only');
-  expect(prompt).toContain('single argument');
-  expect(prompt).toContain('Keep CheckboxGroup arrays out of formulas');
+  for (const feature of [
+    '@ToAssistant',
+    '@Set',
+    '@Reset',
+    '@Each',
+    '@Filter',
+    'ShareAnswer',
+    'Percent',
+    'TextField',
+    'copyText',
+    'Edit Mode',
+  ])
+    expect(prompt).toContain(feature);
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
