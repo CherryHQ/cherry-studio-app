@@ -1,8 +1,7 @@
-import { MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
+import { Analytics, MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
@@ -58,11 +57,6 @@ export function AiUsageDetail({
       : t('chat.messageUsage.speedValue', { value: decimals.format(value) });
   const formatDuration = (value: number | undefined) =>
     value === undefined ? undefined : seconds.format(value / 1000);
-  const tokenSum =
-    detail.inputTokens !== undefined && detail.outputTokens !== undefined
-      ? detail.inputTokens + detail.outputTokens
-      : 0;
-  const hasTokenDistribution = Number.isFinite(tokenSum) && tokenSum > 0;
   const inputDetails = [
     ['chat.messageUsage.noCache', detail.noCacheTokens],
     ['chat.messageUsage.cacheRead', detail.cacheReadTokens],
@@ -77,7 +71,9 @@ export function AiUsageDetail({
     ['chat.messageUsage.toolDuration', formatDuration(detail.toolDurationMs)],
     ['chat.messageUsage.approvalDuration', formatDuration(detail.approvalDurationMs)],
   ] as const;
-  const visiblePerformance = performance.filter(([, value]) => value !== undefined);
+  const visiblePerformance = performance.flatMap(([key, value]) =>
+    value === undefined ? [] : [{ key, value }],
+  );
 
   return (
     <MessagePart.Detail onClose={onClose} sizes={DETAIL_SIZES} testID={testID} title={title}>
@@ -96,15 +92,10 @@ export function AiUsageDetail({
           ) : null}
           <ContentStack gap="tight">
             <Typography.Description>{t('chat.messageUsage.totalTokens')}</Typography.Description>
-            <Text
-              adjustsFontSizeToFit
-              className="font-semibold text-4xl text-foreground tabular-nums"
-              minimumFontScale={0.6}
-              numberOfLines={1}
-              selectable
-            >
+
+            <Analytics.Figure>
               {detail.totalTokens === undefined ? '—' : numbers.format(detail.totalTokens)}
-            </Text>
+            </Analytics.Figure>
             {detail.totalTokens === undefined ? (
               <Typography.Caption>{unavailable}</Typography.Caption>
             ) : null}
@@ -126,37 +117,14 @@ export function AiUsageDetail({
             />
           ) : null}
           <ContentStack gap="group">
-            {hasTokenDistribution ? (
-              <View
-                accessibilityElementsHidden
-                className="h-1.5 flex-row gap-1 overflow-hidden rounded-full"
-                importantForAccessibility="no-hide-descendants"
-              >
-                {detail.inputTokens ? (
-                  <View
-                    className="rounded-full bg-foreground"
-                    style={{ flex: detail.inputTokens / tokenSum }}
-                  />
-                ) : null}
-                {detail.outputTokens ? (
-                  <View
-                    className="rounded-full bg-muted-foreground"
-                    style={{ flex: detail.outputTokens / tokenSum }}
-                  />
-                ) : null}
-              </View>
+            {detail.inputTokens !== undefined && detail.outputTokens !== undefined ? (
+              <Analytics.PairTrack first={detail.inputTokens} second={detail.outputTokens} />
             ) : null}
-            <View className="flex-row flex-wrap gap-x-6 gap-y-5">
-              <View className="min-w-32 flex-1 gap-3">
-                <ContentStack gap="tight">
-                  <Inline gap="snug">
-                    <View className="size-1.5 rounded-full bg-foreground" />
-                    <Typography.Description>{t('chat.messageUsage.input')}</Typography.Description>
-                  </Inline>
-                  <Typography.SubsectionTitle emphasis="medium" format="numeric" selectable>
-                    {formatTokens(detail.inputTokens)}
-                  </Typography.SubsectionTitle>
-                </ContentStack>
+            <Analytics.Columns>
+              <Analytics.Column
+                label={t('chat.messageUsage.input')}
+                value={formatTokens(detail.inputTokens)}
+              >
                 <ContentStack gap="compact">
                   {inputDetails.map(([key, value]) =>
                     value === undefined ? null : (
@@ -170,17 +138,12 @@ export function AiUsageDetail({
                     ),
                   )}
                 </ContentStack>
-              </View>
-              <View className="min-w-32 flex-1 gap-3">
-                <ContentStack gap="tight">
-                  <Inline gap="snug">
-                    <View className="size-1.5 rounded-full bg-muted-foreground" />
-                    <Typography.Description>{t('chat.messageUsage.output')}</Typography.Description>
-                  </Inline>
-                  <Typography.SubsectionTitle emphasis="medium" format="numeric" selectable>
-                    {formatTokens(detail.outputTokens)}
-                  </Typography.SubsectionTitle>
-                </ContentStack>
+              </Analytics.Column>
+              <Analytics.Column
+                label={t('chat.messageUsage.output')}
+                value={formatTokens(detail.outputTokens)}
+                secondary
+              >
                 {detail.reasoningTokens !== undefined ? (
                   <ValueRow
                     selectable
@@ -189,24 +152,19 @@ export function AiUsageDetail({
                     value={numbers.format(detail.reasoningTokens)}
                   />
                 ) : null}
-              </View>
-            </View>
+              </Analytics.Column>
+            </Analytics.Columns>
           </ContentStack>
         </ContentStack>
 
         {visiblePerformance.length > 0 ? (
           <ContentStack gap="group">
             <MessagePart.SectionTitle title={t('chat.messageUsage.performance')} />
-            <View className="flex-row flex-wrap gap-x-6 gap-y-5">
-              {visiblePerformance.map(([key, value]) => (
-                <View className="min-w-32 flex-1 gap-1" key={key}>
-                  <Typography.Caption>{t(key)}</Typography.Caption>
-                  <Typography.Heading emphasis="medium" format="numeric" selectable>
-                    {value}
-                  </Typography.Heading>
-                </View>
+            <Analytics.Columns>
+              {visiblePerformance.map(({ key, value }) => (
+                <Analytics.Value label={t(key)} value={value} key={key} />
               ))}
-            </View>
+            </Analytics.Columns>
           </ContentStack>
         ) : null}
 
@@ -222,18 +180,12 @@ export function AiUsageDetail({
                   ? 'chat.messageUsage.costEstimated'
                   : 'chat.messageUsage.cost';
             return (
-              <View
-                className="flex-row flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+              <Analytics.Amount
                 key={cost.currency}
-              >
-                <Inline align="baseline" gap="compact" size="compress" wrap>
-                  <Typography.Compact emphasis="medium">{cost.currency}</Typography.Compact>
-                  <Typography.Caption>{t(sourceKey)}</Typography.Caption>
-                </Inline>
-                <Typography.SubsectionTitle emphasis="medium" format="numeric" selectable>
-                  {formatAiUsageCost(cost.amount, cost.currency, locale)}
-                </Typography.SubsectionTitle>
-              </View>
+                unit={cost.currency}
+                description={t(sourceKey)}
+                value={formatAiUsageCost(cost.amount, cost.currency, locale)}
+              />
             );
           })}
           {(detail.costs?.length ?? 0) === 0 ? (

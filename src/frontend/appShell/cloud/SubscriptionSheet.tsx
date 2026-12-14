@@ -1,11 +1,7 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, SelectionIndicator, Typography, Glyph } from '@cherrystudio/ui/components';
+import { Button, Offer, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
@@ -69,7 +65,6 @@ export function SubscriptionSheet({
   actionProps: providedActions,
 }: SubscriptionSheetProps) {
   const { t, i18n } = useTranslation();
-  const insets = useSafeAreaInsets();
   const [entry, setEntry] = useState({
     request,
     planId: request?.planId,
@@ -134,172 +129,78 @@ export function SubscriptionSheet({
     : undefined;
 
   return (
-    <View
-      className="flex-1 bg-card dark:bg-background"
-      style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}
-    >
-      <View className="w-full max-w-2xl flex-row items-center gap-2 self-center px-4 py-2">
-        <Button
-          accessibilityLabel={t('common.close')}
-          icon={<XIcon />}
-          onPress={onClose}
-          shape="pill"
-          size="lg"
-          testID="subscription-page-close"
-          variant="tonal"
-        />
-        <Text
-          accessibilityRole="header"
-          className="min-w-0 flex-1 text-center text-[17px] font-semibold text-foreground"
-          numberOfLines={1}
-        >
-          {t('cloud.subscription')}
-        </Text>
-        <View className="w-12 shrink-0" />
-      </View>
-
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-8 pt-4"
-        contentInsetAdjustmentBehavior="never"
-      >
-        {checkout ? (
-          checkout.body
+    <Offer
+      title={t('cloud.subscription')}
+      close={{ label: t('common.close'), onPress: onClose, testID: 'subscription-page-close' }}
+      footer={
+        checkout ? (
+          checkout.footer
         ) : (
-          <>
-            {!isSubscribed && availablePaidPlans.length > 1 ? (
-              <View
-                accessibilityRole="tablist"
-                className="flex-row gap-1 rounded-full bg-secondary p-1"
-              >
-                {availablePaidPlans.map((plan) => {
-                  const isSelected = plan.id === selectedPlan?.id;
-                  return (
-                    <Pressable
-                      accessibilityLabel={plan.display_name}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: isSelected }}
-                      className={`min-h-11 min-w-0 flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-60 ${isSelected ? 'bg-card dark:bg-secondary-active' : ''}`}
-                      key={plan.id}
-                      onPress={() => {
-                        if (controlledPlanId === undefined) setEntry({ ...entry, planId: plan.id });
-                        onSelectPlan?.(plan.id);
-                      }}
-                    >
-                      <Text
-                        className={`text-center text-sm font-medium ${isSelected ? 'text-foreground' : 'text-muted-foreground'}`}
-                      >
-                        {plan.display_name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
+          <SubscriptionSheetFooter
+            actionProps={actionProps}
+            agreed={entry.agreed}
+            isSubscribed={isSubscribed}
+            onToggleAgreement={() =>
+              setEntry((current) => ({ ...current, agreed: !current.agreed }))
+            }
+            plan={actionPlan}
+            planTitle={planTitle}
+            priceLabel={resolvedPriceLabel}
+            subscriptionTermsUrl={subscriptionTermsUrl}
+          />
+        )
+      }
+    >
+      {checkout ? (
+        checkout.body
+      ) : (
+        <>
+          {!isSubscribed && availablePaidPlans.length > 1 ? (
+            <Tabs
+              variant="capsule"
+              items={availablePaidPlans.map((plan) => ({
+                value: plan.id,
+                label: plan.display_name,
+              }))}
+              value={selectedPlan?.id ?? availablePaidPlans[0].id}
+              onValueChange={(planId) => {
+                if (controlledPlanId === undefined) setEntry({ ...entry, planId });
+                onSelectPlan?.(planId);
+              }}
+            />
+          ) : null}
 
-            <ContentStack gap="compact">
-              <Inline gap="control" wrap>
-                <Text
-                  accessibilityRole="header"
-                  className="text-[28px] font-bold tracking-tight text-foreground"
-                >
-                  {planTitle}
-                </Text>
-                {badge ? (
-                  <View className="max-w-full rounded-full bg-brand/10 px-2.5 py-0.5">
-                    <Typography.Caption emphasis="medium" tone="brand" numberOfLines={1}>
-                      {badge}
-                    </Typography.Caption>
-                  </View>
-                ) : null}
-              </Inline>
-              {isSubscribed ? (
-                <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
-                  <Inline gap="snug">
-                    <View className="size-2 shrink-0 rounded-full bg-success" />
-                    <Text className="shrink text-sm leading-5 text-muted-foreground tabular-nums">
-                      {expiryDate
-                        ? t('cloud.sheet.activeUntil', { date: expiryDate })
-                        : t('cloud.sheet.activeStatus')}
-                    </Text>
-                  </Inline>
-                  {resolvedPriceLabel ? (
-                    <Typography.Description emphasis="medium" format="numeric">
-                      {resolvedPriceLabel}
-                    </Typography.Description>
-                  ) : null}
-                </View>
-              ) : contextualSubtitle ? (
-                <Text className="text-sm leading-5 text-muted-foreground" numberOfLines={3}>
-                  {contextualSubtitle}
-                </Text>
-              ) : storeDescription ? (
-                <Text className="text-xs leading-5 text-muted-foreground" numberOfLines={2}>
-                  {storeDescription}
-                </Text>
+          <Offer.Title
+            title={planTitle}
+            badge={badge}
+            price={resolvedPriceLabel}
+            activeLabel={
+              isSubscribed
+                ? expiryDate
+                  ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                  : t('cloud.sheet.activeStatus')
+                : undefined
+            }
+            subtitle={contextualSubtitle}
+            description={storeDescription}
+          />
+          {highlights.length > 0 || hasAllowance ? (
+            <ContentStack gap="page">
+              {highlights.length > 0 ? <Offer.Highlights items={highlights} /> : null}
+              {hasAllowance ? (
+                <ContentStack gap="panel">
+                  <PlanAllowanceList groups={summary.planAllowanceGroups} />
+                  <PlanAllowanceNotes
+                    groups={summary.planAllowanceGroups}
+                    quotaDetailsUrl={quotaDetailsUrl}
+                  />
+                </ContentStack>
               ) : null}
             </ContentStack>
-
-            {highlights.length > 0 || hasAllowance ? (
-              <ContentStack gap="page">
-                {highlights.length > 0 ? (
-                  <ContentStack gap="group">
-                    {highlights.map((text) => (
-                      <Inline align="start" gap="control" key={text}>
-                        <View className="h-6.5 justify-center">
-                          <Glyph icon={CheckIcon} size="control" tone="brand" />
-                        </View>
-                        <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
-                          {text}
-                        </Text>
-                      </Inline>
-                    ))}
-                  </ContentStack>
-                ) : null}
-
-                {hasAllowance ? (
-                  <ContentStack gap="panel">
-                    <PlanAllowanceList groups={summary.planAllowanceGroups} />
-                    <PlanAllowanceNotes
-                      groups={summary.planAllowanceGroups}
-                      quotaDetailsUrl={quotaDetailsUrl}
-                    />
-                  </ContentStack>
-                ) : null}
-              </ContentStack>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
-
-      {!checkout || checkout.footer ? (
-        <View
-          className="bg-card px-5 pt-2 dark:bg-background"
-          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-        >
-          <View className="w-full max-w-2xl self-center">
-            {checkout ? (
-              checkout.footer
-            ) : (
-              <SubscriptionSheetFooter
-                actionProps={actionProps}
-                agreed={entry.agreed}
-                isSubscribed={isSubscribed}
-                onToggleAgreement={() =>
-                  setEntry((current) => ({ ...current, agreed: !current.agreed }))
-                }
-                plan={actionPlan}
-                planTitle={planTitle}
-                priceLabel={resolvedPriceLabel}
-                subscriptionTermsUrl={subscriptionTermsUrl}
-              />
-            )}
-          </View>
-        </View>
-      ) : (
-        <View style={{ height: insets.bottom }} />
+          ) : null}
+        </>
       )}
-    </View>
+    </Offer>
   );
 }
 
@@ -370,44 +271,33 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
           );
           return (
             <ContentStack gap="panel" key={label}>
-              {showWindowHeading ? (
-                <Text className="text-[13px] font-medium text-muted-foreground">{label}</Text>
-              ) : null}
+              {showWindowHeading ? <Usage.WindowTitle>{label}</Usage.WindowTitle> : null}
               {models.map(({ id, catalogModel, displayName, allowance, ratio }) => {
                 const amount = allowance && formatPlanModelAllowance(allowance, language, t);
                 const isTopAllowance = amount !== undefined && ratio === 1 && hasLowerAllowance;
                 return (
-                  <ContentStack gap="compact" key={id}>
-                    <Inline gap="compact">
-                      {catalogModel ? (
+                  <Usage.Comparison
+                    key={id}
+                    title={displayName}
+                    leading={
+                      catalogModel ? (
                         <ModelAvatar model={toCloudModelPreview(catalogModel)} size={22} />
-                      ) : null}
-                      <Typography.Body emphasis="medium" fit="fill">
-                        {displayName}
-                      </Typography.Body>
-                      <Text
-                        className={`shrink text-right tabular-nums ${
-                          isTopAllowance
-                            ? 'text-base font-semibold text-brand'
-                            : 'text-[15px] font-medium text-muted-foreground'
-                        }`}
-                      >
-                        {amount === undefined
-                          ? t('cloud.usage.sharedQuota')
-                          : allowance?.measurement_kind === 'requests'
-                            ? amount
-                            : t('cloud.sheet.usageMaximum', { amount })}
-                      </Text>
-                    </Inline>
-                    {amount !== undefined && ratio !== undefined ? (
-                      <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                        <View
-                          className="h-full rounded-full bg-brand"
-                          style={{ width: `${Math.round(ratio * 100)}%` }}
-                        />
-                      </View>
-                    ) : null}
-                  </ContentStack>
+                      ) : undefined
+                    }
+                    emphasized={isTopAllowance}
+                    value={
+                      amount === undefined
+                        ? t('cloud.usage.sharedQuota')
+                        : allowance?.measurement_kind === 'requests'
+                          ? amount
+                          : t('cloud.sheet.usageMaximum', { amount })
+                    }
+                    percent={
+                      amount !== undefined && ratio !== undefined
+                        ? Math.round(ratio * 100)
+                        : undefined
+                    }
+                  />
                 );
               })}
             </ContentStack>
@@ -430,9 +320,10 @@ function PlanAllowanceNotes({
   if (!hasNonRollingAllowance && !hasRollingWindow) return null;
 
   const renderDetailsLink = (withTestId: boolean) => (
-    <Text
+    <Typography.Span
       accessibilityRole="link"
-      className="text-foreground underline"
+      tone="default"
+      underline
       onPress={() => {
         if (quotaDetailsUrl) void openExternalUrl(quotaDetailsUrl);
       }}
@@ -443,22 +334,22 @@ function PlanAllowanceNotes({
   return (
     <ContentStack gap="snug">
       {hasNonRollingAllowance ? (
-        <Text className="text-[13px] leading-5 text-muted-foreground">
+        <Offer.Note>
           <Trans
             components={{ details: renderDetailsLink(true) }}
             i18nKey="cloud.sheet.monthlyAllowanceNote"
             t={t}
           />
-        </Text>
+        </Offer.Note>
       ) : null}
       {hasRollingWindow ? (
-        <Text className="text-[13px] leading-5 text-muted-foreground">
+        <Offer.Note>
           <Trans
             components={{ details: renderDetailsLink(!hasNonRollingAllowance) }}
             i18nKey="cloud.sheet.rollingAllowanceNote"
             t={t}
           />
-        </Text>
+        </Offer.Note>
       ) : null}
     </ContentStack>
   );
@@ -507,9 +398,10 @@ function SubscriptionSheetFooter({
   const onRestore = !isSubscribed ? actionProps?.onRestore : undefined;
   const onWebCheckout = !isSubscribed ? actionProps?.onWebCheckout : undefined;
   const agreementLink = (
-    <Text
+    <Typography.Span
       accessibilityRole="link"
-      className="text-link underline"
+      tone="link"
+      underline
       onPress={(event) => {
         event.stopPropagation();
         void openExternalUrl(subscriptionTermsUrl);
@@ -558,55 +450,44 @@ function SubscriptionSheetFooter({
         </Typography.Caption>
       ) : null}
       {showAgreement ? (
-        <Pressable
-          accessibilityRole="radio"
-          accessibilityState={{ checked: agreed, disabled: actionsBusy }}
-          className="min-h-9 max-w-full flex-row items-center justify-center gap-2 self-center active:opacity-60"
+        <Offer.Consent
+          control="radio"
+          checked={agreed}
           disabled={actionsBusy}
-          hitSlop={4}
           onPress={onToggleAgreement}
-          testID="subscription-agreement-toggle"
+          controlTestID="subscription-agreement-toggle"
         >
-          <SelectionIndicator control="radio" disabled={actionsBusy} selected={agreed} />
-          <Typography.Caption fit="shrink">
-            <Trans
-              components={{ agreement: agreementLink }}
-              i18nKey="cloud.sheet.consentWithServiceAgreement"
-              t={t}
-            />
-          </Typography.Caption>
-        </Pressable>
+          <Trans
+            components={{ agreement: agreementLink }}
+            i18nKey="cloud.sheet.consentWithServiceAgreement"
+            t={t}
+          />
+        </Offer.Consent>
       ) : null}
       {onRestore || onWebCheckout ? (
-        <View className="flex-row flex-wrap items-center justify-center gap-x-2">
+        <Offer.Actions>
           {onRestore ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ busy: actionProps?.isRestoreBusy, disabled: actionsBusy }}
-              className="min-h-9 justify-center active:opacity-60"
+            <Offer.TextAction
+              busy={actionProps?.isRestoreBusy}
               disabled={actionsBusy}
-              hitSlop={4}
               onPress={onRestore}
-              testID="subscription-sheet-restore"
+              controlTestID="subscription-sheet-restore"
             >
-              <Typography.Caption>{t('cloud.sheet.restorePurchases')}</Typography.Caption>
-            </Pressable>
+              {t('cloud.sheet.restorePurchases')}
+            </Offer.TextAction>
           ) : null}
           {onRestore && onWebCheckout ? <Typography.Caption>·</Typography.Caption> : null}
           {onWebCheckout ? (
-            <Pressable
-              accessibilityRole="link"
-              accessibilityState={{ disabled: actionsBusy }}
-              className="min-h-9 justify-center active:opacity-60"
+            <Offer.TextAction
+              role="link"
               disabled={actionsBusy}
-              hitSlop={4}
               onPress={onWebCheckout}
-              testID="subscription-sheet-secondary-cta"
+              controlTestID="subscription-sheet-secondary-cta"
             >
-              <Typography.Caption>{t('cloud.billing.subscribeWeb')}</Typography.Caption>
-            </Pressable>
+              {t('cloud.billing.subscribeWeb')}
+            </Offer.TextAction>
           ) : null}
-        </View>
+        </Offer.Actions>
       ) : null}
     </ContentStack>
   );

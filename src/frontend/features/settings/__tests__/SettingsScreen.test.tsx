@@ -56,6 +56,12 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => mockInsets,
 }));
 
+jest.mock('../../../../../packages/ui/src/components/image', () => ({
+  get Image() {
+    return jest.requireMock('@cherrystudio/ui/components').Image;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = (props: object) => createElement('Button', props);
@@ -63,6 +69,9 @@ jest.mock('@cherrystudio/ui/components', () => {
     createElement('Section', props, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
   return {
+    Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
+
+    Image: () => null,
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

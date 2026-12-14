@@ -4,7 +4,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import HeartIcon from '@cherrystudio/app-icons/icons/heart-pulse';
 import ListTodoIcon from '@cherrystudio/app-icons/icons/list-checks';
 import MapPinIcon from '@cherrystudio/app-icons/icons/map-pin';
-import { Section, Typography, Glyph } from '@cherrystudio/ui/components';
+import { Section, Typography, Glyph, FirstUse } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 
@@ -19,7 +19,7 @@ import {
 import { useDevicePermissionStatuses } from '@/frontend/hooks/useDevicePermissionStatuses';
 import type { PermissionStatuses } from '@/shared/contracts';
 
-import { OnboardingButton, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import type { OnboardingProgress } from './useOnboardingProgress';
 
 const ICONS = {
@@ -43,13 +43,13 @@ export function PermissionsOnboardingStep({ progress }: { progress: OnboardingPr
           <Typography.Caption align="center">
             {t('onboarding.permissions.optional')}
           </Typography.Caption>
-          <OnboardingButton
+          <FirstUse.Button
             loading={progress.isSaving}
             onPress={() => void progress.advance('notifications')}
             testID="onboarding-permissions-continue"
           >
             {t('onboarding.continue')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </>
       }
       onBack={progress.isSaving ? undefined : () => void progress.advance('privacy')}

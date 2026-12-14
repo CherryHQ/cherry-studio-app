@@ -1,22 +1,6 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import PauseIcon from '@cherrystudio/app-icons/icons/pause';
-import PlayIcon from '@cherrystudio/app-icons/icons/play';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import {
-  ActionMenu,
-  Button,
-  Spinner,
-  Surface,
-  Typography,
-  ProgressTrack,
-  PlaybackWaveform,
-  Glyph,
-} from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { PlaybackBar } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
 
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import {
   formatSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATES,
@@ -38,10 +22,6 @@ export type SpeechPlaybackBarProps = {
   onStop: () => void;
 };
 
-/**
- * Floating pill bar presenting active read-aloud state, completed-chunk progress, and pause/stop
- * controls. Keeps the progress bar inside the info column so pill end caps never clip on corners.
- */
 export function SpeechPlaybackBar({
   title,
   subtitle,
@@ -55,7 +35,6 @@ export function SpeechPlaybackBar({
   onStop,
 }: SpeechPlaybackBarProps) {
   const { i18n, t } = useTranslation();
-  const primaryColor = useThemeColor('primary');
   const rateLabel = t('voice.speech.playbackRate', {
     rate: t('voice.speech.playbackRateValue', {
       rate: new Intl.NumberFormat(i18n.resolvedLanguage).format(playbackRate),
@@ -73,7 +52,7 @@ export function SpeechPlaybackBar({
         : 'voice.speech.playing',
   );
   const statusLine = subtitle && subtitle !== title ? `${phaseLabel} · ${subtitle}` : phaseLabel;
-  const hasProgress = Boolean(progress && progress.totalChunks > 1);
+  // Only the final completed chunk confirms that playback has finished.
   const progressPercent =
     progress && progress.totalChunks > 1
       ? progress.completedChunks >= progress.totalChunks
@@ -82,117 +61,47 @@ export function SpeechPlaybackBar({
             99,
             Math.max(0, Math.round((progress.completedChunks / progress.totalChunks) * 100)),
           )
-      : 0;
-
-  const infoContent = (
-    <>
-      <Inline gap="tight">
-        <Typography.Compact emphasis="medium" fit="compress" numberOfLines={1}>
-          {title}
-        </Typography.Compact>
-        {canReturnToSource ? (
-          <Glyph icon={ChevronRightIcon} size="caption" tone="muted" fixed />
-        ) : null}
-      </Inline>
-      <Typography.Caption numberOfLines={1}>{statusLine}</Typography.Caption>
-      {hasProgress ? (
-        <ProgressTrack percent={progressPercent} trackTestID="speech-playback-progress" />
-      ) : null}
-    </>
-  );
+      : undefined;
 
   return (
-    <View
-      className="w-full max-w-120 self-center rounded-full shadow-sm"
-      testID="speech-playback-bar"
-    >
-      <Surface interactive shape="pill">
-        <View className="flex-row items-center gap-2.5 rounded-full border border-border pr-2 pl-2.5">
-          <View
-            className={`size-8 shrink-0 items-center justify-center rounded-full ${
-              isPaused ? 'bg-secondary' : 'bg-primary/10'
-            }`}
-          >
-            {isPreparing ? (
-              <Spinner color={primaryColor} size="sm" testID="speech-playback-spinner" />
-            ) : (
-              <PlaybackWaveform playing={phase === 'playing'} testID={`speech-waveform-${phase}`} />
-            )}
-          </View>
-
-          {canReturnToSource && onReturnToSource ? (
-            <Pressable
-              accessibilityHint={title}
-              accessibilityLabel={t('voice.speech.returnToConversation')}
-              accessibilityRole="button"
-              className="min-w-0 flex-1 py-2 active:opacity-75"
-              onPress={onReturnToSource}
-              testID="speech-playback-return"
-            >
-              {infoContent}
-            </Pressable>
-          ) : (
-            <View className="min-w-0 flex-1 py-2">{infoContent}</View>
-          )}
-
-          <Inline gap="snug" size="fixed">
-            <Button
-              accessibilityLabel={t(isPaused ? 'voice.speech.resume' : 'voice.speech.pause')}
-              disabled={isPreparing}
-              haptic="light"
-              icon={
-                isPaused ? (
-                  <PlayIcon className="text-foreground" size={14} />
-                ) : (
-                  <PauseIcon className="text-foreground" size={14} />
-                )
-              }
-              onPress={onTogglePause}
-              shape="pill"
-              size="xs"
-              testID="speech-playback-toggle-pause"
-              variant="tonal"
-            />
-            <ActionMenu
-              actionTiming="onSelect"
-              items={SPEECH_PLAYBACK_RATES.map((rate) => ({
-                id: String(rate),
-                label: formatSpeechPlaybackRate(rate),
-                checked: rate === playbackRate,
-                onPress: () => onSelectPlaybackRate(rate),
-              }))}
-            >
-              <View
-                accessibilityLabel={rateLabel}
-                className="min-h-12 min-w-12 items-center justify-center"
-              >
-                <Button
-                  accessibilityLabel={rateLabel}
-                  hitSlop={8}
-                  shape="pill"
-                  size="xs"
-                  testID="speech-playback-rate"
-                  variant="ghost"
-                >
-                  <Typography.Compact emphasis="medium" format="numeric">
-                    {formatSpeechPlaybackRate(playbackRate)}
-                  </Typography.Compact>
-                </Button>
-              </View>
-            </ActionMenu>
-            <Button
-              accessibilityLabel={t('voice.speech.stop')}
-              haptic="light"
-              icon={<Glyph icon={XIcon} size="message" tone="muted" />}
-              onPress={onStop}
-              shape="pill"
-              size="xs"
-              testID="speech-playback-stop"
-              variant="ghost"
-            />
-          </Inline>
-        </View>
-      </Surface>
-    </View>
+    <PlaybackBar
+      title={title}
+      phase={phase}
+      statusLine={statusLine}
+      progressPercent={progressPercent}
+      returnToSource={
+        canReturnToSource
+          ? {
+              label: t('voice.speech.returnToConversation'),
+              onPress: onReturnToSource,
+            }
+          : undefined
+      }
+      rate={{
+        label: rateLabel,
+        value: formatSpeechPlaybackRate(playbackRate),
+        items: SPEECH_PLAYBACK_RATES.map((rate) => ({
+          id: String(rate),
+          label: formatSpeechPlaybackRate(rate),
+          checked: rate === playbackRate,
+          onPress: () => onSelectPlaybackRate(rate),
+        })),
+      }}
+      toggle={{
+        label: t(isPaused ? 'voice.speech.resume' : 'voice.speech.pause'),
+        onPress: onTogglePause,
+      }}
+      stop={{ label: t('voice.speech.stop'), onPress: onStop }}
+      testIDs={{
+        bar: 'speech-playback-bar',
+        progress: 'speech-playback-progress',
+        spinner: 'speech-playback-spinner',
+        waveform: `speech-waveform-${phase}`,
+        return: 'speech-playback-return',
+        toggle: 'speech-playback-toggle-pause',
+        rate: 'speech-playback-rate',
+        stop: 'speech-playback-stop',
+      }}
+    />
   );
 }

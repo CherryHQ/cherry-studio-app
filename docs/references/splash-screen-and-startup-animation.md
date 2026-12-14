@@ -68,7 +68,7 @@ the Agent Host, which must accept the first send right after launch.
 The generated launch screen is static. iOS launch storyboards cannot execute React, Skia,
 Reanimated, Lottie, video, or application code. Android has a native animated-icon API, but Expo's
 shared splash configuration accepts a bitmap and an Android-only implementation would not match iOS.
-`LogoDrawAnimation` therefore remains onboarding-owned and is not part of process startup.
+CherryUI mounts `LogoDrawAnimation` inside `FirstUse` when the onboarding route becomes visible.
 
 Changing the native image, image width, or launch background requires rebuilding the binary. Expo Go
 is not representative, and development builds may not reproduce every splash property. Validate
@@ -90,4 +90,4 @@ splash dismissal in preview or production builds on both platforms.[^expo-api] [
 - [`src/frontend/appShell/startup`](../../src/frontend/appShell/startup)
 - [`src/frontend/features/chat/ChatScreen.tsx`](../../src/frontend/features/chat/ChatScreen.tsx)
 - [`src/bootstrap/runtime/AppBootstrapProvider.tsx`](../../src/bootstrap/runtime/AppBootstrapProvider.tsx)
-- [`src/frontend/features/onboarding/components/LogoDraw`](../../src/frontend/features/onboarding/components/LogoDraw)
+- [`packages/ui/src/components/first-use/mark`](../../packages/ui/src/components/first-use/mark)

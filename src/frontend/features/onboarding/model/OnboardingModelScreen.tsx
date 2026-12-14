@@ -1,4 +1,4 @@
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, FirstUse } from '@cherrystudio/ui/components';
 import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useQuery as useWorkflowQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,12 +9,7 @@ import { Keyboard, View } from 'react-native';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
-import {
-  OnboardingButton,
-  OnboardingField,
-  OnboardingMessage,
-  OnboardingPage,
-} from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import { useOnboardingProgress } from '../setup/useOnboardingProgress';
 import { OnboardingModelList } from './OnboardingModelList';
 import { useCompleteOnboarding } from './useCompleteOnboarding';
@@ -113,21 +108,21 @@ function OnboardingModelSelection({
       footer={
         <>
           {(selectionMode === 'manual' || data.items.length > 0) && !loading ? (
-            <OnboardingButton
+            <FirstUse.Button
               disabled={!canStart || Boolean(data.error) || progress.isSaving}
               loading={isCompleting}
               onPress={start}
               testID="onboarding-model-start"
             >
               {t(isCompleting ? 'onboarding.model.saving' : 'onboarding.model.continue')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
           {isCompleting ? (
-            <OnboardingButton onPress={cancel} variant="text">
+            <FirstUse.Button onPress={cancel} variant="text">
               {t('common.cancel')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : providerId && data.provider ? (
-            <OnboardingButton
+            <FirstUse.Button
               disabled={progress.isSaving}
               onPress={() => setSelectionMode(selectionMode === 'manual' ? 'catalog' : 'manual')}
               testID="onboarding-model-mode-toggle"
@@ -138,24 +133,24 @@ function OnboardingModelSelection({
                   ? 'onboarding.model.chooseFromList'
                   : 'onboarding.model.manual',
               )}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
           {!isCompleting &&
           (providerId || (connectionId && selectedModel)) &&
           !(isShowingLoadError && shouldEditConnection) ? (
-            <OnboardingButton disabled={progress.isSaving} onPress={editConnection} variant="text">
+            <FirstUse.Button disabled={progress.isSaving} onPress={editConnection} variant="text">
               {t('onboarding.connection.edit')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
           {!isCompleting ? (
-            <OnboardingButton
+            <FirstUse.Button
               loading={progress.isSaving}
               onPress={() => void progress.skip()}
               testID="onboarding-model-skip"
               variant="text"
             >
               {t('onboarding.skip')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
         </>
       }
@@ -173,8 +168,8 @@ function OnboardingModelSelection({
     >
       {!registry.data && registry.isError ? (
         <View className="gap-4 px-6">
-          <OnboardingMessage>{t('models.registry.failed')}</OnboardingMessage>
-          <OnboardingButton
+          <FirstUse.Message>{t('models.registry.failed')}</FirstUse.Message>
+          <FirstUse.Button
             disabled={progress.isSaving}
             onPress={() => {
               forceRetryRef.current = true;
@@ -182,11 +177,11 @@ function OnboardingModelSelection({
             }}
           >
             {t('common.retry')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </View>
       ) : selectionMode === 'manual' && data.provider ? (
         <PageContainer gutter="wide">
-          <OnboardingField
+          <FirstUse.Field
             editable={!isBusy}
             label={t('onboarding.model.manualLabel')}
             onChangeText={setManualId}
@@ -198,28 +193,28 @@ function OnboardingModelSelection({
         </PageContainer>
       ) : loading ? (
         <PageContainer gutter="wide">
-          <OnboardingMessage loading>{t('onboarding.model.loading')}</OnboardingMessage>
+          <FirstUse.Message loading>{t('onboarding.model.loading')}</FirstUse.Message>
         </PageContainer>
       ) : data.loadError ? (
         <View className="gap-4 px-6">
-          <OnboardingMessage>
+          <FirstUse.Message>
             {t(`onboarding.model.error.${data.loadError.reason}`)}
-          </OnboardingMessage>
-          <OnboardingButton
+          </FirstUse.Message>
+          <FirstUse.Button
             disabled={progress.isSaving}
             onPress={shouldEditConnection ? editConnection : data.retry}
           >
             {t(shouldEditConnection ? 'onboarding.connection.edit' : 'common.retry')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </View>
       ) : data.items.length === 0 ? (
         <View className="gap-4 px-6">
-          <OnboardingMessage>
+          <FirstUse.Message>
             {t(
               providerId || connectionId ? 'onboarding.model.empty' : 'onboarding.model.noProvider',
             )}
-          </OnboardingMessage>
-          <OnboardingButton
+          </FirstUse.Message>
+          <FirstUse.Button
             disabled={progress.isSaving}
             onPress={
               connectionId
@@ -236,15 +231,15 @@ function OnboardingModelSelection({
                   ? 'onboarding.model.manual'
                   : 'onboarding.welcome.connect',
             )}
-          </OnboardingButton>
+          </FirstUse.Button>
           {connectionId ? (
-            <OnboardingButton
+            <FirstUse.Button
               disabled={progress.isSaving}
               onPress={openProviderSetup}
               variant="text"
             >
               {t('onboarding.welcome.connect')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
         </View>
       ) : (
@@ -262,13 +257,13 @@ function OnboardingModelSelection({
                   reason: t(`onboarding.model.error.${data.pullError.reason}`),
                 })}
               </Typography.Description>
-              <OnboardingButton
+              <FirstUse.Button
                 disabled={progress.isSaving}
                 onPress={data.pullError.action === 'editConnection' ? editConnection : data.retry}
                 variant="text"
               >
                 {t('common.retry')}
-              </OnboardingButton>
+              </FirstUse.Button>
             </ContentStack>
           ) : null}
         </OnboardingModelList>

@@ -1,27 +1,20 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   ActionMenu,
   Button,
   ContentState,
   Section,
   SearchField,
-  TactilePressable,
   Typography,
   ValueRow,
-  Glyph,
+  Analytics,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { useInfiniteQuery, useQuery } from '@/frontend/data';
-import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordFilters } from '@/shared/data/api/schemas/aiUsageRecords';
 import {
@@ -68,7 +61,7 @@ export function AiUsageRecords({
   onSearch: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+
   const [sort, setSort] = useState<RecordSort>({ field: 'createdAt' });
   const pricingQuery = useQuery('/ai-usage-records/analytics', {
     query: {
@@ -104,9 +97,6 @@ export function AiUsageRecords({
   });
   const items = useMemo(() => query.pages.flatMap((page) => page.items), [query.pages]);
   const rowFormat = useMemo(() => ({ sortBy, currency, locale }), [sortBy, currency, locale]);
-  const listRef = useResetScrollOnChange<LegendListRef>(
-    JSON.stringify([range, filters, costCurrency, sortBy, currency]),
-  );
   const dateFormatter = useMemo(
     () =>
       new Intl.DateTimeFormat(locale, {
@@ -119,25 +109,16 @@ export function AiUsageRecords({
   );
   return (
     <>
-      <LegendList
-        ref={listRef}
+      <Analytics.Records
+        identity={JSON.stringify([range, filters, costCurrency, sortBy, currency])}
         data={items}
         extraData={rowFormat}
-        recycleItems
         keyExtractor={(item) => item.id}
-        ItemSeparatorComponent={RecordSeparator}
-        contentContainerStyle={{
-          paddingHorizontal: layoutSpacing.sheetGutter,
-          paddingBottom: insets.bottom + layoutSpacing.listBottomPadding,
-          flexGrow: 1,
-        }}
-        keyboardShouldPersistTaps="handled"
         refreshing={query.isRefreshing && !query.isLoadingMore}
         onRefresh={() => void Promise.all([query.refresh(), pricingQuery.refetch()])}
         onEndReached={() => void query.loadNext()}
-        onEndReachedThreshold={0.3}
         ListHeaderComponent={
-          <View className="gap-3 pb-3">
+          <Analytics.RecordHeader>
             <Typography.Caption>
               {range.period === 'all'
                 ? t('aiUsage.periodAll')
@@ -180,7 +161,7 @@ export function AiUsageRecords({
                 </Button>
               </ActionMenu>
             </Section.Header>
-          </View>
+          </Analytics.RecordHeader>
         }
         ListEmptyComponent={
           query.isLoading ? (
@@ -196,7 +177,7 @@ export function AiUsageRecords({
         }
         ListFooterComponent={
           items.length > 0 ? (
-            <View className="py-4">
+            <Analytics.RecordFooter>
               {query.error ? (
                 <ContentState.Error
                   title={t('aiUsage.loadError')}
@@ -214,7 +195,7 @@ export function AiUsageRecords({
                   {t('aiUsage.showMore')}
                 </Button>
               ) : null}
-            </View>
+            </Analytics.RecordFooter>
           ) : undefined
         }
         renderItem={({ item }) => {
@@ -225,7 +206,7 @@ export function AiUsageRecords({
                 ? formatAiUsageCost(item.cost, item.costCurrency, locale)
                 : '—'
               : formatUsageNumber(totalTokens, locale);
-          const unit = sortBy === 'cost' ? currency : t('aiUsage.tokens');
+          const unit = currency ?? t('aiUsage.tokens');
           const summary = [
             sortBy === 'cost'
               ? totalTokens === null
@@ -241,54 +222,20 @@ export function AiUsageRecords({
             .filter(Boolean)
             .join(' · ');
           return (
-            <TactilePressable
-              accessibilityRole="button"
+            <Analytics.RecordRow
               accessibilityLabel={`${item.modelName || item.modelId || t('aiUsage.unknownModel')}, ${t('aiUsage.viewDetails')}`}
               onPress={() => setSelected(item)}
-            >
-              <View className="flex-row items-start gap-3 py-4">
+              leading={
                 <ModelAvatar model={recordModel(item, t('aiUsage.unknownModel'))} size={28} />
-                <ContentStack gap="item" size="remaining">
-                  <ContentStack gap="detail">
-                    <Inline align="baseline" gap="item">
-                      <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={2}>
-                        {item.modelName || item.modelId || t('aiUsage.unknownModel')}
-                      </Typography.Compact>
-                      <Text
-                        adjustsFontSizeToFit
-                        className="max-w-[45%] font-medium text-foreground text-xl tabular-nums"
-                        minimumFontScale={0.6}
-                        numberOfLines={1}
-                      >
-                        {value}
-                      </Text>
-                    </Inline>
-                    <Inline align="baseline" gap="item">
-                      <Typography.Caption fit="remaining" numberOfLines={1}>
-                        {item.providerName || item.providerId || t('aiUsage.unknownProvider')}
-                      </Typography.Caption>
-                      <Text className="max-w-[45%] text-right text-muted-foreground text-xs">
-                        {unit}
-                      </Text>
-                    </Inline>
-                  </ContentStack>
-                  <Inline align="baseline" gap="item">
-                    <Typography.Caption fit="remaining" format="code">
-                      {dateFormatter.format(new Date(item.createdAt))}
-                    </Typography.Caption>
-                    <Text className="max-w-[60%] shrink text-right text-muted-foreground text-xs tabular-nums">
-                      {summary}
-                    </Text>
-                  </Inline>
-                  {item.recordKind === 'legacy-aggregate' ? (
-                    <Typography.Caption>{t('aiUsage.legacy')}</Typography.Caption>
-                  ) : null}
-                </ContentStack>
-                <View className="self-center">
-                  <Glyph icon={ChevronRightIcon} size="caption" tone="muted" />
-                </View>
-              </View>
-            </TactilePressable>
+              }
+              title={item.modelName || item.modelId || t('aiUsage.unknownModel')}
+              subtitle={item.providerName || item.providerId || t('aiUsage.unknownProvider')}
+              date={dateFormatter.format(new Date(item.createdAt))}
+              value={value}
+              unit={unit}
+              summary={summary}
+              note={item.recordKind === 'legacy-aggregate' ? t('aiUsage.legacy') : undefined}
+            />
           );
         }}
       />
@@ -378,17 +325,12 @@ function AiUsageRecordDetail({
         <Typography.Caption>{t('aiUsage.legacyHint')}</Typography.Caption>
       ) : null}
       <ContentStack gap="group">
-        <TactilePressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: metadataOpen }}
-          contentClassName="min-h-11 flex-row items-center justify-between gap-3"
+        <Analytics.DisclosureRow
+          expanded={metadataOpen}
           onPress={() => setMetadataOpen(!metadataOpen)}
         >
-          <Typography.Compact emphasis="medium">{t('common.more')}</Typography.Compact>
-          <ChevronDownIcon
-            className={`size-4 text-muted-foreground ${metadataOpen ? 'rotate-180' : ''}`}
-          />
-        </TactilePressable>
+          {t('common.more')}
+        </Analytics.DisclosureRow>
         {metadataOpen ? (
           <ContentStack gap="group">
             {entry.modelId ? (
@@ -441,8 +383,4 @@ function recordModel(entry: AiUsageRecordEntry, unknownModel: string) {
     name: entry.modelName || entry.modelId || unknownModel,
     providerId: entry.providerId || '',
   };
-}
-
-function RecordSeparator() {
-  return <View className="border-t border-border-subtle" />;
 }

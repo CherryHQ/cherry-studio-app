@@ -76,9 +76,7 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
     warning: jest.fn(),
   },
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#111111',
-}));
+jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens.map(() => '#111111') }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ cloud: mockStore.cloud, state: mockSnapshot }),
 }));
@@ -109,6 +107,27 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
+jest.mock('../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../packages/ui/src/components/image', () => ({
+  get Image() {
+    return jest.requireMock('@cherrystudio/ui/components').Image;
+  },
+}));
+jest.mock('../../../../../packages/ui/src/components/selection-indicator', () => ({
+  get SelectionIndicator() {
+    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
+  },
+}));
+jest.mock('../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const ContentState = {
@@ -118,6 +137,12 @@ jest.mock('@cherrystudio/ui/components', () => {
     Icon: (props: object) => createElement('ContentStateIcon', props),
   };
   return {
+    Offer: jest.requireActual('@cherrystudio/ui/components').Offer,
+    Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
+    Tabs: jest.requireActual('../../../../../packages/ui/src/components/tabs/tabs-content')
+      .TabsContent,
+    Order: jest.requireActual('@cherrystudio/ui/components').Order,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

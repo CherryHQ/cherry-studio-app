@@ -1,13 +1,10 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import {
   ActionMenu,
   Button,
   ContentState,
-  InfoPopover,
+  Analytics,
   OptionPickerBottomSheet,
-  TactilePressable,
   Typography,
   ValueRow,
   Glyph,
@@ -16,7 +13,6 @@ import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useQuery } from '@/frontend/data';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
@@ -40,13 +36,6 @@ import {
   type UsageRange,
 } from '../utils/aiUsageAnalytics';
 
-export const SERIES_CLASSES = [
-  'bg-chart-1',
-  'bg-chart-2',
-  'bg-chart-3',
-  'bg-chart-4',
-  'bg-chart-5',
-] as const;
 export const GROUP_LABELS = {
   model: 'chat.messageUsage.model',
   provider: 'chat.messageUsage.provider',
@@ -95,7 +84,7 @@ export function AiUsageBreakdown({
   const { t } = useTranslation();
   const [groupOpen, setGroupOpen] = useState(false);
   return (
-    <View className="gap-5 px-1">
+    <Analytics.Group>
       <Inline gap="item" justify="between">
         <Typography.Body emphasis="strong">{t('aiUsage.distribution')}</Typography.Body>
         <Button variant="ghost" size="inline" onPress={() => setGroupOpen(true)}>
@@ -135,7 +124,7 @@ export function AiUsageBreakdown({
           }))}
         />
       ) : null}
-    </View>
+    </Analytics.Group>
   );
 }
 
@@ -223,88 +212,34 @@ function AiUsageRanking({
         );
   const other = usageKnownMetricValue(data.stats.other, metric);
   return (
-    <ContentStack gap="section">
-      {buckets.length === 0 ? (
-        <View
-          className="flex-row justify-around py-6"
-          accessible
-          accessibilityLabel={t(
-            data.stats.totals.recordCount === 0 ? 'aiUsage.noRecords' : 'aiUsage.unpriced',
-          )}
-        >
-          {[0, 1, 2].map((index) => (
-            <View key={index} className="h-24 w-9 rounded-xl bg-secondary" />
-          ))}
-        </View>
-      ) : null}
-      <Inline align="stretch" gap="item">
-        {buckets.slice(0, 3).map((bucket, index) => {
-          const value = usageKnownMetricValue(bucket, metric);
-          const label = usageGroupLabel(bucket, t);
-          return (
-            <TactilePressable
-              key={usageGroupKey(bucket)}
-              accessibilityRole="button"
-              accessibilityLabel={`${label}, ${formatUsageNumber(value, locale, currency ? 4 : 0)}, ${percent(value)}, ${t('aiUsage.viewRecords')}`}
-              className="min-w-0 flex-1"
-              contentClassName="items-center gap-2"
-              onPress={() => onSelect(bucket)}
-            >
-              <Typography.SectionTitle format="numeric">{percent(value)}</Typography.SectionTitle>
-              <View className="h-24 w-9 justify-end overflow-hidden rounded-xl bg-secondary">
-                <View
-                  className={`w-full rounded-t-sm ${SERIES_CLASSES[index]}`}
-                  style={{ height: `${share(value) * 100}%` }}
-                />
-              </View>
-              <Typography.Caption align="center" emphasis="medium" tone="default" numberOfLines={2}>
-                {label}
-              </Typography.Caption>
-              {(bucket.groupBy === 'model' || bucket.groupBy === 'apiKey') &&
-              bucket.providerName ? (
-                <Typography.Caption align="center" numberOfLines={1}>
-                  {bucket.providerName}
-                </Typography.Caption>
-              ) : null}
-              <Typography.Caption align="center">{format(value)}</Typography.Caption>
-            </TactilePressable>
-          );
-        })}
-      </Inline>
-      {buckets.slice(3).map((bucket, index) => {
+    <Analytics.Ranking
+      emptyLabel={t(data.stats.totals.recordCount === 0 ? 'aiUsage.noRecords' : 'aiUsage.unpriced')}
+      items={buckets.map((bucket) => {
         const value = usageKnownMetricValue(bucket, metric);
         const label = usageGroupLabel(bucket, t);
-        return (
-          <TactilePressable
-            key={usageGroupKey(bucket)}
-            accessibilityRole="button"
-            accessibilityLabel={`${label}, ${format(value)}, ${t('aiUsage.viewRecords')}`}
-            contentClassName="gap-2"
-            onPress={() => onSelect(bucket)}
-          >
-            <Inline gap="item" justify="between">
-              <Typography.Compact fit="remaining" numberOfLines={2}>
-                {label}
-              </Typography.Compact>
-              <Typography.Caption>{format(value)}</Typography.Caption>
-              <Glyph icon={ChevronRightIcon} tone="muted" />
-            </Inline>
-            {(bucket.groupBy === 'model' || bucket.groupBy === 'apiKey') && bucket.providerName ? (
-              <Typography.Caption numberOfLines={1}>{bucket.providerName}</Typography.Caption>
-            ) : null}
-            <View className="h-1 overflow-hidden rounded-full bg-secondary">
-              <View
-                className={`h-full rounded-full ${SERIES_CLASSES[(index + 3) % SERIES_CLASSES.length]}`}
-                style={{ width: `${share(value) * 100}%` }}
-              />
-            </View>
-          </TactilePressable>
-        );
+        const percentage = percent(value);
+        const amount = format(value);
+        const action = t('aiUsage.viewRecords');
+        return {
+          id: usageGroupKey(bucket),
+          label,
+          value: amount,
+          percentage,
+          ratio: share(value),
+          caption:
+            bucket.groupBy === 'model' || bucket.groupBy === 'apiKey'
+              ? bucket.providerName
+              : undefined,
+          accessibilityLabel: `${label}, ${amount}, ${action}`,
+          columnAccessibilityLabel: `${label}, ${formatUsageNumber(value, locale, currency ? 4 : 0)}, ${percentage}, ${action}`,
+          onPress: () => onSelect(bucket),
+        };
       })}
+    >
       {(metric === 'cost' ? data.stats.other.costRecordCount : data.stats.other.recordCount) > 0 ? (
         <ValueRow variant="overview" label={t('aiUsage.other')} value={format(other)} />
       ) : null}
-    </ContentStack>
+    </Analytics.Ranking>
   );
 }
 
@@ -359,7 +294,7 @@ export function AiUsageComposition({
     {
       label: t('chat.messageUsage.input'),
       total: c.inputTokens,
-      color: 'bg-chart-1',
+      series: 1 as const,
       children: [
         [t('chat.messageUsage.noCache'), c.noCacheTokens],
         [t('chat.messageUsage.cacheRead'), c.cacheReadTokens],
@@ -369,67 +304,38 @@ export function AiUsageComposition({
     {
       label: t('chat.messageUsage.output'),
       total: c.outputTokens,
-      color: 'bg-chart-2',
+      series: 2 as const,
       children: [[t('aiUsage.reasoningSubset'), c.reasoningTokens]] as const,
     },
   ];
   return (
-    <View className="gap-5 rounded-3xl bg-card p-5">
-      <Inline gap="item" justify="between">
-        <Typography.Body emphasis="strong">{t('aiUsage.tokenComposition')}</Typography.Body>
-        <InfoPopover
-          accessibilityLabel={t('aiUsage.compositionInfo')}
-          text={t('aiUsage.compositionHint')}
-        >
-          <View className="size-8 items-center justify-center">
-            <Glyph icon={InfoIcon} tone="muted" />
-          </View>
-        </InfoPopover>
-      </Inline>
-      <Inline align="stretch" gap="section">
-        {groups.map((group) => (
-          <ContentStack key={group.label} gap="tight" size="remaining">
-            <Inline gap="snug">
-              <View className={`size-1.5 rounded-full ${group.color}`} />
-              <Typography.Caption fit="shrink">{group.label}</Typography.Caption>
-            </Inline>
-            <Typography.Title
-              format="numeric"
-              accessibilityLabel={formatUsageNumber(isEmpty ? 0 : group.total, locale)}
-            >
-              {format(group.total)}
-            </Typography.Title>
-          </ContentStack>
-        ))}
-      </Inline>
-      <View
-        className="h-2.5 flex-row gap-0.5 overflow-hidden rounded-full bg-secondary"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        {parts.input > 0 ? <View className="bg-chart-1" style={{ flex: parts.input }} /> : null}
-        {parts.output > 0 ? <View className="bg-chart-2" style={{ flex: parts.output }} /> : null}
-        {parts.unclassified > 0 ? (
-          <View className="bg-chart-5" style={{ flex: parts.unclassified }} />
-        ) : null}
-      </View>
-      <Inline align="stretch" gap="section">
-        {groups.map((group) => (
-          <ContentStack key={group.label} gap="item" size="remaining">
-            {group.children.map(([label, value]) => (
-              <Inline key={label} align="baseline" gap="tight" justify="between" wrap>
-                <Typography.Caption fit="shrink">{label}</Typography.Caption>
-                <Typography.Caption
-                  tone="default"
-                  accessibilityLabel={formatUsageNumber(isEmpty ? 0 : value, locale)}
-                >
-                  {format(value)}
-                </Typography.Caption>
-              </Inline>
-            ))}
-          </ContentStack>
-        ))}
-      </Inline>
+    <Analytics.Composition
+      header={
+        <Analytics.Heading
+          title={t('aiUsage.tokenComposition')}
+          info={{
+            accessibilityLabel: t('aiUsage.compositionInfo'),
+            text: t('aiUsage.compositionHint'),
+          }}
+        />
+      }
+      groups={groups.map((group) => ({
+        label: group.label,
+        series: group.series,
+        value: format(group.total),
+        accessibilityLabel: formatUsageNumber(isEmpty ? 0 : group.total, locale),
+        rows: group.children.map(([label, value]) => ({
+          label,
+          value: format(value),
+          accessibilityLabel: formatUsageNumber(isEmpty ? 0 : value, locale),
+        })),
+      }))}
+      shares={[
+        { series: 1, value: parts.input },
+        { series: 2, value: parts.output },
+        { series: 5, value: parts.unclassified },
+      ]}
+    >
       {parts.unclassified > 0 ? (
         <ValueRow
           variant="overview"
@@ -437,6 +343,6 @@ export function AiUsageComposition({
           value={format(parts.unclassified)}
         />
       ) : null}
-    </View>
+    </Analytics.Composition>
   );
 }

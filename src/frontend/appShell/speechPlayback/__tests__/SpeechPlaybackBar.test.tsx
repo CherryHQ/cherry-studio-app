@@ -25,9 +25,7 @@ jest.mock('react-i18next', () => {
   };
 });
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#006600',
-}));
+jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens.map(() => '#006600') }));
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/pause', () => () => null);
@@ -43,21 +41,36 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockVoice,
   usePreference: jest.requireActual('@/frontend/data/hooks/usePreference').usePreference,
 }));
-jest.mock('@/frontend/appShell/header', () => ({ mainHeaderRowHeight: 44 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({ useConversationTarget: () => ({}) }));
 jest.mock('expo-router', () => ({ usePathname: () => '/', useRouter: () => ({}) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 
+jest.mock('../../../../../packages/ui/src/components/menu', () => ({
+  get ActionMenu() {
+    return jest.requireMock('@cherrystudio/ui/components').ActionMenu;
+  },
+}));
+jest.mock('../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+jest.mock('../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
-
-    PlaybackWaveform: jest.requireActual('@cherrystudio/ui/components').PlaybackWaveform,
-    ProgressTrack: jest.requireActual('@cherrystudio/ui/components').ProgressTrack,
-
-    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    PlaybackBar: jest.requireActual('@cherrystudio/ui/components').PlaybackBar,
     ActionMenu: ({ children, ...props }: { children?: unknown }) =>
       createElement('ActionMenu', props, children),
     Button: ({ children, ...props }: { children?: unknown }) =>

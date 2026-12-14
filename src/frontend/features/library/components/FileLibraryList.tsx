@@ -4,6 +4,7 @@ import {
   EmptyIllustration,
   FileCollection,
 } from '@cherrystudio/ui/components';
+import { useResetScrollOnChange } from '@cherrystudio/ui/utils';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +20,6 @@ import {
 } from '@/frontend/components/Selection';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoSelectMasterFile } from '@/frontend/hooks/file';
-import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 

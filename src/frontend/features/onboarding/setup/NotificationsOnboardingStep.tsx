@@ -1,4 +1,4 @@
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, FirstUse } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
@@ -7,7 +7,7 @@ import { useBackendModule, usePreference } from '@/frontend/data';
 import { useNotificationSystemSettings } from '@/frontend/data/hooks';
 import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
-import { OnboardingButton, OnboardingChoice, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import { useNotificationOnboardingActions } from './useNotificationOnboardingActions';
 import type { OnboardingProgress } from './useOnboardingProgress';
 
@@ -40,21 +40,21 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
       description={t('onboarding.notifications.description')}
       footer={
         <>
-          <OnboardingButton
+          <FirstUse.Button
             loading={busy}
             onPress={() => void next()}
             testID="onboarding-notifications-continue"
           >
             {t('onboarding.continue')}
-          </OnboardingButton>
-          <OnboardingButton
+          </FirstUse.Button>
+          <FirstUse.Button
             disabled={progress.isSaving}
             onPress={() => void skip()}
             testID="onboarding-notifications-skip"
             variant="text"
           >
             {t('onboarding.skip')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </>
       }
       onBack={busy ? undefined : () => void progress.advance('permissions')}
@@ -62,7 +62,7 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
       testID="onboarding-notifications"
       title={t('onboarding.notifications.title')}
     >
-      <OnboardingChoice
+      <FirstUse.Choice
         checked={notifications}
         description={t('settings.notifications.completion.description')}
         disabled={busy}
@@ -78,13 +78,13 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
           <Typography.Description>
             {t('settings.notifications.completion.permissionDenied')}
           </Typography.Description>
-          <OnboardingButton
+          <FirstUse.Button
             disabled={busy}
             onPress={() => void act(() => permissions.openSystemSettings())}
             variant="text"
           >
             {t('settings.notifications.completion.systemSettings')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </ContentStack>
       ) : null}
       <ContentStack gap="group">
@@ -97,13 +97,13 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
             {t('backgroundRun.ios.power')}: {t('backgroundRun.enabled')}
           </Typography.Description>
         ) : null}
-        <OnboardingButton
+        <FirstUse.Button
           disabled={busy}
           onPress={() => void act(() => execution.openSettings())}
           variant="secondary"
         >
           {t('backgroundRun.settings')}
-        </OnboardingButton>
+        </FirstUse.Button>
       </ContentStack>
     </OnboardingPage>
   );

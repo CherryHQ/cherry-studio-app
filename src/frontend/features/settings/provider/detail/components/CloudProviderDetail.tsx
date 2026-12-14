@@ -1,14 +1,6 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import {
-  Button,
-  ContentState,
-  Image,
-  Section,
-  Typography,
-  Glyph,
-} from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Button, ContentState, Usage, Section, Glyph } from '@cherrystudio/ui/components';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -136,35 +128,20 @@ export function CloudProviderDetail() {
         <>
           {summary.isSubscribed ? (
             <Section>
-              <View className="gap-2.5 px-4 py-3.5">
-                <Inline gap="control" justify="between">
-                  <Inline gap="compact" size="compress">
-                    <Image
-                      accessibilityIgnoresInvertColors
-                      className="size-4.5 rounded"
-                      source={getAppLogo()}
-                    />
-                    <Typography.Body emphasis="strong" fit="shrink">
-                      {summary.activePlan?.display_name?.trim() || t('cloud.title')}
-                    </Typography.Body>
-                  </Inline>
-                  {primaryQuota ? (
-                    <Typography.Caption fit="fixed" format="numeric">
-                      {t('cloud.remainingPercent', {
-                        percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
-                      })}
-                    </Typography.Caption>
-                  ) : null}
-                </Inline>
-                {primaryQuota ? (
-                  <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                    <View
-                      className="h-full rounded-full bg-foreground"
-                      style={{ width: `${Math.round(primaryQuota.ratio * 100)}%` }}
-                    />
-                  </View>
-                ) : null}
-              </View>
+              <Usage.Summary
+                source={getAppLogo()}
+                title={summary.activePlan?.display_name?.trim() || t('cloud.title')}
+                remaining={
+                  primaryQuota
+                    ? {
+                        percent: Math.round(primaryQuota.ratio * 100),
+                        label: t('cloud.remainingPercent', {
+                          percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
+                        }),
+                      }
+                    : undefined
+                }
+              />
               <Section.Item
                 label={t('cloud.provider.viewUsageAndReset')}
                 onPress={() => router.push('/settings/usage')}
@@ -175,15 +152,7 @@ export function CloudProviderDetail() {
             <Section>
               <Section.Item
                 label={summary.featuredAvailablePlan?.display_name?.trim() || t('cloud.title')}
-                leading={
-                  <View className="size-9 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
-                    <Image
-                      accessibilityIgnoresInvertColors
-                      className="size-9"
-                      source={getAppLogo()}
-                    />
-                  </View>
-                }
+                leading={<Usage.Mark source={getAppLogo()} />}
                 showChevron={false}
                 trailing={
                   <Button
@@ -199,11 +168,7 @@ export function CloudProviderDetail() {
               />
             </Section>
           ) : null}
-          <Section
-            contentClassName="overflow-hidden rounded-2xl bg-card py-1"
-            title={t('settings.provider.models.listTitle')}
-            variant="plain"
-          >
+          <Section title={t('settings.provider.models.listTitle')} variant="card">
             {Array.from(offers.values(), (offer) => {
               const hideSubscriptionLock =
                 !canShowUpgrade && offer.reason === 'subscription_required';

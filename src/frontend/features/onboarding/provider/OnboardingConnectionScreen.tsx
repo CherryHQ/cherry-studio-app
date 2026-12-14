@@ -1,4 +1,4 @@
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, FirstUse } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,7 @@ import { View } from 'react-native';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
-import { OnboardingButton, OnboardingMessage, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 
 /** Keep only first-use framing; the route mounts the original provider configuration body. */
 export function OnboardingConnectionScreen({
@@ -39,14 +39,14 @@ export function OnboardingConnectionScreen({
           {continueHint ? (
             <Typography.Caption align="center">{continueHint}</Typography.Caption>
           ) : null}
-          <OnboardingButton
+          <FirstUse.Button
             disabled={!canContinue || Boolean(value?.isBusy)}
             loading={isSaving}
             onPress={onContinue}
             testID="provider-continue"
           >
             {t('onboarding.continue')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </>
       }
       onBack={isSaving ? undefined : back}
@@ -61,8 +61,8 @@ export function OnboardingConnectionScreen({
     >
       {isError ? (
         <View className="gap-3 px-6">
-          <OnboardingMessage>{t('settings.provider.setup.loadFailed')}</OnboardingMessage>
-          <OnboardingButton onPress={back}>{t('common.back')}</OnboardingButton>
+          <FirstUse.Message>{t('settings.provider.setup.loadFailed')}</FirstUse.Message>
+          <FirstUse.Button onPress={back}>{t('common.back')}</FirstUse.Button>
         </View>
       ) : (
         children
