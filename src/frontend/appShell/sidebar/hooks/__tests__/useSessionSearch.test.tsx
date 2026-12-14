@@ -6,7 +6,7 @@ import { useSessionSearchRequest } from '../useSessionSearch';
 
 jest.mock('@/frontend/appShell/navigation/chat', () => ({ chatHref: jest.fn() }));
 jest.mock('@/frontend/appShell/search', () => ({ useAppSearch: jest.fn() }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('@/frontend/data', () => ({ useApiClient: () => ({}) }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
@@ -122,3 +122,5 @@ describe('conversation search result highlighting', () => {
     expect(subtitle.props.children).toBe(message.item.snippet);
   });
 });
+
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));

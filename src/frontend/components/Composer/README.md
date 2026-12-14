@@ -156,7 +156,7 @@ walk to verify it.
 - `context/ComposerProvider.tsx`: the session's private draft, attachments, and
   field-ref contexts, plus the input-presentation transition. Its contexts are
   split so dispatch-only components and the dock skip keystroke re-renders.
-- `hooks/useComposerPresentation.ts`: the shared editing state and keyboard handoff.
+- `useComposerPresentation` from `@cherrystudio/ui/layout`: the shared editing state and keyboard handoff.
   Native keyboard transitions update the frame without issuing another blur.
 - `components/ComposerDock.tsx`: pins or reconnects CherryUI's keyboard-tracking
   dock according to the current input context.

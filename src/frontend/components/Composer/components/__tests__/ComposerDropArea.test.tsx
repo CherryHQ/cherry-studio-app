@@ -25,7 +25,12 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
+  DisclosureContent: jest.requireActual('react-native').View,
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
+  AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 

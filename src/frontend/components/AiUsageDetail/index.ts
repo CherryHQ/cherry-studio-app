@@ -1,1 +1,1 @@
-export { AiUsageDetail, AiUsageDetailRow } from './AiUsageDetail';
+export { AiUsageDetail } from './AiUsageDetail';

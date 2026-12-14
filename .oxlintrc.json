@@ -52,9 +52,7 @@
       }
     },
     {
-      "files": [
-        "src/frontend/features/onboarding/components/LogoDraw/components/LogoDrawAnimation.tsx"
-      ],
+      "files": ["packages/ui/src/components/first-use/mark/logo-draw-animation.tsx"],
       "rules": {
         "react/style-prop-object": ["warn", { "allow": ["Path"] }]
       }

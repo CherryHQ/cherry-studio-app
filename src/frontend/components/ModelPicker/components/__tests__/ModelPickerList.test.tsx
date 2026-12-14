@@ -15,15 +15,30 @@ import { buildLocalModelPickerList } from '../../utils/buildLocalModelPickerList
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
 import { ModelPickerList } from '../ModelPickerList';
 
+jest.mock('@test/cherry-ui/index-rail', () =>
+  jest.requireActual('@test/cherry-ui').forward('IndexRail'),
+);
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable: MockPressable, Text: MockText } = jest.requireActual('react-native');
   return {
+    IndexedPicker: jest.requireActual('@cherrystudio/ui/components').IndexedPicker,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
       <MockPressable onPress={onPress} testID="empty-action">
         <MockText>{children}</MockText>
       </MockPressable>
     ),
     SelectionIndicator: () => null,
+    IndexRail: Object.assign(() => null, { width: 48 }),
     ContentState: {
       Empty: ({ description, title }: { description?: string; title?: string }) => (
         <MockText>{title ?? description}</MockText>
@@ -33,7 +48,9 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
-jest.mock('expo-blur', () => ({ BlurTargetView: jest.requireActual('react-native').View }));
+jest.mock('@test/cherry-ui/blur-backdrop', () => ({
+  BlurTargetView: jest.requireActual('react-native').View,
+}));
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -59,8 +76,6 @@ jest.mock('@legendapp/list/react-native', () => ({
     ));
   },
 }));
-
-jest.mock('../ModelPickerFastScroller', () => ({ ModelPickerFastScroller: () => null }));
 
 describe('ModelPickerList', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -114,7 +129,10 @@ describe('ModelPickerList', () => {
     });
     const rows = renderer!.root
       .findAllByProps({ accessibilityLabel: 'Chat' })
-      .filter((node) => typeof node.props.onPress === 'function');
+      .filter(
+        (node) =>
+          node.props.accessibilityRole === 'button' && typeof node.props.onPress === 'function',
+      );
     expect(rows.some((row) => row.props.accessibilityState.selected)).toBe(true);
     act(() => rows.find((row) => !row.props.accessibilityState.selected)!.props.onPress());
     expect(onPressRow).toHaveBeenCalledWith('a/chat');

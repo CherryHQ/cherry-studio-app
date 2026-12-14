@@ -1,15 +1,13 @@
+import { WebSurface } from '@cherrystudio/ui/components';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, type ViewInstance } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { withUniwind } from 'uniwind';
+import type { ViewInstance } from 'react-native';
+import type { WebView } from 'react-native-webview';
 
 import { capturePng } from '@/frontend/utils/capturePng';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 
 import type { HtmlCaptureSession } from './createHtmlCaptureSession';
 import type { HtmlCaptureFrame, HtmlCaptureSource } from './types';
-
-const CaptureWebView = withUniwind(WebView);
 
 export type HtmlCaptureRequest = {
   id: number;
@@ -70,87 +68,77 @@ export function HtmlCaptureSurface({ request }: { request: HtmlCaptureRequest })
   useEffect(prepareLayout, [prepareLayout]);
 
   return (
-    <View
-      ref={wrapper}
-      collapsable={false}
-      className="bg-constant-white"
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      onLayout={({ nativeEvent }) => {
+    <WebSurface.Capture
+      width={width}
+      height={height}
+      frameRef={wrapper}
+      onFrameLayout={({ nativeEvent }) => {
         nativeLayout.current = nativeEvent.layout;
         prepareLayout();
       }}
-      style={{ width, height, overflow: 'hidden' }}
-    >
-      <CaptureWebView
-        ref={webView}
-        allowFileAccess={false}
-        allowFileAccessFromFileURLs={false}
-        allowUniversalAccessFromFileURLs={false}
-        automaticallyAdjustContentInsets={false}
-        bounces={false}
-        className="bg-constant-white"
-        contentMode={source.contentMode}
-        incognito
-        injectedJavaScript={source.setupScript}
-        javaScriptCanOpenWindowsAutomatically={false}
-        onContentProcessDidTerminate={fail}
-        onError={fail}
-        onMessage={({ nativeEvent }) => {
-          if (session.signal.aborted || nativeEvent.data.length > source.maxMessageLength) return;
-          try {
-            const message = JSON.parse(nativeEvent.data);
-            if (!message || typeof message !== 'object' || message.id !== id) return;
-            if (message.phase === 'limit') throw new DocumentExportError('image-size-limit');
-            if (message.error || message.phase === 'error')
-              throw new DocumentExportError('capture-failed');
-            if (message.phase === 'ready') {
-              if (
-                message.index === waiting.current?.index &&
-                message.index === injectedIndex.current
-              ) {
-                waiting.current?.resolve();
-                waiting.current = undefined;
-              }
-              return;
+      ref={webView}
+      allowFileAccess={false}
+      allowFileAccessFromFileURLs={false}
+      allowUniversalAccessFromFileURLs={false}
+      automaticallyAdjustContentInsets={false}
+      bounces={false}
+      contentMode={source.contentMode}
+      incognito
+      injectedJavaScript={source.setupScript}
+      javaScriptCanOpenWindowsAutomatically={false}
+      onContentProcessDidTerminate={fail}
+      onError={fail}
+      onMessage={({ nativeEvent }) => {
+        if (session.signal.aborted || nativeEvent.data.length > source.maxMessageLength) return;
+        try {
+          const message = JSON.parse(nativeEvent.data);
+          if (!message || typeof message !== 'object' || message.id !== id) return;
+          if (message.phase === 'limit') throw new DocumentExportError('image-size-limit');
+          if (message.error || message.phase === 'error')
+            throw new DocumentExportError('capture-failed');
+          if (message.phase === 'ready') {
+            if (
+              message.index === waiting.current?.index &&
+              message.index === injectedIndex.current
+            ) {
+              waiting.current?.resolve();
+              waiting.current = undefined;
             }
-            if (processing.current) return;
-            const frames = source.readFrames(message);
-            if (!frames) return;
-            processing.current = true;
-            session.run(frames, {
-              prepare: (frame, index, signal) =>
-                new Promise<void>((resolve, reject) => {
-                  signal.throwIfAborted();
-                  waiting.current = { index, resolve, reject };
-                  setPage({ index, frame });
-                }),
-              capture: (frame, signal) => capturePng(wrapper, frame, signal),
-            });
-          } catch (error) {
-            session.abort(
-              error instanceof DocumentExportError
-                ? error
-                : new DocumentExportError('capture-failed'),
-            );
+            return;
           }
-        }}
-        onRenderProcessGone={fail}
-        onShouldStartLoadWithRequest={({ url, isTopFrame }) =>
-          isTopFrame !== false && (url === 'about:blank' || url.startsWith('about:blank#'))
+          if (processing.current) return;
+          const frames = source.readFrames(message);
+          if (!frames) return;
+          processing.current = true;
+          session.run(frames, {
+            prepare: (frame, index, signal) =>
+              new Promise<void>((resolve, reject) => {
+                signal.throwIfAborted();
+                waiting.current = { index, resolve, reject };
+                setPage({ index, frame });
+              }),
+            capture: (frame, signal) => capturePng(wrapper, frame, signal),
+          });
+        } catch (error) {
+          session.abort(
+            error instanceof DocumentExportError
+              ? error
+              : new DocumentExportError('capture-failed'),
+          );
         }
-        originWhitelist={['*']}
-        scrollEnabled={false}
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        setSupportMultipleWindows={false}
-        sharedCookiesEnabled={false}
-        source={htmlSource}
-        style={{ width, height }}
-        textZoom={100}
-        thirdPartyCookiesEnabled={false}
-      />
-    </View>
+      }}
+      onRenderProcessGone={fail}
+      onShouldStartLoadWithRequest={({ url, isTopFrame }) =>
+        isTopFrame !== false && (url === 'about:blank' || url.startsWith('about:blank#'))
+      }
+      originWhitelist={['*']}
+      scrollEnabled={false}
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      setSupportMultipleWindows={false}
+      sharedCookiesEnabled={false}
+      source={htmlSource}
+      thirdPartyCookiesEnabled={false}
+    />
   );
 }

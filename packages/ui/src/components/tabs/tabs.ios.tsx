@@ -1,4 +1,4 @@
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { GlassView } from 'expo-glass-effect';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
   type LayoutChangeEvent,
@@ -9,15 +9,22 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
+import { supportsLiquidGlass } from '../../materials/glass-capability';
 import { duration, easing } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { TabsContent } from './tabs-content';
 import type { TabsProps } from './tabs.types';
 
 const indicatorInset = 3;
-const supportsGlass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+const supportsGlass = supportsLiquidGlass();
 
 type Segment = { width: number; x: number };
 
@@ -45,6 +52,7 @@ function PlatformTabs<TValue extends string>({
   // Only `hug` needs per-tab geometry: `fill` segments are the container split
   // evenly, which one measurement already gives.
   const [hugSegments, setHugSegments] = useState<Record<string, Segment>>({});
+  const reducedMotion = useLiveReducedMotion();
   const translateX = useSharedValue(0);
   const selectedIndex = Math.max(
     0,
@@ -56,15 +64,17 @@ function PlatformTabs<TValue extends string>({
   const indicatorX = segment ? segment.x + indicatorInset : 0;
 
   useEffect(() => {
-    translateX.value = withTiming(indicatorX, {
-      duration: duration.base,
-      easing: easing.settle,
-    });
-  }, [indicatorX, translateX]);
+    translateX.value = reducedMotion
+      ? indicatorX
+      : withTiming(indicatorX, {
+          duration: duration.base,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.Never,
+        });
+  }, [indicatorX, reducedMotion, translateX]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
-    width: indicatorWidth,
   }));
   const frameStyle = {
     height: tabHeight,
@@ -93,6 +103,7 @@ function PlatformTabs<TValue extends string>({
                 : undefined),
               bottom: indicatorInset,
               top: indicatorInset,
+              width: indicatorWidth,
             },
             indicatorStyle,
           ]}
@@ -167,15 +178,9 @@ function PlatformTabs<TValue extends string>({
       style={[{ height: tabHeight }, style]}
       testID={testID}
     >
-      {variant === 'floating' ? (
-        <FloatingTabsFrame onLayout={handleLayout} style={frameStyle}>
-          {content}
-        </FloatingTabsFrame>
-      ) : (
-        <TabsFrame onLayout={handleLayout} style={{ borderRadius: 17, ...frameStyle }}>
-          {content}
-        </TabsFrame>
-      )}
+      <TabsFrame floating={variant === 'floating'} onLayout={handleLayout} style={frameStyle}>
+        {content}
+      </TabsFrame>
     </View>
   );
 }
@@ -186,19 +191,20 @@ type TabsFrameProps = {
   style: ViewStyle;
 };
 
-function FloatingTabsFrame({ style, ...props }: TabsFrameProps) {
-  const roundStyle = useResolveClassNames('rounded-full');
-  return <TabsFrame {...props} floating style={{ ...roundStyle, ...style }} />;
-}
-
 function TabsFrame({
   children,
   floating,
   onLayout,
   style,
 }: TabsFrameProps & { floating?: boolean }) {
+  const roundStyle = useResolveClassNames('rounded-full');
   return supportsGlass ? (
-    <GlassView glassEffectStyle="regular" isInteractive onLayout={onLayout} style={style}>
+    <GlassView
+      glassEffectStyle="regular"
+      isInteractive
+      onLayout={onLayout}
+      style={{ ...roundStyle, ...style }}
+    >
       {children}
     </GlassView>
   ) : (
@@ -206,7 +212,7 @@ function TabsFrame({
       className={
         floating
           ? 'overflow-hidden rounded-full bg-[var(--gray-200)]/82 dark:bg-[var(--gray-200)]/88'
-          : 'overflow-hidden rounded-[17px] bg-secondary'
+          : 'overflow-hidden rounded-full bg-secondary'
       }
       onLayout={onLayout}
       style={style}

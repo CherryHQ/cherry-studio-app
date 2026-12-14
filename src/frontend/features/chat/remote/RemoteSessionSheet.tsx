@@ -1,8 +1,11 @@
-import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
-import { ambientMotion } from '@cherrystudio/ui/motion';
-import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
+import {
+  type ActivityDotTone,
+  BottomSheet,
+  BottomSheetProvider,
+  ContentState,
+  Toolbar,
+} from '@cherrystudio/ui/components';
+import { ContentStack, SheetLayer, StateRegion } from '@cherrystudio/ui/layout';
 import { router, useFocusEffect, usePathname } from 'expo-router';
 import {
   createContext,
@@ -15,8 +18,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, Text, View } from 'react-native';
-import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
+import { Keyboard } from 'react-native';
 
 import {
   ConversationSourceBoundary,
@@ -43,19 +45,6 @@ import { RemoteConversationBody, useRemoteConversation } from './RemoteConversat
 type SessionTarget = Extract<RemoteSessionSheetTarget, { sessionId: string }>;
 type DispatchTarget = Extract<RemoteSessionSheetTarget, { draftId: string }>;
 
-const PULSE_ANIMATION = {
-  animationDuration: ambientMotion.pulseDuration,
-  animationFillMode: 'both',
-  animationIterationCount: 'infinite',
-  animationName: {
-    from: { opacity: 1 },
-    '50%': { opacity: 0.4 },
-    to: { opacity: 1 },
-  },
-  animationTimingFunction: 'ease-in-out',
-} satisfies CSSAnimationProperties;
-const IDLE_DOT_STYLE = { animationName: 'none' } satisfies CSSAnimationProperties;
-
 const SheetConnectionContext = createContext<string | undefined>(undefined);
 
 const ModalHeaderContext = createContext<{
@@ -64,7 +53,7 @@ const ModalHeaderContext = createContext<{
   title?: string;
   connectionName?: string;
   status?: string;
-  dotClassName?: string;
+  dotTone?: ActivityDotTone;
   isRunning?: boolean;
   expandTarget?: SessionTarget;
   onExpand?: (target: SessionTarget) => void;
@@ -92,9 +81,9 @@ export function RemoteSessionSheetHost({ children }: PropsWithChildren) {
     <OpenRemoteSessionSheetContext value={open}>
       {children}
       {sheet ? (
-        <View className="absolute inset-0 z-60" pointerEvents="box-none">
+        <SheetLayer>
           <RemoteSessionSheet target={sheet.target} onClosed={close} />
-        </View>
+        </SheetLayer>
       ) : null}
     </OpenRemoteSessionSheetContext>
   );
@@ -203,9 +192,9 @@ function ModalContentState({
 
   return (
     <ModalHeaderContext value={header}>
-      <View className="flex-1">
+      <ContentStack size="fill">
         <ModalHeader />
-        <View className="flex-1 justify-center px-8">
+        <StateRegion placement="fill" spacing="wide">
           {state === 'loading' ? (
             <ContentState.Loading title={t('remoteAgent.connecting')} />
           ) : state === 'pending' ? (
@@ -231,8 +220,8 @@ function ModalContentState({
               )}
             />
           )}
-        </View>
-      </View>
+        </StateRegion>
+      </ContentStack>
     </ModalHeaderContext>
   );
 }
@@ -260,7 +249,7 @@ function RemoteSession({
     ({ state }) => state === 'running' || state === 'finalizing',
   );
   let status = t('desktopDispatch.modal.status.connected');
-  let dotClassName = 'bg-primary';
+  let dotTone: ActivityDotTone = 'primary';
   let isRunning = false;
   if (availability.state === 'disabled') {
     status = t(
@@ -268,10 +257,10 @@ function RemoteSession({
         ? 'remoteAgent.connecting'
         : 'remoteAgent.disconnected',
     );
-    dotClassName = 'bg-muted-foreground';
+    dotTone = 'muted';
   } else if (opened.isLoading) {
     status = t('remoteAgent.connecting');
-    dotClassName = 'bg-muted-foreground';
+    dotTone = 'muted';
   } else if (
     snapshot.interactions.some((interaction) => interaction.state === 'pending') ||
     snapshot.executions.some(
@@ -279,7 +268,7 @@ function RemoteSession({
     )
   ) {
     status = t('desktopDispatch.pip.status.awaiting-approval');
-    dotClassName = 'bg-warning';
+    dotTone = 'warning';
   } else if (isRunningExecution) {
     status = t('desktopDispatch.pip.status.running');
     isRunning = true;
@@ -297,7 +286,7 @@ function RemoteSession({
       title,
       connectionName,
       status,
-      dotClassName,
+      dotTone,
       isRunning,
       expandTarget: { connectionId, sessionId: confirmedSessionId, agentId },
       onExpand,
@@ -308,7 +297,7 @@ function RemoteSession({
       title,
       connectionName,
       status,
-      dotClassName,
+      dotTone,
       isRunning,
       connectionId,
       confirmedSessionId,
@@ -335,23 +324,6 @@ function RemoteSession({
   );
 }
 
-function BreathingStatusDot({
-  dotClassName,
-  isRunning,
-}: {
-  dotClassName?: string;
-  isRunning?: boolean;
-}) {
-  const isAnimating = useAmbientMotion(isRunning === true);
-
-  return (
-    <Animated.View
-      className={`size-1.5 shrink-0 rounded-full ${dotClassName ?? ''}`}
-      style={isAnimating ? PULSE_ANIMATION : IDLE_DOT_STYLE}
-    />
-  );
-}
-
 function ModalHeader({ selection }: { selection?: { selectedCount: number; onExit(): void } }) {
   const { t } = useTranslation();
   const {
@@ -360,7 +332,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
     title,
     connectionName,
     status,
-    dotClassName,
+    dotTone,
     isRunning,
     expandTarget,
     onExpand,
@@ -369,74 +341,35 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
 
   if (selection) {
     return (
-      <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
-        <Pressable
-          accessibilityLabel={t('common.cancel')}
-          accessibilityRole="button"
-          className="-ml-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-          onPress={selection.onExit}
-          testID="remote-session-modal-close"
-        >
-          <XIcon className="size-6 text-foreground" />
-        </Pressable>
-        <Text
-          accessibilityRole="header"
-          className="min-w-0 flex-1 font-semibold text-base text-foreground"
-          numberOfLines={1}
-        >
-          {t('common.selection.count', { count: selection.selectedCount })}
-        </Text>
-      </View>
+      <Toolbar.Session
+        title={t('common.selection.count', { count: selection.selectedCount })}
+        selection={{
+          closeLabel: t('common.cancel'),
+          onExit: selection.onExit,
+          testID: 'remote-session-modal-close',
+        }}
+      />
     );
   }
-
   return (
-    <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
-      <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
-        <AgentAvatar emoji={agentEmoji} name={displayTitle} uri={agentAvatarUri} size={28} />
-        <View className="min-w-0 flex-1">
-          <Text
-            accessibilityRole="header"
-            className="font-semibold text-base text-foreground"
-            numberOfLines={1}
-          >
-            {displayTitle}
-          </Text>
-          {status ? (
-            <View className="min-w-0 flex-row items-center gap-1.5">
-              <BreathingStatusDot dotClassName={dotClassName} isRunning={isRunning} />
-              {connectionName ? (
-                <>
-                  <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
-                    {connectionName}
-                  </Text>
-                  <Text accessible={false} className="shrink-0 text-xs text-muted-foreground">
-                    ·
-                  </Text>
-                </>
-              ) : null}
-              <Text className="shrink-0 text-xs text-muted-foreground" numberOfLines={1}>
-                {status}
-              </Text>
-            </View>
-          ) : connectionName ? (
-            <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
-              {connectionName}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-      {expandTarget && onExpand ? (
-        <Pressable
-          accessibilityLabel={t('desktopDispatch.modal.expand')}
-          accessibilityRole="button"
-          className="-mr-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-          onPress={() => onExpand(expandTarget)}
-          testID="remote-session-modal-expand"
-        >
-          <Maximize2Icon className="size-5 text-foreground" />
-        </Pressable>
-      ) : null}
-    </View>
+    <Toolbar.Session
+      title={displayTitle}
+      renderAvatar={(size) => (
+        <AgentAvatar emoji={agentEmoji} name={displayTitle} uri={agentAvatarUri} size={size} />
+      )}
+      subtitle={connectionName}
+      status={status}
+      tone={dotTone}
+      active={isRunning}
+      expand={
+        expandTarget && onExpand
+          ? {
+              label: t('desktopDispatch.modal.expand'),
+              onPress: () => onExpand(expandTarget),
+              testID: 'remote-session-modal-expand',
+            }
+          : undefined
+      }
+    />
   );
 }

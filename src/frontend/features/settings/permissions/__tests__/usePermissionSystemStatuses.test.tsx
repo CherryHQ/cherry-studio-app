@@ -30,7 +30,10 @@ jest.mock('expo-router', () => ({
 
 // The platform presentation contributes scope configuration; this hook test
 // does not render its native image component.
-jest.mock('@cherrystudio/ui/components', () => ({ Image: () => null }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+  Section: { LeadingImage: () => null },
+}));
 
 let latestStatuses: PermissionStatuses;
 

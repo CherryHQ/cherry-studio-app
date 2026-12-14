@@ -1,18 +1,13 @@
+import { Typography, FirstUse } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useDesktopProviderSync } from '@/frontend/hooks/useDesktopProviderSync';
 import type { DesktopImportUnavailableReason } from '@/shared/data/api/schemas/desktopConnections';
 
-import {
-  OnboardingButton,
-  OnboardingChoice,
-  OnboardingMessage,
-  OnboardingOption,
-  OnboardingPage,
-} from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 
 const UNAVAILABLE_KEYS = {
   'missing-api-key': 'settings.provider.desktopSync.unavailable.missing-api-key',
@@ -75,19 +70,19 @@ export function OnboardingDesktopSyncScreen({
       footer={
         loaded ? (
           <>
-            <Text className="text-center text-xs text-muted-foreground">
+            <Typography.Caption align="center">
               {t('settings.provider.desktopSync.credentialsNotice')}
-            </Text>
-            <OnboardingButton
+            </Typography.Caption>
+            <FirstUse.Button
               disabled={selected.size === 0 || sync.isPreviewing}
               loading={sync.isImporting}
               onPress={() => void apply()}
             >
               {t('settings.provider.desktopSync.apply', { count: selected.size })}
-            </OnboardingButton>
-            <OnboardingButton disabled={busy} onPress={retry} variant="text">
+            </FirstUse.Button>
+            <FirstUse.Button disabled={busy} onPress={retry} variant="text">
               {t('settings.provider.desktopSync.retry')}
-            </OnboardingButton>
+            </FirstUse.Button>
           </>
         ) : undefined
       }
@@ -97,23 +92,23 @@ export function OnboardingDesktopSyncScreen({
       title={t('settings.provider.desktopSync.title')}
     >
       {sync.isLoading || sync.isPreviewing ? (
-        <OnboardingMessage loading>{t('settings.provider.desktopSync.fetching')}</OnboardingMessage>
+        <FirstUse.Message loading>{t('settings.provider.desktopSync.fetching')}</FirstUse.Message>
       ) : null}
       {sync.error || error ? (
-        <View className="gap-3">
-          <OnboardingMessage>{errorMessage(error ?? sync.error)}</OnboardingMessage>
-          <OnboardingButton onPress={retry}>{t('common.retry')}</OnboardingButton>
-        </View>
+        <ContentStack gap="item">
+          <FirstUse.Message>{errorMessage(error ?? sync.error)}</FirstUse.Message>
+          <FirstUse.Button onPress={retry}>{t('common.retry')}</FirstUse.Button>
+        </ContentStack>
       ) : null}
       {loaded ? (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {loaded.preview.providers.length === 0 ? (
-            <OnboardingMessage>
+            <FirstUse.Message>
               {t('settings.provider.desktopSync.emptyDescription')}
-            </OnboardingMessage>
+            </FirstUse.Message>
           ) : (
             loaded.preview.providers.map((provider) => (
-              <OnboardingChoice
+              <FirstUse.Choice
                 checked={selected.has(provider.id)}
                 description={
                   provider.unavailableReason
@@ -132,32 +127,32 @@ export function OnboardingDesktopSyncScreen({
               />
             ))
           )}
-        </View>
+        </ContentStack>
       ) : !sync.isLoading && !sync.error && !sync.isPreviewing ? (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {available.length === 0 ? (
             <>
-              <OnboardingMessage>
+              <FirstUse.Message>
                 {t(
                   connectionId
                     ? 'settings.provider.desktopSync.deviceUnavailableDescription'
                     : 'settings.provider.desktopSync.noDeviceDescription',
                 )}
-              </OnboardingMessage>
-              <OnboardingButton onPress={() => router.replace('/onboarding/device-connections')}>
+              </FirstUse.Message>
+              <FirstUse.Button onPress={() => router.replace('/onboarding/device-connections')}>
                 {t('settings.provider.desktopSync.openDeviceConnections')}
-              </OnboardingButton>
+              </FirstUse.Button>
             </>
           ) : (
             available.map((connection) => (
-              <OnboardingOption
+              <FirstUse.Option
                 key={connection.id}
                 onPress={() => void loadPreview(connection)}
                 title={connection.name}
               />
             ))
           )}
-        </View>
+        </ContentStack>
       ) : null}
     </OnboardingPage>
   );

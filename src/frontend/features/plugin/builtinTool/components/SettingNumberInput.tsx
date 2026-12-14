@@ -1,4 +1,4 @@
-import { Input, TextField } from '@cherrystudio/ui/components';
+import { TextField, NumericInput } from '@cherrystudio/ui/components';
 import { useCallback, useState } from 'react';
 
 type SettingNumberInputProps = {
@@ -43,15 +43,12 @@ export function SettingNumberInput({
 
   return (
     <TextField>
-      <Input
+      <NumericInput
         accessibilityLabel={accessibilityLabel}
-        inputMode="numeric"
-        keyboardType="number-pad"
         onBlur={commitValue}
         onChangeText={handleChangeText}
         onSubmitEditing={commitValue}
-        returnKeyType="done"
-        style={compact ? { height: 36, minHeight: 36, textAlign: 'center', width: 64 } : undefined}
+        size={compact ? 'inline' : 'default'}
         value={draftValue}
       />
     </TextField>

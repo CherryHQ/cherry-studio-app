@@ -66,24 +66,21 @@ jest.mock('@/shared/data/managedPolicy', () => ({
   }),
 }));
 
-jest.mock('../ChatComposerClearance', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  return {
-    ChatComposerClearance: ({ children }: { children: ReactNode }) =>
-      createElement(
-        'mock-clearance' as unknown as ComponentType<{ children?: ReactNode }>,
-        null,
-        children,
-      ),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Composer: {
+      Clearance: ({ children }: { children: ReactNode }) =>
+        createElement(
+          'mock-clearance' as unknown as ComponentType<{ children?: ReactNode }>,
+          null,
+          children,
+        ),
+    },
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: ({
       children,

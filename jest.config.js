@@ -8,6 +8,8 @@ const piDependencyFile = (name, file) => join(piAiDirectory, '..', name, 'dist',
 
 module.exports = {
   preset: 'jest-expo',
+  // Use Reanimated's JS implementation for UI-thread APIs in Jest, including Worklets.
+  resolver: require.resolve('react-native-reanimated/jest/resolver'),
   testEnvironment: 'node',
   // The first mount in a suite that renders a real react-native tree costs
   // ~0.6-4.9s — loading and JIT-ing those modules — while every later mount in
@@ -35,6 +37,7 @@ module.exports = {
   // them out of the Haste map so package names remain unique during tests.
   modulePathIgnorePatterns: ['<rootDir>/.context/', '<rootDir>/.local/'],
   moduleNameMapper: {
+    ...require('./packages/ui/jest-adapters.cjs'),
     // pnpm installs several peer-resolved copies of `expo`, and which copy a
     // package like `@expo/ui` links to shifts whenever the lockfile is
     // re-resolved. jest-expo neutralises Expo.fx's dev-server side effects with

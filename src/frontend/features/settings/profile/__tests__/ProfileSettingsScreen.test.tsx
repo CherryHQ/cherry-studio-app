@@ -68,6 +68,9 @@ jest.mock('@/frontend/utils/openExternalUrl', () => ({
 }));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
+jest.mock('@test/cherry-ui/input', () => jest.requireActual('@test/cherry-ui').forward('Input'));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const host =
@@ -83,8 +86,16 @@ jest.mock('@cherrystudio/ui/components', () => {
     trailing?: ReactNode;
   }) => createElement('SectionItem', { ...props, trailing }, children, trailing);
   return {
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: host('Button'),
     Image: host('Image'),
+    Input: jest.requireActual('react-native').TextInput,
     Section: Object.assign(host('Section'), { Item: SectionItem }),
     useToast: () => ({ toast: { show: mockToast } }),
   };
@@ -121,7 +132,7 @@ jest.mock('@/frontend/components/Avatar', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
     AvatarImagePicker: ({ children }: { children: ReactNode }) => children,
-    ProfileEditableAvatar: (props: object) => createElement('ProfileEditableAvatar', props),
+    ProfileAvatarImage: (props: object) => createElement('ProfileAvatarImage', props),
   };
 });
 jest.mock('@/frontend/data', () => ({
@@ -131,7 +142,6 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => ['Ada', mockSetUserName],
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../../components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
 }));
@@ -181,7 +191,7 @@ describe('ProfileSettingsScreen', () => {
   test('signed-out state renders avatar, nickname, and sign-in button in community card', () => {
     const { items, sections } = renderProfile();
 
-    expect(renderer!.root.findByType('ProfileEditableAvatar' as never)).toBeTruthy();
+    expect(renderer!.root.findByType('ProfileAvatarImage' as never)).toBeTruthy();
     expect(renderer!.root.findByType(TextInput).props.value).toBe('Ada');
     expect(sections).toHaveLength(1);
     expect(items).toHaveLength(1);

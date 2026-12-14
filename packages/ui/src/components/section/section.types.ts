@@ -5,12 +5,13 @@ export type SectionProps = Omit<ViewProps, 'children'> & {
   children?: ReactNode;
   className?: string;
   contentClassName?: string;
+  padded?: boolean;
   footer?: ReactNode;
   title?: ReactNode;
   variant?: SectionVariant;
 };
 
-export type SectionVariant = 'grouped' | 'plain';
+export type SectionVariant = 'grouped' | 'plain' | 'card';
 
 export type SectionHeaderProps = Omit<ViewProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;
@@ -58,6 +59,16 @@ type SectionItemCustomProps = {
 
 export type SectionItemProps = SectionItemBaseProps &
   (SectionItemSlotsProps | SectionItemCustomProps);
+
+export type SectionIdentityItemProps = Omit<SectionItemBaseProps, 'destructive'> & {
+  label: string;
+  labelAccessory?: ReactNode;
+  leading?: ReactNode;
+  description?: string;
+  prominence?: 'default' | 'strong';
+  showChevron?: boolean;
+  trailing?: ReactNode;
+};
 
 export type SectionRadioItemProps = Omit<
   SectionItemBaseProps,

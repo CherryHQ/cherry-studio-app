@@ -1,7 +1,8 @@
-import { Input, TextField, useToast } from '@cherrystudio/ui/components';
+import { Input, TextField, useToast, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -117,7 +118,7 @@ function ImportAction() {
     }
   }
   return (
-    <View className="gap-3">
+    <ContentStack gap="item">
       <TextField disabled={busy || backupState.phase !== 'idle'} invalid={Boolean(linkError)}>
         <TextField.Label>{t('settings.data.deepseek.linkLabel')}</TextField.Label>
         <Input
@@ -137,10 +138,8 @@ function ImportAction() {
         <TextField.Error>{linkError ? t(ERROR_KEYS[linkError]) : undefined}</TextField.Error>
       </TextField>
       {status ? (
-        <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
-          {status}
-        </Text>
+        <Typography.Description accessibilityLiveRegion="polite">{status}</Typography.Description>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

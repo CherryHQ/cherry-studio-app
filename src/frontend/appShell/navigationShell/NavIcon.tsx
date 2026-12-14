@@ -15,6 +15,7 @@ import NavMoreIcon from '@cherrystudio/app-icons/icons/nav-more';
 import NavMoreFilledIcon from '@cherrystudio/app-icons/icons/nav-more-filled';
 import NavPluginsIcon from '@cherrystudio/app-icons/icons/nav-plugins';
 import NavPluginsFilledIcon from '@cherrystudio/app-icons/icons/nav-plugins-filled';
+import type { DockIconProps } from '@cherrystudio/ui/components';
 import type { ReactElement } from 'react';
 
 import type { NavTabId } from './navRouteManifest';
@@ -35,26 +36,9 @@ const NAV_ICON_BY_TAB = {
   devices: { filled: NavDevicesFilledIcon, outline: NavDevicesIcon },
 } as const satisfies Record<NavTabId, DualStateIconEntry>;
 
-type NavIconProps = {
-  className?: string;
-  color?: string;
-  filled?: boolean;
-  id: NavTabId;
-  size?: number;
-  strokeWidth?: number;
-};
-
-/** Dual-state (outline vs filled) rounded navigation glyph backed by `@cherrystudio/app-icons`. */
-export function NavIcon({
-  className,
-  color,
-  filled = false,
-  id,
-  size,
-  strokeWidth,
-}: NavIconProps): ReactElement {
+/** Route identity selects the artwork. The dock supplies all rendering parameters. */
+export function NavIcon({ id, filled, ...props }: DockIconProps & { id: NavTabId }): ReactElement {
   const entry = NAV_ICON_BY_TAB[id];
   const Icon = filled ? entry.filled : entry.outline;
-
-  return <Icon className={className} color={color} size={size} strokeWidth={strokeWidth} />;
+  return <Icon {...props} />;
 }

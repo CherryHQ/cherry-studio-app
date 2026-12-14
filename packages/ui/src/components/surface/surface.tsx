@@ -9,11 +9,12 @@ const toneClassNames: Record<SurfaceTone, string> = {
   'sidebar-primary': 'bg-sidebar-primary',
 };
 
+// Native glass and clipping need the 8px radius scale from design-tokens/scripts/build-native-css.ts.
 const shapeSpecs: Record<SurfaceShape, { className: string; cornerRadius: number }> = {
-  card: { className: 'rounded-3xl', cornerRadius: 24 },
+  card: { className: 'rounded-3xl', cornerRadius: 17.6 },
   circle: { className: 'rounded-full', cornerRadius: 9999 },
   pill: { className: 'rounded-full', cornerRadius: 9999 },
-  rounded: { className: 'rounded-2xl', cornerRadius: 16 },
+  rounded: { className: 'rounded-2xl', cornerRadius: 14.4 },
 };
 
 export function Surface({

@@ -1,8 +1,8 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
+import { MediaToolbar } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   HeaderChrome,
@@ -111,14 +111,10 @@ export function PaintingOverviewChrome({
       leftActions={leftActions}
       rightActions={rightActions}
       titleElement={
-        <View accessibilityRole="header" accessible className="max-w-56 items-center">
-          <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
-            {title}
-          </Text>
-          <Text className="text-muted-foreground text-xs">
-            {t('painting.board.nodeCount', { count: nodeCount })}
-          </Text>
-        </View>
+        <MediaToolbar.Overview
+          title={title}
+          detail={t('painting.board.nodeCount', { count: nodeCount })}
+        />
       }
     />
   );

@@ -1,7 +1,7 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useFileOcrActive } from '@/frontend/hooks/file';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
@@ -97,7 +97,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
   const content = (
     <ReasoningDetailProvider items={processItems} key={message.id} message={message}>
       {hasContent || (isSettled && parts.length > 0) ? (
-        <View className="gap-4">
+        <ContentStack gap="group">
           {boundaries.map(({ index, part }) => (
             <MessagePartRenderer
               isStreaming={isStreaming}
@@ -144,10 +144,10 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
             );
           })}
           {sourceGroup && searchSuggestionViews.length > 0 ? (
-            <View className="gap-1">
+            <ContentStack gap="tight">
               {sourceGroup}
               {searchSuggestionViews}
-            </View>
+            </ContentStack>
           ) : (
             <>
               {sourceGroup}
@@ -162,7 +162,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               partKeys={files.map((part) => getMessagePartKey(message, part, parts.indexOf(part)))}
             />
           ) : null}
-        </View>
+        </ContentStack>
       ) : null}
       {isWaitingForResponse ? (
         message.inputFileEntryIds ? (
@@ -173,7 +173,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
       ) : null}
       {isStoppedWithoutAnswer ? (
         <MessagePart.Status testID="chat-message-stopped">
-          <Text className="text-muted-foreground text-sm">{t('chat.message.stopped')}</Text>
+          <Typography.Description>{t('chat.message.stopped')}</Typography.Description>
         </MessagePart.Status>
       ) : null}
     </ReasoningDetailProvider>

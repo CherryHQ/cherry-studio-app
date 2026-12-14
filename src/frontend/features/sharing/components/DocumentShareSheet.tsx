@@ -1,7 +1,7 @@
-import { CardStack, ContentState } from '@cherrystudio/ui/components';
+import { ExportPreview, ContentState } from '@cherrystudio/ui/components';
+import { StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { prepareSharedFile, shareFiles } from '@/frontend/appShell/fileExport';
 import { getShareRequest } from '@/frontend/appShell/sharing';
@@ -17,7 +17,6 @@ import { useExportPresentation } from '../hooks/useExportPresentation';
 import { useShareDelivery } from '../hooks/useShareDelivery';
 import { DocumentFilePreview } from './DocumentFilePreview';
 import { ShareFormatTabs } from './ShareFormatTabs';
-import { ShareSheet } from './ShareSheet';
 
 type Request = Extract<NonNullable<ReturnType<typeof getShareRequest>>, { kind: 'document' }>;
 
@@ -96,7 +95,15 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
   };
 
   return (
-    <ShareSheet
+    <ExportPreview.Sheet
+      capture={surface}
+      onCaptureLayout={onCaptureLayout}
+      shareLabel={t('common.share')}
+      notice={
+        preview.issues.length
+          ? t('documentExport.issues', { count: preview.issues.length })
+          : undefined
+      }
       isPending={isPending}
       canShare={!preview.isPreparing && !error}
       onClose={() => {
@@ -121,100 +128,72 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
         />
       }
     >
-      {(bottomInset) => (
-        <View className="min-h-0 flex-1" onLayout={onCaptureLayout}>
-          <ScrollView
-            accessibilityElementsHidden
-            className="absolute inset-0"
-            importantForAccessibility="no-hide-descendants"
-            pointerEvents="none"
-            removeClippedSubviews={false}
-          >
-            {surface}
-          </ScrollView>
-          <View className="min-h-0 flex-1 px-4 pt-2.5">
-            {preview.issues.length ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                className="px-2 pt-2 text-muted-foreground text-xs"
-              >
-                {t('documentExport.issues', { count: preview.issues.length })}
-              </Text>
-            ) : null}
-            {error ? (
-              <View className="flex-1 justify-center p-6">
-                <ContentState.Error
-                  title={t(
-                    isSizeLimit
-                      ? 'sharing.tooLarge'
-                      : preview.isPaused
-                        ? 'documentExport.paused'
-                        : 'documentExport.deliveryFailed',
-                  )}
-                  primaryAction={{ children: t('common.retry'), onPress: preview.retry }}
+      {(bottomInset) =>
+        error ? (
+          <StateRegion placement="fill" spacing="panel">
+            <ContentState.Error
+              title={t(
+                isSizeLimit
+                  ? 'sharing.tooLarge'
+                  : preview.isPaused
+                    ? 'documentExport.paused'
+                    : 'documentExport.deliveryFailed',
+              )}
+              primaryAction={{ children: t('common.retry'), onPress: preview.retry }}
+            />
+          </StateRegion>
+        ) : preview.isPreparing ? (
+          <StateRegion placement="fill" spacing="panel">
+            <ContentState.Loading />
+          </StateRegion>
+        ) : (
+          <ExportPreview.Pages
+            bottomInset={bottomInset}
+            items={preview.pages}
+            index={index}
+            onIndexChange={setIndex}
+            labels={{
+              previous: t('sharing.previous'),
+              next: t('sharing.next'),
+              page: (page, total) => t('documentExport.page', { page, total }),
+            }}
+            renderItem={(page, frame) => {
+              if (!frame.isFront) return <PageContainer flex gutter="none" surface="card" />;
+              const content = (
+                <DocumentPagePreview
+                  html={preview.html}
+                  page={page}
+                  width={frame.width}
+                  height={frame.height}
+                  bottomInset={format === 'image' && preview.pages.length > 1 ? 0 : bottomInset}
+                  isImage={format === 'image'}
+                  layout={presentation.imageFrame?.layout ?? 'pages'}
+                  onPages={preview.onPages}
+                  onError={preview.onPreviewError}
                 />
-              </View>
-            ) : preview.isPreparing ? (
-              <View className="flex-1 justify-center p-6">
-                <ContentState.Loading />
-              </View>
-            ) : (
-              <View
-                className="min-h-0 flex-1"
-                style={{ paddingBottom: preview.pages.length > 1 ? bottomInset : 0 }}
-              >
-                <CardStack
-                  layout="fill"
-                  items={preview.pages}
-                  index={index}
-                  onIndexChange={setIndex}
-                  labels={{
-                    previous: t('sharing.previous'),
-                    next: t('sharing.next'),
-                    page: (page, total) => t('documentExport.page', { page, total }),
-                  }}
-                  renderItem={(page, frame) => {
-                    if (!frame.isFront) return <View className="flex-1 bg-card" />;
-                    const content = (
-                      <DocumentPagePreview
-                        html={preview.html}
-                        page={page}
-                        width={frame.width}
-                        height={frame.height}
-                        bottomInset={
-                          format === 'image' && preview.pages.length > 1 ? 0 : bottomInset
-                        }
-                        isImage={format === 'image'}
-                        layout={presentation.imageFrame?.layout ?? 'pages'}
-                        onPages={preview.onPages}
-                        onError={preview.onPreviewError}
-                      />
-                    );
-                    return format === 'image' ? (
-                      content
-                    ) : (
-                      <DocumentFilePreview
-                        filename={
-                          preview.filename ??
-                          `${request.session.document.title ?? t('documentExport.document')}.${format === 'markdown' ? 'md' : 'html'}`
-                        }
-                        messageCount={
-                          isMessageCard ? request.session.document.sections.length : undefined
-                        }
-                        source={format === 'markdown' ? preview.text : preview.html}
-                        format={format}
-                        bottomInset={bottomInset}
-                      >
-                        {content}
-                      </DocumentFilePreview>
-                    );
-                  }}
-                />
-              </View>
-            )}
-          </View>
-        </View>
-      )}
-    </ShareSheet>
+              );
+              return format === 'image' ? (
+                content
+              ) : (
+                <DocumentFilePreview
+                  filename={
+                    preview.filename ??
+                    `${request.session.document.title ?? t('documentExport.document')}.${format === 'markdown' ? 'md' : 'html'}`
+                  }
+                  messageCount={
+                    isMessageCard ? request.session.document.sections.length : undefined
+                  }
+                  source={format === 'markdown' ? preview.text : preview.html}
+                  format={format}
+                  bottomInset={bottomInset}
+                >
+                  {content}
+                </DocumentFilePreview>
+              );
+            }}
+          />
+        )
+      }
+    </ExportPreview.Sheet>
   );
 }

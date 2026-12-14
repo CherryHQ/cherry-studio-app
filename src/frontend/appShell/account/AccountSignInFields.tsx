@@ -1,7 +1,8 @@
 import { Input, TextField } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type TextInputInstance } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
@@ -35,7 +36,7 @@ export function AccountSignInFields({
     );
   }
   return (
-    <View className="gap-4">
+    <ContentStack gap="group">
       <TextField disabled={form.isBusy || form.isUsernameLocked}>
         <TextField.Label>{t('account.username')}</TextField.Label>
         <Input
@@ -68,6 +69,6 @@ export function AccountSignInFields({
           }}
         />
       </TextField>
-    </View>
+    </ContentStack>
   );
 }

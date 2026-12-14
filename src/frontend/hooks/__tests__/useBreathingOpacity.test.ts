@@ -1,9 +1,8 @@
+import { useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { createElement } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { ReduceMotion } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-
-import { useBreathingOpacity } from '../useBreathingOpacity';
 
 const RESTING_OPACITY = 0.8;
 const mockRemoveListener = jest.fn();
@@ -44,11 +43,8 @@ jest.mock('react-native', () => ({
       mockSubscribeAppState(...args),
   },
 }));
-jest.mock('@cherrystudio/ui/motion', () => ({
-  duration: { fast: 200 },
-  easing: { inOut: 'inOut' },
-}));
 jest.mock('react-native-reanimated', () => ({
+  Easing: { bezier: () => 'bezier', linear: 'linear' },
   ReduceMotion: { Never: 'never' },
   useReducedMotion: () => mockInitialReducedMotion,
   useSharedValue: () => mockOpacity,

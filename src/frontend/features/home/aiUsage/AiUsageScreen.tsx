@@ -1,6 +1,4 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   ActionMenu,
   BottomSheet,
@@ -9,16 +7,17 @@ import {
   DateRangePicker,
   type DateRangeValue,
   Tabs,
+  Typography,
+  Glyph,
+  Analytics,
 } from '@cherrystudio/ui/components';
+import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { useQuery } from '@/frontend/data';
 import type {
   AiUsageRecordFilters,
@@ -56,8 +55,8 @@ const PERIOD_LABELS = {
 export function AiUsageScreen() {
   const { i18n, t } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const headerHeight = useHeaderHeight();
-  const insets = useSafeAreaInsets();
+  const contentTopInset = useHeaderInset(useHeaderHeight());
+
   const [range, setRange] = useState(() => usageRange('30d'));
   const [todayEnd, setTodayEnd] = useState(() => usageRange('today').to);
   const [tab, setTab] = useState<UsageTab>('overview');
@@ -125,13 +124,9 @@ export function AiUsageScreen() {
 
   return (
     <>
-      <View
-        className="flex-1"
-        style={{ paddingTop: resolveHeaderContentInset(headerHeight) }}
-        testID="ai-usage-content"
-      >
+      <Analytics.Page topInset={contentTopInset} testID="ai-usage-content">
         {!records ? (
-          <View className="px-4 pb-3">
+          <Analytics.Controls>
             <Tabs
               accessibilityLabel={t('aiUsage.title')}
               variant="underline"
@@ -157,45 +152,31 @@ export function AiUsageScreen() {
                 },
               ]}
             />
-            <View className="min-h-14 flex-row items-center justify-between gap-2">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${t('aiUsage.timeRange')}, ${t(PERIOD_LABELS[range.period])}, ${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
-                className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2"
-                onPress={() => setDateOpen(true)}
-                testID="ai-usage-periods"
-              >
-                <Text className="font-medium text-foreground text-xs">
-                  {t(PERIOD_LABELS[range.period])}
-                </Text>
-                <Text className="shrink text-muted-foreground text-xs">
-                  {dateFormatter.format(rangeStart)} – {dateFormatter.format(range.to)}
-                </Text>
-                <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-              </Pressable>
-              {span > 0 ? (
-                <View className="min-h-11 flex-row items-center gap-1">
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    icon={<ChevronLeftIcon />}
-                    accessibilityLabel={t('aiUsage.previousPeriod')}
-                    disabled={addCalendarDays(new Date(range.from), -span).getTime() < 0}
-                    onPress={() => shiftRange(-1)}
-                  />
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    icon={<ChevronRightIcon />}
-                    accessibilityLabel={t('aiUsage.nextPeriod')}
-                    disabled={range.to >= todayEnd}
-                    onPress={() => shiftRange(1)}
-                  />
-                </View>
-              ) : null}
-            </View>
+            <Analytics.Period
+              accessibilityLabel={`${t('aiUsage.timeRange')}, ${t(PERIOD_LABELS[range.period])}, ${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
+              label={t(PERIOD_LABELS[range.period])}
+              range={`${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
+              onPress={() => setDateOpen(true)}
+              testID="ai-usage-periods"
+              shift={
+                span > 0
+                  ? {
+                      previous: {
+                        label: t('aiUsage.previousPeriod'),
+                        disabled: addCalendarDays(new Date(range.from), -span).getTime() < 0,
+                        onPress: () => shiftRange(-1),
+                      },
+                      next: {
+                        label: t('aiUsage.nextPeriod'),
+                        disabled: range.to >= todayEnd,
+                        onPress: () => shiftRange(1),
+                      },
+                    }
+                  : undefined
+              }
+            />
             <AiUsageFilters range={range} scopes={scopes} onChange={setScopes} />
-          </View>
+          </Analytics.Controls>
         ) : null}
         {records ? (
           <AiUsageRecords
@@ -212,14 +193,7 @@ export function AiUsageScreen() {
             }}
           />
         ) : (
-          <ScrollView
-            contentContainerStyle={{
-              paddingHorizontal: 16,
-              paddingBottom: insets.bottom + 24,
-              gap: 24,
-            }}
-            refreshControl={<RefreshControl refreshing={query.isRefreshing} onRefresh={refresh} />}
-          >
+          <Analytics.Content refreshing={query.isRefreshing} onRefresh={refresh}>
             {query.isError ? (
               <ContentState.Error
                 title={t('aiUsage.loadError')}
@@ -293,14 +267,10 @@ export function AiUsageScreen() {
                           }
                         />
                         {data.composition.imageCount !== null ? (
-                          <View className="flex-row justify-between gap-3 border-t border-border-subtle px-1 pt-4">
-                            <Text className="text-muted-foreground text-xs">
-                              {t('aiUsage.images')}
-                            </Text>
-                            <Text className="font-medium text-foreground text-sm">
-                              {data.composition.imageCount.toLocaleString(locale)}
-                            </Text>
-                          </View>
+                          <Analytics.FooterValue
+                            label={t('aiUsage.images')}
+                            value={data.composition.imageCount.toLocaleString(locale)}
+                          />
                         ) : null}
                       </>
                     )}
@@ -308,9 +278,9 @@ export function AiUsageScreen() {
                 )}
               </>
             )}
-          </ScrollView>
+          </Analytics.Content>
         )}
-      </View>
+      </Analytics.Page>
       <RouteHeader
         title={t(records ? 'aiUsage.callDetails' : 'aiUsage.title')}
         onBack={records ? closeRecords : undefined}
@@ -369,7 +339,7 @@ function AiUsageDateRange({
         >
           <Button size="sm" variant="ghost">
             <Button.Label>{t('aiUsage.quickRanges')}</Button.Label>
-            <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+            <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
           </Button>
         </ActionMenu>
       }
@@ -384,12 +354,12 @@ function AiUsageDateRange({
         </Button>
       }
     >
-      <ScrollView contentContainerClassName="gap-4 px-4 pb-4">
-        <Text accessibilityLiveRegion="polite" className="font-medium text-base text-foreground">
+      <Analytics.Calendar>
+        <Typography.Body accessibilityLiveRegion="polite" emphasis="medium">
           {draft.startDate ? dateFormatter.format(draft.startDate) : t('aiUsage.fromDate')}
           {' – '}
           {draft.endDate ? dateFormatter.format(draft.endDate) : t('aiUsage.toDate')}
-        </Text>
+        </Typography.Body>
         <DateRangePicker
           locale={locale}
           minimumDate={new Date(0)}
@@ -397,7 +367,7 @@ function AiUsageDateRange({
           onValueChange={setDraft}
           testID="ai-usage-date-range"
         />
-      </ScrollView>
+      </Analytics.Calendar>
     </BottomSheet>
   );
 }
