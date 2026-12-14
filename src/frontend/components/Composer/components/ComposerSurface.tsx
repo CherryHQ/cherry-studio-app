@@ -62,6 +62,7 @@ type ComposerSurfaceProps = PropsWithChildren<{
     sendFailed: string;
     stop: string;
   };
+  occluded?: boolean;
   onSend: (payload: ComposerSendPayload) => Promise<void>;
   onStop: () => void;
   streaming: boolean;
@@ -72,9 +73,18 @@ function selectDraft(draft: string) {
   return draft;
 }
 
-function ComposerValueBridge(props: Omit<ComponentProps<typeof Composer>, 'value'>) {
-  const draft = useComposerDraftSelector(selectDraft);
-  return <Composer {...props} value={draft} />;
+function ComposerValueBridge({
+  occluded = false,
+  ...props
+}: Omit<ComponentProps<typeof Composer>, 'value'> & { occluded?: boolean }) {
+  const { getState } = useComposerActions();
+  const selector = useMemo(() => {
+    if (!occluded) return selectDraft;
+    const snapshot = getState().draft;
+    return () => snapshot;
+  }, [getState, occluded]);
+  const value = useComposerDraftSelector(selector);
+  return <Composer {...props} value={value} />;
 }
 
 function ComposerFailedSendObserver({
@@ -116,6 +126,7 @@ export function ComposerSurface({
   dismissKeyboardOnSend = true,
   getSendErrorLabel,
   labels,
+  occluded = false,
   onSend,
   onStop,
   streaming,
@@ -251,6 +262,7 @@ export function ComposerSurface({
       <ComposerValueBridge
         canSend={isSendable}
         labels={composerLabels}
+        occluded={occluded}
         onChangeText={editDraft}
         onSend={handleSend}
         onStop={handleStop}
