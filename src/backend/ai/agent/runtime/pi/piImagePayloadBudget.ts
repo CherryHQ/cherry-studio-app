@@ -130,12 +130,14 @@ export async function fitPiRequestImagesToPayloadBudget(
     maxPayloadBytes,
     extraNonImageBytes = 0,
     hasCompactableHistory,
+    lastRejectedBytes,
     processor,
     signal,
   }: {
     maxPayloadBytes: number;
     extraNonImageBytes?: number;
     hasCompactableHistory?: boolean;
+    lastRejectedBytes?: number;
     processor: RuntimeImageProcessor | undefined;
     signal?: AbortSignal;
   },
@@ -157,7 +159,6 @@ export async function fitPiRequestImagesToPayloadBudget(
     slots.length * PER_IMAGE_WIRE_OVERHEAD_BYTES;
   const totalImageBytes = slots.reduce((sum, slot) => sum + slot.image.data.length, 0);
   if (totalImageBytes <= targetImageBytes) return undefined;
-  if (targetImageBytes <= 0) return undefined;
 
   const singleTurnFloor = Math.min(
     SINGLE_TURN_MIN_IMAGE_BASE64_BYTES,
@@ -169,6 +170,11 @@ export async function fitPiRequestImagesToPayloadBudget(
   );
   const deferToCompaction =
     hasCompactableHistory ?? inferCompactableHistory(messages, slots, maxPayloadBytes);
+  const allowFloorFallback = lastRejectedBytes !== undefined || !deferToCompaction;
+
+  if (targetImageBytes <= 0 && !allowFloorFallback) return undefined;
+  const effectiveTargetImageBytes =
+    targetImageBytes > 0 ? targetImageBytes : slots.length * singleTurnFloor;
 
   const fixed = new Set<number>();
   const current = slots.map((slot) => slot.image);
@@ -176,7 +182,7 @@ export async function fitPiRequestImagesToPayloadBudget(
 
   for (let round = 0; round <= slots.length; round++) {
     const totalCurrentBytes = current.reduce((sum, image) => sum + image.data.length, 0);
-    if (totalCurrentBytes <= targetImageBytes) break;
+    if (totalCurrentBytes <= effectiveTargetImageBytes) break;
 
     let fixedBytes = 0;
     const adjustableIndices: number[] = [];
@@ -184,23 +190,44 @@ export async function fitPiRequestImagesToPayloadBudget(
       if (fixed.has(i)) fixedBytes += current[i]!.data.length;
       else adjustableIndices.push(i);
     }
-    const remainingBudget = targetImageBytes - fixedBytes;
-    if (adjustableIndices.length === 0 || remainingBudget <= 0) break;
+    if (adjustableIndices.length === 0) break;
+    const remainingBudget = effectiveTargetImageBytes - fixedBytes;
 
-    const subBudgets = allocateImagePayloadBudgets(
-      adjustableIndices.map((index) => current[index]!.data.length),
-      remainingBudget,
-    );
-    const shrunkBudgets = subBudgets.filter(
-      (budget, pos) => budget < current[adjustableIndices[pos]!]!.data.length,
-    );
-    if (shrunkBudgets.length === 0) break;
-    const minShrunkBudget = Math.min(...shrunkBudgets);
-    if (deferToCompaction && minShrunkBudget < multiTurnFloor) {
-      if (updates.size === 0) return undefined;
+    let subBudgets: number[];
+    let floorPass = false;
+    if (remainingBudget <= 0) {
+      if (!allowFloorFallback) break;
+      subBudgets = adjustableIndices.map(() => singleTurnFloor);
+      floorPass = true;
+    } else {
+      subBudgets = allocateImagePayloadBudgets(
+        adjustableIndices.map((index) => current[index]!.data.length),
+        remainingBudget,
+      );
+      const shrunkBudgets = subBudgets.filter(
+        (budget, pos) => budget < current[adjustableIndices[pos]!]!.data.length,
+      );
+      if (shrunkBudgets.length === 0) break;
+      const minShrunkBudget = Math.min(...shrunkBudgets);
+      if (
+        deferToCompaction &&
+        lastRejectedBytes === undefined &&
+        minShrunkBudget < multiTurnFloor
+      ) {
+        if (updates.size === 0) return undefined;
+        break;
+      }
+      if (minShrunkBudget < singleTurnFloor) {
+        if (!allowFloorFallback) break;
+        subBudgets = subBudgets.map((budget) => Math.max(singleTurnFloor, budget));
+        floorPass = true;
+      }
+    }
+    if (
+      subBudgets.every((budget, pos) => current[adjustableIndices[pos]!]!.data.length <= budget)
+    ) {
       break;
     }
-    if (minShrunkBudget < singleTurnFloor) break;
 
     let addedFixed = false;
     for (let pos = 0; pos < adjustableIndices.length; pos++) {
@@ -234,11 +261,7 @@ export async function fitPiRequestImagesToPayloadBudget(
         continue;
       }
       signal?.throwIfAborted();
-      if (
-        !prepared ||
-        prepared.data.length >= slot.image.data.length ||
-        prepared.data.length > maxBytes
-      ) {
+      if (!prepared || prepared.data.length >= current[slotIndex]!.data.length) {
         fixed.add(slotIndex);
         addedFixed = true;
         continue;
@@ -256,9 +279,13 @@ export async function fitPiRequestImagesToPayloadBudget(
         updates.set(slot.messageIndex, messageUpdates);
       }
       messageUpdates.set(slot.partIndex, nextImage);
+      if (prepared.data.length > maxBytes) {
+        fixed.add(slotIndex);
+        addedFixed = true;
+      }
     }
 
-    if (!addedFixed) break;
+    if (floorPass || !addedFixed) break;
   }
 
   if (updates.size === 0) return undefined;

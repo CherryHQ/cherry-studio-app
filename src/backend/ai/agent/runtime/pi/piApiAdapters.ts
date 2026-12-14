@@ -417,12 +417,21 @@ export async function bindPiStream(
   return (model, context, options) => {
     const { reportFetchFailure, trace, maxPayloadBytes, payloadBudget, ...providerOptions } =
       options ?? {};
+    const contextHasImages = hasPiRequestImages(context.messages);
+    const strictWireLimit =
+      contextHasImages &&
+      payloadBudget?.lastRejectedBytes !== undefined &&
+      payloadBudget.lastRejectedBytes > 1
+        ? maxPayloadBytes !== undefined && maxPayloadBytes > 0
+          ? Math.min(maxPayloadBytes, payloadBudget.lastRejectedBytes - 1)
+          : payloadBudget.lastRejectedBytes - 1
+        : maxPayloadBytes;
     const transportFetch = adapter.supportsCustomFetch
       ? withRetryableBodyFailure(
           binding.fetch,
           reportFetchFailure,
           trace,
-          maxPayloadBytes,
+          strictWireLimit,
           binding.isCloudGateway,
           payloadBudget?.onRequestPayloadBytes,
         )
@@ -530,6 +539,7 @@ export async function bindPiStream(
         maxPayloadBytes: targetBudget,
         extraNonImageBytes: inlinePdfBytes,
         hasCompactableHistory: payloadBudget.hasCompactableHistory,
+        lastRejectedBytes: payloadBudget.lastRejectedBytes,
         processor: payloadBudget.processor,
         signal: options?.signal,
       });

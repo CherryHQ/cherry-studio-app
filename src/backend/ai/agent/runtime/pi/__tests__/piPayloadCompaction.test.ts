@@ -1162,16 +1162,19 @@ describe('Pi multi-image payload budget fitting', () => {
       data: 'A'.repeat(400_000),
       mimeType: 'image/jpeg',
     }));
-    const fitted = await fitPiRequestImagesToPayloadBudget(
-      [
-        { role: 'system', content: 'S'.repeat(450_000), timestamp: 0 },
-        { role: 'user', content: thirteenImages, timestamp: 1 },
-      ],
-      { maxPayloadBytes: limit, processor: { prepare } },
-    );
-    expect(fitted).toBeDefined();
-    expect(prepare).toHaveBeenCalledTimes(13);
-    expect(Buffer.byteLength(JSON.stringify(fitted), 'utf8')).toBeLessThan(limit);
+    for (const hasCompactableHistory of [undefined, false] as const) {
+      prepare.mockClear();
+      const fitted = await fitPiRequestImagesToPayloadBudget(
+        [
+          { role: 'system', content: 'S'.repeat(450_000), timestamp: 0 },
+          { role: 'user', content: thirteenImages, timestamp: 1 },
+        ],
+        { maxPayloadBytes: limit, hasCompactableHistory, processor: { prepare } },
+      );
+      expect(fitted).toBeDefined();
+      expect(prepare).toHaveBeenCalledTimes(13);
+      expect(Buffer.byteLength(JSON.stringify(fitted), 'utf8')).toBeLessThan(limit);
+    }
   });
 
   test('fits images around an expanded Responses inline PDF in a single pass without double-reading', async () => {
@@ -1293,10 +1296,123 @@ describe('Pi multi-image payload budget fitting', () => {
       expect(modelRequests.length).toBeGreaterThanOrEqual(2);
       const sizes = modelRequests.map((body) => Buffer.byteLength(body, 'utf8'));
       expect(sizes[0]).toBeGreaterThan(gatewayCap);
-      expect(sizes.at(-1)!).toBeLessThan(sizes[0]!);
+      for (let i = 1; i < sizes.length; i += 1) {
+        expect(sizes[i]!).toBeLessThan(sizes[i - 1]!);
+      }
       expect(sizes.at(-1)!).toBeLessThanOrEqual(gatewayCap);
     } finally {
       await runtime.close();
+    }
+  });
+
+  test('never falls back to larger original images when a 413 retry budget leaves negative room after inline PDFs', async () => {
+    const sent: string[] = [];
+    const pdfBase64 = 'P'.repeat(2_520_000);
+    const readPdf = jest.fn(async () => pdfBase64);
+    const prepare = jest.fn(
+      async (_bytes: Uint8Array, _mimeType: string, limits: { readonly maxBytes: number }) => ({
+        data: 'I'.repeat(Math.floor(limits.maxBytes / 4) * 4),
+        mimeType: 'image/jpeg',
+      }),
+    );
+    const stream = await bindPiStream(
+      {
+        ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES),
+        loadStreamSimple: async () => streamResponses as PiStreamFn,
+      },
+      {
+        apiKey: 'fixture',
+        fetch: async (_url, init) => {
+          sent.push(String(init?.body));
+          const events = [
+            {
+              type: 'response.output_item.done',
+              output_index: 0,
+              item: {
+                id: 'msg-1',
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: 'Done', annotations: [] }],
+              },
+            },
+            { type: 'response.completed', response: { id: 'resp-pdf-retry', status: 'completed' } },
+          ];
+          return new Response(
+            events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          );
+        },
+        headers: {},
+        maxRetries: 0,
+        maxTokens: 256,
+        readResponsesPdf: readPdf,
+        shouldStream: true,
+      },
+    );
+    const pdfPart = {
+      type: 'text' as const,
+      text: '[PDF: report.pdf]',
+      cherryProviderDocument: {
+        fileEntryId: '00000000-0000-7000-8000-000000000002',
+        mediaType: 'application/pdf',
+        inlinePdfName: 'report.pdf',
+      },
+    };
+    const rejectedFirstBytes = 3_800_000;
+    const tightenedRetryCeiling = Math.floor(rejectedFirstBytes * 0.75); // 2_850_000; after 10% safety margin + 2.52 MB PDF, targetImageBytes <= 0
+    const source = await stream(
+      { ...wire, api: 'openai-responses', reasoning: true },
+      normalizeContext({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              pdfPart,
+              { type: 'image', data: 'A'.repeat(750_000), mimeType: 'image/jpeg' },
+              { type: 'image', data: 'B'.repeat(750_000), mimeType: 'image/jpeg' },
+            ],
+            timestamp: 1,
+          },
+        ],
+      }),
+      {
+        maxPayloadBytes: limit,
+        payloadBudget: {
+          processor: { prepare },
+          targetPayloadBytes: tightenedRetryCeiling,
+          lastRejectedBytes: rejectedFirstBytes,
+          hasCompactableHistory: true,
+        },
+      },
+    );
+    const message = await source.result();
+    expect(message.stopReason).toBe('stop');
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
+    expect(Buffer.byteLength(sent[0]!, 'utf8')).toBeLessThan(rejectedFirstBytes);
+  });
+
+  test('cleans up per-task payload limit state after terminal errors and non-compactable 413s', async () => {
+    const first = await fixture(() => rejected(400, 'invalid_request_error', 'Bad request'));
+    try {
+      const limitsMap = (first.runtime as unknown as { taskPayloadLimits: Map<number, unknown> })
+        .taskPayloadLimits;
+      const failed400 = await submitAndWait(first.runtime, 'Trigger 400', lane);
+      expect(failed400.status).toBe('failed');
+      expect(limitsMap.size).toBe(0);
+    } finally {
+      await first.runtime.close();
+    }
+
+    const second = await fixture(() => rejected(413, 'payload_too_large', 'Too large'));
+    try {
+      const limitsMap = (second.runtime as unknown as { taskPayloadLimits: Map<number, unknown> })
+        .taskPayloadLimits;
+      const failed413 = await submitAndWait(second.runtime, 'Trigger 413 without history', lane);
+      expect(failed413.status).toBe('failed');
+      expect(limitsMap.size).toBe(0);
+    } finally {
+      await second.runtime.close();
     }
   });
 });

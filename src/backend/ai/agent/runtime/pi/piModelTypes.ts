@@ -22,6 +22,7 @@ import type { PiNativeWebTools } from './piWebTools';
 export type PiStreamPayloadBudget = {
   readonly processor?: RuntimeImageProcessor;
   readonly targetPayloadBytes?: number;
+  readonly lastRejectedBytes?: number;
   readonly hasCompactableHistory?: boolean;
   readonly onRequestPayloadBytes?: (bytes: number) => void;
 };

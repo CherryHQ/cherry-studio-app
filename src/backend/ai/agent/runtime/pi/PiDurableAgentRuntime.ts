@@ -281,7 +281,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   /** Per-generation-task payload budget tightening across 413 retries. */
   private readonly taskPayloadLimits = new Map<
     number,
-    { ceilingBytes: number; lastSentBytes?: number; lastRejectedBytes?: number }
+    {
+      ceilingBytes: number;
+      lastSentBytes?: number;
+      lastRejectedBytes?: number;
+      hasCompactableHistory?: boolean;
+      payloadRetries?: number;
+    }
   >();
   private readonly requestPayloadBudgets = new WeakMap<AbortSignal, PiStreamPayloadBudget>();
   private readonly maxRequestPayloadBytes: number;
@@ -1413,6 +1419,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             this.requestPayloadBudgets.set(signal, {
               processor: this.ports?.imageProcessor,
               targetPayloadBytes,
+              lastRejectedBytes: taskLimit?.lastRejectedBytes,
               hasCompactableHistory,
               onRequestPayloadBytes: (bytes) => {
                 const current = this.taskPayloadLimits.get(taskId);
@@ -1420,6 +1427,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                   ceilingBytes: current?.ceilingBytes ?? this.maxRequestPayloadBytes,
                   lastRejectedBytes: current?.lastRejectedBytes,
                   lastSentBytes: bytes,
+                  hasCompactableHistory,
+                  payloadRetries: current?.payloadRetries ?? 0,
                 });
               },
             });
@@ -1432,8 +1441,16 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           },
           planOverflowCompaction: async (message, api, context) => {
             const plan = planPiOverflowCompaction(message, this.maxRequestPayloadBytes);
-            if (plan && typeof plan === 'object' && plan.keepRecentBytes !== undefined) {
-              const taskLimit = this.taskPayloadLimits.get(api.taskId);
+            const taskLimit = this.taskPayloadLimits.get(api.taskId);
+            const nextRetries = (taskLimit?.payloadRetries ?? 0) + 1;
+            const willRetryPayloadCompaction = Boolean(
+              plan &&
+              typeof plan === 'object' &&
+              plan.keepRecentBytes !== undefined &&
+              taskLimit?.hasCompactableHistory &&
+              nextRetries <= 2,
+            );
+            if (willRetryPayloadCompaction) {
               const referenceBytes = Math.min(
                 taskLimit?.ceilingBytes ?? this.maxRequestPayloadBytes,
                 taskLimit?.lastSentBytes ?? this.maxRequestPayloadBytes,
@@ -1442,7 +1459,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 ceilingBytes: Math.max(1, Math.floor(referenceBytes * 0.75)),
                 lastRejectedBytes: taskLimit?.lastSentBytes,
                 lastSentBytes: undefined,
+                hasCompactableHistory: taskLimit?.hasCompactableHistory,
+                payloadRetries: nextRetries,
               });
+            } else {
+              this.taskPayloadLimits.delete(api.taskId);
             }
             const ports = this.ports;
             if (ports?.traceModel) {
