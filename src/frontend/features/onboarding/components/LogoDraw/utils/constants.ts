@@ -1,4 +1,4 @@
-import { Easing } from 'react-native-reanimated';
+import { easing } from '@cherrystudio/ui/motion';
 
 /**
  * Tuning constants for the logo draw animation. The mask centerline
@@ -44,7 +44,7 @@ export const LOGO_DRAW_SEGMENTS = {
 /** Timing for the orange phase: progress 0 → check.from, ease-in-out. */
 export const logoDrawTiming = {
   duration: 1300,
-  easing: Easing.inOut(Easing.cubic),
+  easing: easing.inOut,
 } as const;
 
 /**

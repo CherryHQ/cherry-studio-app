@@ -67,7 +67,7 @@ jest.mock('react-native-gesture-handler', () => ({
 }));
 
 jest.mock('react-native-reanimated', () => ({
-  Easing: { out: (value: unknown) => value, cubic: 'cubic' },
+  Easing: { bezier: () => 'bezier' },
   useAnimatedReaction: () => {},
   useSharedValue: (initial: unknown) =>
     jest.requireActual('react').useState(() => ({
