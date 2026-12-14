@@ -47,6 +47,8 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({
+  useProductColorScheme: jest.requireActual('@cherrystudio/ui/utils').useProductColorScheme,
+
   useCommittedCallback: jest.requireActual('@cherrystudio/ui/utils').useCommittedCallback,
   useThemeColor: jest.requireActual('@cherrystudio/ui/utils').useThemeColor,
 
@@ -125,12 +127,16 @@ jest.mock('../../components/ConversationInteractionDock', () => ({
   ConversationInteractionHost: mockSlot,
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({
+  useWatermarkAppearance: jest.requireActual('@cherrystudio/ui/layout').useWatermarkAppearance,
+  useEmbeddedViewport: jest.requireActual('@cherrystudio/ui/layout').useEmbeddedViewport,
+
+  useConversationLayout: jest.requireActual('@cherrystudio/ui/layout').useConversationLayout,
+
   StateRegion: jest.requireActual('@cherrystudio/ui/layout').StateRegion,
   ContentStack: jest.requireActual('@cherrystudio/ui/layout').ContentStack,
   FullScreenLayerHost: () => null,
 }));
 jest.mock('../RemoteComposer', () => ({ RemoteComposer: () => null }));
-jest.mock('@/frontend/utils/constants', () => ({ isLiquidGlassAvailable: false }));
 
 describe('remote composer session', () => {
   const source = {

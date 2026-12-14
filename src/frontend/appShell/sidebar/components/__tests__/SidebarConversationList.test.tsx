@@ -238,6 +238,8 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   easing: { settle: undefined },
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({
+  useProductColorScheme: jest.requireActual('@cherrystudio/ui/utils').useProductColorScheme,
+
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('react-i18next', () => ({

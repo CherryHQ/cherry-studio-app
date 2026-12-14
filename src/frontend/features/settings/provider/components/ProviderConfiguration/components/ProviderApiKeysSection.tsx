@@ -27,8 +27,6 @@ import { useProviderApiKeySheet } from '../hooks/useProviderApiKeySheet';
 import { FirstApiKeyField } from './FirstApiKeyField';
 import { ProviderApiKeySheet } from './ProviderApiKeySheet';
 
-const API_KEY_ROW_ESTIMATED_HEIGHT = 68;
-
 /**
  * API keys as rows. Without any key the first one is typed straight into the card; after
  * that each key toggles in place, opens a sheet for its label or removal, and supports
@@ -57,7 +55,7 @@ function ApiKeysSection({
   return (
     <>
       <Sortable.Group
-        estimatedItemHeight={API_KEY_ROW_ESTIMATED_HEIGHT}
+        estimatedItemHeight={Section.estimatedDescriptionHeight}
         groupId="api-keys"
         itemIds={apiKeyIds}
         onReorder={({ fromIndex, toIndex }) => {
@@ -130,7 +128,7 @@ function ApiKeysSection({
                   moveUp: t('common.moveUp', { name: accessibleKeyName }),
                 }}
                 disabled={!editable || value.isBusy}
-                estimatedHeight={API_KEY_ROW_ESTIMATED_HEIGHT}
+                estimatedHeight={Section.estimatedDescriptionHeight}
                 groupId="api-keys"
                 groupSize={apiKeys.length}
                 id={entry.id}

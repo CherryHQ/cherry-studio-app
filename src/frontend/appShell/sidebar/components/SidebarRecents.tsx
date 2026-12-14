@@ -6,7 +6,8 @@ import {
   useToast,
   Typography,
 } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { useLoadingFeedback } from '@cherrystudio/ui/utils';
+import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
@@ -36,12 +37,8 @@ export function SidebarRecents({
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
   const isDeleting = useSidebarSelectionSnapshot((state) => state.isDeleting);
   const loadingKey = `${source === 'remote' ? (remoteTarget.connectionId ?? '') : 'phone'}:${mode}`;
-  const [loadingFeedback, setLoadingFeedback] = useState<string>();
-  useEffect(() => {
-    const timer = setTimeout(() => setLoadingFeedback(loadingKey), 200);
-    return () => clearTimeout(timer);
-  }, [loadingKey]);
-  const showLoading = source === 'local' || loadingFeedback === loadingKey;
+  const loadingFeedback = useLoadingFeedback(loadingKey);
+  const showLoading = source === 'local' || loadingFeedback;
   const isSessionMode = mode === 'sessions';
   const modeLabel = t(isSessionMode ? 'navigation.sessions' : 'navigation.agents');
   const handleModeChange = useCallback(
@@ -158,7 +155,6 @@ function SidebarSelectionHeader() {
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
-        hitSlop={4}
         onPress={selection.toggleAll}
         variant="selection"
         testID="sidebar-select-all"

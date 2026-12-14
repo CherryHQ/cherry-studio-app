@@ -5,10 +5,9 @@ import {
   type MenuIcon,
   type MenuItem,
 } from '@cherrystudio/ui/components';
+import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { Stack } from 'expo-router';
 import type { ComponentProps } from 'react';
-
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 const MENU_ICONS = { branch: 'arrow.triangle.branch' } satisfies Record<
   MenuIcon,
@@ -23,7 +22,8 @@ const MENU_ICONS = { branch: 'arrow.triangle.branch' } satisfies Record<
  * A plain function, not a component: Expo reads the toolbar's direct children before rendering them.
  */
 export function renderHeaderToolbarItem(action: HeaderToolbarAction, tone?: HeaderActionTone) {
-  if (isLiquidGlassAvailable && action.type === 'icon' && action.nativeIcon) {
+  const nativeToolbar = supportsLiquidGlass();
+  if (nativeToolbar && action.type === 'icon' && action.nativeIcon) {
     return (
       <Stack.Toolbar.Button
         key={action.key}
@@ -36,7 +36,7 @@ export function renderHeaderToolbarItem(action: HeaderToolbarAction, tone?: Head
     );
   }
 
-  if (isLiquidGlassAvailable && action.type === 'menu' && action.nativeIcon) {
+  if (nativeToolbar && action.type === 'menu' && action.nativeIcon) {
     return (
       <Stack.Toolbar.Menu
         key={action.key}
@@ -52,7 +52,7 @@ export function renderHeaderToolbarItem(action: HeaderToolbarAction, tone?: Head
 
   return (
     <Stack.Toolbar.View key={action.key}>
-      <Toolbar.Item systemSurface={isLiquidGlassAvailable} tone={tone}>
+      <Toolbar.Item tone={tone}>
         <Toolbar.Action action={action} tone={tone} />
       </Toolbar.Item>
     </Stack.Toolbar.View>

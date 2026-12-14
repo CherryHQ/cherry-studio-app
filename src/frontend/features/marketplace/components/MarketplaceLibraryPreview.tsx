@@ -1,5 +1,6 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -76,7 +77,12 @@ export function MarketplaceAgentLibraryPreview() {
           }
           testID={`marketplace-owned-agent-${agent.id}`}
         >
-          <AgentAvatar avatar={agent.avatar} name={agent.name} size={48} uri={agent.avatarUri} />
+          <AgentAvatar
+            avatar={agent.avatar}
+            name={agent.name}
+            size={avatarMetrics.featured}
+            uri={agent.avatarUri}
+          />
         </Catalog.LibraryItem>
       ))}
       onOpen={() => router.push('/agents')}

@@ -108,7 +108,6 @@ jest.mock('../PaintingSettingsBottomSheet', () => ({
       .createElement('settings-sheet', { ...props, testID: 'mock-settings-sheet' }),
 }));
 jest.mock('../PaintingRatioShortcuts', () => ({ PaintingRatioShortcuts: () => null }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerAttachmentStrip: (props: Record<string, unknown>) =>
     jest

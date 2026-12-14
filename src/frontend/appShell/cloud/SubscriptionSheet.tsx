@@ -1,5 +1,5 @@
 import { Button, Offer, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -281,7 +281,10 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
                     title={displayName}
                     leading={
                       catalogModel ? (
-                        <ModelAvatar model={toCloudModelPreview(catalogModel)} size={22} />
+                        <ModelAvatar
+                          model={toCloudModelPreview(catalogModel)}
+                          size={avatarMetrics.offer}
+                        />
                       ) : undefined
                     }
                     emphasized={isTopAllowance}

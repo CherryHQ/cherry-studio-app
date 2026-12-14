@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -34,7 +34,7 @@ export function MermaidDiagramScreen() {
 
 function MermaidDiagramBody({ source }: { source: string }) {
   const { t } = useTranslation();
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 
   if (result?.status === 'rendered') return <MermaidSvgView diagram={result} variant="viewer" />;

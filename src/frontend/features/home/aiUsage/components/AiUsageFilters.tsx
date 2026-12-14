@@ -1,5 +1,5 @@
 import { ContentState, Analytics } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -68,7 +68,7 @@ export function AiUsageFilters({
                 <ProviderAvatar
                   providerId={selected.providerId ?? ''}
                   providerName={value}
-                  size={24}
+                  size={avatarMetrics.option}
                 />
               ) : selected?.groupBy === 'model' ? (
                 <ModelAvatar
@@ -78,7 +78,7 @@ export function AiUsageFilters({
                     name: value,
                     providerId: selected.providerId ?? '',
                   }}
-                  size={24}
+                  size={avatarMetrics.option}
                 />
               ) : null}
             </Analytics.Filter>

@@ -1,5 +1,6 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Toolbar } from '@cherrystudio/ui/components';
+import { routeOptions } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 
 import { HeaderActionGroup } from '../../components/HeaderActionGroup/HeaderActionGroup';
@@ -8,7 +9,7 @@ import { useMainHeaderActions } from '../useMainHeaderActions';
 import type { MainHeaderViewProps } from './MainHeaderView.types';
 
 /** Route options for a screen that hosts this header: the overlay replaces the native toolbar. */
-export const mainHeaderScreenOptions = { headerShown: false } as const;
+export const mainHeaderScreenOptions = routeOptions.hidden;
 
 export function MainHeaderView({
   agent,

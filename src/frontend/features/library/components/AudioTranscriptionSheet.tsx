@@ -6,9 +6,9 @@ import {
   Typography,
   SheetContent,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule, usePreference } from '@/frontend/data';
@@ -102,7 +102,7 @@ export function AudioTranscriptionSheet({
           <>
             <ContentState.Loading title={t('library.transcription.running')} />
             {progress ? (
-              <View
+              <ContentStack
                 accessibilityRole="progressbar"
                 accessibilityLabel={t('library.transcription.running')}
                 accessibilityValue={{ min: 0, max: 100, now: Math.floor(fraction * 100) }}
@@ -113,7 +113,7 @@ export function AudioTranscriptionSheet({
                     maximumFractionDigits: 0,
                   })}
                 </Typography.Description>
-              </View>
+              </ContentStack>
             ) : null}
             <Typography.Description>
               {t(

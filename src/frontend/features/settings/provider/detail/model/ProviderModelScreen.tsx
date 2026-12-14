@@ -1,5 +1,5 @@
 import { Section, Typography } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -51,7 +51,7 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
     >
       <Section.Fields layout="summary">
         <Inline gap="group">
-          <ModelAvatar model={model} provider={provider} size={56} />
+          <ModelAvatar model={model} provider={provider} size={avatarMetrics.detail} />
           <ContentStack gap="tight" size="remaining">
             <Typography.SectionTitle accessibilityRole="header">
               {model.name}

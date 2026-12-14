@@ -12,7 +12,7 @@ import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { Button, Section, Typography, Glyph, AvatarTrigger } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -62,7 +62,9 @@ export default function SettingsScreen() {
       {displayName}
     </Typography.Body>
   );
-  const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
+  const avatar = (
+    <ProfileAvatarImage accessibilityLabel={displayName} size={avatarMetrics.account.image} />
+  );
   const accountDetail = organization ? (
     <Inline gap="snug" size="contained">
       {DetailIcon ? <Glyph icon={DetailIcon} size="caption" tone="muted" /> : null}
@@ -126,7 +128,7 @@ export default function SettingsScreen() {
                   <CloudAvatarRing
                     active={false}
                     ratio={summary.primaryQuotaWindow?.ratio}
-                    size={48}
+                    size={avatarMetrics.account.ring}
                   >
                     {avatar}
                   </CloudAvatarRing>

@@ -294,7 +294,7 @@ export function AiUsageComposition({
     {
       label: t('chat.messageUsage.input'),
       total: c.inputTokens,
-      series: 1 as const,
+      series: Analytics.series.primary,
       children: [
         [t('chat.messageUsage.noCache'), c.noCacheTokens],
         [t('chat.messageUsage.cacheRead'), c.cacheReadTokens],
@@ -304,7 +304,7 @@ export function AiUsageComposition({
     {
       label: t('chat.messageUsage.output'),
       total: c.outputTokens,
-      series: 2 as const,
+      series: Analytics.series.secondary,
       children: [[t('aiUsage.reasoningSubset'), c.reasoningTokens]] as const,
     },
   ];
@@ -331,9 +331,9 @@ export function AiUsageComposition({
         })),
       }))}
       shares={[
-        { series: 1, value: parts.input },
-        { series: 2, value: parts.output },
-        { series: 5, value: parts.unclassified },
+        { series: Analytics.series.primary, value: parts.input },
+        { series: Analytics.series.secondary, value: parts.output },
+        { series: Analytics.series.unclassified, value: parts.unclassified },
       ]}
     >
       {parts.unclassified > 0 ? (

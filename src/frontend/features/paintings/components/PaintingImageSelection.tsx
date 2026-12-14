@@ -1,12 +1,12 @@
 import { ImageSelectionGrid } from '@cherrystudio/ui/components';
+import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { mainHeaderRowHeight, RouteHeader } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { RouteHeader } from '@/frontend/appShell/header';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { orderedSelection, toggleSelection } from '@/frontend/components/Selection';
 
@@ -22,16 +22,11 @@ export function PaintingImageSelection({
   onShare(ids: readonly string[]): void;
 }) {
   const { t } = useTranslation();
-  const { top } = useSafeAreaInsets();
   const [ids] = useState(() => [...new Set(fileIds)]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set(initialId && ids.includes(initialId) ? [initialId] : []),
   );
-  const fallbackHeaderHeight = top + mainHeaderRowHeight;
-  const topInset = Math.max(
-    resolveHeaderContentInset(useHeaderHeight(), fallbackHeaderHeight),
-    fallbackHeaderHeight,
-  );
+  const topInset = useHeaderInset(useHeaderHeight(), 'selection');
   const toggle = useCallback(
     (id: string) => setSelected((current) => toggleSelection(current, id)),
     [],

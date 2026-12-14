@@ -14,7 +14,12 @@ import {
   Section,
   FileCollection,
 } from '@cherrystudio/ui/components';
-import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
+import {
+  ContentStack,
+  StateRegion,
+  useHeaderInset,
+  fileBrowserMetrics,
+} from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback, useState } from 'react';
@@ -22,7 +27,6 @@ import { useTranslation } from 'react-i18next';
 
 import { openTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule } from '@/frontend/data';
 import { useFileEntryPages } from '@/frontend/hooks/file';
@@ -64,7 +68,7 @@ export function SshFilesScreen() {
 
 function RemoteFiles({ profile }: { profile: SshProfile }) {
   const { t, i18n } = useTranslation();
-  const contentTopInset = resolveHeaderContentInset(useHeaderHeight());
+  const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -309,7 +313,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
                             kind: 'document',
                           }}
                           onPress={() => void read(entry)}
-                          size={40}
+                          size={fileBrowserMetrics.preview}
                           variant="icon"
                         />
                       )
@@ -390,7 +394,7 @@ function SshUploadPicker({
                 <LoadedFileEntryPreview
                   entry={entry}
                   previewUri={previewUri}
-                  size={40}
+                  size={fileBrowserMetrics.preview}
                   uri={uri}
                   variant="icon"
                 />

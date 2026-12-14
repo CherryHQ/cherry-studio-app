@@ -7,7 +7,7 @@ import {
   Glyph,
   ComposerNotice,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -359,7 +359,7 @@ export const RemoteComposer = memo(function RemoteComposer({
                         <ModelPickerIcon
                           builtinOnly
                           model={{ ...modelIdentity, name: modelName }}
-                          size={20}
+                          size={avatarMetrics.control}
                         />
                       ) : undefined
                     }

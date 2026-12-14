@@ -16,7 +16,6 @@ import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -411,7 +410,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             </>
           ) : null}
           <TextField label={t('ssh.permissions.title')} disabled={action.busy}>
-            <View>
+            <ContentStack>
               <Section.SwitchItem
                 accessibilityLabel={readPermissionLabel}
                 density="compact"
@@ -434,7 +433,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 }
                 testID="ssh-ai-permission-write"
               />
-            </View>
+            </ContentStack>
           </TextField>
         </ContentStack>
         {profile ? (

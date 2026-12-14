@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { usePainting } from '@/frontend/data/paintings/usePaintings';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { PaintingBoardWorkspace } from './components/PaintingBoardWorkspace';
@@ -43,7 +42,6 @@ export function PaintingScreen() {
   const paintingQuery = usePainting(openingBoardId ? undefined : opening);
   // Once located, the board outlives the opening painting, which may be deleted on this page.
   if (!openingBoardId && paintingQuery.data) setOpeningBoardId(paintingQuery.data.boardId);
-  const foreground = useThemeColor('foreground');
   const handleReceipt = useCallback(
     (paintingId: string | undefined) =>
       navigation.setParams({ boardId: undefined, fileEntryId: undefined, paintingId }),
@@ -61,7 +59,7 @@ export function PaintingScreen() {
         <Spinner
           accessibilityLabel={t('painting.board.loading')}
           accessibilityRole="progressbar"
-          color={foreground}
+          color="foreground"
         />
       </ContentStack>
     ) : (

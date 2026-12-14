@@ -38,10 +38,6 @@ let mockRouterHistory: { key: string; type: 'route' }[] | undefined;
 let mockReducedMotion = false;
 let mockDescriptorRenderFactory: ((key: string) => () => ReactNode) | undefined;
 
-jest.mock('@cherrystudio/ui/motion', () => ({
-  spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },
-}));
-
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
     callback(...args),
@@ -111,6 +107,7 @@ jest.mock('react-native-reanimated', () => {
   const { createElement, useRef } = jest.requireActual('react');
   return {
     __esModule: true,
+    Easing: jest.requireActual('react-native').Easing,
     cancelAnimation: jest.fn(),
     ReduceMotion: { Never: 'never' },
     default: {
@@ -204,8 +201,8 @@ jest.mock('../../state', () => ({
   }),
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#101010', '#000000'],
+jest.mock('uniwind', () => ({
+  useCSSVariable: () => ['#101010', '#000000'],
 }));
 
 describe('MainTabsNavigator on iOS', () => {

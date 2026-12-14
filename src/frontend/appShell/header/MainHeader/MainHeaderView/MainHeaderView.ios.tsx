@@ -1,15 +1,12 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Toolbar } from '@cherrystudio/ui/components';
-import { toolbarMetrics, useToolbarIdentityWidth } from '@cherrystudio/ui/layout';
-import { EdgeGuard } from '@cherrystudio/ui/materials';
+import { toolbarMetrics, useToolbarIdentityWidth, routeOptions } from '@cherrystudio/ui/layout';
 import { Stack, useIsPreview } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useReportChatHeaderHeight } from '@/frontend/appShell/layout';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { renderHeaderToolbarItem } from '../../components/HeaderAction';
-import { headerScreenOptions } from '../../headerScreenOptions';
 import { MainHeaderAgentLabel, MainHeaderAgentSwitch } from '../MainHeaderAgentLabel';
 import { useMainHeaderActions } from '../useMainHeaderActions';
 import type { MainHeaderViewProps } from './MainHeaderView.types';
@@ -19,19 +16,7 @@ import type { MainHeaderViewProps } from './MainHeaderView.types';
  * already has the transparent native toolbar. The view itself only toggles `hidden`, which cannot
  * move content because the toolbar never takes layout space.
  */
-export const mainHeaderScreenOptions = {
-  ...headerScreenOptions,
-  title: '',
-  headerTransparent: true,
-  headerBackground: isLiquidGlassAvailable ? undefined : EdgeGuard.Toolbar,
-  unstable_nativeProps: {
-    headerConfig: {
-      // Uniwind owns the window appearance. Native-stack's light/dark
-      // override cannot update the visible iOS header dynamically.
-      experimental_userInterfaceStyle: 'unspecified',
-    },
-  },
-} as const;
+export const mainHeaderScreenOptions = Toolbar.iosOptions;
 
 export function MainHeaderView({
   agent,
@@ -54,7 +39,7 @@ export function MainHeaderView({
     return null;
   }
 
-  if (hidden) return <Stack.Screen options={{ headerShown: false }} />;
+  if (hidden) return <Stack.Screen options={routeOptions.hidden} />;
 
   return (
     <>
@@ -84,7 +69,7 @@ export function MainHeaderView({
         />
         {!selection && agent ? (
           <Stack.Toolbar.View>
-            <Toolbar.Item systemSurface={isLiquidGlassAvailable} maxWidth={agentWidth}>
+            <Toolbar.Item maxWidth={agentWidth}>
               <MainHeaderAgentLabel agent={agent} onPress={onAgentPress} />
             </Toolbar.Item>
           </Stack.Toolbar.View>
@@ -95,7 +80,7 @@ export function MainHeaderView({
         />
         {!selection && agent && onAgentSwitch ? (
           <Stack.Toolbar.View>
-            <Toolbar.Item systemSurface={isLiquidGlassAvailable}>
+            <Toolbar.Item>
               <MainHeaderAgentSwitch onPress={onAgentSwitch} />
             </Toolbar.Item>
           </Stack.Toolbar.View>

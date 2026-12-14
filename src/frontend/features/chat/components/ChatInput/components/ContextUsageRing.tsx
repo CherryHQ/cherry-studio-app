@@ -7,9 +7,10 @@ import {
   Typography,
   CapacityMeter,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
 import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
@@ -59,7 +60,7 @@ export function ContextUsageRing({
   const [anchor, setAnchor] = useState<InfoPopoverAnchor>();
   const close = useCallback(() => setAnchor(undefined), []);
   return (
-    <View collapsable={false} ref={targetRef}>
+    <ContentStack collapsable={false} ref={targetRef}>
       <Composer.Action
         accessibilityLabel={failure ? `${failure}\n${usageLabel}` : usageLabel}
         transparent
@@ -97,12 +98,12 @@ export function ContextUsageRing({
           capacity: getCapacityFormatter(language).format(usage.capacity),
         })}
         testID="chat-context-usage-popover"
-        width={272}
+        width="compact"
       >
         <ContextUsageProgress usage={usage} />
         {failure ? <Typography.Caption tone="error">{failure}</Typography.Caption> : null}
       </AnchoredInfoPopover>
-    </View>
+    </ContentStack>
   );
 }
 

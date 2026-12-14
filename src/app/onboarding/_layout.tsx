@@ -1,23 +1,14 @@
-import { ReadingFrame } from '@cherrystudio/ui/layout';
+import { ReadingFrame, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
-import { headerScreenOptions } from '@/frontend/appShell/header';
 import { DesktopPairingProvider } from '@/frontend/features/settings/DeviceConnectionsScreen';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export default function OnboardingLayout() {
-  const foregroundColor = useThemeColor('foreground');
+  const appearance = useStackAppearance();
 
   return (
     <DesktopPairingProvider>
-      <Stack
-        screenLayout={ReadingFrame}
-        screenOptions={{
-          ...headerScreenOptions,
-          headerTintColor: foregroundColor,
-          headerShown: false,
-        }}
-      >
+      <Stack screenLayout={ReadingFrame} screenOptions={appearance.hidden}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
       </Stack>
     </DesktopPairingProvider>

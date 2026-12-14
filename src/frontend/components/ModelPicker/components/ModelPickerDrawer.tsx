@@ -10,7 +10,6 @@ import {
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
 import { selectCloudPaidModelPlanNames } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
@@ -97,7 +96,6 @@ export function ModelPickerDrawer({
   variant = 'default',
 }: ModelPickerDrawerProps) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const [searchText, setSearchText] = useState('');
   const [selectedBadge, setSelectedBadge] = useState<ModelPickerBadge | null>(null);
   const deferredSearchText = useDeferredValue(searchText);
@@ -142,14 +140,14 @@ export function ModelPickerDrawer({
           : (title ?? t('modelPicker.title'))
       }
     >
-      {({ closeForNavigation, expand }) => (
+      {({ bottomInset, closeForNavigation, expand }) => (
         <ModelRegistryGate>
           <ModelPickerDrawerContent
             cloudUse={cloudUse}
             cloudSubscriptionOnly={cloudSubscriptionOnly}
             loginReturnTo={loginReturnTo}
             allowedModelIds={allowedModelIds}
-            bottomInset={insets.bottom}
+            bottomInset={bottomInset}
             deferredSearchText={deferredSearchText}
             emptyText={emptyText}
             isModelVisible={isModelVisible}

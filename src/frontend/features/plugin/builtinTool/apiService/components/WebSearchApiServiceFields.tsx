@@ -39,7 +39,7 @@ function CheckButton({ disabled, onPress }: { disabled: boolean; onPress: () => 
     <Button
       accessibilityLabel={t('settings.websearch.provider.check')}
       disabled={disabled}
-      hitSlop={2}
+      touchTarget="control"
       icon={<ActivityIcon />}
       loading={isChecking}
       onPress={onPress}

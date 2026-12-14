@@ -11,7 +11,7 @@ import {
   AvatarTrigger,
   Badge,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -103,7 +103,9 @@ export function AccountAvatarMenu({
   });
   const quotas = summary.activeQuotaWindows;
   const displayName = userName.trim() || t('settings.profile.title');
-  const avatarImage = <ProfileAvatarImage accessibilityLabel={displayName} size={36} />;
+  const avatarImage = (
+    <ProfileAvatarImage accessibilityLabel={displayName} size={avatarMetrics.menu.image} />
+  );
 
   if (!isSignedIn) {
     const signInDisabled = disabled || account.isBusy;
@@ -231,7 +233,7 @@ export function AccountAvatarMenu({
   const header = (
     <Inline gap="control">
       {isSubscribed ? (
-        <CloudAvatarRing active={false} ratio={undefined} size={42}>
+        <CloudAvatarRing active={false} ratio={undefined} size={avatarMetrics.menu.ring}>
           {avatarImage}
         </CloudAvatarRing>
       ) : (
@@ -277,7 +279,7 @@ export function AccountAvatarMenu({
       onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
       preferredAlign={preferredAlign}
       preferredPlacement="above"
-      preferredWidth={256}
+      preferredWidth="identity"
       testID={testID}
     >
       <AvatarTrigger

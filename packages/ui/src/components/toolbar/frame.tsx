@@ -16,16 +16,14 @@ export function ToolbarTitle({ children }: { children: ReactNode }) {
 /** A native item may already share a system material with its neighbours. */
 export function ToolbarItem({
   children,
-  systemSurface = supportsLiquidGlass(),
   tone,
   maxWidth,
 }: {
   children: ReactNode;
-  systemSurface?: boolean;
   tone?: HeaderActionTone;
   maxWidth?: number;
 }) {
-  const surface = systemSurface
+  const surface = supportsLiquidGlass()
     ? undefined
     : tone === 'inverse'
       ? 'rounded-full bg-constant-black/55'

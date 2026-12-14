@@ -10,7 +10,6 @@ import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -726,7 +725,7 @@ const TextChatInput = memo(function TextChatInput({
 
   return (
     <>
-      <View pointerEvents="box-none">
+      <ContentStack pointerEvents="box-none">
         <ChatInputEffortOverlay
           enabled={!isApprovalPending}
           onChange={changeReasoningEffort}
@@ -752,11 +751,11 @@ const TextChatInput = memo(function TextChatInput({
             testID="chat-composer"
           >
             <ChatInputAccessories>
-              <View>
+              <ContentStack>
                 <ComposerAttachments />
                 {mode === 'standard' ? <AudioAttachmentNotice /> : null}
                 {mode === 'standard' ? <McpAppContextNotice /> : null}
-              </View>
+              </ContentStack>
             </ChatInputAccessories>
             <ChatInputSurface
               attachmentMode={editing ? 'text-only' : undefined}
@@ -809,7 +808,7 @@ const TextChatInput = memo(function TextChatInput({
             />
           </ChatInputComposer>
         </ChatInputEffortOverlay>
-      </View>
+      </ContentStack>
       {restoreSshTarget ? (
         <Dialog
           open

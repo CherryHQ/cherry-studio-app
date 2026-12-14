@@ -66,11 +66,9 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@/frontend/appShell/header', () => ({
-  mainHeaderRowHeight: 56,
   RouteHeader: (props: object) => jest.requireActual('react').createElement('RouteHeader', props),
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({
-  resolveHeaderContentInset: (reported: number, fallback = 0) => reported || fallback,
   useFocusedBackPress: jest.fn(),
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
@@ -89,9 +87,6 @@ jest.mock('@/frontend/components/Selection', () => ({
 }));
 jest.mock('../../../../../../packages/ui/src/layout/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
-}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#ffffff',
 }));
 
 describe('PaintingImageSelection', () => {

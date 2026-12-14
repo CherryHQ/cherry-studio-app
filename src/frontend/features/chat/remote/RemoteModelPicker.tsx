@@ -2,7 +2,6 @@ import { Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/compon
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
 import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
@@ -38,7 +37,6 @@ export function RemoteModelPicker({
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const { bottom } = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [replacement, setReplacement] = useState<RemoteModelOption>();
   const query = useDeferredValue(search.trim());
@@ -135,7 +133,7 @@ export function RemoteModelPicker({
         ) : undefined
       }
     >
-      {({ expand }) => (
+      {({ bottomInset, expand }) => (
         <ContentStack size="viewport">
           <ModelPickerSearch
             value={search}
@@ -152,7 +150,7 @@ export function RemoteModelPicker({
               selectedModelId={choice ? choiceKey(choice) : FOLLOW_DEFAULT_KEY}
               onPressRow={choose}
               onEndReached={loadMore}
-              bottomInset={bottom}
+              bottomInset={bottomInset}
               isOpen={open}
               isLoading={models.isLoading}
               loadingText={loadingText}

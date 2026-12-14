@@ -13,8 +13,11 @@ export {
   useIsFoldRegionLayoutCurrent,
   useWindowFoldRegion,
   WindowFoldRegion,
-} from './FoldRegion';
+  isAcross,
+  useCanDockSidebar,
+  useWindowClass,
+  resolveFilePaneWidth,
+  type WindowClass,
+  windowRegionWidths,
+} from '@cherrystudio/ui/layout';
 export { PaneChromeProvider, usePaneChrome } from './PaneChrome';
-export { isAcross } from './paneSplit';
-export { useCanDockSidebar, useWindowClass } from './useWindowClass';
-export { resolveFilePaneWidth, type WindowClass, windowRegionWidths } from './windowClass';

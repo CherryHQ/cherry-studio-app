@@ -79,7 +79,7 @@ function MessageUsageButton({
       <Button
         accessibilityLabel={summary}
         accessibilityHint={t('chat.messageUsage.openHint')}
-        hitSlop={9}
+        touchTarget="caption"
         onPress={() => setIsOpen(true)}
         size="inline"
         testID="assistant-message-usage"

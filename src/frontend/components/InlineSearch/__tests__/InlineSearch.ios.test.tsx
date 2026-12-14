@@ -5,11 +5,14 @@ import { InlineSearch } from '../InlineSearch.ios';
 const mockSetText = jest.fn();
 
 jest.mock('@cherrystudio/ui/layout', () => ({
+  useNativeSearchAppearance:
+    jest.requireActual('@cherrystudio/ui/layout').useNativeSearchAppearance,
+
   useReadingWidthConstrained: () => false,
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens.map((token) => `token:${token}`),
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((token) => token.replace('--color-', 'token:')),
 }));
 
 jest.mock('@cherrystudio/ui/components', () => {

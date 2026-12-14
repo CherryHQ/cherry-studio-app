@@ -73,9 +73,9 @@ export function AiUsageTrend({
       return {
         ...bar,
         segments: [
-          { color: 5, value: parts.unclassified },
-          { color: 2, value: parts.output },
-          { color: 1, value: parts.input },
+          { color: Analytics.series.unclassified, value: parts.unclassified },
+          { color: Analytics.series.secondary, value: parts.output },
+          { color: Analytics.series.primary, value: parts.input },
         ],
       };
     });
@@ -154,10 +154,10 @@ export function AiUsageTrend({
   const legend =
     metric === 'tokens' && !isEmpty
       ? [
-          { label: t('chat.messageUsage.input'), series: 1 as const },
-          { label: t('chat.messageUsage.output'), series: 2 as const },
+          { label: t('chat.messageUsage.input'), series: Analytics.series.primary },
+          { label: t('chat.messageUsage.output'), series: Analytics.series.secondary },
           ...(hasUnclassified
-            ? [{ label: t('aiUsage.unclassifiedTokens'), series: 5 as const }]
+            ? [{ label: t('aiUsage.unclassifiedTokens'), series: Analytics.series.unclassified }]
             : []),
         ]
       : undefined;
@@ -193,7 +193,11 @@ export function AiUsageTrend({
             }
             testID="ai-usage-chart"
             points={chart.points}
-            color={chart.currency && chart.currency !== 'USD' ? 3 : 1}
+            color={
+              chart.currency && chart.currency !== 'USD'
+                ? Analytics.series.comparison
+                : Analytics.series.primary
+            }
             isEmpty={isEmpty}
             accessibilityLabel={t(isEmpty ? 'aiUsage.noRecords' : 'aiUsage.selectPeriod')}
             accessibilityValueText={

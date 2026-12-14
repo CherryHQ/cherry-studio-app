@@ -1,13 +1,11 @@
+import { Composer, ContentState, Typography, ComposerNotice } from '@cherrystudio/ui/components';
 import {
-  Composer,
-  getComposerExtraBottomOffset,
-  composerContentGap,
-  ContentState,
-  getComposerKeyboardStickyOffset,
-  Typography,
-  ComposerNotice,
-} from '@cherrystudio/ui/components';
-import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
+  ContentStack,
+  StateRegion,
+  useConversationLayout,
+  useDockInsets,
+  avatarMetrics,
+} from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   createContext,
@@ -21,8 +19,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, type ViewInstance } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ConversationSourceBoundary,
@@ -131,13 +127,13 @@ export function TeamChatScreen() {
   const { module, state } = useTeamAgentState();
   const { t } = useTranslation();
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
+  const { bottomInset } = useDockInsets(dockClearance);
   useTeamDirectorySync(module, state.context?.key);
   if (!state.context || (target.bindingId && target.bindingId !== state.context.bindingId))
     return (
       <ChatScreenFrame header={TeamHeader}>
-        <StateRegion placement="fill" spacing="wide" bottomInset={bottom + dockClearance}>
+        <StateRegion placement="fill" spacing="wide" bottomInset={bottomInset}>
           <ContentState.Empty
             title={t('teamAgent.title')}
             description={t('teamAgent.accountRequired')}
@@ -204,15 +200,11 @@ function TeamChatContent({
   const [details, setDetails] = useState(false);
   const portrait = useTeamAgentPortrait(module, agent?.id, agent?.portraitKey, agent?.avatarUri);
   const avatarUri = agent?.avatarUri ?? portrait;
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
+  const { bottomInset } = useDockInsets(dockClearance);
   const navDockClearance = useNavigationDockClearance();
-  const extraBottomOffset = getComposerExtraBottomOffset(bottom, navDockClearance);
-  const composerHeight = useSharedValue(0);
-  const setComposerHeight = useCallback(
-    (height: number) => composerHeight.set(height),
-    [composerHeight],
-  );
+  const { composerHeight, composerDockProps, keyboardOffset, contentBottomInset } =
+    useConversationLayout({ dockClearance: navDockClearance, surface: 'conversation' });
   const project = useMemo(
     () =>
       createTeamConversationProjector(key, ({ kind, name }) => {
@@ -331,8 +323,8 @@ function TeamChatContent({
                   assistantName={agent?.name}
                   assistantAvatarUri={avatarUri}
                   isAssistantToolbarEnabled={false}
-                  contentBottomInset={composerContentGap}
-                  keyboardOffset={getComposerKeyboardStickyOffset(bottom) + extraBottomOffset}
+                  contentBottomInset={contentBottomInset}
+                  keyboardOffset={keyboardOffset}
                   feedbackHintBottomOffset={composerHeight}
                   onPendingSendDisplayed={ignore}
                   renderUsage={renderTeamUsage}
@@ -340,7 +332,7 @@ function TeamChatContent({
               ) : (
                 <Composer.Clearance
                   layout="notice"
-                  contentBottomInset={hasComposer ? composerContentGap : bottom + dockClearance}
+                  contentBottomInset={hasComposer ? contentBottomInset : bottomInset}
                 >
                   {directory.phase === 'loading' ? (
                     <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
@@ -350,7 +342,11 @@ function TeamChatContent({
                         description={agent?.description ?? t('teamAgent.memoryNotice')}
                         icon={
                           agent ? (
-                            <AgentAvatar name={agent.name} size={48} uri={avatarUri} />
+                            <AgentAvatar
+                              name={agent.name}
+                              size={avatarMetrics.featured}
+                              uri={avatarUri}
+                            />
                           ) : undefined
                         }
                         title={agent?.name ?? t('teamAgent.noAgents')}
@@ -370,11 +366,7 @@ function TeamChatContent({
             </ComposerDismissArea>
             {hasComposer && agent ? (
               <ConversationInteractionHost
-                composerDockProps={{
-                  surface: 'conversation',
-                  layoutMode: 'expandable-overlay',
-                  onHeightChange: setComposerHeight,
-                }}
+                composerDockProps={composerDockProps}
                 sessionId={session && !invalid ? key : undefined}
                 snapshot={snapshot}
               >

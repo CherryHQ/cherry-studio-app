@@ -1,8 +1,8 @@
+import { getProductColorScheme } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
-import { Uniwind } from 'uniwind';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
@@ -159,7 +159,7 @@ export function createAppBootstrapRuntime(
             }
           : undefined,
       ),
-    getColorScheme: () => (Uniwind.currentTheme === 'dark' ? 'dark' : 'light'),
+    getColorScheme: getProductColorScheme,
     // This preference controls iOS cards only; conversation execution is unconditional.
     isPresentationEnabled: () =>
       Platform.OS !== 'ios' || preference.readCached('chat.background_reply.enabled'),

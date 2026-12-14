@@ -81,7 +81,7 @@ export function ComposerActionDot({ tone, testID }: { tone: 'error' | 'active'; 
   );
 }
 
-export function ComposerStackedIcon({ children, index }: PropsWithChildren<{ index: number }>) {
+function ComposerStackedIcon({ children, index }: PropsWithChildren<{ index: number }>) {
   return (
     <View className={index > 0 ? '-ml-1.5 rounded-full border border-card' : undefined}>
       {children}

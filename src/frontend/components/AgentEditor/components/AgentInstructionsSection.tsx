@@ -27,7 +27,7 @@ export function AgentInstructionsSection({
       <Section>
         <Section.Header title={t('agent.form.instructions')}>
           <Button
-            hitSlop={8}
+            touchTarget="compact"
             onPress={open}
             size="inline"
             testID="agent-instructions-edit"
@@ -78,7 +78,7 @@ function AgentInstructionsSheet({
       dismissible={false}
       headerAction={
         <Button
-          hitSlop={6}
+          touchTarget="body"
           onPress={close}
           size="inline"
           testID="agent-instructions-done"

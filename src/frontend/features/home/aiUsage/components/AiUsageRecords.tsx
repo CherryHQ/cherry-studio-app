@@ -8,7 +8,7 @@ import {
   ValueRow,
   Analytics,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -226,7 +226,10 @@ export function AiUsageRecords({
               accessibilityLabel={`${item.modelName || item.modelId || t('aiUsage.unknownModel')}, ${t('aiUsage.viewDetails')}`}
               onPress={() => setSelected(item)}
               leading={
-                <ModelAvatar model={recordModel(item, t('aiUsage.unknownModel'))} size={28} />
+                <ModelAvatar
+                  model={recordModel(item, t('aiUsage.unknownModel'))}
+                  size={avatarMetrics.record}
+                />
               }
               title={item.modelName || item.modelId || t('aiUsage.unknownModel')}
               subtitle={item.providerName || item.providerId || t('aiUsage.unknownProvider')}

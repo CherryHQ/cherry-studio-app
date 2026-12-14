@@ -3,6 +3,7 @@ import {
   type AnswerReaderHandle,
   type ExpandAnswerRequest,
 } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
 import {
   type PropsWithChildren,
   type ReactNode,
@@ -180,7 +181,13 @@ function ExpandedAnswer({
         onSelect={select}
         onClosed={onClosed}
         avatar={
-          model ? <ModelAvatar model={model.model} provider={model.provider} size={20} /> : null
+          model ? (
+            <ModelAvatar
+              model={model.model}
+              provider={model.provider}
+              size={avatarMetrics.control}
+            />
+          ) : null
         }
         title={group.names[shownIndex]}
         status={status === 'pending' || status === 'error' ? status : undefined}
