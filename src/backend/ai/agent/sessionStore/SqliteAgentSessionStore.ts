@@ -71,7 +71,6 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
-  type SubagentRun,
   type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
@@ -106,13 +105,6 @@ import type {
   SaveCompletedMessagePartsInput,
 } from './AgentSessionStore';
 import { finalizeMessageStats } from './messageSettlement';
-import {
-  pendingSubagents,
-  readSubagentTasks,
-  removeDelegationReferences,
-  saveDelegations,
-} from './subagentSessions';
-
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
 const agentSessionSelection = sqliteSelection(getTableColumns(agentSessionTable));
 const decodeAgentSessionRow = createSqliteRowDecoder(agentSessionTable);
@@ -139,37 +131,79 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   readonly subagents = {
-    get: async (id: string) =>
-      (await readSubagentTasks(this.dbService.getDb(), sql`child.id = ${id}`))[0] ?? null,
-    list: async (parentId: string, through?: string) => {
-      const tasks = await readSubagentTasks(
-        this.dbService.getDb(),
-        sql`child.owner_session_id = ${parentId}`,
-      );
-      if (!through || !tasks.length) return tasks;
-      // Never bring a private conversation continued on another branch into this one.
-      const path = await this.dbService
-        .getDb()
-        .all<{ id: string }>(messagePathIdsSql(parentId, through));
-      const ids = new Set(path.map(({ id }) => id));
-      return tasks.filter((task) => task.runs.every((run) => ids.has(run.originId)));
-    },
-    isAnswerOpen: async (parentId: string, originId: string) => {
+    parentId: async (id: string) => {
       const [row] = await this.dbService
         .getDb()
-        .select({ status: agentSessionMessageTable.status })
-        .from(agentSessionMessageTable)
-        .where(
-          and(
-            eq(agentSessionMessageTable.sessionId, parentId),
-            eq(agentSessionMessageTable.id, originId),
-          ),
-        );
-      return !!row && (UNSETTLED_MESSAGE_STATUSES as readonly string[]).includes(row.status);
+        .select({ parentId: agentSessionTable.ownerSessionId })
+        .from(agentSessionTable)
+        .where(eq(agentSessionTable.id, id));
+      return row?.parentId ?? null;
     },
-    pending: () => readSubagentTasks(this.dbService.getDb(), pendingSubagents),
-    save: (task: SubagentTask, changes: readonly SubagentRun[]) =>
-      this.dbService.withWriteTx((tx) => saveDelegations(tx, task, changes)),
+    list: async (parentId: string) =>
+      this.dbService
+        .getDb()
+        .select({ id: agentSessionTable.id, callId: agentSessionTable.spawnToolCallId })
+        .from(agentSessionTable)
+        .where(eq(agentSessionTable.ownerSessionId, parentId)),
+    path: async (parentId: string, through: string) => {
+      const rows = await this.dbService
+        .getDb()
+        .all<{ id: string }>(messagePathIdsSql(parentId, through));
+      return new Set(rows.map(({ id }) => id));
+    },
+    // A continuation can arrive after a restart. Check only the requested child's
+    // call sites on this branch, without loading tool output or replaying old requests.
+    findStart: async (parentId: string, id: string, through: string) => {
+      const rows = await this.dbService.getDb().all<{
+        originId: string;
+        callId: string;
+        fork: number;
+      }>(sql`
+        WITH path AS (${messagePathIdsSql(parentId, through)}),
+        calls AS (
+          SELECT part.message_id, part.message_id IN (SELECT id FROM path) AS on_path,
+            json_extract(${validMessagePartPayload}, '$.toolRef.name') AS name,
+            json_extract(${validMessagePartPayload}, '$.toolCallId') AS call_id,
+            json_extract(${validMessagePartPayload}, '$.input.id') AS target,
+            json_extract(${validMessagePartPayload}, '$.input.fork') IS 1 AS fork
+          FROM agent_session_message_part AS part
+          WHERE part.session_id = ${parentId} AND part.type = 'dynamic-tool'
+            AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'meta'
+        )
+        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork
+        FROM agent_session AS child
+        JOIN calls ON calls.name = 'subagent' AND calls.call_id = child.spawn_tool_call_id
+        WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND calls.on_path
+          AND NOT EXISTS (
+            SELECT 1 FROM calls AS other WHERE NOT other.on_path AND (
+              (other.name = 'subagent' AND other.call_id = child.spawn_tool_call_id)
+              OR (other.name IN ('retry_subagent','message_subagent') AND other.target = child.id)
+            )
+          )
+        LIMIT 2
+      `);
+      return rows.length === 1 ? rows[0] : undefined;
+    },
+    create: (task: SubagentTask) =>
+      this.dbService.withWriteTx(async (tx) => {
+        const [parent] = await tx
+          .select({ agentId: agentSessionTable.agentId })
+          .from(agentSessionTable)
+          .where(
+            and(eq(agentSessionTable.id, task.parentId), isNull(agentSessionTable.ownerSessionId)),
+          );
+        if (!parent) throw new Error('Missing parent session.');
+        await tx.insert(agentSessionTable).values({
+          id: task.id,
+          ownerSessionId: task.parentId,
+          spawnToolCallId: task.callId,
+          agentId: parent.agentId,
+          name: task.description,
+          isNameManuallyEdited: true,
+          model: sql`(SELECT id FROM user_model WHERE id = ${task.modelId})`,
+          workspaceFolderId: sql`(SELECT id FROM file_folder WHERE id = ${task.runs[0]!.workspaceFolderId})`,
+        });
+      }),
   };
 
   async listUnsettledAssistantMessages() {
@@ -949,7 +983,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
       const deletedMessageIds = turnRows.map((row) => row.id);
       const deletedIds = new Set(deletedMessageIds);
-      await removeDelegatedTurns(tx, input.sessionId, deletedIds);
       await tx
         .update(agentSessionTable)
         .set({
@@ -1843,45 +1876,6 @@ async function insertSubmission(
       toAgentMessageView({ ...row, parts: [] }),
     ),
   };
-}
-
-// Deleting the spawning answer removes the entire child via trigger. A later
-// answer owns just its private turns and their references in that answer.
-async function removeDelegatedTurns(tx: Database, parentId: string, removed: ReadonlySet<string>) {
-  const tasks = await readSubagentTasks(tx, sql`child.owner_session_id = ${parentId}`);
-  for (const task of tasks) {
-    if (removed.has(task.originId)) {
-      await removeDelegationReferences(tx, task, removed);
-      continue;
-    }
-    const deleted = task.runs.filter((run) => removed.has(run.originId));
-    if (!deleted.length) continue;
-    for (const run of deleted) {
-      const rows = await tx
-        .select({
-          id: agentSessionMessageTable.id,
-          parentId: agentSessionMessageTable.parentId,
-          role: agentSessionMessageTable.role,
-          createdAt: agentSessionMessageTable.createdAt,
-        })
-        .from(agentSessionMessageTable)
-        .where(
-          and(
-            eq(agentSessionMessageTable.sessionId, task.id),
-            inArray(agentSessionMessageTable.id, [run.userId, run.answerId]),
-          ),
-        );
-      if (!rows.length) continue;
-      await clearCheckpointsFrom(tx, task.id, rows.find((row) => row.role === 'user') ?? rows[0]!);
-      await removeTurnRows(tx, task.id, rows);
-    }
-    await tx
-      .update(agentSessionTable)
-      .set({
-        runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
-      })
-      .where(eq(agentSessionTable.id, task.id));
-  }
 }
 
 /**

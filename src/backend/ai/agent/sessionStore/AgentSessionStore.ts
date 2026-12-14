@@ -1,6 +1,5 @@
 import type {
   SubagentTask,
-  SubagentRun,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -177,11 +176,22 @@ export type FinalizeAssistantMessageInput = {
 };
 
 export interface SubagentStore {
-  get(id: string): Promise<SubagentTask | null>;
-  list(parentId: string, through?: string): Promise<SubagentTask[]>;
-  isAnswerOpen(parentId: string, originId: string): Promise<boolean>;
-  pending(): Promise<SubagentTask[]>;
-  save(task: SubagentTask, changes: readonly SubagentRun[]): Promise<void>;
+  parentId(id: string): Promise<string | null>;
+  list(parentId: string): Promise<{ id: string; callId: string | null }[]>;
+  create(task: SubagentTask): Promise<void>;
+  path(parentId: string, through: string): Promise<Set<string>>;
+  findStart(
+    parentId: string,
+    id: string,
+    through: string,
+  ): Promise<
+    | {
+        originId: string;
+        callId: string;
+        fork: number;
+      }
+    | undefined
+  >;
 }
 
 /**

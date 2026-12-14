@@ -176,6 +176,15 @@ export type RuntimeImageProcessor = {
   ): Promise<RuntimePreparedImage | undefined>;
 };
 
+// The engine keeps these identifiers stable across replays of the same tool task.
+export type RuntimeSubagentCall = {
+  callId: string;
+  taskId: number;
+  sessionId: string;
+  userId: string;
+  answerId: string;
+};
+
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
   scriptSandbox?: RuntimeScriptSandbox;

@@ -265,8 +265,7 @@ listing/cascade and MCP server delete-time disabling.
 | `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
 | `createdAt` / `updatedAt` | integer | helper defaults | Hard delete; no `deletedAt` |
 | `ownerSessionId` | text | FK → `agent_session.id` ON DELETE CASCADE | Owner of a private delegated Session. Catalog and search readers exclude owned Sessions. |
-| `spawnMessageId` | text | NULL | The original answer that owns the private transcript. Deleting this answer removes the child. |
-| `spawnToolCallId` | text | Unique with `spawnMessageId` for private Sessions | Replaying the same tool call finds the existing child. |
+| `spawnToolCallId` | text | NULL | Identifies the original tool call when checking whether a requested child belongs to the current branch. |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |
 | `activeNodeId` | text | NULL | Selected leaf of the message tree; the visible transcript and model history are its ancestor chain. Application-owned, like the fork boundary; `NULL` only without messages |
@@ -291,7 +290,6 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `replyId` | text | NULL | ID of the user message answered by this assistant message |
 | `role` | text | NOT NULL, CHECK `user`/`assistant`/`system` | No virtual root: the first question has no parent |
 | `data` | text (json) | NOT NULL | Message-owned metadata, including optional translations |
-| `delegations` | text (JSON) | NULL | Requests made by this answer, including reserved child message IDs and any outstanding stop or preflight outcome. Excluded from display, fork copies and model history. |
 | `status` | text | NOT NULL, CHECK in 6 protocol statuses | `pending` … `interrupted` |
 | `stats` | text (json) | NULL | Desktop-aligned `MessageStats`; current executions persist wall-clock, tool-execution, and approval-wait spans in `runtimeTiming`, and the latest positive measured request input in `contextTokens`, which need not be the final request or a post-compaction size |
 | `error` | text (json) | NULL | Terminal `AgentErrorView` diagnostics, including cancellation reasons with no inline error part; historical Turn views are not reconstructed from this column |
@@ -302,13 +300,11 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `ftsRowid` | integer | NULL, UNIQUE | Stable FTS5 `content_rowid`, trigger-assigned |
 | `createdAt` / `updatedAt` | integer | helper defaults | Physical row timestamps; hard delete via session cascade |
 
-Migration `0026` adds delegation fields to Sessions and messages. The first request reserves a
-private Session and records the call on the parent answer in one transaction. A follow-up
-records a new call on its own parent answer. The child assistant message provides the
-execution status. An indexed pending marker lets recovery find calls that still need
-admission or acknowledgement, including a stop requested before the child wrote a message.
-Deleting a follow-up prunes only its private message pair. Deleting the spawning answer
-also clears references on surviving answers and removes the owned Session.
+Migration `0026` adds the parent Session reference and the originating tool call ID to
+`agent_session`. A child keeps its own ordinary messages and stays out of the public catalog
+and search results. Deleting a question or answer leaves the private transcript intact.
+Deleting the parent Session cascades to its children and their messages. Pi owns pending
+work and supplies stable message IDs when it replays an unfinished call.
 
 Indexes include `(sessionId, createdAt)`, `(sessionId, pos)`, `turnId`, `status` for settlement
 recovery, and unique `ftsRowid`. Multiple pending assistant rows represent queued inputs.

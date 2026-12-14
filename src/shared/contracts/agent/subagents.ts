@@ -33,10 +33,7 @@ export const SubagentRunSchema = z.object({
   answerStatus: AgentMessageViewSchema.shape.status.optional(),
   prompt: z.string(),
   state: z.enum(['queued', 'running', 'stopping', 'stopped', 'completed', 'failed', 'interrupted']),
-  createdAt: z.number(),
-  endedAt: z.number().optional(),
   error: z.string().optional(),
-  stopKey: z.string().optional(),
 });
 export type SubagentRun = z.infer<typeof SubagentRunSchema>;
 
@@ -49,7 +46,6 @@ export const SubagentTaskSchema = z.object({
   parentId: z.string(),
   originId: z.string(),
   callId: z.string(),
-  createdAt: z.number(),
   description: z.string(),
   fork: z.boolean(),
   modelId: UniqueModelIdSchema,

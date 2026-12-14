@@ -63,9 +63,6 @@ export const agentSessionMessageTable = sqliteTable(
       .$type<AgentSessionMessageStoredData>()
       .notNull()
       .$defaultFn(() => ({})),
-    // Calls owned by this answer. Separate from display metadata so forks never
-    // acquire the source's private sessions and streaming snapshots cannot replace them.
-    delegations: text(),
     // Protocol message lifecycle status
     status: text().notNull(),
     // Message-owned runtime timing and desktop-aligned materialized statistics.
@@ -94,12 +91,6 @@ export const agentSessionMessageTable = sqliteTable(
     ...createUpdateTimestamps,
   },
   (t) => [
-    index('agent_session_message_delegations_idx')
-      .on(t.sessionId)
-      .where(sql`${t.delegations} IS NOT NULL`),
-    index('agent_session_message_delegations_pending_idx')
-      .on(t.sessionId)
-      .where(sql`json_extract(${t.delegations}, '$.pending') = 1`),
     index('agent_session_message_session_created_idx').on(t.sessionId, t.createdAt),
     index('agent_session_message_session_pos_idx').on(t.sessionId, t.pos),
     index('agent_session_message_model_id_idx').on(t.modelId),

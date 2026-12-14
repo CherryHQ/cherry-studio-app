@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3d62c540-0c79-4729-8656-db5403655164",
+  "id": "82e9ff1d-0db1-450f-bc42-84de6c19d7f3",
   "prevId": "a0028662-7fb1-43f7-8b5d-6ee93633ff40",
   "tables": {
     "agent_global_skill": {
@@ -323,13 +323,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "delegations": {
-          "name": "delegations",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -418,18 +411,6 @@
         }
       },
       "indexes": {
-        "agent_session_message_delegations_idx": {
-          "name": "agent_session_message_delegations_idx",
-          "columns": ["session_id"],
-          "isUnique": false,
-          "where": "\"agent_session_message\".\"delegations\" IS NOT NULL"
-        },
-        "agent_session_message_delegations_pending_idx": {
-          "name": "agent_session_message_delegations_pending_idx",
-          "columns": ["session_id"],
-          "isUnique": false,
-          "where": "json_extract(\"agent_session_message\".\"delegations\", '$.pending') = 1"
-        },
         "agent_session_message_session_created_idx": {
           "name": "agent_session_message_session_created_idx",
           "columns": ["session_id", "created_at"],
@@ -596,13 +577,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "spawn_message_id": {
-          "name": "spawn_message_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "spawn_tool_call_id": {
           "name": "spawn_tool_call_id",
           "type": "text",
@@ -661,12 +635,6 @@
           "columns": ["owner_session_id"],
           "isUnique": false,
           "where": "\"agent_session\".\"owner_session_id\" IS NOT NULL"
-        },
-        "agent_session_spawn_uniq": {
-          "name": "agent_session_spawn_uniq",
-          "columns": ["spawn_message_id", "spawn_tool_call_id"],
-          "isUnique": true,
-          "where": "\"agent_session\".\"spawn_message_id\" IS NOT NULL"
         },
         "agent_session_agent_id_idx": {
           "name": "agent_session_agent_id_idx",

@@ -29,10 +29,14 @@ let db: SqliteStoreHarness;
 let coordinator: SubagentCoordinator;
 
 afterEach(async () => {
-  await coordinator.suspend();
+  coordinator.suspend();
   db.cleanup();
   jest.useRealTimers();
 });
+
+function call(callId: string, sessionId = uuid()) {
+  return { taskId: 1, callId, sessionId, userId: uuid(), answerId: uuid() };
+}
 
 async function fixture() {
   jest.useFakeTimers();
@@ -78,7 +82,7 @@ async function fixture() {
       runtimeStats: { runtimeTiming: { startedAt: 1, completedAt: 2, spans: [] } },
     });
   const stop = jest.fn(async (id: string) => {
-    const task = await store.subagents.get(id);
+    const task = coordinator.get(id);
     await settle(task!.runs.at(-1)!.answerId, 'cancelled');
   });
   const signal = new AbortController().signal;
@@ -94,21 +98,21 @@ async function fixture() {
       isIsolated: (id: string) => isolated.has(id),
     });
   coordinator = create();
-  const start = (callId: string, abort = signal, workspaceFolderId: string | null = null) =>
-    coordinator.invoke(
-      { parentId, originId, callId, workspaceFolderId },
-      {
-        action: 'start',
-        description: 'Research',
-        prompt: 'Find sources',
-        fork: false,
-      },
+  const calls = new Map<string, ReturnType<typeof call>>();
+  const start = async (callId: string, abort = signal, workspaceFolderId: string | null = null) => {
+    const ids = calls.get(callId) ?? call(callId);
+    calls.set(callId, ids);
+    const result = await coordinator.invoke(
+      { parentId, originId, ...ids, workspaceFolderId },
+      { action: 'start', description: 'Research', prompt: 'Find sources', fork: false },
       abort,
     );
+    if (Array.isArray(result)) throw new Error('Expected one task');
+    return result;
+  };
   const drain = async () => {
-    coordinator.resume(signal);
+    for (const task of await coordinator.activity(parentId)) coordinator.wake(task.id);
     await jest.advanceTimersByTimeAsync(1);
-    await coordinator.suspend();
   };
   return {
     start,
@@ -128,6 +132,10 @@ async function fixture() {
 test('reserves a private session before preflight and recovers the same call after restart', async () => {
   const { start, parentId, originId, store, create, drain, submit, settle } = await fixture();
   const controller = new AbortController();
+  submit.mockImplementationOnce(async (_task, _run, _steer, signal) => {
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+    signal.throwIfAborted();
+  });
   const waiting = start('call', controller.signal);
   await jest.advanceTimersByTimeAsync(1);
   const [child] = await coordinator.activity(parentId);
@@ -135,44 +143,38 @@ test('reserves a private session before preflight and recovers the same call aft
   expect(await store.getSession(child!.id)).toMatchObject({ name: 'Research', activeNodeId: null });
   expect(
     db.raw
-      .prepare(
-        'SELECT owner_session_id, spawn_message_id, spawn_tool_call_id FROM agent_session WHERE id = ?',
-      )
+      .prepare('SELECT owner_session_id, spawn_tool_call_id FROM agent_session WHERE id = ?')
       .get(child!.id),
-  ).toEqual({ owner_session_id: parentId, spawn_message_id: originId, spawn_tool_call_id: 'call' });
+  ).toEqual({ owner_session_id: parentId, spawn_tool_call_id: 'call' });
   controller.abort(new Error('Suspended'));
   await expect(waiting).rejects.toThrow('Suspended');
   coordinator = create();
   const replay = start('call');
   await drain();
-  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).toHaveBeenCalledTimes(2);
   await settle(child!.answerId);
-  // The child message is already authoritative before the next coordinator wake.
+  await drain();
   expect(await coordinator.activity(parentId)).toMatchObject([
     { id: child!.id, state: 'completed', hasAnswer: true },
   ]);
   await drain();
   await expect(replay).resolves.toMatchObject({ id: child!.id, report: 'Found' });
-  expect(await store.subagents.pending()).toEqual([]);
   await settle(originId);
   const message = await store.getMessage(parentId, originId);
   await store.deleteTurn({ sessionId: parentId, turnId: message!.turnId! });
-  expect(await store.getSession(child!.id)).toBeNull();
-  expect(await store.getMessage(child!.id, child!.answerId)).toBeNull();
+  expect(await store.getSession(child!.id)).not.toBeNull();
+  expect(await store.getMessage(child!.id, child!.answerId)).toMatchObject({ status: 'success' });
 });
 
-test('a preflight failure with no child message remains retryable after restart', async () => {
-  const { start, parentId, originId, store, create, drain, submit, settle, signal } =
-    await fixture();
+test('a preflight failure with no child message remains retryable', async () => {
+  const { start, parentId, originId, drain, submit, settle, signal } = await fixture();
   submit.mockRejectedValueOnce(new Error('Offline'));
   const first = start('a');
   await drain();
   const result = await first;
   expect(result.runs).toMatchObject([{ state: 'failed', error: 'Offline' }]);
-  expect(await store.subagents.pending()).toEqual([]);
-  coordinator = create();
   const retry = coordinator.invoke(
-    { parentId, originId, callId: 'retry' },
+    { parentId, originId, ...call('retry', result.id) },
     { action: 'retry', id: result.id },
     signal,
   );
@@ -207,8 +209,59 @@ test('replays an interrupted wait without resubmitting or adding a parent turn',
   expect((await store.getSession(parentId))!.activeNodeId).toBe(originId);
   expect(submit).toHaveBeenCalledTimes(1);
   await store.deleteSession(parentId);
+  coordinator.forget(parentId);
   expect(await coordinator.activity(parentId)).toEqual([]);
   expect(await store.getSession(first!.id)).toBeNull();
+});
+
+test('a restarted coordinator checks the requested branch without reading tool results', async () => {
+  const { start, drain, parentId, originId, store, create, settle, signal } = await fixture();
+  const first = start('original');
+  await drain();
+  const [child] = await coordinator.activity(parentId);
+  await settle(child!.answerId);
+  await drain();
+  await first;
+  await settle(originId, 'success', [
+    {
+      type: 'dynamic-tool',
+      id: 'part',
+      toolRef: { source: 'meta', name: 'subagent' },
+      toolName: 'subagent',
+      toolCallId: 'original',
+      title: 'Research',
+      state: 'output-available',
+      input: { prompt: 'Research' },
+      output: { value: {}, artifacts: [] },
+    },
+  ]);
+  const next = uuid();
+  await store.reserveSubmission({
+    ...facts,
+    sessionId: parentId,
+    userMessageId: uuid(),
+    assistantMessageId: next,
+  });
+  coordinator = create();
+  expect(await coordinator.activity(parentId)).toEqual([]);
+  const command = { action: 'message', id: child!.id, message: 'Continue' } as const;
+  const parent = await store.getMessage(parentId, originId);
+  await expect(
+    coordinator.invoke(
+      { parentId, originId: parent!.parentId!, ...call('hidden', child!.id) },
+      command,
+      signal,
+    ),
+  ).rejects.toThrow('Unknown task');
+  const current = call('continue', child!.id);
+  const followUp = coordinator.invoke({ parentId, originId: next, ...current }, command, signal);
+  await drain();
+  expect(await coordinator.activity(parentId)).toMatchObject([
+    { answerId: current.answerId, state: 'running' },
+  ]);
+  await settle(current.answerId);
+  await drain();
+  await expect(followUp).resolves.toMatchObject({ report: 'Found' });
 });
 
 test('all independent calls start before any sibling finishes', async () => {
@@ -230,7 +283,7 @@ test('a child cannot delegate even if a recursive call reaches the coordinator',
   const [child] = await coordinator.activity(parentId);
   await expect(
     coordinator.invoke(
-      { parentId: child!.id, originId: child!.answerId, callId: 'nested' },
+      { parentId: child!.id, originId: child!.answerId, ...call('nested') },
       { action: 'start', description: 'Nested', prompt: 'Delegate again', fork: false },
       signal,
     ),
@@ -245,7 +298,10 @@ async function withQueuedSibling() {
   const context = await fixture();
   const running = ['a', 'b', 'c'].map((call) => context.start(call));
   await context.drain();
-  // Persist the last call while the coordinator is suspended, before it can be submitted.
+  context.submit.mockImplementationOnce(async (_task, _run, _steer, signal) => {
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+    signal.throwIfAborted();
+  });
   const results = Promise.all([...running, context.start('d')]);
   await jest.advanceTimersByTimeAsync(1);
   const tasks = await coordinator.activity(context.parentId);
@@ -270,7 +326,7 @@ test('stopping one task is scoped to the selected attempt and leaves siblings ru
   await drain();
   expect(stop).toHaveBeenCalledTimes(1);
   expect(stop).toHaveBeenCalledWith(running.id, expect.any(String));
-  expect(submit).toHaveBeenCalledTimes(3);
+  expect(submit).toHaveBeenCalledTimes(4);
   expect((await coordinator.activity(parentId)).map((task) => task.state)).toEqual([
     'stopped',
     'running',
@@ -289,28 +345,39 @@ test('stopping one task is scoped to the selected attempt and leaves siblings ru
   ]);
 });
 
+test('a failed stop leaves the selected child available for another stop', async () => {
+  const { start, drain, parentId, stop } = await fixture();
+  const result = start('a');
+  await drain();
+  const [child] = await coordinator.activity(parentId);
+  const cancel = () => coordinator.stopTask(parentId, child!.id, child!.answerId);
+  stop.mockRejectedValueOnce(new Error('Temporarily unavailable'));
+  await expect(cancel()).rejects.toThrow('Temporarily unavailable');
+  expect(await coordinator.activity(parentId)).toMatchObject([{ state: 'running' }]);
+  await cancel();
+  await drain();
+  await expect(result).resolves.toMatchObject({ runs: [{ state: 'stopped' }] });
+});
+
 test('stopping an answer cancels admitted and queued work, never another answer', async () => {
   const { drain, parentId, originId, submit, stop, signal, tasks, results } =
     await withQueuedSibling();
   const [first] = tasks;
   await expect(
     coordinator.invoke(
-      { parentId: uuid(), originId, callId: 'foreign' },
+      { parentId: uuid(), originId, ...call('foreign', first!.id) },
       { action: 'stop', id: first!.id },
       signal,
     ),
   ).rejects.toThrow('Unknown task');
   await coordinator.stopOwned(parentId, uuid());
   expect(await coordinator.activity(parentId)).toEqual(tasks);
-  const persisted = (await coordinator.get(first!.id))!;
-  expect(await coordinator.canExecute(persisted, first!.answerId)).toBe(true);
+  expect(coordinator.isStopping(first!.id, first!.answerId)).toBe(false);
   await coordinator.stopOwned(parentId, originId);
-  expect(await coordinator.canExecute((await coordinator.get(first!.id))!, first!.answerId)).toBe(
-    false,
-  );
+
   await drain();
   await drain();
-  expect(submit).toHaveBeenCalledTimes(3);
+  expect(submit).toHaveBeenCalledTimes(4);
   expect(stop).toHaveBeenCalledTimes(3);
   expect((await coordinator.activity(parentId)).every((item) => item.state === 'stopped')).toBe(
     true,
@@ -350,7 +417,7 @@ test('retry replies and cancellation belong to the retrying answer', async () =>
     assistantMessageId: next,
   });
   const retry = coordinator.invoke(
-    { parentId, originId: next, callId: 'b' },
+    { parentId, originId: next, ...call('b', first!.id) },
     { action: 'retry', id: first!.id },
     signal,
   );
@@ -369,7 +436,7 @@ test('retry replies and cancellation belong to the retrying answer', async () =>
 });
 
 test('stop interrupts a slow admission without holding back siblings', async () => {
-  const { start, parentId, originId, submit, signal, drain } = await fixture();
+  const { start, parentId, originId, submit, drain } = await fixture();
   let release!: () => void;
   const wait = new Promise<void>((resolve) => {
     release = resolve;
@@ -384,7 +451,6 @@ test('stop interrupts a slow admission without holding back siblings', async () 
     abort?.throwIfAborted();
   });
   const results = Promise.all(['a', 'b', 'c', 'd'].map((id) => start(id)));
-  coordinator.resume(signal);
   await jest.advanceTimersByTimeAsync(5);
   expect(submit).toHaveBeenCalledTimes(4);
   const stopping = coordinator.stopOwned(parentId, originId);
@@ -416,7 +482,7 @@ test('an isolated session cannot block another task when cancellation fails', as
 });
 
 test('each attempt owns its workspace, files and citation links', async () => {
-  const { start, parentId, originId, signal, drain, settle, store } = await fixture();
+  const { start, parentId, originId, signal, drain, settle } = await fixture();
   const folder = uuid();
   const first = start('a', signal, folder);
   await drain();
@@ -437,7 +503,7 @@ test('each attempt owns its workspace, files and citation links', async () => {
   const result = await first;
   expect(result).toMatchObject({ files: [{ filename: 'result.txt' }] });
   const next = coordinator.invoke(
-    { parentId, originId, callId: 'b', workspaceFolderId: null },
+    { parentId, originId, ...call('b', child!.id), workspaceFolderId: null },
     { action: 'message', id: child!.id, message: 'Only text' },
     signal,
   );
@@ -447,14 +513,14 @@ test('each attempt owns its workspace, files and citation links', async () => {
   await drain();
   expect(await next).toMatchObject({ report: 'Found', files: [] });
   expect(result).toMatchObject({ report: expect.stringContaining('https://example.org/page') });
-  expect((await store.subagents.get(child!.id))?.runs.map((run) => run.workspaceFolderId)).toEqual([
+  expect(coordinator.get(child!.id)?.runs.map((run) => run.workspaceFolderId)).toEqual([
     folder,
     null,
   ]);
 });
 
 test.each(['origin', 'follow-up'])(
-  'deleting the %s removes just the owned history',
+  'deleting the %s leaves the private session intact until the parent is deleted',
   async (target) => {
     const { start, drain, parentId, originId, store, settle, signal } = await fixture();
     const first = start('a');
@@ -472,7 +538,7 @@ test.each(['origin', 'follow-up'])(
       assistantMessageId: next,
     });
     const follow = coordinator.invoke(
-      { parentId, originId: next, callId: 'follow' },
+      { parentId, originId: next, ...call('follow', child!.id) },
       { action: 'message', id: child!.id, message: 'Delete this' },
       signal,
     );
@@ -482,24 +548,17 @@ test.each(['origin', 'follow-up'])(
     await drain();
     await follow;
     await settle(next);
-    if (target === 'origin') {
-      const origin = await store.getMessage(parentId, originId);
-      await store.deleteTurn({ sessionId: parentId, turnId: origin!.turnId! });
-      expect(await store.getSession(child!.id)).toBeNull();
-      expect(await store.subagents.list(parentId)).toEqual([]);
-      expect(
-        db.raw.prepare('SELECT delegations FROM agent_session_message WHERE id = ?').get(next),
-      ).toEqual({ delegations: null });
-      return;
-    }
     const revision = await store.getRuntimeRevision(child!.id);
-    const message = await store.getMessage(parentId, next);
+    const message = await store.getMessage(parentId, target === 'origin' ? originId : next);
     await store.deleteTurn({ sessionId: parentId, turnId: message!.turnId! });
-    expect(await store.getMessage(child!.id, deleted!.answerId)).toBeNull();
-    expect((await store.getSession(child!.id))?.activeNodeId).toBe(child!.answerId);
-    expect(await store.getRuntimeRevision(child!.id)).toBeGreaterThan(revision!);
-    expect(await store.subagents.list(parentId, originId)).toMatchObject([
-      { id: child!.id, runs: [{ originId }] },
-    ]);
+    expect(await store.getMessage(child!.id, deleted!.answerId)).toMatchObject({
+      status: 'success',
+    });
+    expect((await store.getSession(child!.id))?.activeNodeId).toBe(deleted!.answerId);
+    expect(await store.getRuntimeRevision(child!.id)).toBe(revision);
+    expect(await store.subagents.list(parentId)).toEqual([{ id: child!.id, callId: 'a' }]);
+    await store.deleteSession(parentId);
+    expect(await store.getSession(child!.id)).toBeNull();
+    expect(await store.listMessages(child!.id)).toEqual([]);
   },
 );

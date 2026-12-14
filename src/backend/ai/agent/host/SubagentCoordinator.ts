@@ -1,5 +1,3 @@
-import { v7 as uuid } from 'uuid';
-
 import {
   isActiveSubagentRun,
   type SubagentActivity,
@@ -11,16 +9,14 @@ import {
   type SubagentSummary,
   type SubagentTask,
 } from '@/shared/contracts/agent';
-import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
+import type { RuntimeSubagentCall } from '../runtime';
 import type { AgentSessionStore, SubagentStore } from '../sessionStore/AgentSessionStore';
 
-const logger = loggerService.withContext('SubagentCoordinator');
-type Context = {
+type Context = RuntimeSubagentCall & {
   parentId: string;
   originId: string;
-  callId: string;
   workspaceFolderId?: string | null;
 };
 type Dependencies = {
@@ -34,15 +30,17 @@ type Dependencies = {
   stop(id: string, turnId: string): Promise<void>;
 };
 
-function newRun({ originId, callId, workspaceFolderId }: Context, prompt: string): SubagentRun {
+function newRun(
+  { originId, callId, workspaceFolderId, userId, answerId }: Context,
+  prompt: string,
+): SubagentRun {
   return {
     originId,
     callId,
     prompt,
     workspaceFolderId: workspaceFolderId ?? null,
-    createdAt: Date.now(),
-    userId: uuid(),
-    answerId: uuid(),
+    userId,
+    answerId,
     state: 'queued',
   };
 }
@@ -72,46 +70,56 @@ function finish(
   error?: string,
 ) {
   run.state = state;
-  run.endedAt = Date.now();
   if (error) run.error = error;
 }
 
-/**
- * Serializes admission and recovery decisions only. Model calls, approvals and tool
- * waits run outside this line. Every submission ID is saved before calling the Host.
- */
+// Pi owns scheduling and recovery. These records serve live controls and never drive startup.
 export class SubagentCoordinator implements SubagentProtocol {
-  private line: Promise<unknown> = Promise.resolve();
+  private readonly tasks = new Map<string, SubagentTask>();
   private readonly admissions = new Map<
     string,
-    { parentId: string; originId: string; answerId: string; controller: AbortController }
+    { taskId: number; answerId: string; controller: AbortController; done: Promise<void> }
   >();
-  private readonly stopping = new Set<{ parentId: string; originId?: string }>();
-  private readonly listeners = new Set<(parentId: string) => void>();
-  private timer?: ReturnType<typeof setTimeout>;
-  private generation?: AbortSignal;
   private readonly waiters = new Map<string, Set<() => void>>();
+  private readonly listeners = new Set<(parentId: string) => void>();
 
   constructor(private readonly deps: Dependencies) {}
 
-  resume(signal: AbortSignal) {
-    this.generation = signal;
-    this.wake();
-  }
-
   suspend() {
-    this.generation = undefined;
     for (const { controller } of this.admissions.values()) controller.abort();
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    for (const waiters of this.waiters.values()) for (const wake of [...waiters]) wake();
-    return this.line;
+    this.admissions.clear();
+    this.tasks.clear();
+    for (const id of this.waiters.keys()) this.wake(id);
   }
 
-  private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.line.then(fn, fn);
-    this.line = next.catch(() => undefined);
-    return next;
+  get(id: string) {
+    return this.tasks.get(id);
+  }
+
+  ownerTaskId(id: string) {
+    return this.admissions.get(id)?.taskId;
+  }
+
+  isStopping(id: string, answerId: string) {
+    return this.get(id)?.runs.some((run) => run.answerId === answerId && run.state === 'stopping');
+  }
+
+  private owned(parentId: string) {
+    return [...this.tasks.values()].filter((task) => task.parentId === parentId);
+  }
+
+  forget(parentId: string, removed?: Set<string>) {
+    for (const task of this.owned(parentId)) {
+      if (
+        removed &&
+        !removed.has(task.originId) &&
+        !task.runs.some((run) => removed.has(run.originId))
+      )
+        continue;
+      this.tasks.delete(task.id);
+      this.wake(task.id);
+    }
+    this.changed(parentId);
   }
 
   subscribe = (listener: (parentId: string) => void) => {
@@ -121,11 +129,8 @@ export class SubagentCoordinator implements SubagentProtocol {
     };
   };
 
-  get = (id: string) => this.deps.tasks.get(id);
-
   async activity(parentId: string): Promise<SubagentActivity[]> {
-    const tasks = await this.deps.tasks.list(parentId);
-    return tasks.flatMap(({ id, description, runs }) =>
+    return this.owned(parentId).flatMap(({ id, description, runs }) =>
       runs.map(({ originId, callId, answerId, answerStatus, state }) => ({
         id,
         description,
@@ -176,94 +181,12 @@ export class SubagentCoordinator implements SubagentProtocol {
     };
   }
 
-  private async save(task: SubagentTask, ...changes: SubagentRun[]) {
-    await this.deps.tasks.save(task, changes);
-    const admission = this.admissions.get(task.id);
-    if (
-      admission &&
-      task.runs.some((run) => run.answerId === admission.answerId && run.state === 'stopping')
-    )
-      admission.controller.abort();
-    for (const wake of [...(this.waiters.get(task.id) ?? [])]) wake();
-    this.historyChanged(task.parentId);
-  }
-
-  historyChanged(parentId: string) {
+  private changed(parentId: string) {
     for (const listener of this.listeners) listener(parentId);
   }
 
-  private isStopping(parentId: string, originId: string) {
-    return [...this.stopping].some(
-      (stop) => stop.parentId === parentId && (!stop.originId || stop.originId === originId),
-    );
-  }
-
-  // A restored Pi child can wake before the first reconciliation pass.
-  async canExecute(task: SubagentTask, answerId: string) {
-    const run = task.runs.find((item) => item.answerId === answerId);
-    return (
-      !!run &&
-      (run.state === 'queued' || run.state === 'running') &&
-      !this.deps.isIsolated(task.parentId) &&
-      (await this.deps.tasks.isAnswerOpen(task.parentId, run.originId)) &&
-      !this.isStopping(task.parentId, run.originId)
-    );
-  }
-
-  async invoke(context: Context, command: SubagentCommand, signal: AbortSignal) {
-    const { parentId, originId, callId } = context;
-    signal.throwIfAborted();
-    if (await this.get(parentId)) throw new Error('Recursive delegation is disabled.');
-    if (command.action === 'list')
-      return Promise.all(
-        (await this.deps.tasks.list(parentId, originId)).map((task) => this.summary(task)),
-      );
-    const task = await this.serial(async () => {
-      signal.throwIfAborted();
-      if (command.action !== 'start') return this.change(context, command);
-      const previous = (await this.deps.tasks.list(parentId)).find(
-        (t) => t.originId === originId && t.callId === callId,
-      );
-      if (previous) return previous;
-      if (!this.deps.enabled()) throw new Error('Delegation is disabled.');
-      const origin = await this.deps.store.getMessage(parentId, originId);
-      if (!origin?.modelId || origin.role !== 'assistant')
-        throw new Error('Missing parent answer.');
-      if (command.fork && command.model)
-        throw new Error('An inherited conversation uses the parent model.');
-      const run = newRun(context, command.prompt);
-      const task: SubagentTask = {
-        parentId,
-        originId,
-        callId,
-        id: uuid(),
-        createdAt: Date.now(),
-        description: command.description,
-        modelId: command.model ? await this.deps.resolveModel(command.model) : origin.modelId,
-        fork: command.fork,
-        runs: [run],
-      };
-      signal.throwIfAborted();
-      await this.save(task, run);
-      return task;
-    });
-    this.wake();
-    if (command.action === 'stop') return this.summary(task);
-
-    // Parallel calls wait outside the admission lock. Pi joins the results in the original
-    // tool round, including after recovery, without submitting another user message.
-    for (;;) {
-      signal.throwIfAborted();
-      const current = await this.get(task.id);
-      if (!current) throw new Error('Task removed.');
-      const index = current.runs.findIndex(
-        (run) => run.originId === originId && run.callId === callId,
-      );
-      if (index < 0) throw new Error('Task run removed.');
-      if (current.runs[index]!.endedAt !== undefined)
-        return this.summary({ ...current, runs: current.runs.slice(0, index + 1) });
-      await this.wait(task.id, signal);
-    }
+  wake(id: string) {
+    for (const wake of [...(this.waiters.get(id) ?? [])]) wake();
   }
 
   // Wake on a durable state transition. The timeout also covers a commit racing subscription.
@@ -285,226 +208,265 @@ export class SubagentCoordinator implements SubagentProtocol {
     });
   }
 
-  private async change(
-    context: Context,
-    command: Exclude<SubagentCommand, { action: 'start' | 'list' }>,
-  ) {
-    const { parentId, originId, callId } = context;
-    const task = (await this.deps.tasks.list(parentId, originId)).find(
-      (item) => item.id === command.id,
-    );
-    if (!task) throw new Error('Unknown task in this conversation.');
-    const key = JSON.stringify([originId, callId]);
-    if (
-      task.runs.some(
-        (run) => (run.originId === originId && run.callId === callId) || run.stopKey === key,
-      )
-    )
-      return task;
-    if (task.runs.some((run) => run.state === 'stopping')) throw new Error('Task is stopping.');
-    const last = task.runs.at(-1)!;
+  async invoke(context: Context, command: SubagentCommand, signal: AbortSignal) {
+    const { parentId, originId, sessionId, answerId } = context;
+    signal.throwIfAborted();
+    if (await this.deps.tasks.parentId(parentId))
+      throw new Error('Recursive delegation is disabled.');
+    if (command.action === 'list') {
+      const tasks = await this.onBranch(parentId, originId);
+      return Promise.all(tasks.map((task) => this.summary(task)));
+    }
+    let task: SubagentTask | undefined;
+    if (command.action === 'start') task = await this.start(context, command, signal);
+    else if (command.action !== 'stop' && !this.get(command.id))
+      task = await this.continueTask(context, command, signal);
+    else task = (await this.onBranch(parentId, originId)).find((item) => item.id === command.id);
+    if (!task || task.id !== sessionId) throw new Error('Unknown task in this conversation.');
+    signal.throwIfAborted();
     if (command.action === 'stop') {
-      if (!task.runs.some(isActiveSubagentRun)) throw new Error('This task is no longer running.');
-      await this.save(task, ...this.markStopping(task, undefined, key));
-    } else {
-      if (last.state === 'stopped') throw new Error('The user stopped this task.');
-      if (!this.deps.enabled()) throw new Error('Delegation is disabled.');
+      await Promise.all(
+        task.runs
+          .filter(isActiveSubagentRun)
+          .map((run) => this.stopTask(parentId, task.id, run.answerId)),
+      );
+      return this.summary(task);
+    }
+
+    let run = task.runs.find((item) => item.answerId === answerId);
+    if (!run) {
+      const last = task.runs.at(-1)!;
+      if (last.state === 'stopping' || last.state === 'stopped')
+        throw new Error('The user stopped this task.');
       if (command.action === 'retry' && !['failed', 'interrupted'].includes(last.state))
         throw new Error('Only an unsuccessful task can be retried.');
-      const run = newRun(context, command.action === 'retry' ? last.prompt : command.message);
+      if (!this.deps.enabled()) throw new Error('Delegation is disabled.');
+      run = newRun(context, command.action === 'message' ? command.message : last.prompt);
       task.runs.push(run);
-      await this.save(task, run);
     }
+    this.changed(parentId);
+    try {
+      await this.execute(context, task, run, signal);
+    } finally {
+      if (signal.aborted && isActiveSubagentRun(run)) finish(run, 'stopped');
+      this.changed(task.parentId);
+    }
+    return this.summary({ ...task, runs: task.runs.slice(0, task.runs.indexOf(run) + 1) });
+  }
+
+  private async onBranch(parentId: string, originId: string) {
+    const path = await this.deps.tasks.path(parentId, originId);
+    return this.owned(parentId).filter(
+      (task) => path.has(task.originId) && task.runs.every((run) => path.has(run.originId)),
+    );
+  }
+
+  // Pi can replay a follow-up without replaying its already completed start call.
+  // Reattach just that attempt. No previous task list or parent tool result is needed.
+  private async continueTask(
+    context: Context,
+    command: Extract<SubagentCommand, { action: 'message' | 'retry' }>,
+    signal: AbortSignal,
+  ) {
+    const { parentId, originId, sessionId } = context;
+    const start = await this.deps.tasks.findStart(parentId, sessionId, originId);
+    if (!start) return;
+    const child = await this.deps.store.getSession(sessionId);
+    if (!child?.model || !child.activeNodeId) return;
+    const latest = await this.deps.store.getMessage(sessionId, child.activeNodeId);
+    if (!latest || latest.role !== 'assistant') return;
+    const replay = latest.id === context.answerId;
+    if (!replay && latest.status === 'cancelled') throw new Error('The user stopped this task.');
+    let prompt: string;
+    if (command.action === 'retry') {
+      if (!replay && latest.status !== 'error' && latest.status !== 'interrupted')
+        throw new Error('Only an unsuccessful task can be retried.');
+      const question =
+        latest.parentId && (await this.deps.store.getMessage(sessionId, latest.parentId));
+      if (!question) return;
+      prompt = question.parts
+        .filter((part) => part.type === 'text')
+        .map((part) => part.text)
+        .join('\n');
+    } else prompt = command.message;
+    if (!replay && !this.deps.enabled()) throw new Error('Delegation is disabled.');
+    signal.throwIfAborted();
+    const active = this.get(sessionId);
+    if (active) return active;
+    const task: SubagentTask = {
+      id: sessionId,
+      parentId,
+      originId: start.originId,
+      callId: start.callId,
+      fork: !!start.fork,
+      modelId: child.model,
+      description: child.name,
+      runs: [newRun(context, prompt)],
+    };
+    this.tasks.set(task.id, task);
     return task;
   }
 
-  private markStopping(task: SubagentTask, originId?: string, key?: string) {
-    const changed: SubagentRun[] = [];
-    for (const run of task.runs) {
-      if (originId && run.originId !== originId) continue;
-      if (run.state !== 'queued' && run.state !== 'running') continue;
-      if (key) run.stopKey = key;
-      // A queued run can already have a reserved answer if the app stopped mid-admission.
-      run.state = 'stopping';
-      changed.push(run);
+  private async start(
+    context: Context,
+    command: Extract<SubagentCommand, { action: 'start' }>,
+    signal: AbortSignal,
+  ) {
+    const { parentId, originId, sessionId, callId } = context;
+    const current = this.get(sessionId);
+    if (current?.parentId === parentId) return current;
+    if (command.fork && command.model)
+      throw new Error('An inherited conversation uses the parent model.');
+    const origin = await this.deps.store.getMessage(parentId, originId);
+    if (!origin?.modelId || origin.role !== 'assistant') throw new Error('Missing parent answer.');
+    const existing = await this.deps.store.getSession(sessionId);
+    if (existing && (await this.deps.tasks.parentId(sessionId)) !== parentId)
+      throw new Error('Unknown task in this conversation.');
+    if (!existing && !this.deps.enabled()) throw new Error('Delegation is disabled.');
+    const task: SubagentTask = {
+      id: sessionId,
+      parentId,
+      originId,
+      callId,
+      description: command.description,
+      modelId:
+        existing?.model ??
+        (command.model ? await this.deps.resolveModel(command.model) : origin.modelId),
+      fork: command.fork,
+      runs: [newRun(context, command.prompt)],
+    };
+    signal.throwIfAborted();
+    if (!existing) await this.deps.tasks.create(task);
+    signal.throwIfAborted();
+    this.tasks.set(task.id, task);
+    return task;
+  }
+
+  private async execute(
+    context: Context,
+    task: SubagentTask,
+    run: SubagentRun,
+    signal: AbortSignal,
+  ) {
+    const read = () => this.deps.store.getMessage(task.id, run.answerId);
+    let answer = await read();
+    // A native replay reattaches to the reserved answer, including one settled while offline.
+    if (!answer && run.state === 'queued') {
+      const parent = await this.deps.store.getMessage(task.parentId, run.originId);
+      signal.throwIfAborted();
+      if (parent?.status !== 'pending' && parent?.status !== 'streaming') {
+        finish(run, 'stopped');
+      } else if (run.state === 'queued') {
+        await this.admit(context, task, run, signal);
+        answer = await read();
+      }
     }
-    return changed;
+    while (isActiveSubagentRun(run)) {
+      signal.throwIfAborted();
+      if (this.get(task.id) !== task) throw new Error('Task removed.');
+      if (this.deps.isIsolated(task.id) || this.deps.isIsolated(task.parentId)) {
+        finish(run, 'interrupted');
+        break;
+      }
+      if (!answer) {
+        finish(run, run.state === 'stopping' ? 'stopped' : 'interrupted');
+        break;
+      }
+      const firstAnswer = run.answerStatus === undefined;
+      run.answerStatus = answer.status;
+      if (answer.status !== 'pending' && answer.status !== 'streaming') {
+        const error = answer.parts.find((part) => part.type === 'data-error');
+        finish(
+          run,
+          answer.status === 'cancelled'
+            ? 'stopped'
+            : answer.status === 'success'
+              ? 'completed'
+              : answer.status === 'error'
+                ? 'failed'
+                : 'interrupted',
+          error?.data.message,
+        );
+        break;
+      }
+      if (run.state === 'queued') run.state = 'running';
+      if (firstAnswer) this.changed(task.parentId);
+      await this.wait(task.id, signal);
+      answer = await read();
+    }
+  }
+
+  private async admit(context: Context, task: SubagentTask, run: SubagentRun, signal: AbortSignal) {
+    // Host admission is exclusive per session. Independent children never wait on this.
+    while (this.admissions.has(task.id)) await this.admissions.get(task.id)!.done;
+    signal.throwIfAborted();
+    if (run.state !== 'queued' || this.get(task.id) !== task) return;
+    const controller = new AbortController();
+    const cancel = () => controller.abort(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    const steer = task.runs.some((item) => item.state === 'running');
+    const done = this.deps
+      .submit(task, run, steer, controller.signal)
+      .then(() => {
+        if (run.state === 'queued') run.state = 'running';
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          finish(run, 'failed', error instanceof Error ? error.message : 'Task admission failed.');
+      })
+      .finally(() => {
+        signal.removeEventListener('abort', cancel);
+        if (this.admissions.get(task.id)?.controller === controller)
+          this.admissions.delete(task.id);
+      });
+    this.admissions.set(task.id, {
+      taskId: context.taskId,
+      answerId: run.answerId,
+      controller,
+      done,
+    });
+    await done;
+    signal.throwIfAborted();
   }
 
   async stopTask(parentId: string, taskId: string, answerId: string) {
-    await this.serial(async () => {
-      const task = await this.get(taskId);
-      if (!task || task.parentId !== parentId) return;
-      const run = task.runs.find((item) => item.answerId === answerId);
-      if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
-      // The answer may have finished before the coordinator observed its final state.
+    const task = this.get(taskId);
+    if (!task || task.parentId !== parentId) return;
+    const run = task.runs.find((item) => item.answerId === answerId);
+    if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
+    const previous = run.state;
+    run.state = 'stopping';
+    this.changed(parentId);
+    const admission = this.admissions.get(taskId);
+    try {
+      if (admission?.answerId === answerId) {
+        admission.controller.abort();
+        await admission.done;
+      }
+      // The caller may already be leaving its Pi wait. Stop a continued conversation
+      // directly as its native owner is the original start task.
+      if (this.deps.isIsolated(taskId)) return;
       const answer = await this.deps.store.getMessage(taskId, answerId);
-      if (answer && answer.status !== 'pending' && answer.status !== 'streaming') return;
-      run.state = 'stopping';
-      await this.save(task, run);
-    });
-    this.wake();
+      if (answer?.turnId && (answer.status === 'pending' || answer.status === 'streaming'))
+        await this.deps.stop(taskId, answer.turnId);
+    } catch (error) {
+      if (run.state === 'stopping') {
+        run.state = previous;
+        this.changed(parentId);
+      }
+      throw error;
+    } finally {
+      this.wake(taskId);
+    }
   }
 
   async stopOwned(parentId: string, originId?: string) {
-    // A cancellation must reach discovery/preflight immediately, even while the
-    // serialized store is reading a batch of older queued calls.
-    const stop = { parentId, originId };
-    this.stopping.add(stop);
-    for (const admission of this.admissions.values())
-      if (admission.parentId === parentId && (!originId || admission.originId === originId))
-        admission.controller.abort();
-    try {
-      await this.serial(async () => {
-        for (const task of await this.deps.tasks.list(parentId)) {
-          const changes = this.markStopping(task, originId);
-          if (changes.length) await this.save(task, ...changes);
-        }
-      });
-    } finally {
-      this.stopping.delete(stop);
-      this.wake();
-    }
-  }
-
-  private start(task: SubagentTask, run: SubagentRun, steer: boolean, generation: AbortSignal) {
-    const { parentId } = task;
-    const { originId } = run;
-    const controller = new AbortController();
-    this.admissions.set(task.id, { parentId, originId, answerId: run.answerId, controller });
-    // A slow model preflight must not own the queue. Settlement reads the current
-    // record again because stop or deletion may have occurred during submission.
-    void this.deps
-      .submit(task, run, steer, controller.signal)
-      .then(
-        () => undefined,
-        (error: unknown) => (error instanceof Error ? error : new Error('Task admission failed.')),
-      )
-      .then((error) =>
-        this.serial(async () => {
-          if (generation.aborted || generation !== this.generation) return;
-          const current = await this.get(task.id);
-          const next = current?.runs.find((item) => item.answerId === run.answerId);
-          if (!current || !next) return;
-          if (error && next.state === 'queued') {
-            finish(next, 'failed', error.message);
-            await this.save(current, next);
-          } else {
-            this.historyChanged(parentId);
-          }
-        }),
-      )
-      .catch((error) => logger.warn('Could not persist subagent admission', { error }))
-      .finally(() => {
-        this.admissions.delete(task.id);
-        this.wake();
-      });
-  }
-
-  wake(delay = 0) {
-    if (!this.generation || this.generation.aborted) return;
-    if (this.timer && delay) return;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      void this.serial(() => this.reconcile()).catch((error) => {
-        logger.warn('Subagent reconciliation failed', { error });
-        this.wake(3000);
-      });
-    }, delay);
-  }
-
-  private async reconcileTask(
-    task: SubagentTask,
-    signal: AbortSignal,
-    openAnswers: Map<string, boolean>,
-  ) {
-    for (const run of task.runs) {
-      if (signal.aborted || signal !== this.generation) return;
-      // A child can settle between admission and the next wake. Acknowledge
-      // its result once, even when the message already reports a terminal status.
-      if (run.endedAt !== undefined) continue;
-      if (
-        isActiveSubagentRun(run) &&
-        (this.deps.isIsolated(task.id) || this.deps.isIsolated(task.parentId))
-      ) {
-        finish(run, 'interrupted');
-        await this.save(task, run);
-        continue;
-      }
-      const answer = await this.deps.store.getMessage(task.id, run.answerId);
-      // On restart a cancelled or failed parent may have settled before its stop was saved.
-      if (
-        run.state !== 'stopping' &&
-        (!answer || answer.status === 'pending' || answer.status === 'streaming')
-      ) {
-        if (!openAnswers.has(run.originId))
-          openAnswers.set(
-            run.originId,
-            await this.deps.tasks.isAnswerOpen(task.parentId, run.originId),
-          );
-        if (!openAnswers.get(run.originId)) {
-          if (answer) run.state = 'stopping';
-          else finish(run, 'stopped');
-          await this.save(task, run);
-          if (!answer) continue;
-        }
-      }
-      if (!answer) {
-        if (run.state !== 'queued') {
-          finish(run, run.state === 'stopping' ? 'stopped' : 'interrupted');
-          await this.save(task, run);
-        }
-        continue;
-      }
-      if (answer.status === 'pending' || answer.status === 'streaming') {
-        if (run.state === 'stopping' && answer.turnId) await this.deps.stop(task.id, answer.turnId);
-        // A reservation can commit after the recovery query. Never admit it twice.
-        else if (run.state === 'queued') run.state = 'running';
-        continue;
-      }
-      run.answerStatus = answer.status;
-      const error = answer.parts.find((part) => part.type === 'data-error');
-      finish(
-        run,
-        run.state === 'stopping' || answer.status === 'cancelled'
-          ? 'stopped'
-          : answer.status === 'success'
-            ? 'completed'
-            : answer.status === 'error'
-              ? 'failed'
-              : 'interrupted',
-        error?.data.message,
-      );
-      await this.save(task, run);
-    }
-  }
-
-  private async reconcile() {
-    const signal = this.generation;
-    if (!signal || signal.aborted) return;
-    const tasks = await this.deps.tasks.pending();
-    const openAnswers = new Map<string, boolean>();
-    for (const task of tasks) {
-      if (this.admissions.has(task.id)) continue;
-      try {
-        await this.reconcileTask(task, signal, openAnswers);
-      } catch (error) {
-        // Retry transient failures for this child without blocking unrelated chats.
-        logger.warn('Could not reconcile a subagent', { error, sessionId: task.id });
-        continue;
-      }
-      if (signal.aborted || signal !== this.generation) return;
-      const next = task.runs.find((run) => run.state === 'queued');
-      if (
-        !next ||
-        task.runs.some((run) => run.state === 'stopping') ||
-        this.isStopping(task.parentId, next.originId)
-      )
-        continue;
-      const active = task.runs.some((run) => run.state === 'running');
-      this.start(task, next, active, signal);
-    }
-    if (tasks.some((task) => task.runs.some(isActiveSubagentRun))) this.wake(2500);
+    await Promise.all(
+      this.owned(parentId).flatMap((task) =>
+        task.runs
+          .filter((run) => isActiveSubagentRun(run) && (!originId || originId === run.originId))
+          .map((run) => this.stopTask(parentId, task.id, run.answerId)),
+      ),
+    );
   }
 }

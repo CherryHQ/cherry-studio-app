@@ -6,7 +6,7 @@ type MigrationJournal = {
 };
 
 describe('bundled SQLite migrations', () => {
-  test('preserves existing chats and removes private sessions with their spawning answer', () => {
+  test('preserves existing chats and keeps private sessions until their parent is deleted', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec('PRAGMA foreign_keys = ON');
@@ -26,7 +26,7 @@ describe('bundled SQLite migrations', () => {
       expect(
         database
           .prepare(`
-        SELECT name, owner_session_id, status, delegations FROM agent_session
+        SELECT name, owner_session_id, status FROM agent_session
         JOIN agent_session_message ON agent_session_message.session_id = agent_session.id
       `)
           .get(),
@@ -34,17 +34,19 @@ describe('bundled SQLite migrations', () => {
         name: 'Existing chat',
         owner_session_id: null,
         status: 'success',
-        delegations: null,
       });
 
       database.exec(`
-        UPDATE agent_session_message SET delegations = '{"calls":[{"sessionId":"child"}]}' WHERE id = 'answer';
-        INSERT INTO agent_session (id, agent_id, owner_session_id, spawn_message_id, spawn_tool_call_id,
+        INSERT INTO agent_session (id, agent_id, owner_session_id, spawn_tool_call_id,
                                    last_activity_at, created_at, updated_at)
-        VALUES ('child', 'agent', 'main', 'answer', 'call', 2, 2, 2);
+        VALUES ('child', 'agent', 'main', 'call', 2, 2, 2);
         DELETE FROM agent_session_message WHERE id = 'answer';
       `);
-      expect(database.prepare('SELECT id FROM agent_session').all()).toEqual([{ id: 'main' }]);
+      expect(
+        database.prepare('SELECT owner_session_id FROM agent_session WHERE id = ?').get('child'),
+      ).toEqual({ owner_session_id: 'main' });
+      database.exec("DELETE FROM agent_session WHERE id = 'main'");
+      expect(database.prepare('SELECT id FROM agent_session').all()).toEqual([]);
       expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     } finally {
       database.close();
@@ -1264,7 +1266,6 @@ describe('bundled SQLite migrations', () => {
         'root_session_id',
         'family_last_activity_at',
         'owner_session_id',
-        'spawn_message_id',
         'spawn_tool_call_id',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
@@ -1287,13 +1288,9 @@ describe('bundled SQLite migrations', () => {
         'siblings_group_id',
         'pos',
         'reply_id',
-        'delegations',
       ]);
       expect(indexList(database, 'agent_session')).toContainEqual(
-        expect.objectContaining({ name: 'agent_session_spawn_uniq', unique: 1 }),
-      );
-      expect(indexList(database, 'agent_session_message')).toContainEqual(
-        expect.objectContaining({ name: 'agent_session_message_delegations_pending_idx' }),
+        expect.objectContaining({ name: 'agent_session_owner_idx' }),
       );
       expect(columnNames(database, 'agent_tool_binding')).toEqual([
         'id',
