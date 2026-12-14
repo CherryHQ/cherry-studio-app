@@ -62,13 +62,19 @@ const legacyUiAllowlist = {
 };
 
 const namespaces = {
-  'cherry-motion': ['no-inline-motion-config', 'require-reduce-motion', 'no-layout-animated-style'],
+  'cherry-motion': [
+    'no-inline-motion-config',
+    'require-reduce-motion',
+    'no-layout-animated-style',
+    'no-manual-press-scale',
+  ],
   'cherry-reanimated': ['no-native-deps-array'],
   'cherry-haptics': ['no-press-in-trigger'],
   'cherry-ui': ['no-numeric-border-radius', 'no-numeric-font-weight', 'no-identical-ternary-style'],
 };
 
 function uiRuleBlocks(files) {
+  const isProduct = files.every((file) => file.startsWith('src/'));
   return [
     {
       name: 'cherry-ui-guardrails',
@@ -77,15 +83,17 @@ function uiRuleBlocks(files) {
       plugins: Object.fromEntries(Object.keys(namespaces).map((name) => [name, cherryUiPlugin])),
     },
     ...Object.entries(namespaces).flatMap(([namespace, names]) =>
-      names.map((name) => ({
-        name: `${namespace}/${name}`,
-        files:
-          namespace === 'cherry-ui'
-            ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
-            : files,
-        ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
-        rules: { [`${namespace}/${name}`]: 'error' },
-      })),
+      names
+        .filter((name) => name !== 'no-manual-press-scale' || isProduct)
+        .map((name) => ({
+          name: `${namespace}/${name}`,
+          files:
+            namespace === 'cherry-ui'
+              ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
+              : files,
+          ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
+          rules: { [`${namespace}/${name}`]: 'error' },
+        })),
     ),
   ];
 }

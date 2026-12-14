@@ -175,6 +175,131 @@ tester.run('no-layout-animated-style', rules['no-layout-animated-style'], {
 
 const hooks =
   "import { useAnimatedStyle, useAnimatedReaction, useDerivedValue } from 'react-native-reanimated'; ";
+const pressableImport = "import { Pressable } from 'react-native';";
+const pressAnimations =
+  "import { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';";
+const manualScale = 'scale.set(withTiming(pressMotion.subtleScale, pressMotion.pressIn))';
+const pressHook = `function useCardPress() {
+  const shrink = useCallback(() => pressScale.set(withTiming(0.98)), []);
+  return { shrink, track: () => trackPress() };
+}`;
+const manualPressScaleRule = 'cherry-motion/no-manual-press-scale';
+tester.run(manualPressScaleRule, rules['no-manual-press-scale'], {
+  valid: [
+    ...[
+      '<Pressable onPress={() => submit()} />;',
+      '<Pressable onPressIn={() => onPressedChange?.(true)} onPressOut={() => onPressedChange?.(false)} />;',
+      'const handleTrack = () => track(); <Pressable onPressIn={handleTrack} />;',
+      'const wash = useCallback(() => opacity.set(withTiming(1, config)), []); <Pressable onPressIn={wash} />;',
+      '<Pressable onPressIn={() => { scale.set(0.98); }} onPressOut={() => { scale.value = 1; }} />;',
+      `<Pressable onPress={() => ${manualScale}} />;`,
+      `function Card({ Pressable }) { return <Pressable onPressIn={() => ${manualScale}} />; }`,
+      `const AnimatedPressable = Animated.createAnimatedComponent(View); <AnimatedPressable onPressIn={() => ${manualScale}} />;`,
+      `const track = () => ${manualScale}; function Row({ track }) { return <Pressable onPressIn={track} />; }`,
+      `let handle = () => ${manualScale}; handle = track; <Pressable onPressIn={handle} />;`,
+      '<Pressable onPressIn={() => opacity.set(withTiming(1, config.pressMotion))} />;',
+      `${pressAnimations}
+        const opacity = useSharedValue(1);
+        const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
+        <Pressable style={style} onPressIn={() => { opacity.value = withTiming(0.6); }}
+          onPressOut={() => opacity.set(withSpring(1, pressMotion.pressOut))} />;`,
+      `${pressAnimations}
+        const scale = useSharedValue(1);
+        const zoom = useSharedValue(1);
+        const style = useAnimatedStyle(() => ({ opacity: scale.get(), transform: [{ scale: zoom.value }] }));
+        <Pressable style={style} onPressIn={() => scale.set(withTiming(0.6, pressMotion.pressIn))} />;`,
+      `${pressAnimations}
+        const zoom = useSharedValue(1);
+        const style = useAnimatedStyle(() => ({ transform: [{ scale: zoom.value }] }));
+        function Card() {
+          const zoom = useSharedValue(1);
+          return <Pressable style={style} onPressIn={() => { zoom.value = withTiming(0.6); }} />;
+        }`,
+      `${pressAnimations}
+        function Card(withTiming) {
+          const scale = useSharedValue(1);
+          return <Pressable style={{ transform: [{ scale: scale.value }] }}
+            onPressIn={() => { scale.value = withTiming(0.96); }} />;
+        }`,
+      `import { useAnimatedStyle } from 'other';
+        import { useSharedValue, withTiming } from 'react-native-reanimated';
+        const zoom = useSharedValue(1);
+        const style = useAnimatedStyle(() => ({ transform: [{ scale: zoom.value }] }));
+        <Pressable style={style} onPressIn={() => { zoom.value = withTiming(0.96); }} />;`,
+      `<Pressable onPressIn={() => { const shrink = () => ${manualScale}; track(); }} />;`,
+      `${pressHook} const { track } = useCardPress(); <Pressable onPressIn={track} />;`,
+      "import { useTactilePress } from '@cherrystudio/ui/components'; const press = useTactilePress(); <Pressable onPressIn={press.handlePressIn} />;",
+    ].map((body) => `${pressableImport}\n${body}`),
+    `import { Pressable } from './custom'; <Pressable onPressIn={() => ${manualScale}} />;`,
+  ],
+  invalid: [
+    `${pressableImport} <Pressable onPressIn={() => ${manualScale}} />;`,
+    `${pressableImport}
+      const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+      const handlePressIn = useCallback(() => { pressScale.value = withSpring(0.98); }, []);
+      <AnimatedPressable onPressIn={handlePressIn} />;`,
+    `import { Pressable as Surface } from 'react-native-gesture-handler';
+      function reset() { scale.set(withSpring(1, pressMotion.pressOut)); }
+      <Surface onPressOut={() => reset()} />;`,
+    `${pressableImport} ${pressAnimations}
+      const progress = useSharedValue(1);
+      function release() { progress.set(withSpring(1, pressMotion.pressOut)); }
+      <Pressable onPressOut={release} style={{ transform: [{ scaleY: progress.get() }] }} />;`,
+    `${pressableImport} ${pressAnimations}
+      const zoom = useSharedValue(1);
+      const style = useAnimatedStyle(() => ({ transform: [{ scale: zoom.value }] }));
+      <Pressable style={style} onPressIn={() => { zoom.value = withTiming(0.96); }} />;`,
+    `${pressableImport}
+      import { withTiming as wt, useSharedValue as sv, useAnimatedStyle as as } from 'react-native-reanimated';
+      const zoom = sv(1);
+      const style = as(() => ({ transform: [{ scale: zoom.value }] }));
+      <Pressable style={style} onPressIn={() => { zoom.value = wt(0.96); }} />;`,
+    `${pressableImport}
+      import * as R from 'react-native-reanimated';
+      const Surface = R.createAnimatedComponent(Pressable);
+      const cardScale = R.useSharedValue(1);
+      const style = R.useAnimatedStyle(() => {
+        const scaleX = cardScale.get();
+        return { transform: [{ scaleX }] };
+      });
+      const release = useCallback(() => cardScale.set(R.withSpring(1)), []);
+      <Surface onPressOut={release} style={style} />;`,
+    `${pressableImport}
+      import { useSharedValue as sv, withSpring as ws } from 'react-native-reanimated';
+      const zoom = sv(1);
+      const style = { transform: [{ scale: zoom.value }] };
+      <Pressable style={style} onPressOut={() => zoom.set(ws(1))} />;`,
+    `${pressableImport} ${pressAnimations}
+      <Pressable onPressIn={() => setStyle({ transform: [{ scale: withTiming(0.96) }] })} />;`,
+    `${pressableImport} ${pressHook} const press = useCardPress(); <Pressable onPressIn={press.shrink} />;`,
+    `${pressableImport} ${pressHook} const shrink = useCardPress().shrink; <Pressable onPressIn={() => shrink()} />;`,
+    `${pressableImport} ${pressHook} const { shrink: pressIn } = useCardPress(); <Pressable onPressIn={pressIn} />;`,
+  ].map((code) => ({ code, errors: [{ messageId: 'manualPressScale' }] })),
+});
+
+it('enables the manual press-scale guard only in product source', async () => {
+  const eslint = new ESLint({ cwd: root, overrideConfig: eslintConfig, overrideConfigFile: true });
+  const [app] = await eslint.lintText(
+    `${pressableImport}
+      function useCardPress() {
+        const handlers = { shrink() { ${manualScale}; } } as const;
+        return handlers;
+      }
+      export function Card() {
+        const { shrink } = useCardPress();
+        return <Pressable onPressIn={shrink} />;
+      }`,
+    { filePath: 'src/frontend/components/Card.tsx' },
+  );
+  expect(app.messages.filter(({ ruleId }) => ruleId === manualPressScaleRule)).toMatchObject([
+    { messageId: 'manualPressScale', severity: 2 },
+  ]);
+  const ui = await eslint.calculateConfigForFile(
+    'packages/ui/src/components/tactile-pressable/tactile-pressable.tsx',
+  );
+  expect(ui.rules[manualPressScaleRule]).toBeUndefined();
+});
+
 const dependencies =
   '[cherry-reanimated] Explicit dependency array is ignored on native and logs Metro warnings -> Remove the dependency array argument -> See DESIGN.md#implementation-guardrails.';
 tester.run('no-native-deps-array', rules['no-native-deps-array'], {
