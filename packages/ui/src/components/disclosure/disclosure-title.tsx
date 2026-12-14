@@ -1,21 +1,19 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
 import { haptics } from '../../haptics';
 import { Inline, ContentStack } from '../../layout/content-stack';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { duration, easing, spring } from '../../motion/tokens';
+import { duration, easing } from '../../motion/tokens';
 import { Spinner } from '../loading/spinner';
 import { TactilePressable } from '../tactile-pressable';
-import { Glyph } from '../typography/glyph';
+import { PanelChevron } from './disclosure-chevron';
 
 export type DisclosureTitleProps = {
   expanded: boolean;
@@ -41,17 +39,7 @@ export function DisclosureTitle({
   testID,
 }: DisclosureTitleProps) {
   const reducedMotion = useLiveReducedMotion();
-  const chevronRotation = useSharedValue(expanded ? 180 : 0);
   const syncOpacity = useSharedValue(pending ? 1 : 0);
-
-  useLayoutEffect(() => {
-    const targetRotation = expanded ? 180 : 0;
-    chevronRotation.set(
-      reducedMotion
-        ? targetRotation
-        : withSpring(targetRotation, { ...spring.tactile, reduceMotion: ReduceMotion.Never }),
-    );
-  }, [chevronRotation, expanded, reducedMotion]);
 
   useLayoutEffect(() => {
     const targetOpacity = pending ? 1 : 0;
@@ -66,10 +54,6 @@ export function DisclosureTitle({
     );
   }, [pending, reducedMotion, syncOpacity]);
 
-  const chevronStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${chevronRotation.get()}deg` }],
-  }));
-
   const syncSubtitleStyle = useAnimatedStyle(() => ({
     opacity: syncOpacity.get(),
   }));
@@ -80,11 +64,7 @@ export function DisclosureTitle({
       <Text className="max-w-44 shrink text-base font-semibold text-foreground" numberOfLines={1}>
         {label}
       </Text>
-      {onToggle ? (
-        <Animated.View pointerEvents="none" style={chevronStyle}>
-          <Glyph icon={ChevronDownIcon} tone="muted" />
-        </Animated.View>
-      ) : null}
+      {onToggle ? <PanelChevron expanded={expanded} /> : null}
     </Inline>
   );
 

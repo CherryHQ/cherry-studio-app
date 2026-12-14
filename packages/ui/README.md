@@ -1837,6 +1837,7 @@ Use `FileCollection.DirectoryHeader` for the path and transfer progress,
 `FileCollection.DirectoryFooter` for truncation and diagnostic actions. A destination
 picker can reuse `SessionHistory.Page destination` inside its reading frame.
 
+`Catalog.Entry` uses 80% pressed opacity in both single-column lists and two-column cards.
 `Catalog.Details` scrolls metadata and long content above a `PageFooter divided`.
 `Catalog.Controls`, `Catalog.Heading`, `Catalog.Pagination` and `Catalog.Retry` preserve
 the browse list's own spacing. Use `Catalog.Result` for a search match and `Catalog.Issue`
@@ -1851,6 +1852,9 @@ from host-supplied artwork.
 Use `AvatarTrigger` to cycle measurements on a visible avatar. The app supplies ordered ratios and the ring artwork. The trigger pauses offscreen and in the background and uses the first measurement for reduced motion. `AvatarTrigger.Action` opens a direct action. `.Row` keeps a secondary action outside the profile button. `.Target` forwards capture and accessibility props to the native menu anchor. `Badge.Action` labels a menu action. `ScrollPage` with `layout="overview"` keeps the group padding separate from top overlay clearance.
 
 `FirstUse.Group` keeps inline setup guidance and recovery controls inside the same inset. `Section.LeadingImage` aligns platform artwork with leading glyphs. `Section.Value` constrains long single-line values next to labels. Leave wrapping descriptions in the label area.
+
+Tree rows turn the disclosure indicator 90°. `DisclosurePanel.Title` and
+`Analytics.DisclosureRow` turn it 180° with the same spring. Reduced motion skips the turn.
 
 Use `DisclosurePanel.Title` for a centered toggle. Omit `onToggle` for a static title. Keep `DisclosurePanel` mounted and control `expanded`. `.Fields` estimates initial height from visible sections, then uses measured content and temporarily disables scrolling while sorting. Save and cancellation remain with the host.
 

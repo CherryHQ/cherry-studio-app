@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // These are visible dwell times, independent of transition speed or reduced motion.
 export const feedbackDuration = {
   copied: 1200,
-  excerptCopied: 1500,
   highlighted: 1200,
   delivered: 2000,
 } as const;

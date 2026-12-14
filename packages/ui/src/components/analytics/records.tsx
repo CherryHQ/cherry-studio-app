@@ -1,4 +1,3 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
 import { type ReactNode, useMemo } from 'react';
@@ -8,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { useResetScrollOnChange } from '../../utils/use-reset-scroll-on-change';
+import { PanelChevron } from '../disclosure/disclosure-chevron';
 import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
@@ -153,7 +153,7 @@ export function DisclosureRow({
       onPress={onPress}
     >
       <Typography.Compact emphasis="medium">{children}</Typography.Compact>
-      <ChevronDownIcon className={`size-4 text-muted-foreground ${expanded ? 'rotate-180' : ''}`} />
+      <PanelChevron expanded={expanded} />
     </TactilePressable>
   );
 }

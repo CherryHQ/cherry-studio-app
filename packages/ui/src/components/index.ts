@@ -166,22 +166,9 @@ export type {
   InputProps,
   InputReturnKeyType,
 } from './input';
-export {
-  DotMatrixSquare19,
-  DotMatrixSquare2,
-  DotMatrixSquare20,
-  DotMatrixSquare6,
-  ImageGenerationLoader,
-  PrismSweep,
-  Spinner,
-} from './loading';
+export { ImageGenerationLoader, Spinner } from './loading';
 export type {
-  DotMatrixSquare19Props,
-  DotMatrixSquare20Props,
-  DotMatrixSquare2Props,
-  DotMatrixSquare6Props,
   ImageGenerationLoaderProps,
-  PrismSweepProps,
   SpinnerColor,
   SpinnerProps,
   SpinnerSize,

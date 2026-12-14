@@ -64,10 +64,10 @@ imports here remain available alongside the dedicated entry points below.
 | Composer, clearance above an expanding editor and presentation hooks | `Composer`, `useComposerDockLayout`, `useComposerExpansion`, `useComposerMenu` |
 | Composer layout and keyboard clearance | `COMPOSER_MAX_TEXT_HEIGHT`, `composerContentGap`, `getComposerActionCenterOffset`, `getComposerBottomPadding`, `getComposerKeyboardStickyOffset` |
 | Markdown and code rendering | `MarkdownText`, `MarkdownStyleProvider`, `CodeBlock` |
-| Message part presentation and value formatting | `MessagePart`, `formatMessagePartValue`, `hasMessagePartValue` |
+| Message parts, pending dots, optional shimmer and value formatting | `MessagePart`, `formatMessagePartValue`, `hasMessagePartValue` |
 | Empty, loading, and error states | `ContentState` |
 | Loading indicators and placeholders | `Spinner`, `Skeleton`, `ShimmerText`, `TextAnimation` |
-| Activity and generation visuals | `DotMatrixSquare2`, `DotMatrixSquare6`, `DotMatrixSquare19`, `DotMatrixSquare20`, `ImageGenerationLoader`, `PrismSweep` |
+| Image generation progress | `ImageGenerationLoader` |
 | Identity image, fallback, and badge | `Avatar` |
 | Image display with `ImageProps` and `ImageSource`, crop editor, and preview controls | `Image`, `ImageEditor`, `ImagePreviewToolbar` |
 | File and folder row | `FileBrowserRow` |
