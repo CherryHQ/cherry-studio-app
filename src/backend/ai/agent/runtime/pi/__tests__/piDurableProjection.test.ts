@@ -24,6 +24,7 @@ import {
   projectPiTurn,
   readPiSubmission,
   serializePiConfiguration,
+  withPiContinuationUsage,
 } from '../piDurableProjection';
 import { piDurableSetupError } from '../piDurableStream';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
@@ -191,6 +192,230 @@ describe('Pi turn projection', () => {
       });
       expect(message.stopReason).toBe('stop');
     }
+  });
+
+  test('reports output_length_limit instead of parse error when reasoning exhausts max output tokens', () => {
+    const message: AssistantMessage = {
+      ...call('', 2_000),
+      content: [{ type: 'thinking', thinking: '', thinkingSignature: 'encrypted-reasoning' }],
+      stopReason: 'length',
+      rawStopReason: 'incomplete.max_output_tokens',
+    };
+    const turn = projectTerminal(message);
+    expect(turn).toMatchObject({ status: 'failed', hasAssistant: true });
+    expect(toAgentErrorView(turn.error!)).toMatchObject({
+      code: 'EXECUTION_FAILED',
+      retryable: true,
+      failure: {
+        reasonCode: 'unknown',
+        source: { layer: 'provider', code: 'output_length_limit' },
+        context: {
+          providerId: 'provider',
+          modelId: 'model',
+          finishReason: 'incomplete.max_output_tokens',
+        },
+      },
+    });
+  });
+
+  test('fails with output_length_limit instead of completing blank when final step after tool calls hits length', () => {
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [
+        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [call('hello', 2_000)] },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: ToolResultEntry.kind,
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: 'call',
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'saved' }],
+              isError: false,
+              timestamp: 2_100,
+            },
+          ],
+        },
+        {
+          id: 4,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_200),
+              content: [{ type: 'thinking', thinking: 'Summarizing results' }],
+              stopReason: 'length',
+              rawStopReason: 'max_tokens',
+            },
+          ],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    expect(turn).toMatchObject({
+      status: 'failed',
+      hasAssistant: true,
+      error: {
+        code: 'output_length_limit',
+        retryable: true,
+        origin: 'provider',
+        context: { providerId: 'provider', modelId: 'model', finishReason: 'max_tokens' },
+      },
+    });
+    expect(turn.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'tool', state: 'output-available' }),
+        expect.objectContaining({ type: 'reasoning', text: 'Summarizing results' }),
+      ]),
+    );
+  });
+
+  test('keeps a truncated reply completed when the final assistant message contains visible text', () => {
+    const turn = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'thinking', thinking: 'Planned answer' },
+        { type: 'text', text: 'Partial answer before hitting the token limit' },
+      ],
+      stopReason: 'length',
+      rawStopReason: 'incomplete.max_output_tokens',
+    });
+    expect(turn).toMatchObject({ status: 'completed', error: null });
+
+    const withInvisibleTrailingThinking = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'text', text: 'Partial answer before empty signature' },
+        { type: 'thinking', thinking: '', thinkingSignature: 'encrypted-tail' },
+      ],
+      stopReason: 'length',
+    });
+    expect(withInvisibleTrailingThinking).toMatchObject({ status: 'completed', error: null });
+  });
+
+  test('fails with output_length_limit when length truncation leaves only empty content or pre-process text', () => {
+    const emptyLength = projectTerminal({
+      ...call('', 2_000),
+      content: [],
+      stopReason: 'length',
+      rawStopReason: 'max_tokens',
+    });
+    expect(emptyLength).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'output_length_limit',
+        origin: 'provider',
+        context: { finishReason: 'max_tokens' },
+      },
+    });
+
+    const textBeforeTruncatedTool = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'text', text: 'Let me search for that first.' },
+        { type: 'toolCall', id: 'call-1', name: 'write_file', arguments: {} },
+      ],
+      stopReason: 'length',
+    });
+    expect(textBeforeTruncatedTool).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_length_limit', retryable: true },
+    });
+    expect(textBeforeTruncatedTool.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'text', text: 'Let me search for that first.' }),
+        expect.objectContaining({ type: 'tool', state: 'interrupted' }),
+      ]),
+    );
+    const hostProjected = projectDurableHostTurn({
+      ...textBeforeTruncatedTool,
+      metadata: {
+        userParts: [],
+        referencedFileEntryIds: [],
+        hasHistoryBeforeActiveTurn: false,
+        inferenceSnapshot: {
+          version: 1,
+          model: {
+            uniqueModelId: 'provider::model',
+            providerId: 'provider',
+            modelId: 'model',
+            name: 'Model',
+          },
+          tools: [],
+          parameters: {},
+        },
+      },
+    });
+    expect(hostProjected.assistant?.status).toBe('error');
+    expect(hostProjected.assistant?.parts.at(-1)).toMatchObject({
+      type: 'data-error',
+      data: {
+        code: 'EXECUTION_FAILED',
+        retryable: true,
+        failure: {
+          source: { layer: 'provider', code: 'output_length_limit' },
+        },
+      },
+    });
+
+    const textBeforeVisibleThinking = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'text', text: 'Initial note' },
+        { type: 'thinking', thinking: 'Reconsidering the response...' },
+      ],
+      stopReason: 'length',
+    });
+    expect(textBeforeVisibleThinking).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_length_limit', retryable: true },
+    });
+  });
+
+  test('checks only the final continuation segment after pause_turn for trailing answer text', () => {
+    const base = call('', 2_000);
+    const emptyContinuation = withPiContinuationUsage(
+      {
+        ...base,
+        api: 'anthropic-messages',
+        content: [{ type: 'text', text: 'Searching. ' }],
+        stopReason: 'length',
+        rawStopReason: 'max_tokens',
+      },
+      base.usage,
+      1,
+    );
+    const failedTurn = projectTerminal(emptyContinuation);
+    expect(failedTurn).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_length_limit', retryable: true },
+    });
+    expect(failedTurn.parts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'text', text: 'Searching. ' })]),
+    );
+
+    const populatedContinuation = withPiContinuationUsage(
+      {
+        ...base,
+        api: 'anthropic-messages',
+        content: [
+          { type: 'text', text: 'Searching. ' },
+          { type: 'text', text: 'Here is the partial summary.' },
+        ],
+        stopReason: 'length',
+        rawStopReason: 'max_tokens',
+      },
+      base.usage,
+      1,
+    );
+    expect(projectTerminal(populatedContinuation)).toMatchObject({
+      status: 'completed',
+      error: null,
+    });
   });
 
   test('keeps Code Mode artifact receipt IDs and order stable across nested results and settled tool output', () => {
