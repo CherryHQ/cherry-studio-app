@@ -161,6 +161,19 @@ Use `fileBrowserMetrics` when passing a resolved preview into a file row or its 
 
 `useLayoutWidth` reports positive widths from the receiving view, including side-by-side and resizable panes.
 
+Wrap the screen with `FullScreenLayerProvider` and the content region with `FullScreenLayerHost`.
+`useFullScreenLayer` holds elevation and chrome visibility independently until the last active
+layer releases them. Read the progress and visibility hooks at the header or dock. The provider
+holds transient presentation state only. Route focus and content identity stay with the app.
+
+Use `ConversationFrame` for an inline or overlay header around the reading column. The host
+supplies a header renderer and reports the native inset. `useTranscriptInsets` keeps the last
+visible header height and derives space for the composer, selection footer and speech overlay.
+
+`TranscriptList` supplies the visible-tail and disclosure contexts. Streaming leaves read
+`useMessageListLiveTailVisible`. Disclosure controls call `useMessageListDisclosureToggle`
+before resizing a row. Use `MessageListLiveTailProvider` for a separately hosted live preview.
+
 ## Components
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
@@ -1481,6 +1494,45 @@ Use `FileTree.List` for a destination, attachment or workspace sheet. In attachm
 Pair `useTurnDirectory` with the host's focused back handling. Hand `select` the target fraction and a jump callback. Resolve it with `false` to restore the old fraction if a message cannot be reached. The list keeps only actual turns as prepend anchors. The host owns the query, order, counts, translation, stale branch hints and retry policy.
 
 `DockedPanel` keeps a file and activity handle clear of the turn directory and keyboard. Pass the dock loaded for the session and persist the new side and height ratio only from `onDockChange`. A cancelled drag springs back without writing. Use `useDockedPanel` to bind the focused back action and to close before routing into an item. The host decides which tasks are active.
+
+Use `AnswerCarousel` with ordered IDs, an authoritative active ID and a selection callback that
+resolves to whether the change was saved. Render `AnswerCarousel.Card` for each ID. Pass
+translated labels, identity artwork and preview content. The row owns snapping, the visible peek,
+fold measurement, selection rollback and the frame handed to the reader. Use `Navigation` for
+previous/next controls above an inline answer. The host owns the preference between these modes.
+
+Use `AnswerCarousel.Transcript` to freeze the resting list under `AnswerCarousel.Reader`.
+The reader remeasures the selected card before shrinking, falls back to a fade if it unmounted
+and keeps its content at the final size while the outer clip animates. Return a
+`AnswerCarousel.Page` for each requested ID. Register the handle's `close` with the focused
+route and release the request in `onClosed`. Quote and selection actions stay in the host.
+
+`Transcript` places the first-layout cover above the list and below the floating composer.
+It pins an older-message indicator or a retry banner under the reported inset.
+Render `Transcript.SourceDivider` with a `SourceTitle` inside the translated fragments
+so long titles can truncate without changing the word order.
+
+`TranscriptList` owns row spacing, native scroll events, keyboard lift, following, live visibility
+and restoration. Supply immutable messages, stable per-row keys, role classification, a renderer
+and a policy for which rows can anchor a reflow. `keyExtractor` may group answers under one row
+key. Restoration uses each message's own `id` and a measured offset. Provide a stable
+`TranscriptMemory` to store these positions by data window. A null anchor means follow the end.
+Use `selection` when a selection gutter surrounds the rows. The host handles pagination,
+content errors, data consistency and navigation to unloaded targets.
+
+Use `MessageBubble` for right-aligned input with optional attachments and notices. The
+`Group` slot draws a continuation edge without dimming its content. `MessageAuthor` allows
+the name to wrap and hides a secondary label before clipping the name. `MessageFooter` only
+fades actions into the same row when it settles. Translation stays mounted through selection.
+Use `MessageActions` for a compact toolbar, `MorphSlot centered` for changing glyphs,
+`MessageQuote` for a linked excerpt and its `Highlight` at the destination.
+`PageControls` takes translated labels, a readable position and available navigation callbacks.
+
+`TranscriptSelection` preserves the transcript instance while its optional controls enable a
+leading drag column. `Row` joins adjacent selection surfaces and measures timestamp rows directly.
+Use `ComposerGuard` to hide an editor without dropping its draft and `Footer` for selection actions.
+The host supplies the selected IDs, eligibility, neighbor boundaries and localized actions.
+Only the column claims a pan. Native scrolling and text selection still work on the body.
 
 ## Motion
 

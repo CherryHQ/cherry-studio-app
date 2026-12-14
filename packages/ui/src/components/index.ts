@@ -456,3 +456,33 @@ export { DockedPanel } from './docked-panel/docked-panel';
 export type { DockedPanelProps } from './docked-panel/docked-panel';
 export { useDockedPanel } from './docked-panel/use-docked-panel';
 export type { PanelDock } from './docked-panel/panel-geometry';
+export { AnswerCarousel } from './answer-carousel';
+export type {
+  AnswerCarouselProps,
+  AnswerReaderHandle,
+  AnswerReaderProps,
+  AnswerState,
+  ExpandAnswerRequest,
+  AnswerFrame,
+} from './answer-carousel';
+export { Transcript } from './transcript/transcript';
+export { TranscriptList } from './transcript-list/transcript-list';
+export type {
+  TranscriptItem,
+  TranscriptListHandle,
+  TranscriptListOptions,
+  TranscriptListProps,
+  TranscriptVisibleRow,
+  TranscriptVisibleRowSnapshot,
+  TranscriptMemory,
+} from './transcript-list/types';
+export type { TranscriptAnchor } from './transcript-list/scroll-anchor';
+export { MessageBubble } from './message-row/bubble';
+export { MessageAuthor } from './message-row/author';
+export { MessageFooter } from './message-row/footer';
+export { MessageActions } from './message-row/actions';
+export { MessageQuote } from './message-row/quote';
+export { PageControls } from './page-controls';
+export type { PageControlsProps } from './page-controls';
+export { TranscriptSelection } from './transcript-list/selection';
+export type { TranscriptSelectionControls } from './transcript-list/drag-selection';

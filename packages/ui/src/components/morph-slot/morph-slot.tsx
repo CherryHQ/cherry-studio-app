@@ -4,10 +4,12 @@ import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { getPresenceMotion } from '../../motion/presence/presence';
+import { cn } from '../../utils/cn';
 
 export type MorphSlotProps = {
   slotKey: string;
   children: ReactNode;
+  centered?: boolean;
   className?: string;
   style?: StyleProp<ViewStyle>;
   animated?: boolean;
@@ -16,6 +18,7 @@ export type MorphSlotProps = {
 export function MorphSlot({
   animated = true,
   children,
+  centered,
   className,
   slotKey,
   style,
@@ -35,7 +38,10 @@ export function MorphSlot({
   }
 
   return (
-    <View className={className} style={style}>
+    <View
+      className={centered ? cn('items-center justify-center', className) : className}
+      style={style}
+    >
       <LayoutAnimationConfig key={previous.boundaryKey} skipEntering skipExiting>
         <Animated.View key={slotKey} {...getPresenceMotion('fade-scale', !shouldAnimate)}>
           {children}
