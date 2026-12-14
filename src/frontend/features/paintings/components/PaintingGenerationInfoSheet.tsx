@@ -1,12 +1,18 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { BottomSheet, Button, Section, useToast, Typography } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  MediaDetails,
+  Section,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { formatImageParamDisplay } from '@/frontend/components/PaintingInput';
 import { useTransientValue } from '@/frontend/hooks/useTransientValue';
@@ -103,13 +109,11 @@ export function PaintingGenerationInfoSheet({
       testID="painting-generation-info"
       title={t('painting.focus.info.title')}
     >
-      <ScrollView contentContainerClassName="gap-5 px-5 pb-6 pt-2">
+      <MediaDetails>
         {promptText ? (
-          <ContentStack gap="compact">
-            <View className="flex-row items-center justify-between gap-2 px-1">
-              <Typography.Caption emphasis="medium">
-                {t('painting.focus.info.prompt')}
-              </Typography.Caption>
+          <MediaDetails.Excerpt
+            label={t('painting.focus.info.prompt')}
+            action={
               <Button
                 accessibilityLabel={
                   copied ? t('painting.focus.info.copied') : t('painting.focus.info.copyPrompt')
@@ -126,13 +130,12 @@ export function PaintingGenerationInfoSheet({
                   {copied ? t('painting.focus.info.copied') : t('common.copy')}
                 </Button.Label>
               </Button>
-            </View>
-            <View className="rounded-2xl border-continuous bg-card p-4">
-              <Typography.Body selectable testID="painting-info-prompt-text">
-                {fullPrompt}
-              </Typography.Body>
-            </View>
-          </ContentStack>
+            }
+          >
+            <Typography.Body selectable testID="painting-info-prompt-text">
+              {fullPrompt}
+            </Typography.Body>
+          </MediaDetails.Excerpt>
         ) : null}
         <Section>
           {painting.mode === 'upscale' ? (
@@ -144,9 +147,9 @@ export function PaintingGenerationInfoSheet({
           <Section.Item
             label={t('painting.focus.info.model')}
             trailing={
-              <Text className="max-w-56 text-base text-foreground" numberOfLines={1}>
+              <MediaDetails.Value>
                 {modelName ?? t('painting.focus.info.unknownModel')}
-              </Text>
+              </MediaDetails.Value>
             }
           />
           <Section.Item
@@ -155,26 +158,19 @@ export function PaintingGenerationInfoSheet({
           />
         </Section>
         {paramEntries.length > 0 ? (
-          <ContentStack gap="compact">
-            <Text className="px-1 font-medium text-muted-foreground text-xs">
-              {t('painting.focus.info.parameters')}
-            </Text>
+          <MediaDetails.Group label={t('painting.focus.info.parameters')}>
             <Section>
               {paramEntries.map((item) => (
                 <Section.Item
                   key={item.key}
                   label={item.label}
-                  trailing={
-                    <Text className="max-w-56 text-base text-foreground" numberOfLines={1}>
-                      {item.value}
-                    </Text>
-                  }
+                  trailing={<MediaDetails.Value>{item.value}</MediaDetails.Value>}
                 />
               ))}
             </Section>
-          </ContentStack>
+          </MediaDetails.Group>
         ) : null}
-      </ScrollView>
+      </MediaDetails>
     </BottomSheet>
   );
 }

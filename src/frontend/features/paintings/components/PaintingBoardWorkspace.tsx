@@ -1,37 +1,20 @@
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
-import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
-  Button,
   Composer,
   ContentState,
-  getComposerKeyboardStickyOffset,
-  ImageGenerationLoader,
-  Surface,
+  EmptyIllustration,
+  MediaWorkspace,
   useAlert,
   useComposerExpansion,
   useToast,
   Typography,
-  EmptyIllustration,
-  Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
-import { EdgeGuard } from '@cherrystudio/ui/materials';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, {
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-} from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ScopedTheme, useUniwind } from 'uniwind';
+import { Keyboard } from 'react-native';
 
 import {
   feedbackFailureContext,
@@ -157,14 +140,11 @@ function PaintingBoardContent({
   onReceipt: (paintingId: string | undefined) => void;
 }) {
   const { t } = useTranslation();
-  const { theme: appTheme } = useUniwind();
   const isInPane = usePaneChrome() !== null;
   const { openFeedback } = useFeedbackActions();
   const isScreenFocused = useIsFocused();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const insets = useSafeAreaInsets();
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const generation = usePaintingBoardGeneration(initialBoardId);
   const { boardId } = generation;
   const board = usePaintingBoard(boardId);
@@ -270,7 +250,6 @@ function PaintingBoardContent({
     !isSelectingImages &&
     !(boardId && board.loadError && !board.board) &&
     (Boolean(shownImage) || isGenerating || Boolean(focusedNode));
-  const workspaceTheme = isImmersiveFocus ? 'dark' : appTheme;
 
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
   const updateBoard = usePaintingBoardUpdate(boardId, board.board ? focusedPaintingId : undefined);
@@ -606,38 +585,12 @@ function PaintingBoardContent({
       )
     : [];
 
-  // While typing, the image yields the space above the keyboard and composer.
-  const dockHeight = useSharedValue(0);
-  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
-  const keyboardOffset = getComposerKeyboardStickyOffset(insets.bottom);
-  // Keep keyboard motion observable by every style, even when the dock height stays fixed.
-  const keyboardLift = useDerivedValue(() =>
-    Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset),
-  );
-  const canvasStyle = useAnimatedStyle(() => ({
-    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Resize the zoom viewport so its pan bounds exclude the lifted dock.
-    paddingBottom: keyboardProgress.get() * (dockHeight.get() + 56) + keyboardLift.get(),
-    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Reserve header space in the measured image viewport as keyboard mode opens.
-    paddingTop: keyboardProgress.get() * (insets.top + 56),
-  }));
-  const overlayStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -(dockHeight.get() + 10 + keyboardLift.get()) }],
-  }));
-  const generationStateStyle = useAnimatedStyle(() => ({
-    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Constrain the scroll viewport so the last generation action remains reachable above the dock.
-    paddingBottom: dockHeight.get() + 24 + keyboardLift.get(),
-  }));
-
   const boardTitle = board.board?.title ?? t('painting.board.newBoard');
   const generationParams =
     (focusedNode?.status.kind === 'generating' || focusedNode?.status.kind === 'stopped'
       ? (paintingJobParamValues(focusedNode.status.job) ?? focusedPainting?.params)
       : undefined) ?? (isAwaitingNode ? pending?.paramValues : undefined);
   const loaderRatio = imageParamsAspectRatio(generationParams);
-  const loaderWidth = Math.min(
-    windowWidth - insets.left - insets.right - 48,
-    windowHeight * 0.36 * loaderRatio,
-  );
 
   let canvas;
   if (boardId && board.loadError && !board.board) {
@@ -678,283 +631,214 @@ function PaintingBoardContent({
     );
   } else if (shownImage && (focusedNode?.status.kind === 'ready' || previewNode)) {
     canvas = (
-      <View className="flex-1 bg-constant-black" testID="painting-focus-stage">
-        <Animated.View className="flex-1" style={canvasStyle}>
-          <PaintingFocusCanvas
-            accessibilityLabel={
-              focusedPainting?.brief ?? focusedPainting?.prompt ?? t('painting.board.importedImage')
-            }
-            annotations={previewNode ? [] : annotation.annotations}
-            canAnnotate={!previewNode && referenceImage !== null && !annotation.isSubmitting}
-            imageCount={focusedNode?.images.length ?? 1}
-            key={shownImage.uri}
-            mediaType={shownImage.mediaType}
-            onAddAnnotation={annotation.addAnnotation}
-            onRemoveAnnotation={annotation.removeAnnotation}
-            onSelectAnnotation={annotation.selectAnnotation}
-            onSwipe={(direction) => {
-              if (!focusedNode || !activeFocus) return;
-              const count = focusedNode.images.length;
-              setFocus({
-                imageIndex: (imageIndex + direction + count) % count,
-                nodeId: activeFocus.nodeId,
-              });
-            }}
-            selectedAnnotationId={annotation.selectedId}
-            uri={shownImage.uri}
-          />
-        </Animated.View>
-        {showBoardChrome ? (
-          <EdgeGuard.Media topInset={isInPane ? 0 : insets.top} bottomInset={insets.bottom} />
-        ) : null}
-      </View>
+      <MediaWorkspace.Stage
+        inPane={isInPane}
+        showChrome={showBoardChrome}
+        testID="painting-focus-stage"
+      >
+        <PaintingFocusCanvas
+          accessibilityLabel={
+            focusedPainting?.brief ?? focusedPainting?.prompt ?? t('painting.board.importedImage')
+          }
+          annotations={previewNode ? [] : annotation.annotations}
+          canAnnotate={!previewNode && referenceImage !== null && !annotation.isSubmitting}
+          imageCount={focusedNode?.images.length ?? 1}
+          key={shownImage.uri}
+          mediaType={shownImage.mediaType}
+          onAddAnnotation={annotation.addAnnotation}
+          onRemoveAnnotation={annotation.removeAnnotation}
+          onSelectAnnotation={annotation.selectAnnotation}
+          onSwipe={(direction) => {
+            if (!focusedNode || !activeFocus) return;
+            const count = focusedNode.images.length;
+            setFocus({
+              imageIndex: (imageIndex + direction + count) % count,
+              nodeId: activeFocus.nodeId,
+            });
+          }}
+          selectedAnnotationId={annotation.selectedId}
+          uri={shownImage.uri}
+        />
+      </MediaWorkspace.Stage>
     );
   } else if (isGenerating) {
     canvas = (
-      <Animated.View
-        className="flex-1"
-        style={[{ paddingTop: insets.top + 64 }, generationStateStyle]}
-      >
-        <ScrollView
-          contentContainerClassName="grow items-center justify-center px-6 py-4"
-          keyboardShouldPersistTaps="handled"
-        >
-          <Pressable className="items-center" onPress={dismissInput}>
-            <ImageGenerationLoader
-              accessibilityLabel={t('painting.status.generating')}
-              active={isScreenFocused && !isEditorPresented}
-              height={loaderWidth / loaderRatio}
-              width={loaderWidth}
-            />
-          </Pressable>
-        </ScrollView>
-      </Animated.View>
+      <MediaWorkspace.Pending
+        label={t('painting.status.generating')}
+        active={isScreenFocused && !isEditorPresented}
+        aspectRatio={loaderRatio}
+        onPress={dismissInput}
+      />
     );
   } else if (focusedNode?.status.kind === 'stopped') {
     const canRetry =
       retryablePaintingInput(focusedPainting, focusedNode.status.job, modelName) !== undefined;
     canvas = (
-      <Animated.View
-        className="flex-1"
-        style={[{ paddingTop: insets.top + 64 }, generationStateStyle]}
-      >
-        <ScrollView
-          contentContainerClassName="grow items-center justify-center px-6 py-4"
-          keyboardShouldPersistTaps="handled"
-        >
-          <PaintingGenerationFailure
-            failure={readPaintingJobFailure(focusedNode.status.job)}
-            height={loaderWidth / loaderRatio}
-            key={focusedNode.id}
-            message={focusedNode.status.job?.error?.message}
-            onEditRetry={
-              focusedPainting
-                ? () => void loadRecipeIntoComposer(focusedPainting, { mode: 'retry' })
-                : undefined
-            }
-            onRetry={canRetry ? retryFocused : undefined}
-            onReport={(destination) =>
-              void openFeedback(paintingFeedbackContext(focusedNode), { destination })
-            }
-            prompt={focusedPainting?.brief ?? focusedPainting?.prompt}
-            status={focusedNode.status.reason}
-            width={loaderWidth}
-          />
-        </ScrollView>
-      </Animated.View>
+      <PaintingGenerationFailure
+        failure={readPaintingJobFailure(focusedNode.status.job)}
+        aspectRatio={loaderRatio}
+        key={focusedNode.id}
+        message={focusedNode.status.job?.error?.message}
+        onEditRetry={
+          focusedPainting
+            ? () => void loadRecipeIntoComposer(focusedPainting, { mode: 'retry' })
+            : undefined
+        }
+        onRetry={canRetry ? retryFocused : undefined}
+        onReport={(destination) =>
+          void openFeedback(paintingFeedbackContext(focusedNode), { destination })
+        }
+        prompt={focusedPainting?.brief ?? focusedPainting?.prompt}
+        status={focusedNode.status.reason}
+      />
     );
   } else if (focusedNode) {
     canvas = (
-      <View className="flex-1 items-center justify-center px-8">
+      <StateRegion placement="center" spacing="wide">
         <Typography.Description align="center">
           {t('painting.focus.imageUnavailable')}
         </Typography.Description>
-      </View>
+      </StateRegion>
     );
   } else {
     canvas = (
-      <Pressable className="flex-1 justify-center px-8" onPress={dismissInput}>
+      <MediaWorkspace.Empty onPress={dismissInput}>
         <ContentState.Empty
           icon={<EmptyIllustration scene="creation" />}
           prominence="prominent"
           title={t('painting.workspace.emptyTitle')}
         />
-      </Pressable>
+      </MediaWorkspace.Empty>
     );
   }
 
   return (
     <>
-      <ScopedTheme theme={workspaceTheme}>
-        <View className={isImmersiveFocus ? 'flex-1 bg-constant-black' : 'flex-1'}>
-          {isImmersiveFocus ? <StatusBar style="light" /> : null}
-          {showBoardChrome && !isSelectingImages && !isImmersiveFocus ? (
-            mode === 'overview' ? (
-              <PaintingOverviewChrome
-                nodeCount={board.graph.nodes.length}
-                onBack={onClose}
-                onDelete={confirmDeleteBoard}
-                onImportPhoto={() => {
-                  setIsSelectionCleared(true);
-                  setEditingRetryTarget(null);
-                  void openPhotoLibrary();
-                }}
-                onNewImage={() => {
-                  setIsSelectionCleared(true);
-                  setEditingRetryTarget(null);
-                  setExplicitMode(undefined);
-                  inputRef.current?.focus();
-                }}
-                onRename={renameBoard}
-                title={boardTitle}
-                onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
-                isSharing={boardSharing.isSharing}
-                onShare={
-                  boardId && board.paintings.some((painting) => painting.files.output.length > 0)
-                    ? () => void boardSharing.share([boardId])
-                    : undefined
-                }
-              />
-            ) : (
-              <PaintingFocusChrome
-                boardTitle={boardTitle}
-                groupFileEntryIds={focusedNode?.painting?.files.output}
-                onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
-                image={focusedNode?.status.kind === 'ready' ? focusedImage : undefined}
-                onBack={onClose}
-                onDelete={focusedPainting ? confirmDeleteNode : undefined}
-                onOpenOverview={boardId ? openCanvas : undefined}
-                onShowInfo={
-                  focusedPainting ? () => setInspectedPaintingId(focusedPainting.id) : undefined
-                }
-                onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
-              />
-            )
-          ) : null}
-          {/* iOS toolbar composition forces the native header visible while mounted. */}
-          <Stack.Screen
-            options={{ headerShown: isSelectingImages || (showBoardChrome && !isImmersiveFocus) }}
-          />
-          {isSelectingImages ? (
-            <PaintingImageSelection
-              fileIds={imageIds}
-              initialId={mode === 'focus' ? focusedImage?.fileEntryId : undefined}
-              onClose={() => setIsSelectingImages(false)}
-              onShare={(ids) => {
-                setIsSelectingImages(false);
-                void imageSharing.share(ids);
+      <MediaWorkspace immersive={isImmersiveFocus}>
+        {showBoardChrome && !isSelectingImages && !isImmersiveFocus ? (
+          mode === 'overview' ? (
+            <PaintingOverviewChrome
+              nodeCount={board.graph.nodes.length}
+              onBack={onClose}
+              onDelete={confirmDeleteBoard}
+              onImportPhoto={() => {
+                setIsSelectionCleared(true);
+                setEditingRetryTarget(null);
+                void openPhotoLibrary();
               }}
+              onNewImage={() => {
+                setIsSelectionCleared(true);
+                setEditingRetryTarget(null);
+                setExplicitMode(undefined);
+                inputRef.current?.focus();
+              }}
+              onRename={renameBoard}
+              title={boardTitle}
+              onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
+              isSharing={boardSharing.isSharing}
+              onShare={
+                boardId && board.paintings.some((painting) => painting.files.output.length > 0)
+                  ? () => void boardSharing.share([boardId])
+                  : undefined
+              }
             />
-          ) : null}
-          <View
-            accessibilityElementsHidden={isEditorPresented || isSelectingImages}
-            className="absolute inset-0"
-            importantForAccessibility={
-              isEditorPresented || isSelectingImages ? 'no-hide-descendants' : 'auto'
-            }
-            pointerEvents={isEditorPresented || isSelectingImages ? 'none' : 'auto'}
-          >
-            {canvas}
-          </View>
-          {showBoardChrome && !isSelectingImages && isImmersiveFocus ? (
+          ) : (
             <PaintingFocusChrome
               boardTitle={boardTitle}
               groupFileEntryIds={focusedNode?.painting?.files.output}
+              onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
               image={focusedNode?.status.kind === 'ready' ? focusedImage : undefined}
-              immersive
               onBack={onClose}
               onDelete={focusedPainting ? confirmDeleteNode : undefined}
               onOpenOverview={boardId ? openCanvas : undefined}
-              onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
               onShowInfo={
                 focusedPainting ? () => setInspectedPaintingId(focusedPainting.id) : undefined
               }
               onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
             />
-          ) : null}
-          {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
-            <Animated.View
-              className="absolute right-0 bottom-0 left-0 gap-2 px-4"
-              pointerEvents="box-none"
-              style={overlayStyle}
-            >
-              {(focusedNode?.images.length ?? 0) > 1 && !hasAnnotations ? (
-                <ContentStack align="end" pointerEvents="none">
-                  <View className="rounded-full bg-constant-black/55 px-3 py-1">
-                    <Text className="text-constant-white text-xs">
-                      {imageIndex + 1} / {focusedNode?.images.length}
-                    </Text>
-                  </View>
-                </ContentStack>
-              ) : null}
-              {hasAnnotations ? (
-                <Inline align="stretch" gap="snug" justify="center" wrap>
-                  <AnnotationChip
-                    label={t('painting.focus.wholeImage')}
-                    onPress={() => annotation.selectAnnotation(null)}
-                    selected={annotation.selectedId === null}
-                  />
-                  {annotation.annotations.map((item) => (
-                    <AnnotationChip
-                      hasText={item.text.trim().length > 0}
-                      key={item.id}
-                      label={t('painting.editor.annotation', { number: item.id })}
-                      onPress={() => annotation.selectAnnotation(item.id)}
-                      selected={annotation.selectedId === item.id}
-                    />
-                  ))}
-                </Inline>
-              ) : (
-                <PaintingLineageStrip
-                  childNodes={childNodes}
-                  current={focusedNode}
-                  onFocus={(nodeId) => focusNode(nodeId)}
-                  onPreview={setPreviewNodeId}
-                  parents={parents}
+          )
+        ) : null}
+        {/* iOS toolbar composition forces the native header visible while mounted. */}
+        <Stack.Screen
+          options={{ headerShown: isSelectingImages || (showBoardChrome && !isImmersiveFocus) }}
+        />
+        {isSelectingImages ? (
+          <PaintingImageSelection
+            fileIds={imageIds}
+            initialId={mode === 'focus' ? focusedImage?.fileEntryId : undefined}
+            onClose={() => setIsSelectingImages(false)}
+            onShare={(ids) => {
+              setIsSelectingImages(false);
+              void imageSharing.share(ids);
+            }}
+          />
+        ) : null}
+        <MediaWorkspace.Canvas blocked={isEditorPresented || isSelectingImages}>
+          {canvas}
+        </MediaWorkspace.Canvas>
+        {showBoardChrome && !isSelectingImages && isImmersiveFocus ? (
+          <PaintingFocusChrome
+            boardTitle={boardTitle}
+            groupFileEntryIds={focusedNode?.painting?.files.output}
+            image={focusedNode?.status.kind === 'ready' ? focusedImage : undefined}
+            immersive
+            onBack={onClose}
+            onDelete={focusedPainting ? confirmDeleteNode : undefined}
+            onOpenOverview={boardId ? openCanvas : undefined}
+            onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
+            onShowInfo={
+              focusedPainting ? () => setInspectedPaintingId(focusedPainting.id) : undefined
+            }
+            onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
+          />
+        ) : null}
+        {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
+          <MediaWorkspace.Controls>
+            {focusedNode && focusedNode.images.length > 1 && !hasAnnotations ? (
+              <MediaWorkspace.Counter position={imageIndex + 1} count={focusedNode.images.length} />
+            ) : null}
+            {hasAnnotations ? (
+              <Inline align="stretch" gap="snug" justify="center" wrap>
+                <MediaWorkspace.AnnotationChip
+                  label={t('painting.focus.wholeImage')}
+                  onPress={() => annotation.selectAnnotation(null)}
+                  selected={annotation.selectedId === null}
                 />
-              )}
-            </Animated.View>
-          ) : null}
-          <View
-            accessibilityElementsHidden={isSelectingImages}
-            importantForAccessibility={isSelectingImages ? 'no-hide-descendants' : 'auto'}
-            pointerEvents={isSelectingImages ? 'none' : 'box-none'}
-            className="absolute inset-0"
-            style={{ opacity: isSelectingImages ? 0 : 1 }}
-          >
-            <ComposerDock
-              layoutMode="expandable"
-              onHeightChange={(height) => dockHeight.set(height)}
-            >
+                {annotation.annotations.map((item) => (
+                  <MediaWorkspace.AnnotationChip
+                    hasText={item.text.trim().length > 0}
+                    key={item.id}
+                    label={t('painting.editor.annotation', { number: item.id })}
+                    onPress={() => annotation.selectAnnotation(item.id)}
+                    selected={annotation.selectedId === item.id}
+                  />
+                ))}
+              </Inline>
+            ) : (
+              <PaintingLineageStrip
+                childNodes={childNodes}
+                current={focusedNode}
+                onFocus={(nodeId) => focusNode(nodeId)}
+                onPreview={setPreviewNodeId}
+                parents={parents}
+              />
+            )}
+          </MediaWorkspace.Controls>
+        ) : null}
+        <MediaWorkspace.Dock
+          hidden={isSelectingImages}
+          renderDock={(onHeightChange) => (
+            <ComposerDock layoutMode="expandable" onHeightChange={onHeightChange}>
               <PaintingWorkspaceInput
                 headerBanner={
                   editingRetryTarget ? (
-                    <View className="rounded-full shadow-sm">
-                      <Surface shape="pill" testID="painting-retry-banner">
-                        <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
-                          <Inline gap="snug" size="remaining">
-                            <Glyph icon={PencilIcon} size="caption" tone="muted" fixed />
-                            <Typography.Caption
-                              emphasis="medium"
-                              fit="compress"
-                              tone="default"
-                              numberOfLines={1}
-                            >
-                              {t('painting.status.editingFailed')}
-                            </Typography.Caption>
-                          </Inline>
-                          <Button
-                            accessibilityLabel={t('common.close')}
-                            icon={<Glyph icon={XIcon} tone="muted" />}
-                            onPress={() => setEditingRetryTarget(null)}
-                            shape="pill"
-                            size="xs"
-                            testID="painting-retry-banner-dismiss"
-                            variant="ghost"
-                          />
-                        </View>
-                      </Surface>
-                    </View>
+                    <Composer.EditingBanner
+                      title={t('painting.status.editingFailed')}
+                      cancelLabel={t('common.close')}
+                      onCancel={() => setEditingRetryTarget(null)}
+                      cancelTestID="painting-retry-banner-dismiss"
+                      testID="painting-retry-banner"
+                    />
                   ) : undefined
                 }
                 onCancel={handleCancel}
@@ -991,9 +875,9 @@ function PaintingBoardContent({
                 status={mode === 'focus' && isGenerating && !isAwaitingNode ? 'generating' : 'idle'}
               />
             </ComposerDock>
-          </View>
-        </View>
-      </ScopedTheme>
+          )}
+        />
+      </MediaWorkspace>
       {inspectedPainting ? (
         <PaintingGenerationInfoSheet
           modelName={inspectedModelName}
@@ -1038,42 +922,6 @@ function defaultBoardFocus(
   }
   const latest = board.paintings.at(-1);
   return latest ? { imageIndex: 0, nodeId: paintingNodeId(latest.id) } : null;
-}
-
-function AnnotationChip({
-  hasText = false,
-  label,
-  onPress,
-  selected,
-}: {
-  hasText?: boolean;
-  label: string;
-  onPress: () => void;
-  selected: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      className={
-        selected
-          ? 'h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-foreground px-3.5'
-          : 'h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-card/95 px-3.5 active:opacity-70'
-      }
-      onPress={onPress}
-    >
-      {hasText ? (
-        <View
-          className={
-            selected ? 'size-1.5 rounded-full bg-background' : 'size-1.5 rounded-full bg-primary'
-          }
-        />
-      ) : null}
-      <Typography.Compact emphasis="medium" tone={selected ? 'inverse' : 'card'}>
-        {label}
-      </Typography.Compact>
-    </Pressable>
-  );
 }
 
 function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackContextInput {

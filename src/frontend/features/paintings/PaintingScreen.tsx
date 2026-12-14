@@ -1,11 +1,8 @@
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
-import { ContentState, Spinner } from '@cherrystudio/ui/components';
+import { ContentState, Spinner, SurfaceStatusBar } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { usePainting } from '@/frontend/data/paintings/usePaintings';
@@ -22,7 +19,6 @@ import { PaintingBoardWorkspace } from './components/PaintingBoardWorkspace';
  */
 export function PaintingScreen() {
   const { t } = useTranslation();
-  const { theme } = useUniwind();
   const router = useRouter();
   // Screen-scoped rather than `router.setParams`: the receipt can land after
   // the user has already navigated away, and the router's version would write
@@ -100,7 +96,7 @@ export function PaintingScreen() {
 
   return (
     <PageContainer flex gutter="none" surface="background">
-      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <SurfaceStatusBar />
       {content}
     </PageContainer>
   );

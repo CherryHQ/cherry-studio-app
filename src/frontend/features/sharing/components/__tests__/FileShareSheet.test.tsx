@@ -8,8 +8,31 @@ import { FileShareSheet } from '../FileShareSheet';
 
 let mockConvertFormat: string | undefined;
 
+jest.mock('../../../../../../packages/ui/src/components/card-stack', () => ({
+  get CardStack() {
+    return jest.requireMock('@cherrystudio/ui/components').CardStack;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/image', () => ({
+  get Image() {
+    return jest.requireMock('@cherrystudio/ui/components').Image;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
-  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  ExportPreview: {
+    ...jest.requireActual('@cherrystudio/ui/components').ExportPreview,
+    Sheet: ({
+      children,
+      formatControls,
+    }: {
+      children: (inset: number) => unknown;
+      formatControls?: unknown;
+    }) => {
+      const { createElement } = jest.requireActual('react');
+      return createElement('ShareSheetHost', { formatControls }, children(0));
+    },
+  },
   // CardStack retains its foreground slot when the index changes.
   CardStack: ({ index, renderItem, items, onIndexChange, surface }: CardStackProps<unknown>) => {
     const { createElement } = jest.requireActual('react');
@@ -31,24 +54,10 @@ jest.mock('@/frontend/appShell/sharing/preview', () => ({
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   ...jest.requireActual('@/frontend/components/FileEntryPreview/utils/fileEntryPresentation'),
-  ...jest.requireActual('@/frontend/components/FileEntryPreview/PreviewImage'),
   LoadedFileEntryPreview: (props: object) =>
     jest.requireActual('react').createElement('LoadedFileEntryPreview', props),
 }));
 jest.mock('../../hooks/useShareDelivery', () => ({ useShareDelivery: () => ({}) }));
-jest.mock('../ShareSheet', () => ({
-  ShareSheet: ({
-    children,
-    formatControls,
-  }: {
-    children: (inset: number) => unknown;
-    formatControls?: unknown;
-  }) => {
-    const { createElement } = jest.requireActual('react');
-    return createElement('ShareSheetHost', { formatControls }, children(0));
-  },
-}));
-
 function makeRequest(
   files: ResolvedFile[],
   allowConversion = false,

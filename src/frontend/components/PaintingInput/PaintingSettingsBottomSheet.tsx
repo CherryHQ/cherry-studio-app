@@ -1,47 +1,20 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
 import {
-  BottomSheet,
   Button,
-  DisclosureChevron,
-  DisclosureContent,
   Input,
+  ParameterSheet,
+  RatioPicker,
   Section,
-  Slider,
   Switch,
   Tabs,
   TextField,
   Typography,
-  Stepper,
-  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { duration, easing } from '@cherrystudio/ui/motion';
-import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import type { TFunction } from 'i18next';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  I18nManager,
-  Keyboard,
-  Platform,
-  Pressable,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import Animated, {
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
 
-import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 import {
   getGifParamConstraints,
   getImageParamFields,
@@ -61,7 +34,6 @@ import {
 } from './imageGenerationLabels';
 import {
   formatCustomSizeValue,
-  isInlineStepperRange,
   isShortInlineTextKey,
   isVisualDimensionField,
   partitionPaintingSettingsFields,
@@ -100,9 +72,6 @@ type FieldOfType<T extends ImageParamField['spec']['type']> = ImageParamField & 
 type FieldActions = Pick<PaintingSettingsBottomSheetProps, 'onValueChange' | 'values'>;
 type RootFieldActions = FieldActions & { onPush: (page: Subpage) => void };
 
-const PAGE_INSET = 24;
-const RATIO_GAP = 8;
-
 export function PaintingSettingsBottomSheet({
   model,
   modeSwitch,
@@ -113,117 +82,37 @@ export function PaintingSettingsBottomSheet({
   values,
 }: PaintingSettingsBottomSheetProps) {
   const { t } = useTranslation();
-  const [stack, setStack] = useState<{ page: Subpage; exiting: boolean; entryId: number } | null>(
-    null,
-  );
-  const [droppedCount, setDroppedCount] = useState(0);
+
   const fields = getImageParamFields(resolvedMode, values);
-  const page = stack?.page;
-  const field = page ? fields.find((candidate) => candidate.key === page.key) : undefined;
-  if (stack && !field) {
-    setStack(null);
-    setDroppedCount((count) => count + 1);
-  }
-  const activeStack = stack && field ? stack : null;
-  const activeSubpage = activeStack && !activeStack.exiting ? activeStack.page : null;
   const gif = getGifParamConstraints(resolvedMode, values);
-  const { onLayout, width } = useLayoutWidth();
-  const reduced = useLiveReducedMotion();
-  const progress = useSharedValue(0);
-  const direction = I18nManager.isRTL ? -1 : 1;
-  const travel = reduced ? 0 : width * direction;
-  const timing = {
-    duration: reduced ? duration.fast : duration.base,
-    easing: easing.settle,
-    // Reduce Motion is handled here as an opacity-only transition.
-    reduceMotion: ReduceMotion.Never,
-  };
-
-  // Both pages share a progress value so a new push can reverse an in-flight pop.
-  const rootStyle = useAnimatedStyle(() => ({
-    opacity: 1 - (reduced ? 1 : 0.6) * progress.get(),
-    transform: [{ translateX: -travel * 0.28 * progress.get() }],
-  }));
-  const subpageStyle = useAnimatedStyle(() => ({
-    opacity: reduced ? progress.get() : 1,
-    transform: [{ translateX: travel * (1 - progress.get()) }],
-  }));
-
-  const push = (nextPage: Subpage) => {
-    setStack((current) => ({
-      page: nextPage,
-      exiting: false,
-      entryId: (current?.entryId ?? 0) + 1,
-    }));
-    progress.set(width > 0 ? withTiming(1, timing) : 1);
-  };
-  const pop = () => {
-    if (!activeStack || activeStack.exiting) return;
-    if (activeStack.page.kind !== 'enum') Keyboard.dismiss();
-    if (reduced || width === 0) {
-      setStack(null);
-      progress.set(width > 0 ? withTiming(0, timing) : 0);
-      return;
-    }
-    const exiting = { ...activeStack, exiting: true };
-    const finish = () => setStack((current) => (current === exiting ? null : current));
-    setStack(exiting);
-    progress.set(
-      withTiming(0, timing, (finished) => {
-        if (finished) scheduleOnRN(finish);
-      }),
-    );
-  };
-
-  useEffect(() => {
-    if (droppedCount > 0) {
-      progress.set(0);
-    }
-  }, [droppedCount, progress]);
-
   return (
-    <BottomSheet
-      avoidKeyboard
-      backAction={
-        activeSubpage ? { accessibilityLabel: t('common.back'), onPress: pop } : undefined
-      }
-      onClose={onDismiss}
-      open
-      size="large"
+    <ParameterSheet<Subpage>
+      backLabel={t('common.back')}
+      title={t('painting.settings.title')}
       testID="painting-settings"
-      title={activeSubpage ? imageParamLabel(t, activeSubpage.key) : t('painting.settings.title')}
-    >
-      <View className="min-h-0 flex-1 overflow-hidden" onLayout={onLayout}>
-        <Animated.View
-          accessibilityElementsHidden={activeSubpage !== null}
-          className="min-h-0 flex-1"
-          importantForAccessibility={activeSubpage ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={activeSubpage ? 'none' : 'auto'}
-          style={rootStyle}
-        >
-          <PaintingSettingsRootPage
-            fields={fields}
-            gif={gif}
-            model={model}
-            modeSwitch={modeSwitch}
-            onPush={push}
-            onReset={onReset}
-            onValueChange={onValueChange}
-            resolvedMode={resolvedMode}
-            values={values}
-          />
-        </Animated.View>
-        {stack && page && field ? (
-          <Animated.View
-            accessibilityElementsHidden={activeSubpage === null}
-            className="absolute inset-0 bg-background dark:bg-popover"
-            importantForAccessibility={activeSubpage ? 'auto' : 'no-hide-descendants'}
-            key={page.key}
-            pointerEvents={activeSubpage ? 'auto' : 'none'}
-            style={subpageStyle}
-          >
-            <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
-            {page.kind === 'enum' && field.spec.type === 'enum' ? (
+      onDismiss={onDismiss}
+      renderRoot={(push) => (
+        <PaintingSettingsRootPage
+          fields={fields}
+          gif={gif}
+          model={model}
+          modeSwitch={modeSwitch}
+          onPush={push}
+          onReset={onReset}
+          onValueChange={onValueChange}
+          resolvedMode={resolvedMode}
+          values={values}
+        />
+      )}
+      renderPage={(page, { push, pop, entryId }) => {
+        const field = fields.find((candidate) => candidate.key === page.key);
+        if (!field) return;
+        const title = imageParamLabel(t, page.key);
+        if (page.kind === 'enum' && field.spec.type === 'enum') {
+          return {
+            title,
+            editing: false,
+            content: (
               <EnumSelectionPage
                 customSize={pairedCustomSize(field.key, fields, gif)}
                 field={{ key: field.key, spec: field.spec }}
@@ -232,18 +121,30 @@ export function PaintingSettingsBottomSheet({
                 onValueChange={onValueChange}
                 values={values}
               />
-            ) : null}
-            {page.kind === 'customSize' && field.spec.type === 'size' ? (
+            ),
+          };
+        }
+        if (page.kind === 'customSize' && field.spec.type === 'size') {
+          return {
+            title,
+            editing: true,
+            content: (
               <CustomSizeSubpage
                 field={{ key: field.key, spec: field.spec }}
-                key={stack.entryId}
+                key={entryId}
                 onDone={pop}
                 onValueChange={onValueChange}
                 pairedKey={page.pairedKey}
                 values={values}
               />
-            ) : null}
-            {page.kind === 'text' && field.spec.type === 'text' ? (
+            ),
+          };
+        }
+        if (page.kind === 'text' && field.spec.type === 'text') {
+          return {
+            title,
+            editing: true,
+            content: (
               <TextEditSubpage
                 field={{ key: field.key, spec: field.spec }}
                 onDone={pop}
@@ -251,11 +152,11 @@ export function PaintingSettingsBottomSheet({
                 resolvedMode={resolvedMode}
                 values={values}
               />
-            ) : null}
-          </Animated.View>
-        ) : null}
-      </View>
-    </BottomSheet>
+            ),
+          };
+        }
+      }}
+    />
   );
 }
 
@@ -322,13 +223,9 @@ function PaintingSettingsRootPage({
   };
 
   return (
-    <ScrollView
-      contentContainerClassName="gap-2 pt-3 pb-6"
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
+    <ParameterSheet.Form>
       {model ? (
-        <NavigationRow
+        <ParameterSheet.NavigationRow
           label={t('painting.settings.model')}
           leading={model.icon}
           onPress={model.onPress}
@@ -337,7 +234,7 @@ function PaintingSettingsRootPage({
         />
       ) : null}
       {modeSwitch ? (
-        <View className="px-6 py-1">
+        <ParameterSheet.Mode>
           <Tabs
             items={[
               {
@@ -355,55 +252,33 @@ function PaintingSettingsRootPage({
             testID="painting-settings-mode-tabs"
             value={modeSwitch.value}
           />
-        </View>
+        </ParameterSheet.Mode>
       ) : null}
       {visibleTopFields.map(renderField)}
       {primaryFields.length > 0 && advancedFields.length > 0 ? (
-        <View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showAdvanced }}
-            className="min-h-11 flex-row items-center justify-between gap-3 border-border-subtle border-t px-6 active:opacity-70"
-            onPress={() => setIsAdvancedOpen(!showAdvanced)}
-            testID="painting-settings-advanced-toggle"
-          >
-            <Inline gap="compact" size="remaining" wrap>
-              <Typography.Compact emphasis="medium">
-                {t('painting.settings.advanced')}
-              </Typography.Compact>
-              {hasInvalidAdvanced ? (
-                <Typography.Caption tone="destructive">
-                  {t('painting.settings.needsFix')}
-                </Typography.Caption>
-              ) : modifiedAdvancedCount > 0 ? (
-                <Typography.Caption>
-                  {t('painting.settings.modifiedCount', { count: modifiedAdvancedCount })}
-                </Typography.Caption>
-              ) : null}
-            </Inline>
-            <DisclosureChevron expanded={showAdvanced} />
-          </Pressable>
-          <DisclosureContent animateOnMount={false}>
-            {showAdvanced ? (
-              <View className="gap-2 pt-2">{advancedFields.map(renderField)}</View>
-            ) : null}
-          </DisclosureContent>
-        </View>
+        <ParameterSheet.Advanced
+          expanded={showAdvanced}
+          label={t('painting.settings.advanced')}
+          error={hasInvalidAdvanced ? t('painting.settings.needsFix') : undefined}
+          detail={
+            modifiedAdvancedCount > 0
+              ? t('painting.settings.modifiedCount', { count: modifiedAdvancedCount })
+              : undefined
+          }
+          onPress={() => setIsAdvancedOpen(!showAdvanced)}
+          testID="painting-settings-advanced-toggle"
+        >
+          {advancedFields.map(renderField)}
+        </ParameterSheet.Advanced>
       ) : null}
       {onReset && (hasModifiedValues || hasInvalidDraft) ? (
-        <View className="items-center pt-1">
-          <Button
-            icon={<RotateCcwIcon />}
-            onPress={onReset}
-            size="sm"
-            testID="painting-settings-reset"
-            variant="ghost"
-          >
-            <Button.Label>{t('painting.settings.reset')}</Button.Label>
-          </Button>
-        </View>
+        <ParameterSheet.Reset
+          label={t('painting.settings.reset')}
+          onPress={onReset}
+          testID="painting-settings-reset"
+        />
       ) : null}
-    </ScrollView>
+    </ParameterSheet.Form>
   );
 }
 
@@ -432,13 +307,13 @@ function PaintingSettingField({
   switch (spec.type) {
     case 'switch':
       return (
-        <FieldRow label={label} testID={testID}>
+        <ParameterSheet.Field label={label} testID={testID}>
           <Switch
             accessibilityLabel={label}
             onValueChange={(selected) => onValueChange(key, selected)}
             value={Boolean(value ?? spec.default)}
           />
-        </FieldRow>
+        </ParameterSheet.Field>
       );
     case 'enum': {
       const options = enumOptions(spec, customSize);
@@ -454,14 +329,14 @@ function PaintingSettingField({
       return (
         <ContentStack gap="tight">
           {isFixed ? (
-            <FieldRow label={label} testID={testID}>
+            <ParameterSheet.Field label={label} testID={testID}>
               <Typography.Description align="right" fit="compress">
                 {display}
               </Typography.Description>
-            </FieldRow>
+            </ParameterSheet.Field>
           ) : isVisualDimension ? (
-            <RatioStrip
-              fieldKey={key}
+            <RatioPicker
+              testID={`painting-setting-ratio-strip-${key}`}
               label={label}
               onSelect={(option) => {
                 if (
@@ -474,11 +349,17 @@ function PaintingSettingField({
                 }
                 onValueChange(key, option);
               }}
-              options={options}
-              selected={current}
+              cards={options.map((option) => ({
+                option,
+                label: optionRatioLabel(key, option) ?? settingsOptionLabel(t, key, option),
+                pixels: pixelSizeLabel(key, option),
+                ratio: parseImageRatio(option),
+                testID: `painting-setting-ratio-${key}-${option}`,
+              }))}
+              selected={typeof current === 'string' ? current : undefined}
             />
           ) : (
-            <NavigationRow
+            <ParameterSheet.NavigationRow
               label={label}
               onPress={() => onPush({ kind: 'enum', key })}
               testID={testID}
@@ -489,9 +370,15 @@ function PaintingSettingField({
             <CustomSizeRow field={customSize} onPush={onPush} values={values} />
           ) : null}
           {gifHint ? (
-            <GifFormatHint
+            <ParameterSheet.Hint
               onPress={() => onPush({ kind: 'enum', key: 'outputFormat' })}
-              type={gifHint}
+              label={
+                gifHint === 'size'
+                  ? t('painting.settings.gifSizeHint')
+                  : t('painting.settings.gifBackgroundHint')
+              }
+              actionLabel={t('painting.settings.changeFormat')}
+              testID={`painting-setting-gif-format-hint-${gifHint}`}
             />
           ) : null}
         </ContentStack>
@@ -499,50 +386,26 @@ function PaintingSettingField({
     }
     case 'range': {
       const numericValue = Number(value ?? spec.default ?? spec.min);
-      if (spec.max <= spec.min || isInlineStepperRange(spec)) {
-        return (
-          <FieldRow label={label} testID={testID}>
-            {spec.max <= spec.min ? (
-              <Typography.Description format="numeric">{spec.min}</Typography.Description>
-            ) : (
-              <Stepper
-                decreaseLabel={t('painting.settings.decrease', { label })}
-                decreaseTestID={`painting-setting-stepper-dec-${key}`}
-                increaseLabel={t('painting.settings.increase', { label })}
-                increaseTestID={`painting-setting-stepper-inc-${key}`}
-                min={spec.min}
-                max={spec.max}
-                step={spec.step}
-                onValueChange={(next) => onValueChange(key, next)}
-                value={numericValue}
-              />
-            )}
-          </FieldRow>
-        );
-      }
       return (
-        <View className="gap-1 px-6 py-1">
-          <Inline gap="item" justify="between">
-            <Typography.Compact emphasis="medium" fit="compress">
-              {label}
-            </Typography.Compact>
-            <Typography.Description format="numeric">{numericValue}</Typography.Description>
-          </Inline>
-          <Slider
-            accessibilityLabel={label}
-            max={spec.max}
-            min={spec.min}
-            onValueChange={(nextValue) => onValueChange(key, nextValue)}
-            step={spec.step ?? 1}
-            value={numericValue}
-          />
-        </View>
+        <ParameterSheet.Range
+          label={label}
+          testID={testID}
+          decreaseLabel={t('painting.settings.decrease', { label })}
+          decreaseTestID={`painting-setting-stepper-dec-${key}`}
+          increaseLabel={t('painting.settings.increase', { label })}
+          increaseTestID={`painting-setting-stepper-inc-${key}`}
+          min={spec.min}
+          max={spec.max}
+          step={spec.step}
+          onValueChange={(next) => onValueChange(key, next)}
+          value={numericValue}
+        />
       );
     }
     case 'text': {
       const textInvalid = !isTextFieldValid({ key, spec }, value, resolvedMode);
       return (
-        <NavigationRow
+        <ParameterSheet.NavigationRow
           invalid={textInvalid}
           label={label}
           onPress={() => onPush({ kind: 'text', key })}
@@ -560,229 +423,6 @@ function PaintingSettingField({
     case 'size':
       return <CustomSizeRow field={{ key, spec }} onPush={onPush} values={values} />;
   }
-}
-
-function FieldRow({
-  children,
-  label,
-  testID,
-}: {
-  children: ReactNode;
-  label: string;
-  testID: string;
-}) {
-  return (
-    <View className="min-h-11 flex-row items-center justify-between gap-3 px-6" testID={testID}>
-      <Typography.Compact emphasis="medium" fit="compress">
-        {label}
-      </Typography.Compact>
-      {children}
-    </View>
-  );
-}
-
-function NavigationRow({
-  invalid,
-  label,
-  leading,
-  onPress,
-  testID,
-  value,
-}: {
-  invalid?: boolean;
-  label: string;
-  leading?: ReactNode;
-  onPress: () => void;
-  testID: string;
-  value: string;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={`${label}: ${value}`}
-      accessibilityRole="button"
-      className="min-h-11 flex-row items-center gap-3 px-6 py-1 active:opacity-70"
-      onPress={onPress}
-      testID={testID}
-    >
-      <Text className="max-w-[48%] shrink font-medium text-foreground text-sm">{label}</Text>
-      <Inline gap="compact" justify="end" size="remaining">
-        {leading}
-        <Text
-          className={
-            invalid
-              ? 'min-w-0 shrink text-right text-destructive text-sm'
-              : 'min-w-0 shrink text-right text-muted-foreground text-sm'
-          }
-        >
-          {value}
-        </Text>
-        <Glyph icon={ChevronRightIcon} tone="muted" fixed />
-      </Inline>
-    </Pressable>
-  );
-}
-
-function GifFormatHint({ onPress, type }: { onPress: () => void; type: 'size' | 'background' }) {
-  const { t } = useTranslation();
-  return (
-    <View className="flex-row flex-wrap items-center gap-x-2 px-6">
-      <Typography.Caption fit="compress">
-        {type === 'size'
-          ? t('painting.settings.gifSizeHint')
-          : t('painting.settings.gifBackgroundHint')}
-      </Typography.Caption>
-      <Pressable
-        accessibilityRole="button"
-        className="min-h-8 flex-row items-center gap-1 rounded-full bg-secondary px-2.5 active:opacity-70"
-        onPress={onPress}
-        testID={`painting-setting-gif-format-hint-${type}`}
-      >
-        <Typography.Caption emphasis="medium" tone="default">
-          {t('painting.settings.changeFormat')}
-        </Typography.Caption>
-        <Glyph icon={ChevronRightIcon} size="indicator" tone="muted" fixed />
-      </Pressable>
-    </View>
-  );
-}
-
-function RatioStrip({
-  fieldKey,
-  label,
-  onSelect,
-  options,
-  selected,
-}: {
-  fieldKey: CanonicalParamKey;
-  label: string;
-  onSelect: (option: string) => void;
-  options: readonly string[];
-  selected: unknown;
-}) {
-  const { t } = useTranslation();
-  const scroller = useRef<ScrollViewInstance>(null);
-  const offset = useRef(0);
-  const reduced = useLiveReducedMotion();
-  const { onLayout, width: viewportWidth } = useLayoutWidth();
-  const { onLayout: onTextLayout, width: textWidth } = useLayoutWidth();
-  const cards = options.map((option) => ({
-    label: optionRatioLabel(fieldKey, option) ?? settingsOptionLabel(t, fieldKey, option),
-    option,
-    pixels: pixelSizeLabel(fieldKey, option),
-  }));
-  const hasPixels = cards.some(({ pixels }) => pixels !== undefined);
-  const cardWidth = Math.max(hasPixels ? 96 : 72, Math.ceil(textWidth) + 20);
-  const selectedIndex = cards.findIndex(({ option }) => option === selected);
-  const cardCount = cards.length;
-
-  useEffect(() => {
-    if (selectedIndex < 0 || viewportWidth === 0) return;
-    // Android scroll offsets are physical. iOS exposes logical offsets in RTL.
-    const index =
-      I18nManager.isRTL && Platform.OS === 'android'
-        ? cardCount - 1 - selectedIndex
-        : selectedIndex;
-    const start = PAGE_INSET + index * (cardWidth + RATIO_GAP);
-    const end = start + cardWidth;
-    const currentOffset = offset.current;
-    if (start < currentOffset || end > currentOffset + viewportWidth) {
-      const x = start < currentOffset ? start : end - viewportWidth;
-      scroller.current?.scrollTo({ x, animated: !reduced });
-    }
-  }, [cardCount, cardWidth, reduced, selectedIndex, viewportWidth]);
-
-  return (
-    <View className="gap-2 py-1">
-      <Text className="px-6 font-medium text-foreground text-sm">{label}</Text>
-      <View
-        accessibilityElementsHidden
-        className="absolute start-0 top-0 items-start opacity-0"
-        importantForAccessibility="no-hide-descendants"
-        onLayout={onTextLayout}
-        pointerEvents="none"
-      >
-        {cards.map(({ label: ratio, option, pixels }) => (
-          <View key={option}>
-            <Text className="font-semibold text-sm tabular-nums">{ratio}</Text>
-            {pixels ? <Text className="text-xs tabular-nums">{pixels}</Text> : null}
-          </View>
-        ))}
-      </View>
-      <ScrollView
-        contentContainerStyle={styles.ratioContent}
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        onLayout={onLayout}
-        onScroll={(event) => {
-          offset.current = event.nativeEvent.contentOffset.x;
-        }}
-        ref={scroller}
-        scrollEventThrottle={16}
-        showsHorizontalScrollIndicator={false}
-        testID={`painting-setting-ratio-strip-${fieldKey}`}
-      >
-        {cards.map(({ label: ratioLabel, option, pixels }) => {
-          const isSelected = option === selected;
-          const ratio = parseImageRatio(option);
-          return (
-            <Pressable
-              accessibilityLabel={pixels ? `${ratioLabel} · ${pixels}` : ratioLabel}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              className={
-                isSelected
-                  ? 'items-center gap-1 rounded-xl border-2 border-border-selected bg-secondary px-2 py-2 active:opacity-70'
-                  : 'items-center gap-1 rounded-xl border border-border p-2.5 active:opacity-70'
-              }
-              key={option}
-              onPress={() => onSelect(option)}
-              style={{ width: cardWidth }}
-              testID={`painting-setting-ratio-${fieldKey}-${option}`}
-            >
-              <View className="size-10 items-center justify-center">
-                <View
-                  className={
-                    ratio
-                      ? isSelected
-                        ? 'rounded-sm bg-foreground'
-                        : 'rounded-sm border border-foreground/25 bg-foreground/10'
-                      : isSelected
-                        ? 'size-6 rounded-sm border-2 border-dashed border-foreground'
-                        : 'size-6 rounded-sm border border-dashed border-foreground/40'
-                  }
-                  style={ratio ? ratioShapeSize(ratio, 24 * 24, 34) : undefined}
-                />
-              </View>
-              <ContentStack align="center">
-                <Text
-                  className={
-                    isSelected
-                      ? 'font-semibold text-foreground text-sm tabular-nums'
-                      : 'font-medium text-foreground text-sm tabular-nums'
-                  }
-                >
-                  {ratioLabel}
-                </Text>
-                {pixels ? <Typography.Caption format="numeric">{pixels}</Typography.Caption> : null}
-              </ContentStack>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-    </View>
-  );
-}
-
-/** Equal-area rectangles keep common ratios equally prominent within the shape stage. */
-function ratioShapeSize(
-  ratio: { height: number; width: number },
-  area: number,
-  maxSide: number,
-): { height: number; width: number } {
-  const width = Math.sqrt((area * ratio.width) / ratio.height);
-  const height = area / width;
-  const scale = Math.min(1, maxSide / width, maxSide / height);
-  return { height: Math.max(8, height * scale), width: Math.max(8, width * scale) };
 }
 
 function EnumSelectionPage({
@@ -810,12 +450,7 @@ function EnumSelectionPage({
   };
 
   return (
-    <ScrollView
-      contentContainerClassName="pt-2 pb-6"
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      testID={`painting-setting-options-${field.key}`}
-    >
+    <ParameterSheet.Form variant="options" testID={`painting-setting-options-${field.key}`}>
       <Section variant="plain">
         {field.spec.default === undefined && !options.includes('auto') ? (
           <Section.RadioItem
@@ -835,7 +470,7 @@ function EnumSelectionPage({
           />
         ))}
       </Section>
-    </ScrollView>
+    </ParameterSheet.Form>
   );
 }
 
@@ -849,7 +484,7 @@ function CustomSizeRow({
   const fallback =
     !width && !height ? t('painting.settings.notSet') : t('painting.settings.needsFix');
   return (
-    <NavigationRow
+    <ParameterSheet.NavigationRow
       invalid={!formatted}
       label={imageParamLabel(t, field.key)}
       onPress={() =>
@@ -893,11 +528,7 @@ function CustomSizeSubpage({
     onDone();
   };
   return (
-    <ScrollView
-      contentContainerClassName="gap-4 p-6"
-      keyboardShouldPersistTaps="handled"
-      testID="painting-setting-custom-size-page"
-    >
+    <ParameterSheet.Form variant="editor" testID="painting-setting-custom-size-page">
       <TextField invalid={width.trim() !== '' && !isWidthValid}>
         <TextField.Label>{t('painting.settings.width')}</TextField.Label>
         <Input
@@ -926,7 +557,7 @@ function CustomSizeSubpage({
       <Button disabled={!formatted} onPress={commit} testID="painting-setting-custom-size-done">
         <Button.Label>{t('common.done')}</Button.Label>
       </Button>
-    </ScrollView>
+    </ParameterSheet.Form>
   );
 }
 
@@ -948,11 +579,7 @@ function TextEditSubpage({
   const invalid = !isTextFieldValid(field, value, resolvedMode);
   const multiline = field.spec.multiline;
   return (
-    <ScrollView
-      contentContainerClassName="gap-4 p-6"
-      keyboardShouldPersistTaps="handled"
-      testID={`painting-setting-text-page-${field.key}`}
-    >
+    <ParameterSheet.Form variant="editor" testID={`painting-setting-text-page-${field.key}`}>
       <TextField invalid={invalid}>
         <TextField.Label>{label}</TextField.Label>
         <Input
@@ -983,7 +610,7 @@ function TextEditSubpage({
           <Button.Label>{t('common.done')}</Button.Label>
         </Button>
       </Inline>
-    </ScrollView>
+    </ParameterSheet.Form>
   );
 }
 
@@ -1079,7 +706,3 @@ function hasInvalidFields(subset: readonly ImageParamField[], values: ImageParam
     definition: { supports },
   });
 }
-
-const styles = StyleSheet.create({
-  ratioContent: { gap: RATIO_GAP, paddingHorizontal: PAGE_INSET },
-});

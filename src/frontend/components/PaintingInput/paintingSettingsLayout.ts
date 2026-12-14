@@ -103,18 +103,6 @@ export function isVisualDimensionField({ spec }: ImageParamField): boolean {
   );
 }
 
-export function isInlineStepperRange(spec: ImageParamField['spec']): boolean {
-  if (spec.type !== 'range') return false;
-  const step = spec.step ?? 1;
-  return (
-    spec.max > spec.min &&
-    step >= 1 &&
-    Number.isInteger(spec.min) &&
-    Number.isInteger(spec.max) &&
-    Math.floor((spec.max - spec.min) / step) + 1 <= 10
-  );
-}
-
 const SHORT_TEXT_KEYS = new Set<CanonicalParamKey>([
   'seed',
   'maxImages',

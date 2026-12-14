@@ -1,12 +1,10 @@
-import ImageOffIcon from '@cherrystudio/app-icons/icons/image-off';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
-import { Button, Typography } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { Button, MediaWorkspace } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { AiFailureDetailSheet } from '@/frontend/components/AiFailure';
 import type { AiFailureSnapshot } from '@/shared/contracts/aiFailure';
@@ -16,24 +14,22 @@ import { paintingFailurePresentation } from '../utils/paintingFailurePresentatio
 /** A stopped image keeps its canvas, which names the failure and brief; recovery sits below. */
 export function PaintingGenerationFailure({
   failure,
-  height,
+  aspectRatio,
   message,
   onEditRetry,
   onRetry,
   onReport,
   prompt,
   status,
-  width,
 }: {
   failure?: AiFailureSnapshot;
-  height: number;
+  aspectRatio: number;
   message?: string;
   onEditRetry?: () => void;
   onRetry?: () => Promise<void>;
   onReport: (destination?: 'feedback' | 'diagnosis') => void;
   prompt: string | undefined;
   status: 'failed' | 'interrupted';
-  width: number;
 }) {
   const { t } = useTranslation();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -54,27 +50,12 @@ export function PaintingGenerationFailure({
   }
 
   return (
-    <ContentStack align="center" gap="panel" size="fullWidth" testID="painting-generation-failure">
-      <View
-        className="items-center justify-center gap-3 overflow-hidden rounded-xl border border-dashed border-border-strong bg-secondary px-8 py-6"
-        style={{ minHeight: height, width }}
-      >
-        <View className="absolute left-4 top-4 size-5 border-l border-t border-border-selected" />
-        <View className="absolute right-4 top-4 size-5 border-r border-t border-border-selected" />
-        <View className="absolute bottom-4 left-4 size-5 border-b border-l border-border-selected" />
-        <View className="absolute bottom-4 right-4 size-5 border-b border-r border-border-selected" />
-        <ImageOffIcon className="size-8 text-foreground-tertiary" strokeWidth={1} />
-        <ContentStack align="center" gap="tight">
-          <Typography.Compact accessibilityRole="header" align="center" emphasis="medium">
-            {t(titleKey)}
-          </Typography.Compact>
-          {prompt ? (
-            <Typography.Description align="center" selectable>
-              {prompt}
-            </Typography.Description>
-          ) : null}
-        </ContentStack>
-      </View>
+    <MediaWorkspace.Failure
+      title={t(titleKey)}
+      aspectRatio={aspectRatio}
+      prompt={prompt}
+      testID="painting-generation-failure"
+    >
       <Inline gap="compact" justify="center" wrap>
         {onRetry ? (
           <Button
@@ -127,6 +108,6 @@ export function PaintingGenerationFailure({
           testID="painting-error-detail"
         />
       ) : null}
-    </ContentStack>
+    </MediaWorkspace.Failure>
   );
 }

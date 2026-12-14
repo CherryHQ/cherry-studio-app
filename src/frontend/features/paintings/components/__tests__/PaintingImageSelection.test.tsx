@@ -34,16 +34,32 @@ jest.mock('expo-router', () => ({ usePreventRemove: jest.fn() }));
 jest.mock('expo-router/react-navigation', () => ({
   useHeaderHeight: () => mockReportedHeaderHeight,
 }));
-jest.mock('@cherrystudio/ui/layout', () => ({
-  ...jest.requireActual('@cherrystudio/ui/layout'),
+jest.mock('../../../../../../packages/ui/src/layout/selection-footer', () => ({
   SelectionFooter: 'SelectionFooter',
 }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));
+jest.mock('../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/selection-indicator', () => ({
+  get SelectionIndicator() {
+    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  get TactilePressable() {
+    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    ImageSelectionGrid: jest.requireActual('@cherrystudio/ui/components').ImageSelectionGrid,
     TactilePressable: 'TactilePressable',
     Button: (props: object) => createElement('Button', props),
     SelectionIndicator: (props: object) => createElement('SelectionIndicator', props),
@@ -71,7 +87,7 @@ jest.mock('@/frontend/components/Selection', () => ({
     return next;
   },
 }));
-jest.mock('@/frontend/hooks/useLayoutWidth', () => ({
+jest.mock('../../../../../../packages/ui/src/layout/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({

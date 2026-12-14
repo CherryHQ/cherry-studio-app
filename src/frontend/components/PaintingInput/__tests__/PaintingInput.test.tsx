@@ -64,12 +64,14 @@ jest.mock('@cherrystudio/ui/components', () => {
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
-    ToolbarLabel: jest.requireActual('@cherrystudio/ui/components').ToolbarLabel,
+    useParameterToolbar: jest.requireActual('@cherrystudio/ui/components').useParameterToolbar,
     Button: Object.assign(children, { Label: children }),
     Composer: {
       Action: children,
       ActionDot: (props: object) => jest.requireActual('react').createElement('ActionDot', props),
       EditorSecondary: children,
+      EditorTrailing: children,
+      HeaderAccessory: children,
       Send: () => null,
       Toolbar: children,
     },
@@ -252,7 +254,7 @@ describe('capability-aware painting input', () => {
     const editor = renderer.root.findByType('composer-editor' as never);
     expect(editor.props).toMatchObject({ active: false, restingTrailingActionCount: 2 });
     const settings = renderer.root.findByProps({ testID: 'painting-workspace-settings-button' });
-    expect(settings.props.className).toContain('size-8');
+    expect(settings.props.variant).toBe('icon');
     expect(settings.props.accessibilityLabel).toBe('painting.settings.open: 3:2');
     act(() => settings.props.onPress());
     expect(renderer.root.findByProps({ testID: 'mock-settings-sheet' })).toBeTruthy();
@@ -291,9 +293,9 @@ describe('capability-aware painting input', () => {
     measureLabel(mockModel.name, 136);
     measureLabel('3:2', 16);
     resize(350);
-    expect(settings().props.className).toContain('h-8');
+    expect(settings().props.variant).toBe('summary');
     resize(255);
-    expect(settings().props.className).toContain('size-8');
+    expect(settings().props.variant).toBe('icon');
     expect(model().props.hideLabel).toBe(false);
     resize(175);
     expect(model().props.hideLabel).toBe(true);

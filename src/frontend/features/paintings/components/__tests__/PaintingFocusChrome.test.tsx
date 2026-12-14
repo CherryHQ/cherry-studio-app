@@ -29,12 +29,21 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('@cherrystudio/app-icons/icons/arrow-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/presentation', () => () => null);
+jest.mock('../../../../../../packages/ui/src/components/menu', () => ({
+  get ActionMenu() {
+    return jest.requireMock('@cherrystudio/ui/components').ActionMenu;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
-    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
-
+    MediaToolbar: jest.requireActual('@cherrystudio/ui/components').MediaToolbar,
     ActionMenu: (props: object) => createElement('ActionMenu', props),
     Surface: (props: object) => createElement('Surface', props),
   };
@@ -43,7 +52,8 @@ jest.mock('@/frontend/appShell/fileExport', () => ({
   useSaveImageToPhotos: () => jest.fn(),
 }));
 jest.mock('@/frontend/appShell/header', () => ({
-  HeaderChrome: (props: object) => jest.requireActual('react').createElement('HeaderChrome', props),
+  HeaderChrome: (props: { titleElement?: unknown }) =>
+    jest.requireActual('react').createElement('HeaderChrome', props, props.titleElement),
   useRouteHeaderLeadingAction: () => mockLeadingAction,
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
@@ -56,10 +66,9 @@ jest.mock('@/frontend/appShell/sharing', () => ({
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   useResolvedFile: () => ({ data: { id: 'file-1' } }),
 }));
-jest.mock('@/frontend/utils/constants', () => ({
-  get isLiquidGlassAvailable() {
-    return mockLiquidGlassAvailable;
-  },
+jest.mock('expo-glass-effect', () => ({
+  isLiquidGlassAvailable: () => mockLiquidGlassAvailable,
+  isGlassEffectAPIAvailable: () => true,
 }));
 
 describe('PaintingFocusChrome', () => {
@@ -126,24 +135,27 @@ describe('PaintingFocusChrome', () => {
     expect(renderer.root.findByProps({ testID: 'painting-focus-more' })).toBeTruthy();
   });
 
-  it('falls back to HeaderChrome and omits bg-card/95 on liquid glass when non-immersive', () => {
-    mockLiquidGlassAvailable = true;
+  it.each([true, false])(
+    'uses the fallback title surface only without system glass (available = %s)',
+    (available) => {
+      mockLiquidGlassAvailable = available;
 
-    act(() => {
-      renderer = create(
-        <PaintingFocusChrome
-          boardTitle="New board"
-          image={undefined}
-          onBack={jest.fn()}
-          onOpenOverview={jest.fn()}
-        />,
-      );
-    });
+      act(() => {
+        renderer = create(
+          <PaintingFocusChrome
+            boardTitle="New board"
+            image={undefined}
+            onBack={jest.fn()}
+            onOpenOverview={jest.fn()}
+          />,
+        );
+      });
 
-    const headerChrome = renderer.root.findByType('HeaderChrome' as never);
-    const titlePressable = headerChrome.props.titleElement.props.children;
-    expect(titlePressable.props.className).not.toContain('bg-card/95');
-  });
+      const headerChrome = renderer.root.findByType('HeaderChrome' as never);
+      const titlePressable = headerChrome.findByType('Pressable' as never);
+      expect(titlePressable.props.className.includes('bg-card/95')).toBe(!available);
+    },
+  );
 
   it('omits save-to-photos for SVG images and includes upscale action when provided', () => {
     const onUpscale = jest.fn();
