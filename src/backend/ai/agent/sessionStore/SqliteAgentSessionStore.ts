@@ -28,7 +28,6 @@ import {
   sqliteSelection,
 } from '@/backend/data/db/readSqliteRows';
 import {
-  agentSubagentTable,
   agentSessionMessageTable,
   agentSessionTable,
   agentTable,
@@ -72,8 +71,7 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
-  isActiveSubagentRun,
-  SubagentTaskSchema,
+  type SubagentRun,
   type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
@@ -108,6 +106,12 @@ import type {
   SaveCompletedMessagePartsInput,
 } from './AgentSessionStore';
 import { finalizeMessageStats } from './messageSettlement';
+import {
+  pendingSubagents,
+  readSubagentTasks,
+  removeDelegationReferences,
+  saveDelegations,
+} from './subagentSessions';
 
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
 const agentSessionSelection = sqliteSelection(getTableColumns(agentSessionTable));
@@ -134,20 +138,14 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     super();
   }
 
-  private async tasksWhere(condition: ReturnType<typeof eq>) {
-    const rows = await this.dbService
-      .getDb()
-      .select({ data: agentSubagentTable.data })
-      .from(agentSubagentTable)
-      .where(condition)
-      .orderBy(asc(agentSubagentTable.createdAt), asc(agentSubagentTable.id));
-    return rows.map(({ data }) => SubagentTaskSchema.parse(JSON.parse(data)));
-  }
-
   readonly subagents = {
-    get: async (id: string) => (await this.tasksWhere(eq(agentSubagentTable.id, id)))[0] ?? null,
+    get: async (id: string) =>
+      (await readSubagentTasks(this.dbService.getDb(), sql`child.id = ${id}`))[0] ?? null,
     list: async (parentId: string, through?: string) => {
-      const tasks = await this.tasksWhere(eq(agentSubagentTable.parentId, parentId));
+      const tasks = await readSubagentTasks(
+        this.dbService.getDb(),
+        sql`child.owner_session_id = ${parentId}`,
+      );
       if (!through || !tasks.length) return tasks;
       // Never bring a private conversation continued on another branch into this one.
       const path = await this.dbService
@@ -169,42 +167,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         );
       return !!row && (UNSETTLED_MESSAGE_STATUSES as readonly string[]).includes(row.status);
     },
-    answerIds: async (parentId: string) => {
-      const rows = await this.dbService
-        .getDb()
-        .select({ id: agentSessionMessageTable.id })
-        .from(agentSubagentTable)
-        .innerJoin(
-          agentSessionMessageTable,
-          eq(agentSessionMessageTable.sessionId, agentSubagentTable.id),
-        )
-        .where(
-          and(
-            eq(agentSubagentTable.parentId, parentId),
-            eq(agentSessionMessageTable.role, 'assistant'),
-          ),
-        );
-      return new Set(rows.map(({ id }) => id));
-    },
-    pending: () => this.tasksWhere(eq(agentSubagentTable.pending, true)),
-    save: async (task: SubagentTask) => {
-      const data = JSON.stringify(SubagentTaskSchema.parse(task));
-      const pending = task.runs.some(isActiveSubagentRun);
-      await this.dbService.withWriteTx(async (tx) => {
-        await tx
-          .insert(agentSubagentTable)
-          .values({
-            id: task.id,
-            parentId: task.parentId,
-            originId: task.originId,
-            callId: task.callId,
-            createdAt: task.createdAt,
-            data,
-            pending,
-          })
-          .onConflictDoUpdate({ target: agentSubagentTable.id, set: { data, pending } });
-      });
-    },
+    pending: () => readSubagentTasks(this.dbService.getDb(), pendingSubagents),
+    save: (task: SubagentTask, changes: readonly SubagentRun[]) =>
+      this.dbService.withWriteTx((tx) => saveDelegations(tx, task, changes)),
   };
 
   async listUnsettledAssistantMessages() {
@@ -373,6 +338,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   async reserveSubmission(input: ReserveSubmissionInput): Promise<ReserveSubmissionResult> {
     return this.dbService.withWriteTx(async (tx) => {
+      if (input.workspaceFolderId) await requireActiveFolder(tx, input.workspaceFolderId);
       const [session] = await tx
         .select({ id: agentSessionTable.id, activeNodeId: agentSessionTable.activeNodeId })
         .from(agentSessionTable)
@@ -1879,16 +1845,15 @@ async function insertSubmission(
   };
 }
 
-// The FK removes a whole task with its first answer. Later answers can be deleted
-// independently, so remove only their private message pairs in the same transaction.
+// Deleting the spawning answer removes the entire child via trigger. A later
+// answer owns just its private turns and their references in that answer.
 async function removeDelegatedTurns(tx: Database, parentId: string, removed: ReadonlySet<string>) {
-  const tasks = await tx
-    .select({ data: agentSubagentTable.data })
-    .from(agentSubagentTable)
-    .where(eq(agentSubagentTable.parentId, parentId));
-  for (const row of tasks) {
-    const task = SubagentTaskSchema.parse(JSON.parse(row.data));
-    if (removed.has(task.originId)) continue;
+  const tasks = await readSubagentTasks(tx, sql`child.owner_session_id = ${parentId}`);
+  for (const task of tasks) {
+    if (removed.has(task.originId)) {
+      await removeDelegationReferences(tx, task, removed);
+      continue;
+    }
     const deleted = task.runs.filter((run) => removed.has(run.originId));
     if (!deleted.length) continue;
     for (const run of deleted) {
@@ -1910,14 +1875,6 @@ async function removeDelegatedTurns(tx: Database, parentId: string, removed: Rea
       await clearCheckpointsFrom(tx, task.id, rows.find((row) => row.role === 'user') ?? rows[0]!);
       await removeTurnRows(tx, task.id, rows);
     }
-    task.runs = task.runs.filter((run) => !removed.has(run.originId));
-    await tx
-      .update(agentSubagentTable)
-      .set({
-        data: JSON.stringify(task),
-        pending: task.runs.some(isActiveSubagentRun),
-      })
-      .where(eq(agentSubagentTable.id, task.id));
     await tx
       .update(agentSessionTable)
       .set({

@@ -1,5 +1,6 @@
 import type {
   SubagentTask,
+  SubagentRun,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -62,6 +63,8 @@ export type ReserveSubmissionInput = ReservedAnswerInput & {
    * continues the Session's selected leaf. The new answer becomes the selected leaf.
    */
   parentMessageId?: string | null;
+  /** A new or delegated turn must still have access to its captured workspace at reservation. */
+  workspaceFolderId?: string;
   /** Answers by further models, reserved in one multi-model sibling group. */
   additionalReplies?: ReservedAnswerInput[];
 };
@@ -75,7 +78,6 @@ export type ReserveAnswerInput = ReservedAnswerInput & {
 export type ReserveInitialSubmissionInput = Omit<ReserveSubmissionInput, 'parentMessageId'> & {
   agentId: string;
   sessionModelId?: ReservedAnswerInput['modelId'];
-  workspaceFolderId?: string;
 };
 
 export type ReserveInitialSubmissionResult = ReserveSubmissionResult & {
@@ -84,7 +86,7 @@ export type ReserveInitialSubmissionResult = ReserveSubmissionResult & {
 
 export type ReserveRetryInput = Omit<
   ReserveSubmissionInput,
-  'parentMessageId' | 'additionalReplies'
+  'parentMessageId' | 'additionalReplies' | 'workspaceFolderId'
 > & {
   /** Recorded prefix the replacement execution keeps; empty restarts the answer. */
   assistantParts: AgentMessagePart[];
@@ -178,9 +180,8 @@ export interface SubagentStore {
   get(id: string): Promise<SubagentTask | null>;
   list(parentId: string, through?: string): Promise<SubagentTask[]>;
   isAnswerOpen(parentId: string, originId: string): Promise<boolean>;
-  answerIds(parentId: string): Promise<ReadonlySet<string>>;
   pending(): Promise<SubagentTask[]>;
-  save(task: SubagentTask): Promise<void>;
+  save(task: SubagentTask, changes: readonly SubagentRun[]): Promise<void>;
 }
 
 /**

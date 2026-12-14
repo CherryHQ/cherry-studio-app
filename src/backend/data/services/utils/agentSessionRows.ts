@@ -28,7 +28,12 @@ const logger = loggerService.withContext('agentSessionRows');
 
 export type AgentSessionViewRow = Omit<
   AgentSessionRow,
-  'lastPos' | 'rootSessionId' | 'familyLastActivityAt'
+  | 'lastPos'
+  | 'rootSessionId'
+  | 'familyLastActivityAt'
+  | 'ownerSessionId'
+  | 'spawnMessageId'
+  | 'spawnToolCallId'
 >;
 
 function toSessionViewInput(row: AgentSessionViewRow) {

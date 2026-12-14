@@ -121,7 +121,7 @@ export class ContentSearchService {
           JOIN agent_session session ON session.id = message.session_id
           LEFT JOIN agent ON agent.id = session.agent_id AND agent.deleted_at IS NULL
           WHERE ${sessionCondition}
-            AND NOT EXISTS (SELECT 1 FROM agent_subagent task WHERE task.id = session.id)
+            AND session.owner_session_id IS NULL
             AND ${agentCondition}
             AND ${createdAtCondition}
             AND ${ftsConditions.length > 0 ? sql.join(ftsConditions, sql` AND `) : sql`1 = 1`}

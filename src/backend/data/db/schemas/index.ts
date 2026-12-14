@@ -7,7 +7,6 @@ import {
   agentSessionToolOutputTable,
 } from './agentSessionMessage';
 import { agentSkillTable } from './agentSkill';
-import { agentSubagentTable } from './agentSubagent';
 import { agentToolBindingTable } from './agentToolBinding';
 import { aiUsageRecordTable } from './aiUsageRecord';
 import { appStateTable } from './appState';
@@ -23,7 +22,6 @@ import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
 import { userProviderTable } from './userProvider';
 
-export { agentSubagentTable } from './agentSubagent';
 export { agentTable } from './agent';
 export type { AgentRow, InsertAgentRow } from './agent';
 export { agentGlobalSkillTable } from './agentGlobalSkill';
@@ -98,7 +96,6 @@ export const schema = {
   agentSkillTable,
   agentToolBindingTable,
   agentSessionTable,
-  agentSubagentTable,
   agentSessionMessagePartTable,
   agentSessionMessageTable,
   agentSessionToolOutputTable,

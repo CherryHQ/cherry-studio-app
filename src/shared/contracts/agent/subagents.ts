@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 
+import { AgentMessageViewSchema } from './views';
+
 export const SubagentCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('start'),
@@ -27,6 +29,8 @@ export const SubagentRunSchema = z.object({
   workspaceFolderId: z.string().nullable().default(null),
   userId: z.uuid(),
   answerId: z.uuid(),
+  /** Projected from the private answer. Absent until its reservation commits. */
+  answerStatus: AgentMessageViewSchema.shape.status.optional(),
   prompt: z.string(),
   state: z.enum(['queued', 'running', 'stopping', 'stopped', 'completed', 'failed', 'interrupted']),
   createdAt: z.number(),

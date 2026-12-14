@@ -1,5 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { type AnySQLiteColumn, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  type AnySQLiteColumn,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
 import { agentTable } from './agent';
@@ -38,6 +45,13 @@ export const agentSessionTable = sqliteTable(
       .notNull()
       .$defaultFn(() => Date.now()),
     ...createUpdateTimestamps,
+    // Private conversations belong to their owner. The message deletion trigger
+    // also removes them when just the spawning answer is deleted.
+    ownerSessionId: text().references((): AnySQLiteColumn => agentSessionTable.id, {
+      onDelete: 'cascade',
+    }),
+    spawnMessageId: text(),
+    spawnToolCallId: text(),
     // Fork provenance (agent-protocol.md "Branching" rule 2). SET NULL, not
     // CASCADE: deleting the source must drop the lineage claim, never the
     // forked Session.
@@ -60,6 +74,12 @@ export const agentSessionTable = sqliteTable(
     familyLastActivityAt: integer('family_last_activity_at').notNull().default(0),
   },
   (t) => [
+    index('agent_session_owner_idx')
+      .on(t.ownerSessionId)
+      .where(sql`${t.ownerSessionId} IS NOT NULL`),
+    uniqueIndex('agent_session_spawn_uniq')
+      .on(t.spawnMessageId, t.spawnToolCallId)
+      .where(sql`${t.spawnMessageId} IS NOT NULL`),
     index('agent_session_agent_id_idx').on(t.agentId),
     index('agent_session_last_activity_at_idx').on(t.lastActivityAt),
     // Mobile loads one expanded sibling list at a time in stable creation order.

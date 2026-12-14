@@ -125,16 +125,14 @@ export class SubagentCoordinator implements SubagentProtocol {
 
   async activity(parentId: string): Promise<SubagentActivity[]> {
     const tasks = await this.deps.tasks.list(parentId);
-    if (!tasks.length) return [];
-    const answers = await this.deps.tasks.answerIds(parentId);
     return tasks.flatMap(({ id, description, runs }) =>
-      runs.map(({ originId, callId, answerId, state }) => ({
+      runs.map(({ originId, callId, answerId, answerStatus, state }) => ({
         id,
         description,
         originId,
         callId,
         answerId,
-        hasAnswer: answers.has(answerId),
+        hasAnswer: answerStatus !== undefined,
         state,
       })),
     );
@@ -178,8 +176,8 @@ export class SubagentCoordinator implements SubagentProtocol {
     };
   }
 
-  private async save(task: SubagentTask) {
-    await this.deps.tasks.save(task);
+  private async save(task: SubagentTask, ...changes: SubagentRun[]) {
+    await this.deps.tasks.save(task, changes);
     const admission = this.admissions.get(task.id);
     if (
       admission &&
@@ -233,6 +231,7 @@ export class SubagentCoordinator implements SubagentProtocol {
         throw new Error('Missing parent answer.');
       if (command.fork && command.model)
         throw new Error('An inherited conversation uses the parent model.');
+      const run = newRun(context, command.prompt);
       const task: SubagentTask = {
         parentId,
         originId,
@@ -242,10 +241,10 @@ export class SubagentCoordinator implements SubagentProtocol {
         description: command.description,
         modelId: command.model ? await this.deps.resolveModel(command.model) : origin.modelId,
         fork: command.fork,
-        runs: [newRun(context, command.prompt)],
+        runs: [run],
       };
       signal.throwIfAborted();
-      await this.save(task);
+      await this.save(task, run);
       return task;
     });
     this.wake();
@@ -261,7 +260,7 @@ export class SubagentCoordinator implements SubagentProtocol {
         (run) => run.originId === originId && run.callId === callId,
       );
       if (index < 0) throw new Error('Task run removed.');
-      if (!isActiveSubagentRun(current.runs[index]!))
+      if (current.runs[index]!.endedAt !== undefined)
         return this.summary({ ...current, runs: current.runs.slice(0, index + 1) });
       await this.wait(task.id, signal);
     }
@@ -306,27 +305,28 @@ export class SubagentCoordinator implements SubagentProtocol {
     const last = task.runs.at(-1)!;
     if (command.action === 'stop') {
       if (!task.runs.some(isActiveSubagentRun)) throw new Error('This task is no longer running.');
-      this.markStopping(task, undefined, key);
+      await this.save(task, ...this.markStopping(task, undefined, key));
     } else {
       if (last.state === 'stopped') throw new Error('The user stopped this task.');
       if (!this.deps.enabled()) throw new Error('Delegation is disabled.');
       if (command.action === 'retry' && !['failed', 'interrupted'].includes(last.state))
         throw new Error('Only an unsuccessful task can be retried.');
-      task.runs.push(newRun(context, command.action === 'retry' ? last.prompt : command.message));
+      const run = newRun(context, command.action === 'retry' ? last.prompt : command.message);
+      task.runs.push(run);
+      await this.save(task, run);
     }
-    await this.save(task);
     return task;
   }
 
   private markStopping(task: SubagentTask, originId?: string, key?: string) {
-    let changed = false;
+    const changed: SubagentRun[] = [];
     for (const run of task.runs) {
       if (originId && run.originId !== originId) continue;
       if (run.state !== 'queued' && run.state !== 'running') continue;
       if (key) run.stopKey = key;
       // A queued run can already have a reserved answer if the app stopped mid-admission.
       run.state = 'stopping';
-      changed = true;
+      changed.push(run);
     }
     return changed;
   }
@@ -341,7 +341,7 @@ export class SubagentCoordinator implements SubagentProtocol {
       const answer = await this.deps.store.getMessage(taskId, answerId);
       if (answer && answer.status !== 'pending' && answer.status !== 'streaming') return;
       run.state = 'stopping';
-      await this.save(task);
+      await this.save(task, run);
     });
     this.wake();
   }
@@ -356,8 +356,10 @@ export class SubagentCoordinator implements SubagentProtocol {
         admission.controller.abort();
     try {
       await this.serial(async () => {
-        for (const task of await this.deps.tasks.list(parentId))
-          if (this.markStopping(task, originId)) await this.save(task);
+        for (const task of await this.deps.tasks.list(parentId)) {
+          const changes = this.markStopping(task, originId);
+          if (changes.length) await this.save(task, ...changes);
+        }
       });
     } finally {
       this.stopping.delete(stop);
@@ -383,11 +385,13 @@ export class SubagentCoordinator implements SubagentProtocol {
           if (generation.aborted || generation !== this.generation) return;
           const current = await this.get(task.id);
           const next = current?.runs.find((item) => item.answerId === run.answerId);
-          if (!current || next?.state !== 'queued') return;
-          if (error && !(await this.deps.store.getMessage(task.id, run.answerId)))
+          if (!current || !next) return;
+          if (error && next.state === 'queued') {
             finish(next, 'failed', error.message);
-          else next.state = 'running';
-          await this.save(current);
+            await this.save(current, next);
+          } else {
+            this.historyChanged(parentId);
+          }
         }),
       )
       .catch((error) => logger.warn('Could not persist subagent admission', { error }))
@@ -417,10 +421,15 @@ export class SubagentCoordinator implements SubagentProtocol {
   ) {
     for (const run of task.runs) {
       if (signal.aborted || signal !== this.generation) return;
-      if (!isActiveSubagentRun(run)) continue;
-      if (this.deps.isIsolated(task.id) || this.deps.isIsolated(task.parentId)) {
+      // A child can settle between admission and the next wake. Acknowledge
+      // its result once, even when the message already reports a terminal status.
+      if (run.endedAt !== undefined) continue;
+      if (
+        isActiveSubagentRun(run) &&
+        (this.deps.isIsolated(task.id) || this.deps.isIsolated(task.parentId))
+      ) {
         finish(run, 'interrupted');
-        await this.save(task);
+        await this.save(task, run);
         continue;
       }
       const answer = await this.deps.store.getMessage(task.id, run.answerId);
@@ -437,25 +446,24 @@ export class SubagentCoordinator implements SubagentProtocol {
         if (!openAnswers.get(run.originId)) {
           if (answer) run.state = 'stopping';
           else finish(run, 'stopped');
-          await this.save(task);
+          await this.save(task, run);
           if (!answer) continue;
         }
       }
       if (!answer) {
         if (run.state !== 'queued') {
           finish(run, run.state === 'stopping' ? 'stopped' : 'interrupted');
-          await this.save(task);
+          await this.save(task, run);
         }
         continue;
       }
       if (answer.status === 'pending' || answer.status === 'streaming') {
         if (run.state === 'stopping' && answer.turnId) await this.deps.stop(task.id, answer.turnId);
-        else if (run.state === 'queued') {
-          run.state = 'running';
-          await this.save(task);
-        }
+        // A reservation can commit after the recovery query. Never admit it twice.
+        else if (run.state === 'queued') run.state = 'running';
         continue;
       }
+      run.answerStatus = answer.status;
       const error = answer.parts.find((part) => part.type === 'data-error');
       finish(
         run,
@@ -468,7 +476,7 @@ export class SubagentCoordinator implements SubagentProtocol {
               : 'interrupted',
         error?.data.message,
       );
-      await this.save(task);
+      await this.save(task, run);
     }
   }
 
