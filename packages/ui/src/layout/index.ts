@@ -30,3 +30,18 @@ export { StateRegion } from './state-region';
 export type { StateRegionProps } from './state-region';
 export { fileBrowserMetrics } from './file-browser-metrics';
 export { useLayoutWidth } from './use-layout-width';
+export {
+  FullScreenLayerHost,
+  FullScreenLayerProvider,
+  useFullScreenLayer,
+  useFullScreenLayerProgress,
+  useIsFullScreenLayerCoveringChrome,
+  useIsFullScreenLayerPresented,
+} from './full-screen-layer';
+export { ConversationFrame } from './conversation-frame';
+export { useTranscriptInsets } from './use-transcript-insets';
+export {
+  MessageListLiveTailProvider,
+  useMessageListLiveTailVisible,
+} from './message-list-live-tail';
+export { useMessageListDisclosureToggle } from './message-list-disclosure';

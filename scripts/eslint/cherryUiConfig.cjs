@@ -7,6 +7,7 @@ const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories
 // Only these CherryUI primitives own measured layout clips or keyboard space.
 // All other package and product files retain the animated layout guard.
 const cherryUiLayoutClipPrimitives = [
+  'packages/ui/src/components/answer-carousel/use-reader-clip.ts',
   'packages/ui/src/components/anchored-drawer/anchored-drawer.tsx',
   'packages/ui/src/components/bottom-sheet/bottom-sheet.tsx',
   'packages/ui/src/components/composer/components/composer-dock.tsx',

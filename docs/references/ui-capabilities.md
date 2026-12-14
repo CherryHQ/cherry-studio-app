@@ -101,6 +101,12 @@ imports here remain available alongside the dedicated entry points below.
 | Browse a collection, select attachments or choose folders | `FileCollection`, `FileTree` |
 | Jump within paginated history from a scroll-linked index | `TurnDirectory`, `useTurnDirectory` |
 | Drag a task and file handle along the viewport edges | `DockedPanel`, `useDockedPanel` |
+| Folded answer previews, swipe selection and compact navigation | `AnswerCarousel` |
+| Transcript loading cover, history banners and a linked source divider | `Transcript` |
+| Virtualized conversation, semantic restore, live-edge following and keyboard arbitration | `TranscriptList` |
+| User messages, author identity, reply actions, settlement and quoted context | `MessageBubble`, `MessageAuthor`, `MessageFooter`, `MessageActions`, `MessageQuote` |
+| Previous and next buttons with a spoken position | `PageControls` |
+| Drag or tap to select transcript rows, keep the editor mounted, and measure the action bar | `TranscriptSelection` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -167,6 +173,9 @@ for measurements and native styles.
 | Reserve consistent loading, empty and error space in a page, sheet, panel or row | `StateRegion` |
 | Align file and inline previews | `fileBrowserMetrics` |
 | Measure the available width inside a split pane or window | `useLayoutWidth` |
+| Elevate content over a composer and release screen chrome independently | `FullScreenLayerHost`, `FullScreenLayerProvider`, `useFullScreenLayer`, `useFullScreenLayerProgress`, `useIsFullScreenLayerCoveringChrome`, `useIsFullScreenLayerPresented` |
+| Keep an overlay header in sync with the reader and input | `ConversationFrame`, `useTranscriptInsets` |
+| Suspend off-screen streaming content and keep reading position across disclosures | `MessageListLiveTailProvider`, `useMessageListLiveTailVisible`, `useMessageListDisclosureToggle` |
 
 ## Motion
 
