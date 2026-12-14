@@ -515,7 +515,7 @@ describe('MessageParts', () => {
     expect(renderer.root.findAllByType('MessagePartRenderer')).toHaveLength(1);
   });
 
-  test('keeps the process owner mounted from streaming through completion', () => {
+  test('keeps the process and answer mounted when saving replaces live part IDs', () => {
     const reasoningPart = {
       state: 'streaming' as const,
       text: 'Reasoning',
@@ -532,9 +532,8 @@ describe('MessageParts', () => {
 
     const process = renderer.root.findByType('ProcessGroupPart');
     expect(process.props.items.map(({ key }: { key: string }) => key)).toEqual(['reasoning-key']);
-    expect(
-      renderer.root.findAllByType('MessagePartRenderer').map((part) => part.props.part.type),
-    ).toEqual(['text']);
+    const answer = renderer.root.findByType('MessagePartRenderer');
+    expect(answer.props.part.type).toBe('text');
 
     act(() => {
       renderer.update(
@@ -542,10 +541,10 @@ describe('MessageParts', () => {
           message={{
             ...pendingMessage,
             data: {
-              ...pendingMessage.data,
+              partKeys: ['saved-reasoning', 'saved-answer'],
               parts: [
                 { ...reasoningPart, state: 'done' },
-                { state: 'done', text: 'Answer', type: 'text' },
+                { state: 'done', text: 'Answer.', type: 'text' },
               ],
             },
             status: 'success',
@@ -556,7 +555,10 @@ describe('MessageParts', () => {
 
     expect(renderer.root.findAllByType('ProcessGroupPart')).toHaveLength(1);
     expect(renderer.root.findByType('ProcessGroupPart')).toBe(process);
-    expect(renderer.root.findAllByType('MessagePartRenderer')).toHaveLength(1);
+    expect(renderer.root.findByType('MessagePartRenderer')).toBe(answer);
+    expect(answer.props.partId).toBe('saved-answer');
+    expect(answer.props.part.text).toBe('Answer.');
+    expect(answer.props.isStreaming).toBe(false);
   });
 
   test.each(['pending', 'success'] as const)(

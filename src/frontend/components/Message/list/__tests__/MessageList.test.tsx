@@ -72,6 +72,9 @@ const mockListScrollToEnd = jest.fn(
   async (_options?: { animated?: boolean }): Promise<void> => undefined,
 );
 const mockListScrollToIndex = jest.fn(async () => undefined);
+const mockScrollTo = jest.fn();
+const mockScroller = {};
+let mockReducedMotion = false;
 let mockListState = {
   contentLength: 900,
   endBuffered: 2,
@@ -89,6 +92,7 @@ function scrollEvent() {
 }
 
 const mockLegendListRef = {
+  getNativeScrollRef: () => mockScroller,
   getState: () => {
     const data = mockLatestListProps?.data ?? [];
     return { ...mockListState, data };
@@ -205,9 +209,22 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
 
+jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
+    useReducedMotion: () => mockReducedMotion,
+    useAnimatedRef: () =>
+      React.useMemo(() => {
+        const ref = (view: object) => {
+          ref.current = view;
+        };
+        ref.current = null as object | null;
+        return ref;
+      }, []),
+    scrollTo: (...args: unknown[]) => mockScrollTo(...args),
+    withSpring: (target: number) => target,
     useAnimatedReaction: (
       prepare: MockAnimatedReaction['prepare'],
       react: MockAnimatedReaction['react'],
@@ -308,6 +325,7 @@ describe('MessageList scroll-controller ownership', () => {
     jest.clearAllMocks();
     cacheService.set('chat.scroll_anchor.session-1', null);
     mockAnimatedReactions = [];
+    mockReducedMotion = false;
     mockLatestListProps = undefined;
     mockListMounts = 0;
     mockScrollButtonProps = undefined;
@@ -1006,7 +1024,7 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
   });
 
-  test('auto-sticks only while following and yields immediately to a user drag', async () => {
+  test('uses the measured edge for streaming growth and yields immediately to a user drag', async () => {
     const messages = [createMessage('user-1', 'user'), createMessage('assistant-1', 'assistant')];
     act(() => {
       renderer = create(<MessageList {...listProps(messages)} />);
@@ -1017,23 +1035,60 @@ describe('MessageList scroll-controller ownership', () => {
 
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
 
+    mockListState.contentLength = 1_080;
     act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_000));
     act(flushAnimationFrames);
-    expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 680, false);
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
 
-    mockListScrollToEnd.mockClear();
+    mockScrollTo.mockClear();
     act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_000));
     act(flushAnimationFrames);
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
 
-    mockListScrollToEnd.mockClear();
     act(() => {
       mockLatestListProps?.onScrollBeginDrag?.();
       mockLatestListProps?.onContentSizeChange?.(390, 1_100);
     });
     act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).not.toHaveBeenCalled();
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+  });
+
+  test('keeps following a final burst larger than the viewport after a pause', async () => {
+    const answer = createMessage('answer', 'assistant');
+    act(() => {
+      renderer = create(<MessageList {...listProps([answer])} />);
+    });
+    await loadList();
+    mockListScrollToEnd.mockClear();
+    act(() => {
+      renderer?.update(<MessageList {...listProps([{ ...answer, status: 'success' }])} />);
+    });
+    mockListState.contentLength = 1_830;
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_830));
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
+    expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 1_430, false);
+  });
+
+  test('sticks immediately without motion when reduced motion is enabled', async () => {
+    mockReducedMotion = true;
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('answer', 'assistant')])} />);
+    });
+    await loadList();
+    mockListScrollToEnd.mockClear();
+    mockListState.contentLength = 1_000;
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_000));
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).not.toHaveBeenCalled();
+    expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
   });
 
   test('restores the observed reading row and offset after width reflow, but ignores height-only changes', async () => {
@@ -1986,10 +2041,12 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToIndex).not.toHaveBeenCalled();
     expect(mockKeyboardDismiss).not.toHaveBeenCalled();
 
+    mockListState.contentLength = 1_200;
     act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
     act(flushAnimationFrames);
-    expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
-    expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 800, false);
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
 
     mockListState.isAtEnd = false;
     mockListState.start = 0;

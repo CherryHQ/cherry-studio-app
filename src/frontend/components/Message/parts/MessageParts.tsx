@@ -115,14 +115,20 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               renderMode={renderMode}
             />
           ) : null}
-          {body.map((item) => {
-            const key = getMessagePartKey(message, item.part, item.index);
+          {body.map((item, bodyIndex) => {
+            const partId = getMessagePartKey(message, item.part, item.index);
+            // Saving a reply can replace live part IDs. Keep each answer slot mounted
+            // within this message so its native text stays visible during that handoff.
+            const key =
+              message.role === 'assistant' && item.part.type === 'text'
+                ? `answer:${bodyIndex}`
+                : `part:${partId}`;
             return item.part.type === 'file' ? (
               <GeneratedFileStrip
                 initialImageAspectRatio={initialImageAspectRatio}
                 key={key}
                 part={item.part}
-                partKey={key}
+                partKey={partId}
               />
             ) : (
               <MessagePartRenderer
@@ -130,7 +136,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
                 key={key}
                 messageId={message.id}
                 part={item.part}
-                partId={key}
+                partId={partId}
                 sessionId={message.agentSessionId}
                 renderMode={renderMode}
                 resolvedText={citations.textByPartIndex.get(item.index)}
