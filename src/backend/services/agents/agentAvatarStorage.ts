@@ -52,6 +52,24 @@ export async function resolveAgentAvatarUri(
   return storedName ? images.resolve(storedName) : undefined;
 }
 
+/** Best-effort removal of a managed Agent avatar file after permanent Agent deletion. */
+export async function removeAgentAvatar(
+  images: UserContentImageStorage,
+  avatar: null | string,
+  agentId?: string,
+): Promise<void> {
+  const storedName = avatar ? storedAvatarName(avatar) : undefined;
+  if (!storedName) return;
+  try {
+    await images.remove(storedName);
+  } catch (error) {
+    logger.warn('Failed to delete a removed agent avatar', error as Error, {
+      ...(agentId ? { agentId } : {}),
+      storedName,
+    });
+  }
+}
+
 /**
  * Create the new managed image before switching the column. A column write
  * failure compensates the new file, so a failed replace leaves neither an

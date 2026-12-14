@@ -197,8 +197,12 @@ export interface AgentSessionStore {
     expectedName: string,
     name: string,
   ): Promise<AgentSessionView | null>;
-  /** Deletes the Session's messages with it. */
+  /** Permanently deletes the Session and cascades its messages. */
   deleteSession(sessionId: string): Promise<boolean>;
+  /** Moves an active Session to the 30-day trash and promotes active direct child forks. */
+  trashSession(sessionId: string): Promise<boolean>;
+  /** Active (non-trashed) Session ids belonging to an Agent. */
+  listActiveSessionIdsByAgent(agentId: string): Promise<string[]>;
   /** Assistant rows still `pending`/`streaming`; the Host matches them against engine state. */
   listUnsettledAssistantMessages(): Promise<
     { sessionId: string; assistantMessageId: string; turnId: string | null }[]

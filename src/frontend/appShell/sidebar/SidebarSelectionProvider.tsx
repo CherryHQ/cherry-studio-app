@@ -71,9 +71,12 @@ export function SidebarSelectionProvider({
     const entries = store.selectedEntries();
     if (!state.isSelecting || state.isDeleting || !entries.length) return;
     const selection = store.generation();
+    const isLocalOnly = entries.every((entry) => entry.ref.source.kind === 'local');
     alert.confirm({
       title: t('session.selection.deleteTitle', { count: entries.length }),
-      description: t('session.selection.deleteMessage'),
+      description: t(
+        isLocalOnly ? 'session.selection.trashMessage' : 'session.selection.deleteMessage',
+      ),
       confirmLabel: t('common.delete'),
       role: 'destructive',
       onConfirm: () => {

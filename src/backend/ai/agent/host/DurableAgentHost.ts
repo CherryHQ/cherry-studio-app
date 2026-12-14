@@ -291,6 +291,8 @@ export class DurableAgentHost implements AgentProtocol {
   private readonly statusListeners = new Map<string, Set<() => void>>();
   private readonly allStatusListeners = new Set<() => void>();
   private readonly deleting = new Set<string>();
+  private readonly deletingAgents = new Set<string>();
+  private readonly startingAgentSessions = new Map<string, Set<string>>();
   /** Null awaits the fork's first input; an id identifies its leading answer for naming. */
   private readonly forksToName = new Map<string, string | null>();
   private readonly pendingWrites = new Set<Promise<unknown>>();
@@ -366,6 +368,8 @@ export class DurableAgentHost implements AgentProtocol {
   hasPendingStorageWork() {
     return (
       !this.accepting ||
+      this.deleting.size > 0 ||
+      this.deletingAgents.size > 0 ||
       this.recoveryFailures.size > 0 ||
       this.admissions.size > 0 ||
       [...this.live.values()].some((state) => state.active || state.queue.length) ||
@@ -375,6 +379,8 @@ export class DurableAgentHost implements AgentProtocol {
   async quiesce() {
     if (
       !this.accepting ||
+      this.deleting.size ||
+      this.deletingAgents.size ||
       this.admissions.size ||
       [...this.live.values()].some((state) => state.active || state.queue.length)
     )
@@ -500,6 +506,8 @@ export class DurableAgentHost implements AgentProtocol {
         const session = await this.store.getSession(identity.sessionId);
         if (!session || !(await this.isCurrentConversation(identity)))
           fail('SESSION_NOT_FOUND', 'The execution no longer has a current Cherry owner.');
+        if (this.deletingAgents.has(session.agentId))
+          fail('AGENT_NOT_FOUND', 'This agent is being deleted.');
         if (identity.requestId) await this.waitForOwner(identity, identity.requestId, signal);
         const prepared = identity.requestId
           ? this.prepared.get(executionKey(identity, identity.requestId))
@@ -748,6 +756,8 @@ export class DurableAgentHost implements AgentProtocol {
       this.statusListeners.clear();
       this.allStatusListeners.clear();
       this.deleting.clear();
+      this.deletingAgents.clear();
+      this.startingAgentSessions.clear();
       this.forksToName.clear();
       this.pendingWrites.clear();
       this.prepared.clear();
@@ -1158,7 +1168,17 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentStartSessionInputSchema.parse(input);
     if (parsed.parts.some((part) => part.type === 'text' && part.quotes))
       fail('CAPABILITY_UNSUPPORTED', 'A new session cannot quote another session.');
+    if (this.deletingAgents.has(parsed.agentId))
+      fail('AGENT_NOT_FOUND', 'This agent is being deleted.');
+    let starting = this.startingAgentSessions.get(parsed.agentId);
+    if (!starting) {
+      starting = new Set();
+      this.startingAgentSessions.set(parsed.agentId, starting);
+    }
+    starting.add(parsed.sessionId);
     return this.admit(parsed.sessionId, 'turn', async (signal) => {
+      if (this.deletingAgents.has(parsed.agentId))
+        fail('AGENT_NOT_FOUND', 'This agent is being deleted.');
       if (await this.store.getSession(parsed.sessionId))
         fail('SESSION_BUSY', 'This session already exists.');
       const answers = replyTargets(parsed);
@@ -1183,6 +1203,10 @@ export class DurableAgentHost implements AgentProtocol {
         workspaceFolderId: parsed.workspaceFolderId,
       });
       return this.requireSession(parsed.sessionId);
+    }).finally(() => {
+      const current = this.startingAgentSessions.get(parsed.agentId);
+      current?.delete(parsed.sessionId);
+      if (current && !current.size) this.startingAgentSessions.delete(parsed.agentId);
     });
   }
 
@@ -2345,54 +2369,105 @@ export class DurableAgentHost implements AgentProtocol {
 
   async deleteSession(input: Parameters<AgentProtocol['deleteSession']>[0]) {
     const { sessionId } = AgentDeleteSessionInputSchema.parse(input);
-    for (const key of [...this.branchSiblings.keys()])
-      if (key.startsWith(`${sessionId} `)) this.branchSiblings.delete(key);
     storageMutationGate.assertWritable();
     if (!this.accepting) fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not ready.');
     if (this.deleting.has(sessionId)) fail('SESSION_BUSY', 'This session is being deleted.');
     this.deleting.add(sessionId);
     try {
-      const admission = this.admissions.get(sessionId);
-      admission?.controller.abort(new Error('The session is being deleted.'));
-      await admission?.promise.catch(() => undefined);
-      this.cancelStoredContextUsageRefresh(sessionId);
-      const lanes = await this.sessionLanes(sessionId);
-      for (const lane of lanes)
-        if (await this.conversations.hasConversation(lane)) await this.conversations.abort(lane);
-      for (const lane of lanes) await this.live.get(laneKey(lane))?.unsubscribe();
-      await this.settlements.get(sessionId);
-      const lanePrefixes = sessionExecutionPrefixes(sessionId);
-      const sessionPartWrites: Promise<void>[] = [];
-      for (const [key, entry] of this.completedPartWrites) {
-        if (!lanePrefixes.some((prefix) => key.startsWith(prefix))) continue;
-        this.completedPartWrites.delete(key);
-        sessionPartWrites.push(entry.writeChain);
-      }
-      if (sessionPartWrites.length) await Promise.allSettled(sessionPartWrites);
-      await this.conversations.drainUsage();
-      if (!(await this.store.deleteSession(sessionId)))
+      await this.teardownSessionExecution(sessionId);
+      if (!(await this.store.trashSession(sessionId)))
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
-      this.attachmentGenerations.delete(sessionId);
-      this.recoveryFailures.delete(sessionId);
-      this.forksToName.delete(sessionId);
-      this.storedContextUsageCache.delete(sessionId);
-      this.storedContextUsageEpochs.delete(sessionId);
+      await this.finalizeDeletedSessionState(sessionId);
+    } finally {
+      this.deleting.delete(sessionId);
+    }
+  }
+
+  /**
+   * Aborts and drains every active Session owned by `agentId` before `operation`
+   * atomically moves the Agent and its Sessions to trash, then retires their working copies.
+   */
+  async withQuiescedAgent<T>(
+    agentId: string,
+    operation: () => Promise<{ result: T; trashedSessionIds: readonly string[] }>,
+  ): Promise<T> {
+    storageMutationGate.assertWritable();
+    if (this.deletingAgents.has(agentId)) fail('SESSION_BUSY', 'This agent is being deleted.');
+    this.deletingAgents.add(agentId);
+    const lockedSessions = new Set<string>();
+    try {
+      if (this.accepting) {
+        for (;;) {
+          const candidates = new Set([
+            ...(this.startingAgentSessions.get(agentId) ?? []),
+            ...(await this.store.listActiveSessionIdsByAgent(agentId)),
+          ]);
+          const next = [...candidates].filter((sessionId) => !lockedSessions.has(sessionId));
+          if (!next.length) break;
+          for (const sessionId of next) {
+            if (this.deleting.has(sessionId))
+              fail('SESSION_BUSY', 'A session of this agent is being deleted.');
+            this.deleting.add(sessionId);
+            lockedSessions.add(sessionId);
+            await this.teardownSessionExecution(sessionId);
+          }
+        }
+      }
+      const { result, trashedSessionIds } = await operation();
+      for (const sessionId of new Set(trashedSessionIds)) {
+        await this.finalizeDeletedSessionState(sessionId);
+      }
+      return result;
+    } finally {
+      for (const sessionId of lockedSessions) this.deleting.delete(sessionId);
+      this.deletingAgents.delete(agentId);
+    }
+  }
+
+  private async teardownSessionExecution(sessionId: string) {
+    for (const key of [...this.branchSiblings.keys()])
+      if (key.startsWith(`${sessionId} `)) this.branchSiblings.delete(key);
+    const admission = this.admissions.get(sessionId);
+    admission?.controller.abort(new Error('The session is being deleted.'));
+    await admission?.promise.catch(() => undefined);
+    this.cancelStoredContextUsageRefresh(sessionId);
+    const lanes = await this.sessionLanes(sessionId);
+    for (const lane of lanes)
+      if (await this.conversations.hasConversation(lane)) await this.conversations.abort(lane);
+    for (const lane of lanes) await this.live.get(laneKey(lane))?.unsubscribe();
+    await this.settlements.get(sessionId);
+    const lanePrefixes = sessionExecutionPrefixes(sessionId);
+    const sessionPartWrites: Promise<void>[] = [];
+    for (const [key, entry] of this.completedPartWrites) {
+      if (!lanePrefixes.some((prefix) => key.startsWith(prefix))) continue;
+      this.completedPartWrites.delete(key);
+      sessionPartWrites.push(entry.writeChain);
+    }
+    if (sessionPartWrites.length) await Promise.allSettled(sessionPartWrites);
+    await this.conversations.drainUsage();
+  }
+
+  private async finalizeDeletedSessionState(sessionId: string) {
+    this.attachmentGenerations.delete(sessionId);
+    this.recoveryFailures.delete(sessionId);
+    this.forksToName.delete(sessionId);
+    this.storedContextUsageCache.delete(sessionId);
+    this.storedContextUsageEpochs.delete(sessionId);
+    if (this.accepting) {
       // Missing Cherry ownership is a durable invalidation: no startup path recreates this session.
       await this.detachConversation(sessionId).catch((error: unknown) =>
         logger.warn('Deferred deleted working-copy cleanup', error as Error),
       );
-      this.background.clearSession(sessionId);
-      this.listeners.delete(sessionId);
-      this.setStatus(sessionId, null);
-      try {
-        await this.ports.onSessionDeleted?.(sessionId);
-      } catch (error) {
-        logger.warn('Deferred deleted session cleanup failed', error as Error, { sessionId });
-      }
-      this.ports.durableStorage?.notifyTranscript(sessionId);
-    } finally {
-      this.deleting.delete(sessionId);
     }
+    this.background.clearSession(sessionId);
+    this.listeners.delete(sessionId);
+    this.setStatus(sessionId, null);
+    try {
+      await this.ports.onSessionDeleted?.(sessionId);
+    } catch (error) {
+      logger.warn('Deferred deleted session cleanup failed', error as Error, { sessionId });
+    }
+    this.ports.durableStorage?.notifyTranscript(sessionId);
   }
 
   /** Retires every working copy of a Session; Cherry history stays the source of truth. */

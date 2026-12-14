@@ -40,7 +40,7 @@ const sessionColumns = sql`agent_session.id, agent_id AS "agentId", name, model,
   workspace_folder_id AS "workspaceFolderId"`;
 const hasChildren = sql`EXISTS (
   SELECT 1 FROM agent_session AS child
-  WHERE child.forked_from_session_id = agent_session.id
+  WHERE child.forked_from_session_id = agent_session.id AND child.deleted_at IS NULL
 )`;
 
 function toCatalogEntity(row: SessionCatalogRow): AgentSessionEntity {
@@ -60,7 +60,7 @@ export class AgentSessionService {
     const [row] = await this.db
       .select()
       .from(agentSessionTable)
-      .where(eq(agentSessionTable.id, id))
+      .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt)))
       .limit(1);
     if (!row) {
       throw DataApiErrorFactory.notFound('AgentSession', id);
@@ -74,7 +74,13 @@ export class AgentSessionService {
         .select({ session: agentSessionTable, agent: agentTable })
         .from(agentSessionTable)
         .innerJoin(agentTable, eq(agentSessionTable.agentId, agentTable.id))
-        .where(and(eq(agentSessionTable.id, id), isNull(agentTable.deletedAt)))
+        .where(
+          and(
+            eq(agentSessionTable.id, id),
+            isNull(agentSessionTable.deletedAt),
+            isNull(agentTable.deletedAt),
+          ),
+        )
         .limit(1);
       if (!current) throw DataApiErrorFactory.notFound('AgentSession', id);
       if (current.session.model === model) return current.session;
@@ -105,15 +111,17 @@ export class AgentSessionService {
           sqlite,
           sql`
         WITH RECURSIVE ancestors(id, depth) AS (
-          SELECT id, 0 FROM agent_session WHERE id = ${id}
+          SELECT id, 0 FROM agent_session WHERE id = ${id} AND deleted_at IS NULL
           UNION ALL
           SELECT parent.id, ancestors.depth + 1
           FROM ancestors
           JOIN agent_session AS child ON child.id = ancestors.id
-          JOIN agent_session AS parent ON parent.id = child.forked_from_session_id
+          JOIN agent_session AS parent
+            ON parent.id = child.forked_from_session_id AND parent.deleted_at IS NULL
         )
         SELECT ${sessionColumns}, ${hasChildren} AS "hasChildren"
         FROM agent_session JOIN ancestors ON ancestors.id = agent_session.id
+        WHERE agent_session.deleted_at IS NULL
         ORDER BY ancestors.depth DESC
       `,
           signal,
@@ -142,6 +150,7 @@ export class AgentSessionService {
       tie: query.parentSessionId ? 'asc' : 'desc',
     });
     const condition = and(
+      isNull(agentSessionTable.deletedAt),
       query.agentId ? eq(agentSessionTable.agentId, query.agentId) : undefined,
       grouped ? sql`${agentSessionTable.forkedFromSessionId} IS NULL` : undefined,
       query.parentSessionId

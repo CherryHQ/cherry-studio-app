@@ -17,3 +17,6 @@ export const ENTERPRISE_SYNC_STATE_KEY = 'enterprise.sync';
 
 /** The enterprise identity a backup database was exported from; only it may restore the backup. */
 export const BACKUP_PROFILE_KEY = 'backup.profile';
+
+/** Set when a local Agent is permanently removed so startup does not recreate the initial Agent. */
+export const LOCAL_AGENT_SEEDED_KEY = 'agent.local_seeded';

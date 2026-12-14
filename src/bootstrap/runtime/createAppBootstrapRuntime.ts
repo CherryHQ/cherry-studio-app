@@ -287,7 +287,15 @@ export function createAppBootstrapRuntime(
     return (configuredRemoteAgent = remoteAgent);
   }
   const getSsh = () => host.container.get<SshRuntime>('SshRuntime');
-  const getTrash = () => host.container.get<TrashRuntime>('TrashRuntime');
+  let configuredTrash: TrashRuntime | undefined;
+  const getTrash = () => {
+    if (configuredTrash) return configuredTrash;
+    const trash = host.container.get<TrashRuntime>('TrashRuntime');
+    trash.configure({
+      quiesceAgent: (agentId, operation) => resolveAgent().withQuiescedAgent(agentId, operation),
+    });
+    return (configuredTrash = trash);
+  };
   const getProviderCatalog = () =>
     host.container.get<ProviderCatalogRuntime>('ProviderCatalogRuntime');
   const account = installationAccount();
@@ -486,6 +494,7 @@ export function createAppBootstrapRuntime(
     createLazyDataApiRoutes({
       trash: createLazyServicePort(() => getTrash().entries),
       trashMutations: {
+        trashAgent: (id) => getTrash().trashAgent(id),
         trashFolder: (id) => getTrash().trashFolder(id),
         delete: (kind, id) => getTrash().delete(kind, id),
         empty: () => getTrash().empty(),

@@ -6,8 +6,10 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
+import { AgentService } from '@/backend/data/services/AgentService';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
 import { resolveFileEntry, rewriteInternalTextEntry } from '@/backend/services/file/fileStorage';
 import {
   FOREGROUND_SWEEP_BATCH_SIZE,
@@ -165,22 +167,176 @@ test('file trash preserves bytes and previews, hides ordinary reads, and restore
   expect(await files.findTrashedById(fileId, now)).toBeNull();
   expect((await resolveFileEntry(files, fileId))?.uri).toBe(bytes);
   expect(mockFiles.has(preview)).toBe(true);
-  expect(await runtime.entries.summary()).toEqual({ files: 0, fileBytes: 0 });
+  expect(await runtime.entries.summary()).toEqual({
+    total: 0,
+    files: 0,
+    fileBytes: 0,
+    sessions: 0,
+    agents: 0,
+  });
 });
 
-test('session deletion removes messages immediately without trashing independent files', async () => {
-  await sessions.deleteSession(sourceId);
+test('session trash hides the session, promotes forks, restores cleanly, and purges messages on permanent delete', async () => {
+  await expect(sessions.trashSession(sourceId)).resolves.toBe(true);
+  await expect(sessions.trashSession(sourceId)).resolves.toBe(false);
   expect(await sessions.getSession(sourceId)).toBeNull();
-  expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_message').get()).toEqual({
-    count: 0,
-  });
+  expect(await sessions.listMessages(sourceId)).toEqual([]);
   expect(await sessions.getSession(forkId)).toMatchObject({
     forkedFromSessionId: null,
     forkBoundaryMessageId: null,
   });
-  expect((await runtime.entries.list()).items).toEqual([]);
+  expect((await runtime.entries.list({ filter: 'session' })).items).toEqual([
+    {
+      id: sourceId,
+      kind: 'session',
+      thumbnailEntryId: null,
+      title: 'Source',
+      deletedAt: now,
+      size: 0,
+      subtitle: 'Chat',
+    },
+  ]);
+  expect(await runtime.entries.summary()).toEqual({
+    total: 1,
+    files: 0,
+    fileBytes: 0,
+    sessions: 1,
+    agents: 0,
+  });
   expect(await files.findById(fileId)).not.toBeNull();
   expect(mockFiles.has(bytes)).toBe(true);
+
+  await runtime.restore('session', sourceId);
+  expect(await sessions.getSession(sourceId)).toMatchObject({ id: sourceId, name: 'Source' });
+  expect(await sessions.listMessages(sourceId)).toHaveLength(1);
+  expect((await runtime.entries.list()).items).toEqual([]);
+
+  await sessions.trashSession(sourceId);
+  await runtime.delete('session', sourceId);
+  expect((await runtime.entries.list()).items).toEqual([]);
+  expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_message').get()).toEqual({
+    count: 0,
+  });
+  expect(await files.findById(fileId)).not.toBeNull();
+  expect(mockFiles.has(bytes)).toBe(true);
+});
+
+test('agent trash moves active sessions together, preserves independent trash items, restores group, and cleans up on permanent delete', async () => {
+  const agentId = '00000000-0000-4000-8000-0000000000aa';
+  const sessionA = '00000000-0000-7000-8000-0000000000a1';
+  const sessionB = '00000000-0000-7000-8000-0000000000a2';
+  const earlierSession = '00000000-0000-7000-8000-0000000000a3';
+  const avatarRef = `agent-avatar-file:${agentId}.00000000-0000-4000-8000-0000000000bb.webp`;
+  const removeAvatar = jest.spyOn(agentAvatarImages, 'remove').mockResolvedValue(true);
+  const quiesce = jest.fn(async (_id, op) => (await op()).result);
+  runtime.configure({ quiesceAgent: quiesce });
+
+  sqlite.exec(`
+    INSERT INTO agent (id, name, avatar, order_key, created_at, updated_at)
+    VALUES ('${agentId}', 'Writer', '${avatarRef}', 'a1', 1, 1);
+    INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+    VALUES ('${sessionA}', '${agentId}', 'Main', 10, 1, 1);
+    INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at, forked_from_session_id)
+    VALUES ('${sessionB}', '${agentId}', 'Branch', 20, 2, 2, '${sessionA}');
+    INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+    VALUES ('${earlierSession}', '${agentId}', 'Earlier', 5, 1, 1);
+  `);
+
+  await sessions.trashSession(earlierSession);
+  await expect(runtime.trashAgent(agentId)).resolves.toEqual({ deleted: true });
+  expect(quiesce).toHaveBeenCalledTimes(1);
+  expect(await sessions.getSession(sessionA)).toBeNull();
+  expect(await sessions.getSession(sessionB)).toBeNull();
+
+  expect((await runtime.entries.list({ filter: 'agent' })).items).toEqual([
+    {
+      id: agentId,
+      kind: 'agent',
+      thumbnailEntryId: null,
+      title: 'Writer',
+      deletedAt: now,
+      size: 0,
+      avatar: avatarRef,
+      avatarUri: null,
+      sessionCount: 2,
+    },
+  ]);
+  expect((await runtime.entries.list({ filter: 'session' })).items.map((item) => item.id)).toEqual([
+    earlierSession,
+  ]);
+  expect((await runtime.entries.list({ filter: 'files' })).items).toEqual([]);
+  expect(await runtime.entries.summary()).toEqual({
+    total: 2,
+    files: 0,
+    fileBytes: 0,
+    sessions: 1,
+    agents: 1,
+  });
+
+  await runtime.restore('agent', agentId);
+  expect(await sessions.getSession(sessionA)).toMatchObject({ id: sessionA });
+  expect(await sessions.getSession(sessionB)).toMatchObject({
+    id: sessionB,
+    forkedFromSessionId: sessionA,
+  });
+  expect(await sessions.getSession(earlierSession)).toBeNull();
+
+  // Restoring an independently-trashed session while its agent is in trash also restores the agent
+  // and detaches the agent's other grouped sessions into independent trash entries.
+  await runtime.trashAgent(agentId);
+  await runtime.restore('session', earlierSession);
+  expect(await sessions.getSession(earlierSession)).toMatchObject({ id: earlierSession });
+  expect(await sessions.getSession(sessionA)).toBeNull();
+  expect((await runtime.entries.list({ filter: 'agent' })).items).toEqual([]);
+  expect(
+    (await runtime.entries.list({ filter: 'session' })).items.map((item) => item.id).sort(),
+  ).toEqual([sessionA, sessionB].sort());
+
+  // Re-trash the agent and permanently delete it: remaining trashed sessions and avatar are removed.
+  await runtime.trashAgent(agentId);
+  await runtime.delete('agent', agentId);
+  expect((await runtime.entries.list()).items).toEqual([]);
+  expect(removeAvatar).toHaveBeenCalledWith(`${agentId}.00000000-0000-4000-8000-0000000000bb.webp`);
+
+  // Removing the final local agent records local_seeded so startup does not recreate a default agent.
+  await runtime.trashAgent('agent');
+  await runtime.delete('agent', 'agent');
+  const agents = new AgentService(db.dbService);
+  await expect(agents.hasLocalAgent()).resolves.toBe(true);
+  await expect(agents.createInitialAgent({ name: 'Cherry Agent' })).resolves.toBeNull();
+});
+
+test('emptying trash removes mixed files, sessions, and agents and cleans retired tombstones', async () => {
+  sqlite.exec(`
+    INSERT INTO agent (id, name, order_key, created_at, updated_at, deleted_at, purged_at)
+    VALUES ('retired-agent', 'Retired', 'a9', 1, 1, 100, 100);
+    INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+    VALUES ('retired-session', 'retired-agent', 'Old chat', 5, 1, 1);
+  `);
+  expect((await runtime.entries.list()).items).toEqual([]);
+
+  await runtime.trashFile(fileId);
+  await sessions.trashSession('retired-session');
+  await sessions.trashSession(forkId);
+  await runtime.trashAgent('agent');
+  expect(await runtime.entries.summary()).toEqual({
+    total: 4,
+    files: 1,
+    fileBytes: 123,
+    sessions: 2,
+    agents: 1,
+  });
+
+  await runtime.empty();
+  expect(await runtime.entries.summary()).toEqual({
+    total: 0,
+    files: 0,
+    fileBytes: 0,
+    sessions: 0,
+    agents: 0,
+  });
+  expect(sqlite.prepare('SELECT id FROM agent').all()).toEqual([]);
+  expect(sqlite.prepare('SELECT id FROM agent_session').all()).toEqual([]);
 });
 
 test('pagination includes each file when deletion timestamps match', async () => {
@@ -196,7 +352,13 @@ test('pagination includes each file when deletion timestamps match', async () =>
   const second = await runtime.entries.list({ limit: 1, cursor: first.nextCursor });
   expect([first.items[0].id, second.items[0].id].sort()).toEqual([fileId, sourceId].sort());
   expect(second.nextCursor).toBeUndefined();
-  expect(await runtime.entries.summary()).toEqual({ files: 2, fileBytes: 128 });
+  expect(await runtime.entries.summary()).toEqual({
+    total: 2,
+    files: 2,
+    fileBytes: 128,
+    sessions: 0,
+    agents: 0,
+  });
 });
 
 test('automatic removal uses a strict 30-day boundary and deletes file bytes and previews', async () => {
@@ -222,7 +384,9 @@ test('stale deletion snapshots cannot remove restored records', async () => {
   const candidates = await runtime.entries.candidates();
   await runtime.restore('file', fileId);
   for (const item of candidates) {
-    expect(await library.purge(item)).toBeNull();
+    if (item.kind === 'file' || item.kind === 'folder') {
+      expect(await library.purge({ ...item, kind: item.kind })).toBeNull();
+    }
   }
   expect(mockFiles.has(bytes)).toBe(true);
 });
@@ -232,9 +396,21 @@ test('a failed restore leaves membership intact and emptying trash leaves sessio
   db.failNextWriteTx(new Error('disk full'));
   await expect(runtime.restore('file', fileId)).rejects.toThrow('disk full');
   expect(await files.findById(fileId)).toBeNull();
-  expect(await runtime.entries.summary()).toEqual({ files: 1, fileBytes: 123 });
+  expect(await runtime.entries.summary()).toEqual({
+    total: 1,
+    files: 1,
+    fileBytes: 123,
+    sessions: 0,
+    agents: 0,
+  });
   await runtime.empty();
-  expect(await runtime.entries.summary()).toEqual({ files: 0, fileBytes: 0 });
+  expect(await runtime.entries.summary()).toEqual({
+    total: 0,
+    files: 0,
+    fileBytes: 0,
+    sessions: 0,
+    agents: 0,
+  });
   expect(await sessions.listMessages(sourceId)).toHaveLength(1);
   expect(await sessions.getSession(forkId)).not.toBeNull();
 });
@@ -325,7 +501,13 @@ test('a failed unlink still removes the entry permanently', async () => {
   mockUnlinkFailures.add(bytes);
   await runtime.delete('file', fileId);
   expect((await runtime.entries.list()).items).toEqual([]);
-  expect(await runtime.entries.summary()).toEqual({ files: 0, fileBytes: 0 });
+  expect(await runtime.entries.summary()).toEqual({
+    total: 0,
+    files: 0,
+    fileBytes: 0,
+    sessions: 0,
+    agents: 0,
+  });
   await expect(runtime.restore('file', fileId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
@@ -366,7 +548,13 @@ test('folder purge removes every version even when one blob cannot be unlinked',
   expect(textCaches.map((cache) => mockFiles.has(cache))).toEqual([false, false]);
   expect(list).toHaveBeenCalledTimes(1);
   expect((await runtime.entries.list()).items).toEqual([]);
-  expect(await runtime.entries.summary()).toEqual({ files: 0, fileBytes: 0 });
+  expect(await runtime.entries.summary()).toEqual({
+    total: 0,
+    files: 0,
+    fileBytes: 0,
+    sessions: 0,
+    agents: 0,
+  });
 });
 
 describe('deferred foreground sweeps', () => {
@@ -562,4 +750,20 @@ test('routes TrashService reads through DbService.withRead', async () => {
 
   expect(withRead).toHaveBeenCalledTimes(4);
   expect(getSqlite).toHaveBeenCalledTimes(4);
+});
+
+test('trashAgent skips quiesceAgent when the Agent is already deleted', async () => {
+  const quiesceAgent = jest.fn(async (_agentId, operation) => (await operation()).result);
+  runtime.configure({ quiesceAgent });
+  sqlite.exec(`
+    INSERT INTO agent (id, name, order_key, created_at, updated_at, deleted_at, purged_at)
+    VALUES ('tombstone-agent', 'Historical', 'a9', 1, 1, 100, 100);
+    INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at)
+    VALUES ('historical-session', 'tombstone-agent', 1, 1, 1);
+  `);
+
+  await expect(runtime.trashAgent('tombstone-agent')).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+  expect(quiesceAgent).not.toHaveBeenCalled();
 });

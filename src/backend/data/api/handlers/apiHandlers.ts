@@ -83,7 +83,11 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
           const { createTrashHandlers }: typeof import('./trash') =
             // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
             require('./trash');
-          return createTrashHandlers(dependencies.trash, dependencies.trashMutations);
+          return createTrashHandlers(
+            dependencies.trash,
+            dependencies.trashMutations,
+            dependencies.agentAvatars,
+          );
         },
       },
       {
@@ -92,7 +96,11 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
           const { createAgentHandlers }: typeof import('./agents') =
             // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
             require('./agents');
-          return createAgentHandlers(dependencies.agents, dependencies.agentAvatars);
+          return createAgentHandlers(
+            dependencies.agents,
+            dependencies.agentAvatars,
+            dependencies.trashMutations,
+          );
         },
       },
       {

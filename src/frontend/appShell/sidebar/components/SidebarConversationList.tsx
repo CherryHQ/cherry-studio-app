@@ -1207,7 +1207,9 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
       onPress: () => {
         alert.confirm({
           title: t('session.deleteTitle'),
-          description: t('session.deleteMessage'),
+          description: t(
+            session.ref.source.kind === 'local' ? 'session.trashMessage' : 'session.deleteMessage',
+          ),
           confirmLabel: t('common.delete'),
           role: 'destructive',
           onConfirm: () => {

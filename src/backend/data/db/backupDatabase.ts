@@ -210,6 +210,32 @@ async function validateDatabaseContents(db: SQLiteDatabase): Promise<void> {
   )
     throw new BackupError('invalid');
   await validateFileLibraryDatabase(db);
+  await validateAgentTrashDatabase(db);
+}
+
+async function validateAgentTrashDatabase(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(agent_session)');
+  if (!columns.some((column) => column.name === 'trashed_with')) return;
+  const invalidAgent = await db.getFirstAsync(
+    'SELECT 1 FROM agent WHERE purged_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
+  );
+  if (invalidAgent) throw new BackupError('invalid', 'Invalid Agent trash state.');
+  const invalidSession = await db.getFirstAsync(`
+    SELECT 1
+    FROM agent_session AS s
+    LEFT JOIN agent AS a ON a.id = s.trashed_with
+    WHERE s.trashed_with IS NOT NULL
+      AND (
+        s.deleted_at IS NULL
+        OR s.trashed_with != s.agent_id
+        OR a.id IS NULL
+        OR a.deleted_at IS NULL
+        OR a.purged_at IS NOT NULL
+        OR a.deleted_at != s.deleted_at
+      )
+    LIMIT 1
+  `);
+  if (invalidSession) throw new BackupError('invalid', 'Invalid Session trash references.');
 }
 
 /** Check an already normalized database without rewriting the staged file or its hash. */
@@ -428,6 +454,7 @@ export async function restoreDeviceState(
     }
     if ((await db.getAllAsync('PRAGMA foreign_key_check')).length) throw new BackupError('invalid');
     await validateFileLibraryDatabase(db);
+    await validateAgentTrashDatabase(db);
     await db.execAsync('COMMIT');
   } catch (error) {
     await db.execAsync('ROLLBACK');

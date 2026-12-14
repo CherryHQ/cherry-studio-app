@@ -211,6 +211,34 @@ test('a normalization failure rolls back execution state, credentials and pairin
   }
 });
 
+test('restore validates agent and session trash invariants', async () => {
+  const { raw, adapter } = database();
+  try {
+    raw.exec(`
+      INSERT INTO agent (id, name, order_key, created_at, updated_at, deleted_at, purged_at)
+      VALUES ('trashed-agent', 'Trashed', 'a1', 1, 1, 100, NULL),
+             ('tombstone-agent', 'Tombstone', 'a2', 1, 1, 50, 50);
+      INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at, deleted_at, trashed_with)
+      VALUES ('grouped-session', 'trashed-agent', 1, 1, 1, 100, 'trashed-agent'),
+             ('historical-session', 'tombstone-agent', 1, 1, 1, NULL, NULL);
+    `);
+    await expect(restoreDeviceState(adapter, [])).resolves.toBeUndefined();
+
+    raw.exec("UPDATE agent SET purged_at = 200 WHERE id = 'agent'");
+    await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
+    raw.exec("UPDATE agent SET purged_at = NULL WHERE id = 'agent'");
+
+    raw.exec("UPDATE agent_session SET trashed_with = 'agent' WHERE id = 'session'");
+    await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
+    raw.exec("UPDATE agent_session SET trashed_with = NULL WHERE id = 'session'");
+
+    raw.exec("UPDATE agent_session SET deleted_at = 101 WHERE id = 'grouped-session'");
+    await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
+  } finally {
+    raw.close();
+  }
+});
+
 describe('enterprise backups', () => {
   const identity: EnterpriseIdentity = {
     deployment: 'server-1',

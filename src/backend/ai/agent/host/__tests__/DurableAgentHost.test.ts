@@ -9505,7 +9505,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test('deleting a source physically removes its rows while an independent fork remains readable', async () => {
+  test('deleting a source moves it to trash while an independent fork remains readable', async () => {
     const state = fixture();
     const turn = await state.reserve();
     await state.host.initialize();
@@ -9517,9 +9517,41 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.deleteSession({ sessionId: state.sessionId });
       expect(await state.store.getSession(state.sessionId)).toBeNull();
       expect(await state.store.listMessages(state.sessionId)).toEqual([]);
+      expect(
+        state.raw.prepare('SELECT deleted_at FROM agent_session WHERE id = ?').get(state.sessionId),
+      ).toEqual({ deleted_at: expect.any(Number) });
       expect((await state.store.listMessages(fork.id)).at(-1)?.parts).toEqual(
         turn.parts.map((part) => ({ ...part, id: expect.any(String) })),
       );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent aborts live sessions for the Agent and notifies onSessionDeleted for trashed sessions', async () => {
+    const onSessionDeleted = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const state = fixture({ onSessionDeleted });
+    await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const result = await state.host.withQuiescedAgent(state.agentId, async () => {
+        const now = Date.now();
+        state.raw.prepare('UPDATE agent SET deleted_at = ? WHERE id = ?').run(now, state.agentId);
+        state.raw
+          .prepare('UPDATE agent_session SET deleted_at = ?, trashed_with = ? WHERE id = ?')
+          .run(now, state.agentId, state.sessionId);
+        return { result: { deleted: true as const }, trashedSessionIds: [state.sessionId] };
+      });
+      expect(result).toEqual({ deleted: true });
+      expect(state.conversations.abort).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: state.sessionId }),
+      );
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: state.sessionId }),
+      );
+      expect(onSessionDeleted).toHaveBeenCalledTimes(1);
+      expect(onSessionDeleted).toHaveBeenCalledWith(state.sessionId);
+      expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
     } finally {
       await state.host.close();
     }
