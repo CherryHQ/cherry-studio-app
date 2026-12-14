@@ -4,8 +4,8 @@ import { InlineSearch } from '../InlineSearch.ios';
 
 const mockSetText = jest.fn();
 
-jest.mock('@/frontend/appShell/layout', () => ({
-  useIsFormContentConstrained: () => false,
+jest.mock('@cherrystudio/ui/layout', () => ({
+  useReadingWidthConstrained: () => false,
 }));
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
@@ -16,6 +16,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
     SearchField: (props: Record<string, unknown>) =>
       React.createElement(View, { ...props, testID: 'content-search' }),
   };

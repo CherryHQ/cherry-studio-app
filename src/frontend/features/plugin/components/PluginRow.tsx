@@ -1,17 +1,12 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import { Button, Section, Typography } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
 
 import { ManagedMark, useManagedLabel } from '@/frontend/components/Policy';
 
-const STATUS_CLASS_NAMES = {
-  danger: 'shrink-0 text-sm text-error',
-  default: 'shrink-0 text-sm text-muted-foreground',
-  success: 'shrink-0 text-sm text-success',
-} as const;
+const statusTones = { danger: 'error', default: 'muted', success: 'success' } as const;
 
-export type PluginRowStatus = { label: string; tone: keyof typeof STATUS_CLASS_NAMES };
+export type PluginRowStatus = { label: string; tone: keyof typeof statusTones };
 
 export type PluginRowAddAction = { accessibilityLabel: string; onPress: () => void };
 
@@ -40,30 +35,21 @@ export function PluginRow({
 }) {
   const managedTitle = useManagedLabel(title);
   return (
-    <Section.Item
+    <Section.IdentityItem
       accessibilityLabel={[managedTitle, status?.label, description].filter(Boolean).join(', ')}
-      description={
-        description ? (
-          <Typography.Description numberOfLines={1}>{description}</Typography.Description>
-        ) : undefined
-      }
-      label={
-        <View className="min-w-0 flex-row items-center gap-2">
-          <Typography.Body emphasis="medium" fit="shrink" numberOfLines={1}>
-            {title}
-          </Typography.Body>
-          <ManagedMark />
-        </View>
-      }
+      description={description}
+      label={title}
+      labelAccessory={<ManagedMark />}
+      prominence="strong"
       leading={icon}
       onPress={onPress}
       showChevron={false}
       testID={testID}
       trailing={
         status ? (
-          <Text className={STATUS_CLASS_NAMES[status.tone]} numberOfLines={1}>
+          <Typography.Compact fit="fixed" tone={statusTones[status.tone]} numberOfLines={1}>
             {status.label}
-          </Text>
+          </Typography.Compact>
         ) : addAction ? (
           <Button
             accessibilityLabel={addAction.accessibilityLabel}

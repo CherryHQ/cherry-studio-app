@@ -23,6 +23,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     return Component;
   };
   return {
+    Stepper: jest.requireActual('@cherrystudio/ui/components').Stepper,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: node('sheet'),
     Button: Object.assign(node('button'), { Label: children }),

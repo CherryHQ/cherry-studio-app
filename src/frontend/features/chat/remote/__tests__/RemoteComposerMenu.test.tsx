@@ -29,6 +29,8 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    ActionList: jest.requireActual('@cherrystudio/ui/components').ActionList,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open, ...props }: { children: ReactNode; open: boolean }) =>
       React.createElement('Sheet', { ...props, open }, open ? children : null),

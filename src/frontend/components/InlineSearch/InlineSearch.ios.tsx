@@ -1,19 +1,19 @@
+import { useReadingWidthConstrained } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SearchBarCommands } from 'react-native-screens';
 
-import { useIsFormContentConstrained } from '@/frontend/appShell/layout';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import type { InlineSearchProps } from './InlineSearch.types';
 import { InlineSearchField } from './InlineSearchField';
 
 export function InlineSearch(props: InlineSearchProps) {
-  const isFormContentConstrained = useIsFormContentConstrained();
+  const isReadingWidthConstrained = useReadingWidthConstrained();
 
   // Embedded content owns its header; native search would create another navigation bar.
-  return props.layout === 'embedded' || isFormContentConstrained ? (
+  return props.layout === 'embedded' || isReadingWidthConstrained ? (
     <InlineSearchField {...props} />
   ) : (
     <NativeInlineSearch {...props} />

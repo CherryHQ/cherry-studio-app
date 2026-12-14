@@ -41,7 +41,8 @@ export function DeviceConnectionPairingScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-8"
+      fill
+      gap="page"
       headerProps={{ onBack: cancel, title: t('settings.deviceConnections.pairing.title') }}
     >
       {!input ? (

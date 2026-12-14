@@ -1,17 +1,15 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import NetworkIcon from '@cherrystudio/app-icons/icons/network';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Section, Badge, Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
-import { SettingsServiceRow } from '../components/SettingsServiceRow';
 import { describeCapabilities } from '../describeCapabilities';
 
 export function DeviceConnectionsScreen() {
@@ -37,13 +35,15 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-6"
+      fill
+      gap="section"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >
       {isLoading ? (
-        <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        <ContentState.Loading layout="page" title={t('settings.deviceConnections.loading')} />
       ) : error ? (
         <ContentState.Error
+          layout="page"
           description={t('settings.deviceConnections.loadFailedDescription')}
           primaryAction={{
             children: t('settings.deviceConnections.retry'),
@@ -53,6 +53,7 @@ export function DeviceConnectionsScreen() {
         />
       ) : connections.length === 0 ? (
         <ContentState.Empty
+          layout="page"
           description={t('settings.deviceConnections.emptyDescription')}
           icon={
             <ContentState.Icon>
@@ -66,25 +67,38 @@ export function DeviceConnectionsScreen() {
           title={t('settings.deviceConnections.empty')}
         />
       ) : (
-        <View className="overflow-hidden rounded-2xl border-continuous bg-card">
-          {connections.map((connection, index) => (
-            <SettingsServiceRow
-              id={connection.id}
-              key={connection.id}
-              name={connection.name}
-              showSeparator={index > 0}
-              statusLabel={t(`settings.deviceConnections.status.${connection.status}`)}
-              statusTone={connection.status === 'paired' ? 'success' : 'danger'}
-              subtitle={describeCapabilities(connection.capabilities, t)}
-              onPress={() =>
-                router.push({
-                  params: { connectionId: connection.id },
-                  pathname: `${baseRoute}/[connectionId]`,
-                })
-              }
-            />
-          ))}
-        </View>
+        <Section>
+          {connections.map((connection) => {
+            const status = t(`settings.deviceConnections.status.${connection.status}`);
+            const description = describeCapabilities(connection.capabilities, t);
+            return (
+              <Section.IdentityItem
+                key={connection.id}
+                label={connection.name}
+                description={description}
+                accessibilityLabel={[connection.name, status, description]
+                  .filter(Boolean)
+                  .join(', ')}
+                showChevron
+                trailing={
+                  connection.status === 'paired' ? (
+                    <Badge.Status label={status} variant="outline" />
+                  ) : (
+                    <Typography.Caption fit="fixed" numberOfLines={1} tone="error">
+                      {status}
+                    </Typography.Caption>
+                  )
+                }
+                onPress={() =>
+                  router.push({
+                    params: { connectionId: connection.id },
+                    pathname: `${baseRoute}/[connectionId]`,
+                  })
+                }
+              />
+            );
+          })}
+        </Section>
       )}
     </SettingsScrollPage>
   );

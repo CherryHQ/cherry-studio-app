@@ -1,5 +1,5 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, ContentState, useToast, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, useToast, Typography, Catalog } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
@@ -13,7 +13,6 @@ import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
-import { MarketplaceIcon } from '../components/MarketplaceIcon';
 import { TEMPLATE_COLLECTION_TITLE_KEYS } from './templateCategories';
 
 /** One template's page: who it is, its complete instructions, and a single create action. */
@@ -109,12 +108,7 @@ function AgentTemplatePage({ language, template }: { language: string; template:
         >
           <ContentStack gap="group">
             <Inline gap="group">
-              <MarketplaceIcon
-                emoji={template.emoji}
-                kind="template"
-                name={template.name}
-                size="large"
-              />
+              <Catalog.Mark emoji={template.emoji} name={template.name} size="large" />
               <ContentStack gap="tight" size="remaining">
                 <Typography.SectionTitle
                   accessibilityRole="header"

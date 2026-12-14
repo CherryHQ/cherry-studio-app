@@ -77,7 +77,7 @@ export function CloudUsageScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{
         title: t('cloud.subscription'),
         rightActions: [

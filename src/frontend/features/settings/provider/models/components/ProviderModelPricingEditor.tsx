@@ -1,6 +1,14 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import { Button, Chip, Input, Section, TextField, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Chip,
+  Input,
+  Section,
+  TextField,
+  Typography,
+  NumericInput,
+} from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +22,6 @@ import {
   type ModelPriceTierDraft,
   modelPriceFields,
 } from '../utils/providerModelPricing';
-import { ProviderModelNumberField } from './ProviderModelNumberField';
 
 /** Currency, base rates and input-token tiers, edited as one draft by its owner. */
 export function ProviderModelPricingEditor({
@@ -29,6 +36,7 @@ export function ProviderModelPricingEditor({
   onChange: (draft: ModelPricingDraft) => void;
 }) {
   const { t } = useTranslation();
+  const minimumLabel = t('settings.provider.models.pricing.minInputTokens');
   const [expandedTierId, setExpandedTierId] = useState<number | null>(draft.tiers[0]?.id ?? null);
   function updateTier(id: number, field: Exclude<keyof ModelPriceTierDraft, 'id'>, value: string) {
     onChange({
@@ -67,6 +75,7 @@ export function ProviderModelPricingEditor({
       </View>
       {draft.tiers.map((tier, index) => {
         const isExpanded = expandedTierId === tier.id;
+        const minimumError = errors[index]?.minInputTokens;
         const hasTierErrors = Object.keys(errors[index] ?? {}).length > 0;
         const rateSummary = (['input', 'output'] as const)
           .filter((field) => tier[field].trim())
@@ -127,16 +136,21 @@ export function ProviderModelPricingEditor({
               <View className="gap-4 px-4 pb-4">
                 {index > 0 ? (
                   <ContentStack gap="tight">
-                    <ProviderModelNumberField
+                    <TextField
                       disabled={disabled}
-                      label={t('settings.provider.models.pricing.minInputTokens')}
-                      placeholder="200000"
-                      value={tier.minInputTokens}
-                      onChangeText={(value) => updateTier(tier.id, 'minInputTokens', value)}
-                      errorMessage={
-                        errors[index]?.minInputTokens ? t(errors[index].minInputTokens) : undefined
-                      }
-                    />
+                      invalid={Boolean(minimumError)}
+                      label={minimumLabel}
+                    >
+                      <NumericInput
+                        accessibilityLabel={minimumLabel}
+                        placeholder="200000"
+                        value={tier.minInputTokens}
+                        onChangeText={(value) => updateTier(tier.id, 'minInputTokens', value)}
+                      />
+                      <TextField.Error>
+                        {minimumError ? t(minimumError) : undefined}
+                      </TextField.Error>
+                    </TextField>
                     <Typography.Caption>
                       {t('settings.provider.models.pricing.tierHelp')}
                     </Typography.Caption>

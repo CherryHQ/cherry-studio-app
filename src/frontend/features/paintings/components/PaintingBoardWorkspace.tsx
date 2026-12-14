@@ -12,6 +12,7 @@ import {
   useComposerExpansion,
   useToast,
   Typography,
+  EmptyIllustration,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
@@ -57,7 +58,6 @@ import {
   useComposerPresentationActions,
   useComposerSendError,
 } from '@/frontend/components/Composer';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useModelPickerData } from '@/frontend/components/ModelPicker';
 import {
   createPaintingOutputAttachmentDraft,

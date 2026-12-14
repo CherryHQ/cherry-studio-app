@@ -1,4 +1,4 @@
-import { Sortable, Spinner, Switch } from '@cherrystudio/ui/components';
+import { Sortable, Spinner, Switch, Section, Badge } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,9 +8,6 @@ import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import type { Provider } from '@/shared/data/types/provider';
-
-import { SettingsServiceRow } from '../../components/SettingsServiceRow';
-import { ProviderAccountBadge } from './ProviderAccountBadge';
 
 const ProviderListRowView = memo(function ProviderListRow({
   accessibilityActions,
@@ -40,7 +37,7 @@ const ProviderListRowView = memo(function ProviderListRow({
   );
 
   return (
-    <SettingsServiceRow
+    <Section.IdentityItem
       accessibilityActions={accessibilityActions}
       accessibilityLabel={[
         provider.name,
@@ -52,10 +49,9 @@ const ProviderListRowView = memo(function ProviderListRow({
       accessibilityState={{ busy: isPending }}
       // Detail remains readable inside a locked group.
       locked={false}
-      id={provider.id}
-      name={provider.name}
-      nameAccessory={supportsSignIn ? <ProviderAccountBadge /> : undefined}
-      avatar={
+      label={provider.name}
+      labelAccessory={supportsSignIn ? <Badge label="OAuth" /> : undefined}
+      leading={
         <ProviderAvatar
           logoKey={provider.logoKey}
           presetProviderId={provider.presetProviderId}
@@ -69,7 +65,7 @@ const ProviderListRowView = memo(function ProviderListRow({
       }}
       showChevron={false}
       testID={`provider-row-${provider.id}`}
-      trailingAction={
+      trailing={
         <Inline gap="compact">
           {isPending ? (
             <Spinner accessibilityLabel={t('settings.provider.status.updating')} size="sm" />

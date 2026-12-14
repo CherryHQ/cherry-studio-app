@@ -1,4 +1,4 @@
-import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -109,14 +109,18 @@ export function AiUsageDetail({
               <Typography.Caption>{unavailable}</Typography.Caption>
             ) : null}
           </ContentStack>
-          <AiUsageDetailRow
+          <ValueRow
+            selectable
+            variant="detail"
             label={t('chat.messageUsage.requests')}
             value={
               detail.requestCount === undefined ? unavailable : numbers.format(detail.requestCount)
             }
           />
           {detail.imageCount !== undefined ? (
-            <AiUsageDetailRow
+            <ValueRow
+              selectable
+              variant="detail"
               label={t('aiUsage.images')}
               value={numbers.format(detail.imageCount)}
             />
@@ -156,7 +160,13 @@ export function AiUsageDetail({
                 <ContentStack gap="compact">
                   {inputDetails.map(([key, value]) =>
                     value === undefined ? null : (
-                      <AiUsageDetailRow key={key} label={t(key)} value={numbers.format(value)} />
+                      <ValueRow
+                        selectable
+                        variant="detail"
+                        key={key}
+                        label={t(key)}
+                        value={numbers.format(value)}
+                      />
                     ),
                   )}
                 </ContentStack>
@@ -172,7 +182,9 @@ export function AiUsageDetail({
                   </Text>
                 </ContentStack>
                 {detail.reasoningTokens !== undefined ? (
-                  <AiUsageDetailRow
+                  <ValueRow
+                    selectable
+                    variant="detail"
                     label={t('chat.messageUsage.reasoning')}
                     value={numbers.format(detail.reasoningTokens)}
                   />
@@ -244,16 +256,5 @@ export function AiUsageDetail({
         ) : null}
       </ContentStack>
     </MessagePart.Detail>
-  );
-}
-
-export function AiUsageDetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <Typography.Caption>{label}</Typography.Caption>
-      <Text className="min-w-0 shrink text-foreground text-xs tabular-nums" selectable>
-        {value}
-      </Text>
-    </View>
   );
 }

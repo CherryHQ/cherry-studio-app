@@ -1,15 +1,15 @@
 import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
+  type ActivityDotTone,
   BottomSheet,
   BottomSheetProvider,
   ContentState,
   TactilePressable,
   Typography,
+  ActivityDot,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { ambientMotion } from '@cherrystudio/ui/motion';
-import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { router, useFocusEffect, usePathname } from 'expo-router';
 import {
   createContext,
@@ -23,7 +23,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, View } from 'react-native';
-import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
 
 import {
   ConversationSourceBoundary,
@@ -50,19 +49,6 @@ import { RemoteConversationBody, useRemoteConversation } from './RemoteConversat
 type SessionTarget = Extract<RemoteSessionSheetTarget, { sessionId: string }>;
 type DispatchTarget = Extract<RemoteSessionSheetTarget, { draftId: string }>;
 
-const PULSE_ANIMATION = {
-  animationDuration: ambientMotion.pulseDuration,
-  animationFillMode: 'both',
-  animationIterationCount: 'infinite',
-  animationName: {
-    from: { opacity: 1 },
-    '50%': { opacity: 0.4 },
-    to: { opacity: 1 },
-  },
-  animationTimingFunction: 'ease-in-out',
-} satisfies CSSAnimationProperties;
-const IDLE_DOT_STYLE = { animationName: 'none' } satisfies CSSAnimationProperties;
-
 const SheetConnectionContext = createContext<string | undefined>(undefined);
 
 const ModalHeaderContext = createContext<{
@@ -71,7 +57,7 @@ const ModalHeaderContext = createContext<{
   title?: string;
   connectionName?: string;
   status?: string;
-  dotClassName?: string;
+  dotTone?: ActivityDotTone;
   isRunning?: boolean;
   expandTarget?: SessionTarget;
   onExpand?: (target: SessionTarget) => void;
@@ -267,7 +253,7 @@ function RemoteSession({
     ({ state }) => state === 'running' || state === 'finalizing',
   );
   let status = t('desktopDispatch.modal.status.connected');
-  let dotClassName = 'bg-primary';
+  let dotTone: ActivityDotTone = 'primary';
   let isRunning = false;
   if (availability.state === 'disabled') {
     status = t(
@@ -275,10 +261,10 @@ function RemoteSession({
         ? 'remoteAgent.connecting'
         : 'remoteAgent.disconnected',
     );
-    dotClassName = 'bg-muted-foreground';
+    dotTone = 'muted';
   } else if (opened.isLoading) {
     status = t('remoteAgent.connecting');
-    dotClassName = 'bg-muted-foreground';
+    dotTone = 'muted';
   } else if (
     snapshot.interactions.some((interaction) => interaction.state === 'pending') ||
     snapshot.executions.some(
@@ -286,7 +272,7 @@ function RemoteSession({
     )
   ) {
     status = t('desktopDispatch.pip.status.awaiting-approval');
-    dotClassName = 'bg-warning';
+    dotTone = 'warning';
   } else if (isRunningExecution) {
     status = t('desktopDispatch.pip.status.running');
     isRunning = true;
@@ -304,7 +290,7 @@ function RemoteSession({
       title,
       connectionName,
       status,
-      dotClassName,
+      dotTone,
       isRunning,
       expandTarget: { connectionId, sessionId: confirmedSessionId, agentId },
       onExpand,
@@ -315,7 +301,7 @@ function RemoteSession({
       title,
       connectionName,
       status,
-      dotClassName,
+      dotTone,
       isRunning,
       connectionId,
       confirmedSessionId,
@@ -342,23 +328,6 @@ function RemoteSession({
   );
 }
 
-function BreathingStatusDot({
-  dotClassName,
-  isRunning,
-}: {
-  dotClassName?: string;
-  isRunning?: boolean;
-}) {
-  const isAnimating = useAmbientMotion(isRunning === true);
-
-  return (
-    <Animated.View
-      className={`size-1.5 shrink-0 rounded-full ${dotClassName ?? ''}`}
-      style={isAnimating ? PULSE_ANIMATION : IDLE_DOT_STYLE}
-    />
-  );
-}
-
 function ModalHeader({ selection }: { selection?: { selectedCount: number; onExit(): void } }) {
   const { t } = useTranslation();
   const {
@@ -367,7 +336,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
     title,
     connectionName,
     status,
-    dotClassName,
+    dotTone,
     isRunning,
     expandTarget,
     onExpand,
@@ -408,7 +377,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
           </Typography.Body>
           {status ? (
             <View className="min-w-0 flex-row items-center gap-1.5">
-              <BreathingStatusDot dotClassName={dotClassName} isRunning={isRunning} />
+              <ActivityDot tone={dotTone} active={isRunning} />
               {connectionName ? (
                 <>
                   <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>

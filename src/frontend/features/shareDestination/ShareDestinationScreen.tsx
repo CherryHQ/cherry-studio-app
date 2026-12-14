@@ -1,5 +1,5 @@
 import { ContentState, ScrollInteractionBoundary } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ReadingFrame } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { RouteHeader, RouteHeaderProvider } from '@/frontend/appShell/header';
-import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import {
   ConversationDestinationList,
   type ConversationDestination,
@@ -43,7 +42,7 @@ export function ShareDestinationScreen() {
       <RouteHeaderProvider rootAction="close">
         <RouteHeader title={t('systemEntry.destination.title')} onBack={cancel} />
       </RouteHeaderProvider>
-      <ReadingContentFrame>
+      <ReadingFrame>
         <ScrollInteractionBoundary>
           {(scrollHandlers) => (
             <ScrollView
@@ -65,7 +64,7 @@ export function ShareDestinationScreen() {
             </ScrollView>
           )}
         </ScrollInteractionBoundary>
-      </ReadingContentFrame>
+      </ReadingFrame>
     </>
   );
 }

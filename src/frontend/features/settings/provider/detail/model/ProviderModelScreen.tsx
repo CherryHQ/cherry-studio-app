@@ -46,7 +46,7 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
   );
   return (
     <SettingsScrollPage
-      contentClassName="gap-6 pb-10"
+      gap="section"
       headerProps={{ title: t('settings.provider.models.detail.title') }}
       keyboardShouldPersistTaps="handled"
     >

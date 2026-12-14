@@ -1,4 +1,4 @@
-import { Button, Typography } from '@cherrystudio/ui/components';
+import { Button, Typography, Picker } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, type ViewInstance } from 'react-native';
@@ -9,7 +9,7 @@ import { PluginIcon } from '@/frontend/components/PluginIcon';
 import type { ChatInputPlugin } from '../utils/chatInputPlugins';
 import { createMentionLabel } from '../utils/mentionLabels';
 import { createPluginMentionUrl, readPluginMentions } from '../utils/pluginMentions';
-import { ComposerPickerSheet, PickerOptionRow } from './ComposerPickerSheet';
+import { ComposerPickerSheet } from './ComposerPickerSheet';
 
 type ChatInputPluginSheetProps = {
   onConnect: () => void;
@@ -67,7 +67,7 @@ export function ChatInputPluginSheet({
         </View>
       ) : (
         plugins.map((plugin, index) => (
-          <PickerOptionRow
+          <Picker.Option
             key={plugin.id}
             index={index}
             accessibilityLabel={t(`plugins.catalog.${plugin.id}.name`)}

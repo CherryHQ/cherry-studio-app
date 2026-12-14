@@ -22,7 +22,6 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
 
 import type { MessageListItem } from '@/frontend/components/Message';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -47,19 +46,6 @@ import {
 type AssistantMessageToolbarProps = {
   message: MessageListItem;
 };
-
-function PreparingSpeechSpinner() {
-  const foregroundColor = useThemeColor('foreground');
-  return (
-    <Spinner
-      accessibilityElementsHidden
-      accessible={false}
-      color={foregroundColor}
-      importantForAccessibility="no-hide-descendants"
-      size="sm"
-    />
-  );
-}
 
 /**
  * The shared preference chooses placement; each message still owns action availability.
@@ -165,7 +151,13 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 key={message.id}
               >
                 {isSpeechPreparing ? (
-                  <PreparingSpeechSpinner />
+                  <Spinner
+                    accessibilityElementsHidden
+                    accessible={false}
+                    color="foreground"
+                    importantForAccessibility="no-hide-descendants"
+                    size="sm"
+                  />
                 ) : speech.isSpeaking ? (
                   <SquareIcon
                     className={speech.phase === 'playing' ? 'text-primary' : 'text-foreground'}

@@ -1,4 +1,3 @@
-import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 
 import { FormPage } from '@/frontend/appShell/layout';
@@ -17,13 +16,7 @@ export function PluginPage({
   const dockClearance = useRootNavigationDockClearance();
 
   return (
-    <FormPage
-      background="page"
-      bottomClearance={dockClearance}
-      contentContainerClassName={`mx-auto ${CONTENT_WIDTH_CLASSES.reading} gap-8 px-6 py-6`}
-      footer={footer}
-      scrollProps={{ testID }}
-    >
+    <FormPage layout="column" bottomClearance={dockClearance} footer={footer} testID={testID}>
       {children}
     </FormPage>
   );

@@ -21,6 +21,9 @@ const mockFiles = {};
 
 jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BottomSheet: ({ children, open }: { children?: ReactNode; open: boolean }) =>
     open ? children : null,

@@ -9,6 +9,8 @@ import { ProviderModelRow } from '../ProviderModelRow';
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/eye', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   SelectionIndicator: () => null,
 }));

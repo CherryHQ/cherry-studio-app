@@ -1,5 +1,11 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { ActionMenu, Button, ContentState, type MenuItem } from '@cherrystudio/ui/components';
+import {
+  ActionMenu,
+  Button,
+  ContentState,
+  type MenuItem,
+  EmptyIllustration,
+} from '@cherrystudio/ui/components';
 import { CONTENT_WIDTH_CLASSES, Inline, ContentStack } from '@cherrystudio/ui/layout';
 import {
   LegendList,
@@ -12,7 +18,6 @@ import { View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
   type SelectionSource,
   useListBottomInset,

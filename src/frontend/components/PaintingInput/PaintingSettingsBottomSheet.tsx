@@ -1,6 +1,4 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import MinusIcon from '@cherrystudio/app-icons/icons/minus';
-import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
 import {
@@ -15,8 +13,8 @@ import {
   Tabs,
   TextField,
   Typography,
+  Stepper,
 } from '@cherrystudio/ui/components';
-import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
@@ -506,10 +504,15 @@ function PaintingSettingField({
             {spec.max <= spec.min ? (
               <Typography.Description format="numeric">{spec.min}</Typography.Description>
             ) : (
-              <RangeStepper
-                field={{ key, spec }}
-                label={label}
-                onValueChange={onValueChange}
+              <Stepper
+                decreaseLabel={t('painting.settings.decrease', { label })}
+                decreaseTestID={`painting-setting-stepper-dec-${key}`}
+                increaseLabel={t('painting.settings.increase', { label })}
+                increaseTestID={`painting-setting-stepper-inc-${key}`}
+                min={spec.min}
+                max={spec.max}
+                step={spec.step}
+                onValueChange={(next) => onValueChange(key, next)}
                 value={numericValue}
               />
             )}
@@ -635,76 +638,6 @@ function GifFormatHint({ onPress, type }: { onPress: () => void; type: 'size' | 
         <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
       </Pressable>
     </View>
-  );
-}
-
-function RangeStepper({
-  field,
-  label,
-  onValueChange,
-  value,
-}: {
-  field: FieldOfType<'range'>;
-  label: string;
-  onValueChange: FieldActions['onValueChange'];
-  value: number;
-}) {
-  const { t } = useTranslation();
-  const { min, max, step = 1 } = field.spec;
-  const change = (offset: number) => {
-    const next = Math.min(max, Math.max(min, value + offset));
-    if (next === value) return;
-    haptics.selection();
-    onValueChange(field.key, next);
-  };
-
-  return (
-    <Inline gap="compact" size="fixed">
-      <StepperButton
-        disabled={value <= min}
-        icon={<MinusIcon className="size-4 text-foreground" />}
-        label={t('painting.settings.decrease', { label })}
-        onPress={() => change(-step)}
-        testID={`painting-setting-stepper-dec-${field.key}`}
-      />
-      <Text className="min-w-6 text-center text-foreground text-sm tabular-nums">{value}</Text>
-      <StepperButton
-        disabled={value >= max}
-        icon={<PlusIcon className="size-4 text-foreground" />}
-        label={t('painting.settings.increase', { label })}
-        onPress={() => change(step)}
-        testID={`painting-setting-stepper-inc-${field.key}`}
-      />
-    </Inline>
-  );
-}
-
-function StepperButton({
-  disabled,
-  icon,
-  label,
-  onPress,
-  testID,
-}: {
-  disabled: boolean;
-  icon: ReactNode;
-  label: string;
-  onPress: () => void;
-  testID: string;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      className="size-9 items-center justify-center rounded-full bg-secondary active:opacity-70 disabled:opacity-40"
-      disabled={disabled}
-      hitSlop={4}
-      onPress={onPress}
-      testID={testID}
-    >
-      {icon}
-    </Pressable>
   );
 }
 

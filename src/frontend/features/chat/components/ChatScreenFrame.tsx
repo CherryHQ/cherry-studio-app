@@ -1,9 +1,9 @@
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
+import { ReadingFrame } from '@cherrystudio/ui/layout';
 import { type ComponentType, type PropsWithChildren, type RefObject, useRef } from 'react';
 import { Platform, View, type ViewInstance } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
 
-import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 
 import { ChatShareSelectionScope, useChatShareHeaderSelection } from '../share/chatShareSelection';
@@ -68,7 +68,7 @@ function ChatScreenContent({
       ) : null}
       {headerPlacement === 'inline' ? <ChatHeader header={Header} blurTarget={blurTarget} /> : null}
       <View className={surface === 'sheet' ? 'flex-1 bg-transparent' : 'flex-1 bg-chat-background'}>
-        <ReadingContentFrame>{children}</ReadingContentFrame>
+        <ReadingFrame>{children}</ReadingFrame>
       </View>
       {headerPlacement === 'inline' ? null : Platform.OS === 'android' ? (
         // Android draws its header in the app, so it fades with the layer's motion on the UI

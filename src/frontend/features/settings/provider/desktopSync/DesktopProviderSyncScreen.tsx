@@ -113,7 +113,8 @@ function DesktopProviderSync({
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-4"
+      fill
+      gap="group"
       headerProps={{
         onBack: close,
         title: t('settings.provider.desktopSync.title'),

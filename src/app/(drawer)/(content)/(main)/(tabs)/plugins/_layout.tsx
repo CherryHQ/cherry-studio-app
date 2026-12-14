@@ -1,7 +1,7 @@
+import { ReadingFrame } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
-import { FormContentFrame } from '@/frontend/appShell/layout';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
@@ -15,7 +15,7 @@ export default function PluginsStackLayout() {
   return (
     <NavRouteHeaderScope destination="plugins">
       <Stack
-        screenLayout={FormContentFrame}
+        screenLayout={ReadingFrame}
         screenOptions={withCrossTabStackOptions({
           ...headerScreenOptions,
           headerTransparent: false,

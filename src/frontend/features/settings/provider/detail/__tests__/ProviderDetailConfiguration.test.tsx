@@ -66,6 +66,9 @@ jest.mock('@cherrystudio/ui/components', () => {
     }) => createElement(name, props, children, footer, trailing);
   }
   return {
+    RecoveryNotice: ({ message }: { message: string }) =>
+      jest.requireActual('react').createElement('Text', {}, message),
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: host('Sheet'),
     Button: Object.assign(host('Button'), { Label: host('ButtonLabel') }),

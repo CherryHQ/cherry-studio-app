@@ -1,10 +1,9 @@
-import { Button, ContentState, Spinner } from '@cherrystudio/ui/components';
+import { Button, ContentState, Spinner, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 

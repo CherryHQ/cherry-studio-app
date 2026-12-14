@@ -12,7 +12,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { rowLayoutTransition } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
-import { cn } from '@cherrystudio/ui/utils';
 import type { LegendListRef } from '@legendapp/list/react-native';
 import { AnimatedLegendList } from '@legendapp/list/reanimated';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
@@ -34,7 +33,6 @@ import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { Provider } from '@/shared/data/types/provider';
 
-import { SettingsGroupedSeparator } from '../components/SettingsServiceRow';
 import { ProviderCatalogListRow } from './components/ProviderCatalogListRow';
 import { buildProviderListModel, type ProviderListItem } from './components/providerListItems';
 import { ProviderListRow } from './components/ProviderListRow';
@@ -82,18 +80,11 @@ function ProviderListSliceView({
     return item.kind === 'header' ? <View className="mx-4">{slice}</View> : slice;
   }
   return item.kind === 'header' ? (
-    // Mirrors a titled `Section`: the title sits 12pt inside the card edge, 4pt above it.
-    <View className={cn('px-7 pb-1', item.isFirst ? 'pt-2' : 'pt-6')}>{children}</View>
+    <Section.ListHeader first={item.isFirst}>{children}</Section.ListHeader>
   ) : (
-    <View
-      className={cn(
-        'overflow-hidden border-continuous bg-card',
-        item.isFirst && 'rounded-t-2xl',
-        item.isLast && 'rounded-b-2xl',
-      )}
-    >
+    <Section.Slice first={item.isFirst} last={item.isLast}>
       {children}
-    </View>
+    </Section.Slice>
   );
 }
 const ProviderListSlice = withPolicy(ProviderListSliceView, (policy) => ({
@@ -115,7 +106,7 @@ function ProviderSortableSlice({
 }) {
   return (
     <ProviderListSlice item={item}>
-      {item.isFirst ? null : <SettingsGroupedSeparator />}
+      {item.isFirst ? null : <Section.Separator testID="settings-grouped-separator" />}
       <ProviderListRow
         accessibilityActions={accessibilityActions}
         isEnabled={item.isEnabled}
@@ -340,7 +331,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
         return (
           <Sortable.Chrome className="mx-4">
             <ProviderListSlice item={item}>
-              {item.isFirst ? null : <SettingsGroupedSeparator />}
+              {item.isFirst ? null : <Section.Separator testID="settings-grouped-separator" />}
               <ProviderCatalogListRow entry={item.entry} onOpen={openCatalogPreset} />
             </ProviderListSlice>
           </Sortable.Chrome>

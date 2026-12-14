@@ -3,7 +3,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentPickerSheet, type AgentPickerSheetProps } from '../AgentPickerSheet';
 
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,
+
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BottomSheet: ({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) => (
     <>

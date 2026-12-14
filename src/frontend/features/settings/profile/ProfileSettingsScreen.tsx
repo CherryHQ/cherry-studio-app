@@ -1,11 +1,19 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Image, Input, Section, useToast, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Image,
+  Input,
+  Section,
+  useToast,
+  Typography,
+  Badge,
+} from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View, type TextInputInstance } from 'react-native';
+import { Keyboard, View, type TextInputInstance } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -25,18 +33,6 @@ function AccountTile() {
   return (
     <View className="size-12 items-center justify-center overflow-hidden rounded-2xl border border-border bg-secondary">
       <Image accessibilityIgnoresInvertColors className="size-12" source={getAppLogo()} />
-    </View>
-  );
-}
-
-function AccountStatusBadge() {
-  const { t } = useTranslation();
-  return (
-    <View className="flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1">
-      <View className="size-1.5 rounded-full bg-success" />
-      <Text className="font-medium text-xs text-success-subtle-foreground">
-        {t('account.signedIn')}
-      </Text>
     </View>
   );
 }
@@ -155,7 +151,7 @@ export default function ProfileSettingsScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{ title: t('settings.profile.title') }}
       keyboardShouldPersistTaps="handled"
     >
@@ -211,7 +207,7 @@ export default function ProfileSettingsScreen() {
                 {t('account.login.signIn')}
               </Button>
             ) : (
-              <AccountStatusBadge />
+              <Badge.Status label={t('account.signedIn')} variant="dot" />
             )
           }
         />

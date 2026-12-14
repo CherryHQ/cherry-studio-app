@@ -73,7 +73,7 @@ export function DataScreen() {
   };
 
   return (
-    <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.data.title') }}>
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.data.title') }}>
       <Section
         title={t('backup.title')}
         footer={t(available ? backupContentNoticeKey() : 'backup.unavailable')}

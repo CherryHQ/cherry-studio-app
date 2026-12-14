@@ -96,7 +96,7 @@ export function FeedbackHistoryScreen() {
   return (
     <>
       <SettingsScrollPage
-        contentClassName="gap-4"
+        gap="group"
         headerProps={{
           title: t('settings.about.feedback.history.title'),
           rightActions: [

@@ -1,5 +1,4 @@
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import {
   Button,
   DisclosureContent,
@@ -7,13 +6,14 @@ import {
   Section,
   Sortable,
   useSortableScrollController,
+  RecoveryNotice,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
+import { Keyboard, ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 import { BackendProvider, queryKeys, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -73,7 +73,13 @@ export function ProviderDetailConfigPanel({
     <DisclosureContent animateOnMount={false} testID="provider-detail-config-panel">
       {expanded ? (
         <View className="gap-3 px-4 pt-2 pb-3">
-          {inlineError ? <ConfigInlineErrorBanner message={inlineError} /> : null}
+          {inlineError ? (
+            <RecoveryNotice
+              variant="error"
+              message={inlineError}
+              testID="provider-detail-auth-error"
+            />
+          ) : null}
           <ConfigDrawer
             isConfigured={isConfigured}
             isOpen={isOpen}
@@ -87,18 +93,6 @@ export function ProviderDetailConfigPanel({
         </View>
       ) : null}
     </DisclosureContent>
-  );
-}
-
-function ConfigInlineErrorBanner({ message }: { message: string }) {
-  return (
-    <View
-      className="flex-row items-center gap-2 rounded-xl border border-error-border bg-error-subtle px-3 py-2"
-      testID="provider-detail-auth-error"
-    >
-      <CircleAlertIcon className="size-4 shrink-0 text-error-subtle-foreground" />
-      <Text className="min-w-0 flex-1 text-sm text-error-subtle-foreground">{message}</Text>
-    </View>
   );
 }
 

@@ -1,11 +1,10 @@
-import { Typography } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { Button, Dialog, Spinner, useToast } from '@cherrystudio/ui/shell';
+import { Typography, ValueRow, ProgressBar } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
+import { Button, Dialog, useToast } from '@cherrystudio/ui/shell';
 import * as Sharing from 'expo-sharing';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import type { BackupExport, BackupPreview, BackupState } from '@/shared/contracts/backup';
@@ -146,25 +145,7 @@ function BackupProgress({
 
   return (
     <>
-      {percent === null ? (
-        <View className="h-8 items-center justify-center">
-          <Spinner accessibilityLabel={label} size="sm" />
-        </View>
-      ) : (
-        <Inline
-          accessibilityLiveRegion="polite"
-          accessibilityRole="progressbar"
-          accessibilityValue={{ max: 100, min: 0, now: percent }}
-          gap="item"
-        >
-          <View className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
-            <View className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
-          </View>
-          <Text className="w-10 text-right text-sm tabular-nums text-muted-foreground">
-            {percent}%
-          </Text>
-        </Inline>
-      )}
+      <ProgressBar label={label} percent={percent} />
       <Button onPress={onCancel} variant="secondary">
         {t('common.cancel')}
       </Button>
@@ -174,16 +155,11 @@ function BackupProgress({
 
 function BackupSummary({ rows }: { rows: readonly (readonly [string, string])[] }) {
   return (
-    <View className="gap-2 rounded-xl bg-secondary px-4 py-3">
+    <ValueRow.Summary>
       {rows.map(([label, value]) => (
-        <Inline gap="group" justify="between" key={label}>
-          <Typography.Description>{label}</Typography.Description>
-          <Typography.Compact align="right" fit="shrink" format="numeric" numberOfLines={1}>
-            {value}
-          </Typography.Compact>
-        </Inline>
+        <ValueRow key={label} label={label} value={value} variant="compact" />
       ))}
-    </View>
+    </ValueRow.Summary>
   );
 }
 

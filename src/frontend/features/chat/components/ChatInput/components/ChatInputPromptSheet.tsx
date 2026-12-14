@@ -1,5 +1,5 @@
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast, Picker, Spinner } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
@@ -15,7 +15,7 @@ import {
   UserQuestionSheet,
 } from '../../UserQuestionSheet';
 import type { ChatInputMcpPrompt } from '../utils/chatInputMcpPrompts';
-import { ComposerPickerSheet, PickerOptionRow } from './ComposerPickerSheet';
+import { ComposerPickerSheet } from './ComposerPickerSheet';
 
 type PromptSelection = {
   id: number;
@@ -185,7 +185,8 @@ export function ChatInputPromptSheet({
         title={t('plugins.mcp.title')}
       >
         {prompts.map((choice, index) => (
-          <PickerOptionRow
+          <Picker.Option
+            busyIndicator={<Spinner size="sm" />}
             key={promptKey(choice)}
             index={index}
             accessibilityLabel={choice.prompt.title}

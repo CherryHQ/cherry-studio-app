@@ -2,7 +2,7 @@ import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Image } from '@cherrystudio/ui/components';
+import { Image, ActionList } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type RefObject, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +26,7 @@ import { ChatInputPluginSheet } from './ChatInputPluginSheet';
 import { ChatInputPromptSheet } from './ChatInputPromptSheet';
 import { ChatInputSkillSheet } from './ChatInputSkillSheet';
 import { ChatInputSshSheet } from './ChatInputSsh';
-import { ChatToolsMenu, ChatToolsMenuRow } from './ChatToolsMenu';
+import { ChatToolsMenu } from './ChatToolsMenu';
 
 type ToolPanel = 'workspace' | 'plugins' | 'skills' | 'prompts' | 'ssh';
 type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'ready' }>['target'];
@@ -125,7 +125,7 @@ export function ChatInputMenu({
             />
           ) : null}
           {showPlugins ? (
-            <ChatToolsMenuRow
+            <ActionList.Row
               icon={<BoxesIcon className="size-5 text-muted-foreground" />}
               label={t('plugins.title')}
               onPress={() => menu.openPanel('plugins')}
@@ -134,7 +134,7 @@ export function ChatInputMenu({
             />
           ) : null}
           {skillAgentId ? (
-            <ChatToolsMenuRow
+            <ActionList.Row
               icon={<ToolCaseIcon className="size-5 text-muted-foreground" />}
               label={t('skills.title')}
               onPress={() => menu.openPanel('skills')}
@@ -150,7 +150,7 @@ export function ChatInputMenu({
             />
           ) : null}
           {onPickSsh ? (
-            <ChatToolsMenuRow
+            <ActionList.Row
               icon={<TerminalIcon className="size-5 text-muted-foreground" />}
               label={t('ssh.title')}
               onPress={() => {
@@ -265,7 +265,7 @@ function ChatInputWorkspaceRow({
       : (folderName ?? t('workspace.none'));
 
   return (
-    <ChatToolsMenuRow
+    <ActionList.Row
       icon={<FolderIcon className="size-5 text-muted-foreground" />}
       label={t('library.folders.title')}
       value={value}
@@ -292,7 +292,7 @@ function ChatInputMcpPromptRow({
   if (prompts.length === 0) return null;
 
   return (
-    <ChatToolsMenuRow
+    <ActionList.Row
       icon={<Image className="size-5" contentFit="contain" source={mcpIcon} />}
       label={t('plugins.mcp.title')}
       onPress={onPress}

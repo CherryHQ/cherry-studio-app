@@ -9,7 +9,6 @@ import type { RouteHeaderProps } from '@/frontend/appShell/header';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { PolicyGroup } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
 import { TranslationError } from '@/shared/contracts/translation';
 import type { AppLanguage } from '@/shared/utils/languages';
@@ -133,6 +132,5 @@ function DocumentContent({
 }
 
 function TranslationProgressIcon() {
-  const color = useThemeColor('foreground');
-  return <Spinner color={color} size="sm" />;
+  return <Spinner color="foreground" size="sm" />;
 }
