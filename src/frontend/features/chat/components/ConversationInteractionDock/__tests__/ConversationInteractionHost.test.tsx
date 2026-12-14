@@ -11,6 +11,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
+import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
 
 const mockToast = jest.fn();
@@ -39,6 +40,31 @@ function createComposerExpansionMock() {
 
 let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
+
+const mockChild = {
+  id: 'child',
+  originId: 'parent-answer',
+  answerId: 'child-answer',
+  callId: 'delegate',
+  description: 'Read notes',
+  state: 'running' as const,
+  hasAnswer: true,
+};
+const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
+let mockChildSnapshot: ConversationSnapshot;
+jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@/frontend/components/Subagent', () => ({
+  ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
+  useSubagents: () => ({ waiting: mockChild }),
+}));
+jest.mock('../../../runtime', () => ({
+  useAgentChatClient: () => ({}),
+  useAgentSessionState: () => mockChildSnapshot,
+  useAgentAnswers: (id?: string) => mockAnswers(id),
+}));
+jest.mock('../../../runtime/localConversationView', () => ({
+  createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
+}));
 
 jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
@@ -73,7 +99,13 @@ jest.mock('@cherrystudio/ui/components', () => {
     InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
     RadioGroup: jest.requireActual('@cherrystudio/ui/components').RadioGroup,
     Button: jest.requireActual('@cherrystudio/ui/components').Button,
+    MessagePart: {
+      Detail: ({ children, footer }: PropsWithChildren<{ footer?: React.ReactNode }>) =>
+        createElement(View, null, children, footer),
+      Placeholder: ({ label }: { label: string }) => createElement(Text, null, label),
+    },
     ContentState: {
+      Empty: ({ title }: { title: string }) => createElement(Text, { testID: 'empty' }, title),
       Error: ({
         primaryAction,
         title,
@@ -224,18 +256,21 @@ async function renderHost(
   sessionId: string | undefined = 'session-1',
   isSheet = false,
   onHeightChange?: (height: number) => void,
+  Host:
+    | typeof LocalInteractionHost
+    | typeof ConversationInteractionHost = ConversationInteractionHost,
 ) {
   await act(async () => {
     const tree = (
       <QueryClientProvider client={queryClient}>
-        <ConversationInteractionHost
+        <Host
           composerDockProps={{ layoutMode: 'expandable-overlay', onHeightChange }}
           isSheet={isSheet}
           sessionId={sessionId}
           snapshot={test.snapshot}
         >
           <ComposerMarker />
-        </ConversationInteractionHost>
+        </Host>
       </QueryClientProvider>
     );
     if (renderer) renderer.update(tree);
@@ -621,6 +656,134 @@ it('renders boolean switch and compact segmented select inside elicitation form'
     },
   });
 });
+
+it('keeps the child question step and typed answers while both observations refresh', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockChildSnapshot = {
+    ...child.snapshot,
+    interactions: [
+      {
+        ...child.snapshot.interactions[0],
+        kind: 'question',
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'user-question',
+            question: {
+              questions: [
+                { id: 'format', question: 'Format?', selection: 'single', options: [] },
+                { id: 'notes', question: 'Notes?', selection: 'single', options: [] },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+  const show = async (freshness: ConversationSnapshot['freshness']) => {
+    parent.update({ ...parent.snapshot, freshness, interactions: [] });
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+  };
+  await show({ state: 'current' });
+  act(() => findByTestID('user-question-custom').props.onChangeText('Markdown'));
+  act(() => findByTestID('user-question-action').props.onPress());
+  act(() => findByTestID('user-question-custom').props.onChangeText('Keep this draft'));
+  await show({ state: 'loading' });
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => findByTestID('user-question-action').props.onPress());
+  expect(child.respond).not.toHaveBeenCalled();
+  mockChildSnapshot = { ...mockChildSnapshot, freshness: { state: 'loading' } };
+  await show({ state: 'current' });
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  mockChildSnapshot = { ...mockChildSnapshot, freshness: { state: 'current' } };
+  await show({ state: 'current' });
+  expect(findByTestID('user-question-custom').props.value).toBe('Keep this draft');
+  expect(findByTestID('user-question-action').props.disabled).toBe(false);
+  await act(async () => {
+    findByTestID('user-question-action').props.onPress();
+    await settle();
+  });
+  expect(child.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        expect.objectContaining({ questionId: 'format', text: 'Markdown' }),
+        expect.objectContaining({ questionId: 'notes', text: 'Keep this draft' }),
+      ],
+    },
+  });
+  expect(parent.respond).not.toHaveBeenCalled();
+  expect(composerMountCount).toBe(1);
+  await show({ state: 'retired' });
+  expect(queryByTestID('user-question-dock')).toHaveLength(0);
+});
+
+it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
+  const onClose = jest.fn();
+  const onStop = jest.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined);
+  await act(async () => {
+    renderer = create(<SubagentDetail task={mockChild} onClose={onClose} onStop={onStop} />);
+  });
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    const press = findPressableByTestID('subagent-stop').props.onPress;
+    press();
+    press();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(findByTestID('subagent-stop-error')).toBeDefined();
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(2);
+  expect(queryByTestID('subagent-stop-error')).toHaveLength(0);
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  expect(findByTestID('subagent-stop').props.disabled).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('allows stopping queued work before a private answer exists', async () => {
+  const onStop = jest.fn().mockResolvedValue(undefined);
+  const task = { ...mockChild, state: 'queued' as const, hasAnswer: false };
+  await act(async () => {
+    renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={onStop} />);
+  });
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+});
+
+it.each(['failed', 'stopped'] as const)(
+  'shows %s before admission without loading a missing chat',
+  async (state) => {
+    const task = { ...mockChild, state, hasAnswer: false };
+    await act(async () => {
+      renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={jest.fn()} />);
+    });
+    expect(queryByTestID('subagent-stop')).toHaveLength(0);
+    expect(mockAnswers).toHaveBeenLastCalledWith(undefined);
+    expect(findByTestID('empty')).toBeDefined();
+    expect(queryByTestID('interaction-error-state')).toHaveLength(0);
+    await act(async () => {
+      renderer.update(
+        <SubagentDetail
+          task={{ ...task, hasAnswer: true }}
+          onClose={jest.fn()}
+          onStop={jest.fn()}
+        />,
+      );
+    });
+    expect(mockAnswers).toHaveBeenLastCalledWith(task.id);
+    expect(findByTestID('interaction-retry-action')).toBeDefined();
+  },
+);
 
 it('keeps trailing question drafts while a priority local approval takes over and unlocks once cleared', async () => {
   const test = fixture();
