@@ -18,10 +18,6 @@ import { cacheService } from '@/frontend/data/CacheService';
 import { MessageList } from '../../MessageList';
 import type { MessageListHandle, MessageListItem, MessageListProps } from '../../types';
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
 type MockLegendListProps = {
   anchoredEndSpace?: unknown;
   applyWorkaroundForContentInsetHitTestBug?: boolean;
@@ -180,8 +176,6 @@ jest.mock('@test/cherry-ui/scroll-to-bottom-button', () =>
 );
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
-
   TranscriptList: jest.requireActual('@cherrystudio/ui/components').TranscriptList,
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 

@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { findPressTarget } from '../../__tests__/_press-target';
 import { MediaBoard, type MediaBoardProps } from '../media-board';
 
 let mockShouldIgnorePress = false;
@@ -121,15 +122,19 @@ describe('MediaBoard', () => {
   });
   afterEach(() => act(() => renderer.unmount()));
 
+  function target(testID: string) {
+    return findPressTarget(renderer, testID);
+  }
+
   it('shows an actionable two-line caption, only when text exists', () => {
     expect(renderer.root.findAllByProps({ testID: 'photo-caption' })).toHaveLength(0);
-    const caption = renderer.root.findByProps({ testID: 'result-caption' });
+    const caption = target('result-caption');
     expect(caption.findByType('Text' as never).props).toMatchObject({
       children: 'Keep the horizon level',
       numberOfLines: 2,
     });
     act(() => {
-      renderer.root.findByProps({ testID: 'result-title' }).props.onPress();
+      target('result-title').props.onPress();
       caption.props.onPress();
       caption.props.onLongPress();
     });
@@ -138,13 +143,21 @@ describe('MediaBoard', () => {
     expect(onCopyCaption).toHaveBeenCalledWith('Keep the horizon level');
   });
 
+  it('activates an item or clears selection on the board when the camera is idle', () => {
+    act(() => target('result-item').props.onPress());
+    expect(onActivate).toHaveBeenCalledWith('edit');
+    expect(onClearSelection).not.toHaveBeenCalled();
+    act(() => target('board').props.onPress());
+    expect(onClearSelection).toHaveBeenCalledTimes(1);
+  });
+
   it('suppresses every press target during camera gestures', () => {
     mockShouldIgnorePress = true;
     act(() => {
       for (const testID of ['result-title', 'result-caption', 'result-item', 'board']) {
-        renderer.root.findByProps({ testID }).props.onPress();
+        target(testID).props.onPress();
       }
-      renderer.root.findByProps({ testID: 'result-caption' }).props.onLongPress();
+      target('result-caption').props.onLongPress();
     });
     for (const command of [onInspectCaption, onCopyCaption, onActivate, onClearSelection]) {
       expect(command).not.toHaveBeenCalled();

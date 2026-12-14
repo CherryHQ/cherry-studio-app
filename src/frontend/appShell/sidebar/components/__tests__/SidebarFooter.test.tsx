@@ -74,6 +74,7 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: (style: () => object) => style(),
 }));
 jest.mock('uniwind', () => ({
+  withUniwind: (component: unknown) => component,
   useUniwind: () => ({ theme: 'dark' }),
   useCSSVariable: (tokens: string[]) => tokens.map(() => 'black'),
   useResolveClassNames: () => ({}),

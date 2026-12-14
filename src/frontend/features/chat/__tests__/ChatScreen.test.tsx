@@ -111,17 +111,12 @@ const notifyTestStore = () => {
   testListeners.forEach((listener) => listener());
 };
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
   useNavigationDockClearance: () => mockDockClearance,
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
-
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   InteractionCard: {

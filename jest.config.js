@@ -8,6 +8,8 @@ const piDependencyFile = (name, file) => join(piAiDirectory, '..', name, 'dist',
 
 module.exports = {
   preset: 'jest-expo',
+  // Use Reanimated's JS implementation for UI-thread APIs in Jest, including Worklets.
+  resolver: require.resolve('react-native-reanimated/jest/resolver'),
   testEnvironment: 'node',
   // The first mount in a suite that renders a real react-native tree costs
   // ~0.6-4.9s — loading and JIT-ing those modules — while every later mount in

@@ -246,6 +246,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 jest.mock('react-native-worklets', () => ({
+  ...jest.requireActual('react-native-worklets'),
   scheduleOnRN: (callback: () => void) => callback(),
 }));
 jest.mock('@legendapp/list/reanimated', () => ({ AnimatedLegendList: () => null }));
@@ -665,7 +666,10 @@ it('releases auto-expanded roots on family changes and retains manually expanded
 });
 
 function press(testID: string) {
-  act(() => renderer.root.findByProps({ testID }).props.onPress());
+  const target = renderer.root.find(
+    (node) => node.props.testID === testID && typeof node.props.onPress === 'function',
+  );
+  act(() => target.props.onPress());
 }
 
 it('chooses a new conversation from the Agent row without expanding or querying sessions', () => {

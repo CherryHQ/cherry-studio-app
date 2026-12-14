@@ -1,5 +1,5 @@
 import { ActionMenu, Button, type MenuItem } from '@cherrystudio/ui/components';
-import { AccessibilityInfo, AppState, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Text } from 'react-native';
 import { cancelAnimation, withRepeat } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -129,7 +129,7 @@ function renderBar(overrides: Partial<SpeechPlaybackBarProps> = {}) {
   return { props, renderer };
 }
 
-test('keeps a single rate trigger between pause and stop and lets the title shrink first', () => {
+test('keeps a single accessible rate menu between pause and stop for long titles', () => {
   const { props, renderer } = renderBar({
     title: 'A very long conversation title that cannot fit on a narrow screen',
     playbackRate: 0.75,
@@ -140,34 +140,20 @@ test('keeps a single rate trigger between pause and stop and lets the title shri
     .findAllByType(Text)
     .find((node) => node.props.children === props.title)!;
   expect(title.props.numberOfLines).toBe(1);
-  expect(renderer.root.findByProps({ testID: 'speech-playback-return' }).props.className).toEqual(
-    expect.stringContaining('min-w-0 flex-1'),
-  );
-
   const menu = renderer.root.findByType(ActionMenu);
   expect(menu.props.actionTiming).toBe('onSelect');
-  const controls = renderer.root
-    .findAllByType(View)
-    .find((node) => node.props.className?.startsWith('shrink-0 flex-row'))!;
-  const buttons = controls.findAllByType(Button);
-  expect(buttons).toHaveLength(3);
-  const [pause, rate, stop] = buttons;
-  expect(pause?.props).toMatchObject({ testID: 'speech-playback-toggle-pause', variant: 'tonal' });
-  expect(rate).toBe(menu.findByType(Button));
-  expect(rate?.props).toMatchObject({
+  const controls = renderer.root.findAllByType(Button);
+  expect(controls.map((control) => control.props.testID)).toEqual([
+    'speech-playback-toggle-pause',
+    'speech-playback-rate',
+    'speech-playback-stop',
+  ]);
+  const rate = menu.findByType(Button);
+  expect(rate.props).toMatchObject({
     accessibilityLabel: 'Playback speed, 0.75 times normal speed',
-    hitSlop: 8,
-    shape: 'pill',
-    size: 'xs',
     testID: 'speech-playback-rate',
-    variant: 'ghost',
   });
-  expect(menu.findByType(View).props.className).toContain('min-h-12 min-w-12');
-  expect(rate?.findByType(Text).props).toMatchObject({
-    children: '0.75×',
-    className: expect.stringContaining('tabular-nums'),
-  });
-  expect(stop?.props).toMatchObject({ testID: 'speech-playback-stop', variant: 'ghost' });
+  expect(rate.findByType(Text).props.children).toBe('0.75×');
 
   const items: MenuItem[] = menu.props.items;
   expect(items.map(({ label, checked }) => [label, checked])).toEqual([

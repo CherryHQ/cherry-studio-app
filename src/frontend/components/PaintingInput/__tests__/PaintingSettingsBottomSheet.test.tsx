@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type {
@@ -124,15 +124,17 @@ function renderSheet(
       : renderer.root.findByProps({ testID });
   return {
     find,
+    advancedExpanded: () =>
+      renderer.root.findByProps({
+        testID: 'painting-settings-advanced-toggle',
+        accessibilityRole: 'button',
+      }).props.accessibilityState.expanded,
     onValueChange,
     measureBody: (width: number) => {
-      const body = renderer.root
-        .findAllByType(View)
-        .find(
-          (node) =>
-            node.props.onLayout && node.props.className === 'min-h-0 flex-1 overflow-hidden',
-        );
-      act(() => body?.props.onLayout({ nativeEvent: { layout: { width } } }));
+      const body = find('painting-settings').find(
+        (node) => node.type === View && typeof node.props.onLayout === 'function',
+      );
+      act(() => body.props.onLayout({ nativeEvent: { layout: { width } } }));
     },
     press: (testID: string) => act(() => find(testID).props.onPress()),
     has: (testID: string) => renderer.root.findAllByProps({ testID }).length > 0,
@@ -432,23 +434,21 @@ describe('PaintingSettingsBottomSheet', () => {
     const toggle = 'painting-settings-advanced-toggle';
     const row = 'painting-setting-personGeneration';
     expect(sheet.has(row)).toBe(false);
+    expect(sheet.advancedExpanded()).toBe(false);
     expect(sheet.hasText('painting.settings.modifiedCount 1')).toBe(true);
 
     sheet.press(toggle);
     sheet.press(row);
-    expect(sheet.find(toggle).findByType(Pressable).props.accessibilityState.expanded).toBe(true);
+    expect(sheet.advancedExpanded()).toBe(true);
     sheet.press('painting-setting-option-personGeneration-ALLOW_ADULT');
-    expect(sheet.find(toggle).findByType(Pressable).props.accessibilityState.expanded).toBe(true);
+    expect(sheet.advancedExpanded()).toBe(true);
     expect(sheet.find(row).props.value).toBe('painting.settings.option.allowAdult');
   });
 
   it('opens advanced settings automatically when a retained draft needs correction', () => {
     const sheet = renderSheet({ quality, personGeneration }, { personGeneration: 'invalid' });
     expect(sheet.hasText('painting.settings.needsFix')).toBe(true);
-    expect(
-      sheet.find('painting-settings-advanced-toggle').findByType(Pressable).props.accessibilityState
-        .expanded,
-    ).toBe(true);
+    expect(sheet.advancedExpanded()).toBe(true);
     sheet.press('painting-setting-personGeneration');
     sheet.press('painting-setting-option-personGeneration-auto');
     expect(sheet.hasText('painting.settings.needsFix')).toBe(false);
