@@ -1,5 +1,4 @@
-import { Typography, ActivityDot } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { RecordingControl } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
@@ -26,22 +25,10 @@ export function DictationStatus({
   const elapsedMs = useElapsedTime(listening);
 
   return (
-    <Inline
-      accessibilityLiveRegion="polite"
-      gap="compact"
-      size="compress"
-      pointerEvents="none"
+    <RecordingControl.Status
+      label={t(listening ? 'voice.dictation.listening' : 'voice.dictation.transcribing')}
+      elapsed={listening ? formatElapsed(elapsedMs) : undefined}
       testID="chat-composer-dictation-status"
-    >
-      {listening ? <ActivityDot.Recording /> : null}
-      <Typography.Body tone="muted" numberOfLines={1}>
-        {t(listening ? 'voice.dictation.listening' : 'voice.dictation.transcribing')}
-      </Typography.Body>
-      {listening ? (
-        <Typography.Body format="numeric" tone="subtle">
-          {formatElapsed(elapsedMs)}
-        </Typography.Body>
-      ) : null}
-    </Inline>
+    />
   );
 }

@@ -1,8 +1,7 @@
-import { Button, Typography } from '@cherrystudio/ui/components';
+import { Button, Composer } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useComposerAttachments } from '@/frontend/components/Composer';
 import { useBackendModule, usePreference } from '@/frontend/data';
@@ -48,10 +47,10 @@ function TranscriptionAvailability() {
             ? t('voice.error.offlineRecognitionUnavailable')
             : t('voice.error.unsupported');
   return (
-    <View className="gap-2 px-1 pb-2">
-      <Typography.Caption>{label}</Typography.Caption>
-      {needsSettings ? (
-        <View className="self-start">
+    <Composer.Note
+      label={label}
+      action={
+        needsSettings ? (
           <Button
             size="sm"
             variant="outline"
@@ -72,8 +71,8 @@ function TranscriptionAvailability() {
                 : 'settings.voice.title',
             )}
           </Button>
-        </View>
-      ) : null}
-    </View>
+        ) : undefined
+      }
+    />
   );
 }

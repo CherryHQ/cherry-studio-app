@@ -13,7 +13,15 @@ const mockFileWorkspace = jest.fn();
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
+jest.mock('../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  TactilePressable: jest.requireActual('react-native').View,
+}));
+jest.mock('../../../../../../packages/ui/src/components/selection-indicator', () => ({
+  SelectionIndicator: jest.requireActual('react-native').View,
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
+  FileTree: jest.requireActual('@cherrystudio/ui/components').FileTree,
+
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),

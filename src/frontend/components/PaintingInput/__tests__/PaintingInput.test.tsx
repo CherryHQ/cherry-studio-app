@@ -59,12 +59,20 @@ jest.mock('@react-native-masked-view/masked-view', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const children = ({ children }: { children?: ReactNode }) => children;
   return {
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ToolbarLabel: jest.requireActual('@cherrystudio/ui/components').ToolbarLabel,
     Button: Object.assign(children, { Label: children }),
-    Composer: { Action: children, EditorSecondary: children, Send: () => null, Toolbar: children },
+    Composer: {
+      Action: children,
+      ActionDot: (props: object) => jest.requireActual('react').createElement('ActionDot', props),
+      EditorSecondary: children,
+      Send: () => null,
+      Toolbar: children,
+    },
     Image: () => null,
     useComposerExpansion: () => null,
   };

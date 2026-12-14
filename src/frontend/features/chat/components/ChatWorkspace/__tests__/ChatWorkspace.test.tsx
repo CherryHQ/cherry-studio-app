@@ -156,9 +156,15 @@ jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/pencil', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 
+jest.mock('../../../../../../../packages/ui/src/components/disclosure/disclosure-content', () => ({
+  DisclosureContent: jest.requireActual('react-native').View,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    TurnDirectory: { maxTicks: 7 },
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')

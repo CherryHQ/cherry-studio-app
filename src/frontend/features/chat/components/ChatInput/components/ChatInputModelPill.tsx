@@ -1,8 +1,8 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Glyph } from '@cherrystudio/ui/components';
+import { Glyph, Composer } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable } from 'react-native';
 
 import { ComposerModelPill } from '@/frontend/components/Composer';
 import {
@@ -77,12 +77,9 @@ function StackedReplyModelPill({
       icon={
         <Inline align="stretch">
           {stacked.map((item, index) => (
-            <View
-              className={index > 0 ? '-ml-1.5 rounded-full border border-card' : undefined}
-              key={item.modelId}
-            >
+            <Composer.StackedIcon index={index} key={item.modelId}>
               <ModelPickerIcon model={item.model} provider={item.provider} size={18} />
-            </View>
+            </Composer.StackedIcon>
           ))}
         </Inline>
       }

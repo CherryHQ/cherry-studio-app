@@ -2,7 +2,7 @@ import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import { Composer, type ComposerInputProps, Glyph } from '@cherrystudio/ui/components';
 import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type StyleProp, type TextStyle, View } from 'react-native';
+import { type StyleProp, type TextStyle } from 'react-native';
 
 import {
   ComposerEditor,
@@ -156,11 +156,9 @@ function ChatInputLayout({
       submitOnReturn={submitOnReturn}
       testID="chat-composer"
     >
-      <Composer.EditorLeading>
-        {leadingAction ?? <View className="w-8 shrink-0" />}
-      </Composer.EditorLeading>
+      <Composer.EditorLeading reserveSpace>{leadingAction}</Composer.EditorLeading>
       {status ?? <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>}
-      <View className="ml-auto shrink-0 flex-row items-center gap-1.5" pointerEvents="box-none">
+      <Composer.EditorTrailing>
         {trailingAction ? (
           <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
         ) : null}
@@ -168,7 +166,7 @@ function ChatInputLayout({
         {showFollowUpStop ? (
           <Composer.Action
             accessibilityLabel={t('chat.input.action.stopGenerating')}
-            className="bg-transparent"
+            transparent
             onPress={onStop}
             testID="chat-composer-stop"
           >
@@ -176,7 +174,7 @@ function ChatInputLayout({
           </Composer.Action>
         ) : null}
         {renderPrimary ? renderPrimary(send) : send}
-      </View>
+      </Composer.EditorTrailing>
     </ComposerEditor>
   );
 }

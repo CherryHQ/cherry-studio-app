@@ -27,6 +27,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Action: component('Action'),
       EditorLeading: component('Leading'),
       EditorSecondary: component('Secondary'),
+      EditorTrailing: component('Trailing'),
     },
   };
 });
