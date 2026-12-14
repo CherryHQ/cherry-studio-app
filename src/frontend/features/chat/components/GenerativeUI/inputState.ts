@@ -28,13 +28,20 @@ export function inputState(
     return changes;
   }
   const initialState = edits(entries()[id] ?? {});
+  let currentEdits = initialState;
   return {
     initialState,
+    read: () =>
+      fields.map(({ key, label, initial, options }) => ({
+        label,
+        options,
+        value: currentEdits[key] ?? initial,
+      })),
     save(snapshot: Record<string, unknown>) {
-      const next = edits(snapshot);
+      currentEdits = edits(snapshot);
       const current = { ...entries() };
       delete current[id];
-      if (Object.keys(next).length) current[id] = next;
+      if (Object.keys(currentEdits).length) current[id] = currentEdits;
       cache.setPersist(CACHE_KEY, Object.fromEntries(Object.entries(current).slice(-MAX_CARDS)));
     },
   };

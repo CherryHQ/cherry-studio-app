@@ -7,6 +7,7 @@ import { components } from '../library';
 import { readProgram } from '../program';
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Button: 'Button',
   BarChart: 'BarChart',
   LineChart: 'LineChart',
   Input: 'Input',
@@ -32,6 +33,17 @@ jest.mock('@cherrystudio/ui/layout', () => ({
   Inline: 'Inline',
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
+
+const mockEditor = { focus: jest.fn(), insertText: jest.fn() };
+const mockGetState = jest.fn(() => ({ draft: 'Existing draft', isSubmitting: false }));
+jest.mock('@/frontend/components/Composer', () => ({
+  useComposerMeta: () => ({ inputRef: { current: mockEditor } }),
+  useComposerActions: () => ({ getState: mockGetState }),
+  useComposerIsSubmitting: () => false,
+}));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, params?: { title: string }) => params?.title ?? key }),
+}));
 
 const coffee = `root = Card("Coffee stand", [price,cups,amount,plot])
 $price = 15
@@ -152,4 +164,33 @@ test('restores only the addressed card after list recycling and recalculates the
   act(() => renderer.update(card('session/message/answer:0/0')));
   expect(slider().value).toBe(9);
   expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(450);
+});
+
+test('inserts only visible current values into the editor on explicit press', () => {
+  const source = `root = Card("Budget", [days,travel,extras,cover,total])
+$days = 4
+$travel = 1
+$extras = [0]
+$cover = false
+days = Slider("Days", $days, 1, 10)
+travel = RadioGroup("Travel", $travel, ["Bus","Train"])
+extras = CheckboxGroup("Extras", $extras, ["Tea","Water"])
+cover = Switch("Cover", $cover)
+total = Metric("Cost", $days * 100)`;
+  act(() => {
+    renderer = create(<GenerativeUI source={source} scope="draft" fallback={<>Original</>} />);
+  });
+  const root = renderer.root;
+  act(() => root.findByType('Slider').props.onValueChange(7));
+  act(() => root.findAllByType('Option')[3].props.onPress());
+  expect(mockEditor.insertText).not.toHaveBeenCalled();
+  const press = () => root.findByType('Button').props.onPress();
+  mockGetState.mockReturnValueOnce({ draft: 'existing', isSubmitting: true });
+  act(press);
+  expect(mockEditor.insertText).not.toHaveBeenCalled();
+  act(press);
+  expect(mockEditor.insertText).toHaveBeenCalledWith(
+    '\nBudget\n• Days = 7\n• Travel = Train\n• Extras = Tea, Water\n• Cover = chat.interactive.off\n',
+  );
+  expect(mockEditor.focus).toHaveBeenCalledTimes(1);
 });

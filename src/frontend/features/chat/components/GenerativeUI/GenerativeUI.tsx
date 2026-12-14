@@ -1,8 +1,10 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { createParser, Renderer } from '@openuidev/react-lang';
 import { type ReactElement, useState } from 'react';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 
+import { AddToDraft } from './AddToDraft';
 import { inputState } from './inputState';
 import { library } from './library';
 import { readProgram } from './program';
@@ -31,16 +33,19 @@ function Program({ scope, source, fallback }: Props) {
   });
   if (!program || failed) return fallback;
   return (
-    <Renderer
-      response={source}
-      initialState={program.inputs?.initialState}
-      onStateUpdate={program.inputs?.save}
-      library={library}
-      publishObservability={false}
-      onError={(errors) => {
-        if (errors.some((error) => error.severity !== 'warning')) setFailed(true);
-      }}
-    />
+    <ContentStack gap="compact">
+      <Renderer
+        response={source}
+        initialState={program.inputs?.initialState}
+        onStateUpdate={program.inputs?.save}
+        library={library}
+        publishObservability={false}
+        onError={(errors) => {
+          if (errors.some((error) => error.severity !== 'warning')) setFailed(true);
+        }}
+      />
+      {program.inputs ? <AddToDraft title={program.title} inputs={program.inputs} /> : null}
+    </ContentStack>
   );
 }
 
