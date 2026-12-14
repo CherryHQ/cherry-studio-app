@@ -1,12 +1,17 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { BottomSheet, ContentState, Section, Typography } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  ContentState,
+  Section,
+  Typography,
+  SheetContent,
+} from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
@@ -114,13 +119,10 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
           testID="feedback-description-sheet"
           title={t('settings.about.diagnostics.description')}
         >
-          <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 py-3">
-            <Text
-              className="text-base leading-6 text-foreground"
-              testID="feedback-description-full"
-            >
+          <SheetContent layout="description">
+            <SheetContent.Description testID="feedback-description-full">
               {record.description}
-            </Text>
+            </SheetContent.Description>
             {record.lastCheckedAt && (
               <Typography.Caption>
                 {t('settings.about.feedback.history.checkedAt', {
@@ -131,7 +133,7 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
                 })}
               </Typography.Caption>
             )}
-          </ScrollView>
+          </SheetContent>
         </BottomSheet>
       )}
     </>

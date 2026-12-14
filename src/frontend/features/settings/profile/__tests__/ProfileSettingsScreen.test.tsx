@@ -68,6 +68,17 @@ jest.mock('@/frontend/utils/openExternalUrl', () => ({
 }));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
+jest.mock('../../../../../../packages/ui/src/components/input', () => ({
+  get Input() {
+    return jest.requireMock('@cherrystudio/ui/components').Input;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/image', () => ({
+  get Image() {
+    return jest.requireMock('@cherrystudio/ui/components').Image;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const host =
@@ -83,6 +94,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     trailing?: ReactNode;
   }) => createElement('SectionItem', { ...props, trailing }, children, trailing);
   return {
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Badge: jest.requireActual('@cherrystudio/ui/components').Badge,

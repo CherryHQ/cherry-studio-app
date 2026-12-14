@@ -13,12 +13,13 @@ import {
   useOverlayNavigation,
   Typography,
   Glyph,
+  SheetContent,
+  ValueRow,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import type { ModelPickerModelItem } from '@/frontend/components/ModelPicker';
 import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
@@ -269,13 +270,7 @@ export function DiagnosisSheet({
           }
         />
       ) : (
-        <ScrollView
-          key={view.kind}
-          contentContainerClassName={
-            view.kind === 'analysis' ? 'px-5 pb-6 pt-3' : 'gap-6 px-4 pb-6 pt-4'
-          }
-          keyboardShouldPersistTaps="handled"
-        >
+        <SheetContent key={view.kind} layout={view.kind === 'analysis' ? 'reading' : 'sections'}>
           {view.kind === 'checks' ? (
             <>
               <ContentStack gap="compact">
@@ -362,7 +357,7 @@ export function DiagnosisSheet({
           ) : (
             <DiagnosticCheckDetail check={view.entry} onSettings={settings} />
           )}
-        </ScrollView>
+        </SheetContent>
       )}
     </BottomSheet>
   );
@@ -428,7 +423,7 @@ function DiagnosticCheckEvidence({
         }
       />
       {isExpanded ? (
-        <Section variant="plain" className="pb-3" contentClassName="gap-2">
+        <Section.Facts grouped>
           {checks.map((check) => (
             <ContentStack key={check.id} gap="compact">
               <Section.Item
@@ -443,18 +438,17 @@ function DiagnosticCheckEvidence({
                 trailing={<DiagnosticCheckStatus check={check} />}
               />
               {Object.entries(check.facts ?? {}).map(([key, value]) => (
-                <View key={key} className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <Text className="min-w-24 flex-1 text-xs text-muted-foreground">
-                    {t(factKeys[key])}
-                  </Text>
-                  <Text className="max-w-full shrink text-right text-xs text-foreground" selectable>
-                    {numbers.format(Number(value))}
-                  </Text>
-                </View>
+                <ValueRow
+                  key={key}
+                  label={t(factKeys[key])}
+                  value={numbers.format(Number(value))}
+                  variant="fact"
+                  selectable
+                />
               ))}
             </ContentStack>
           ))}
-        </Section>
+        </Section.Facts>
       ) : null}
     </ContentStack>
   );

@@ -1,11 +1,15 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
-import { BottomSheet, Button, Typography, Glyph } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import {
+  BottomSheet,
+  Button,
+  Typography,
+  Picker,
+  useOverlayPickerSheet,
+} from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
-import { type RefObject, useCallback, useRef, useState } from 'react';
+import { type RefObject, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import {
   useComposerActions,
@@ -55,7 +59,6 @@ export function ChatInputSshSheet({
   const target = useSshTarget(contextId);
   const isTargetCleared = useSshTargetCleared(contextId);
   const action = useSshAction();
-  const initialFocusRef = useRef<ViewInstance>(null);
   const { admit, close: closeSession } = useComposerPickerSession({ open, scope: contextId });
   const [shouldRestoreFocus, setShouldRestoreFocus] = useState(true);
   useFocusEffect(
@@ -125,19 +128,14 @@ export function ChatInputSshSheet({
     onSelect();
   }
   const content = (
-    <ScrollView
-      className="min-h-0 flex-1"
-      contentContainerClassName="gap-1 px-5 py-2"
-      keyboardDismissMode="none"
-      keyboardShouldPersistTaps="always"
-    >
+    <>
       {(target || canClearDefault) && !isTargetCleared ? (
         <Button disabled={action.busy} variant="ghost" onPress={() => void select(null)}>
           {t('ssh.clearTarget')}
         </Button>
       ) : null}
       {profiles.isLoading || profiles.error || profiles.data?.length === 0 ? (
-        <View className="gap-2 px-3 py-2">
+        <Picker.Feedback>
           <Typography.Description>
             {t(
               profiles.isLoading ? 'ssh.loading' : profiles.error ? 'ssh.loadFailed' : 'ssh.empty',
@@ -148,59 +146,45 @@ export function ChatInputSshSheet({
               {t('common.retry')}
             </Button>
           ) : null}
-        </View>
+        </Picker.Feedback>
       ) : null}
-      {profiles.data?.length ? (
-        <Text className="px-3 py-2 text-sm text-muted-foreground">
-          {t('ssh.permissions.chatNotice')}
-        </Text>
-      ) : null}
+      {profiles.data?.length ? <Picker.Help>{t('ssh.permissions.chatNotice')}</Picker.Help> : null}
       {profiles.data?.map((profile, index) => {
         const selected = target?.profile.id === profile.id;
         const endpoint = formatSshTarget(profile, t);
         const disabled = action.busy || !profile.isEnabled || !profile.fingerprint;
         return (
-          <Pressable
+          <Picker.Option
             key={profile.id}
-            ref={index === 0 ? initialFocusRef : undefined}
-            accessibilityRole="button"
+            layout="compact"
+            index={index}
+            label={profile.name}
             accessibilityLabel={`${profile.name} · ${endpoint}`}
             accessibilityState={{ selected, disabled }}
-            disabled={disabled}
-            className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50"
+            numberOfLines={2}
+            description={
+              !profile.isEnabled
+                ? t('ssh.disabled')
+                : !profile.fingerprint
+                  ? t('ssh.untrusted')
+                  : endpoint
+            }
+            icon={<PluginIcon glyph={TerminalIcon} size="small" />}
             onPress={() => void select(profile)}
             testID={`chat-ssh-${profile.id}`}
-          >
-            <PluginIcon glyph={TerminalIcon} size="small" />
-            <ContentStack size="remaining">
-              <Typography.Body numberOfLines={2}>{profile.name}</Typography.Body>
-              <Typography.Description>
-                {!profile.isEnabled
-                  ? t('ssh.disabled')
-                  : !profile.fingerprint
-                    ? t('ssh.untrusted')
-                    : endpoint}
-              </Typography.Description>
-            </ContentStack>
-            {selected ? <Glyph icon={CheckIcon} size="control" tone="primary" /> : null}
-          </Pressable>
+          />
         );
       })}
-    </ScrollView>
+    </>
   );
-  return (
-    <BottomSheet
-      initialFocusRef={initialFocusRef}
-      onClose={close}
-      onClosed={onClosed}
-      open={open}
-      presentation="overlay"
-      returnFocusRef={shouldRestoreFocus ? returnFocusRef : undefined}
-      sizes={['large', 'full']}
-      testID="chat-ssh-sheet"
-      title={t('ssh.selectTarget')}
-    >
-      {content}
-    </BottomSheet>
-  );
+  const sheet = useOverlayPickerSheet({
+    children: content,
+    onClose: close,
+    onClosed,
+    open,
+    returnFocusRef: shouldRestoreFocus ? returnFocusRef : undefined,
+    testID: 'chat-ssh-sheet',
+    title: t('ssh.selectTarget'),
+  });
+  return <BottomSheet {...sheet} />;
 }

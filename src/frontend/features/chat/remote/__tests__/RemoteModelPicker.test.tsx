@@ -57,6 +57,8 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
+
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   EmptyIllustration: () => null,

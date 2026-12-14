@@ -1,7 +1,6 @@
 import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
 
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import type { SshProfile } from '@/shared/data/types/ssh';
@@ -27,7 +26,7 @@ export function SshHostTrustDialog({
         if (!open) onClose();
       }}
     >
-      <ScrollView className="max-h-96" contentContainerClassName="gap-4">
+      <Dialog.Body gap="group">
         <Typography.Compact
           selectable
           format="code"
@@ -54,15 +53,15 @@ export function SshHostTrustDialog({
             </ContentStack>
           </Inline>
         ) : null}
-      </ScrollView>
-      <View className="gap-2 pt-4">
+      </Dialog.Body>
+      <Dialog.Actions>
         <Button variant={changed ? 'destructive' : 'default'} onPress={onConfirm}>
           {t(changed ? 'ssh.hostKey.reviewed' : 'ssh.trust')}
         </Button>
         <Button variant="secondary" onPress={onClose}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

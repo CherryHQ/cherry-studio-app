@@ -1,18 +1,16 @@
 import {
   ContentState,
-  Input,
   MessagePart,
-  Section,
   useAlert,
   useToast,
+  FormPage,
+  LongText,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Keyboard } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import {
@@ -23,7 +21,6 @@ import {
 } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
 import { useQuery } from '@/frontend/data/hooks';
-import { keyboardBottomOffset } from '@/frontend/utils/constants';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentMessageView } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -52,23 +49,23 @@ export function EditReplyScreen() {
     return (
       <>
         <RouteHeader title={title} />
-        <View className="p-4">
+        <StateRegion spacing="card">
           <ContentState.Loading title={t('chat.history.loading')} />
-        </View>
+        </StateRegion>
       </>
     );
   if (!message || !sessionId || !messageId)
     return (
       <>
         <RouteHeader title={title} />
-        <View className="p-4">
+        <StateRegion spacing="card">
           <ContentState.Error
             {...(isError
               ? { primaryAction: { children: t('common.retry'), onPress: () => void refetch() } }
               : {})}
             title={t(isError ? 'chat.history.loadFailed' : 'chat.messageActions.editUnavailable')}
           />
-        </View>
+        </StateRegion>
       </>
     );
   return <ReplyEditor message={message} target={{ sessionId, messageId }} />;
@@ -80,7 +77,6 @@ function ReplyEditor({ message, target }: { message: AgentMessageView; target: E
   const { toast } = useToast();
   const { alert } = useAlert();
   const agent = useBackendModule('agent');
-  const insets = useSafeAreaInsets();
   const { answer, parts, process, stats } = useMemo(() => replyEditorItems(message), [message]);
   const processTitle = useMessageProcessTitle(stats, parts);
   const texts = useMemo(
@@ -142,10 +138,11 @@ function ReplyEditor({ message, target }: { message: AgentMessageView; target: E
     },
   ];
   const segment = (item: ReplyEditorText, title?: string) => (
-    <ReplySegment
+    <LongText.Segment
+      accessibilityLabel={t('chat.messageActions.edit')}
       editable={!saving}
       key={item.key}
-      onChange={(text) => setDrafts((current) => ({ ...current, [item.key]: text }))}
+      onChangeText={(text) => setDrafts((current) => ({ ...current, [item.key]: text }))}
       title={title}
       value={drafts[item.key] ?? item.text}
     />
@@ -154,19 +151,8 @@ function ReplyEditor({ message, target }: { message: AgentMessageView; target: E
   return (
     <>
       <RouteHeader rightActions={actions} title={t('chat.messageActions.edit')} />
-      <KeyboardAwareScrollView
-        alwaysBounceVertical={false}
-        bottomOffset={keyboardBottomOffset}
-        contentContainerClassName="gap-2 px-4 pt-4"
-        contentContainerStyle={{ paddingBottom: layoutSpacing.listBottomPadding + insets.bottom }}
-        contentInsetAdjustmentBehavior="never"
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        className="flex-1"
-      >
-        <Text className="px-1 text-muted-foreground text-xs">
-          {t('chat.messageActions.editDescription')}
-        </Text>
+      <FormPage.Segments>
+        <LongText.Hint>{t('chat.messageActions.editDescription')}</LongText.Hint>
         {/* The transcript's own process parts: reasoning and tool records read exactly as there. */}
         {process.length > 0 ? (
           <MessagePart.Process defaultExpanded state="complete" title={processTitle}>
@@ -200,7 +186,7 @@ function ReplyEditor({ message, target }: { message: AgentMessageView; target: E
             process.length > 0 && index === 0 ? t('chat.messageActions.editAnswer') : undefined,
           ),
         )}
-      </KeyboardAwareScrollView>
+      </FormPage.Segments>
     </>
   );
 }
@@ -233,43 +219,5 @@ function ReadOnlyToolGroup({
         />
       ))}
     </ToolGroupPart>
-  );
-}
-
-/** One prose part, edited where it appears; the focused card is outlined. */
-function ReplySegment({
-  editable,
-  onChange,
-  title,
-  value,
-}: {
-  editable: boolean;
-  onChange: (text: string) => void;
-  title?: string;
-  value: string;
-}) {
-  const { t } = useTranslation();
-  const [focused, setFocused] = useState(false);
-  return (
-    <Section
-      title={title}
-      contentClassName={
-        focused ? 'border-[1.5px] border-foreground' : 'border-[1.5px] border-transparent'
-      }
-    >
-      <Input
-        accessibilityLabel={t('chat.messageActions.edit')}
-        autoCorrect
-        className="min-h-12 px-4 py-3 text-base text-foreground"
-        editable={editable}
-        multiline
-        multilineMode="autoGrow"
-        onBlur={() => setFocused(false)}
-        onChangeText={onChange}
-        onFocus={() => setFocused(true)}
-        value={value}
-        variant="bare"
-      />
-    </Section>
   );
 }

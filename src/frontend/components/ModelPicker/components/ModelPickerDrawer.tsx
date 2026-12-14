@@ -1,9 +1,15 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
-import { ActionMenu, Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import SlidersHorizontalTwoIcon from '@cherrystudio/app-icons/icons/sliders-horizontal-two';
+import {
+  ActionMenu,
+  Button,
+  ContentState,
+  EmptyIllustration,
+  Glyph,
+} from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
@@ -33,7 +39,6 @@ import type { ModelPickerModelItem } from '../utils/modelPickerData';
 import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
-import { ModelPickerFilterIcon } from './ModelPickerFilterIcon';
 import { ModelPickerList } from './ModelPickerList';
 import { ModelPickerSearch, ModelPickerSheet } from './ModelPickerSheet';
 
@@ -413,11 +418,11 @@ function ModelPickerDrawerContent({
         : undefined;
   const filterIcon =
     selectedBadge === 'vision' ? (
-      <EyeIcon className="text-tag-blue-foreground" />
+      <Glyph icon={EyeIcon} size="inherit" tone="tagBlue" />
     ) : selectedBadge === 'free' ? (
       <ModelBadge badge="free" testIDPrefix="model-picker-filter-badge" />
     ) : (
-      <ModelPickerFilterIcon />
+      <SlidersHorizontalTwoIcon />
     );
 
   return (
@@ -457,12 +462,12 @@ function ModelPickerDrawerContent({
       </ModelPickerSearch>
       <ContentStack size="viewport">
         {!waitingForCatalog && error && picker.listItems.length === 0 ? (
-          <View className="flex-1 justify-center px-6 py-8">
+          <StateRegion placement="fill" spacing="picker">
             <ContentState.Error
               primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
               title={t('settings.provider.models.syncRecovery.failed')}
             />
-          </View>
+          </StateRegion>
         ) : (
           <ModelPickerList
             bottomInset={bottomInset}

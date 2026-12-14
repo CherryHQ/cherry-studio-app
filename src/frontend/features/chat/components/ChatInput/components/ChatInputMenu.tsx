@@ -2,7 +2,7 @@ import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Image, ActionList, Glyph } from '@cherrystudio/ui/components';
+import { ActionList, Glyph, Picker } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type RefObject, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -293,7 +293,7 @@ function ChatInputMcpPromptRow({
 
   return (
     <ActionList.Row
-      icon={<Image className="size-5" contentFit="contain" source={mcpIcon} />}
+      icon={<Picker.Artwork size="menu" source={mcpIcon} />}
       label={t('plugins.mcp.title')}
       onPress={onPress}
       ref={rowRef}

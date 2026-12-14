@@ -1,10 +1,6 @@
-import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 
 export const isLiquidGlassAvailable = supportsLiquidGlass();
-
-// Gap kept between the keyboard and the focused input inside scrollable forms.
-export const keyboardBottomOffset = layoutSpacing.keyboardClearance;
 
 // Native transition played over a theme switch (react-native-nitro-theme-transition).
 // The theme itself is instant — Uniwind commits it to the shadow tree in C++ — so

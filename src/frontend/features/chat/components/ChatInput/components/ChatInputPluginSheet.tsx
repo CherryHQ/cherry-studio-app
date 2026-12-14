@@ -1,7 +1,7 @@
 import { Button, Typography, Picker } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
@@ -62,9 +62,9 @@ export function ChatInputPluginSheet({
       title={t('plugins.title')}
     >
       {plugins.length === 0 ? (
-        <View className="gap-2 px-3 py-2">
+        <Picker.Feedback>
           <Typography.Description>{t('plugins.composer.empty')}</Typography.Description>
-        </View>
+        </Picker.Feedback>
       ) : (
         plugins.map((plugin, index) => (
           <Picker.Option

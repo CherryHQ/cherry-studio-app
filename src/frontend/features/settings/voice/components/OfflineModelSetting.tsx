@@ -10,7 +10,6 @@ import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
@@ -87,7 +86,7 @@ export function OfflineModelSetting() {
             <Typography.Body emphasis="medium">SenseVoiceSmall</Typography.Body>
             <Typography.Caption>{description}</Typography.Caption>
           </ContentStack>
-          <View className="max-w-[45%] shrink">
+          <ContentStack size="accessory">
             {transferring ? (
               <Button
                 onPress={() => run(model.cancel())}
@@ -123,7 +122,7 @@ export function OfflineModelSetting() {
                 {state.status === 'failed' ? t('common.retry') : t('settings.voice.model.download')}
               </Button>
             )}
-          </View>
+          </ContentStack>
         </Inline>
         {state.status === 'downloading' ? (
           <ProgressTrack

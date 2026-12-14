@@ -3,16 +3,16 @@ import {
   BottomSheet,
   Button,
   ContentState,
-  Image,
   Section,
   Typography,
+  Picker,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { queryKeys, useBackendModule } from '@/frontend/data';
@@ -223,10 +223,7 @@ function ToolsSection({
         size="medium"
         title={t('agent.tools.add')}
       >
-        <ScrollView
-          contentContainerClassName={hasServerOptions ? 'pt-2' : 'grow justify-center px-6 py-8'}
-          showsVerticalScrollIndicator={false}
-        >
+        <Picker.Options empty={!hasServerOptions}>
           {isServersLoading ? (
             <ContentState.Loading title={t('agent.tools.loading')} />
           ) : hasServerOptions ? (
@@ -245,11 +242,11 @@ function ToolsSection({
             </Section>
           ) : (
             <ContentState.Empty
-              icon={<Image className="size-12" contentFit="contain" source={mcpIcon} />}
+              icon={<Picker.Artwork source={mcpIcon} />}
               title={t('agent.tools.empty')}
             />
           )}
-        </ScrollView>
+        </Picker.Options>
       </BottomSheet>
     </ContentStack>
   );

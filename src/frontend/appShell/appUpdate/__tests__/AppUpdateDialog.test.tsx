@@ -32,11 +32,15 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 jest.mock('@cherrystudio/ui/shell', () => ({
-  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
+  Dialog: Object.assign(
+    ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
+    { Body: ({ children }: { children: ReactNode }) => children },
+  ),
   Button: ({ children }: { children: ReactNode }) => children,
   Spinner: () => null,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  ProgressBar: jest.requireActual('@cherrystudio/ui/components').ProgressBar,
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   MarkdownText: ({ markdown }: { markdown: string }) => markdown,
 }));

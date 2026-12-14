@@ -1,10 +1,16 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Button, MessagePart, Section, Typography, Glyph } from '@cherrystudio/ui/components';
+import {
+  Button,
+  MessagePart,
+  Section,
+  Typography,
+  Glyph,
+  ValueRow,
+} from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
 import type { DiagnosticEvidence, DiagnosticReport } from '@/shared/contracts/diagnosticSession';
@@ -145,14 +151,15 @@ export function DiagnosticEvidenceDetail({
         }
       />
       {isExpanded ? (
-        <View className="gap-2 pb-3">
+        <Section.Facts>
           {facts.map((fact) => (
-            <View key={fact.label} className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-              <Text className="min-w-24 flex-1 text-xs text-muted-foreground">{fact.label}</Text>
-              <Text className="max-w-full shrink text-right text-xs text-foreground" selectable>
-                {fact.value}
-              </Text>
-            </View>
+            <ValueRow
+              key={fact.label}
+              label={fact.label}
+              value={fact.value}
+              variant="fact"
+              selectable
+            />
           ))}
           {isEndpointReachable ? (
             <Typography.Caption>{t('diagnosis.endpointNote')}</Typography.Caption>
@@ -170,7 +177,7 @@ export function DiagnosticEvidenceDetail({
               {t('diagnosis.copyRawData')}
             </Button>
           </ContentStack>
-        </View>
+        </Section.Facts>
       ) : null}
     </ContentStack>
   );

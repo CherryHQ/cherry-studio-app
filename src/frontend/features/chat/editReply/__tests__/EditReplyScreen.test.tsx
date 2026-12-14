@@ -80,7 +80,21 @@ jest.mock('@/frontend/components/Message', () => {
     useMessageProcessTitle: () => 'process',
   };
 });
+jest.mock('../../../../../../packages/ui/src/components/section', () => ({
+  get Section() {
+    return jest.requireMock('@cherrystudio/ui/components').Section;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/input/input', () => ({
+  get Input() {
+    return jest.requireMock('@cherrystudio/ui/components').Input;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  FormPage: jest.requireActual('@cherrystudio/ui/components').FormPage,
+  LongText: jest.requireActual('@cherrystudio/ui/components').LongText,
+
   ContentState: { Error: () => null, Loading: () => null },
   Input: jest.requireActual('react-native').TextInput,
   MessagePart: { Process: ({ children }: { children: ReactNode }) => children },

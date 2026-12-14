@@ -9,11 +9,12 @@ import {
   Typography,
   NumericInput,
   Glyph,
+  SheetContent,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { CURRENCY } from '@/shared/data/types/model';
 
@@ -46,8 +47,8 @@ export function ProviderModelPricingEditor({
     });
   }
   return (
-    <View>
-      <View className="flex-row flex-wrap items-center gap-3 px-4 pb-3">
+    <ContentStack>
+      <SheetContent.Controls>
         <Inline
           align="stretch"
           gap="compact"
@@ -58,7 +59,7 @@ export function ProviderModelPricingEditor({
           {([CURRENCY.USD, CURRENCY.CNY] as const).map((currency) => (
             <Chip.Selectable
               key={currency}
-              className="min-h-11"
+              targetSize="comfortable"
               accessibilityRole="radio"
               disabled={disabled}
               selected={draft.currency === currency}
@@ -73,7 +74,7 @@ export function ProviderModelPricingEditor({
         <Typography.Description>
           {t('settings.provider.models.pricing.unit')}
         </Typography.Description>
-      </View>
+      </SheetContent.Controls>
       {draft.tiers.map((tier, index) => {
         const isExpanded = expandedTierId === tier.id;
         const minimumError = errors[index]?.minInputTokens;
@@ -100,7 +101,7 @@ export function ProviderModelPricingEditor({
                 })
               : undefined;
         return (
-          <View key={tier.id}>
+          <ContentStack key={tier.id}>
             <Section.Item
               label={tierLabel}
               accessibilityLabel={[tierLabel, tierError ?? tierSummary].filter(Boolean).join(', ')}
@@ -131,7 +132,7 @@ export function ProviderModelPricingEditor({
               }}
             />
             {isExpanded ? (
-              <View className="gap-4 px-4 pb-4">
+              <SheetContent.Fields>
                 {index > 0 ? (
                   <ContentStack gap="tight">
                     <TextField
@@ -204,12 +205,12 @@ export function ProviderModelPricingEditor({
                     {t('settings.provider.models.pricing.removeTier', { index })}
                   </Button>
                 ) : null}
-              </View>
+              </SheetContent.Fields>
             ) : null}
-          </View>
+          </ContentStack>
         );
       })}
-      <View className="p-4">
+      <StateRegion spacing="card">
         <Button
           disabled={disabled}
           variant="outline"
@@ -226,7 +227,7 @@ export function ProviderModelPricingEditor({
         >
           {t('settings.provider.models.pricing.addTier')}
         </Button>
-      </View>
-    </View>
+      </StateRegion>
+    </ContentStack>
   );
 }

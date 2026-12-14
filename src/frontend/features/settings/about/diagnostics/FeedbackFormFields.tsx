@@ -9,19 +9,17 @@ import NetworkIcon from '@cherrystudio/app-icons/icons/network';
 import PaletteIcon from '@cherrystudio/app-icons/icons/palette';
 import {
   BottomSheet,
-  Image,
-  Input,
   OptionPickerBottomSheet,
   Section,
   Switch,
-  TactilePressable,
   Typography,
+  FormPage,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
@@ -134,7 +132,7 @@ export function FeedbackFormFields({
           />
         </Section>
         {attempted && (!value.feature || !value.problem) ? (
-          <Text accessibilityLiveRegion="polite" className="px-3 text-sm text-error">
+          <FormPage.Error>
             {t(
               value.feature
                 ? 'settings.about.feedback.form.problemRequired'
@@ -142,31 +140,27 @@ export function FeedbackFormFields({
                   ? 'settings.about.feedback.form.featureRequired'
                   : 'settings.about.feedback.form.selectRequired',
             )}
-          </Text>
+          </FormPage.Error>
         ) : null}
       </ContentStack>
       <ContentStack gap="compact">
         <Section title={t('settings.about.feedback.form.description')}>
-          <Input
+          <FormPage.TextArea
             accessibilityLabel={t('settings.about.feedback.form.description')}
-            className="min-h-36 px-4 py-3 text-base text-foreground"
-            multiline
-            multilineMode="autoGrow"
             onChangeText={(description) => onChange({ ...value, description })}
             placeholder={t('settings.about.diagnostics.descriptionPlaceholder')}
             testID="feedback-description"
             value={value.description}
-            variant="bare"
           />
         </Section>
         {isDescriptionInvalid ? (
-          <Text accessibilityLiveRegion="polite" className="px-3 text-sm text-error">
+          <FormPage.Error>
             {t(
               isDescriptionTooLong
                 ? 'settings.about.feedback.form.descriptionTooLong'
                 : 'settings.about.feedback.form.descriptionRequired',
             )}
-          </Text>
+          </FormPage.Error>
         ) : null}
       </ContentStack>
       {context || diagnosis || screenshot || captureFailed ? (
@@ -186,19 +180,12 @@ export function FeedbackFormFields({
               label={t('settings.about.feedback.screenshot')}
               trailing={
                 <Inline gap="item">
-                  <TactilePressable
+                  <FormPage.Preview
                     accessibilityLabel={t('settings.about.feedback.previewScreenshot')}
-                    accessibilityRole="imagebutton"
-                    hitSlop={6}
                     onPress={() => setPicker('screenshot')}
                     testID="feedback-preview-screenshot"
-                  >
-                    <Image
-                      className="h-13 w-9 rounded-md border border-border bg-background"
-                      contentFit="cover"
-                      source={{ uri: screenshot.uri }}
-                    />
-                  </TactilePressable>
+                    source={{ uri: screenshot.uri }}
+                  />
                   <Switch
                     accessibilityLabel={t('settings.about.feedback.includeScreenshot')}
                     onValueChange={onScreenshotIncludedChange}
@@ -227,7 +214,7 @@ export function FeedbackFormFields({
           return {
             value: feature,
             label: t(labelKey),
-            leading: <Icon className="size-4 text-foreground" />,
+            leading: <Glyph icon={Icon} />,
           };
         })}
         selectedValue={value.feature ?? ''}

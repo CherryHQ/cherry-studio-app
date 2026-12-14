@@ -1,8 +1,14 @@
-import { Button, Input, TextField, Typography, PageAction } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Input,
+  TextField,
+  Typography,
+  PageAction,
+  FormPage,
+} from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { Keyboard } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 
@@ -53,64 +59,53 @@ export function ProviderModelManualForm({
           onConfigure={flow.openConfiguration}
         />
       ) : (
-        <ContentStack size="fill">
-          <KeyboardAwareScrollView
-            bottomOffset={16}
-            contentContainerClassName="gap-6 px-4 pt-5 pb-8"
-            contentInsetAdjustmentBehavior="automatic"
-            disableScrollOnKeyboardHide
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            mode="layout"
-            showsVerticalScrollIndicator={false}
-          >
-            <ContentStack gap="compact">
-              <TextField
-                disabled={add.isSubmitting}
-                invalid={Boolean(add.fieldErrors.modelId)}
-                required
-              >
-                {/* Inset to the same 12pt as the section titles below, so the page reads as one column. */}
-                <View className="px-3">
-                  <TextField.Label>{t('settings.provider.models.addModelIdLabel')}</TextField.Label>
-                </View>
-                <Input
-                  accessibilityLabel={t('settings.provider.models.addModelIdLabel')}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  onChangeText={add.updateModelId}
-                  placeholder={t('settings.provider.models.addModelIdPlaceholder')}
-                  returnKeyType="done"
-                  testID="model-add-id"
-                  value={add.formState.modelId}
-                />
-                <TextField.Error>{add.fieldErrors.modelId}</TextField.Error>
-              </TextField>
-              {add.hasLookupError ? (
-                <ContentStack align="start" gap="compact">
-                  <Typography.Caption tone="error">
-                    {t('settings.provider.models.addLookupFailed')}
-                  </Typography.Caption>
-                  <Button onPress={() => void add.retryLookup()} size="inline" variant="ghost">
-                    <Button.Label>{t('common.retry')}</Button.Label>
-                  </Button>
-                </ContentStack>
-              ) : add.isResolving ? (
-                <Typography.Caption>
-                  {t('settings.provider.models.addResolving')}
+        <FormPage
+          footer={
+            <PageAction
+              disabled={!add.canSubmit || isBusy}
+              label={isBusy ? t('common.saving') : t('settings.provider.models.add')}
+              loading={isBusy}
+              onPress={() => void handleSubmit()}
+              testID="model-add-submit"
+            />
+          }
+        >
+          <ContentStack gap="compact">
+            <TextField
+              disabled={add.isSubmitting}
+              invalid={Boolean(add.fieldErrors.modelId)}
+              required
+            >
+              <FormPage.FieldLabel>
+                <TextField.Label>{t('settings.provider.models.addModelIdLabel')}</TextField.Label>
+              </FormPage.FieldLabel>
+              <Input
+                accessibilityLabel={t('settings.provider.models.addModelIdLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={add.updateModelId}
+                placeholder={t('settings.provider.models.addModelIdPlaceholder')}
+                returnKeyType="done"
+                testID="model-add-id"
+                value={add.formState.modelId}
+              />
+              <TextField.Error>{add.fieldErrors.modelId}</TextField.Error>
+            </TextField>
+            {add.hasLookupError ? (
+              <ContentStack align="start" gap="compact">
+                <Typography.Caption tone="error">
+                  {t('settings.provider.models.addLookupFailed')}
                 </Typography.Caption>
-              ) : null}
-            </ContentStack>
-            <ProviderModelSettings value={settings} />
-          </KeyboardAwareScrollView>
-          <PageAction
-            disabled={!add.canSubmit || isBusy}
-            label={isBusy ? t('common.saving') : t('settings.provider.models.add')}
-            loading={isBusy}
-            onPress={() => void handleSubmit()}
-            testID="model-add-submit"
-          />
-        </ContentStack>
+                <Button onPress={() => void add.retryLookup()} size="inline" variant="ghost">
+                  <Button.Label>{t('common.retry')}</Button.Label>
+                </Button>
+              </ContentStack>
+            ) : add.isResolving ? (
+              <Typography.Caption>{t('settings.provider.models.addResolving')}</Typography.Caption>
+            ) : null}
+          </ContentStack>
+          <ProviderModelSettings value={settings} />
+        </FormPage>
       )}
     </>
   );

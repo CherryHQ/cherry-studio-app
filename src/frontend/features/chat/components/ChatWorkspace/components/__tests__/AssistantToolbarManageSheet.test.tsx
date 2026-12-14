@@ -21,6 +21,30 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/section', () => ({
+  get Section() {
+    return jest.requireMock('@cherrystudio/ui/components').Section;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/sortable', () => ({
+  get Sortable() {
+    return jest.requireMock('@cherrystudio/ui/components').Sortable;
+  },
+  get useSortableScrollController() {
+    return jest.requireMock('@cherrystudio/ui/components').useSortableScrollController;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/scroll-interaction', () => ({
+  get ScrollInteractionBoundary() {
+    return jest.requireMock('@cherrystudio/ui/components').ScrollInteractionBoundary;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const host =
@@ -28,6 +52,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     ({ children, ...props }: { children?: ReactNode }) =>
       createElement(type, props, children);
   return {
+    ActionEditor: jest.requireActual('@cherrystudio/ui/components').ActionEditor,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

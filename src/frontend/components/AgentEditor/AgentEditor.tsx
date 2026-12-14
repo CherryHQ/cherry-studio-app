@@ -1,18 +1,15 @@
-import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import {
   BottomSheet,
   Button,
   ContentState,
-  Input,
   OptionPickerBottomSheet,
   Section,
   useAlert,
   useToast,
   Typography,
-  Glyph,
+  Profile,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
-import { cn } from '@cherrystudio/ui/utils';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -26,9 +23,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, View } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Keyboard } from 'react-native';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
@@ -82,7 +77,6 @@ import { type AgentFormState, buildAgentDto, createAgentFormState } from './util
 import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
-const agentFormAvatarSize = 96;
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
@@ -150,15 +144,15 @@ export function AgentEditor({
   if (isLoadingEditData) {
     content = (
       <AgentEditorFrame presentation={presentation} title={t('agent.edit.title')}>
-        <View className="p-4">
+        <StateRegion spacing="card">
           <ContentState.Loading title={t('agent.form.loading')} />
-        </View>
+        </StateRegion>
       </AgentEditorFrame>
     );
   } else if (agentId && (!agent || hasEditDataError)) {
     content = (
       <AgentEditorFrame presentation={presentation} title={t('agent.edit.title')}>
-        <View className="p-4">
+        <StateRegion spacing="card">
           <ContentState.Error
             primaryAction={{
               children: t('agent.actions.retry'),
@@ -168,7 +162,7 @@ export function AgentEditor({
             }}
             title={t('agent.form.loadFailed')}
           />
-        </View>
+        </StateRegion>
       </AgentEditorFrame>
     );
   } else {
@@ -358,7 +352,7 @@ function AgentEditForm({
   const skillBindings = createAgentSkillBindingDraft(skills, skillBindingUpdates);
   const [hasPickedModel, setHasPickedModel] = useState(false);
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
-  const safeAreaInsets = useSafeAreaInsets();
+
   const selectedModel = modelPickerData.getModelItem(form.model);
   // Resolving through the picker catalog keeps a stale preference (a model the
   // user has since removed) from being seeded, which the create endpoint would
@@ -561,18 +555,6 @@ function AgentEditForm({
     },
     [agent?.name, alert, deleteAgents, form.name, presentation, router, t, toast],
   );
-  // The header is opaque here, so the only inset left to clear is the home
-  // indicator — and that one is owned rather than left to
-  // `contentInsetAdjustmentBehavior`, because presenting the image picker's
-  // full-screen modal wipes whatever the scroll view adjusted for itself.
-  const scrollContentStyle = useMemo(
-    () => ({
-      paddingBottom:
-        layoutSpacing.itemGap +
-        (presentation.presentation === 'sheet' || template ? 0 : safeAreaInsets.bottom),
-    }),
-    [presentation.presentation, safeAreaInsets.bottom, template],
-  );
   const title = isEditing ? t('agent.edit.title') : t('agent.create.title');
   const saveActions = useMemo<HeaderToolbarAction[]>(
     () => [
@@ -612,249 +594,11 @@ function AgentEditForm({
 
   const content = (
     <>
-      <KeyboardAvoidingView
-        behavior="padding"
-        enabled={presentation.presentation !== 'sheet'}
-        keyboardVerticalOffset={headerHeight}
-        className="flex-1"
-      >
-        <ScrollView
-          alwaysBounceVertical={false}
-          contentContainerClassName="gap-6 px-4 pt-3"
-          contentContainerStyle={scrollContentStyle}
-          contentInsetAdjustmentBehavior="never"
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          className="flex-1"
-        >
-          <ContentStack gap="section">
-            {/* The hero is the one primary object: who this Agent is. Create and edit
-            share it, so a new Agent is filled in exactly where it will later be read. */}
-            <View className="items-center gap-4 pb-2">
-              <PolicyEditable
-                field="avatar"
-                fallback={
-                  <AgentAvatar
-                    avatar={agent?.avatar ?? template?.content.emoji}
-                    name={form.name}
-                    size={agentFormAvatarSize}
-                    uri={form.avatarUri}
-                  />
-                }
-              >
-                <AvatarImagePicker
-                  accessibilityLabel={t('agent.form.setAvatar')}
-                  onBeforeOpen={Keyboard.dismiss}
-                  onError={reportAvatarPickError}
-                  onSelect={handleAvatarSelect}
-                  size={agentFormAvatarSize}
-                >
-                  <View>
-                    <AgentAvatar
-                      accessibilityLabel={t('agent.form.setAvatar')}
-                      avatar={agent?.avatar ?? template?.content.emoji}
-                      name={form.name}
-                      size={agentFormAvatarSize}
-                      uri={form.avatarUri}
-                    />
-                    <View className="absolute right-0 bottom-0 size-7 items-center justify-center rounded-full border border-border bg-card">
-                      <Glyph icon={CameraIcon} tone="muted" />
-                    </View>
-                  </View>
-                </AvatarImagePicker>
-              </PolicyEditable>
-              <View className="items-center gap-1 self-stretch">
-                <PolicyEditable
-                  field="name"
-                  fallback={
-                    <View className="max-w-full flex-row items-center gap-1.5 px-2">
-                      <Typography.SectionTitle
-                        accessibilityRole="header"
-                        align="center"
-                        fit="shrink"
-                      >
-                        {form.name}
-                      </Typography.SectionTitle>
-                      <ManagedMark />
-                    </View>
-                  }
-                >
-                  {/* The underline marks the name as a field, as on a provider. */}
-                  <Input
-                    accessibilityLabel={t('agent.form.name')}
-                    autoCorrect={false}
-                    className={cn(
-                      'min-w-40 max-w-full border-b px-2 pb-1.5 text-center font-semibold text-2xl text-foreground',
-                      isNameInvalid ? 'border-error' : 'border-border-strong',
-                    )}
-                    onBlur={flush}
-                    onChangeText={(value) => updateForm('name', value)}
-                    placeholder={t('agent.form.namePlaceholder')}
-                    returnKeyType="done"
-                    value={form.name}
-                    variant="bare"
-                  />
-                  {isNameInvalid ? (
-                    <Typography.Compact accessibilityLiveRegion="polite" tone="error">
-                      {t('agent.form.nameRequired')}
-                    </Typography.Compact>
-                  ) : null}
-                </PolicyEditable>
-              </View>
-            </View>
-            {/* What the organization decides sits together in one locked group; the rest stays
-            editable below it. */}
-            <PolicyManaged>
-              <PolicyGroup>
-                <Section>
-                  <Section.Item
-                    label={t('agent.form.instructions')}
-                    locked
-                    trailing={
-                      <Typography.Body tone="muted">
-                        {t('enterprise.managed.hidden')}
-                      </Typography.Body>
-                    }
-                  />
-                  {isModelLocked ? modelRow : null}
-                </Section>
-                {form.mode === 'standard' ? (
-                  <AgentToolsSection
-                    bindings={toolBindings}
-                    hasServersError={hasServersError}
-                    isServersLoading={isServersLoading}
-                    onChange={handleToolBindingsChange}
-                    originalBindings={originalToolBindings}
-                    readOnly
-                    servers={servers}
-                  />
-                ) : null}
-                {isEditing && form.mode === 'standard' ? (
-                  <AgentSkillsSection
-                    agentId={agentId}
-                    bindings={skillBindings}
-                    onChange={saveSkillBindings}
-                    readOnly
-                    skills={skills}
-                  />
-                ) : null}
-              </PolicyGroup>
-            </PolicyManaged>
-          </ContentStack>
-          <PolicySecret>
-            <AgentInstructionsSection
-              onBlur={flush}
-              onChangeText={(value) => updateForm('instructions', value)}
-              value={form.instructions}
-            />
-          </PolicySecret>
-          <ContentStack gap="section">
-            <ContentStack gap="item">
-              <Section
-                footer={
-                  form.mode === 'minimal'
-                    ? t('agent.mode.minimal.description')
-                    : t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
-                }
-              >
-                <Section.SelectItem
-                  label={t('agent.mode.title')}
-                  onPress={openModePicker}
-                  value={t(MODE_LABEL_KEYS[form.mode])}
-                />
-                {isModelLocked ? null : modelRow}
-                {form.mode === 'standard' ? (
-                  <Section.SelectItem
-                    accessibilityHint={t(
-                      `agent.toolApproval.mode.${form.toolApprovalMode}.description`,
-                    )}
-                    label={t('agent.toolApproval.title')}
-                    onPress={openToolApprovalModePicker}
-                    value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
-                  />
-                ) : null}
-                {form.mode === 'standard' ? (
-                  <Section.SelectItem
-                    label={t('agent.form.defaultSsh')}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setIsDefaultSshPickerOpen(true);
-                      if (sshProfiles.error) void sshProfiles.refetch();
-                    }}
-                    value={
-                      selectedSshProfile?.name ??
-                      t(
-                        form.defaultSshProfileId
-                          ? sshProfiles.isLoading
-                            ? 'ssh.loading'
-                            : 'agent.form.defaultSshUnavailable'
-                          : 'agent.form.defaultSshNone',
-                      )
-                    }
-                  />
-                ) : null}
-                {form.mode === 'standard' ? (
-                  <Section.SelectItem
-                    label={t('agent.form.defaultWorkspaceFolder')}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setIsWorkspacePickerOpen(true);
-                      if (defaultFolder.error) void defaultFolder.refetch();
-                    }}
-                    value={selectedWorkspaceName}
-                  />
-                ) : null}
-              </Section>
-              {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
-                <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
-                  {t('modelPicker.addProvider')}
-                </AddProviderButton>
-              ) : null}
-            </ContentStack>
-            {form.mode === 'standard' ? (
-              <AgentToolsSection
-                bindings={toolBindings}
-                hasServersError={hasServersError}
-                isServersLoading={isServersLoading}
-                onChange={handleToolBindingsChange}
-                originalBindings={originalToolBindings}
-                servers={servers}
-              />
-            ) : null}
-            {isEditing && form.mode === 'standard' ? (
-              <AgentSkillsSection
-                agentId={agentId}
-                bindings={skillBindings}
-                onChange={saveSkillBindings}
-                skills={skills}
-              />
-            ) : null}
-            {hasFailedSave ? (
-              <Button onPress={retry} size="sm" variant="secondary">
-                {t('agent.actions.retry')}
-              </Button>
-            ) : null}
-            {agentId ? (
-              <PolicyDeletable>
-                <Section>
-                  <Section.Item
-                    destructive
-                    label={t('agent.actions.delete')}
-                    onPress={() => confirmDelete(agentId)}
-                    showChevron={false}
-                    testID="agent-delete"
-                  />
-                </Section>
-              </PolicyDeletable>
-            ) : null}
-          </ContentStack>
-        </ScrollView>
-        {template ? (
-          <View
-            className="border-t border-border-subtle bg-background px-4 pt-4"
-            style={{ paddingBottom: Math.max(safeAreaInsets.bottom, 16) }}
-          >
+      <Profile.Editor
+        headerHeight={headerHeight}
+        inSheet={presentation.presentation === 'sheet'}
+        footer={
+          template ? (
             <Button
               disabled={isSaving}
               loading={isSaving}
@@ -864,9 +608,210 @@ function AgentEditForm({
             >
               {t('marketplace.templates.createAndChat')}
             </Button>
-          </View>
-        ) : null}
-      </KeyboardAvoidingView>
+          ) : null
+        }
+      >
+        <ContentStack gap="section">
+          {/* The hero is the one primary object: who this Agent is. Create and edit
+            share it, so a new Agent is filled in exactly where it will later be read. */}
+          <Profile.Header>
+            <PolicyEditable
+              field="avatar"
+              fallback={
+                <AgentAvatar
+                  avatar={agent?.avatar ?? template?.content.emoji}
+                  name={form.name}
+                  size={Profile.avatarSize}
+                  uri={form.avatarUri}
+                />
+              }
+            >
+              <AvatarImagePicker
+                accessibilityLabel={t('agent.form.setAvatar')}
+                onBeforeOpen={Keyboard.dismiss}
+                onError={reportAvatarPickError}
+                onSelect={handleAvatarSelect}
+                size={Profile.avatarSize}
+              >
+                <Profile.EditableAvatar>
+                  <AgentAvatar
+                    accessibilityLabel={t('agent.form.setAvatar')}
+                    avatar={agent?.avatar ?? template?.content.emoji}
+                    name={form.name}
+                    size={Profile.avatarSize}
+                    uri={form.avatarUri}
+                  />
+                </Profile.EditableAvatar>
+              </AvatarImagePicker>
+            </PolicyEditable>
+            <Profile.Identity editing>
+              <PolicyEditable
+                field="name"
+                fallback={<Profile.Title mark={<ManagedMark />}>{form.name}</Profile.Title>}
+              >
+                {/* The underline marks the name as a field, as on a provider. */}
+                <Profile.Name
+                  prominent
+                  invalid={isNameInvalid}
+                  accessibilityLabel={t('agent.form.name')}
+                  onBlur={flush}
+                  onChangeText={(value) => updateForm('name', value)}
+                  placeholder={t('agent.form.namePlaceholder')}
+                  value={form.name}
+                />
+                {isNameInvalid ? (
+                  <Typography.Compact accessibilityLiveRegion="polite" tone="error">
+                    {t('agent.form.nameRequired')}
+                  </Typography.Compact>
+                ) : null}
+              </PolicyEditable>
+            </Profile.Identity>
+          </Profile.Header>
+          {/* What the organization decides sits together in one locked group; the rest stays
+            editable below it. */}
+          <PolicyManaged>
+            <PolicyGroup>
+              <Section>
+                <Section.Item
+                  label={t('agent.form.instructions')}
+                  locked
+                  trailing={
+                    <Typography.Body tone="muted">{t('enterprise.managed.hidden')}</Typography.Body>
+                  }
+                />
+                {isModelLocked ? modelRow : null}
+              </Section>
+              {form.mode === 'standard' ? (
+                <AgentToolsSection
+                  bindings={toolBindings}
+                  hasServersError={hasServersError}
+                  isServersLoading={isServersLoading}
+                  onChange={handleToolBindingsChange}
+                  originalBindings={originalToolBindings}
+                  readOnly
+                  servers={servers}
+                />
+              ) : null}
+              {isEditing && form.mode === 'standard' ? (
+                <AgentSkillsSection
+                  agentId={agentId}
+                  bindings={skillBindings}
+                  onChange={saveSkillBindings}
+                  readOnly
+                  skills={skills}
+                />
+              ) : null}
+            </PolicyGroup>
+          </PolicyManaged>
+        </ContentStack>
+        <PolicySecret>
+          <AgentInstructionsSection
+            onBlur={flush}
+            onChangeText={(value) => updateForm('instructions', value)}
+            value={form.instructions}
+          />
+        </PolicySecret>
+        <ContentStack gap="section">
+          <ContentStack gap="item">
+            <Section
+              footer={
+                form.mode === 'minimal'
+                  ? t('agent.mode.minimal.description')
+                  : t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
+              }
+            >
+              <Section.SelectItem
+                label={t('agent.mode.title')}
+                onPress={openModePicker}
+                value={t(MODE_LABEL_KEYS[form.mode])}
+              />
+              {isModelLocked ? null : modelRow}
+              {form.mode === 'standard' ? (
+                <Section.SelectItem
+                  accessibilityHint={t(
+                    `agent.toolApproval.mode.${form.toolApprovalMode}.description`,
+                  )}
+                  label={t('agent.toolApproval.title')}
+                  onPress={openToolApprovalModePicker}
+                  value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
+                />
+              ) : null}
+              {form.mode === 'standard' ? (
+                <Section.SelectItem
+                  label={t('agent.form.defaultSsh')}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsDefaultSshPickerOpen(true);
+                    if (sshProfiles.error) void sshProfiles.refetch();
+                  }}
+                  value={
+                    selectedSshProfile?.name ??
+                    t(
+                      form.defaultSshProfileId
+                        ? sshProfiles.isLoading
+                          ? 'ssh.loading'
+                          : 'agent.form.defaultSshUnavailable'
+                        : 'agent.form.defaultSshNone',
+                    )
+                  }
+                />
+              ) : null}
+              {form.mode === 'standard' ? (
+                <Section.SelectItem
+                  label={t('agent.form.defaultWorkspaceFolder')}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsWorkspacePickerOpen(true);
+                    if (defaultFolder.error) void defaultFolder.refetch();
+                  }}
+                  value={selectedWorkspaceName}
+                />
+              ) : null}
+            </Section>
+            {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
+              <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
+                {t('modelPicker.addProvider')}
+              </AddProviderButton>
+            ) : null}
+          </ContentStack>
+          {form.mode === 'standard' ? (
+            <AgentToolsSection
+              bindings={toolBindings}
+              hasServersError={hasServersError}
+              isServersLoading={isServersLoading}
+              onChange={handleToolBindingsChange}
+              originalBindings={originalToolBindings}
+              servers={servers}
+            />
+          ) : null}
+          {isEditing && form.mode === 'standard' ? (
+            <AgentSkillsSection
+              agentId={agentId}
+              bindings={skillBindings}
+              onChange={saveSkillBindings}
+              skills={skills}
+            />
+          ) : null}
+          {hasFailedSave ? (
+            <Button onPress={retry} size="sm" variant="secondary">
+              {t('agent.actions.retry')}
+            </Button>
+          ) : null}
+          {agentId ? (
+            <PolicyDeletable>
+              <Section>
+                <Section.Item
+                  destructive
+                  label={t('agent.actions.delete')}
+                  onPress={() => confirmDelete(agentId)}
+                  showChevron={false}
+                  testID="agent-delete"
+                />
+              </Section>
+            </PolicyDeletable>
+          ) : null}
+        </ContentStack>
+      </Profile.Editor>
       <ModelPickerDrawer
         loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
         modelType={form.mode === 'minimal' ? 'text' : 'all'}

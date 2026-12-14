@@ -2,7 +2,6 @@ import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import { Composer, type ComposerInputProps, Glyph } from '@cherrystudio/ui/components';
 import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type StyleProp, type TextStyle } from 'react-native';
 
 import {
   ComposerEditor,
@@ -46,7 +45,6 @@ type ChatInputSurfaceProps = {
   trailingAction?: ReactNode;
   streaming: boolean;
   onStop?: () => void;
-  fieldStyle?: StyleProp<TextStyle>;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   placeholder?: string;
   attachmentMode?: 'images' | 'text-only';
@@ -113,7 +111,6 @@ function ChatInputLayout({
   trailingAction,
   streaming,
   onStop,
-  fieldStyle,
   onLinkPress,
   placeholder,
   attachmentMode = 'images',
@@ -149,7 +146,6 @@ function ChatInputLayout({
     <ComposerEditor
       restingTrailingActionCount={showFollowUpStop ? 2 : 1}
       attachmentMode={attachmentMode}
-      fieldStyle={fieldStyle}
       onLinkPress={onLinkPress}
       onReturnSubmit={submit}
       placeholder={placeholder}

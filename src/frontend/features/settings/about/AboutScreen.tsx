@@ -4,7 +4,14 @@ import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import MailIcon from '@cherrystudio/app-icons/icons/mail';
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Chip, Image, Section, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
+import {
+  Chip,
+  Section,
+  useToast,
+  Typography,
+  Glyph,
+  BrandAvatar,
+} from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
@@ -12,7 +19,7 @@ import * as Device from 'expo-device';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Platform, View } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { useAppUpdateEntry } from '@/frontend/appShell/appUpdate';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -79,17 +86,12 @@ export default function AboutSettingsScreen() {
           title: t('settings.about.header'),
         }}
       >
-        <View className="items-center gap-4 py-6">
-          <Image
-            accessibilityIgnoresInvertColors
-            className="size-20 rounded-2xl"
-            source={getAppLogo()}
-          />
+        <BrandAvatar.Signature source={getAppLogo()}>
           <ContentStack align="center" gap="tight">
             <Typography.SubsectionTitle>{t('common.cherryStudio')}</Typography.SubsectionTitle>
             <Typography.Description align="center">{versionDetails}</Typography.Description>
           </ContentStack>
-        </View>
+        </BrandAvatar.Signature>
 
         <Section>
           {isEnabled ? (
@@ -103,9 +105,7 @@ export default function AboutSettingsScreen() {
               testID="settings-check-update"
               trailing={
                 hasAvailableUpdate ? (
-                  <Chip.Tag className="px-2 py-0.5" testID="settings-update-new">
-                    <Chip.Label className="text-xs">{t('appUpdate.newBadge')}</Chip.Label>
-                  </Chip.Tag>
+                  <Chip.Note testID="settings-update-new">{t('appUpdate.newBadge')}</Chip.Note>
                 ) : undefined
               }
             />

@@ -186,11 +186,7 @@ function CustomAddressRows({
               <Inline gap="compact">
                 <Typography.Body fit="shrink">{label}</Typography.Body>
                 {url && endpoint === address.defaultChatEndpoint ? (
-                  <Chip.Tag className="px-2 py-0.5">
-                    <Chip.Label className="text-xs">
-                      {t('settings.provider.apiService.defaultEndpoint')}
-                    </Chip.Label>
-                  </Chip.Tag>
+                  <Chip.Note>{t('settings.provider.apiService.defaultEndpoint')}</Chip.Note>
                 ) : null}
               </Inline>
             }

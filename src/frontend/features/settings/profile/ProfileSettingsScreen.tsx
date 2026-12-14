@@ -2,19 +2,18 @@ import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import {
   Button,
-  Image,
-  Input,
   Section,
   useToast,
   Typography,
   Badge,
   Glyph,
+  Profile,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View, type TextInputInstance } from 'react-native';
+import { Keyboard, type TextInputInstance } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -26,16 +25,11 @@ import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CloudAccountClosureRow } from './CloudAccountClosureRow';
 
-const profileAvatarSize = 96;
 const logger = loggerService.withContext('ProfileSettingsScreen');
 
 /** Branding follows the active space; the card text names its account kind. */
 function AccountTile() {
-  return (
-    <View className="size-12 items-center justify-center overflow-hidden rounded-2xl border border-border bg-secondary">
-      <Image accessibilityIgnoresInvertColors className="size-12" source={getAppLogo()} />
-    </View>
-  );
+  return <Profile.Tile source={getAppLogo()} />;
 }
 
 /** Profile identity editor and account management controls. */
@@ -156,35 +150,31 @@ export default function ProfileSettingsScreen() {
       headerProps={{ title: t('settings.profile.title') }}
       keyboardShouldPersistTaps="handled"
     >
-      <View className="items-center gap-3 pt-4">
+      <Profile.Header layout="portrait">
         <AvatarImagePicker
           accessibilityLabel={t('settings.profile.changeAvatar')}
           onBeforeOpen={blurInput}
           onError={reportAvatarSaveError}
           onSelect={persistSelectedAvatar}
-          size={profileAvatarSize}
+          size={Profile.avatarSize}
         >
           <ProfileEditableAvatar
             accessibilityLabel={t('settings.profile.changeAvatar')}
             icon="camera"
-            size={profileAvatarSize}
+            size={Profile.avatarSize}
           />
         </AvatarImagePicker>
-        <Input
+        <Profile.Name
           accessibilityLabel={t('settings.profile.userName')}
-          autoCorrect={false}
-          className="min-w-40 max-w-full border-b border-border-strong px-2 pb-1.5 text-center font-semibold text-xl text-foreground"
           onBlur={() => commitName()}
           onChangeText={setNameDraft}
           onSubmitEditing={blurInput}
           placeholder={t('settings.profile.namePlaceholder')}
           ref={inputRef}
           returnKeyLabel="done"
-          returnKeyType="done"
           value={nameDraft}
-          variant="bare"
         />
-      </View>
+      </Profile.Header>
       <Section title={t('account.title')}>
         <Section.Item
           density="comfortable"

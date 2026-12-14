@@ -1,7 +1,6 @@
 import { Button, ContentState, Dialog, Typography } from '@cherrystudio/ui/components';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { useMcpAppConversation } from '@/frontend/components/McpApp';
 import { useBackendModule } from '@/frontend/data';
@@ -69,13 +68,11 @@ export function McpResourcePreview({
       }}
       title={t('mcp.content.title')}
     >
-      <ScrollView
-        className="max-h-96"
-        contentContainerClassName="gap-3"
-        keyboardShouldPersistTaps="handled"
-      >
+      <Dialog.Body gap="item" interactive>
         {busy ? <ContentState.Loading title={t('mcp.content.loading')} /> : null}
-        {error ? <Text className="text-sm text-danger">{t('mcp.content.failed')}</Text> : null}
+        {error ? (
+          <Typography.Compact tone="error">{t('mcp.content.failed')}</Typography.Compact>
+        ) : null}
         {preview ? (
           <>
             <Typography.Body emphasis="strong">
@@ -90,8 +87,8 @@ export function McpResourcePreview({
             <Typography.Description>{t('mcp.content.draftHint')}</Typography.Description>
           </>
         ) : null}
-      </ScrollView>
-      <View className="gap-2 pt-4">
+      </Dialog.Body>
+      <Dialog.Actions>
         {preview ? (
           <Button disabled={adding} onPress={() => void add()}>
             {t('mcp.content.add')}
@@ -100,7 +97,7 @@ export function McpResourcePreview({
         <Button variant="ghost" disabled={adding} onPress={onClose}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

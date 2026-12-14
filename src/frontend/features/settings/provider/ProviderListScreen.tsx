@@ -10,6 +10,7 @@ import {
   useSortableScrollController,
   useToast,
 } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { rowLayoutTransition } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import type { LegendListRef } from '@legendapp/list/react-native';
@@ -430,9 +431,9 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
       />
     ) : null;
   const loadingIndicator = isLoading ? (
-    <View className="h-16 items-center justify-center">
+    <StateRegion placement="indicator" spacing="none">
       <Spinner accessibilityLabel={t('settings.provider.loading')} />
-    </View>
+    </StateRegion>
   ) : null;
   const quickActions = showQuickActions ? (
     <ProviderQuickActionsSection onOpenDesktopSync={openDesktopSync} />

@@ -1,9 +1,5 @@
 import type { ModelPickerListItem } from './modelPickerListItems';
 
-// The sheet shows roughly ten model rows at once. Below this point regular
-// scrolling is clearer than adding a second navigation control.
-export const MIN_MODEL_PICKER_FAST_SCROLL_MODEL_COUNT = 12;
-
 export type ModelPickerFastScrollAnchor = {
   key: string;
   label: string;
