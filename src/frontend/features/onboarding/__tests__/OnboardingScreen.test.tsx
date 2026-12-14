@@ -1,0 +1,549 @@
+import { Redirect } from 'expo-router';
+import { type ReactNode } from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+
+import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
+import type { AccountModule, AccountState } from '@/shared/contracts/account';
+import {
+  getDefaultValue,
+  type PreferenceClient,
+  type PreferenceKeyType,
+  type PreferenceMappedValues,
+  type PreferenceMapping,
+  type PreferenceSchema,
+} from '@/shared/data/preference';
+import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
+
+import { OnboardingScreen } from '../OnboardingScreen';
+
+type PreferenceValue = PreferenceSchema[PreferenceKeyType];
+
+let mockFocused = true;
+const mockReplace = jest.fn();
+const mockToastShow = jest.fn();
+const mockOpenExternalUrl = jest.fn(async (_url: string) => undefined);
+const mockReportError = jest.fn();
+
+let mockAccountState: AccountState;
+const mockAccount: jest.Mocked<
+  Pick<AccountModule, 'dismissPrompt' | 'inspectPrivateServer' | 'signIn'>
+> = {
+  dismissPrompt: jest.fn(),
+  inspectPrivateServer: jest.fn(),
+  signIn: jest.fn(),
+};
+
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  const FirstUse = {
+    Button: ({
+      children,
+      disabled,
+      loading,
+      onPress,
+      testID,
+      variant,
+    }: {
+      children?: ReactNode;
+      disabled?: boolean;
+      loading?: boolean;
+      onPress?: () => void;
+      testID?: string;
+      variant?: string;
+    }) =>
+      createElement(
+        'OnboardingButton',
+        { disabled: Boolean(disabled || loading), onPress, testID, variant },
+        children,
+      ),
+    Consent: ({
+      checked,
+      children,
+      controlTestID,
+      disabled,
+      onPress,
+    }: {
+      checked?: boolean;
+      children?: ReactNode;
+      controlTestID?: string;
+      disabled?: boolean;
+      onPress?: () => void;
+    }) =>
+      createElement(
+        'OnboardingConsent',
+        {
+          accessibilityState: { checked: Boolean(checked), disabled: Boolean(disabled) },
+          disabled: Boolean(disabled),
+          onPress,
+          testID: controlTestID,
+        },
+        children,
+      ),
+    QuietAction: ({
+      children,
+      disabled,
+      onPress,
+      testID,
+    }: {
+      children?: ReactNode;
+      disabled?: boolean;
+      onPress?: () => void;
+      testID?: string;
+    }) =>
+      createElement(
+        'OnboardingQuietAction',
+        { disabled: Boolean(disabled), onPress, testID },
+        children,
+      ),
+  };
+
+  return {
+    Button: ({
+      children,
+      disabled,
+      loading,
+      onPress,
+      testID,
+    }: {
+      children?: ReactNode;
+      disabled?: boolean;
+      loading?: boolean;
+      onPress?: () => void;
+      testID?: string;
+    }) =>
+      createElement(
+        'Button',
+        { disabled: Boolean(disabled || loading), onPress, testID },
+        children,
+      ),
+    FirstUse,
+    Typography: {
+      Description: ({ children }: { children?: ReactNode }) =>
+        createElement('TypographyDescription', null, children),
+      Span: ({ children, ...props }: { children?: ReactNode }) =>
+        createElement('TypographySpan', props, children),
+    },
+    useToast: () => ({ toast: { show: mockToastShow } }),
+  };
+});
+
+jest.mock('@cherrystudio/ui/layout', () => ({
+  ContentStack: ({ children }: { children?: ReactNode }) =>
+    jest
+      .requireActual<typeof import('react')>('react')
+      .createElement('ContentStack', null, children),
+}));
+
+jest.mock('react-i18next', () => ({
+  Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
+  useTranslation: () => ({
+    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
+    t: (key: string) => key,
+  }),
+}));
+
+jest.mock('expo-router', () => ({
+  Redirect: (props: object) =>
+    jest.requireActual<typeof import('react')>('react').createElement('Redirect', props),
+  useFocusEffect: (effect: () => (() => void) | undefined) => {
+    const { useEffect } = jest.requireActual<typeof import('react')>('react');
+    const isFocused = mockFocused;
+    useEffect(() => (isFocused ? effect() : undefined), [effect, isFocused]);
+  },
+  useRouter: () => ({ replace: mockReplace }),
+}));
+
+jest.mock('expo-router/react-navigation', () => ({
+  useIsFocused: () => mockFocused,
+}));
+
+jest.mock('@/frontend/data', () => jest.requireActual('@/frontend/data/hooks'));
+jest.mock('@/frontend/data/CacheService', () => ({
+  cacheService: { setPersist: jest.fn() },
+}));
+jest.mock('@/frontend/utils/openExternalUrl', () => ({
+  openExternalUrl: (url: string) => mockOpenExternalUrl(url),
+}));
+jest.mock('@/frontend/appShell/privacy', () => ({
+  usePrivacyConsent: () =>
+    jest
+      .requireActual<typeof import('@/frontend/appShell/privacy/usePrivacyConsent')>(
+        '@/frontend/appShell/privacy/usePrivacyConsent',
+      )
+      .usePrivacyConsent(),
+}));
+jest.mock('@/frontend/appShell/account/useAccount', () => ({
+  useAccount: () => ({ account: mockAccount, state: mockAccountState }),
+}));
+jest.mock('@/frontend/appShell/account/useAccountErrorReporter', () => ({
+  useAccountErrorReporter: () => mockReportError,
+}));
+jest.mock('@/frontend/appShell/account', () => ({
+  AccountSignInFields: ({ form }: { form: { setAddress: (v: string) => void } }) =>
+    jest
+      .requireActual<typeof import('react')>('react')
+      .createElement('AccountSignInFields', { form }),
+  PrivateServerChip: (props: object) =>
+    jest.requireActual<typeof import('react')>('react').createElement('PrivateServerChip', props),
+  useAccount: () => ({ account: mockAccount, state: mockAccountState }),
+  useAccountSignInForm: (
+    options: Parameters<
+      typeof import('@/frontend/appShell/account/useAccountSignInForm').useAccountSignInForm
+    >[0],
+  ) =>
+    jest
+      .requireActual<typeof import('@/frontend/appShell/account/useAccountSignInForm')>(
+        '@/frontend/appShell/account/useAccountSignInForm',
+      )
+      .useAccountSignInForm(options),
+}));
+jest.mock('../components/OnboardingPage', () => ({
+  OnboardingPage: ({
+    children,
+    description,
+    footer,
+    headerAction,
+    onBack,
+    testID,
+    title,
+    variant,
+  }: {
+    children?: ReactNode;
+    description?: string;
+    footer?: ReactNode;
+    headerAction?: ReactNode;
+    onBack?: () => void;
+    testID?: string;
+    title: string;
+    variant?: string;
+  }) =>
+    jest
+      .requireActual<typeof import('react')>('react')
+      .createElement(
+        'OnboardingPage',
+        { description, onBack, testID, title, variant },
+        headerAction,
+        children,
+        footer,
+      ),
+}));
+
+function createPreferenceClient(initial: Partial<PreferenceSchema> = {}) {
+  const values = new Map<PreferenceKeyType, PreferenceValue>(
+    Object.entries(initial) as [PreferenceKeyType, PreferenceValue][],
+  );
+  const listeners = new Map<PreferenceKeyType, Set<() => void>>();
+
+  const getMultipleCached = <T extends PreferenceMapping>(mapping: T) => {
+    const result = {} as { [P in keyof T]: PreferenceSchema[T[P]] };
+    for (const name of Object.keys(mapping) as (keyof T)[]) {
+      const key = mapping[name];
+      result[name] = (values.get(key) ??
+        getDefaultValue(key)) as PreferenceMappedValues<T>[typeof name];
+    }
+    return result;
+  };
+
+  return {
+    getCachedValue: jest.fn(<K extends PreferenceKeyType>(key: K) => values.get(key)),
+    getMultipleCached: jest.fn(getMultipleCached),
+    set: jest.fn(async (key: PreferenceKeyType, value: PreferenceValue) => {
+      values.set(key, value);
+      for (const listener of listeners.get(key) ?? []) listener();
+    }),
+    setMultiple: jest.fn(async (updates: Partial<PreferenceSchema>) => {
+      for (const [key, value] of Object.entries(updates) as [
+        PreferenceKeyType,
+        PreferenceValue,
+      ][]) {
+        values.set(key, value);
+        for (const listener of listeners.get(key) ?? []) listener();
+      }
+    }),
+    subscribeChange: jest.fn((key: PreferenceKeyType) => (listener: () => void) => {
+      const keyListeners = listeners.get(key) ?? new Set();
+      keyListeners.add(listener);
+      listeners.set(key, keyListeners);
+      return () => keyListeners.delete(listener);
+    }),
+  } as unknown as jest.Mocked<PreferenceClient>;
+}
+
+function findByTestId(root: ReactTestInstance, testID: string): ReactTestInstance {
+  return root.find((node) => node.props.testID === testID);
+}
+
+function hasTestId(root: ReactTestInstance, testID: string): boolean {
+  return root.findAll((node) => node.props.testID === testID).length > 0;
+}
+
+async function renderScreen(initialPreferences: Partial<PreferenceSchema> = {}) {
+  const client = createPreferenceClient({
+    'app.onboarding.status': 'welcome',
+    ...initialPreferences,
+  });
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(
+      <PreferenceProvider preference={client}>
+        <OnboardingScreen />
+      </PreferenceProvider>,
+    );
+  });
+  return {
+    client,
+    renderer,
+    unmount: async () => {
+      await act(async () => {
+        renderer.unmount();
+      });
+    },
+  };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFocused = true;
+  mockAccountState = {
+    hasPrompted: false,
+    isBusy: false,
+    isEnterprise: false,
+    isRestoringCommunitySession: false,
+    isRestoringSession: false,
+    isSignedIn: false,
+    needsSignIn: false,
+  };
+  mockAccount.signIn.mockResolvedValue(true);
+  mockAccount.inspectPrivateServer.mockResolvedValue({
+    address: 'https://enterprise.example.com',
+    sso: false,
+  });
+});
+
+it('shows inline privacy checked by default on welcome and does not persist on Start', async () => {
+  const { client, renderer, unmount } = await renderScreen();
+  const page = findByTestId(renderer.root, 'onboarding-welcome');
+  expect(page.props.variant).toBe('welcome');
+  expect(findByTestId(renderer.root, 'onboarding-analytics').props.accessibilityState).toEqual({
+    checked: true,
+    disabled: false,
+  });
+
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-start').props.onPress();
+  });
+
+  expect(hasTestId(renderer.root, 'onboarding-account')).toBe(true);
+  expect(client.setMultiple).not.toHaveBeenCalled();
+  expect(client.getCachedValue('app.privacy.policy_version')).toBeUndefined();
+  await unmount();
+});
+
+it.each(['sign-in', 'byok', 'skip'] as const)(
+  'persists declined privacy consent when unchecked before %s',
+  async (action) => {
+    const { client, renderer, unmount } = await renderScreen();
+
+    await act(async () => {
+      findByTestId(renderer.root, 'onboarding-analytics').props.onPress();
+    });
+    expect(findByTestId(renderer.root, 'onboarding-analytics').props.accessibilityState).toEqual({
+      checked: false,
+      disabled: false,
+    });
+
+    await act(async () => {
+      findByTestId(renderer.root, 'onboarding-start').props.onPress();
+    });
+
+    await act(async () => {
+      if (action === 'sign-in') findByTestId(renderer.root, 'onboarding-sign-in').props.onPress();
+      else if (action === 'byok')
+        findByTestId(renderer.root, 'onboarding-use-own-provider').props.onPress();
+      else findByTestId(renderer.root, 'onboarding-skip').props.onPress();
+    });
+
+    expect(client.setMultiple).toHaveBeenCalledWith(
+      {
+        'app.privacy.data_collection.enabled': false,
+        'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+      },
+      { optimistic: false },
+    );
+    await unmount();
+  },
+);
+
+it('commits privacy and login status before signIn, then marks completed on success', async () => {
+  const callOrder: string[] = [];
+  const { client, renderer, unmount } = await renderScreen();
+  const originalSetMultiple = client.setMultiple.getMockImplementation()!;
+  client.setMultiple.mockImplementation(async (updates, options) => {
+    callOrder.push(`prefs:${JSON.stringify(updates)}`);
+    return originalSetMultiple(updates, options);
+  });
+  mockAccount.signIn.mockImplementation(async () => {
+    callOrder.push('signIn');
+    return true;
+  });
+
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-start').props.onPress();
+  });
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-sign-in').props.onPress();
+  });
+
+  expect(callOrder).toEqual([
+    `prefs:${JSON.stringify({
+      'app.privacy.data_collection.enabled': true,
+      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+    })}`,
+    `prefs:${JSON.stringify({ 'app.onboarding.status': 'login' })}`,
+    'signIn',
+    `prefs:${JSON.stringify({ 'app.onboarding.status': 'completed' })}`,
+  ]);
+  expect(renderer.root.findByType(Redirect).props.href).toBe('/');
+  await unmount();
+});
+
+it('commits privacy, dismisses prompt, saves pending, and opens provider setup on BYOK', async () => {
+  const { client, renderer, unmount } = await renderScreen();
+
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-start').props.onPress();
+  });
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-use-own-provider').props.onPress();
+  });
+
+  expect(client.setMultiple).toHaveBeenNthCalledWith(
+    1,
+    {
+      'app.privacy.data_collection.enabled': true,
+      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+    },
+    { optimistic: false },
+  );
+  expect(mockAccount.dismissPrompt).toHaveBeenCalledTimes(1);
+  expect(client.setMultiple).toHaveBeenNthCalledWith(
+    2,
+    { 'app.onboarding.status': 'pending' },
+    { optimistic: false },
+  );
+  expect(mockReplace).toHaveBeenCalledWith('/onboarding/provider');
+  await unmount();
+});
+
+it('commits privacy, dismisses prompt, and skips to root on Set up later', async () => {
+  const { client, renderer, unmount } = await renderScreen();
+
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-start').props.onPress();
+  });
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-skip').props.onPress();
+  });
+
+  expect(client.setMultiple).toHaveBeenNthCalledWith(
+    1,
+    {
+      'app.privacy.data_collection.enabled': true,
+      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+    },
+    { optimistic: false },
+  );
+  expect(mockAccount.dismissPrompt).toHaveBeenCalledTimes(1);
+  expect(client.setMultiple).toHaveBeenNthCalledWith(
+    2,
+    { 'app.onboarding.status': 'skipped' },
+    { optimistic: false },
+  );
+  expect(mockReplace).toHaveBeenCalledWith('/');
+  await unmount();
+});
+
+it.each(['sign-in', 'byok', 'skip'] as const)(
+  'shows danger toast and blocks %s when saving privacy consent fails',
+  async (action) => {
+    const { client, renderer, unmount } = await renderScreen();
+    client.setMultiple.mockRejectedValueOnce(new Error('disk full'));
+
+    await act(async () => {
+      findByTestId(renderer.root, 'onboarding-start').props.onPress();
+    });
+    await act(async () => {
+      if (action === 'sign-in') findByTestId(renderer.root, 'onboarding-sign-in').props.onPress();
+      else if (action === 'byok')
+        findByTestId(renderer.root, 'onboarding-use-own-provider').props.onPress();
+      else findByTestId(renderer.root, 'onboarding-skip').props.onPress();
+    });
+
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'privacyConsent.saveFailed',
+      variant: 'danger',
+    });
+    expect(mockAccount.signIn).not.toHaveBeenCalled();
+    expect(mockAccount.dismissPrompt).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(client.setMultiple).toHaveBeenCalledTimes(1);
+    await unmount();
+  },
+);
+
+it('toggles private deployment mode, commits privacy before inspect, and switches back', async () => {
+  const { client, renderer, unmount } = await renderScreen();
+
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-start').props.onPress();
+  });
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-private-login').props.onPress();
+  });
+
+  expect(hasTestId(renderer.root, 'onboarding-private-continue')).toBe(true);
+  expect(client.setMultiple).not.toHaveBeenCalled();
+
+  await act(async () => {
+    renderer.root
+      .findByType('AccountSignInFields' as never)
+      .props.form.setAddress('https://enterprise.example.com');
+  });
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-private-continue').props.onPress();
+  });
+
+  expect(client.setMultiple).toHaveBeenCalledWith(
+    {
+      'app.privacy.data_collection.enabled': true,
+      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+    },
+    { optimistic: false },
+  );
+  expect(mockAccount.inspectPrivateServer).toHaveBeenCalledWith('https://enterprise.example.com');
+
+  await act(async () => {
+    findByTestId(renderer.root, 'onboarding-private-login').props.onPress();
+  });
+  expect(hasTestId(renderer.root, 'onboarding-use-own-provider')).toBe(true);
+  await unmount();
+});
+
+it.each(['privacy', 'permissions', 'notifications', 'pending'] as const)(
+  'routes legacy status %s to login when consented and welcome when privacy is pending',
+  async (legacyStatus) => {
+    const consented = await renderScreen({
+      'app.onboarding.status': legacyStatus,
+      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+    });
+    expect(hasTestId(consented.renderer.root, 'onboarding-account')).toBe(true);
+    await consented.unmount();
+
+    const pending = await renderScreen({
+      'app.onboarding.status': legacyStatus,
+      'app.privacy.policy_version': '',
+    });
+    expect(hasTestId(pending.renderer.root, 'onboarding-welcome')).toBe(true);
+    await pending.unmount();
+  },
+);

@@ -22,10 +22,12 @@ import { Typography } from '../typography';
 import {
   OnboardingButton,
   OnboardingChoice,
+  OnboardingConsent,
   OnboardingField,
   OnboardingLink,
   OnboardingMessage,
   OnboardingOption,
+  OnboardingQuietAction,
 } from './controls';
 import {
   LOGO_ASPECT_RATIO,
@@ -309,8 +311,10 @@ export const FirstUse = Object.assign(Page, {
   Group,
   Button: OnboardingButton,
   Choice: OnboardingChoice,
+  Consent: OnboardingConsent,
   Field: OnboardingField,
   Link: OnboardingLink,
   Message: OnboardingMessage,
   Option: OnboardingOption,
+  QuietAction: OnboardingQuietAction,
 });

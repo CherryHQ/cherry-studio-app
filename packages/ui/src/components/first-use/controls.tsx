@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { View, type TextInputProps } from 'react-native';
+import { Pressable, View, type TextInputProps } from 'react-native';
 
 import { Button } from '../button';
 import { ContentState } from '../content-state';
@@ -7,6 +7,7 @@ import { Input } from '../input';
 import { Section } from '../section';
 import { SelectionIndicator } from '../selection-indicator';
 import { TextField } from '../text-field';
+import { Typography } from '../typography';
 
 /** Page-specific language and composition over shared product controls. */
 export function OnboardingButton({
@@ -98,6 +99,74 @@ export function OnboardingField({
     <TextField disabled={editable === false} label={label}>
       <Input {...props} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} />
     </TextField>
+  );
+}
+
+export function OnboardingConsent({
+  accessibilityLabel,
+  checked,
+  children,
+  controlTestID,
+  disabled,
+  onPress,
+}: {
+  accessibilityLabel: string;
+  checked: boolean;
+  children: ReactNode;
+  controlTestID?: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View className="flex-row items-center justify-center gap-1.5">
+      <Pressable
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked, disabled }}
+        className="min-h-11 items-center justify-center px-1 active:opacity-60"
+        disabled={disabled}
+        hitSlop={6}
+        onPress={onPress}
+        testID={controlTestID}
+      >
+        <SelectionIndicator
+          className="size-5"
+          control="checkbox"
+          disabled={disabled}
+          selected={checked}
+        />
+      </Pressable>
+      <Typography.Caption className="leading-5" fit="shrink">
+        {children}
+      </Typography.Caption>
+    </View>
+  );
+}
+
+export function OnboardingQuietAction({
+  children,
+  disabled,
+  onPress,
+  testID,
+}: {
+  children: string;
+  disabled?: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <View className="items-center">
+      <Button
+        disabled={disabled}
+        hitSlop={10}
+        onPress={onPress}
+        size="inline"
+        testID={testID}
+        variant="ghost"
+      >
+        <Typography.Caption className="text-[11px]">{children}</Typography.Caption>
+      </Button>
+    </View>
   );
 }
 

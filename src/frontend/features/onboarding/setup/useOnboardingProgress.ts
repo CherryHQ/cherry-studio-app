@@ -11,7 +11,6 @@ import type { PreferenceSchema } from '@/shared/data/preference/preferenceSchema
 export type OnboardingStatus = PreferenceSchema['app.onboarding.status'];
 const PREFERENCES = {
   status: 'app.onboarding.status',
-  guidanceSeen: 'app.background_run_guidance.seen',
 } as const;
 
 export function useOnboardingProgress() {
@@ -37,10 +36,7 @@ export function useOnboardingProgress() {
       await run(async ({ isCurrent }) => {
         setSaveFailed(false);
         try {
-          await save(
-            { status: next, ...(next === 'login' ? { guidanceSeen: true } : {}) },
-            { optimistic: false },
-          );
+          await save({ status: next }, { optimistic: false });
           saved = true;
         } catch {
           if (isCurrent()) {

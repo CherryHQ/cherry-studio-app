@@ -17,28 +17,14 @@ import { useOnboardingModels } from './useOnboardingModels';
 
 export function OnboardingModelScreen() {
   const params = useLocalSearchParams<{
-    connectionId?: string | string[];
     providerId?: string | string[];
   }>();
-  const connectionId = getSingleRouteParam(params.connectionId);
   const providerId = getSingleRouteParam(params.providerId);
   // Changing the setup source discards its selection and manual draft.
-  return (
-    <OnboardingModelSelection
-      connectionId={connectionId}
-      key={`${providerId ?? 'all'}:${connectionId ?? 'manual'}`}
-      providerId={providerId}
-    />
-  );
+  return <OnboardingModelSelection key={providerId ?? 'all'} providerId={providerId} />;
 }
 
-function OnboardingModelSelection({
-  connectionId,
-  providerId,
-}: {
-  connectionId?: string;
-  providerId?: string;
-}) {
+function OnboardingModelSelection({ providerId }: { providerId?: string }) {
   const { t } = useTranslation();
   const router = useRouter();
   const providers = useBackendModule('providers');
@@ -59,8 +45,6 @@ function OnboardingModelSelection({
   const { complete, isSaving: isCompleting, cancel } = useCompleteOnboarding();
   const isBusy = isCompleting || progress.isSaving;
   const openProviderSetup = () => router.replace('/onboarding/provider');
-  const syncAgain = () =>
-    router.replace({ pathname: '/onboarding/provider-sync', params: { connectionId } });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectionMode, setSelectionMode] = useState<'catalog' | 'manual'>('catalog');
   const [manualId, setManualId] = useState('');
@@ -77,7 +61,7 @@ function OnboardingModelSelection({
     cancel();
     router.replace({
       pathname: '/onboarding/connection',
-      params: { providerId: selectedModel?.providerId ?? providerId, connectionId },
+      params: { providerId: selectedModel?.providerId ?? providerId },
     });
   };
   const start = () => {
@@ -135,9 +119,7 @@ function OnboardingModelSelection({
               )}
             </FirstUse.Button>
           ) : null}
-          {!isCompleting &&
-          (providerId || (connectionId && selectedModel)) &&
-          !(isShowingLoadError && shouldEditConnection) ? (
+          {!isCompleting && providerId && !(isShowingLoadError && shouldEditConnection) ? (
             <FirstUse.Button disabled={progress.isSaving} onPress={editConnection} variant="text">
               {t('onboarding.connection.edit')}
             </FirstUse.Button>
@@ -154,11 +136,9 @@ function OnboardingModelSelection({
           ) : null}
         </>
       }
-      onBack={
-        isBusy || (!providerId && !connectionId) ? undefined : () => router.replace('/onboarding')
-      }
+      onBack={isBusy || !providerId ? undefined : () => router.replace('/onboarding')}
       step={
-        providerId || connectionId
+        providerId
           ? { current: 3, total: 3, label: t('onboarding.step', { current: 3 }) }
           : undefined
       }
@@ -210,37 +190,14 @@ function OnboardingModelSelection({
       ) : data.items.length === 0 ? (
         <FirstUse.Group>
           <FirstUse.Message>
-            {t(
-              providerId || connectionId ? 'onboarding.model.empty' : 'onboarding.model.noProvider',
-            )}
+            {t(providerId ? 'onboarding.model.empty' : 'onboarding.model.noProvider')}
           </FirstUse.Message>
           <FirstUse.Button
             disabled={progress.isSaving}
-            onPress={
-              connectionId
-                ? syncAgain
-                : providerId
-                  ? () => setSelectionMode('manual')
-                  : openProviderSetup
-            }
+            onPress={providerId ? () => setSelectionMode('manual') : openProviderSetup}
           >
-            {t(
-              connectionId
-                ? 'onboarding.device.syncAgain'
-                : providerId
-                  ? 'onboarding.model.manual'
-                  : 'onboarding.welcome.connect',
-            )}
+            {t(providerId ? 'onboarding.model.manual' : 'onboarding.welcome.connect')}
           </FirstUse.Button>
-          {connectionId ? (
-            <FirstUse.Button
-              disabled={progress.isSaving}
-              onPress={openProviderSetup}
-              variant="text"
-            >
-              {t('onboarding.welcome.connect')}
-            </FirstUse.Button>
-          ) : null}
         </FirstUse.Group>
       ) : (
         <OnboardingModelList
