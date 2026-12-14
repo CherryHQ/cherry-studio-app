@@ -3,6 +3,7 @@ import {
   Composer,
   InputQueue,
   RecordingControl,
+  useParameterToolbar,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
@@ -50,6 +51,23 @@ function Capture() {
   );
 }
 
+function ParameterActions() {
+  const label = 'Image model';
+  const renderActions = useParameterToolbar({
+    label,
+    renderChoice: ({ hideLabel, renderLabel }) => (hideLabel ? null : renderLabel(label)),
+    settings: { accessibilityLabel: 'Settings', summary: '3:2', invalid: false, onPress: fn() },
+  });
+  const { secondaryAction, trailingAction } = renderActions({ active: true, toolbarWidth: 360 });
+  return (
+    <Inline gap="compact">
+      <AttachmentTray.Reference label="Reference images" count={2} onPress={fn()} />
+      {secondaryAction}
+      {trailingAction}
+    </Inline>
+  );
+}
+export const Parameters: Story = { render: () => <ParameterActions /> };
 export const Editing: Story = {
   render: () => (
     <ContentStack gap="compact">

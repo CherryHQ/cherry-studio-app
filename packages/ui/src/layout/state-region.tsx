@@ -8,11 +8,13 @@ const spacing = {
   sheet: 'px-6 py-10',
   panel: 'p-6',
   row: 'px-6',
+  wide: 'px-8',
 };
 
 const placements = {
   flow: '',
   fill: 'flex-1 justify-center',
+  screen: 'flex-1 justify-center bg-background',
   center: 'flex-1 items-center justify-center',
   cover: 'absolute inset-0 items-center justify-center bg-background',
 };

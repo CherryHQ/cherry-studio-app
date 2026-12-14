@@ -7,7 +7,7 @@ export type PageGutter = 'none' | 'compact' | 'default' | 'wide';
 export type PageContainerProps = Pick<ViewProps, 'children' | 'style' | 'testID'> & {
   className?: string;
   gutter?: PageGutter;
-  maxWidth?: ContentWidth;
+  maxWidth?: ContentWidth | 'full';
   flex?: boolean;
   surface?: 'background' | 'card';
 };

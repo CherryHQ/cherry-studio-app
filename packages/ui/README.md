@@ -174,6 +174,9 @@ visible header height and derives space for the composer, selection footer and s
 `useMessageListLiveTailVisible`. Disclosure controls call `useMessageListDisclosureToggle`
 before resizing a row. Use `MessageListLiveTailProvider` for a separately hosted live preview.
 
+`OverlayLayer` preserves the mounted subtree while hiding it from display, input and accessibility.
+`SideSafeFrame` uses margins to keep floating descendants inside the horizontal safe area.
+
 ## Components
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
@@ -1533,6 +1536,66 @@ leading drag column. `Row` joins adjacent selection surfaces and measures timest
 Use `ComposerGuard` to hide an editor without dropping its draft and `Footer` for selection actions.
 The host supplies the selected IDs, eligibility, neighbor boundaries and localized actions.
 Only the column claims a pan. Native scrolling and text selection still work on the body.
+
+`ExportPreview.Sheet` mounts an off-screen capture surface, measures the floating `Formats`
+bar and passes its clearance to `Pages` or `FilePages`. `Source` can show rendered content or
+selectable, virtualized source text. `Viewport` scales a page to available space without
+changing its capture geometry. The host owns permitted formats, page data, secure browser
+policy, translation, cancellation and delivery.
+
+`SelectionActions` pairs a toggle-all control with a primary selection action. A page may already
+consume side safe areas. A full-screen overlay can opt into them and a transcript can exclude
+background presses. `ImageSelectionGrid` owns tile sizing and clearance. The host supplies ordered
+IDs, selected IDs, accessible labels and a renderer for resolved thumbnails.
+
+`Gallery` lays out an optional `Strip` above a featured entry and a virtualized grid.
+It keeps two columns in compact panes and three in wide ones. The host supplies ordered data,
+the available width class, navigation actions, localized metadata and selection state. `Strip`
+reports a thumbnail's current window rectangle for a transition, without owning a route.
+`Gallery.Stage` links that rectangle to the matching active item and provides a category strip,
+snapping cards, a detail panel and an interruptible dismissal. Include the `all` category in
+the option list. Route the focused host's back event to `back()`. Closing the detail panel first
+lets the host release its transient inputs. Reduced motion skips the travel.
+Use `Gallery.Form` for the inset keyboard-aware editing card and its footer. Its field rows,
+removable photo, expandable preview and trailing choice receive localized content, while
+the host owns values and decides when a draft is replaced.
+
+`ParameterTrigger` retains the accessible summary for an icon-only action. The panel treatment
+uses a bounded label. A workspace toolbar can measure the label and request the full summary
+only when it fits. Invalid state takes priority over the active marker.
+
+`useParameterToolbar` fits the primary label, the optional settings summary and their indicators
+into the editor's measured width. It drops the summary before hiding the primary label. Cached
+measurements apply only to their current text. `AttachmentTray.Reference` keeps a compact
+preview while `AttachmentTray.Choices` leaves horizontal scrolling to native input. Use
+`Composer.HeaderAccessory` above an expandable editor to release the measured space in full-screen mode.
+
+`ParameterSheet` keeps the root mounted as one detail page opens. Supply a key, current title
+and content with `renderPage`. Return `undefined` when a choice disappears so a previous
+selection cannot leave the form stranded on an invalid page. A fresh entry id lets editors
+drop unconfirmed input on re-entry. The sheet owns keyboard dismissal, direction, root
+accessibility, interrupted back transitions and the opacity-only reduced motion fallback.
+`ParameterSheet.Range` selects fixed output, a discrete stepper or a slider from the bounds.
+
+`RatioPicker` measures labels and reveals the selected option, including physical Android
+offsets in right-to-left layouts. Omit the shape for automatic and custom options. Use
+`RatioPicker.Shortcuts` when the choice applies directly to the next action. Callers supply
+the allowed dimensions, optional pixel captions, selected values and intent callbacks.
+
+`MediaWorkspace` keeps the canvas mounted under the editor and selection controls. Render the
+editor through `MediaWorkspace.Dock` and forward its measured height. The image viewport and
+the progress or recovery scroll area resize above the keyboard. The control strip translates
+without resizing. Pass the requested aspect ratio directly to `Pending` and `Failure`. Keep
+generation jobs, active versions and draft recovery in the caller. `Versions` distinguishes a
+press to navigate from holding to preview a neighbor. `SurfaceStatusBar` follows the local
+theme, including the immersive surface, without changing the saved appearance preference.
+The app root can also use its narrow `@cherrystudio/ui/shell` export.
+
+Use `MediaToolbar.Overview` for a title and count in the route header. The focused view
+uses `MediaToolbar.Title` inside that header or `MediaToolbar` over an immersive stage.
+The host supplies the actual back destination, available actions and pane mode. Keep menu
+items and image data outside the visual controls. `MediaDetails.Excerpt` pairs a text slot
+with its action while `Group` and `Value` constrain secondary metadata in a scrolling sheet.
 
 ## Motion
 

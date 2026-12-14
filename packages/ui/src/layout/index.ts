@@ -45,3 +45,4 @@ export {
   useMessageListLiveTailVisible,
 } from './message-list-live-tail';
 export { useMessageListDisclosureToggle } from './message-list-disclosure';
+export { OverlayLayer, SideSafeFrame } from './overlay-layer';

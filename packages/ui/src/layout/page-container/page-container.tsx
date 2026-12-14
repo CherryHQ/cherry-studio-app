@@ -27,7 +27,7 @@ export function PageContainer({
         flex && 'flex-1',
         surface === 'background' && 'bg-background',
         surface === 'card' && 'bg-card',
-        maxWidth && `mx-auto ${CONTENT_WIDTH_CLASSES[maxWidth]}`,
+        maxWidth === 'full' ? 'w-full' : maxWidth && `mx-auto ${CONTENT_WIDTH_CLASSES[maxWidth]}`,
         className,
       )}
     />

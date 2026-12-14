@@ -89,9 +89,19 @@ export function ComposerStackedIcon({ children, index }: PropsWithChildren<{ ind
   );
 }
 
-export function ComposerEditorTrailing({ children }: PropsWithChildren) {
+export function ComposerEditorTrailing({
+  children,
+  layout,
+}: PropsWithChildren<{ layout?: 'compact' | 'workspace' }>) {
   return (
-    <View className="ml-auto shrink-0 flex-row items-center gap-1.5" pointerEvents="box-none">
+    <View
+      className={
+        layout === 'workspace'
+          ? 'ml-auto flex-row items-center gap-2'
+          : 'ml-auto shrink-0 flex-row items-center gap-1.5'
+      }
+      pointerEvents="box-none"
+    >
       {children}
     </View>
   );

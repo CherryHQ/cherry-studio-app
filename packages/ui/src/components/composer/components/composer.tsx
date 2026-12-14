@@ -31,6 +31,7 @@ import {
   ComposerExpansion,
   ComposerExpansionBackground,
   ComposerExpansionMeasure,
+  ComposerHeaderAccessory,
   useComposerExpansion,
 } from './composer-expansion';
 import { ComposerInput } from './composer-input';
@@ -169,6 +170,7 @@ export const Composer = Object.assign(ComposerRoot, {
   EditorSecondary: ComposerEditorSecondary,
   Expansion: ComposerExpansion,
   ExpansionMeasure: ComposerExpansionMeasure,
+  HeaderAccessory: ComposerHeaderAccessory,
   Input: ComposerInput,
   Menu: MorphMenu,
   Pill: ComposerPill,

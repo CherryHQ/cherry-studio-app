@@ -11,6 +11,7 @@ import {
 import { useResolveClassNames } from 'uniwind';
 
 import { DisclosureContent } from '../../disclosure/disclosure-content';
+import { Image } from '../../image';
 import { Spinner } from '../../loading/spinner';
 
 function Tray({ children }: PropsWithChildren) {
@@ -126,4 +127,50 @@ function DropArea({
   });
 }
 
-export const AttachmentTray = Object.assign(Tray, { Group, Item, Pending, DropArea });
+function Choices({ children }: PropsWithChildren) {
+  return (
+    <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerClassName="gap-2">
+      {children}
+    </ScrollView>
+  );
+}
+
+function Reference({
+  label,
+  uri,
+  count,
+  onPress,
+  testID,
+}: {
+  label: string;
+  uri?: string;
+  count: number;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      className="size-8 overflow-hidden rounded-md bg-secondary active:opacity-70"
+      hitSlop={6}
+      onPress={onPress}
+      testID={testID}
+    >
+      {uri ? <Image contentFit="cover" source={uri} className="size-full" /> : null}
+      {count > 1 ? (
+        <View className="absolute right-0 bottom-0 min-w-4 items-center rounded-tl-sm bg-foreground px-1">
+          <Text className="font-semibold text-[10px] text-background">{count}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+export const AttachmentTray = Object.assign(Tray, {
+  Group,
+  Item,
+  Pending,
+  DropArea,
+  Choices,
+  Reference,
+});

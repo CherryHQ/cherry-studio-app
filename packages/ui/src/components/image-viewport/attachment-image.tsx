@@ -12,7 +12,7 @@ export type AttachmentImageProps = ImageFailureProps & {
   unavailable?: boolean;
 };
 
-function Failure({ label, failureLabel }: ImageFailureProps) {
+export function ImageFailure({ label, failureLabel }: ImageFailureProps) {
   return (
     <View className="flex-1 items-center justify-center gap-2 p-4">
       <Typography.Body>{label}</Typography.Body>
@@ -34,7 +34,7 @@ export function AttachmentImage({
   return (
     <View className="w-full overflow-hidden rounded-xl bg-secondary" style={{ aspectRatio }}>
       {unavailable || (uri !== undefined && uri === failedUri) ? (
-        <Failure label={label} failureLabel={failureLabel} />
+        <ImageFailure label={label} failureLabel={failureLabel} />
       ) : (
         <Image
           key={uri}
