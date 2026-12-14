@@ -21,13 +21,22 @@ function chart(name: 'LineChart' | 'BarChart') {
     }),
     component: function Chart({ props: { title, labels, values } }) {
       const [index, setIndex] = useState<number>();
-      if (
-        !values?.every(Number.isFinite) ||
-        labels.length !== values.length ||
-        (name === 'BarChart' && values.some((n) => n < 0))
-      )
-        throw new Error('Invalid series');
+      if (labels.length !== values.length) throw new Error('Invalid series');
       const points = labels.map((label, i) => ({ key: String(i), label, value: values[i] }));
+      // A valid edit can move the series outside the chart's domain. Keep the
+      // controls and the actual values available so the user can adjust it back.
+      if (values.some((n) => !Number.isFinite(n) || (name === 'BarChart' && n < 0))) {
+        return (
+          <ContentStack gap="compact">
+            <Typography.Body emphasis="medium">{title}</Typography.Body>
+            {points.map((point) => (
+              <Typography.Description key={point.key}>
+                {point.label} · {Number.isFinite(point.value) ? point.value : '—'}
+              </Typography.Description>
+            ))}
+          </ContentStack>
+        );
+      }
       const selected = points[index ?? points.length - 1];
       const summary = `${selected.label} · ${selected.value}`;
       return (

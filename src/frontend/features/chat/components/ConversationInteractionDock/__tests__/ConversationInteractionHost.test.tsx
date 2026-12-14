@@ -913,6 +913,7 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
 });
 
 it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const onComposerHiddenChange = jest.fn();
   const unregisterHideDock = jest.fn();
   const registerHideDock = jest.fn(() => unregisterHideDock);
   const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
@@ -927,6 +928,7 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
           <QueryClientProvider client={queryClient}>
             <ConversationInteractionHost
               composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              onComposerHiddenChange={onComposerHiddenChange}
               isSheet={isSheet}
               sessionId={sessionId}
               snapshot={test.snapshot}
@@ -949,10 +951,12 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
   test.update({ ...test.snapshot, interactions: pendingInteractions });
   await renderWithNavShell();
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(true);
   expect(registerHideDock).toHaveBeenCalledTimes(1);
   expect(unregisterHideDock).not.toHaveBeenCalled();
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(false);
   expect(unregisterHideDock).toHaveBeenCalledTimes(1);
 
   await act(async () => findByTestID('interaction-dock-expand').props.onPress());
@@ -1198,7 +1202,7 @@ it('submits a mixed local control batch through the existing question response',
       ...base,
       id: 'guests',
       question: 'Guests',
-      control: { kind: 'integer' as const, min: 1, max: 8 },
+      control: { kind: 'integer' as const, min: 1, max: 1000000 },
     },
     { ...base, id: 'extras', question: 'Extras', control: { kind: 'switch' as const } },
   ];
@@ -1218,7 +1222,10 @@ it('submits a mixed local control batch through the existing question response',
   act(() => renderer.root.findByType('Slider').props.onValueChange(7));
   act(advance);
   const integer = () => renderer.root.findByType(TextInput).props;
-  act(() => integer().onChangeText('9'));
+  act(() => integer().onChangeText('10000000'.slice(0, integer().maxLength)));
+  expect(integer().value).toBe('10000000');
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('1000001'));
   expect(findByTestID('user-question-action').props.disabled).toBe(true);
   act(() => integer().onChangeText('2'));
   act(advance);

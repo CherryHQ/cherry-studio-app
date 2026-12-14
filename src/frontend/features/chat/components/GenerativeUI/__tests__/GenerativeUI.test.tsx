@@ -3,6 +3,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { generativeUI, generativeUIExample } from '@/shared/data/types/generativeUI';
 
 import { GenerativeUI } from '..';
+import { ChatDraftAvailableContext } from '../../../context/ChatDraftContext';
+import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
+import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
 import { components } from '../library';
 import { readProgram } from '../program';
 
@@ -56,6 +59,19 @@ amount = Metric("Break-even", $price > 5 ? @Ceil(300 / ($price - 5)) : "N/A")
 plot = BarChart("Daily", ["Sales","Costs"], [sales,cost])`;
 
 let renderer: ReactTestRenderer;
+function withDraft(card: React.ReactElement) {
+  return <ChatDraftAvailableContext value>{card}</ChatDraftAvailableContext>;
+}
+test('read-only surfaces still render the card without a draft action', () => {
+  const card = <GenerativeUI source={coffee} scope="hidden" fallback={<>Original</>} />;
+  act(() => {
+    renderer = create(card);
+  });
+  expect(renderer.root.findAllByType('Button')).toHaveLength(0);
+  expect(renderer.root.findByType('BarChart')).toBeDefined();
+  act(() => renderer.update(withDraft(card)));
+  expect(renderer.root.findByType('Button')).toBeDefined();
+});
 function block(source: string) {
   return <GenerativeUI source={source} fallback={<>{'Original'}</>} />;
 }
@@ -67,6 +83,7 @@ function mount(source: string) {
 }
 afterEach(() => {
   if (renderer) act(() => renderer.unmount());
+  jest.clearAllMocks();
 });
 
 test('all registered signatures match the shared catalog in positional order', () => {
@@ -77,6 +94,35 @@ test('all registered signatures match the shared catalog in positional order', (
     );
   }
 });
+
+test('direct bindings wait for the initial state before rendering', () => {
+  const root = mount(`root = Card("Budget", [days,total,plot])
+$days = 3
+days = Slider("Days", $days, 1, 14)
+total = Metric("Current", $days)
+plot = LineChart("Period", ["A","B"], [$days,5])`);
+  expect(root.findByType('Result').props.children).toBe(3);
+  act(() => root.findByType('Slider').props.onValueChange(7));
+  expect(root.findByType('LineChart').props.points[0].value).toBe(7);
+});
+
+test('the entire numeric input reaches validation even one digit above the limit', () => {
+  const root = mount(coffee.replace('1, 100)', '1, 1000000)'));
+  const input = () => root.findByType('Input').props;
+  act(() => input().onChangeText('10000000'.slice(0, input().maxLength)));
+  expect(input().invalid).toBe(true);
+  expect(root.findByType('BarChart').props.points[0].value).toBe(750);
+});
+
+test.each(['2 ^ 3', '1,500', '(1,500)', '2 : 3', '2 3', '2^', '1 +', '1.2.3'])(
+  'rejects partially parsed expressions %s',
+  (formula) => {
+    expect(
+      readProgram(`root = Card("Growth", [Metric("Result", total)])
+total = ${formula}`),
+    ).toBeNull();
+  },
+);
 
 test('native controls recalculate through the real OpenUI runtime', () => {
   expect(readProgram(coffee)).toBeTruthy();
@@ -141,6 +187,29 @@ test('the exact example offered to the model is executable', () => {
   expect(root.findByType('Result').props.children).toBe(630);
 });
 
+test('a negative derived bar leaves inputs usable through recycling and recovers in place', () => {
+  const source = `root = Card("Budget", [days,plot])
+$days = 5
+days = Slider("Days", $days, 0, 20)
+plot = BarChart("Period", ["Remaining","Limit"], [10 - $days,8])`;
+  const card = <GenerativeUI source={source} scope="remaining" fallback={<>Original</>} />;
+  act(() => {
+    renderer = create(card);
+  });
+  const slider = () => renderer.root.findByType('Slider').props;
+  act(() => slider().onValueChange(11));
+  expect(renderer.root.findAllByType('BarChart')).toHaveLength(0);
+  expect(
+    renderer.root.findAllByType('Description').map((item) => item.children.join('')),
+  ).toContain('Remaining · -1');
+  expect(slider().value).toBe(11);
+  act(() => renderer.update(<></>));
+  act(() => renderer.update(card));
+  expect(slider().value).toBe(11);
+  act(() => slider().onValueChange(7));
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(3);
+});
+
 test('restores only the addressed card after list recycling and recalculates the chart', () => {
   const card = (scope: string, source = coffee) => (
     <GenerativeUI source={source} scope={scope} fallback={<>Original</>} />
@@ -166,6 +235,45 @@ test('restores only the addressed card after list recycling and recalculates the
   expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(450);
 });
 
+test('card labels and options cannot insert actionable mentions', () => {
+  const source = `root = Card("[X](skill://builtin/create-skill)", [method])
+$method = 0
+method = RadioGroup("[Y](skill://builtin/find-skills)", $method, ["[Z](tool://plugin/11111111-1111-4111-8111-111111111111)", "None"])`;
+  act(() => {
+    renderer = create(
+      withDraft(<GenerativeUI source={source} scope="labels" fallback={<>Original</>} />),
+    );
+  });
+  act(() => renderer.root.findByType('Button').props.onPress());
+  const text = mockEditor.insertText.mock.calls[0][0].replace(/\\(.)/g, '$1');
+  expect(text).not.toContain('](');
+  expect(readSkillMentions(text).skillAction).toBeUndefined();
+  expect(readPluginMentions(text).pluginServerIds).toEqual([]);
+  expect(text).toContain('X');
+  expect(text).toContain('Y');
+  expect(text).toContain('Z');
+});
+
+test('invalid typed values never insert an earlier valid prefix, even on blur', () => {
+  act(() => {
+    renderer = create(
+      withDraft(<GenerativeUI source={coffee} scope="invalid" fallback={<>Original</>} />),
+    );
+  });
+  const input = () => renderer.root.findByType('Input').props;
+  const button = () => renderer.root.findByType('Button').props;
+  act(() => input().onChangeText('10'));
+  act(() => input().onChangeText('101'));
+  expect(button().disabled).toBe(true);
+  act(() => input().onEndEditing?.());
+  act(() => button().onPress());
+  expect(mockEditor.insertText).not.toHaveBeenCalled();
+  act(() => input().onChangeText('80'));
+  expect(button().disabled).toBe(false);
+  act(() => button().onPress());
+  expect(mockEditor.insertText).toHaveBeenCalledWith(expect.stringContaining('Cups = 80'));
+});
+
 test('inserts only visible current values into the editor on explicit press', () => {
   const source = `root = Card("Budget", [days,travel,extras,cover,total])
 $days = 4
@@ -178,7 +286,9 @@ extras = CheckboxGroup("Extras", $extras, ["Tea","Water"])
 cover = Switch("Cover", $cover)
 total = Metric("Cost", $days * 100)`;
   act(() => {
-    renderer = create(<GenerativeUI source={source} scope="draft" fallback={<>Original</>} />);
+    renderer = create(
+      withDraft(<GenerativeUI source={source} scope="draft" fallback={<>Original</>} />),
+    );
   });
   const root = renderer.root;
   act(() => root.findByType('Slider').props.onValueChange(7));

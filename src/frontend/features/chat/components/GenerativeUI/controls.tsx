@@ -8,8 +8,12 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { defineComponent, reactive, useStateField } from '@openuidev/react-lang';
-import { useState } from 'react';
+import { createContext, use, useState } from 'react';
 import { z } from 'zod';
+
+export const InputValidityContext = createContext<((label: string, valid: boolean) => void) | null>(
+  null,
+);
 
 function numberControl(name: 'Input' | 'Slider') {
   return defineComponent({
@@ -23,9 +27,10 @@ function numberControl(name: 'Input' | 'Slider') {
     }),
     component: function NumberControl({ props: { label, value, min, max } }) {
       const field = useStateField(label, value);
+      const reportValidity = use(InputValidityContext);
       const [draft, setDraft] = useState<string>();
       const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
-      const parse = (text: string) => (/^\d+$/.test(text) ? Number(text) : NaN);
+      const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
       return (
         <ContentStack gap="compact">
           <Inline justify="between" align="baseline" gap="compact">
@@ -53,14 +58,15 @@ function numberControl(name: 'Input' | 'Slider') {
             <Input
               accessibilityLabel={label}
               keyboardType="number-pad"
-              maxLength={7}
               value={draft ?? String(field.value)}
-              invalid={draft !== undefined && !valid(parse(draft))}
+              invalid={draft !== undefined}
               onChangeText={(text) => {
-                setDraft(text);
-                if (valid(parse(text))) field.setValue(parse(text));
+                const next = parse(text);
+                const accepted = valid(next);
+                setDraft(accepted ? undefined : text);
+                reportValidity?.(label, accepted);
+                if (accepted) field.setValue(next);
               }}
-              onEndEditing={() => setDraft(undefined)}
             />
           )}
         </ContentStack>

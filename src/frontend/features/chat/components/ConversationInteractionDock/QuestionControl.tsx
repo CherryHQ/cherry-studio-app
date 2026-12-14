@@ -60,7 +60,6 @@ export function QuestionControl({ control, form, actionLabel, advance }: Props) 
             keyboardType="number-pad"
             disabled={locked}
             invalid={form.invalid}
-            maxLength={7}
             value={value}
             onChangeText={setText}
             onSubmitEditing={advance}

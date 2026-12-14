@@ -14,9 +14,12 @@ export function LineChart({ accessibilityLabel, points }: LineChartProps) {
   const [color] = useThemeColor(['chart-1']);
   const values = points.map((point) => point.value);
   if (points.length < 2 || !values.every(Number.isFinite)) return null;
-  const min = Math.min(...values);
-  const range = Math.max(...values) - min;
-  const coordinates = values.map((value, i) => ({
+  // Opposite finite extremes can overflow when subtracted.
+  const scale = Math.max(...values.map(Math.abs)) || 1;
+  const scaled = values.map((value) => value / scale);
+  const min = Math.min(...scaled);
+  const range = Math.max(...scaled) - min;
+  const coordinates = scaled.map((value, i) => ({
     x: 5 + (290 * i) / (points.length - 1),
     y: range ? 105 - ((value - min) / range) * 100 : 55,
   }));
@@ -40,13 +43,12 @@ export function LineChart({ accessibilityLabel, points }: LineChartProps) {
           <Circle key={x} cx={x} cy={y} r={3} fill={color} />
         ))}
       </Svg>
-      <View className="flex-row justify-between gap-2">
-        <Typography.Caption fit="compress">
-          {points[0].label} · {values[0]}
-        </Typography.Caption>
-        <Typography.Caption fit="compress" align="right">
-          {points.at(-1)?.label} · {values.at(-1)}
-        </Typography.Caption>
+      <View className="flex-row flex-wrap justify-between gap-2">
+        {points.map(({ label, value }, index) => (
+          <Typography.Caption key={coordinates[index].x}>
+            {label} · {value}
+          </Typography.Caption>
+        ))}
       </View>
     </View>
   );
