@@ -53,6 +53,16 @@ jest.mock('@cherrystudio/ui/utils', () => ({
   cn: (...values: (string | undefined)[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  DocumentReader: jest.requireActual('@cherrystudio/ui/components').DocumentReader,
+
+  TranscriptMarker: jest.requireActual('@cherrystudio/ui/components').TranscriptMarker,
+  TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
+  Citation: jest.requireActual('@cherrystudio/ui/components').Citation,
+  InlineMention: jest.requireActual('@cherrystudio/ui/components').InlineMention,
+
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   TextChange: jest.requireActual('@cherrystudio/ui/components').TextChange,
@@ -63,13 +73,13 @@ jest.mock('@cherrystudio/ui/components', () => ({
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Composer: {
+    SheetBackdrop: () => null,
     Clearance: () => null,
     ExpansionMeasure: ({ children }: PropsWithChildren) => children,
   },
   getComposerExtraBottomOffset: () => 0,
   composerContentGap: 12,
   ContentState: { Error: () => null },
-  getComposerBottomPadding: () => 0,
   getComposerKeyboardStickyOffset: () => 0,
 }));
 jest.mock('@cherrystudio/ui/shell', () => ({}));
@@ -116,6 +126,7 @@ jest.mock('../../components/ConversationInteractionDock', () => ({
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({
   StateRegion: jest.requireActual('@cherrystudio/ui/layout').StateRegion,
+  ContentStack: jest.requireActual('@cherrystudio/ui/layout').ContentStack,
   FullScreenLayerHost: () => null,
 }));
 jest.mock('../RemoteComposer', () => ({ RemoteComposer: () => null }));

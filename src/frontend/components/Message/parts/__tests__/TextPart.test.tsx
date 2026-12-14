@@ -10,14 +10,25 @@ import { splitTextReferences } from '../textReferences';
 
 type TextMessagePart = Extract<CherryMessagePart, { type: 'text' }>;
 
+jest.mock('../../../../../../packages/ui/src/components/image', () => ({
+  get Image() {
+    return jest.requireMock('@cherrystudio/ui/components').Image;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  InlineMention: jest.requireActual('@cherrystudio/ui/components').InlineMention,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   AnchoredInfoPopover: (props: object) =>
     jest.requireActual('react').createElement('AnchoredInfoPopover', props),
   Image: 'Image',
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#000000' }));
+jest.mock('uniwind', () => ({
+  useCSSVariable: () => ['#000000'],
+  useResolveClassNames: () => ({ fontSize: 16 }),
+}));
 jest.mock('@/frontend/utils/toolMentions', () => ({
   splitToolMentions: jest.fn(jest.requireActual('@/frontend/utils/toolMentions').splitToolMentions),
 }));

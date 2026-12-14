@@ -8,10 +8,15 @@ import { GoogleSearchSuggestions } from '../GoogleSearchSuggestions';
 
 let mockTheme: 'light' | 'dark';
 
-jest.mock('uniwind', () => ({ useUniwind: () => ({ theme: mockTheme }) }));
+jest.mock('uniwind', () => ({
+  withUniwind: (component: unknown) => component,
+  useUniwind: () => ({ theme: mockTheme }),
+}));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({ openExternalUrl: jest.fn() }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
 }));
 

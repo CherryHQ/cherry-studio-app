@@ -126,7 +126,8 @@ jest.mock('../../../../voice/useDictation', () => ({ useDictation: jest.fn() }))
 jest.mock('../../../../voice/useDictationAvailability', () => ({
   useDictationAvailability: jest.fn(),
 }));
-jest.mock('@/frontend/components/Composer/hooks/useComposerPresentation', () => ({
+jest.mock('@cherrystudio/ui/layout', () => ({
+  ...jest.requireActual('@cherrystudio/ui/layout'),
   useComposerPresentation: () => ({
     state: { isEditing: true },
     actions: { dismissInput: jest.fn() },

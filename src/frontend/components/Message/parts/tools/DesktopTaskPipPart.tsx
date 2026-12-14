@@ -1,21 +1,6 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
-import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import {
-  BackgroundPressExclusion,
-  ShimmerText,
-  useTactilePress,
-  Typography,
-  Glyph,
-} from '@cherrystudio/ui/components';
-import { haptics } from '@cherrystudio/ui/haptics';
-import { Inline } from '@cherrystudio/ui/layout';
-import { pressMotion } from '@cherrystudio/ui/motion';
+import { TaskCard, type TaskCardProps } from '@cherrystudio/ui/components';
 import { use, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 
@@ -28,9 +13,6 @@ import { buildDesktopTaskPipViewModel, type DesktopTaskPipViewModel } from './de
 import { GenericToolPart } from './GenericToolPart';
 import type { ToolMessagePart } from './toolPartState';
 
-const CARD_BASE_CLASS =
-  'gap-1 overflow-hidden rounded-2xl border-continuous border border-border px-3.5 py-3';
-
 export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
   return part.state === 'output-available' ? (
     <DesktopTaskPip input={part.input} output={part.output} />
@@ -39,57 +21,19 @@ export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
   );
 }
 
-function DispatchRowStatus({
-  canOpen,
-  state,
-  status,
-}: {
-  canOpen: boolean;
-  state: DesktopTaskPipViewModel['state'];
-  status: string;
-}) {
-  return (
-    <Inline gap="tight" size="fixed">
-      {state === 'running' ? (
-        <ShimmerText className="font-medium text-xs" numberOfLines={1}>
-          {status}
-        </ShimmerText>
-      ) : state === 'awaiting-approval' || state === 'pending-confirm' ? (
-        <>
-          <View className="size-1.5 shrink-0 rounded-full bg-warning" />
-          <Typography.Caption emphasis="medium" tone="warning" numberOfLines={1}>
-            {status}
-          </Typography.Caption>
-        </>
-      ) : state === 'completed' ? (
-        <>
-          <Glyph icon={CheckIcon} size="caption" tone="success" fixed />
-          <Typography.Caption numberOfLines={1}>{status}</Typography.Caption>
-        </>
-      ) : state === 'failed' ? (
-        <>
-          <Glyph icon={TriangleAlertIcon} size="caption" tone="destructive" fixed />
-          <Typography.Caption emphasis="medium" tone="destructive" numberOfLines={1}>
-            {status}
-          </Typography.Caption>
-        </>
-      ) : (
-        <Typography.Caption tone="subtle" numberOfLines={1}>
-          {status}
-        </Typography.Caption>
-      )}
-      {canOpen ? <Glyph icon={ChevronRightIcon} size="caption" tone="subtle" fixed /> : null}
-    </Inline>
-  );
-}
+const receiptStates = {
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  'awaiting-approval': 'attention',
+  'pending-confirm': 'attention',
+  offline: 'neutral',
+  dispatched: 'neutral',
+} satisfies Record<DesktopTaskPipViewModel['state'], TaskCardProps['state']>;
 
 function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) {
   const { t } = useTranslation();
   const openSheet = use(OpenRemoteSessionSheetContext);
-  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
-    scaleTo: pressMotion.subtleScale,
-  });
-
   const receipt = useMemo(() => buildDesktopTaskPipViewModel({ input, output }), [input, output]);
   const { connectionId, agentId, draftId, operationId } = receipt;
   const recoveredDispatch = useRecoveredRemoteDispatch(
@@ -123,73 +67,42 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
           ? { connectionId, agentId, draftId, operationId }
           : undefined
       : undefined;
-  const canOpen = Boolean(openSheet && target);
+
   const metadata = [connection, view.agentName, workspace].filter(Boolean).join(' · ');
 
-  const content = (
-    <>
-      <Inline gap="control" justify="between">
-        <Inline gap="compact" size="remaining">
-          <Glyph icon={MonitorIcon} tone="muted" fixed />
-          <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
-            {title}
-          </Typography.Compact>
-        </Inline>
-        <DispatchRowStatus canOpen={canOpen} state={view.state} status={status} />
-      </Inline>
-      <View className="pl-6">
-        {awaitingApproval && view.pendingApprovalTitle ? (
-          <Typography.Caption emphasis="medium" tone="warning" numberOfLines={1}>
-            {t('desktopDispatch.pip.pendingApproval', { title: view.pendingApprovalTitle })}
-          </Typography.Caption>
-        ) : (
-          <Typography.Caption tone="subtle" numberOfLines={1}>
-            {metadata}
-          </Typography.Caption>
-        )}
-      </View>
-    </>
-  );
-
-  if (!openSheet || !target) {
-    return <View className={`${CARD_BASE_CLASS} bg-card`}>{content}</View>;
-  }
-
-  const action = t(
-    awaitingApproval ? 'desktopDispatch.pip.openToResolve' : 'desktopDispatch.pip.openSession',
-  );
-
   return (
-    <BackgroundPressExclusion>
-      <Pressable
-        accessibilityLabel={[
-          action,
-          title,
-          connection,
-          status,
-          attachments,
-          view.pendingApprovalTitle,
-        ]
-          .filter(Boolean)
-          .join(', ')}
-        accessibilityRole="button"
-        onPress={() => {
-          haptics.light();
-          openSheet(target);
-        }}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        testID="desktop-task-pip-card"
-      >
-        {({ pressed }) => (
-          <Animated.View
-            className={`${CARD_BASE_CLASS} ${pressed ? 'bg-secondary' : 'bg-card'}`}
-            style={animatedStyle}
-          >
-            {content}
-          </Animated.View>
-        )}
-      </Pressable>
-    </BackgroundPressExclusion>
+    <TaskCard
+      title={title}
+      status={status}
+      state={receiptStates[view.state]}
+      metadata={metadata}
+      notice={
+        awaitingApproval && view.pendingApprovalTitle
+          ? t('desktopDispatch.pip.pendingApproval', { title: view.pendingApprovalTitle })
+          : undefined
+      }
+      action={
+        openSheet && target
+          ? {
+              testID: 'desktop-task-pip-card',
+              accessibilityLabel: [
+                t(
+                  awaitingApproval
+                    ? 'desktopDispatch.pip.openToResolve'
+                    : 'desktopDispatch.pip.openSession',
+                ),
+                title,
+                connection,
+                status,
+                attachments,
+                view.pendingApprovalTitle,
+              ]
+                .filter(Boolean)
+                .join(', '),
+              onPress: () => openSheet(target),
+            }
+          : undefined
+      }
+    />
   );
 }

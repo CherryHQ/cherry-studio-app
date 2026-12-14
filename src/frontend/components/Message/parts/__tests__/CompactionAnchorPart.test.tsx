@@ -4,13 +4,21 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CompactionAnchorPart } from '../CompactionAnchorPart';
 
+jest.mock('../../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  TranscriptMarker: jest.requireActual('@cherrystudio/ui/components').TranscriptMarker,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Spinner: () => null,
 }));
 jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: (token: string) => token }));
+jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens }));
 
 test('keeps compaction accessible while only animating active foreground work', async () => {
   const previousState = AppState.currentState;

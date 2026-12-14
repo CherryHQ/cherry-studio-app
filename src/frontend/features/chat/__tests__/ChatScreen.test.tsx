@@ -120,6 +120,8 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   InteractionCard: {
@@ -829,7 +831,7 @@ describe('ChatScreen composer dock wiring', () => {
       });
 
       expect(dockProps).toBeDefined();
-      expect(dockProps?.backgroundClassName).toBeUndefined();
+      expect(dockProps?.surface).toBeUndefined();
     },
   );
 });

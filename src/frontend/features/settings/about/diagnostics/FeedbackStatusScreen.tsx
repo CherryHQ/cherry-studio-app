@@ -6,14 +6,13 @@ import {
   Section,
   Typography,
   SheetContent,
+  WebSurface,
 } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { WebView } from 'react-native-webview';
-import { withUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule, usePersistCache } from '@/frontend/data';
@@ -29,7 +28,6 @@ import { feedbackStatusQueryOptions } from './feedbackStatusQuery';
 import { feedbackWebNavigationAction } from './feedbackWebNavigation';
 import { useCopyReportId } from './useCopyReportId';
 
-const StatusWebView = withUniwind(WebView);
 const ORIGIN_WHITELIST = ['*'];
 
 export function FeedbackStatusScreen() {
@@ -179,11 +177,9 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
       />
     </StateRegion>
   ) : (
-    <StatusWebView
+    <WebSurface
       key={attempt}
       source={source}
-      className="flex-1 bg-background"
-      containerClassName="flex-1 bg-background"
       testID="feedback-status-webview"
       originWhitelist={ORIGIN_WHITELIST}
       incognito

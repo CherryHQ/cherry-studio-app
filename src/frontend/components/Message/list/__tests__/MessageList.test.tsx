@@ -184,6 +184,8 @@ jest.mock('../../../../../../packages/ui/src/components/scroll-to-bottom-button'
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
   TranscriptList: jest.requireActual('@cherrystudio/ui/components').TranscriptList,
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 

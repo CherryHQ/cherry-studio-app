@@ -1,13 +1,5 @@
-import {
-  BackgroundPressExclusion,
-  Image,
-  TactilePressable,
-  Typography,
-} from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
-import { useState } from 'react';
+import { Citation } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
 
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -29,85 +21,18 @@ export function WebSourceCard({ source }: WebSourceCardProps) {
     : openLabel;
 
   return (
-    <BackgroundPressExclusion>
-      <TactilePressable
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="link"
-        className="rounded-2xl border-continuous bg-background-subtle active:bg-secondary-active"
-        contentClassName="gap-2.5 px-3 py-4"
-        onPress={() => void openExternalUrl(source.url)}
-      >
-        <Inline gap="snug">
-          <WebSourceFavicon key={source.url} source={source} />
-          <Typography.Caption emphasis="medium" fit="remaining" numberOfLines={1}>
-            {source.siteName}
-          </Typography.Caption>
-          {source.publishedDate ? (
-            <Typography.Caption fit="fixed">{source.publishedDate}</Typography.Caption>
-          ) : null}
-        </Inline>
-        <ContentStack gap="tight">
-          {source.title ? (
-            <Typography.Compact emphasis="medium" numberOfLines={2}>
-              {source.title}
-            </Typography.Compact>
-          ) : null}
-          {source.content ? (
-            <Typography.Caption numberOfLines={3}>{source.content}</Typography.Caption>
-          ) : null}
-        </ContentStack>
-      </TactilePressable>
-    </BackgroundPressExclusion>
+    <Citation
+      accessibilityLabel={accessibilityLabel}
+      icon={<WebSourceFavicon key={source.url} source={source} />}
+      siteName={source.siteName}
+      publishedDate={source.publishedDate}
+      title={source.title}
+      content={source.content}
+      onPress={() => void openExternalUrl(source.url)}
+    />
   );
 }
 
-type FaviconStatus = 'failed' | 'loaded' | 'loading';
-
-export function WebSourceFavicon({ source }: { source: WebSource }) {
-  const faviconUrls = getFaviconUrls(source);
-  const [sourceIndex, setSourceIndex] = useState(0);
-  const [status, setStatus] = useState<FaviconStatus>(
-    faviconUrls.length > 0 ? 'loading' : 'failed',
-  );
-  const faviconUrl = faviconUrls[sourceIndex];
-  const fallbackInitial = source.siteName.charAt(0).toUpperCase() || '?';
-
-  const handleError = () => {
-    if (sourceIndex < faviconUrls.length - 1) {
-      setSourceIndex(sourceIndex + 1);
-      setStatus('loading');
-      return;
-    }
-
-    setStatus('failed');
-  };
-
-  return (
-    <View
-      accessibilityElementsHidden
-      // Favicons are site artwork drawn for light pages; a dark mark on the dark theme fill vanishes.
-      className={`relative size-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border border-continuous ${
-        status === 'loaded' ? 'bg-constant-white' : 'bg-secondary'
-      }`}
-      importantForAccessibility="no-hide-descendants"
-    >
-      {status !== 'loaded' ? (
-        <Typography.Caption emphasis="strong" tone="subtle">
-          {fallbackInitial}
-        </Typography.Caption>
-      ) : null}
-      {faviconUrl && status !== 'failed' ? (
-        <Image
-          accessible={false}
-          cachePolicy="memory-disk"
-          contentFit="contain"
-          onDisplay={() => setStatus('loaded')}
-          onError={handleError}
-          recyclingKey={faviconUrl}
-          source={{ uri: faviconUrl }}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-    </View>
-  );
+export function WebSourceFavicon({ source }: WebSourceCardProps) {
+  return <Citation.Icon faviconUrls={getFaviconUrls(source)} siteName={source.siteName} />;
 }

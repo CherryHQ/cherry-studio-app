@@ -1,11 +1,9 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, Spinner, useToast, Glyph } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { Button, useToast, Glyph, WebSurface } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import { useMermaidRender } from '../hooks/useMermaidRender';
@@ -46,9 +44,13 @@ export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
   };
 
   return (
-    <View className="h-48 overflow-hidden rounded-xl bg-code-block">
-      <View className="h-9 flex-row items-center justify-between border-b border-foreground/20 pr-1 pl-3.5">
-        <Text className="font-mono text-foreground/60 text-xs">mermaid</Text>
+    <WebSurface.DiagramPreview
+      title="mermaid"
+      accessibilityHint={t('mermaid.openHint')}
+      accessibilityLabel={t('mermaid.diagram')}
+      loadingLabel={t('mermaid.rendering')}
+      onPress={open}
+      action={
         <Button
           accessibilityLabel={t('mermaid.copySource')}
           icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
@@ -56,24 +58,9 @@ export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
           size="sm"
           variant="ghost"
         />
-      </View>
-      {result ? (
-        <Pressable
-          accessibilityHint={t('mermaid.openHint')}
-          accessibilityLabel={t('mermaid.diagram')}
-          accessibilityRole="button"
-          className="flex-1"
-          onPress={open}
-        >
-          <ContentStack size="fill" pointerEvents="none">
-            <MermaidSvgView diagram={result} variant="preview" />
-          </ContentStack>
-        </Pressable>
-      ) : (
-        <ContentStack align="center" justify="center" size="fill">
-          <Spinner accessibilityLabel={t('mermaid.rendering')} size="sm" />
-        </ContentStack>
-      )}
-    </View>
+      }
+    >
+      {result ? <MermaidSvgView diagram={result} variant="preview" /> : null}
+    </WebSurface.DiagramPreview>
   );
 }

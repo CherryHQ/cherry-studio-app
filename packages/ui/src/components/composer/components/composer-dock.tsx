@@ -53,12 +53,11 @@ const DOCK_FADE_SURFACES = {
   'bg-chat-background': 'bg-chat-background/0',
 } as const;
 
-export type ComposerDockBackgroundClassName = keyof typeof DOCK_FADE_SURFACES;
+type ComposerDockBackgroundClassName = keyof typeof DOCK_FADE_SURFACES;
 
 export type ComposerDockProps = PropsWithChildren<{
   /** Paints a solid floor below the compact composer with a short soft fade into its bottom edge. */
   surface?: 'conversation' | 'page';
-  backgroundClassName?: ComposerDockBackgroundClassName;
   containerRef?: RefObject<ViewInstance | null>;
   /** Expandable overlays publish contentInset instead of reserving parent flow space. */
   layoutMode?: 'floating' | 'flow' | 'expandable' | 'expandable-overlay';
@@ -76,7 +75,6 @@ export type ComposerDockProps = PropsWithChildren<{
 
 export function ComposerDock({
   surface,
-  backgroundClassName: backgroundOverride,
   children,
   containerRef,
   extraBottomOffset = 0,
@@ -88,12 +86,11 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const backgroundClassName =
-    backgroundOverride ??
-    (!surface || supportsLiquidGlass()
+    !surface || supportsLiquidGlass()
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
-        : 'bg-background');
+        : 'bg-background';
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const keyboardOffset = getComposerKeyboardStickyOffset(bottom);
   const bottomPadding = getComposerBottomPadding(bottom);

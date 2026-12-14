@@ -4,7 +4,7 @@ import PaperclipIcon from '@cherrystudio/app-icons/icons/paperclip';
 import { Composer, Glyph } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type RefObject, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -94,7 +94,7 @@ export function ComposerMenu({
       )}
       {children ? (
         <>
-          <View className="my-1 h-px bg-border-subtle" />
+          <Composer.Menu.Separator />
           {children}
         </>
       ) : null}
