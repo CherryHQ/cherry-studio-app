@@ -149,12 +149,23 @@ jest.mock('../MainHeaderView/MainHeaderView', () => ({
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = Object.assign((props: object) => createElement('Button', props), {
     Label: ({ children }: { children: React.ReactNode }) => children,
   });
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Toolbar: jest.requireActual('@cherrystudio/ui/components').Toolbar,
+
+    IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       open,
       children,
@@ -177,6 +188,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Empty: (props: object) => createElement('ContentStateEmpty', props),
     },
     SearchField: (props: object) => createElement('SearchField', props),
+    TactilePressable: jest.requireActual('react-native').Pressable,
   };
 });
 
@@ -224,7 +236,10 @@ describe('MainHeaderAgentLabel', () => {
       renderer = create(<Harness />);
     });
 
-    const label = renderer?.root.findByProps({ testID: 'current-agent-label' });
+    const label = renderer?.root.findByProps({
+      testID: 'current-agent-label',
+      accessibilityRole: 'text',
+    });
     expect(label?.props.accessibilityLabel).toBe('Peanut');
     expect(label?.props.accessibilityRole).toBe('text');
     expect(label?.props.onPress).toBeUndefined();

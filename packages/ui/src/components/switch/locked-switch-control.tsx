@@ -16,13 +16,13 @@ export function LockedSwitchControl({ testID, value }: { testID?: string; value:
     <View
       accessible={false}
       className={cn(
-        'h-6 w-11 justify-center rounded-full p-0.5 ios:h-[31px] ios:w-[51px]',
+        'h-6 w-11 justify-center rounded-full p-0.5 ios:h-7.75 ios:w-12.75',
         value ? 'items-end bg-foreground-tertiary' : 'items-start bg-border-strong',
       )}
       pointerEvents="none"
       testID={testID}
     >
-      <View className="size-5 items-center justify-center rounded-full bg-constant-white shadow-sm ios:size-[27px]">
+      <View className="size-5 items-center justify-center rounded-full bg-constant-white shadow-sm ios:size-6.75">
         {inGroup ? null : <LockedMark className="size-3 text-constant-black/60 ios:size-3.5" />}
       </View>
     </View>

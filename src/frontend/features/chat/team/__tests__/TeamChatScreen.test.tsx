@@ -25,13 +25,6 @@ let mockDirectoryState: TeamDirectoryState = {
   agents: [{ id: 'agent-1', name: 'Cloud Agent', status: 'ready', canCreateSession: true }],
 };
 
-let mockLiquidGlassAvailable: boolean;
-jest.mock('@/frontend/utils/constants', () => ({
-  get isLiquidGlassAvailable() {
-    return mockLiquidGlassAvailable;
-  },
-}));
-
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ bindingId: 'enterprise', agentId: 'agent-1' }),
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), setParams: jest.fn() }),
@@ -49,6 +42,10 @@ jest.mock('react-i18next', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Composer: { Clearance: ({ children }: { children?: ReactNode }) => children },
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    ComposerNotice: jest.requireActual('@cherrystudio/ui/components').ComposerNotice,
+    getComposerExtraBottomOffset: () => 0,
     composerContentGap: 0,
     getComposerKeyboardStickyOffset: () => 0,
     ContentState: {
@@ -123,7 +120,6 @@ jest.mock('@/frontend/components/Avatar', () => ({
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerDismissArea: ({ children }: { children?: ReactNode }) => children,
   ComposerSessionProvider: ({ children }: { children?: ReactNode }) => children,
-  getComposerExtraBottomOffset: () => 0,
 }));
 
 jest.mock('../../components/ChatScreenFrame', () => ({
@@ -132,7 +128,6 @@ jest.mock('../../components/ChatScreenFrame', () => ({
 
 let capturedRenderUsage: ((message: unknown) => ReactNode) | undefined;
 jest.mock('../../components/ChatWorkspace', () => ({
-  ChatComposerClearance: ({ children }: { children?: ReactNode }) => children,
   ChatWorkspace: ({ renderUsage }: { renderUsage?: (message: unknown) => ReactNode }) => {
     capturedRenderUsage = renderUsage;
     return null;
@@ -170,56 +165,47 @@ describe('TeamChatScreen', () => {
     renderer = undefined;
   });
 
-  it.each([
-    [true, undefined],
-    [false, 'bg-chat-background'],
-  ] as const)(
-    'sets the composer dock background after loading when Liquid Glass is %s',
-    async (available, background) => {
-      mockLiquidGlassAvailable = available;
-      let resolveOpen!: (lease: { source: ConversationSource; release(): void }) => void;
-      mockSources.peek.mockReturnValue(undefined);
-      mockSources.open.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            resolveOpen = resolve;
-          }),
-      );
+  it('requests a conversation floor after loading and leaves material selection to the dock', async () => {
+    let resolveOpen!: (lease: { source: ConversationSource; release(): void }) => void;
+    mockSources.peek.mockReturnValue(undefined);
+    mockSources.open.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve;
+        }),
+    );
 
-      await act(async () => {
-        renderer = create(<TeamChatScreen />);
-      });
-      const loading = renderer!.root.findByProps({ testID: 'team-loading' });
-      expect(loading.props.title).toBeUndefined();
-      expect(loading.props.accessibilityLabel).toBe('remoteAgent.loading');
+    await act(async () => {
+      renderer = create(<TeamChatScreen />);
+    });
+    const loading = renderer!.root.findByProps({ testID: 'team-loading' });
+    expect(loading.props.title).toBeUndefined();
+    expect(loading.props.accessibilityLabel).toBe('remoteAgent.loading');
 
-      await act(async () => {
-        resolveOpen({
-          source: {
-            scope: 'team:enterprise' as ConversationSource['scope'],
-            ref: { kind: 'team', bindingId: 'enterprise' },
-            catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
-            state: {
-              getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
-              subscribe: () => () => {},
-            },
-            dispose: jest.fn(),
+    await act(async () => {
+      resolveOpen({
+        source: {
+          scope: 'team:enterprise' as ConversationSource['scope'],
+          ref: { kind: 'team', bindingId: 'enterprise' },
+          catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
+          state: {
+            getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
+            subscribe: () => () => {},
           },
-          release: jest.fn(),
-        });
+          dispose: jest.fn(),
+        },
+        release: jest.fn(),
       });
+    });
 
-      expect(renderer!.root.findAllByProps({ testID: 'team-loading' })).toHaveLength(0);
-      expect(renderer!.root.findByProps({ testID: 'team-empty' }).props.title).toBe('Cloud Agent');
-      expect(
-        renderer!.root.findByType(ConversationInteractionHost).props.composerDockProps
-          .backgroundClassName,
-      ).toBe(background);
-    },
-  );
+    expect(renderer!.root.findAllByProps({ testID: 'team-loading' })).toHaveLength(0);
+    expect(renderer!.root.findByProps({ testID: 'team-empty' }).props.title).toBe('Cloud Agent');
+    expect(
+      renderer!.root.findByType(ConversationInteractionHost).props.composerDockProps.surface,
+    ).toBe('conversation');
+  });
 
   it('passes a static renderUsage callback that reads modelName from the message item', async () => {
-    mockLiquidGlassAvailable = false;
     const routerMock = jest.requireMock('expo-router') as {
       useLocalSearchParams: () => { bindingId?: string; agentId?: string; sessionId?: string };
     };

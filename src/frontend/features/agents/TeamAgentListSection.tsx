@@ -1,10 +1,9 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { ContentState } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { ContentState, IdentityList } from '@cherrystudio/ui/components';
+import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
+import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   TeamAgentDetailSheet,
@@ -15,8 +14,6 @@ import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import type { TeamAgent } from '@/shared/contracts/teamAgent';
 
-// A 40pt avatar, its 12pt vertical padding, and the hairline separator.
-const TEAM_AGENT_ROW_ESTIMATED_HEIGHT = 65;
 const STATUS_LABELS = {
   preparing: 'teamAgent.statusPreparing',
   stopped: 'teamAgent.statusStopped',
@@ -63,10 +60,6 @@ export function TeamAgentListSection({
     );
   }, [normalizedQuery, state.agents]);
 
-  const listContentStyle = useMemo(
-    () => ({ paddingBottom: bottomInset, paddingHorizontal: 16, paddingTop: 8 }),
-    [bottomInset],
-  );
   const lastId = filteredAgents.at(-1)?.id;
   const listExtraData = useMemo<TeamAgentExtraData>(
     () => ({
@@ -93,56 +86,27 @@ export function TeamAgentListSection({
         .join(' · ');
 
       return (
-        <View className="mx-auto w-full max-w-[720px]">
-          <View
-            className={cn(
-              'overflow-hidden bg-card',
-              isFirst && 'rounded-t-2xl',
-              isLast && 'rounded-b-2xl',
-            )}
-            style={styles.cardSlice}
-          >
-            {isFirst ? null : <View className="mx-4 h-px bg-border" />}
-            <View className="flex-row items-center pr-2">
-              <Pressable
-                accessibilityLabel={[item.name, cloudLabel, status].filter(Boolean).join(', ')}
-                accessibilityRole="button"
-                className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3 active:bg-foreground/5"
-                onPress={() => selectAgent(item.id)}
-                testID={`team-agent-list-${item.id}`}
-              >
-                <AgentAvatar name={item.name} uri={item.avatarUri} />
-                <View className="min-w-0 flex-1 gap-0.5">
-                  <View className="min-w-0 flex-row items-center gap-1.5">
-                    <Text className="min-w-0 shrink text-base text-foreground" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <CloudMark />
-                  </View>
-                  {subtitle ? (
-                    <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-                      {subtitle}
-                    </Text>
-                  ) : null}
-                  {status ? <Text className="text-sm text-muted-foreground">{status}</Text> : null}
-                </View>
-              </Pressable>
-              <Pressable
-                accessibilityLabel={t('teamAgent.details')}
-                accessibilityRole="button"
-                className="mr-2 h-9 w-9 items-center justify-center rounded-full active:bg-foreground/10"
-                hitSlop={8}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  setDetailAgentId(item.id);
-                }}
-                testID={`team-agent-detail-${item.id}`}
-              >
-                <InfoIcon className="text-muted-foreground" size={20} strokeWidth={1.8} />
-              </Pressable>
-            </View>
-          </View>
-        </View>
+        <PageContainer gutter="none" maxWidth="reading">
+          <IdentityList.Slice first={isFirst} last={isLast}>
+            <IdentityList.Row
+              layout="split"
+              accessibilityLabel={[item.name, cloudLabel, status].filter(Boolean).join(', ')}
+              onPress={() => selectAgent(item.id)}
+              testID={`team-agent-list-${item.id}`}
+              avatar={<AgentAvatar name={item.name} uri={item.avatarUri} />}
+              title={item.name}
+              mark={<CloudMark />}
+              description={subtitle || undefined}
+              status={status}
+              action={{
+                icon: InfoIcon,
+                label: t('teamAgent.details'),
+                onPress: () => setDetailAgentId(item.id),
+                testID: `team-agent-detail-${item.id}`,
+              }}
+            />
+          </IdentityList.Slice>
+        </PageContainer>
       );
     },
     [t],
@@ -150,11 +114,11 @@ export function TeamAgentListSection({
 
   const listEmpty =
     state.phase === 'loading' && !state.agents.length ? (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
-      </View>
+      </StateRegion>
     ) : state.phase === 'error' && !state.agents.length ? (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Error
           primaryAction={{
             children: t('common.retry'),
@@ -162,25 +126,22 @@ export function TeamAgentListSection({
           }}
           title={t('teamAgent.unavailable')}
         />
-      </View>
+      </StateRegion>
     ) : isFiltering ? (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Empty title={t('agent.list.noResults')} />
-      </View>
+      </StateRegion>
     ) : (
-      <View className="px-8 py-16">
+      <StateRegion>
         <ContentState.Empty title={t('teamAgent.noAgents')} />
-      </View>
+      </StateRegion>
     );
 
   return (
     <>
-      <LegendList
-        alwaysBounceVertical={false}
-        contentContainerStyle={listContentStyle}
-        contentInsetAdjustmentBehavior="automatic"
+      <IdentityList
+        bottomInset={bottomInset}
         data={filteredAgents}
-        estimatedItemSize={TEAM_AGENT_ROW_ESTIMATED_HEIGHT}
         extraData={listExtraData}
         keyExtractor={teamAgentKeyExtractor}
         ListEmptyComponent={listEmpty}
@@ -189,11 +150,7 @@ export function TeamAgentListSection({
             <TeamCatalogErrorNotice onRetry={retry} />
           ) : undefined
         }
-        maintainVisibleContentPosition={false}
-        recycleItems
         renderItem={renderItem}
-        showsVerticalScrollIndicator={false}
-        style={styles.list}
         testID="team-agent-list"
       />
       {selectedDetailAgent ? (
@@ -206,8 +163,3 @@ export function TeamAgentListSection({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  cardSlice: { borderCurve: 'continuous' },
-  list: { flex: 1 },
-});

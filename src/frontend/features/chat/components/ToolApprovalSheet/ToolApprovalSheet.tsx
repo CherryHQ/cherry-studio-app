@@ -1,9 +1,15 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  Section,
+  Typography,
+  InteractionCard,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailValue } from '@/frontend/components/MessageDetail';
@@ -118,25 +124,19 @@ export function ToolApprovalSheet({
       onClose={ignoreClose}
       headerAction={
         approvals.length > 1 ? (
-          <Text className="text-foreground-tertiary text-sm">
+          <Typography.Compact tone="subtle">
             {t('chat.tool.approval.pendingCount', { count: approvals.length })}
-          </Text>
+          </Typography.Compact>
         ) : undefined
       }
       open={isOpen}
       size={approval.toolName === 'create_skill' || isDesktopDispatch ? 'large' : 'medium'}
       title={titleKey ? t(titleKey) : approval.displayName}
     >
-      <ScrollView
-        key={approval.approvalId}
-        className="min-h-0 flex-1"
-        contentContainerClassName="gap-4 px-5 pt-2 pb-4"
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <InteractionCard.SheetBody key={approval.approvalId} layout="approval">
         <ToolApprovalContent approval={approval} />
         {children}
-      </ScrollView>
+      </InteractionCard.SheetBody>
     </BottomSheet>
   );
 }
@@ -162,22 +162,16 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
     if (skill.success)
       return (
         <>
-          <Text className="text-sm text-muted-foreground">
-            {t('skills.approval.createDescription')}
-          </Text>
-          <View className="gap-1">
-            <Text className="font-medium text-base text-foreground" selectable>
+          <Typography.Description>{t('skills.approval.createDescription')}</Typography.Description>
+          <ContentStack gap="tight">
+            <Typography.Body emphasis="medium" selectable>
               {skill.data.name}
-            </Text>
-            <Text className="text-sm text-muted-foreground" selectable>
-              {skill.data.description}
-            </Text>
+            </Typography.Body>
+            <Typography.Description selectable>{skill.data.description}</Typography.Description>
             {skill.data.compatibility ? (
-              <Text className="text-sm text-muted-foreground" selectable>
-                {skill.data.compatibility}
-              </Text>
+              <Typography.Description selectable>{skill.data.compatibility}</Typography.Description>
             ) : null}
-          </View>
+          </ContentStack>
           <MarkdownText markdown={skill.data.instructions} />
           <ToolApprovalArguments value={approval.input} />
         </>
@@ -192,10 +186,8 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   )
     return (
       <>
-        <Text className="text-base text-foreground">{t('skills.approval.installDescription')}</Text>
-        <Text className="text-sm text-muted-foreground" selectable>
-          {approval.input.url}
-        </Text>
+        <Typography.Body>{t('skills.approval.installDescription')}</Typography.Body>
+        <Typography.Description selectable>{approval.input.url}</Typography.Description>
         <ToolApprovalArguments value={approval.input} />
       </>
     );
@@ -223,67 +215,46 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
   return (
     <>
       <Section>
-        <View
+        <InteractionCard.Path
           accessibilityLabel={targetSummary}
-          accessible
-          className="flex-row items-center gap-2 px-4 py-3"
-        >
-          <View className="size-1.5 shrink-0 rounded-full bg-primary" />
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Text className="shrink font-medium text-sm text-foreground" numberOfLines={1}>
-              {connectionName}
-            </Text>
-            <Text className="shrink-0 text-sm text-foreground-tertiary">›</Text>
-            <Text className="shrink text-sm text-foreground" numberOfLines={1}>
-              {agentName}
-            </Text>
-            <Text className="shrink-0 text-sm text-foreground-tertiary">·</Text>
-            <Text className="min-w-0 shrink text-sm text-muted-foreground" numberOfLines={1}>
-              {resolvedWorkspace}
-            </Text>
-          </View>
-        </View>
+          source={connectionName}
+          target={agentName}
+          detail={resolvedWorkspace}
+        />
       </Section>
       <Section>
-        <View className="gap-3 p-4">
-          <View className="flex-row items-start justify-between gap-3">
-            <Text className="min-w-0 flex-1 font-semibold text-base text-foreground" selectable>
-              {title}
-            </Text>
-            <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">
-              {t('desktopDispatch.approval.characterCount', { count: textCharLength })}
-            </Text>
-          </View>
+        <InteractionCard.Summary
+          title={title}
+          count={t('desktopDispatch.approval.characterCount', { count: textCharLength })}
+        >
           <MarkdownText markdown={preview} />
           {textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH ? (
-            <Text className="text-xs text-muted-foreground">
+            <Typography.Caption>
               {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
-            </Text>
+            </Typography.Caption>
           ) : null}
           {attachments.length ? (
-            <View
+            <Inline
               accessibilityLabel={t('desktopDispatch.approval.attachments')}
-              className="flex-row flex-wrap gap-2"
+              align="stretch"
+              gap="compact"
+              wrap
             >
               {attachments.map((file) => {
                 const Icon = file.mediaType.toLowerCase().startsWith('image/')
                   ? ImageIcon
                   : FileTextIcon;
                 return (
-                  <View
+                  <InteractionCard.Attachment
                     key={file.fileEntryId}
-                    className="flex-row items-center gap-1.5 rounded-lg bg-secondary px-2.5 py-1"
-                  >
-                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <Text className="max-w-48 text-xs text-foreground" numberOfLines={1}>
-                      {file.name}
-                    </Text>
-                  </View>
+                    icon={Icon}
+                    label={file.name}
+                  />
                 );
               })}
-            </View>
+            </Inline>
           ) : null}
-        </View>
+        </InteractionCard.Summary>
       </Section>
     </>
   );
@@ -299,25 +270,13 @@ function ToolApprovalArguments({
   hideLabel?: string;
 }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
   return (
-    <View className="gap-2">
-      <View className="items-start px-1">
-        <Button
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded((value) => !value)}
-          size="inline"
-          variant="ghost"
-        >
-          <Button.Label>
-            {expanded
-              ? (hideLabel ?? t('skills.approval.hideDetails'))
-              : (showLabel ?? t('skills.approval.showDetails'))}
-          </Button.Label>
-        </Button>
-      </View>
-      {expanded ? <MessageDetailValue title={t('chat.tool.arguments')} value={value} /> : null}
-    </View>
+    <InteractionCard.Details
+      showLabel={showLabel ?? t('skills.approval.showDetails')}
+      hideLabel={hideLabel ?? t('skills.approval.hideDetails')}
+    >
+      <MessageDetailValue title={t('chat.tool.arguments')} value={value} />
+    </InteractionCard.Details>
   );
 }
 
@@ -337,13 +296,13 @@ function ToolApprovalSheetActions({
   onRespond: (approved: boolean) => void;
 }) {
   return (
-    <View className="flex-row gap-3">
-      <View className="flex-1">
+    <Inline align="stretch" gap="item">
+      <ContentStack size="fill">
         <Button disabled={!canRespond} onPress={() => onRespond(false)} variant="secondary">
           <Button.Label>{denyLabel}</Button.Label>
         </Button>
-      </View>
-      <View className="flex-1">
+      </ContentStack>
+      <ContentStack size="fill">
         <Button
           disabled={!canRespond || !canApprove}
           loading={isSubmitting}
@@ -352,7 +311,7 @@ function ToolApprovalSheetActions({
         >
           <Button.Label>{approveLabel}</Button.Label>
         </Button>
-      </View>
-    </View>
+      </ContentStack>
+    </Inline>
   );
 }

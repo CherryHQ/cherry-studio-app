@@ -1,10 +1,7 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BarChart, type BarChartPoint, Button, InfoPopover } from '@cherrystudio/ui/components';
+import { Analytics, type BarChartPoint } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type {
@@ -76,9 +73,9 @@ export function AiUsageTrend({
       return {
         ...bar,
         segments: [
-          { color: 5, value: parts.unclassified },
-          { color: 2, value: parts.output },
-          { color: 1, value: parts.input },
+          { color: Analytics.series.unclassified, value: parts.unclassified },
+          { color: Analytics.series.secondary, value: parts.output },
+          { color: Analytics.series.primary, value: parts.input },
         ],
       };
     });
@@ -146,175 +143,122 @@ export function AiUsageTrend({
         .join(' · ')
     : '';
 
+  const title =
+    metric === 'cost'
+      ? t('aiUsage.cost')
+      : metric === 'tokens'
+        ? totalTokens === null
+          ? '—'
+          : formatCompactNumber(totalTokens)
+        : formatUsageNumber(requestCount, locale);
+  const legend =
+    metric === 'tokens' && !isEmpty
+      ? [
+          { label: t('chat.messageUsage.input'), series: Analytics.series.primary },
+          { label: t('chat.messageUsage.output'), series: Analytics.series.secondary },
+          ...(hasUnclassified
+            ? [{ label: t('aiUsage.unclassifiedTokens'), series: Analytics.series.unclassified }]
+            : []),
+        ]
+      : undefined;
   return (
-    <View className="gap-5">
-      <View className="gap-4 rounded-3xl bg-card p-5">
-        <View className="flex-row flex-wrap items-center justify-between gap-3">
-          <Text
-            className={
-              metric === 'cost'
-                ? 'font-medium text-base text-foreground'
-                : 'font-semibold text-4xl text-foreground'
-            }
-            style={{ fontVariant: ['tabular-nums'] }}
-          >
-            {metric === 'cost'
-              ? t('aiUsage.cost')
-              : metric === 'tokens'
-                ? totalTokens === null
-                  ? '—'
-                  : formatCompactNumber(totalTokens)
-                : formatUsageNumber(requestCount, locale)}
-          </Text>
-          <AiUsageMetricSelect metric={metric} onChange={onMetricChange} />
-        </View>
-        <View className="min-h-8 flex-row flex-wrap items-center justify-between gap-2">
-          {selected ? (
-            <>
-              <Text className="text-muted-foreground text-xs">{selected.label}</Text>
-              <View className="min-w-0 shrink flex-row items-center gap-2">
-                <Text className="shrink text-right font-medium text-foreground text-xs">
-                  {selectionValue}
-                </Text>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  icon={<XIcon />}
-                  accessibilityLabel={t('common.clear')}
-                  onPress={() => setSelectedIndex(undefined)}
-                />
-              </View>
-            </>
-          ) : metric === 'tokens' && !isEmpty ? (
-            <View className="flex-row flex-wrap items-center gap-4">
-              {[
-                [t('chat.messageUsage.input'), 'bg-chart-1'],
-                [t('chat.messageUsage.output'), 'bg-chart-2'],
-                ...(hasUnclassified ? [[t('aiUsage.unclassifiedTokens'), 'bg-chart-5']] : []),
-              ].map(([label, color]) => (
-                <View key={label} className="flex-row items-center gap-1.5">
-                  <View className={`size-1.5 rounded-full ${color}`} />
-                  <Text className="text-muted-foreground text-xs">{label}</Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </View>
-        {charts.map((chart, index) => (
-          <View
-            className={index ? 'gap-4 border-t border-border-subtle pt-5' : 'gap-4'}
-            key={chart.key}
-          >
-            {chart.currency ? (
-              <View className="flex-row items-baseline justify-between gap-3">
-                <Text
-                  className="shrink font-semibold text-2xl text-foreground"
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
-                  {formatUsageCost(chart.total, chart.currency, locale, 'narrowSymbol')}
-                </Text>
-                <Text className="text-muted-foreground text-xs">{chart.currency}</Text>
-              </View>
-            ) : null}
-            <BarChart
-              testID="ai-usage-chart"
-              points={chart.points}
-              color={chart.currency && chart.currency !== 'USD' ? 3 : 1}
-              isEmpty={isEmpty}
-              accessibilityLabel={t(isEmpty ? 'aiUsage.noRecords' : 'aiUsage.selectPeriod')}
-              accessibilityValueText={
-                selected && selectedIndex !== undefined
-                  ? [
-                      selected.label + ',',
-                      chart.currency
-                        ? formatUsageCost(
-                            chart.points[selectedIndex]?.value ?? null,
-                            chart.currency,
-                            locale,
-                          )
-                        : formatUsageNumber(chart.points[selectedIndex]?.value ?? null, locale),
-                      metricLabel,
-                    ].join(' ')
-                  : t('aiUsage.rangeTotal')
+    <ContentStack gap="panel">
+      <Analytics.Trend
+        title={title}
+        showTotal={metric !== 'cost'}
+        picker={<AiUsageMetricSelect metric={metric} onChange={onMetricChange} />}
+        selection={
+          selected
+            ? {
+                label: selected.label,
+                value: selectionValue,
+                clearLabel: t('common.clear'),
+                onClear: () => setSelectedIndex(undefined),
               }
-              formatTick={(value) =>
-                metric === 'cost' ? formatUsageNumber(value, locale, 4) : formatCompactNumber(value)
-              }
-              selectedIndex={selectedIndex}
-              onSelectIndex={setSelectedIndex}
-              height={chart.currency ? 112 : 184}
-            />
-          </View>
-        ))}
-      </View>
-      <View className="gap-1 px-1">
-        {metrics.map(([label, amount]) => (
-          <View className="min-h-9 flex-row items-center justify-between gap-4" key={label}>
-            <Text className="min-w-0 flex-1 text-muted-foreground text-sm">{label}</Text>
-            <Text
-              className="max-w-[60%] shrink text-right font-medium text-base text-foreground"
-              style={{ fontVariant: ['tabular-nums'] }}
-            >
-              {amount}
-            </Text>
-          </View>
-        ))}
-        <View className="flex-row items-center justify-between gap-4">
-          <InfoPopover
-            accessibilityLabel={
-              unpricedCount > 0
-                ? `${t('aiUsage.costInfo')}, ${t('aiUsage.unpricedCalls', { value: formatUsageNumber(unpricedCount, locale) })}`
-                : t('aiUsage.costInfo')
-            }
-            text={[
-              t('aiUsage.costCoverageDetails', {
-                reported: formatUsageNumber(data.providerReportedRequestCount, locale),
-                computed: formatUsageNumber(data.computedRequestCount, locale),
-                unpriced: formatUsageNumber(unpricedCount, locale),
-              }),
-              data.stats.totals.estimatedRequestCount > 0 ? t('aiUsage.legacyHint') : '',
-            ]
-              .filter(Boolean)
-              .join('\n')}
-          >
-            <View className="min-h-9 flex-row items-center gap-1.5">
-              <Text className="text-muted-foreground text-sm">
-                {t(metric !== 'cost' && costs.length > 0 ? 'aiUsage.cost' : 'aiUsage.costInfo')}
-              </Text>
-              <InfoIcon className="size-3.5 text-muted-foreground" />
-            </View>
-          </InfoPopover>
-          {metric !== 'cost' && costs.length > 0 ? (
-            <View className="min-w-0 max-w-[60%] shrink items-end gap-1">
-              {costs.map((cost) => (
-                <Text
-                  className="text-right font-medium text-base text-foreground"
-                  key={cost.currency}
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
-                  {formatUsageCost(cost.total, cost.currency, locale)}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-        </View>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => onOpenRecords(selected)}
-        className="min-h-14 flex-row items-center justify-between gap-3 border-t border-border-subtle px-1 py-3"
+            : undefined
+        }
+        legend={legend}
       >
-        <Text className="min-w-0 flex-1 text-foreground text-sm">{t('aiUsage.callDetails')}</Text>
-        <View className="flex-row items-center gap-1.5">
-          <Text className="text-muted-foreground text-xs">
-            {formatUsageNumber(
-              selected ? (totalsByDate.get(selected.date)?.requestCount ?? 0) : requestCount,
-              locale,
-            )}
-          </Text>
-          <ChevronRightIcon className="size-4 text-muted-foreground" />
-        </View>
-      </Pressable>
-    </View>
+        {charts.map((chart, index) => (
+          <Analytics.Plot
+            key={chart.key}
+            separated={index > 0}
+            summary={
+              chart.currency
+                ? {
+                    value: formatUsageCost(chart.total, chart.currency, locale, 'narrowSymbol'),
+                    unit: chart.currency,
+                  }
+                : undefined
+            }
+            testID="ai-usage-chart"
+            points={chart.points}
+            color={
+              chart.currency && chart.currency !== 'USD'
+                ? Analytics.series.comparison
+                : Analytics.series.primary
+            }
+            isEmpty={isEmpty}
+            accessibilityLabel={t(isEmpty ? 'aiUsage.noRecords' : 'aiUsage.selectPeriod')}
+            accessibilityValueText={
+              selected && selectedIndex !== undefined
+                ? [
+                    selected.label + ',',
+                    chart.currency
+                      ? formatUsageCost(
+                          chart.points[selectedIndex]?.value ?? null,
+                          chart.currency,
+                          locale,
+                        )
+                      : formatUsageNumber(chart.points[selectedIndex]?.value ?? null, locale),
+                    metricLabel,
+                  ].join(' ')
+                : t('aiUsage.rangeTotal')
+            }
+            formatTick={(value) =>
+              metric === 'cost' ? formatUsageNumber(value, locale, 4) : formatCompactNumber(value)
+            }
+            selectedIndex={selectedIndex}
+            onSelectIndex={setSelectedIndex}
+          />
+        ))}
+      </Analytics.Trend>
+      <Analytics.Totals
+        rows={metrics}
+        info={{
+          label: t(metric !== 'cost' && costs.length > 0 ? 'aiUsage.cost' : 'aiUsage.costInfo'),
+          accessibilityLabel:
+            unpricedCount > 0
+              ? `${t('aiUsage.costInfo')}, ${t('aiUsage.unpricedCalls', { value: formatUsageNumber(unpricedCount, locale) })}`
+              : t('aiUsage.costInfo'),
+          text: [
+            t('aiUsage.costCoverageDetails', {
+              reported: formatUsageNumber(data.providerReportedRequestCount, locale),
+              computed: formatUsageNumber(data.computedRequestCount, locale),
+              unpriced: formatUsageNumber(unpricedCount, locale),
+            }),
+            data.stats.totals.estimatedRequestCount > 0 ? t('aiUsage.legacyHint') : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        }}
+        amounts={
+          metric !== 'cost'
+            ? costs.map((cost) => ({
+                id: cost.currency,
+                value: formatUsageCost(cost.total, cost.currency, locale),
+              }))
+            : undefined
+        }
+      />
+      <Analytics.DetailsLink
+        label={t('aiUsage.callDetails')}
+        onPress={() => onOpenRecords(selected)}
+        value={formatUsageNumber(
+          selected ? (totalsByDate.get(selected.date)?.requestCount ?? 0) : requestCount,
+          locale,
+        )}
+      />
+    </ContentStack>
   );
 }

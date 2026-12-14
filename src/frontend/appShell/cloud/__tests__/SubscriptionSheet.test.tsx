@@ -76,9 +76,7 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
     warning: jest.fn(),
   },
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#111111',
-}));
+jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens.map(() => '#111111') }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ cloud: mockStore.cloud, state: mockSnapshot }),
 }));
@@ -109,6 +107,15 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const ContentState = {
@@ -118,6 +125,14 @@ jest.mock('@cherrystudio/ui/components', () => {
     Icon: (props: object) => createElement('ContentStateIcon', props),
   };
   return {
+    Offer: jest.requireActual('@cherrystudio/ui/components').Offer,
+    Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
+    Tabs: jest.requireActual('@test/cherry-ui/tabs-content').TabsContent,
+    Order: jest.requireActual('@cherrystudio/ui/components').Order,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: Object.assign(
       ({ children, ...props }: { children: ReactNode }) => createElement('Button', props, children),
       { Label: ({ children }: { children: ReactNode }) => children },
@@ -125,6 +140,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     ContentState,
     Image: () => null,
     SelectionIndicator: () => null,
+    Spinner: (props: object) => createElement('Spinner', props),
     useToast: () => ({ toast: { show: mockShowToast } }),
   };
 });
@@ -258,8 +274,8 @@ function flattenRenderedNode(node: unknown): string {
 }
 
 function acceptAgreement(root: ReactTestRenderer['root']) {
-  const radio = root.findAllByProps({ testID: 'subscription-agreement-toggle' })[0];
-  if (!radio.props.accessibilityState.checked) act(() => radio.props.onPress());
+  const checkbox = root.findByProps({ testID: 'subscription-agreement-toggle' });
+  if (!checkbox.props.accessibilityState.checked) act(() => checkbox.props.onPress());
 }
 
 function sheet(overrides: Partial<ComponentProps<typeof SubscriptionSheet>>) {
@@ -319,6 +335,25 @@ test('shows live plan details and submits that plan through the default pill but
   expect(primary.props.disabled).toBe(false);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
+});
+
+test('only the agreement checkbox can enable or revoke subscription consent', () => {
+  const root = renderSheet({ actionProps: { onPrimaryAction: jest.fn() } });
+  const checkbox = root.findByProps({ testID: 'subscription-agreement-toggle' });
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+
+  expect(checkbox.props).toMatchObject({
+    accessibilityRole: 'checkbox',
+    accessibilityLabel:
+      'I have read and agree to the Subscription Service Agreement (including auto-renewal rules).',
+    accessibilityState: { checked: false },
+  });
+  expect(checkbox.findAllByProps({ accessibilityRole: 'link' })).toHaveLength(0);
+  act(() => checkbox.props.onPress());
+  expect(primary.props.disabled).toBe(false);
+  act(() => checkbox.props.onPress());
+  expect(checkbox.props.accessibilityState.checked).toBe(false);
+  expect(primary.props.disabled).toBe(true);
 });
 
 test('shows a rolling request window and a bar scaled to the request group', () => {
@@ -540,10 +575,13 @@ test('shows restore and legal links for unsubscribed store sheets', () => {
       flattenText(props.children) ===
       'Subscription Service Agreement (including auto-renewal rules)',
   )!;
-  act(() => agreementLink.props.onPress({ stopPropagation: jest.fn() }));
+  act(() => agreementLink.props.onPress());
   expect(openExternalUrl).toHaveBeenCalledWith(
     'https://cherryai.com.cn/legal/cherrystudio/subscription-terms',
   );
+  expect(
+    root.findByProps({ testID: 'subscription-agreement-toggle' }).props.accessibilityState.checked,
+  ).toBe(false);
 });
 
 test('shows the web management footnote without an external icon for an active APK subscription', () => {
@@ -2598,7 +2636,7 @@ test('opens the global subscription service agreement when resolved to the globa
       flattenText(props.children) ===
       'Subscription Service Agreement (including auto-renewal rules)',
   )!;
-  act(() => agreementLink.props.onPress({ stopPropagation: jest.fn() }));
+  act(() => agreementLink.props.onPress());
   expect(openExternalUrl).toHaveBeenCalledWith(
     'https://cherryai.com/legal/flash/subscription-terms',
   );

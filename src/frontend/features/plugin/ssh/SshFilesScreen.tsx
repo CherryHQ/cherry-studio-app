@@ -9,17 +9,24 @@ import {
   FilePreview,
   useAlert,
   useToast,
+  Typography,
+  Glyph,
+  Section,
+  FileCollection,
 } from '@cherrystudio/ui/components';
+import {
+  ContentStack,
+  StateRegion,
+  useHeaderInset,
+  fileBrowserMetrics,
+} from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { openTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule } from '@/frontend/data';
 import { useFileEntryPages } from '@/frontend/hooks/file';
@@ -61,8 +68,8 @@ export function SshFilesScreen() {
 
 function RemoteFiles({ profile }: { profile: SshProfile }) {
   const { t, i18n } = useTranslation();
-  const contentTopInset = resolveHeaderContentInset(useHeaderHeight());
-  const { bottom, left, right } = useSafeAreaInsets();
+  const contentTopInset = useHeaderInset(useHeaderHeight());
+
   const { alert } = useAlert();
   const { toast } = useToast();
   const ssh = useBackendModule('ssh');
@@ -205,11 +212,8 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
           },
         ]}
       />
-      <View
-        className="flex-1 bg-background"
-        style={{ paddingLeft: left, paddingRight: right, paddingTop: contentTopInset }}
-      >
-        <View className="w-full max-w-[800px] self-center gap-1 px-4 pt-2 pb-4">
+      <FileCollection topInset={contentTopInset} surface="background">
+        <FileCollection.DirectoryHeader>
           <Breadcrumbs
             disabled={busy}
             items={[
@@ -229,43 +233,33 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
             ]}
             testID="ssh-file-breadcrumbs"
           />
-          <Text selectable className="font-mono text-sm text-muted-foreground">
+          <Typography.Description selectable format="code">
             {directory?.path || profile.remoteDirectory}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{t('ssh.files.notice')}</Text>
-        </View>
+          </Typography.Description>
+          <Typography.Description>{t('ssh.files.notice')}</Typography.Description>
+        </FileCollection.DirectoryHeader>
         {action.busy ? (
-          <View
-            className="w-full max-w-[800px] self-center gap-2 px-4 pb-4"
-            accessibilityLiveRegion="polite"
-          >
+          <FileCollection.DirectoryHeader progress>
             {progress ? (
-              <Text className="text-sm text-foreground">
+              <Typography.Compact>
                 {t('ssh.files.progress', {
                   transferred: number.format(progress.transferred),
                   total: progress.total === null ? '—' : number.format(progress.total),
                 })}
-              </Text>
+              </Typography.Compact>
             ) : (
               <ContentState.Loading title={t('ssh.loading')} />
             )}
-            <View className="items-start">
+            <ContentStack align="start">
               <Button size="sm" variant="ghost" onPress={action.cancel}>
                 {t('common.cancel')}
               </Button>
-            </View>
-          </View>
+            </ContentStack>
+          </FileCollection.DirectoryHeader>
         ) : null}
-        <ScrollView
-          key={path}
-          className="flex-1"
-          contentContainerClassName="w-full max-w-[800px] grow self-center px-4"
-          contentContainerStyle={{ paddingBottom: bottom + 16 }}
-          showsVerticalScrollIndicator={false}
-          testID="ssh-file-list"
-        >
+        <FileCollection.Directory key={path} testID="ssh-file-list">
           {loading || error || entries.length === 0 ? (
-            <View className="min-h-48 flex-1 justify-center pb-24">
+            <StateRegion placement="directory" spacing="none">
               {loading ? (
                 <ContentState.Loading title={t('ssh.loading')} />
               ) : error ? (
@@ -279,7 +273,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
               ) : (
                 <ContentState.Empty title={t('ssh.files.empty')} />
               )}
-            </View>
+            </StateRegion>
           ) : (
             entries.map((entry, index) => {
               const description = [
@@ -294,7 +288,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
                 .join(' · ');
               return (
                 <Fragment key={entry.name}>
-                  {index > 0 ? <View className="h-px bg-border" /> : null}
+                  {index > 0 ? <Section.Separator inset="none" /> : null}
                   <FileBrowserRow
                     description={
                       description ||
@@ -305,7 +299,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
                     onPress={() => void read(entry)}
                     preview={
                       entry.type === 'directory' ? (
-                        <FolderIcon className="size-7 text-muted-foreground" />
+                        <Glyph icon={FolderIcon} size="preview" tone="muted" />
                       ) : (
                         <FilePreview
                           labels={{
@@ -319,7 +313,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
                             kind: 'document',
                           }}
                           onPress={() => void read(entry)}
-                          size={40}
+                          size={fileBrowserMetrics.preview}
                           variant="icon"
                         />
                       )
@@ -330,17 +324,17 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
             })
           )}
           {directory?.truncated ? (
-            <Text className="pt-4 text-sm text-muted-foreground">
+            <FileCollection.DirectoryFooter>
               {t('ssh.files.listTruncated')}
-            </Text>
+            </FileCollection.DirectoryFooter>
           ) : null}
           {directory?.diagnostics ? (
-            <View className="pt-4">
+            <FileCollection.DirectoryFooter>
               <SshDiagnosticsButton diagnostics={directory.diagnostics} />
-            </View>
+            </FileCollection.DirectoryFooter>
           ) : null}
-        </ScrollView>
-      </View>
+        </FileCollection.Directory>
+      </FileCollection>
       {pickUpload ? (
         <SshUploadPicker
           onClose={() => setPickUpload(false)}
@@ -387,10 +381,10 @@ function SshUploadPicker({
         if (!open) onClose();
       }}
     >
-      <ScrollView className="max-h-96">
+      <Dialog.Body>
         {files.entries.map(({ entry, libraryFile, uri, previewUri }, index) => (
           <Fragment key={entry.id}>
-            {index > 0 ? <View className="h-px bg-border" /> : null}
+            {index > 0 ? <Section.Separator inset="none" /> : null}
             <FileBrowserRow
               description={t('library.modifiedAt', { date: dateFormatter.format(entry.updatedAt) })}
               disabled={!uri}
@@ -400,7 +394,7 @@ function SshUploadPicker({
                 <LoadedFileEntryPreview
                   entry={entry}
                   previewUri={previewUri}
-                  size={40}
+                  size={fileBrowserMetrics.preview}
                   uri={uri}
                   variant="icon"
                 />
@@ -427,12 +421,12 @@ function SshUploadPicker({
             {t('workspace.loadMore')}
           </Button>
         ) : null}
-      </ScrollView>
-      <View className="pt-4">
+      </Dialog.Body>
+      <Dialog.Actions>
         <Button variant="secondary" onPress={onClose}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

@@ -1,7 +1,7 @@
+import { ReadingFrame } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef } from 'react';
 
-import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import {
   selectAppSearchItem,
   useAppSearchRoute,
@@ -22,9 +22,9 @@ export default function SearchScreen() {
   }
 
   return (
-    <ReadingContentFrame>
+    <ReadingFrame>
       <AppSearchRoutePage request={session.request} searchSessionId={searchSessionId} />
-    </ReadingContentFrame>
+    </ReadingFrame>
   );
 }
 

@@ -4,10 +4,11 @@ import {
   Input,
   type InputKeyboardType,
   TextField,
+  SheetContent,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 export type ProviderValueSheetAction = {
   disabled?: boolean;
@@ -64,7 +65,7 @@ export function ProviderValueSheet({
       avoidKeyboard
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
-        <View className="gap-2">
+        <ContentStack gap="compact">
           <Button disabled={submitDisabled} onPress={onSubmit} testID={`${testID}-submit`}>
             {t('common.save')}
           </Button>
@@ -77,7 +78,7 @@ export function ProviderValueSheet({
               {secondaryAction.label}
             </Button>
           ) : null}
-        </View>
+        </ContentStack>
       }
       onClose={onClose}
       open={open}
@@ -85,7 +86,7 @@ export function ProviderValueSheet({
       testID={testID}
       title={title}
     >
-      <View className="gap-3 px-4 pt-1">
+      <SheetContent.Fields layout="editor">
         <TextField invalid={Boolean(error)}>
           <TextField.Label>{label}</TextField.Label>
           <Input
@@ -108,7 +109,7 @@ export function ProviderValueSheet({
           <TextField.Error>{error}</TextField.Error>
         </TextField>
         {children}
-      </View>
+      </SheetContent.Fields>
     </BottomSheet>
   );
 }

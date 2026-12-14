@@ -1,4 +1,4 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import {
   type NormalizedMcpContent,
   type NormalizedMcpResult,
@@ -6,7 +6,6 @@ import {
 } from '@cherrystudio/universal/ai/tools/mcpResult';
 import { parseFunctionCallToolName } from '@cherrystudio/universal/ai/tools/mcpToolName';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import {
   McpAppConversationBridge,
@@ -103,11 +102,7 @@ export function McpOutputSection({
   const visibleContent = normalized.content.flatMap((content) => toToolResultContent(content, t));
 
   if (visibleContent.length === 0) {
-    return (
-      <Text className="text-muted-foreground text-sm" selectable>
-        {t('chat.mcpTool.noOutput')}
-      </Text>
-    );
+    return <Typography.Description selectable>{t('chat.mcpTool.noOutput')}</Typography.Description>;
   }
 
   return (

@@ -1,44 +1,35 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Image, Section, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Section,
+  useToast,
+  Typography,
+  Badge,
+  Glyph,
+  Profile,
+} from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, TextInput, View, type TextInputInstance } from 'react-native';
+import { Keyboard, type TextInputInstance } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
-import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/Avatar';
+import { AvatarImagePicker, ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CloudAccountClosureRow } from './CloudAccountClosureRow';
 
-const profileAvatarSize = 96;
 const logger = loggerService.withContext('ProfileSettingsScreen');
 
 /** Branding follows the active space; the card text names its account kind. */
 function AccountTile() {
-  return (
-    <View className="size-12 items-center justify-center overflow-hidden rounded-2xl border border-border bg-secondary">
-      <Image accessibilityIgnoresInvertColors className="size-12" source={getAppLogo()} />
-    </View>
-  );
-}
-
-function AccountStatusBadge() {
-  const { t } = useTranslation();
-  return (
-    <View className="flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1">
-      <View className="size-1.5 rounded-full bg-success" />
-      <Text className="font-medium text-xs text-success-subtle-foreground">
-        {t('account.signedIn')}
-      </Text>
-    </View>
-  );
+  return <Profile.Tile source={getAppLogo()} />;
 }
 
 /** Profile identity editor and account management controls. */
@@ -57,7 +48,6 @@ export default function ProfileSettingsScreen() {
     state,
     switchOrganization,
   } = useAccountActions({ returnTo: '/settings/profile' });
-  const mutedForegroundColor = useThemeColor('muted-foreground');
   const persistSelectedAvatar = useCallback(
     (sourceUri: string) => profile.persistAvatar(sourceUri),
     [profile],
@@ -95,19 +85,19 @@ export default function ProfileSettingsScreen() {
       : t('account.cloudAccount');
 
   const cardDescription = state.privateAddress ? (
-    <View className="flex-row items-center gap-1.5">
-      <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+    <Inline gap="snug">
+      <Glyph icon={ServerIcon} size="caption" tone="muted" fixed />
+      <Typography.Description fit="shrink" numberOfLines={1}>
         {t('account.kind.private')}
-      </Text>
-    </View>
+      </Typography.Description>
+    </Inline>
   ) : state.isEnterprise ? (
-    <View className="flex-row items-center gap-1.5">
-      <Building2Icon className="size-3.5 shrink-0 text-muted-foreground" />
-      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+    <Inline gap="snug">
+      <Glyph icon={Building2Icon} size="caption" tone="muted" fixed />
+      <Typography.Description fit="shrink" numberOfLines={1}>
         {t('account.kind.organization')}
-      </Text>
-    </View>
+      </Typography.Description>
+    </Inline>
   ) : isSignedIn ? (
     accountName || t('account.signedIn')
   ) : (
@@ -156,49 +146,44 @@ export default function ProfileSettingsScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{ title: t('settings.profile.title') }}
       keyboardShouldPersistTaps="handled"
     >
-      <View className="items-center gap-3 pt-4">
+      <Profile.Header layout="portrait">
         <AvatarImagePicker
           accessibilityLabel={t('settings.profile.changeAvatar')}
           onBeforeOpen={blurInput}
           onError={reportAvatarSaveError}
           onSelect={persistSelectedAvatar}
-          size={profileAvatarSize}
+          size={Profile.avatarSize}
         >
-          <ProfileEditableAvatar
-            accessibilityLabel={t('settings.profile.changeAvatar')}
-            icon="camera"
-            size={profileAvatarSize}
-          />
+          <Profile.EditableAvatar>
+            <ProfileAvatarImage
+              accessibilityLabel={t('settings.profile.changeAvatar')}
+              size={Profile.avatarSize}
+            />
+          </Profile.EditableAvatar>
         </AvatarImagePicker>
-        <TextInput
+        <Profile.Name
           accessibilityLabel={t('settings.profile.userName')}
-          autoCorrect={false}
-          className="min-w-40 max-w-full border-b border-border-strong px-2 pb-1.5 text-center font-semibold text-xl text-foreground"
-          cursorColor={mutedForegroundColor}
           onBlur={() => commitName()}
           onChangeText={setNameDraft}
           onSubmitEditing={blurInput}
           placeholder={t('settings.profile.namePlaceholder')}
-          placeholderTextColor={mutedForegroundColor}
           ref={inputRef}
           returnKeyLabel="done"
-          returnKeyType="done"
-          selectionColor={mutedForegroundColor}
           value={nameDraft}
         />
-      </View>
+      </Profile.Header>
       <Section title={t('account.title')}>
         <Section.Item
           density="comfortable"
           description={cardDescription}
           label={
-            <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+            <Typography.Body emphasis="strong" numberOfLines={1}>
               {cardTitle}
-            </Text>
+            </Typography.Body>
           }
           leading={<AccountTile />}
           testID="profile-account-card"
@@ -214,7 +199,7 @@ export default function ProfileSettingsScreen() {
                 {t('account.login.signIn')}
               </Button>
             ) : (
-              <AccountStatusBadge />
+              <Badge.Status label={t('account.signedIn')} />
             )
           }
         />
@@ -225,9 +210,7 @@ export default function ProfileSettingsScreen() {
             label={row.label}
             testID={`profile-account-detail-${row.key}`}
             trailing={
-              <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-                {row.value}
-              </Text>
+              <Typography.Description numberOfLines={1}>{row.value}</Typography.Description>
             }
           />
         ))}

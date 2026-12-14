@@ -44,6 +44,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
 
+jest.mock('@test/cherry-ui/chip', () => jest.requireActual('@test/cherry-ui').forward('Chip'));
+
+jest.mock('@test/cherry-ui/menu', () => ({}));
+jest.mock('@test/cherry-ui/button', () => ({}));
+jest.mock('@test/cherry-ui/file-placeholder', () => ({}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Chip = Object.assign(() => null, {
@@ -52,6 +57,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       createElement('ChipSelectable', props, props.children),
   });
   return {
+    FileCollection: jest.requireActual('@cherrystudio/ui/components').FileCollection,
+
     Chip,
     ContentState: { Error: () => null },
     Tabs: (props: object) => createElement('Tabs', props),
@@ -66,7 +73,6 @@ jest.mock('@/frontend/appShell/header', () => {
 });
 
 jest.mock('@/frontend/appShell/navigation', () => ({
-  resolveHeaderContentInset: (height: number) => height,
   useFocusedBackPress: (...args: unknown[]) => mockUseFocusedBackPress(...args),
 }));
 

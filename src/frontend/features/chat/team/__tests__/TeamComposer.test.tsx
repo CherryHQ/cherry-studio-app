@@ -15,7 +15,10 @@ const mockSetDraft = (next: SetStateAction<string>) => {
   mockDraft = typeof next === 'function' ? next(mockDraft) : next;
 };
 
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  ComposerNotice: jest.requireActual('@cherrystudio/ui/components').ComposerNotice,
   Button: () => null,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
   useToast: () => ({ toast: {} }),

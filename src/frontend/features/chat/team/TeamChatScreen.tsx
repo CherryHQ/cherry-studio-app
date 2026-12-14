@@ -1,8 +1,11 @@
+import { Composer, ContentState, Typography, ComposerNotice } from '@cherrystudio/ui/components';
 import {
-  composerContentGap,
-  ContentState,
-  getComposerKeyboardStickyOffset,
-} from '@cherrystudio/ui/components';
+  ContentStack,
+  StateRegion,
+  useConversationLayout,
+  useDockInsets,
+  avatarMetrics,
+} from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   createContext,
@@ -15,9 +18,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View, type ViewInstance } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Keyboard, type ViewInstance } from 'react-native';
 
 import {
   ConversationSourceBoundary,
@@ -47,13 +48,8 @@ import {
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
 import { AgentAvatar } from '@/frontend/components/Avatar';
-import {
-  ComposerDismissArea,
-  ComposerSessionProvider,
-  getComposerExtraBottomOffset,
-} from '@/frontend/components/Composer';
+import { ComposerDismissArea, ComposerSessionProvider } from '@/frontend/components/Composer';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import {
   teamAgentDraftKey,
   teamDraftKey,
@@ -63,11 +59,7 @@ import {
 } from '@/shared/contracts/teamAgent';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
-import {
-  ChatComposerClearance,
-  ChatWorkspace,
-  RemoteAssistantMessageUsage,
-} from '../components/ChatWorkspace';
+import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
 import { ChatShareSelectionProvider } from '../share/ChatShareSelectionProvider';
 import { TeamComposer } from './TeamComposer';
@@ -91,9 +83,9 @@ const HeaderContext = createContext<Header | null>(null);
 function TeamLoading() {
   const { t } = useTranslation();
   return (
-    <View className="flex-1 items-center justify-center bg-chat-background">
+    <StateRegion placement="conversation" spacing="none">
       <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
-    </View>
+    </StateRegion>
   );
 }
 function renderTeamLoading() {
@@ -102,12 +94,10 @@ function renderTeamLoading() {
 function renderTeamUsage(item: MessageListItem) {
   if (!item.modelName && !item.usage) return null;
   return (
-    <View className="gap-1">
-      {item.modelName ? (
-        <Text className="text-xs text-muted-foreground">{item.modelName}</Text>
-      ) : null}
+    <ContentStack gap="tight">
+      {item.modelName ? <Typography.Caption>{item.modelName}</Typography.Caption> : null}
       {item.usage ? <RemoteAssistantMessageUsage message={item} /> : null}
-    </View>
+    </ContentStack>
   );
 }
 function TeamHeader({
@@ -137,16 +127,13 @@ export function TeamChatScreen() {
   const { module, state } = useTeamAgentState();
   const { t } = useTranslation();
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
+  const { bottomInset } = useDockInsets(dockClearance);
   useTeamDirectorySync(module, state.context?.key);
   if (!state.context || (target.bindingId && target.bindingId !== state.context.bindingId))
     return (
       <ChatScreenFrame header={TeamHeader}>
-        <View
-          className="flex-1 justify-center px-8"
-          style={{ paddingBottom: bottom + dockClearance }}
-        >
+        <StateRegion placement="fill" spacing="wide" bottomInset={bottomInset}>
           <ContentState.Empty
             title={t('teamAgent.title')}
             description={t('teamAgent.accountRequired')}
@@ -155,7 +142,7 @@ export function TeamChatScreen() {
               onPress: () => router.push('/login'),
             }}
           />
-        </View>
+        </StateRegion>
       </ChatScreenFrame>
     );
   return (
@@ -213,15 +200,11 @@ function TeamChatContent({
   const [details, setDetails] = useState(false);
   const portrait = useTeamAgentPortrait(module, agent?.id, agent?.portraitKey, agent?.avatarUri);
   const avatarUri = agent?.avatarUri ?? portrait;
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
+  const { bottomInset } = useDockInsets(dockClearance);
   const navDockClearance = useNavigationDockClearance();
-  const extraBottomOffset = getComposerExtraBottomOffset(bottom, navDockClearance);
-  const composerHeight = useSharedValue(0);
-  const setComposerHeight = useCallback(
-    (height: number) => composerHeight.set(height),
-    [composerHeight],
-  );
+  const { composerHeight, composerDockProps, keyboardOffset, contentBottomInset } =
+    useConversationLayout({ dockClearance: navDockClearance, surface: 'conversation' });
   const project = useMemo(
     () =>
       createTeamConversationProjector(key, ({ kind, name }) => {
@@ -305,7 +288,7 @@ function TeamChatContent({
           <ComposerSessionProvider key={observationKey} initialDraft={() => module.readDraft(key)}>
             <ComposerDismissArea disabled={!hasComposer}>
               {unavailable ? (
-                <View className="px-5 py-2">
+                <StateRegion spacing="announcement">
                   <ContentState.Error
                     title={t('teamAgent.unavailable')}
                     primaryAction={
@@ -328,7 +311,7 @@ function TeamChatContent({
                           }
                     }
                   />
-                </View>
+                </StateRegion>
               ) : null}
               {session && !invalid ? (
                 <ChatWorkspace
@@ -340,16 +323,16 @@ function TeamChatContent({
                   assistantName={agent?.name}
                   assistantAvatarUri={avatarUri}
                   isAssistantToolbarEnabled={false}
-                  contentBottomInset={composerContentGap}
-                  keyboardOffset={getComposerKeyboardStickyOffset(bottom) + extraBottomOffset}
+                  contentBottomInset={contentBottomInset}
+                  keyboardOffset={keyboardOffset}
                   feedbackHintBottomOffset={composerHeight}
                   onPendingSendDisplayed={ignore}
                   renderUsage={renderTeamUsage}
                 />
               ) : (
-                <ChatComposerClearance
-                  className="flex-1 justify-center gap-3 px-8"
-                  contentBottomInset={hasComposer ? composerContentGap : bottom + dockClearance}
+                <Composer.Clearance
+                  layout="notice"
+                  contentBottomInset={hasComposer ? contentBottomInset : bottomInset}
                 >
                   {directory.phase === 'loading' ? (
                     <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
@@ -359,33 +342,31 @@ function TeamChatContent({
                         description={agent?.description ?? t('teamAgent.memoryNotice')}
                         icon={
                           agent ? (
-                            <AgentAvatar name={agent.name} size={48} uri={avatarUri} />
+                            <AgentAvatar
+                              name={agent.name}
+                              size={avatarMetrics.featured}
+                              uri={avatarUri}
+                            />
                           ) : undefined
                         }
                         title={agent?.name ?? t('teamAgent.noAgents')}
                       />
                       {agent?.description ? (
-                        <Text className="text-center text-xs text-muted-foreground">
+                        <Typography.Caption align="center">
                           {t('teamAgent.memoryNotice')}
-                        </Text>
+                        </Typography.Caption>
                       ) : null}
                     </>
                   ) : null}
-                </ChatComposerClearance>
+                </Composer.Clearance>
               )}
               {state.view?.run?.state === 'failed' ? (
-                <Text accessibilityRole="alert" className="px-5 py-2 text-danger">
-                  {t('teamAgent.runFailed')}
-                </Text>
+                <ComposerNotice variant="failure">{t('teamAgent.runFailed')}</ComposerNotice>
               ) : null}
             </ComposerDismissArea>
             {hasComposer && agent ? (
               <ConversationInteractionHost
-                composerDockProps={{
-                  backgroundClassName: isLiquidGlassAvailable ? undefined : 'bg-chat-background',
-                  layoutMode: 'expandable-overlay',
-                  onHeightChange: setComposerHeight,
-                }}
+                composerDockProps={composerDockProps}
                 sessionId={session && !invalid ? key : undefined}
                 snapshot={snapshot}
               >

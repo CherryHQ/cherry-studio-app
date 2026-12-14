@@ -1,8 +1,8 @@
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Surface } from '@cherrystudio/ui/components';
+import { Drawer, Surface } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
+import { Platform } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import {
@@ -11,7 +11,6 @@ import {
   selectCloudSubscriptionSummary,
 } from '@/frontend/appShell/cloud';
 import { useCloud } from '@/frontend/hooks/useCloud';
-import { appSidebar } from '@/frontend/utils/constants';
 
 export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
@@ -31,31 +30,21 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const label = t('cloud.subscription');
 
   return (
-    <View className="shrink">
+    <ContentStack size="shrink">
       <Surface interactive shape="pill">
-        <Pressable
+        <Drawer.Button
           accessibilityLabel={label}
           accessibilityRole="button"
           accessibilityState={{ disabled }}
           disabled={disabled}
           onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
-          style={({ pressed }) => ({
-            alignItems: 'center',
-            flexDirection: 'row',
-            gap: 6,
-            height: appSidebar.dockHeight,
-            justifyContent: 'center',
-            opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-            paddingHorizontal: 14,
-          })}
+          variant="offer"
           testID="sidebar-subscription"
         >
-          <SparklesIcon className="size-4 shrink-0 text-sidebar-foreground" />
-          <Text className="shrink font-medium text-sm text-sidebar-foreground" numberOfLines={1}>
-            {label}
-          </Text>
-        </Pressable>
+          <Drawer.Glyph icon={SparklesIcon} tone="compact" />
+          <Drawer.Caption role="offer">{label}</Drawer.Caption>
+        </Drawer.Button>
       </Surface>
-    </View>
+    </ContentStack>
   );
 }

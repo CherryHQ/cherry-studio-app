@@ -1,56 +1,17 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { PlaybackBar, useToast } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { duration, easing } from '@cherrystudio/ui/motion';
 import { usePathname, useRouter } from 'expo-router';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { LayoutChangeEvent } from 'react-native';
-import Animated, { type EntryExitAnimationFunction, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { ConversationRef } from '@/frontend/appShell/conversation';
-import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { conversationHref, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { SPEECH_PLAYBACK_RATE_PREFERENCE, type SpeechSourceRef } from '@/shared/contracts/voice';
 
 import { SpeechPlaybackBar } from './SpeechPlaybackBar';
-import { useSetSpeechPlaybackInset } from './SpeechPlaybackInset';
-import { useLiveReducedMotion } from './useLiveReducedMotion';
 
-const CAPSULE_TOP_GAP = 6;
 const LOCAL_SOURCE = { kind: 'local' } as const;
-const capsuleTiming = { duration: duration.fast, easing: easing.sheet };
-
-// Motion: floating reading capsule appears cleanly below the top bar from subtle scale and lift.
-const capsuleEnter: EntryExitAnimationFunction = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 0, transform: [{ translateY: -8 }, { scale: 0.96 }] },
-    animations: {
-      opacity: withTiming(1, capsuleTiming),
-      transform: [
-        { translateY: withTiming(0, capsuleTiming) },
-        { scale: withTiming(1, capsuleTiming) },
-      ],
-    },
-  };
-};
-
-const capsuleExit: EntryExitAnimationFunction = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] },
-    animations: {
-      opacity: withTiming(0, capsuleTiming),
-      transform: [
-        { translateY: withTiming(-8, capsuleTiming) },
-        { scale: withTiming(0.96, capsuleTiming) },
-      ],
-    },
-  };
-};
-
 function toConversationRef(source: SpeechSourceRef | undefined): ConversationRef | undefined {
   if (!source) return undefined;
   return source.kind === 'desktop'
@@ -72,30 +33,13 @@ export function SpeechPlaybackOverlay() {
     voice.getActivity,
     voice.getActivity,
   );
-  const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const router = useRouter();
-  const reducedMotion = useLiveReducedMotion();
-  const setInset = useSetSpeechPlaybackInset();
 
   const metadata = activity.kind === 'speaking' ? activity.metadata : undefined;
   const conversationRef = toConversationRef(metadata?.source);
   const target = useConversationTarget(conversationRef?.source ?? LOCAL_SOURCE);
   const isVisible = activity.kind === 'speaking' && !activity.preview;
-
-  useEffect(() => {
-    if (!isVisible) setInset?.(0);
-  }, [isVisible, setInset]);
-
-  useEffect(() => () => setInset?.(0), [setInset]);
-
-  const handleLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const height = Math.ceil(event.nativeEvent.layout.height);
-      setInset?.(height > 0 ? height + CAPSULE_TOP_GAP : 0);
-    },
-    [setInset],
-  );
 
   const handleReturnToSource = useCallback(() => {
     if (!conversationRef) return;
@@ -127,17 +71,9 @@ export function SpeechPlaybackOverlay() {
   const canReturnToSource = Boolean(conversationRef && !isOnSourceConversation);
   const title = metadata?.title?.trim() || t('settings.voice.speech.title');
   const subtitle = metadata?.subtitle?.trim() || undefined;
-  const motion = reducedMotion ? {} : { entering: capsuleEnter, exiting: capsuleExit };
 
   return (
-    <Animated.View
-      className="absolute right-4 left-4 z-30"
-      onLayout={handleLayout}
-      pointerEvents="box-none"
-      style={{ top: insets.top + mainHeaderRowHeight + CAPSULE_TOP_GAP }}
-      testID="speech-playback-overlay"
-      {...motion}
-    >
+    <PlaybackBar.Overlay testID="speech-playback-overlay">
       <SpeechPlaybackBar
         canReturnToSource={canReturnToSource}
         onReturnToSource={handleReturnToSource}
@@ -154,6 +90,6 @@ export function SpeechPlaybackOverlay() {
         subtitle={subtitle}
         title={title}
       />
-    </Animated.View>
+    </PlaybackBar.Overlay>
   );
 }

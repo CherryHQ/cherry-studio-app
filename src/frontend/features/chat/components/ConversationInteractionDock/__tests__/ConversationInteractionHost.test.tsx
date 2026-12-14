@@ -1,7 +1,7 @@
-import { Switch } from '@cherrystudio/ui/components';
+import { RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
@@ -44,13 +44,35 @@ jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
+jest.mock('@test/cherry-ui/background-press', () => ({
+  BackgroundPressExclusion: jest.requireActual('react-native').View,
+}));
+jest.mock('@test/cherry-ui/button', () => {
+  const { createElement } = jest.requireActual('react');
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+  };
+});
+jest.mock('@test/cherry-ui/input', () => ({
+  Input: jest.requireActual('react-native').TextInput,
+}));
+jest.mock('@test/cherry-ui/surface', () => ({
+  Surface: jest.requireActual('react-native').View,
+}));
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
+  TactilePressable: jest.requireActual('react-native').Pressable,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
-  const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
+  const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
-    BackgroundPressExclusion: ({ children }: PropsWithChildren) =>
-      createElement(View, null, children),
-    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+    NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
+    RadioGroup: jest.requireActual('@cherrystudio/ui/components').RadioGroup,
+    Button: jest.requireActual('@cherrystudio/ui/components').Button,
     ContentState: {
       Error: ({
         primaryAction,
@@ -78,10 +100,6 @@ jest.mock('@cherrystudio/ui/components', () => {
           createElement(Text, null, title),
         ),
     },
-    Input: TextInput,
-    Spinner: () => null,
-    Surface: ({ children, ...props }: PropsWithChildren<object>) =>
-      createElement(View, props, children),
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
         onPress: () => props.onValueChange(!props.value),
@@ -271,10 +289,8 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   const test = fixture();
   await renderHost(test);
 
-  expect(findByTestID('tool-approval-dock')).toBeDefined();
-  expect(StyleSheet.flatten(findHostByTestID('tool-approval-dock').props.style)).toMatchObject({
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  const dock = findHostByTestID('tool-approval-dock');
+  expect(StyleSheet.flatten(dock.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
   });
@@ -332,12 +348,8 @@ it('collapses the interaction dock into a pending strip above the composer and r
   });
   await renderHost(test);
 
-  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
-  expect(
-    StyleSheet.flatten(findHostByTestID('remote-interaction-sheet').props.style),
-  ).toMatchObject({
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  const sheet = findHostByTestID('remote-interaction-sheet');
+  expect(StyleSheet.flatten(sheet.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
   });
@@ -520,7 +532,6 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' }).props.onPress());
   const selectedFirstRow = renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' });
   expect(selectedFirstRow.props.accessibilityState.checked).toBe(true);
-  expect(selectedFirstRow.props.className).not.toContain('bg-secondary');
   await act(async () => findByTestID('remote-interaction-step-advance').props.onPress());
 
   expect(renderer.root.findByProps({ children: 'Checks?' })).toBeDefined();
@@ -528,7 +539,6 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Unit tests' }).props.onPress());
   const selectedSecondRow = renderer.root.findByProps({ accessibilityLabel: 'Unit tests' });
   expect(selectedSecondRow.props.accessibilityState.checked).toBe(true);
-  expect(selectedSecondRow.props.className).not.toContain('bg-secondary');
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
@@ -587,15 +597,18 @@ it('renders boolean switch and compact segmented select inside elicitation form'
 
   expect(renderer.root.findByProps({ children: 'Publish settings' })).toBeDefined();
   expect(renderer.root.findAllByProps({ children: 'Complete fields below' })).toHaveLength(0);
-  const branchInput = findByTestID('remote-interaction-field-branch').findByProps({
-    value: 'main',
-  });
-  expect(branchInput.props.className).toContain('bg-code-block');
-  expect(branchInput.props.className).toContain('rounded-xl');
+  const branchInput = findByTestID('remote-interaction-field-branch').findByType(TextInput);
+  expect(branchInput.props.value).toBe('main');
   expect(StyleSheet.flatten(branchInput.props.style)?.textAlign).not.toBe('right');
 
   act(() => renderer.root.findByType(Switch).props.onValueChange(true));
-  act(() => renderer.root.findByProps({ accessibilityLabel: 'Prod' }).props.onPress());
+  const group = renderer.root.findByType(RadioGroup);
+  expect(group.props.value).toBe('staging');
+  expect(group.props.allowDeselect).toBe(true);
+  act(() => group.props.onValueChange(undefined));
+  expect(group.props.value).toBeUndefined();
+  const prod = group.findByProps({ accessibilityLabel: 'Prod' });
+  act(() => group.props.onValueChange(prod.props.value));
   await act(async () => findByTestID('remote-interaction-action-accept').props.onPress());
 
   expect(test.respond).toHaveBeenCalledWith({
@@ -796,11 +809,10 @@ it('renders segmented yes/no controls for required boolean fields without defaul
   expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findByProps({ children: 'remoteAgent.form.required' })).toBeDefined();
 
-  act(() =>
-    renderer.root
-      .findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' })
-      .props.onPress(),
-  );
+  const group = renderer.root.findByType(RadioGroup);
+  expect(group.props.value).toBeUndefined();
+  const no = group.findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' });
+  act(() => group.props.onValueChange(no.props.value));
   await act(async () => findByTestID('remote-interaction-action-submit').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({
     kind: 'submit',

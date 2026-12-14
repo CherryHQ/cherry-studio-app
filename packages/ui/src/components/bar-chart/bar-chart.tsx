@@ -4,15 +4,8 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { DRAG_SLOP } from '../../utils/drag-slop';
+import { barColors } from './series';
 import { useMeasuredWidth } from './use-measured-width';
-
-const barColors = {
-  1: 'bg-chart-1',
-  2: 'bg-chart-2',
-  3: 'bg-chart-3',
-  4: 'bg-chart-4',
-  5: 'bg-chart-5',
-} as const;
 
 export type BarChartPoint = {
   key: string;

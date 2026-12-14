@@ -1,5 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { duration, easing } from '@cherrystudio/ui/motion';
+import { useSelectionProgress } from '@cherrystudio/ui/motion';
 import {
   createContext,
   type PropsWithChildren,
@@ -11,13 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  cancelAnimation,
-  ReduceMotion,
-  type SharedValue,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 import type {
   ConversationRef,
@@ -60,18 +54,7 @@ export function SidebarSelectionProvider({
   const { toast } = useToast();
   const isVisible = useSidebarPresence() !== 'closed';
   const isSelecting = useSelectionSnapshot(store, (state) => state.isSelecting);
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    progress.set(
-      withTiming(isSelecting ? 1 : 0, {
-        duration: duration.fast,
-        easing: easing.settle,
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-    return () => cancelAnimation(progress);
-  }, [isSelecting, progress]);
+  const progress = useSelectionProgress(isSelecting);
 
   // Hiding the sidebar and a different catalog end the selection, not admitted deletions.
   useEffect(() => {

@@ -1,8 +1,17 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BottomSheet, Button, useToast } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  useToast,
+  Typography,
+  Glyph,
+  SheetContent,
+  ComposerNotice,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { ConversationFailure } from '@/frontend/appShell/conversation';
 import type {
@@ -10,12 +19,10 @@ import type {
   UndeliveredMessage,
 } from '@/frontend/appShell/conversation/remote';
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 
 import { conversationFailureKey } from '../runtime/conversationFailure';
 import { RemoteModelPicker } from './RemoteModelPicker';
 
-const DELIVERED_MS = 2000;
 const REASON_KEYS = {
   changed: 'remoteAgent.undelivered.reason.changed',
   agentNoModel: 'remoteAgent.agentNoModel',
@@ -89,7 +96,7 @@ export function UndeliveredMessageRow({
   const { runInputReplacement } = useComposerPresentationActions();
   // A resend replaces the record as soon as it is admitted; keep showing it until the outcome.
   const [resending, setResending] = useState<UndeliveredMessage>();
-  const deliveredFeedback = useTransientValue<boolean>(DELIVERED_MS);
+  const deliveredFeedback = useTransientValue<boolean>(feedbackDuration.delivered);
   const delivered = deliveredFeedback.value === true;
   const [details, setDetails] = useState(false);
   const [modelPickerFor, setModelPickerFor] = useState<UndeliveredMessage['id']>();
@@ -97,12 +104,7 @@ export function UndeliveredMessageRow({
   const shown = resending ?? message;
   if (!shown) {
     return delivered ? (
-      <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-        <View className="size-2 shrink-0 rounded-full bg-success" />
-        <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
-          {t('remoteAgent.undelivered.delivered')}
-        </Text>
-      </View>
+      <ComposerNotice.Delivery state="delivered" label={t('remoteAgent.undelivered.delivered')} />
     ) : null;
   }
   const { reason, edit } = describe(shown);
@@ -151,46 +153,38 @@ export function UndeliveredMessageRow({
 
   return (
     <>
-      <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint={t('remoteAgent.details')}
-          className="min-w-0 flex-1 flex-row items-center gap-2 py-1.5"
-          onPress={() => void runInputReplacement(() => setDetails(true))}
-          testID="undelivered-message"
-        >
-          <View className="size-2 shrink-0 rounded-full bg-destructive" />
-          <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground">
-            {summary}
-          </Text>
-        </Pressable>
-        <View className="shrink-0 flex-row items-center gap-1">
-          {edit || modelRecovery ? (
-            <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
-              <Button.Label numberOfLines={1}>{editLabel}</Button.Label>
-            </Button>
-          ) : (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={shown.resend.availability.state !== 'enabled' || !!resending}
-              loading={!!resending}
-              onPress={() => void resend()}
-              testID="undelivered-message-resend"
-            >
-              <Button.Label numberOfLines={1}>{t('remoteAgent.undelivered.resend')}</Button.Label>
-            </Button>
-          )}
+      <ComposerNotice.Delivery
+        state="undelivered"
+        detailsHint={t('remoteAgent.details')}
+        label={summary}
+        onDetails={() => void runInputReplacement(() => setDetails(true))}
+        testID="undelivered-message"
+      >
+        {edit || modelRecovery ? (
+          <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
+            <Button.Label numberOfLines={1}>{editLabel}</Button.Label>
+          </Button>
+        ) : (
           <Button
             size="xs"
             variant="ghost"
-            accessibilityLabel={t('remoteAgent.undelivered.discard')}
-            disabled={!!resending}
-            icon={<XIcon className="text-muted-foreground" />}
-            onPress={discard}
-          />
-        </View>
-      </View>
+            disabled={shown.resend.availability.state !== 'enabled' || !!resending}
+            loading={!!resending}
+            onPress={() => void resend()}
+            testID="undelivered-message-resend"
+          >
+            <Button.Label numberOfLines={1}>{t('remoteAgent.undelivered.resend')}</Button.Label>
+          </Button>
+        )}
+        <Button
+          size="xs"
+          variant="ghost"
+          accessibilityLabel={t('remoteAgent.undelivered.discard')}
+          disabled={!!resending}
+          icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
+          onPress={discard}
+        />
+      </ComposerNotice.Delivery>
       {!modelRecovery?.defaultOnly && modelRecovery?.availability.state === 'enabled' && (
         <RemoteModelPicker
           key={shown.id}
@@ -211,13 +205,13 @@ export function UndeliveredMessageRow({
           title={modelRecovery?.defaultOnly ? editLabel : t('remoteAgent.undelivered.title')}
           size="medium"
           footer={
-            <View className="flex-row gap-3">
-              <View className="min-w-0 flex-1">
+            <Inline align="stretch" gap="item">
+              <ContentStack size="remaining">
                 <Button variant="secondary" onPress={discard}>
                   {t('remoteAgent.undelivered.discard')}
                 </Button>
-              </View>
-              <View className="min-w-0 flex-1">
+              </ContentStack>
+              <ContentStack size="remaining">
                 {modelRecovery?.defaultOnly ? (
                   <Button
                     disabled={editDisabled}
@@ -233,21 +227,19 @@ export function UndeliveredMessageRow({
                     {editLabel}
                   </Button>
                 )}
-              </View>
-            </View>
+              </ContentStack>
+            </Inline>
           }
         >
-          <ScrollView contentContainerClassName="gap-3 px-4 pb-4">
-            <Text selectable className="text-base text-foreground">
-              {text}
-            </Text>
-            <Text className="text-sm text-muted-foreground">
+          <SheetContent layout="details">
+            <Typography.Body selectable>{text}</Typography.Body>
+            <Typography.Description>
               {shown.failure
                 ? t(conversationFailureKey(shown.failure))
                 : t('remoteAgent.undelivered.interruptedDetail')}
-            </Text>
+            </Typography.Description>
             <FailureDetail failure={shown.failure} />
-          </ScrollView>
+          </SheetContent>
         </BottomSheet>
       ) : null}
     </>
@@ -258,8 +250,8 @@ export function UndeliveredMessageRow({
 function FailureDetail({ failure }: { failure?: ConversationFailure }) {
   if (!failure?.detail) return null;
   return (
-    <Text selectable className="font-mono text-xs text-muted-foreground">
+    <Typography.Caption selectable format="code">
       {[failure.detail.code, failure.detail.message].filter(Boolean).join('\n')}
-    </Text>
+    </Typography.Caption>
   );
 }

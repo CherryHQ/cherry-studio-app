@@ -1,18 +1,14 @@
+import { FirstUse } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import { useQuery } from '@/frontend/data';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 
-import {
-  OnboardingButton,
-  OnboardingMessage,
-  OnboardingOption,
-  OnboardingPage,
-} from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import { getOnboardingDestination } from './onboardingDestination';
 import type { OnboardingProgress } from './useOnboardingProgress';
 
@@ -60,7 +56,7 @@ export function ModelSourceOnboardingStep({ progress }: { progress: OnboardingPr
       footer={
         <>
           {failed ? (
-            <OnboardingButton
+            <FirstUse.Button
               disabled={progress.isSaving}
               onPress={() => {
                 if (waiting) {
@@ -71,17 +67,17 @@ export function ModelSourceOnboardingStep({ progress }: { progress: OnboardingPr
               }}
             >
               {t('common.retry')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
           {destination !== 'permissions' && destination !== 'completed' ? (
-            <OnboardingButton
+            <FirstUse.Button
               loading={progress.isSaving}
               onPress={() => void progress.skip()}
               testID="onboarding-model-source-skip"
               variant="text"
             >
               {t('onboarding.skip')}
-            </OnboardingButton>
+            </FirstUse.Button>
           ) : null}
         </>
       }
@@ -89,26 +85,26 @@ export function ModelSourceOnboardingStep({ progress }: { progress: OnboardingPr
       title={t('onboarding.source.title')}
     >
       {waiting && !failed ? (
-        <OnboardingMessage loading>{t('onboarding.loading')}</OnboardingMessage>
+        <FirstUse.Message loading>{t('onboarding.loading')}</FirstUse.Message>
       ) : failed ? (
-        <OnboardingMessage>{t('settings.provider.models.management.loadFailed')}</OnboardingMessage>
+        <FirstUse.Message>{t('settings.provider.models.management.loadFailed')}</FirstUse.Message>
       ) : (
-        <View className="gap-4">
-          <OnboardingOption
+        <ContentStack gap="group">
+          <FirstUse.Option
             description={t('onboarding.source.providerDescription')}
             disabled={progress.isSaving}
             onPress={() => router.replace('/onboarding/provider')}
             testID="onboarding-connect"
             title={t('onboarding.welcome.connect')}
           />
-          <OnboardingOption
+          <FirstUse.Option
             description={t('onboarding.source.desktopDescription')}
             disabled={progress.isSaving}
             onPress={() => router.replace('/onboarding/device-connections')}
             testID="onboarding-desktop-sync"
             title={t('onboarding.welcome.desktopSync')}
           />
-        </View>
+        </ContentStack>
       )}
     </OnboardingPage>
   );

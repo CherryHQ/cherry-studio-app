@@ -3,6 +3,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationStatus, resolveConversationStatusActions } from '../ConversationStatus';
 
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement, isValidElement } = jest.requireActual('react');
   const { Pressable, Text: RNText } = jest.requireActual('react-native');
@@ -14,6 +16,9 @@ jest.mock('@cherrystudio/ui/components', () => {
     return '';
   };
   return {
+    RecoveryNotice: jest.requireActual('@cherrystudio/ui/components').RecoveryNotice,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: Object.assign(
       ({ children, onPress }: { children: unknown; onPress?: () => void }) =>
         createElement(

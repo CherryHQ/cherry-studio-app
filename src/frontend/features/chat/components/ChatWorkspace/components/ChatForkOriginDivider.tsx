@@ -1,7 +1,7 @@
+import { Transcript, Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 
 import { chatRouteParams } from '@/frontend/appShell/navigation/chat';
 import { useAgentSession } from '@/frontend/hooks/agent';
@@ -35,35 +35,23 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
   }
 
   return (
-    <Pressable
+    <Transcript.SourceDivider
       accessibilityLabel={t('chat.fork.openSource')}
-      accessibilityRole="button"
-      className="flex-row items-center gap-3 px-4 py-3"
       onPress={openSource}
       testID="chat-fork-origin"
     >
-      <View className="h-px flex-1 bg-border" />
-      <View className="min-w-0 shrink flex-row items-center" testID="chat-fork-origin-label">
-        {/* Every translated fragment is wrapped in Text so the title remains an
+      {/* Every translated fragment is wrapped in Text so the title remains an
             independently constrained flex item without fixing the locale's word order. */}
-        <Trans
-          components={{
-            label: <Text className="shrink-0 text-muted-foreground text-sm" numberOfLines={1} />,
-            origin: (
-              <Text
-                className="min-w-0 max-w-56 shrink text-foreground text-sm underline"
-                numberOfLines={1}
-                testID="chat-fork-origin-title"
-              />
-            ),
-            suffix: <Text className="shrink-0 text-muted-foreground text-sm" numberOfLines={1} />,
-          }}
-          i18nKey="chat.fork.origin"
-          parent={null}
-          values={{ title }}
-        />
-      </View>
-      <View className="h-px flex-1 bg-border" />
-    </Pressable>
+      <Trans
+        components={{
+          label: <Typography.Description fit="fixed" numberOfLines={1} />,
+          origin: <Transcript.SourceTitle testID="chat-fork-origin-title" />,
+          suffix: <Typography.Description fit="fixed" numberOfLines={1} />,
+        }}
+        i18nKey="chat.fork.origin"
+        parent={null}
+        values={{ title }}
+      />
+    </Transcript.SourceDivider>
   );
 }

@@ -1,6 +1,6 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { use } from 'react';
-import { View } from 'react-native';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
@@ -72,19 +72,19 @@ export function ToolPartRenderer({
 
   if (isWriteFileToolPart(part)) {
     return (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <WriteFileToolPart part={part} />
         <FileToolContent messageId={messageId} part={part} />
-      </View>
+      </ContentStack>
     );
   }
 
   if (isEditFileToolPart(part)) {
     return (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <EditFileToolPart part={part} />
         <FileToolContent messageId={messageId} part={part} />
-      </View>
+      </ContentStack>
     );
   }
 

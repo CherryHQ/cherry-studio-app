@@ -4,7 +4,7 @@ import {
   type PopoverMenuProps,
 } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { AppState, type AppStateStatus, Platform, Text } from 'react-native';
+import { AccessibilityInfo, AppState, type AppStateStatus, Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -110,9 +110,17 @@ jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
       lastPopoverProps = props;
       return createElement('PopoverMenu', props, props.children, props.header);
@@ -188,10 +196,12 @@ beforeEach(() => {
 test('signed-out avatar opens sign-in directly without an account popover', () => {
   const { renderer } = renderMenu();
   expect(PopoverMenu).not.toHaveBeenCalled();
-  const trigger = renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0];
+  const trigger = renderer.root.findByProps({
+    testID: 'account-avatar-menu',
+    accessibilityRole: 'button',
+  });
   expect(trigger.props).toMatchObject({
     accessibilityLabel: 'account.login.signIn',
-    accessibilityRole: 'button',
     accessibilityState: { disabled: false },
   });
   act(() => trigger.props.onPress());
@@ -202,7 +212,9 @@ test('signed-out avatar opens sign-in directly without an account popover', () =
 test('disables direct sign-in while the account is busy', () => {
   mockAccountState = { ...baseAccount, isBusy: true };
   const { renderer } = renderMenu();
-  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0].props).toMatchObject({
+  expect(
+    renderer.root.findByProps({ testID: 'account-avatar-menu', accessibilityRole: 'button' }).props,
+  ).toMatchObject({
     disabled: true,
     accessibilityState: { disabled: true },
   });
@@ -243,16 +255,18 @@ test('subscribed state merges plan and remaining quota into one subscription row
   act(() => renderer.unmount());
 });
 
-test('cycles trigger ring ratios without re-rendering the account menu or recomputing its summary', () => {
+test('cycles trigger ring ratios without re-rendering the account menu or recomputing its summary', async () => {
   mockAccountState = { ...baseAccount, isSignedIn: true };
   mockCloudState = subscribedState;
   const selectSummary = jest.spyOn(cloudSubscriptionSummary, 'selectCloudSubscriptionSummary');
   jest.useFakeTimers();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  const subscribe = jest.spyOn(AccessibilityInfo, 'addEventListener');
   const previousAppState = AppState.currentState;
   AppState.currentState = 'active';
   let renderer!: ReactTestRenderer;
   try {
-    act(() => {
+    await act(async () => {
       renderer = create(<AccountAvatarMenu active />);
     });
     const triggerRing = () =>
@@ -266,6 +280,17 @@ test('cycles trigger ring ratios without re-rendering the account menu or recomp
     expect(triggerRing().props.ratio).toBe(0);
     act(() => jest.advanceTimersByTime(3000));
     expect(triggerRing().props.ratio).toBe(0.68);
+    const changeMotion = subscribe.mock.calls.find(
+      ([event]) => event === 'reduceMotionChanged',
+    )![1];
+    act(() => changeMotion(true));
+    expect(triggerRing().props.active).toBe(false);
+    expect(triggerRing().props.ratio).toBe(0);
+    act(() => jest.advanceTimersByTime(7000));
+    expect(triggerRing().props.ratio).toBe(0);
+    act(() => changeMotion(false));
+    expect(triggerRing().props.active).toBe(true);
+    expect(triggerRing().props.ratio).toBeUndefined();
     expect(PopoverMenu).toHaveBeenCalledTimes(popoverRenders);
     expect(useCloud).toHaveBeenCalledTimes(menuRenders);
     expect(selectSummary).toHaveBeenCalledTimes(summaryCalls);

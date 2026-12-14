@@ -1,5 +1,5 @@
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
-import { StyleSheet, Text, View } from 'react-native';
+import { Badge } from '@cherrystudio/ui/components';
 
 import type { CloudModelOffer } from '@/frontend/appShell/cloud';
 import type { CloudAmdStatus } from '@/shared/contracts/cloud';
@@ -42,16 +42,7 @@ export function getCloudModelLockLabelKey(offer: CloudModelOffer) {
 
 export function CloudModelLock({ label }: { label?: string }) {
   if (!label) {
-    return (
-      <View
-        accessibilityElementsHidden
-        className="min-w-5 shrink-0 flex-row items-center justify-center"
-        importantForAccessibility="no-hide-descendants"
-        testID="cloud-model-lock-icon"
-      >
-        <LockIcon className="size-3.5 text-muted-foreground" />
-      </View>
-    );
+    return <Badge.Icon icon={LockIcon} testID="cloud-model-lock-icon" variant="muted" />;
   }
 
   return <CloudModelTag label={label} locked />;
@@ -59,21 +50,11 @@ export function CloudModelLock({ label }: { label?: string }) {
 
 export function CloudModelTag({ label, locked = false }: { label: string; locked?: boolean }) {
   return (
-    <View
-      accessibilityElementsHidden
-      className="max-w-[45%] shrink-0 flex-row items-center justify-center gap-1 rounded-xl bg-tag-amber px-2 py-0.5"
-      importantForAccessibility="no-hide-descendants"
-      style={styles.tag}
+    <Badge
+      icon={locked ? LockIcon : undefined}
+      label={label}
+      tone="warning"
       testID={locked ? 'cloud-model-lock-tag' : 'cloud-model-plan-tag'}
-    >
-      {locked ? <LockIcon className="size-3 shrink-0 text-tag-amber-foreground" /> : null}
-      <Text className="shrink font-medium text-xs text-tag-amber-foreground">{label}</Text>
-    </View>
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  tag: {
-    borderCurve: 'continuous',
-  },
-});

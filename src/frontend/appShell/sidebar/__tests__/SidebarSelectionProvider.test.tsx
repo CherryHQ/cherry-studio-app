@@ -18,6 +18,8 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
+  useSelectionProgress: jest.requireActual('@cherrystudio/ui/motion').useSelectionProgress,
+
   duration: { fast: 1 },
   easing: { settle: undefined },
 }));
@@ -43,6 +45,7 @@ jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
 jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual('react-native-reanimated/mock'),
   cancelAnimation: jest.fn(),
   ReduceMotion: { System: 'system' },
   useSharedValue: () => mockProgress,

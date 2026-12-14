@@ -16,6 +16,7 @@ import {
   RemoteTransportError,
 } from '@/backend/services/desktopConnections/remoteErrors';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import { createScheduledFlush, getStreamingTextIntervalMs } from '@/shared/utils/scheduling';
 
 import { RemoteAgentError } from './RemoteAgentError';
 import {
@@ -39,7 +40,7 @@ type Connection = {
 type Notification = ReturnType<typeof agentNotificationSchema.parse>;
 type ReadablePart = Extract<AgentPart, { kind: 'text' | 'reasoning' | 'data' }>;
 
-const PRESENT_INTERVAL_MS = 100;
+const TOOL_INPUT_INTERVAL_MS = 100;
 const SUBSCRIPTION_CLEANUP_MS = 2000;
 
 function isConnectionError(error: unknown): boolean {
@@ -94,8 +95,7 @@ export class SessionSync {
   private ack?: { subscriptionId: string; cursor: AgentProjection['cursor'] };
   private acking = false;
   private presenting = false;
-  private presentTimer?: ReturnType<typeof setTimeout>;
-  private presentedAt = 0;
+  private readonly presentTimer = createScheduledFlush(() => this.queuePresent());
   private unsubscribe?: () => void;
   private subscriptionId?: string;
   private projection?: AgentProjection;
@@ -120,7 +120,7 @@ export class SessionSync {
   }
   refreshContent() {
     if (this.lifetime.signal.aborted || !this.projection || !this.subscriptionId) return;
-    this.schedulePresent(true);
+    this.queuePresent();
   }
   private isCurrent(): boolean {
     return this.replayTargetSeq === undefined;
@@ -155,6 +155,7 @@ export class SessionSync {
   private async applyInbox() {
     let applied = false;
     let structural = false;
+    let interval = Infinity;
     try {
       while (this.inbox.length) {
         const event = this.inbox[0]!;
@@ -173,6 +174,7 @@ export class SessionSync {
             this.lifetime.signal.throwIfAborted();
             const result = applyAgentEvents(this.projection, event.params, content, integrity);
             if (result.ok) {
+              const previous = this.projection;
               this.projection = result.projection;
               applied = true;
               if (
@@ -182,7 +184,18 @@ export class SessionSync {
                 this.replayTargetSeq = undefined;
                 structural = true;
               }
-              structural ||= event.params.events.some((item) => item.kind !== 'part.append');
+              for (const item of event.params.events) {
+                if (item.kind !== 'part.append') {
+                  structural = true;
+                  break;
+                }
+                const part = previous.parts[item.payload.partId];
+                const delay =
+                  (part?.kind === 'text' || part?.kind === 'reasoning') && 'text' in part.content
+                    ? getStreamingTextIntervalMs(part.content.text.length)
+                    : TOOL_INPUT_INTERVAL_MS;
+                interval = Math.min(interval, delay);
+              }
             } else {
               applied = false;
               await this.prepare(false);
@@ -198,7 +211,9 @@ export class SessionSync {
     }
     if (!applied || !this.projection || !this.subscriptionId) return;
     this.acknowledge(this.subscriptionId, this.projection.cursor);
-    this.schedulePresent(structural);
+    if (this.presenting) return;
+    if (structural || !Number.isFinite(interval)) this.queuePresent();
+    else this.presentTimer.schedule(interval);
   }
   private acknowledge(subscriptionId: string, cursor: AgentProjection['cursor']) {
     this.ack = { subscriptionId, cursor };
@@ -256,19 +271,8 @@ export class SessionSync {
     }
     return fallback;
   }
-  /** Streamed text commits at most once per interval, like local sessions; other changes present at once. */
-  private schedulePresent(immediate: boolean) {
-    if (this.presenting) return;
-    const delay = immediate ? 0 : this.presentedAt + PRESENT_INTERVAL_MS - Date.now();
-    if (delay > 0) {
-      this.presentTimer ??= setTimeout(() => this.queuePresent(), delay);
-      return;
-    }
-    this.queuePresent();
-  }
   private queuePresent() {
-    clearTimeout(this.presentTimer);
-    this.presentTimer = undefined;
+    this.presentTimer.cancel();
     if (this.presenting) return;
     this.presenting = true;
     void this.enqueue(async () => {
@@ -407,7 +411,7 @@ export class SessionSync {
   }
   private async present(projection: AgentProjection, current: boolean) {
     this.lifetime.signal.throwIfAborted();
-    this.presentedAt = Date.now();
+    this.presentTimer.markFlushed();
     const parts = { ...projection.parts };
     const view = () => ({
       ...projection,
@@ -544,7 +548,7 @@ export class SessionSync {
   stop() {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
-    clearTimeout(this.presentTimer);
+    this.presentTimer.cancel();
     this.unsubscribe?.();
     const timer = setTimeout(() => this.subscriptionReply.abort(), SUBSCRIPTION_CLEANUP_MS);
     this.tail = this.tail

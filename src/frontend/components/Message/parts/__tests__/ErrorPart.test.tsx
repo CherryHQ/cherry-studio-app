@@ -26,6 +26,8 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: Object.assign((props: object) => createElement('Button', props), {
       Label: (props: object) => createElement('ButtonLabel', props),
     }),
