@@ -170,6 +170,7 @@ export function TranscriptList<T extends TranscriptItem>({
     isFollowing,
     isKeyboardTransitioning,
     saveFinalScrollAnchor,
+    scrollOffset,
     scrollToMessage,
   } = useTranscriptScroll({
     memory,
@@ -207,9 +208,11 @@ export function TranscriptList<T extends TranscriptItem>({
       visualBottomAccessoryHeight?.get() ??
       (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get(),
   );
+  // Coalesce native size events on the producer side, before the UI thread
+  // consumes them. Reading back the shared value can see the previous batch.
+  const lastContentSize = useRef({ dataKey, height: 0 });
   const contentHeight = useSharedValue({ dataKey, height: 0 });
   const viewportHeight = useSharedValue(0);
-  const scrollOffset = useSharedValue(0);
   const getVisibleRowSnapshot = useCommittedCallback(() => {
     const state = listRef.current?.getState();
     if (!state) return null;
@@ -266,10 +269,11 @@ export function TranscriptList<T extends TranscriptItem>({
   const isLiveTailInView = useSharedValue({ dataKey, isInView: true });
   const handleListContentSizeChange = useCallback(
     (_width: number, height: number) => {
-      const current = contentHeight.get();
-      if (current.dataKey !== dataKey || current.height !== height) {
-        contentHeight.set({ dataKey, height });
-      }
+      const current = lastContentSize.current;
+      if (current.dataKey === dataKey && current.height === height) return;
+      const measurement = { dataKey, height };
+      lastContentSize.current = measurement;
+      contentHeight.set(measurement);
       handleContentSizeChange();
     },
     [contentHeight, dataKey, handleContentSizeChange],

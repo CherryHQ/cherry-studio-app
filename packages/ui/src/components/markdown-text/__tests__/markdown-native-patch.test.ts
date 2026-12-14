@@ -449,15 +449,33 @@ describe('native Markdown streaming work patch', () => {
     expect(streamingPatch).toContain('+        wrapper.updateState(state)');
   });
 
-  test('limits animation without disabling native streaming parsing', () => {
-    expect(streamingPatch).toContain(
-      '+    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024',
+  const root = 'node_modules/react-native-enriched-markdown';
+  const ios = readFileSync(root + '/ios/EnrichedMarkdown.mm', 'utf8');
+  const android = readFileSync(
+    root + '/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt',
+    'utf8',
+  );
+
+  test('keeps streaming filters without fading readable text, rows or whole blocks back in', () => {
+    expect(ios).toContain('ENRMRenderableMarkdownForStreaming');
+    expect(android).toContain('StreamingMarkdownFilter.renderableMarkdownForStreaming');
+    for (const source of [ios, android]) {
+      expect(source).not.toMatch(/TailFadeInAnimator|animateNewRows|view\.alpha = 0/);
+    }
+  });
+
+  test('iOS coalesces only text changes and drains the newest input even on a parse failure', () => {
+    expect(ios).toContain('_streamRenderInFlight && !(_dirtyFlags & ENRMDirtyRender)');
+    expect(ios).toContain('if (renderedSegments)');
+    expect(ios).toContain('[self renderMarkdownContent:self->_cachedMarkdown]');
+    expect(ios).toMatch(/\[_renderCoordinator invalidate\];\s+_streamRenderInFlight = NO;/);
+  });
+
+  test('Android distinguishes failed rendering from an intentional empty document', () => {
+    expect(android).toContain('if (renderableMarkdown.isEmpty())');
+    expect(android).toContain(
+      'renderedSegments?.let { applyRenderedSegments(it, hasPendingCodeBlock, renderId) }',
     );
-    expect(streamingPatch).toContain(
-      '+    get() = streamingAnimation && currentMarkdown.length <= MAX_ANIMATED_CONTENT_LENGTH',
-    );
-    expect(streamingPatch).toContain('+    if (!shouldAnimateStreaming) return');
-    expect(streamingPatch).not.toContain('+    streamingAnimation = false');
   });
 });
 

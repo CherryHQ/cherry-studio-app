@@ -590,22 +590,29 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
     headers: { get: () => 'text/event-stream' },
     body: {
       getReader: () => ({
-        read: async () =>
-          chunkIndex < frames.length
+        read: async () => {
+          if (chunkIndex === 2) jest.advanceTimersByTime(50);
+          return chunkIndex < frames.length
             ? {
                 done: false,
                 value: encoder.encode(`data: ${JSON.stringify(frames[chunkIndex++])}\n\n`),
               }
-            : { done: true, value: undefined },
+            : { done: true, value: undefined };
+        },
         cancel,
       }),
     },
   } as unknown as Awaited<ReturnType<typeof expoFetch>>);
 
   const snapshots: TeamChatView[] = [];
-  await expect(
-    connection.watch(target, new AbortController().signal, (view) => snapshots.push(view)),
-  ).resolves.toBe(true);
+  jest.useFakeTimers();
+  try {
+    await expect(
+      connection.watch(target, new AbortController().signal, (view) => snapshots.push(view)),
+    ).resolves.toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 
   expect(jest.mocked(expoFetch).mock.calls[0][0]).toBe(
     `https://example.com/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/events?protocol=v2&after=10`,
@@ -636,6 +643,79 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
   });
   expect(cancel).toHaveBeenCalledTimes(1);
 });
+
+it.each(['abort', 'eof', 'retired'])(
+  'publishes batched live text during silence and handles %s',
+  async (end) => {
+    jest.useFakeTimers();
+    try {
+      let current = true;
+      const connection = await fixture('hermes', false, [], {
+        isCurrent: () => current,
+        run: { requestId: submission.requestId, state: 'running' },
+      });
+      const controller = new AbortController();
+      await connection.readView(target, controller.signal);
+      const delta = (textDelta: string) => ({
+        type: 'live-delta',
+        stepId: 'step',
+        deltas: [{ partIndex: 0, type: 'text', textDelta }],
+      });
+      const frames = [
+        {
+          type: 'live',
+          live: {
+            messageId: 'a',
+            turnId: 'turn',
+            stepId: 'step',
+            parts: [{ type: 'text', text: '' }],
+          },
+        },
+        delta('A'),
+        delta('B'),
+        delta('C'),
+        delta('D'),
+        delta('E'),
+      ];
+      const texts: string[] = [];
+      let index = 0;
+      jest.mocked(expoFetch).mockResolvedValueOnce(
+        eventStream({
+          read: async () => {
+            if (index === 3) jest.advanceTimersByTime(0);
+            if (index === 5) {
+              if (end === 'retired') current = false;
+              jest.advanceTimersByTime(50);
+            }
+            if (index === frames.length) {
+              if (end === 'abort') controller.abort();
+              return { done: true, value: undefined };
+            }
+            return {
+              done: false,
+              value: new TextEncoder().encode(`data: ${JSON.stringify(frames[index++])}\n\n`),
+            };
+          },
+          cancel: async () => {},
+        }),
+      );
+      const watch = connection.watch(target, controller.signal, (view) => {
+        const part = view.messages.at(-1)?.parts[0];
+        if (part?.type === 'text') texts.push(part.text);
+      });
+      if (end === 'retired') {
+        await expect(watch).rejects.toMatchObject({ code: 'retired' });
+        expect(texts).toEqual(['', 'AB']);
+        return;
+      }
+      await watch;
+      jest.advanceTimersByTime(1000);
+      expect(texts).toEqual(end === 'abort' ? ['', 'AB', 'ABCD'] : ['', 'AB', 'ABCD', 'ABCDE']);
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
 
 it('loads older history pages once per cursor and aborts cleanly on generation reset', async () => {
   const connection = await fixture('hermes', false);
@@ -1025,10 +1105,11 @@ it('reuses projected historical message references across SSE live-delta updates
   const snapshots: TeamChatView[] = [];
   await connection.watch(target, new AbortController().signal, (view) => snapshots.push(view));
 
-  expect(snapshots).toHaveLength(3);
+  // streamDone supersedes the pending delta without an extra intermediate view.
+  expect(snapshots).toHaveLength(2);
   expect(snapshots[1].messages[0]).toBe(snapshots[0].messages[0]);
-  expect(snapshots[2].messages[0]).toBe(snapshots[0].messages[0]);
-  expect(snapshots[2].messages[1]).not.toBe(snapshots[1].messages[1]);
+  expect(snapshots[1].messages[1]).not.toBe(snapshots[0].messages[1]);
+  expect(snapshots[1].messages[1].parts[0]).toMatchObject({ text: 'Hello!' });
 });
 
 it('seeds session metadata on createSession and reuses current readView state during submit', async () => {

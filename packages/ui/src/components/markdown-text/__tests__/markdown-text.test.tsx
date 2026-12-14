@@ -1,8 +1,13 @@
 import { createElement, memo, type ReactElement } from 'react';
 import { Platform } from 'react-native';
+import { StreamdownText } from 'react-native-streamdown';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
+import {
+  streamingAppends,
+  streamingSamples,
+} from '../../../../stories/message-parts/streaming-replay';
 import { MarkdownStyleProvider, MarkdownText } from '../components/markdown-text';
 
 jest.mock('react-native-enriched-markdown', () => {
@@ -14,7 +19,7 @@ jest.mock('react-native-enriched-markdown', () => {
 
 jest.mock('react-native-streamdown', () => {
   const { createElement } = jest.requireActual('react');
-  return { StreamdownText: (props: object) => createElement('StreamdownText', props) };
+  return { StreamdownText: jest.fn((props: object) => createElement('StreamdownText', props)) };
 });
 
 let mockTheme = 'light';
@@ -398,6 +403,84 @@ describe('MarkdownText', () => {
 
     act(() => renderer.unmount());
   });
+
+  test('reuses completed prose and only sends the growing tail to the streaming renderer', () => {
+    const prefix = '清晰可读的段落。'.repeat(540) + '\n\n';
+    const props = { fontSizeStep: 0, onLinkPress: jest.fn(), renderMermaid: jest.fn() } as const;
+    const view = (text: string, live = true) => (
+      <MarkdownText {...props} isStreaming={live} markdown={text} />
+    );
+    const renderer = render(view(prefix));
+    const blocks = () => renderer.root.findAllByType('StreamdownText');
+    const first = blocks()[0];
+    act(() => renderer.update(view(prefix + '正文')));
+    expect(blocks().map((b) => [b.props.markdown, b.props.streamingAnimation])).toEqual([
+      [prefix, false],
+      ['正文', true],
+    ]);
+    expect(blocks()[0]).toBe(first);
+    const tail = blocks()[1];
+    jest.mocked(StreamdownText).mockClear();
+    act(() => renderer.update(view(prefix + '正文继续')));
+    expect(jest.mocked(StreamdownText).mock.calls.map(([props]) => props.markdown)).toEqual([
+      '正文继续',
+    ]);
+    expect(blocks()[1]).toBe(tail);
+    act(() => renderer.update(view(prefix + '正文继续', false)));
+    expect(blocks()[0]).toBe(first);
+    expect(blocks()[1]).toBe(tail);
+    expect(blocks().every((b) => b.props.selectable && !b.props.streamingAnimation)).toBe(true);
+    expect(
+      blocks()
+        .map((b) => b.props.markdown)
+        .join(''),
+    ).toBe(prefix + '正文继续');
+    act(() => renderer.update(view('替换后的正文')));
+    expect(blocks().map((b) => b.props.markdown)).toEqual(['替换后的正文']);
+    act(() => renderer.unmount());
+  });
+
+  test.each(Object.entries(streamingSamples))(
+    'bounds repeated layout input for the %s device replay',
+    (name, initial) => {
+      const props = { fontSizeStep: 0, onLinkPress: jest.fn(), renderMermaid: jest.fn() } as const;
+      const view = (markdown: string, live = true) => (
+        <MarkdownText {...props} isStreaming={live} markdown={markdown} />
+      );
+      let text = initial;
+      const renderer = render(view(text));
+      const blocks = () => renderer.root.findAllByType('StreamdownText');
+      const first = blocks()[0];
+      const calls = jest.mocked(StreamdownText);
+      calls.mockClear();
+      for (const chunk of streamingAppends) {
+        text += chunk;
+        act(() => renderer.update(view(text)));
+        expect(
+          blocks()
+            .map((block) => block.props.markdown)
+            .join(''),
+        ).toBe(text);
+      }
+      act(() => renderer.update(view(text, false)));
+      expect(blocks()[0]).toBe(first);
+      expect(
+        blocks()
+          .map((block) => block.props.markdown)
+          .join(''),
+      ).toBe(text);
+      // Include the final render and any page transitions in the budget. Count actual
+      // renderer input, so reparsing an unchanged page fails even on a fast machine.
+      const units = calls.mock.calls.reduce((sum, [props]) => sum + props.markdown.length, 0);
+      if (process.env.STREAMING_METRICS === '1') {
+        process.stdout.write(
+          JSON.stringify({ sample: name, calls: calls.mock.calls.length, units }) + '\n',
+        );
+      }
+      expect(units).toBeLessThanOrEqual(5_000 * streamingAppends.length);
+      act(() => renderer.unmount());
+    },
+  );
 
   test('presents a completed streamed fence without remounting the text before it', () => {
     const renderMermaid = jest.fn(({ source }: { source: string }) => (
