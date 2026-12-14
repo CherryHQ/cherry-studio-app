@@ -25,7 +25,7 @@ function numberControl(name: 'Input' | 'Slider') {
       const field = useStateField(label, value);
       const [draft, setDraft] = useState<string>();
       const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
-      const parse = (text: string) => (/^\d+$/.test(text) ? Number(text) : NaN);
+      const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
       return (
         <ContentStack gap="compact">
           <Inline justify="between" align="baseline" gap="compact">
@@ -53,7 +53,6 @@ function numberControl(name: 'Input' | 'Slider') {
             <Input
               accessibilityLabel={label}
               keyboardType="number-pad"
-              maxLength={7}
               value={draft ?? String(field.value)}
               invalid={draft !== undefined && !valid(parse(draft))}
               onChangeText={(text) => {

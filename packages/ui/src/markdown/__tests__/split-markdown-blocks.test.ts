@@ -95,12 +95,25 @@ describe('splitMarkdownBlocks', () => {
     expect(split(markdown, false)[0].kind).toBe('block');
   });
 
-  test('uses source offsets with CRLF and keeps completed diagram keys stable as the tail grows', () => {
+  test('keeps identical cards distinct and stable across citation expansion', () => {
+    const keys = (prefix: string) =>
+      splitMarkdownBlocks(prefix + '\n\n' + '~~~openui-lang\ncard\n~~~\n'.repeat(2), false, {
+        'openui-lang': true,
+        mermaid: true,
+      })
+        .filter((part) => part.kind === 'block' && part.language === 'openui-lang')
+        .map((part) => part.key);
+    const before = keys('[cite:lookup-1]');
+    expect(new Set(before).size).toBe(2);
+    expect(keys('[1](https://example.com/long-url)\n\n~~~mermaid\na\n~~~')).toEqual(before);
+  });
+
+  test('preserves source text with CRLF and keeps completed diagram keys stable as the tail grows', () => {
     const markdown = 'Before\r\n\r\n```mermaid\r\nflowchart LR\r\nA --> B\r\n```\r\n';
     const parts = split(markdown, true);
     expect(parts[1]).toMatchObject({
       kind: 'block',
-      key: '10',
+      key: 'block:mermaid:0',
       source: 'flowchart LR\nA --> B\n',
     });
     expect(parts.map((part) => part.markdown).join('')).toBe(markdown);

@@ -43,6 +43,8 @@ export function splitMarkdownBlocks(
   }
 
   const parts: MarkdownPart[] = [];
+  // Expanding a citation changes prose offsets but not the identity of later cards.
+  const counts = new Map<string, number>();
   let copiedUntil = 0;
   for (const token of tokens) {
     if (token.type !== 'fence' || token.level !== 0 || !token.map) continue;
@@ -68,10 +70,12 @@ export function splitMarkdownBlocks(
         markdown: markdown.slice(copiedUntil, start),
       });
     }
+    const ordinal = counts.get(language) ?? 0;
+    counts.set(language, ordinal + 1);
     parts.push({
       kind: 'block',
       language,
-      key: String(start),
+      key: `block:${language}:${ordinal}`,
       markdown: markdown.slice(start, end),
       source: token.content,
     });
