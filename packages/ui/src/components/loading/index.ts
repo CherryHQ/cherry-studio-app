@@ -1,14 +1,4 @@
-export { DotMatrixSquare2 } from './dot-matrix-square-2';
-export type { DotMatrixSquare2Props } from './dot-matrix-square-2';
-export { DotMatrixSquare6 } from './dot-matrix-square-6';
-export type { DotMatrixSquare6Props } from './dot-matrix-square-6';
-export { DotMatrixSquare19 } from './dot-matrix-square-19';
-export type { DotMatrixSquare19Props } from './dot-matrix-square-19';
-export { DotMatrixSquare20 } from './dot-matrix-square-20';
-export type { DotMatrixSquare20Props } from './dot-matrix-square-20';
 export { ImageGenerationLoader } from './image-generation-loader';
 export type { ImageGenerationLoaderProps } from './image-generation-loader';
-export { PrismSweep } from './prism-sweep';
-export type { PrismSweepProps } from './prism-sweep';
 export { Spinner } from './spinner';
 export type { SpinnerColor, SpinnerProps, SpinnerSize } from './spinner';

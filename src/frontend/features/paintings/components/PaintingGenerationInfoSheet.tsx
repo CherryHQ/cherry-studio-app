@@ -34,7 +34,7 @@ export function PaintingGenerationInfoSheet({
 }) {
   const { i18n, t } = useTranslation();
   const { toast } = useToast();
-  const copiedFeedback = useTransientValue<boolean>(feedbackDuration.excerptCopied, painting.id);
+  const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, painting.id);
   const copied = copiedFeedback.value === true;
 
   const createdAt = new Date(painting.createdAt).toLocaleString(i18n.resolvedLanguage, {

@@ -32,7 +32,7 @@ function Entry({ description, icon, isCard, onPress, testID, title }: CatalogEnt
       accessibilityHint={description}
       accessibilityLabel={title}
       accessibilityRole="link"
-      className={isCard ? 'active:opacity-80' : 'active:opacity-60'}
+      className="active:opacity-80"
       contentClassName={
         isCard
           ? 'bg-card border-border-subtle flex-row items-center gap-3.5 rounded-2xl border px-3.5 py-3'
