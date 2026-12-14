@@ -1,6 +1,9 @@
 import { createContext, use } from 'react';
 
+import type { AvatarShape } from '../avatar.types';
+
 type AvatarContextValue = {
+  shape: AvatarShape;
   borderRadius: number;
   size: number;
 };
