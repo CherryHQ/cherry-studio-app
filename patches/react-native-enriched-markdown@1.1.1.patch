@@ -449,28 +449,74 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/Enriche
      when (ev.action) {
        MotionEvent.ACTION_DOWN -> {
          detectScrollMovement = true
-@@ -295,7 +358,19 @@ class EnrichedMarkdownTextInputView(
+@@ -295,7 +358,65 @@ class EnrichedMarkdownTextInputView(
          }
        }
      }
 -    return super.onTouchEvent(ev)
-+    // CHERRY-STUDIO-APP-A: selection callbacks can clear TextView's layout while
-+    // Editor is positioning the dragged cursor. Only absorb that framework NPE.
++    // CHERRY-STUDIO-APP-A / Google Play 0.7.0: selection callbacks can clear TextView's
++    // layout or cursor controllers while Editor or ArrowKeyMovementMethod handles touch.
++    // Only absorb those specific framework crashes so unrelated regressions still fail loudly.
 +    return try {
 +      super.onTouchEvent(ev)
 +    } catch (e: NullPointerException) {
-+      val top = e.stackTrace.firstOrNull()
-+      if (top == null || top.className != "android.widget.Editor" || top.methodName != "updateCursorPosition") {
++      val top = e.stackTrace.firstOrNull() ?: throw e
++      val isEditorClass =
++        top.className == "android.widget.Editor" || top.className.startsWith("android.widget.Editor\$")
++      if (!isEditorClass ||
++        (top.methodName != "updateCursorPosition" && top.methodName != "selectCurrentWordAndStartDrag")
++      ) {
 +        throw e
 +      }
 +      Log.w(TAG, "Framework cursor layout unavailable during touch", e)
++      // Keep this touch consumed; do not retry a partially processed selection change.
++      true
++    } catch (e: IndexOutOfBoundsException) {
++      val stackTrace = e.stackTrace
++      val top = stackTrace.firstOrNull() ?: throw e
++      val selectionIndex =
++        stackTrace.indexOfFirst {
++          it.className == "android.text.Selection" && it.methodName == "setSelection"
++        }
++      val arrowKeyIndex =
++        if (selectionIndex > 0) {
++          (selectionIndex + 1 until stackTrace.size).firstOrNull { index ->
++            val frame = stackTrace[index]
++            frame.className == "android.text.method.ArrowKeyMovementMethod" && frame.methodName == "onTouchEvent"
++          } ?: -1
++        } else {
++          -1
++        }
++      val editableClasses =
++        generateSequence<Class<*>>(text?.javaClass) { it.superclass }
++          .takeWhile { it != Any::class.java }
++          .map { it.name }
++          .toSet()
++      val isArrowKeyInvalidSelection =
++        top.className == "android.text.SpannableStringBuilder" &&
++          top.methodName == "checkRange" &&
++          selectionIndex > 0 &&
++          arrowKeyIndex > selectionIndex &&
++          (1 until selectionIndex).all { index ->
++            val frame = stackTrace[index]
++            frame.className.startsWith("android.text.") ||
++              (frame.methodName == "setSpan" &&
++                (frame.className in editableClasses || frame.className == "androidx.emoji2.text.SpannableBuilder"))
++          } &&
++          (selectionIndex..arrowKeyIndex).all { index ->
++            stackTrace[index].className.startsWith("android.text.")
++          }
++      if (!isArrowKeyInvalidSelection) {
++        throw e
++      }
++      Log.w(TAG, "Framework selection offset unavailable during touch", e)
 +      // Keep this touch consumed; do not retry a partially processed selection change.
 +      true
 +    }
    }
  
    override fun performClick(): Boolean = super.performClick()
-@@ -315,7 +390,10 @@ class EnrichedMarkdownTextInputView(
+@@ -315,7 +436,10 @@ class EnrichedMarkdownTextInputView(
        super.performLongClick()
      } catch (e: NullPointerException) {
        val top = e.stackTrace.firstOrNull()
@@ -482,7 +528,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/Enriche
          throw e
        }
        Log.w(TAG, "Absorbed framework NPE in performLongClick (issue #728)", e)
-@@ -336,6 +414,32 @@ class EnrichedMarkdownTextInputView(
+@@ -336,6 +460,32 @@ class EnrichedMarkdownTextInputView(
  
    override fun canScrollHorizontally(direction: Int): Boolean = scrollEnabled && super.canScrollHorizontally(direction)
  
@@ -515,7 +561,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/Enriche
    fun attachTextWatcher(editable: Editable) {
      if (textWatcher != null) {
        editable.removeSpan(textWatcher)
-@@ -498,6 +602,12 @@ class EnrichedMarkdownTextInputView(
+@@ -498,6 +648,12 @@ class EnrichedMarkdownTextInputView(
        postAdjust(editable)
        lastProcessedText = editable.toString()
        applyFormattingAndEmit()
