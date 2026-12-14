@@ -1,0 +1,524 @@
+const path = require('node:path');
+
+const motionTokenFile = path.resolve(__dirname, '../../packages/ui/src/motion.ts');
+const hapticsModule = path.resolve(__dirname, '../../packages/ui/src/haptics');
+
+function propertyName(node) {
+  if (node.type !== 'Property') return undefined;
+  if (node.key.type === 'Literal') return node.key.value;
+  if (!node.computed && node.key.type === 'Identifier') return node.key.name;
+}
+
+const springConfigKeys = new Set(['stiffness', 'damping', 'dampingRatio', 'mass']);
+const animationNames = new Set(['withSpring', 'withTiming', 'withRepeat']);
+const preferenceHooks = new Set([
+  'useReducedMotion',
+  'useLiveReducedMotion',
+  'useAmbientMotion',
+  'useButtonReducedMotion',
+]);
+
+function binding(sourceCode, node) {
+  if (node?.type !== 'Identifier') return;
+  for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
+    const variable = scope.set.get(node.name);
+    if (variable) return variable;
+  }
+}
+
+function memberName(node) {
+  if (node?.type !== 'MemberExpression') return;
+  if (!node.computed) return node.property.name;
+  if (node.property.type === 'Literal') return node.property.value;
+}
+
+function importedBinding(sourceCode, node) {
+  const member = node?.type === 'MemberExpression';
+  const specifier = binding(sourceCode, member ? node.object : node)?.defs[0]?.node;
+  if (specifier?.type === 'ImportNamespaceSpecifier' && member) {
+    return { source: specifier.parent.source.value, name: memberName(node) };
+  }
+  if (specifier?.type === 'ImportSpecifier' && !member) {
+    return { source: specifier.parent.source.value, name: specifier.imported.name };
+  }
+}
+
+function reanimatedName(sourceCode, node) {
+  const imported = importedBinding(sourceCode, node);
+  if (imported?.source === 'react-native-reanimated') return imported.name;
+}
+
+function unwrap(node) {
+  while (node?.type === 'TSAsExpression' || node?.type === 'TSSatisfiesExpression') {
+    node = node.expression;
+  }
+  return node;
+}
+
+// Resolve local functions and simple const assignments without guessing at destructured values.
+function localValue(sourceCode, node) {
+  node = unwrap(node);
+  const def = binding(sourceCode, node)?.defs[0];
+  if (def?.type === 'FunctionName') return def.node;
+  if (def?.parent?.kind === 'const' && def.node.id.type === 'Identifier') {
+    return unwrap(def.node.init);
+  }
+  return node;
+}
+
+// Visit the callback's own body, leaving nested functions to their call sites.
+function someInBody(sourceCode, node, matches) {
+  if (!node || functionTypes.has(node.type)) return false;
+  if (matches(node)) return true;
+  return sourceCode.visitorKeys[node.type].some((key) => {
+    const child = node[key];
+    return Array.isArray(child)
+      ? child.some((item) => someInBody(sourceCode, item, matches))
+      : someInBody(sourceCode, child, matches);
+  });
+}
+
+function isStaticLiteral(node) {
+  return (
+    node?.type === 'Literal' ||
+    (node?.type === 'UnaryExpression' && node.argument?.type === 'Literal')
+  );
+}
+const layoutProperties = new Set([
+  'width',
+  'height',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
+  'flexBasis',
+  'margin',
+  'marginTop',
+  'marginBottom',
+  'marginLeft',
+  'marginRight',
+  'marginStart',
+  'marginEnd',
+  'marginHorizontal',
+  'marginVertical',
+  'padding',
+  'paddingTop',
+  'paddingBottom',
+  'paddingLeft',
+  'paddingRight',
+  'paddingStart',
+  'paddingEnd',
+  'paddingHorizontal',
+  'paddingVertical',
+  'top',
+  'left',
+  'right',
+  'bottom',
+  'gap',
+  'rowGap',
+  'columnGap',
+]);
+const functionTypes = new Set([
+  'ArrowFunctionExpression',
+  'FunctionExpression',
+  'FunctionDeclaration',
+]);
+const radiusProperties = new Set([
+  'borderRadius',
+  'borderTopLeftRadius',
+  'borderTopRightRadius',
+  'borderBottomLeftRadius',
+  'borderBottomRightRadius',
+]);
+
+function hasSystemConfig(sourceCode, call, name) {
+  const config = localValue(sourceCode, call.arguments[1]);
+  const value =
+    name === 'withRepeat'
+      ? call.arguments[4]
+      : config?.properties?.find((prop) => propertyName(prop) === 'reduceMotion')?.value;
+  const preference = localValue(sourceCode, value);
+  return (
+    memberName(preference) === 'System' &&
+    (preference.object.name === 'ReduceMotion' ||
+      reanimatedName(sourceCode, preference.object) === 'ReduceMotion')
+  );
+}
+
+function isPreferenceRead(sourceCode, node) {
+  if (node.name !== 'reducedMotion' && node.name !== 'isReducedMotion' && node.name !== 'still')
+    return false;
+  if (
+    node.parent.type === 'MemberExpression' &&
+    node.parent.property === node &&
+    !node.parent.computed
+  ) {
+    return node.name !== 'still';
+  }
+  // Rotating text receives the caller's reduced-motion choice as a "still" prop.
+  if (node.name === 'still' && binding(sourceCode, node)?.defs[0]?.type !== 'Parameter')
+    return false;
+  const value = localValue(sourceCode, node);
+  if (isStaticLiteral(value) || memberName(value) === 'Never') return false;
+  return sourceCode
+    .getScope(node)
+    .references.some((ref) => ref.identifier === node && ref.isRead());
+}
+
+function hasPreferenceScope(sourceCode, preferences, reads, node) {
+  const scopes = sourceCode.getAncestors(node).filter((parent) => functionTypes.has(parent.type));
+  if (!scopes.length) return preferences.has(sourceCode.ast);
+  if (scopes.some((scope) => preferences.has(scope))) return true;
+
+  // A local entry/exit worklet or child component can itself be conditionally mounted.
+  const owner = scopes[0];
+  const declaration = owner.parent.type === 'VariableDeclarator' ? owner.parent : owner;
+  const variable = sourceCode
+    .getDeclaredVariables(declaration)
+    .find((v) => v.name === declaration.id?.name);
+  const uses = variable?.references.filter((ref) => ref.isRead());
+  return (
+    uses?.length &&
+    uses.every(({ identifier }) => {
+      const gate = sourceCode
+        .getAncestors(identifier)
+        .findLast((parent) => parent.type === 'ConditionalExpression');
+      return (
+        gate &&
+        someInBody(sourceCode, localValue(sourceCode, gate.test), (child) => reads.has(child))
+      );
+    })
+  );
+}
+
+function isHapticTrigger(context, node) {
+  const direct = importedBinding(context.sourceCode, node);
+  if (direct?.source === 'expo-haptics') {
+    return [
+      'impactAsync',
+      'selectionAsync',
+      'notificationAsync',
+      'performAndroidHapticsAsync',
+    ].includes(direct.name);
+  }
+  const api = direct ?? importedBinding(context.sourceCode, node?.object);
+  if (api?.name !== (direct ? 'triggerHaptic' : 'haptics')) return false;
+  return (
+    api.source === '@cherrystudio/ui/haptics' ||
+    (api.source.startsWith('.') &&
+      path.resolve(path.dirname(context.physicalFilename), api.source) === hapticsModule)
+  );
+}
+
+function isStyleContext(sourceCode, node) {
+  const styleName = /(?:[sS]tyles?|[cC]lassNames?)$/;
+  for (const parent of sourceCode.getAncestors(node).toReversed()) {
+    if (parent.type === 'JSXAttribute') return styleName.test(parent.name.name);
+    if (parent.type === 'Property' && styleName.test(propertyName(parent))) return true;
+    if (parent.type === 'VariableDeclarator') {
+      if (
+        styleName.test(parent.id.name) ||
+        styleName.test(parent.id.typeAnnotation?.typeAnnotation.typeName?.name)
+      )
+        return true;
+      return binding(sourceCode, parent.id)?.references.some(({ identifier }) =>
+        sourceCode
+          .getAncestors(identifier)
+          .some(
+            (ancestor) => ancestor.type === 'JSXAttribute' && styleName.test(ancestor.name.name),
+          ),
+      );
+    }
+    if (
+      parent.type === 'CallExpression' &&
+      (['cn', 'cva', 'tv', 'useAnimatedStyle', 'useResolveClassNames'].includes(
+        parent.callee.name,
+      ) ||
+        (parent.callee.object?.name === 'StyleSheet' && memberName(parent.callee) === 'create'))
+    )
+      return true;
+    if (functionTypes.has(parent.type) && styleName.test(parent.id?.name)) return true;
+  }
+  return false;
+}
+
+module.exports = {
+  rules: {
+    'no-inline-motion-config': {
+      meta: {
+        schema: [],
+        messages: {
+          hardcoded:
+            "[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from '@cherrystudio/ui/motion' -> See DESIGN.md#motion.",
+        },
+      },
+      create(context) {
+        if (path.resolve(context.physicalFilename) === motionTokenFile) return {};
+        const reported = new Set();
+        return {
+          CallExpression(node) {
+            const name = reanimatedName(context.sourceCode, node.callee);
+            if (name !== 'withTiming' && name !== 'withSpring') return;
+            const config = localValue(context.sourceCode, node.arguments[1]);
+            if (config?.type !== 'ObjectExpression') return;
+            for (const property of config.properties) {
+              const literal = unwrap(property.value);
+              if (reported.has(property) || literal?.type !== 'Literal') continue;
+              const key = propertyName(property);
+              const { value } = literal;
+              if (
+                (name === 'withSpring' && springConfigKeys.has(key)) ||
+                (key === 'duration' && typeof value === 'number' && value !== 0)
+              ) {
+                reported.add(property);
+                context.report({ node: property, messageId: 'hardcoded' });
+              }
+            }
+          },
+        };
+      },
+    },
+    'require-reduce-motion': {
+      meta: {
+        schema: [],
+        messages: {
+          missing:
+            "[cherry-motion] No Reduce Motion preference handling found for this animation -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences', ReduceMotion.System, or a caller-passed reducedMotion boolean -> See DESIGN.md#motion.",
+        },
+      },
+      create(context) {
+        const file = path.resolve(context.physicalFilename);
+        if (file === motionTokenFile || /(?:^|[\\/])__tests__[\\/]|\.test\.tsx?$/.test(file))
+          return {};
+
+        const { sourceCode } = context;
+        const preferences = new Set();
+        const reads = new Set();
+        const firstAnimation = new Map();
+        function scope(node) {
+          return sourceCode.getScope(node).variableScope.block;
+        }
+        function recordPreference(node) {
+          preferences.add(scope(node));
+          reads.add(node);
+        }
+        return {
+          Identifier(node) {
+            if (isPreferenceRead(sourceCode, node)) recordPreference(node);
+          },
+          CallExpression(node) {
+            const imported = importedBinding(sourceCode, node.callee);
+            const name = imported?.name ?? node.callee.name;
+            if (preferenceHooks.has(name)) recordPreference(node);
+            if (imported && imported.source !== 'react-native-reanimated') return;
+            if (!animationNames.has(name) || hasSystemConfig(sourceCode, node, name)) return;
+            const owner = scope(node);
+            if (!firstAnimation.has(owner)) firstAnimation.set(owner, node);
+          },
+          'Program:exit'() {
+            for (const node of firstAnimation.values()) {
+              if (!hasPreferenceScope(sourceCode, preferences, reads, node)) {
+                context.report({ node, messageId: 'missing' });
+              }
+            }
+          },
+        };
+      },
+    },
+    'no-layout-animated-style': {
+      meta: {
+        schema: [],
+        messages: {
+          layout:
+            '[cherry-motion] Animating layout property "{{prop}}" in useAnimatedStyle triggers per-frame Yoga relayout -> Prefer transform/opacity, or DisclosureContent from \'@cherrystudio/ui/components\' for collapsible height -> See DESIGN.md#implementation-guardrails.',
+        },
+      },
+      create(context) {
+        const { sourceCode } = context;
+        const seen = new Set();
+        function inspectStyle(expression) {
+          const style = localValue(sourceCode, expression);
+          if (!style || seen.has(style)) return;
+          seen.add(style);
+          if (style.type === 'ConditionalExpression') {
+            inspectStyle(style.consequent);
+            inspectStyle(style.alternate);
+          } else if (style.type === 'LogicalExpression') {
+            inspectStyle(style.left);
+            inspectStyle(style.right);
+          } else if (style.type === 'ObjectExpression') {
+            for (const property of style.properties) {
+              if (property.type === 'SpreadElement') inspectStyle(property.argument);
+              const prop = propertyName(property);
+              if (
+                layoutProperties.has(prop) &&
+                !isStaticLiteral(localValue(sourceCode, property.value))
+              ) {
+                context.report({ node: property, messageId: 'layout', data: { prop } });
+              }
+            }
+          }
+        }
+        return {
+          CallExpression(node) {
+            const imported = importedBinding(sourceCode, node.callee);
+            if (imported && imported.source !== 'react-native-reanimated') return;
+            if ((imported?.name ?? node.callee.name) !== 'useAnimatedStyle') return;
+            const callback = localValue(sourceCode, node.arguments[0]);
+            if (!functionTypes.has(callback?.type)) return;
+            if (callback.body.type !== 'BlockStatement') {
+              inspectStyle(callback.body);
+              return;
+            }
+            someInBody(sourceCode, callback.body, (child) => {
+              if (child.type === 'ReturnStatement') inspectStyle(child.argument);
+              return false;
+            });
+          },
+        };
+      },
+    },
+    'no-native-deps-array': {
+      meta: {
+        schema: [],
+        messages: {
+          dependencies:
+            '[cherry-reanimated] Explicit dependency array is ignored on native and logs Metro warnings -> Remove the dependency array argument -> See DESIGN.md#implementation-guardrails.',
+        },
+      },
+      create(context) {
+        return {
+          CallExpression(node) {
+            const name = reanimatedName(context.sourceCode, node.callee);
+            if (!['useAnimatedStyle', 'useDerivedValue', 'useAnimatedReaction'].includes(name))
+              return;
+            const dependencies = node.arguments[name === 'useAnimatedReaction' ? 2 : 1];
+            if (
+              dependencies &&
+              !(dependencies.type === 'Identifier' && dependencies.name === 'undefined') &&
+              !(
+                name === 'useAnimatedStyle' &&
+                dependencies.type === 'Literal' &&
+                dependencies.value === null
+              )
+            ) {
+              context.report({ node: dependencies, messageId: 'dependencies' });
+            }
+          },
+        };
+      },
+    },
+    'no-press-in-trigger': {
+      meta: {
+        schema: [],
+        messages: {
+          pressIn:
+            "[cherry-haptics] Do not trigger haptics inside onPressIn (scroll cancellation misfires) -> Trigger on commit/detent (onPress/onChange) via '@cherrystudio/ui/haptics' -> See DESIGN.md#haptics.",
+        },
+      },
+      create(context) {
+        const { sourceCode } = context;
+        function triggersHaptics(expression, seen = new Set()) {
+          let handler = localValue(sourceCode, expression);
+          if (handler?.type === 'ConditionalExpression') {
+            if (seen.has(handler)) return false;
+            seen.add(handler);
+            return (
+              triggersHaptics(handler.consequent, seen) || triggersHaptics(handler.alternate, seen)
+            );
+          }
+          if (
+            handler?.type === 'CallExpression' &&
+            (handler.callee.name === 'useCallback' || memberName(handler.callee) === 'useCallback')
+          ) {
+            handler = localValue(sourceCode, handler.arguments[0]);
+          }
+          if (isHapticTrigger(context, handler)) return true;
+          const body = functionTypes.has(handler?.type) ? handler.body : handler;
+          return someInBody(
+            sourceCode,
+            body,
+            (child) => child.type === 'CallExpression' && isHapticTrigger(context, child.callee),
+          );
+        }
+        return {
+          'JSXAttribute[name.name="onPressIn"] > JSXExpressionContainer'(node) {
+            if (triggersHaptics(node.expression)) context.report({ node, messageId: 'pressIn' });
+          },
+        };
+      },
+    },
+    'no-numeric-border-radius': {
+      meta: {
+        schema: [],
+        messages: {
+          radius:
+            '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) or useResolveClassNames(...) for style-object APIs -> See DESIGN.md#shape-and-spacing.',
+        },
+      },
+      create(context) {
+        return {
+          'ObjectExpression > Property[value.type="Literal"]'(node) {
+            const { value } = node.value;
+            if (
+              typeof value === 'number' &&
+              value !== 0 &&
+              value !== 9999 &&
+              radiusProperties.has(propertyName(node)) &&
+              isStyleContext(context.sourceCode, node)
+            ) {
+              context.report({ node, messageId: 'radius' });
+            }
+          },
+        };
+      },
+    },
+    'no-numeric-font-weight': {
+      meta: {
+        schema: [],
+        messages: {
+          weight:
+            '[cherry-ui] Numeric fontWeight literal -> Use Uniwind font-normal (400), font-medium (500), or font-semibold (600) -> See DESIGN.md#typography.',
+        },
+      },
+      create(context) {
+        return {
+          'ObjectExpression > Property'(node) {
+            if (propertyName(node) !== 'fontWeight') return;
+            const weight = unwrap(node.value);
+            if (weight.type !== 'Literal') return;
+            const value = Number(weight.value);
+            if (value >= 100 && value <= 900 && isStyleContext(context.sourceCode, node)) {
+              context.report({ node, messageId: 'weight' });
+            }
+          },
+        };
+      },
+    },
+    'no-identical-ternary-style': {
+      meta: {
+        schema: [],
+        messages: {
+          identical:
+            '[cherry-ui] Identical ternary string branches -> Remove the dead branch or make the two states distinct -> See DESIGN.md#rejected.',
+        },
+      },
+      create(context) {
+        return {
+          ConditionalExpression(node) {
+            const { consequent, alternate } = node;
+            if (
+              consequent.type === 'Literal' &&
+              typeof consequent.value === 'string' &&
+              alternate.type === 'Literal' &&
+              consequent.value === alternate.value &&
+              isStyleContext(context.sourceCode, node)
+            ) {
+              context.report({ node, messageId: 'identical' });
+            }
+          },
+        };
+      },
+    },
+  },
+};
