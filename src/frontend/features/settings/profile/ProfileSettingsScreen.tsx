@@ -199,7 +199,7 @@ export default function ProfileSettingsScreen() {
                 {t('account.login.signIn')}
               </Button>
             ) : (
-              <Badge.Status label={t('account.signedIn')} variant="dot" />
+              <Badge.Status label={t('account.signedIn')} />
             )
           }
         />

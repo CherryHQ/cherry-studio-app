@@ -1,7 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../utils';
 import { Typography } from '../typography';
 
 type BadgeIcon = ComponentType<{ className?: string }>;
@@ -24,7 +23,6 @@ export type BadgeIconProps = {
 
 export type BadgeStatusProps = {
   label: string;
-  variant: 'dot' | 'outline';
 };
 
 /** Inert annotations are announced once by the containing row. */
@@ -88,25 +86,11 @@ function IconBadge({ icon: Icon, testID, variant }: BadgeIconProps) {
 }
 
 /** A positive status carries its own readable label when used outside a row. */
-function Status({ label, variant }: BadgeStatusProps) {
-  const dot = variant === 'dot';
+function Status({ label }: BadgeStatusProps) {
   return (
-    <View
-      className={cn(
-        'flex-row items-center bg-success-subtle',
-        dot
-          ? 'gap-1.5 rounded-full px-2.5 py-1'
-          : 'shrink-0 justify-center rounded-lg border border-success-border px-1.5 py-0.5',
-      )}
-    >
-      {dot ? <View className="size-1.5 rounded-full bg-success" /> : null}
-      <Text
-        className="font-medium text-xs text-success-subtle-foreground"
-        numberOfLines={dot ? undefined : 1}
-        style={dot ? undefined : { includeFontPadding: false, textAlignVertical: 'center' }}
-      >
-        {label}
-      </Text>
+    <View className="max-w-full flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1">
+      <View className="size-1.5 shrink-0 rounded-full bg-success" />
+      <Text className="shrink font-medium text-xs text-success-subtle-foreground">{label}</Text>
     </View>
   );
 }

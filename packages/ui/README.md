@@ -811,8 +811,9 @@ leading image and trailing status or action. Include non-textual states in the r
 A virtual list owns its item order, identity and boundaries. Render `Section.ListHeader`,
 `Section.Slice` and `Section.Separator` within recycled cells so they share the same surface.
 
-`Badge` and `Badge.Icon` are inert marks. The row announces their meaning once. `Badge.Status`
-provides readable status text, including outside a row. Use `Chip` for interactive selection.
+`Badge` and `Badge.Icon` are inert marks. The row announces their meaning once. Use a neutral
+label for a capability or type. `Badge.Status` pairs a success dot with readable text for a
+confirmed result, including outside a row. Use `Chip` for interactive selection.
 `ValueRow` takes formatted strings. Use `detail` for wrapping, selectable details, `overview` for
 aligned totals, or `compact` within `ValueRow.Summary` for a short confirmation.
 
@@ -1691,8 +1692,9 @@ corner marks and optional guidance. `Verification.Code` reads each digit separat
 status. The host owns permissions, camera activity, validation and the accepted step history.
 
 Use `Offer` to keep the controls visible while plan details scroll. `Tabs variant="capsule"`
-presents a choice with equal-width targets. Use `Offer.Consent` with a checkbox when links
-are independent targets, or a radio control for the existing whole-row interaction.
+presents a choice with equal-width targets. `Offer.Consent` gives the checkbox its own
+accessible label and hit area. Only the checkbox toggles consent. Keep linked terms in the
+adjacent text so opening a document leaves the decision unchanged.
 `Order` owns the receipt, confirmation status and back affordance. A new quote, consent,
 payment capability, store activity, legal links and all amounts remain host decisions.
 
@@ -1780,7 +1782,7 @@ the layout for pages that resize the entire form with the keyboard.
 
 `SheetContent` owns the scrollable body below a sheet header. Use `form` for
 interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
-`ValueRow` with `variant="fact"` keep selectable values aligned when labels wrap.
+`ValueRow` with `variant="detail"` keep selectable values aligned when labels wrap.
 `Chip.Note` offers a short annotation and a truncating row treatment. Use
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.

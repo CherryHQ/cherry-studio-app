@@ -140,50 +140,37 @@ function Note({ children }: { children: ReactNode }) {
 }
 
 type ConsentProps = {
+  accessibilityLabel: string;
   checked: boolean;
   disabled?: boolean;
   onPress: () => void;
   controlTestID?: string;
   children: ReactNode;
-} & (
-  | { control: 'checkbox'; accessibilityLabel: string }
-  | { control: 'radio'; accessibilityLabel?: never }
-);
+};
 
-/** Linked text can be an independent target or part of the selectable row. */
+/** Only the checkbox changes consent. Links in the text have their own targets. */
 function Consent({
   checked,
   disabled,
   onPress,
   children,
-  control,
   accessibilityLabel,
   controlTestID,
 }: ConsentProps) {
-  const separate = control === 'checkbox';
-  const trigger = (
-    <Pressable
-      accessibilityRole={control}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked, disabled }}
-      className={
-        separate
-          ? 'min-h-11 items-center justify-center px-1 active:opacity-60'
-          : 'min-h-9 max-w-full flex-row items-center justify-center gap-2 self-center active:opacity-60'
-      }
-      disabled={disabled}
-      hitSlop={separate ? 6 : 4}
-      onPress={onPress}
-      testID={controlTestID}
-    >
-      <SelectionIndicator control={control} disabled={disabled} selected={checked} />
-      {separate ? null : <Typography.Caption fit="shrink">{children}</Typography.Caption>}
-    </Pressable>
-  );
-  if (!separate) return trigger;
   return (
     <Inline gap="compact">
-      {trigger}
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ checked, disabled }}
+        className="min-h-11 items-center justify-center px-1 active:opacity-60"
+        disabled={disabled}
+        hitSlop={{ left: 6, right: 6 }}
+        onPress={onPress}
+        testID={controlTestID}
+      >
+        <SelectionIndicator control="checkbox" disabled={disabled} selected={checked} />
+      </Pressable>
       <Typography.Compact fit="fill">{children}</Typography.Compact>
     </Inline>
   );

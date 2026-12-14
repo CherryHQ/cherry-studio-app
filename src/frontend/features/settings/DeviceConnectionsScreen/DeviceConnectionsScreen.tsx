@@ -82,7 +82,7 @@ export function DeviceConnectionsScreen() {
                 showChevron
                 trailing={
                   connection.status === 'paired' ? (
-                    <Badge.Status label={status} variant="outline" />
+                    <Badge.Status label={status} />
                   ) : (
                     <Typography.Caption fit="fixed" numberOfLines={1} tone="error">
                       {status}

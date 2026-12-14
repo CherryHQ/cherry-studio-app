@@ -405,10 +405,7 @@ function SubscriptionSheetFooter({
       accessibilityRole="link"
       tone="link"
       underline
-      onPress={(event) => {
-        event.stopPropagation();
-        void openExternalUrl(subscriptionTermsUrl);
-      }}
+      onPress={() => void openExternalUrl(subscriptionTermsUrl)}
     />
   );
 
@@ -454,7 +451,10 @@ function SubscriptionSheetFooter({
       ) : null}
       {showAgreement ? (
         <Offer.Consent
-          control="radio"
+          accessibilityLabel={t('cloud.sheet.consentWithServiceAgreement').replace(
+            /<\/?agreement>/g,
+            '',
+          )}
           checked={agreed}
           disabled={actionsBusy}
           onPress={onToggleAgreement}

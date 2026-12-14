@@ -39,7 +39,7 @@ function ThemePreview({ label, theme }: { label: string; theme: 'dark' | 'light'
             onPress={fn()}
             prominence="strong"
             showChevron
-            trailing={<Badge.Status label="Paired" variant="outline" />}
+            trailing={<Badge.Status label="Paired" />}
           />
         </Section>
         <ValueRow.Summary>

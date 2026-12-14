@@ -448,7 +448,7 @@ function DiagnosticCheckEvidence({
                   key={key}
                   label={t(factKeys[key])}
                   value={numbers.format(Number(value))}
-                  variant="fact"
+                  variant="detail"
                   selectable
                 />
               ))}

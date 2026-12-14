@@ -113,7 +113,6 @@ export function AlipayQuoteFooter({
     <AlipayFooterActions busy={busy} canPay={canPay} onConfirm={() => onConfirm(accepted)}>
       {hasAgreements && service_terms_url && renewal_terms_url ? (
         <Offer.Consent
-          control="checkbox"
           accessibilityLabel={t('cloud.alipay.consent')}
           checked={accepted}
           disabled={busy}
