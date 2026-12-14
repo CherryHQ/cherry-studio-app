@@ -1,5 +1,6 @@
 import {
   ContentState,
+  Input,
   MessagePart,
   Section,
   useAlert,
@@ -8,7 +9,7 @@ import {
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -256,20 +257,19 @@ function ReplySegment({
         focused ? 'border-[1.5px] border-foreground' : 'border-[1.5px] border-transparent'
       }
     >
-      <TextInput
+      <Input
         accessibilityLabel={t('chat.messageActions.edit')}
         autoCorrect
         className="min-h-12 px-4 py-3 text-base text-foreground"
-        cursorColor={mutedForegroundColor}
         editable={editable}
         multiline
+        multilineMode="autoGrow"
         onBlur={() => setFocused(false)}
         onChangeText={onChange}
         onFocus={() => setFocused(true)}
-        scrollEnabled={false}
         selectionColor={mutedForegroundColor}
-        textAlignVertical="top"
         value={value}
+        variant="bare"
       />
     </Section>
   );

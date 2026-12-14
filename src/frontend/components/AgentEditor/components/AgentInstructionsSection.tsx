@@ -1,8 +1,8 @@
-import { BottomSheet, Button, Section, useFieldText } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Input, Section } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, TextInput, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
@@ -109,26 +109,23 @@ function AgentInstructionsSheet({
 function AgentInstructionsInput({ onBlur, onChangeText, value }: AgentInstructionsSectionProps) {
   const { t } = useTranslation();
   const mutedForegroundColor = useThemeColor('muted-foreground');
-  const [text, changeText] = useFieldText(value, onChangeText);
 
   return (
     <View className="min-h-0 flex-1 pb-6">
-      <TextInput
+      <Input
         accessibilityLabel={t('agent.form.instructions')}
         autoCorrect
         autoFocus
         className="min-h-0 flex-1 px-6 pt-4 pb-6 text-base text-foreground"
-        cursorColor={mutedForegroundColor}
         multiline
+        multilineMode="fill"
         onBlur={onBlur}
-        onChangeText={changeText}
+        onChangeText={onChangeText}
         placeholder={t('agent.form.instructionsPlaceholder')}
-        placeholderTextColor={mutedForegroundColor}
-        scrollEnabled
         selectionColor={mutedForegroundColor}
         testID="agent-instructions-input"
-        textAlignVertical="top"
-        value={text}
+        value={value}
+        variant="bare"
       />
     </View>
   );
