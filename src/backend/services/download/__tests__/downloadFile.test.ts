@@ -257,3 +257,66 @@ test('forwards headers and allows http only when allowHttp is explicitly enabled
     expect.any(Function),
   );
 });
+
+test('preserves strict RFC 9110 Retry-After duration on HTTP 429 failures without hiding status codes', async () => {
+  const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 14, 12, 0, 0));
+  try {
+    task.downloadAsync.mockResolvedValueOnce({
+      status: 429,
+      headers: { 'Retry-After': '5' },
+    });
+    await expect(downloadFile(options())).rejects.toMatchObject({
+      code: 'download',
+      statusCode: 429,
+      retryAfterMs: 5_000,
+    });
+
+    // Preserve > 60s server delays so callers can fail fast instead of retrying early.
+    task.downloadAsync.mockResolvedValueOnce({
+      status: 429,
+      headers: { 'retry-after': '120' },
+    });
+    await expect(downloadFile(options())).rejects.toMatchObject({
+      code: 'download',
+      statusCode: 429,
+      retryAfterMs: 120_000,
+    });
+
+    // Valid future HTTP-date.
+    task.downloadAsync.mockResolvedValueOnce({
+      status: 429,
+      headers: { 'Retry-After': 'Mon, 14 Dec 2026 12:00:45 GMT' },
+    });
+    await expect(downloadFile(options())).rejects.toMatchObject({
+      code: 'download',
+      statusCode: 429,
+      retryAfterMs: 45_000,
+    });
+
+    // Past HTTP-date clamps to 0 ms.
+    task.downloadAsync.mockResolvedValueOnce({
+      status: 429,
+      headers: { 'Retry-After': 'Mon, 14 Dec 2026 11:59:00 GMT' },
+    });
+    await expect(downloadFile(options())).rejects.toMatchObject({
+      code: 'download',
+      statusCode: 429,
+      retryAfterMs: 0,
+    });
+
+    // Negative, NaN, ISO-8601, and non-string header values fall back to undefined while keeping statusCode 429.
+    for (const invalidHeader of ['-1', 'NaN', '2099-01-01T00:00:00Z', 5, null, ['10']]) {
+      task.downloadAsync.mockResolvedValueOnce({
+        status: 429,
+        headers: { 'Retry-After': invalidHeader as unknown as string },
+      });
+      await expect(downloadFile(options())).rejects.toMatchObject({
+        code: 'download',
+        statusCode: 429,
+        retryAfterMs: undefined,
+      });
+    }
+  } finally {
+    nowSpy.mockRestore();
+  }
+});

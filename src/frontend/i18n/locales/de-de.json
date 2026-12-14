@@ -2333,6 +2333,8 @@
   "settings.data.deepseek.error.failed": "Import fehlgeschlagen. Bestehende Unterhaltungen sind unverändert. Versuche es erneut.",
   "settings.data.deepseek.error.invalid": "Die Datei ist beschädigt oder enthält ungültige Unterhaltungsdaten. Exportiere sie erneut aus DeepSeek.",
   "settings.data.deepseek.error.invalidLink": "Das ist kein gültiger DeepSeek-Exportlink.",
+  "settings.data.deepseek.error.rateLimited": "DeepSeek hat diesen Download vorübergehend begrenzt. Warte einen Moment und versuche es erneut, oder fordere einen neuen Exportlink an.",
+  "settings.data.deepseek.error.shareLink": "Das ist ein DeepSeek-Chat- oder Freigabelink, kein Datenexportlink. Exportiere deine Daten in den DeepSeek-Einstellungen und füge den Download-Link aus deiner E-Mail ein.",
   "settings.data.deepseek.error.tooLarge": "Dieser Export ist für den Import auf diesem Gerät zu groß.",
   "settings.data.deepseek.error.unsupported": "Dieses Exportformat wird nicht unterstützt. Lade eine neue ZIP-Datei von der DeepSeek-Website herunter.",
   "settings.data.deepseek.linkLabel": "DeepSeek-Download-Link für den Export",

@@ -24,7 +24,7 @@ const ERROR_KEYS = {
   busy: 'settings.data.deepseek.error.busy',
   failed: 'settings.data.deepseek.error.failed',
   'invalid-link': 'settings.data.deepseek.error.invalidLink',
-  'share-link': 'settings.data.deepseek.error.invalidLink',
+  'share-link': 'settings.data.deepseek.error.shareLink',
   'expired-link': 'settings.data.deepseek.error.expiredLink',
   download: 'settings.data.deepseek.error.download',
 } as const satisfies Record<DeepseekImportErrorCode, string>;
@@ -86,7 +86,17 @@ function ImportAction() {
         if (code === 'invalid-link' || code === 'expired-link' || code === 'share-link') {
           setLinkError(code);
         } else {
-          toast.show({ label: t(ERROR_KEYS[code]), variant: 'danger' });
+          const messageKey =
+            error instanceof DeepseekImportError &&
+            code === 'download' &&
+            error.reasonCode === 'rate-limited'
+              ? 'settings.data.deepseek.error.rateLimited'
+              : error instanceof DeepseekImportError &&
+                  code === 'invalid' &&
+                  error.reasonCode === 'schema-invalid'
+                ? ERROR_KEYS.unsupported
+                : ERROR_KEYS[code];
+          toast.show({ label: t(messageKey), variant: 'danger' });
         }
       } finally {
         if (isCurrent()) setProgress(undefined);

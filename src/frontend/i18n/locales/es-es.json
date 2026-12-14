@@ -2362,6 +2362,8 @@
   "settings.data.deepseek.error.failed": "No se pudieron importar los datos. Tus conversaciones existentes no han cambiado. Inténtalo de nuevo.",
   "settings.data.deepseek.error.invalid": "El archivo está dañado o contiene conversaciones no válidas. Expórtalo de nuevo desde DeepSeek.",
   "settings.data.deepseek.error.invalidLink": "Este no es un enlace de exportación válido de DeepSeek.",
+  "settings.data.deepseek.error.rateLimited": "DeepSeek limitó temporalmente esta descarga. Espera un momento e inténtalo de nuevo, o solicita un nuevo enlace de exportación.",
+  "settings.data.deepseek.error.shareLink": "Este es un enlace de chat o compartido de DeepSeek, no un enlace de exportación de datos. Exporta tus datos en los ajustes de DeepSeek y pega el enlace de descarga de tu correo.",
   "settings.data.deepseek.error.tooLarge": "La exportación es demasiado grande para este dispositivo.",
   "settings.data.deepseek.error.unsupported": "Este formato de exportación no es compatible. Solicita una nueva exportación en el sitio web de DeepSeek.",
   "settings.data.deepseek.linkLabel": "Enlace de descarga de la exportación de DeepSeek",
