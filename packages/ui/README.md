@@ -14,7 +14,7 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
 | `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
-| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, text and scale helpers |
+| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue` and `feedbackDuration`, text and scale helpers |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
 Existing material and motion components remain available through `@cherrystudio/ui/components`.
@@ -176,6 +176,10 @@ before resizing a row. Use `MessageListLiveTailProvider` for a separately hosted
 
 `OverlayLayer` preserves the mounted subtree while hiding it from display, input and accessibility.
 `SideSafeFrame` uses margins to keep floating descendants inside the horizontal safe area.
+
+`PlaybackInsetProvider` shares a single measured clearance between a floating player and
+the scrolling content below it. Add `usePlaybackInset()` once to the route's existing top
+clearance. The overlay releases that space when it disappears or unmounts.
 
 ## Components
 
@@ -1596,6 +1600,59 @@ uses `MediaToolbar.Title` inside that header or `MediaToolbar` over an immersive
 The host supplies the actual back destination, available actions and pane mode. Keep menu
 items and image data outside the visual controls. `MediaDetails.Excerpt` pairs a text slot
 with its action while `Group` and `Value` constrain secondary metadata in a scrolling sheet.
+
+Render `PlaybackBar` inside `PlaybackBar.Overlay` for a floating player or by itself for
+an inline one. The overlay owns spacing, entry, exit and reduced motion. It reports its
+measured height through `PlaybackInsetProvider`. The host supplies localized controls, the
+confirmed speed, available actions and progress. Omit the progress value for a single unit.
+An enabled source action is the only interactive title treatment.
+
+Use one mounted `FirstUse` for the transition from `welcome` into `step`.
+The host owns the current step, labels, back navigation and startup cover visibility.
+The page waits for that cover to leave before drawing its mark. With reduced motion it
+uses the static artwork. The `list` and `content` modes let a nested list or an embedded
+flow own scrolling, while the footer stays reachable. Use the page's button, choice,
+field, link, message and option slots to keep setup controls consistent.
+
+Give `Verification.Scanner` a preview renderer only while the camera is allowed.
+Pass the supplied props through to the native preview. Use children for preparation, errors
+and permission actions. The setup treatment uses an unbroken frame. Standard pages use four
+corner marks and optional guidance. `Verification.Code` reads each digit separately and
+`Verification.Steps` presents the supplied progress, with optional descriptions for detailed
+status. The host owns permissions, camera activity, validation and the accepted step history.
+
+Use `Offer` to keep the controls visible while plan details scroll. `Tabs variant="capsule"`
+presents a choice with equal-width targets. Use `Offer.Consent` with a checkbox when links
+are independent targets, or a radio control for the existing whole-row interaction.
+`Order` owns the receipt, confirmation status and back affordance. A new quote, consent,
+payment capability, store activity, legal links and all amounts remain host decisions.
+
+`Usage` shares the account mark and remaining-balance tracks between detail and overview.
+Use `Usage.Comparison` with a number only when a comparison is available. The host owns
+the reference amount. `ProgressTrack` can show an accessible download or a decorative
+comparison next to its text equivalent. `Section variant="card"` groups rows that supply
+their own separators.
+
+`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
+for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
+order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
+accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
+accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
+An empty data set or `isEmpty` shows a noninteractive placeholder.
+
+Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
+The host supplies the selected index, display units and labels for assistive technology.
+`Analytics.Ranking` promotes the first three items while `Analytics.Samples` compares
+every item against one reference value. Pass ratios from zero to one. Use
+`Analytics.Composition` for categorical shares and `Analytics.PairTrack` with `Columns`
+for selectable two-part details. The former uses the same series palette as `BarChart`.
+Always provide readable values alongside decorative tracks.
+
+Use `Analytics.Page` to receive the resolved header inset once. Keep the controls outside
+the refreshable content. `Analytics.Records` owns its separators and safe area and keeps
+items mounted when the query, scope or sort changes. Internally it resets the offset through
+`useResetScrollOnChange` from `@cherrystudio/ui/utils`, which other result lists can use
+with their own identity keys.
 
 ## Motion
 

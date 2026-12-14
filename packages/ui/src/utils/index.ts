@@ -11,3 +11,6 @@ export type { ThemeColorName } from './use-theme-color';
 export { useCommittedCallback } from './use-committed-callback';
 export { useNextFrame, useAfterNextFrame } from './use-next-frame';
 export type { NextFrameScheduler } from './use-next-frame';
+export { feedbackDuration, useTransientValue } from './use-transient-value';
+export type { TransientValue } from './use-transient-value';
+export { useResetScrollOnChange } from './use-reset-scroll-on-change';

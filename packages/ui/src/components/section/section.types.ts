@@ -10,7 +10,7 @@ export type SectionProps = Omit<ViewProps, 'children'> & {
   variant?: SectionVariant;
 };
 
-export type SectionVariant = 'grouped' | 'plain';
+export type SectionVariant = 'grouped' | 'plain' | 'card';
 
 export type SectionHeaderProps = Omit<ViewProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;
