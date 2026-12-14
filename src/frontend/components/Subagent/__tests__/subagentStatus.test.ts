@@ -13,7 +13,7 @@ function task(id: string, state: SubagentActivity['state'], originId = 'answer')
     state,
   };
 }
-const calls = new Set(['a', 'b', 'c']);
+const calls = ['a', 'b', 'c'].map((callId) => ({ callId }));
 
 test('a new approval cannot displace a question while the user is answering it', () => {
   const approval = task('a', 'running');
@@ -32,7 +32,7 @@ test('a new approval cannot displace a question while the user is answering it',
   expect(pendingSubagent(running, approval.answerId, () => undefined)).toBeUndefined();
 });
 
-test('progress only counts outstanding work in this answer and visible tool group', () => {
+test('progress counts only successful work in this answer and visible tool group', () => {
   const active = task('b', 'running');
   expect(
     summarizeSubagents(
@@ -46,7 +46,18 @@ test('progress only counts outstanding work in this answer and visible tool grou
       'answer',
       calls,
     ),
-  ).toMatchObject({ total: 3, active: 1, current: active, incomplete: true });
+  ).toMatchObject({ total: 3, completed: 1, active: 1, current: active, incomplete: true });
+});
+
+test('a new call counts before admission, and persisted activity supersedes its receipt', () => {
+  const tasks = [task('a', 'completed'), task('b', 'stopping')];
+  expect(
+    summarizeSubagents(tasks, 'answer', [
+      { callId: 'a', state: 'running' },
+      { callId: 'b', state: 'completed' },
+      { callId: 'c', state: 'running' },
+    ]),
+  ).toMatchObject({ completed: 1, total: 3, active: 2, incomplete: true });
 });
 
 test('a question stays visible when several tasks are still working', () => {
@@ -70,13 +81,15 @@ test('an interrupted attempt does not turn a successful retry into a failure or 
   const initial = task('a', 'interrupted');
   expect(subagentStatus(initial).tone).toBe('danger');
   const retry = { ...initial, callId: 'b', answerId: 'retry', state: 'completed' as const };
-  expect(summarizeSubagents([initial, retry], 'answer', calls)).toMatchObject({
+  expect(summarizeSubagents([initial, retry], 'answer', [initial, retry])).toMatchObject({
     total: 1,
+    completed: 1,
     active: 0,
     incomplete: false,
   });
-  expect(summarizeSubagents([initial, retry], 'answer', new Set(['a']))).toMatchObject({
+  expect(summarizeSubagents([initial, retry], 'answer', [initial])).toMatchObject({
     total: 1,
+    completed: 0,
     active: 0,
     incomplete: true,
   });
@@ -84,7 +97,8 @@ test('an interrupted attempt does not turn a successful retry into a failure or 
 
 test('stopped work leaves no running count or stale confirmation', () => {
   const stopped = task('a', 'stopped');
-  expect(summarizeSubagents([stopped], 'answer', calls, stopped)).toMatchObject({
+  expect(summarizeSubagents([stopped], 'answer', [stopped], stopped)).toMatchObject({
+    completed: 0,
     active: 0,
     stopped: true,
     current: undefined,

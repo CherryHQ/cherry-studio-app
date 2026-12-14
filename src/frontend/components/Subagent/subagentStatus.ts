@@ -43,25 +43,40 @@ export function subagentStatus(task: SubagentActivity, waiting?: SubagentActivit
   } as const;
 }
 
-// Tool IDs can repeat in other answers. A retry in this answer replaces the previous outcome.
+type SubagentCall = {
+  callId: string;
+  id?: string;
+  state?: SubagentActivity['state'];
+};
+
+// Use the stored run when available. Copied answers only retain the tool receipts.
 export function summarizeSubagents(
   tasks: readonly SubagentActivity[],
   originId: string,
-  callIds: ReadonlySet<string>,
+  calls: readonly SubagentCall[],
   waiting?: SubagentActivity,
 ) {
-  const latest = new Map<string, SubagentActivity>();
+  const byCall = new Map<string, SubagentActivity>();
   for (const task of tasks) {
-    if (task.originId === originId && callIds.has(task.callId)) latest.set(task.id, task);
+    if (task.originId === originId) byCall.set(task.callId, task);
+  }
+  const latest = new Map<string, SubagentCall>();
+  for (const call of calls) {
+    const run = byCall.get(call.callId) ?? call;
+    latest.set(run.id ?? `call:${run.callId}`, run);
   }
   const visible = [...latest.values()];
-  const active = visible.filter(isActiveSubagentRun);
-  const attention = active.find((task) => task.answerId === waiting?.answerId);
+  const completed = visible.filter((task) => task.state === 'completed').length;
+  const active = visible.filter(({ state }) => state && isActiveSubagentRun({ state }));
+  const attention =
+    waiting && active.find((task) => byCall.get(task.callId)?.answerId === waiting.answerId);
+  const current = attention ?? (active.length === 1 ? active[0] : undefined);
   return {
     active: active.length,
+    completed,
     total: visible.length,
-    current: attention ?? (active.length === 1 ? active[0] : undefined),
-    incomplete: visible.some((task) => task.state !== 'completed'),
+    current: current && byCall.get(current.callId),
+    incomplete: completed !== visible.length,
     stopped: visible.length > 0 && visible.every((task) => task.state === 'stopped'),
   };
 }

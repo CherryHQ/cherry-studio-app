@@ -99,7 +99,11 @@ jest.mock('@cherrystudio/ui/components', () => {
     InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
     RadioGroup: jest.requireActual('@cherrystudio/ui/components').RadioGroup,
     Button: jest.requireActual('@cherrystudio/ui/components').Button,
-    MessagePart: { Detail: View },
+    MessagePart: {
+      Detail: ({ children, footer }: PropsWithChildren<{ footer?: React.ReactNode }>) =>
+        createElement(View, null, children, footer),
+      Placeholder: ({ label }: { label: string }) => createElement(Text, null, label),
+    },
     ContentState: {
       Empty: ({ title }: { title: string }) => createElement(Text, { testID: 'empty' }, title),
       Error: ({
@@ -715,18 +719,66 @@ it('keeps the child question step and typed answers while both observations refr
   expect(queryByTestID('user-question-dock')).toHaveLength(0);
 });
 
+it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
+  const onClose = jest.fn();
+  const onStop = jest.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined);
+  await act(async () => {
+    renderer = create(<SubagentDetail task={mockChild} onClose={onClose} onStop={onStop} />);
+  });
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    const press = findPressableByTestID('subagent-stop').props.onPress;
+    press();
+    press();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(findByTestID('subagent-stop-error')).toBeDefined();
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(2);
+  expect(queryByTestID('subagent-stop-error')).toHaveLength(0);
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  expect(findByTestID('subagent-stop').props.disabled).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('allows stopping queued work before a private answer exists', async () => {
+  const onStop = jest.fn().mockResolvedValue(undefined);
+  const task = { ...mockChild, state: 'queued' as const, hasAnswer: false };
+  await act(async () => {
+    renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={onStop} />);
+  });
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+});
+
 it.each(['failed', 'stopped'] as const)(
   'shows %s before admission without loading a missing chat',
   async (state) => {
     const task = { ...mockChild, state, hasAnswer: false };
     await act(async () => {
-      renderer = create(<SubagentDetail task={task} onClose={jest.fn()} />);
+      renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={jest.fn()} />);
     });
+    expect(queryByTestID('subagent-stop')).toHaveLength(0);
     expect(mockAnswers).toHaveBeenLastCalledWith(undefined);
     expect(findByTestID('empty')).toBeDefined();
     expect(queryByTestID('interaction-error-state')).toHaveLength(0);
     await act(async () => {
-      renderer.update(<SubagentDetail task={{ ...task, hasAnswer: true }} onClose={jest.fn()} />);
+      renderer.update(
+        <SubagentDetail
+          task={{ ...task, hasAnswer: true }}
+          onClose={jest.fn()}
+          onStop={jest.fn()}
+        />,
+      );
     });
     expect(mockAnswers).toHaveBeenLastCalledWith(task.id);
     expect(findByTestID('interaction-retry-action')).toBeDefined();

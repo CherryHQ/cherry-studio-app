@@ -1,10 +1,11 @@
 import {
   deriveToolGroupSummary,
-  hasIncompleteSubagentReceipt,
   incompleteSubagentState,
   isSubagentToolPart,
+  subagentProgress,
   type ToolMessagePart,
 } from '@/frontend/components/Message/parts/tools/toolPartState';
+import { summarizeSubagents } from '@/frontend/components/Subagent/subagentStatus';
 import {
   AgentMessageViewSchema,
   AgentToolResultSchema,
@@ -122,11 +123,17 @@ describe('agentMessageProjection', () => {
     const other = copiedReceipt('interrupted', { id: 'b' });
     const large = copiedReceipt('failed', { id: 'a', deferred: true });
     const legacyRetry = copiedReceipt('completed', { retryId: 'a', deferred: true });
-    expect(hasIncompleteSubagentReceipt([first, retried])).toBe(false);
-    expect(hasIncompleteSubagentReceipt([first, other, retried])).toBe(true);
-    expect(hasIncompleteSubagentReceipt([retried, first])).toBe(true);
-    expect(hasIncompleteSubagentReceipt([large, legacyRetry])).toBe(false);
-    expect(hasIncompleteSubagentReceipt([copiedReceipt('failed'), retried])).toBe(true);
+    const progress = (...calls: ToolMessagePart[]) =>
+      summarizeSubagents([], 'copied', calls.map(subagentProgress));
+    expect(progress(first, retried)).toMatchObject({ completed: 1, total: 1, incomplete: false });
+    expect(progress(first, other, retried)).toMatchObject({
+      completed: 1,
+      total: 2,
+      incomplete: true,
+    });
+    expect(progress(retried, first).incomplete).toBe(true);
+    expect(progress(large, legacyRetry).incomplete).toBe(false);
+    expect(progress(copiedReceipt('failed'), retried).incomplete).toBe(true);
   });
 
   test('parses the web tool envelope once when projecting the tool and its links', () => {

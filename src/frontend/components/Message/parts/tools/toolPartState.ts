@@ -88,20 +88,21 @@ export function incompleteSubagentState(part: ToolMessagePart) {
   if (state === 'failed' || state === 'interrupted' || state === 'stopped') return state;
 }
 
-export function hasIncompleteSubagentReceipt(parts: readonly ToolMessagePart[]) {
-  const incomplete = new Set<string>();
-  for (const part of parts) {
-    if (part.state !== 'output-available' || !isRecord(part.output)) continue;
-    // Older summaries can lack an ID. The retry input identifies its task in that case.
-    const id = part.output.id ?? (isRecord(part.input) ? part.input.id : undefined);
-    if (incompleteSubagentState(part)) {
-      if (typeof id !== 'string' || !id) return true;
-      incomplete.add(id);
-    } else if (part.output.state === 'completed' && typeof id === 'string') {
-      incomplete.delete(id);
-    }
-  }
-  return incomplete.size > 0;
+export function subagentProgress(part: ToolMessagePart) {
+  const output =
+    part.state === 'output-available' && isRecord(part.output) ? part.output : undefined;
+  // A retry can identify an earlier task before its own receipt arrives.
+  const id = output?.id ?? (isRecord(part.input) ? part.input.id : undefined);
+  const state =
+    output?.state === 'completed'
+      ? 'completed'
+      : (incompleteSubagentState(part) ??
+        (getToolDisplayState(part) === 'running' ? 'running' : undefined));
+  return {
+    callId: part.toolCallId,
+    id: typeof id === 'string' && id ? id : undefined,
+    state,
+  } as const;
 }
 
 export function isWebSearchToolPart(part: ToolMessagePart) {

@@ -5,39 +5,43 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { subagentStatus, summarizeSubagents, useSubagents } from '@/frontend/components/Subagent';
+import type { MessageStatus } from '@/shared/data/types/message';
 
-import { getToolActivityTitle } from './toolActivityTitle';
 import { ToolGroupPart } from './ToolGroupPart';
-import { hasIncompleteSubagentReceipt, type ToolMessagePart } from './toolPartState';
+import { subagentProgress, type ToolMessagePart } from './toolPartState';
 
 export function SubagentProcess({
   messageId,
   tools,
-  streaming,
-  stopped,
-  defaultExpanded,
+  messageStatus,
+  autoCollapse,
   otherActivity,
   children,
 }: {
   messageId: string;
   tools: readonly ToolMessagePart[];
-  streaming: boolean;
-  stopped: boolean;
-  defaultExpanded: boolean;
+  messageStatus: MessageStatus;
+  autoCollapse: boolean;
   otherActivity?: ToolMessagePart;
   children: () => ReactNode;
 }) {
   const { t } = useTranslation();
   const { tasks, waiting } = useSubagents();
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [userExpanded, setExpanded] = useState<boolean>();
   const preservePosition = useMessageListDisclosureToggle();
-  const summary = summarizeSubagents(
-    tasks,
-    messageId,
-    new Set(tools.map((tool) => tool.toolCallId)),
-    waiting,
-  );
-  const current = summary.current;
+  const summary = summarizeSubagents(tasks, messageId, tools.map(subagentProgress), waiting);
+  const stopped = messageStatus === 'paused' || summary.stopped;
+  const running = messageStatus === 'pending' && summary.active > 0;
+  const complete =
+    !stopped &&
+    messageStatus !== 'error' &&
+    !summary.incomplete &&
+    tools.every((tool) => tool.state === 'output-available');
+  const defaultExpanded = !autoCollapse || !complete;
+  // A manual toggle lasts until the next change of the automatic disclosure state.
+  if (userExpanded === defaultExpanded) setExpanded(undefined);
+  const expanded = userExpanded ?? defaultExpanded;
+
   if (otherActivity && !summary.active)
     return (
       <ToolGroupPart
@@ -50,36 +54,18 @@ export function SubagentProcess({
         {expanded ? children() : null}
       </ToolGroupPart>
     );
-  let title = t('chat.process.processing');
+  const title = t('chat.subagent.progress', { completed: summary.completed, count: summary.total });
   let statusText: string | undefined;
   let tone: 'default' | 'warning' = 'default';
-  if (stopped || (!streaming && summary.stopped)) {
-    title = t('chat.message.stopped');
-  } else if (current && streaming) {
-    const status = subagentStatus(current, waiting);
-    title = current.description;
+  if (stopped) {
+    statusText = t('chat.message.stopped');
+  } else if (running && summary.current) {
+    const status = subagentStatus(summary.current, waiting);
     statusText = t(status.label);
     if (status.tone === 'warning') tone = 'warning';
-  } else if (streaming && summary.active) {
-    title = t('chat.subagent.running', { count: summary.active });
-  } else if (
-    !streaming &&
-    (summary.incomplete ||
-      tools.some((tool) => tool.state === 'output-error' || tool.state === 'output-denied') ||
-      (!summary.total && hasIncompleteSubagentReceipt(tools)))
-  ) {
-    title = t('chat.subagent.incomplete');
+  } else if (!running && summary.incomplete) {
+    statusText = t('chat.subagent.incomplete');
     tone = 'warning';
-  } else if (!summary.total) {
-    const first = tools[0]!;
-    title =
-      tools.length === 1
-        ? (getToolActivityTitle(first, t) ?? t('chat.subagent.title'))
-        : t('chat.subagent.title');
-    if (!streaming && tools.every((tool) => tool.state === 'output-available'))
-      statusText = t('chat.process.processed');
-  } else if (!streaming) {
-    title = t('chat.subagent.completed', { count: summary.total });
   }
   return (
     <MessagePart.ToolGroup
@@ -87,7 +73,7 @@ export function SubagentProcess({
       icon={ListChecksIcon}
       onDisclosureToggle={preservePosition}
       onExpandedChange={setExpanded}
-      state={streaming && !stopped ? 'running' : 'complete'}
+      state={running ? 'running' : 'complete'}
       statusText={statusText}
       statusTone={tone}
       testID="subagent-process"

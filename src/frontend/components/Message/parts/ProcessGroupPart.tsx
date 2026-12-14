@@ -132,8 +132,8 @@ export const ProcessGroupPart = memo(
     if (delegated.length)
       return (
         <SubagentProcess
-          key={isAutoCollapseEnabled && !isStreaming ? 'settled' : 'live'}
-          defaultExpanded={!isAutoCollapseEnabled}
+          key={message.id}
+          autoCollapse={isAutoCollapseEnabled}
           otherActivity={
             isStreaming
               ? tools.findLast(
@@ -146,8 +146,7 @@ export const ProcessGroupPart = memo(
           }
           tools={delegated}
           messageId={message.id}
-          streaming={isStreaming}
-          stopped={message.status === 'paused'}
+          messageStatus={message.status}
         >
           {() => items.map(renderItem)}
         </SubagentProcess>

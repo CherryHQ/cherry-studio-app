@@ -30,6 +30,7 @@ export function useSubagents() {
 export type SubagentDetailProps = {
   task: SubagentActivity;
   onClose: () => void;
+  onStop: () => Promise<void>;
 };
 
 export function SubagentProvider({
@@ -92,8 +93,13 @@ export function SubagentProvider({
   return (
     <Subagents value={value}>
       {children}
-      {detail ? (
-        <Detail key={detail.answerId} task={detail} onClose={() => setSelected(undefined)} />
+      {detail && sessionId && service ? (
+        <Detail
+          key={detail.answerId}
+          task={detail}
+          onClose={() => setSelected(undefined)}
+          onStop={() => service.stopTask(sessionId, detail.id, detail.answerId)}
+        />
       ) : null}
     </Subagents>
   );

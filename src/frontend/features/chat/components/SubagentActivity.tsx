@@ -1,4 +1,11 @@
-import { Button, ContentState, MessagePart } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  MessagePart,
+  NoticeLine,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,6 +15,7 @@ import {
   useSubagents,
   subagentStatus,
 } from '@/frontend/components/Subagent';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
 import { useAgentAnswers, useAgentChatClient, useAgentSessionState } from '../runtime';
 import { createLocalConversationProjector } from '../runtime/localConversationView';
@@ -55,7 +63,7 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
 }
 
 // Read only this answer. Navigating to the private conversation would replace the user's draft.
-export function SubagentDetail({ task, onClose }: SubagentDetailProps) {
+export function SubagentDetail({ task, onClose, onStop }: SubagentDetailProps) {
   const { t } = useTranslation();
   const { waiting } = useSubagents();
   const ids = useMemo(() => [task.answerId], [task.answerId]);
@@ -65,16 +73,55 @@ export function SubagentDetail({ task, onClose }: SubagentDetailProps) {
   );
   const answer = answers.get(task.answerId);
   const status = subagentStatus(task, waiting);
+  const { run, isRunning } = useAsyncAction();
+  const [stopResult, setStopResult] = useState<'requested' | 'failed'>();
+  const stopping = task.state === 'stopping' || isRunning || stopResult === 'requested';
+  const needsResponse =
+    task.state === 'running' && waiting?.answerId === task.answerId && !stopping;
+
+  async function stop() {
+    if (stopping || !status.active) return;
+    const result = await run(onStop);
+    if (result.status === 'completed') setStopResult('requested');
+    if (result.status === 'failed') setStopResult('failed');
+  }
+
+  let footer;
+  if (status.active) {
+    footer = (
+      <ContentStack gap="compact">
+        {needsResponse ? (
+          <Button onPress={onClose} testID="subagent-respond">
+            {t('chat.subagent.respond')}
+          </Button>
+        ) : null}
+        {stopResult === 'failed' && !stopping ? (
+          <NoticeLine
+            testID="subagent-stop-error"
+            tone="danger"
+            text={t('chat.subagent.stopFailed')}
+          />
+        ) : null}
+        <Button
+          disabled={stopping}
+          loading={stopping}
+          onPress={stop}
+          testID="subagent-stop"
+          variant="destructive-outline"
+        >
+          {stopping ? t('chat.subagent.stopping') : t('chat.subagent.stopTask')}
+        </Button>
+      </ContentStack>
+    );
+  } else if (task.state === 'stopped' && answer) {
+    footer = <Typography.Caption>{t('chat.message.stopped')}</Typography.Caption>;
+  }
   return (
     <MessagePart.Detail
       title={task.description}
       onClose={onClose}
       testID="subagent-detail"
-      footer={
-        waiting?.answerId === task.answerId ? (
-          <Button onPress={onClose}>{t('chat.subagent.respond')}</Button>
-        ) : undefined
-      }
+      footer={footer}
     >
       {answer ? (
         <AssistantMessage message={answer} />
