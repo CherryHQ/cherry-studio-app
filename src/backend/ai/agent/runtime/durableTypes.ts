@@ -32,14 +32,63 @@ export const DURABLE_IMAGE_TOOL_NAME = 'cherry_generate_image';
 /** Built-in user-question capability whose pause/resume lifecycle Pi can persist durably. */
 export const DURABLE_QUESTION_TOOL_NAME = 'ask_user_question';
 
+const OPAQUE_ZOD_PATH_CONTAINERS = new Set([
+  'input',
+  'output',
+  'metadata',
+  'paramValues',
+  'translations',
+  'raw',
+]);
+const SAFE_ZOD_PATH_SEGMENT = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
+const SAFE_ZOD_ISSUE_CODE = /^[a-z0-9_]{1,32}$/;
+
+/** Extract bounded, value-free schema paths and issue codes for diagnostic logs and traces. */
+function summarizeZodIssues(cause: unknown): string | undefined {
+  if (!cause || typeof cause !== 'object' || !('issues' in cause)) return undefined;
+  const issues = (cause as { issues?: unknown }).issues;
+  if (!Array.isArray(issues) || issues.length === 0) return undefined;
+  const summaries: string[] = [];
+  for (const issue of issues.slice(0, 3)) {
+    if (!issue || typeof issue !== 'object') continue;
+    const { code, path } = issue as { code?: unknown; path?: unknown };
+    if (typeof code !== 'string' || !SAFE_ZOD_ISSUE_CODE.test(code)) continue;
+    const segments: string[] = [];
+    let opaque = false;
+    if (Array.isArray(path)) {
+      for (const segment of path.slice(0, 8)) {
+        if (typeof segment === 'number' && Number.isInteger(segment) && segment >= 0) {
+          segments.push(String(segment));
+          continue;
+        }
+        if (opaque) {
+          segments.push('_');
+          continue;
+        }
+        if (typeof segment === 'string' && SAFE_ZOD_PATH_SEGMENT.test(segment)) {
+          segments.push(segment);
+          if (OPAQUE_ZOD_PATH_CONTAINERS.has(segment)) opaque = true;
+        } else {
+          segments.push('_');
+        }
+      }
+    }
+    const field = segments.length > 0 ? segments.join('.') : 'root';
+    summaries.push(`${field}:${code}`);
+  }
+  return summaries.length > 0 ? summaries.join('|').slice(0, 160) : undefined;
+}
+
 /** Durable lane payload or configuration failed schema validation and must be isolated. */
 export class RuntimeCorruptLaneError extends Error {
   readonly lane?: RuntimeLane;
+  readonly schemaIssue?: string;
 
   constructor(message: string, options?: { lane?: RuntimeLane; cause?: unknown }) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'RuntimeCorruptLaneError';
     this.lane = options?.lane;
+    this.schemaIssue = summarizeZodIssues(options?.cause);
   }
 }
 

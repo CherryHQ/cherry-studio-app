@@ -3442,7 +3442,8 @@ export class DurableAgentHost implements AgentProtocol {
         try {
           // Pi has already settled and will not deliver this result again to the live observer.
           await this.persistTurn(turn).catch((error: unknown) => {
-            if (isStorageOutOfMemoryError(error)) throw error;
+            if (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError)
+              throw error;
             return this.persistTurn(turn);
           });
           const execution = this.sessionExecutions.get(sessionId);
@@ -3457,7 +3458,10 @@ export class DurableAgentHost implements AgentProtocol {
         }
       })
       .catch(async (error: unknown) => {
-        if (isStorageOutOfMemoryError(error) && !this.controller.signal.aborted) {
+        if (
+          (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError) &&
+          !this.controller.signal.aborted
+        ) {
           await this.isolateInvalidSession(turn.identity, error, 'ai.settlement');
           return;
         }
@@ -3804,14 +3808,34 @@ export class DurableAgentHost implements AgentProtocol {
       this.settle(turn, state);
       return;
     }
+    const { sessionId, requestId } = turn.identity;
+    const isolateProjectionFailure = (error: unknown) => {
+      if (!(error instanceof RuntimeCorruptLaneError)) throw error;
+      void this.isolateInvalidSession(state.lane, error, 'ai.observe').catch((detachError) => {
+        logger.warn('Could not detach the failed Agent observation', detachError as Error, {
+          sessionId,
+        });
+      });
+    };
     if (turn.status === 'queued') {
-      if (this.isCurrentPresentation(state) && turn.metadata.steer === true) this.publishRows(turn);
+      if (this.isCurrentPresentation(state) && turn.metadata.steer === true) {
+        try {
+          this.publishRows(turn);
+        } catch (error) {
+          isolateProjectionFailure(error);
+        }
+      }
       return;
     }
 
-    const { sessionId, requestId } = turn.identity;
     if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
-    const view = projectDurableHostTurn(turn);
+    let view: ReturnType<typeof projectDurableHostTurn>;
+    try {
+      view = projectDurableHostTurn(turn);
+    } catch (error) {
+      isolateProjectionFailure(error);
+      return;
+    }
     if (view.assistant) this.saveCompletedParts(turn, view.assistant, state);
     if (!this.isCurrentPresentation(state)) return;
 
@@ -4399,7 +4423,7 @@ export class DurableAgentHost implements AgentProtocol {
       })
       .catch(async (error: unknown) => {
         if (this.storageOutOfMemory) throw storageUnavailableError();
-        if (isStorageOutOfMemoryError(error)) {
+        if (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError) {
           await this.isolateInvalidSession(runtimeLane(sessionId), error, 'ai.admission');
           throw recoveryFailureError();
         }

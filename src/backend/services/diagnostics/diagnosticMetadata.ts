@@ -118,6 +118,7 @@ const TRACE_FIELDS = new Set([
   'error.provider.code',
   'error.provider.type',
   'error.provider.param',
+  'error.schema.issue',
   'cherry.gateway.request_id',
   'error.product_reason',
   'error.origin',

@@ -536,6 +536,7 @@ export function projectPiTurn(options: {
   }
 
   function appendToolCall(id: string, call: ToolCall, streaming: boolean) {
+    const fallbackName = call.name.trim().length > 0 ? call.name : 'unknown_tool';
     const binding = stored.tools.find(
       (tool) =>
         tool.providerName ===
@@ -557,11 +558,11 @@ export function projectPiTurn(options: {
       id,
       type: 'tool',
       toolCallId: call.id,
-      toolRef: target?.ref ?? { source: 'meta', name: call.name },
+      toolRef: target?.ref ?? { source: 'meta', name: fallbackName },
       // Code Mode keeps its own name so the transcript tells it from stored run_js results.
       providerName:
-        call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? call.name),
-      displayName: target?.displayName ?? call.name,
+        call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? fallbackName),
+      displayName: target?.displayName ?? fallbackName,
       state: streaming
         ? 'input-streaming'
         : approvalId

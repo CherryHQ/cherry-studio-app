@@ -148,6 +148,7 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       'error.provider.code': provider.providerCode,
       'error.provider.type': provider.providerType,
       'error.provider.param': provider.parameter,
+      'error.schema.issue': typeof source.schemaIssue === 'string' ? source.schemaIssue : undefined,
       'error.product_reason': productReason?.success ? productReason.data : undefined,
       'error.origin': typeof origin === 'string' ? origin : undefined,
       'error.retryable': typeof source.retryable === 'boolean' ? source.retryable : undefined,

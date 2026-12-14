@@ -1,5 +1,5 @@
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
-import { sanitizeTraceAttributes } from '@/backend/utils/diagnosticTrace';
+import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
@@ -864,3 +864,33 @@ test.each([
     });
   },
 );
+
+test('projects value-free error.schema.issue facts through trace and log boundaries', () => {
+  const corrupt = {
+    name: 'RuntimeCorruptLaneError',
+    schemaIssue: 'toolRef.name:too_small|input._:invalid_type',
+  };
+  const attrs = traceErrorAttributes(corrupt);
+  expect(attrs).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error: corrupt, operation: 'ai.reconcile', reasonCode: 'invalid_reservation' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+
+  // Free text or credential-like payloads must never pass through error.schema.issue.
+  expect(
+    traceErrorAttributes({ name: 'RuntimeCorruptLaneError', schemaIssue: 'Bearer secret token' }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});

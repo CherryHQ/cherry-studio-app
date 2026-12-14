@@ -187,6 +187,61 @@ describe('Pi turn projection', () => {
     }
   });
 
+  test.each(['', '   '])(
+    'normalizes an empty provider tool call name %j so host projection stays valid',
+    (emptyName) => {
+      const hostMetadata = piSubmissionMetadata(
+        {
+          requestId: 'request-empty-tool',
+          turnId: 'turn-empty-tool',
+          userMessageId: 'user-1',
+          assistantMessageId: 'assistant-1',
+          createdAt: 1_000,
+          input: [{ type: 'text', text: 'Question' }],
+          metadata: {
+            userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+            inferenceSnapshot: {
+              version: 1,
+              model: {
+                uniqueModelId: 'provider::model',
+                providerId: 'provider',
+                modelId: 'model',
+                name: 'Model',
+              },
+              parameters: {},
+              tools: [],
+            },
+            referencedFileEntryIds: [],
+            hasHistoryBeforeActiveTurn: false,
+          },
+        },
+        [],
+      );
+      const turn = projectTerminal(
+        {
+          ...call('', 2_000),
+          content: [{ type: 'toolCall', id: 'call-empty', name: emptyName, arguments: {} }],
+          stopReason: 'toolUse',
+        },
+        { metadata: hostMetadata },
+      );
+      expect(turn.parts).toEqual([
+        expect.objectContaining({
+          type: 'tool',
+          toolRef: { source: 'meta', name: 'unknown_tool' },
+          providerName: 'unknown_tool',
+          displayName: 'unknown_tool',
+        }),
+      ]);
+      const projected = projectDurableHostTurn(turn);
+      expect(projected.assistant?.parts[0]).toMatchObject({
+        type: 'dynamic-tool',
+        toolRef: { source: 'meta', name: 'unknown_tool' },
+        toolName: 'unknown_tool',
+      });
+    },
+  );
+
   test('keeps coalesced input placeholders without an answer entry completed', () => {
     const turn = projectPiTurn({
       lane: { sessionId: 'session', slot: 0 },

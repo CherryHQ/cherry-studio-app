@@ -4405,6 +4405,58 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
+  test('isolates a live turn that fails host schema projection during present or settlement without crashing the observer', async () => {
+    for (const phase of ['present', 'settle'] as const) {
+      const state = fixture();
+      const active = await state.reserve('running');
+      const events: unknown[] = [];
+      await state.host.initialize();
+      try {
+        const observation = await state.host.observeSession(state.sessionId, (event) => {
+          events.push(event);
+        });
+        const corruptTurn: RuntimeDurableTurn = {
+          ...active,
+          status: phase === 'present' ? 'running' : 'completed',
+          metadata: {},
+        };
+        expect(() => state.emit(corruptTurn)).not.toThrow();
+        await settle();
+        expect(events).toContainEqual({ type: 'runtime.failed', reason: 'session-isolated' });
+        await expect(async () =>
+          state.host.submitMessage({
+            sessionId: state.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Follow-up after isolation' }],
+          }),
+        ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+        observation.unsubscribe();
+      } finally {
+        await state.host.close();
+      }
+    }
+  });
+
+  test('isolates a corrupt unsettled reservation during submitMessage with SESSION_RECOVERY_FAILED instead of leaking raw RuntimeCorruptLaneError', async () => {
+    const state = fixture();
+    const unreadable = await state.reserve();
+    unreadable.metadata = {};
+    await state.host.initialize();
+    try {
+      await expect(
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Try sending on corrupt session' }],
+        }),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('keeps storage failures fatal while reconciling startup reservations', async () => {
     const state = fixture();
     await state.reserve();
