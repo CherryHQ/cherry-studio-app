@@ -283,6 +283,7 @@ const CONTINUATION_USAGE_DIAGNOSTIC = 'cherry.continuation-usage';
 export function withPiContinuationUsage(
   message: AssistantMessage,
   lastUsage: Usage,
+  lastContentOffset?: number,
 ): AssistantMessage {
   return {
     ...message,
@@ -292,10 +293,59 @@ export function withPiContinuationUsage(
       {
         type: CONTINUATION_USAGE_DIAGNOSTIC,
         timestamp: Date.now(),
-        details: piDurableUsage(message.usage) as JsonObject,
+        details: {
+          ...piDurableUsage(message.usage),
+          ...(lastContentOffset !== undefined && Number.isInteger(lastContentOffset)
+            ? { lastContentOffset }
+            : {}),
+        } as JsonObject,
       },
     ],
   };
+}
+
+function continuationContentOffset(message: AssistantMessage): number {
+  const details = message.diagnostics?.find(
+    ({ type }) => type === CONTINUATION_USAGE_DIAGNOSTIC,
+  )?.details;
+  if (
+    details &&
+    typeof details === 'object' &&
+    !Array.isArray(details) &&
+    typeof details.lastContentOffset === 'number' &&
+    Number.isInteger(details.lastContentOffset) &&
+    details.lastContentOffset >= 0
+  ) {
+    return details.lastContentOffset;
+  }
+  return 0;
+}
+
+/**
+ * Mirrors frontend `findResultTextStartIndex`: only non-whitespace text after the last visible
+ * tool call or visible reasoning block renders in the assistant message body instead of collapsing
+ * into the process group. For `pause_turn` continuations, only blocks from the final request count.
+ */
+function hasTrailingAnswerText(
+  message: AssistantMessage,
+  web: ReturnType<typeof readPiWebResult>,
+  minContentIndex = 0,
+): boolean {
+  for (let index = message.content.length - 1; index >= minContentIndex; index -= 1) {
+    if (index === web?.replayIndex) continue;
+    const block = message.content[index];
+    if (!block) continue;
+    if (block.type === 'text') {
+      const text = web?.texts.find((item) => item.contentIndex === index)?.text ?? block.text;
+      if (/\S/u.test(text)) return true;
+      continue;
+    }
+    if (block.type === 'thinking' && !/\S/u.test(block.thinking)) {
+      continue;
+    }
+    return false;
+  }
+  return false;
 }
 
 function responseUsage(message: AssistantMessage, measured: RuntimeUsage): RuntimeUsage {
@@ -400,6 +450,7 @@ function prepareAssistant(message: AssistantMessage) {
   });
   return {
     blocks,
+    hasTrailingAnswerText: hasTrailingAnswerText(message, web, continuationContentOffset(message)),
     terminalError,
     web,
     measured,
@@ -599,9 +650,7 @@ export function projectPiTurn(options: {
     const web = prepared ? prepared.web : readPiWebResult(message);
     if (prepared) {
       lastCommittedAssistant = message;
-      lastCommittedAssistantHasText = prepared.blocks.some(
-        (block) => block.type === 'text' && /\S/u.test(block.text),
-      );
+      lastCommittedAssistantHasText = prepared.hasTrailingAnswerText;
       const { measured, billed } = prepared;
       if ((measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
       for (const key of Object.keys(billed) as (keyof RuntimeUsage)[])

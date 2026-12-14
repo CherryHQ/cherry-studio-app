@@ -346,7 +346,9 @@ async function* webStream(
           lastUsage = event.message.usage;
           break;
         }
-        const complete = previous ? withPiContinuationUsage(message, event.message.usage) : message;
+        const complete = previous
+          ? withPiContinuationUsage(message, event.message.usage, previous.content.length)
+          : message;
         const settled = web?.settle(complete) ?? complete;
         if (web?.contentFiltered) yield { type: 'error', reason: 'error', error: settled };
         else yield { ...event, message: settled };
