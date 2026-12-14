@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import type { BrandIconSource } from '../../icons/types';
+import type { BrandIconSource, IconSource } from '../../icons/types';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { Image, type ImageProps, type ImageSource } from '../image';
 import { Typography } from '../typography';
@@ -198,7 +198,29 @@ function BrandTile({ glyph: Glyph, artwork, scale = 0.6, size = 'default' }: Bra
   );
 }
 
+function InlineMark({
+  artwork,
+  recyclingKey,
+  rounded,
+}: {
+  artwork: IconSource;
+  recyclingKey: string;
+  rounded?: boolean;
+}) {
+  const { theme } = useUniwind();
+  return (
+    <Image
+      cachePolicy="memory-disk"
+      className={rounded ? 'size-5 shrink-0 rounded-sm' : 'size-5 shrink-0'}
+      contentFit="contain"
+      recyclingKey={recyclingKey}
+      source={artwork[theme === 'dark' ? 'dark' : 'light']}
+    />
+  );
+}
+
 export const BrandAvatar = Object.assign(BrandFrame, {
+  InlineMark,
   Tile: BrandTile,
   Logo,
   Signature,

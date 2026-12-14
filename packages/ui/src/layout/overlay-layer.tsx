@@ -32,3 +32,12 @@ export function OverlayLayer({ children, hidden }: PropsWithChildren<{ hidden: b
     </View>
   );
 }
+
+/** Keep a hosted sheet above its route without stealing touches outside the sheet. */
+export function SheetLayer({ children }: PropsWithChildren) {
+  return (
+    <View className="absolute inset-0 z-60" pointerEvents="box-none">
+      {children}
+    </View>
+  );
+}

@@ -12,6 +12,7 @@ import { PageContainer } from '../../layout/page-container';
 import { useReadingWidthConstrained } from '../../layout/reading-frame';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn } from '../../utils';
+import { Button } from '../button';
 import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
 import { Library, LibraryItem } from './library';
@@ -259,4 +260,98 @@ function Browse({ bottomClearance, children, empty, header, testID }: CatalogBro
   );
 }
 
-export const Catalog = { Browse, Entry, Library, LibraryItem, List, Mark, Preview };
+function Heading({ children }: { children: string }) {
+  return (
+    <Text accessibilityRole="header" className="px-4 text-base font-medium text-muted-foreground">
+      {children}
+    </Text>
+  );
+}
+
+function Controls({ children }: { children: ReactNode }) {
+  return <View className="px-4 pt-2 pb-2">{children}</View>;
+}
+
+function Pagination({ children, loading }: { children: ReactNode; loading?: boolean }) {
+  return <View className={loading ? 'items-center py-6' : 'items-center py-4'}>{children}</View>;
+}
+
+function Retry({
+  children,
+  label,
+  onPress,
+}: {
+  children: string;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <View className="flex-row items-center gap-2 px-4 pb-2">
+      <Typography.Caption fit="remaining">{children}</Typography.Caption>
+      <Button onPress={onPress} size="inline" variant="ghost">
+        {label}
+      </Button>
+    </View>
+  );
+}
+
+function Details({ children, testID }: { children: ReactNode; testID?: string }) {
+  return (
+    <ScrollView
+      className="flex-1"
+      contentContainerClassName="gap-8 px-4 pt-6 pb-8"
+      contentInsetAdjustmentBehavior="never"
+      testID={testID}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+function Result({ title, description }: { title: string; description?: string }) {
+  return (
+    <View className="gap-0.5 py-3">
+      <Typography.Body>{title}</Typography.Body>
+      <Typography.Description numberOfLines={2}>{description}</Typography.Description>
+    </View>
+  );
+}
+
+function Issue({
+  title,
+  subject,
+  description,
+}: {
+  title: string;
+  subject?: string;
+  description?: string;
+}) {
+  return (
+    <View className="gap-0.5 border-t border-border-subtle pt-3">
+      <Typography.Compact emphasis="medium">{title}</Typography.Compact>
+      {subject ? (
+        <Typography.Caption format="code" selectable>
+          {subject}
+        </Typography.Caption>
+      ) : null}
+      {description ? <Typography.Caption>{description}</Typography.Caption> : null}
+    </View>
+  );
+}
+
+export const Catalog = {
+  Browse,
+  Controls,
+  Details,
+  Entry,
+  Heading,
+  Issue,
+  Library,
+  LibraryItem,
+  List,
+  Mark,
+  Pagination,
+  Preview,
+  Result,
+  Retry,
+};

@@ -45,7 +45,8 @@ export {
   useMessageListLiveTailVisible,
 } from './message-list-live-tail';
 export { useMessageListDisclosureToggle } from './message-list-disclosure';
-export { OverlayLayer, SideSafeFrame } from './overlay-layer';
+export { OverlayLayer, SheetLayer, SideSafeFrame } from './overlay-layer';
 export { PlaybackInsetProvider, usePlaybackInset } from './playback-inset';
 export { useImageBalanceInset } from './image-balance';
 export { useComposerPresentation } from './use-composer-presentation';
+export { ScreenCover } from './screen-cover';

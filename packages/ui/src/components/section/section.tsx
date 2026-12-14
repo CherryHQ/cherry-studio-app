@@ -13,6 +13,7 @@ import {
 import { Pressable, Text, View } from 'react-native';
 
 import { cn } from '../../utils';
+import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
 import { LockedTrigger } from '../locked/locked-trigger';
@@ -370,6 +371,7 @@ function SectionRoot({
   children,
   className,
   contentClassName,
+  padded,
   footer,
   title,
   variant = 'grouped',
@@ -403,6 +405,7 @@ function SectionRoot({
               : variant === 'card'
                 ? 'overflow-hidden rounded-2xl bg-card py-1'
                 : 'bg-transparent',
+          padded && 'p-4',
           contentClassName,
         )}
         style={{ borderCurve: 'continuous' }}
@@ -458,7 +461,81 @@ function Facts({ children, grouped }: { children: ReactNode; grouped?: boolean }
   );
 }
 
+function Block({ header, children }: { header: ReactNode; children: ReactNode }) {
+  const nested = useIsInLockedGroup();
+  return (
+    <View className={nested ? 'gap-1 pt-3' : 'gap-3'}>
+      <View className={nested ? 'px-4' : undefined}>{header}</View>
+      {children}
+    </View>
+  );
+}
+
+function Feedback({ children }: { children: ReactNode }) {
+  const nested = useIsInLockedGroup();
+  return <View className={nested ? 'px-4 py-3' : undefined}>{children}</View>;
+}
+
+const fieldLayouts = {
+  row: 'gap-4 px-4 pt-3 pb-2',
+  prompt: 'gap-3 p-4',
+  summary: 'gap-4 px-1',
+};
+function Fields({
+  children,
+  layout = 'row',
+}: {
+  children: ReactNode;
+  layout?: keyof typeof fieldLayouts;
+}) {
+  return <View className={fieldLayouts[layout]}>{children}</View>;
+}
+
+function Note({ children, caption }: { children: ReactNode; caption?: boolean }) {
+  return caption ? (
+    <Typography.Caption className="px-3" align="center">
+      {children}
+    </Typography.Caption>
+  ) : (
+    <Typography.Description className="px-3">{children}</Typography.Description>
+  );
+}
+
+function Callout({ children }: { children: ReactNode }) {
+  return <View className="gap-3 rounded-2xl bg-secondary p-5">{children}</View>;
+}
+
+function LeadingImage({ source }: Pick<ImageProps, 'source'>) {
+  return (
+    <Image cachePolicy="memory-disk" className="size-5" contentFit="contain" source={source} />
+  );
+}
+
+function Value({
+  children,
+  size,
+  tone = 'muted',
+}: {
+  children: ReactNode;
+  size?: 'body' | 'inherit';
+  tone?: 'muted' | 'default' | 'successContrast' | 'destructive';
+}) {
+  const Label = size === 'body' ? Typography.Body : Typography.Span;
+  return (
+    <Label fit="compress" align="right" tone={tone} numberOfLines={1}>
+      {children}
+    </Label>
+  );
+}
+
 export const Section = Object.assign(SectionRoot, {
+  Note,
+  LeadingImage,
+  Value,
+  Block,
+  Feedback,
+  Fields,
+  Callout,
   Facts,
   Header: SectionHeader,
   IdentityItem: SectionIdentityItem,

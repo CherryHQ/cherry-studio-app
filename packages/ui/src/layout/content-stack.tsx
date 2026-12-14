@@ -34,6 +34,7 @@ const distributions = {
 const sizes = {
   fill: 'flex-1',
   remaining: 'min-w-0 flex-1',
+  clipped: 'min-w-0 flex-1 overflow-hidden',
   viewport: 'min-h-0 flex-1',
   fixed: 'shrink-0',
   shrink: 'shrink',
@@ -44,6 +45,7 @@ const sizes = {
   contained: 'max-w-full',
   narrow: 'w-full max-w-xs',
   accessory: 'max-w-[45%] shrink',
+  pairedAccessory: 'min-w-0 max-w-[45%] shrink-0',
 };
 
 export type LayoutGap = keyof typeof layoutGaps;

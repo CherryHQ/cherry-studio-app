@@ -1,5 +1,5 @@
 import FileIcon from '@cherrystudio/app-icons/icons/file';
-import { FileCollection, FileTree, Glyph } from '@cherrystudio/ui/components';
+import { ArchiveList, FileCollection, FileTree, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
@@ -114,3 +114,29 @@ function Tree() {
 
 export const Browser: Story = { render: () => <Collection /> };
 export const TreeTargets: Story = { render: () => <Tree /> };
+
+export const RetainedFiles: Story = {
+  render: () => (
+    <ArchiveList
+      notice="Recently removed files"
+      data={['Notes.txt']}
+      keyExtractor={(name) => name}
+      renderItem={({ item }) => (
+        <ArchiveList.Item
+          title={item}
+          description="7 days left"
+          disabled={false}
+          actions={[
+            {
+              id: 'restore',
+              label: 'Restore',
+              accessibilityLabel: 'Restore Notes.txt',
+              onPress: fn(),
+            },
+          ]}
+          preview={<ArchiveList.Thumbnail folder={false} recyclingKey={item} />}
+        />
+      )}
+    />
+  ),
+};

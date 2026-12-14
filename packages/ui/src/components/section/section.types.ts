@@ -5,6 +5,7 @@ export type SectionProps = Omit<ViewProps, 'children'> & {
   children?: ReactNode;
   className?: string;
   contentClassName?: string;
+  padded?: boolean;
   footer?: ReactNode;
   title?: ReactNode;
   variant?: SectionVariant;

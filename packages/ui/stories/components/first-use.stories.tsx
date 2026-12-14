@@ -1,4 +1,5 @@
-import { FirstUse } from '@cherrystudio/ui/components';
+import { Button, SignInPage, ProgressPage, FirstUse } from '@cherrystudio/ui/components';
+import { fitProviderIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 
@@ -31,3 +32,24 @@ function Setup() {
 }
 
 export const WelcomeToStep: Story = { render: () => <Setup /> };
+
+const exampleLogo = fitProviderIcon(resolveProviderIcon('openai')!).light;
+export const SignIn: Story = {
+  render: () => (
+    <SignInPage title="Sign in" logo={exampleLogo} description="Connect to your account">
+      <Button>Continue</Button>
+    </SignInPage>
+  ),
+};
+export const Startup: Story = {
+  render: () => (
+    <ProgressPage
+      logo={exampleLogo}
+      title="Preparing"
+      description="Getting your workspace ready"
+      preparingLabel="Starting"
+      percent={62}
+      resumeHint="Progress is saved."
+    />
+  ),
+};
