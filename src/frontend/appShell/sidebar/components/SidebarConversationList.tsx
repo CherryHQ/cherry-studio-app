@@ -30,7 +30,6 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   type AgentRef,
@@ -284,7 +283,7 @@ function SidebarAgentGroup({
   const toggle = () => setExpanded((value) => !value);
   const disclosure = <DisclosureChevron expanded={expanded} />;
   return (
-    <View testID={`sidebar-agent-group-${agent.id}`}>
+    <ContentStack testID={`sidebar-agent-group-${agent.id}`}>
       <Drawer.Inset>
         {onSelect ? (
           <Inline>
@@ -364,7 +363,7 @@ function SidebarAgentGroup({
           ) : null}
         </DisclosureContent>
       </SidebarDisclosureExpanded>
-    </View>
+    </ContentStack>
   );
 }
 

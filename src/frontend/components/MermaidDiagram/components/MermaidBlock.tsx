@@ -1,10 +1,10 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import { Button, useToast, Glyph, WebSurface } from '@cherrystudio/ui/components';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useUniwind } from 'uniwind';
 
 import { useMermaidRender } from '../hooks/useMermaidRender';
 import { createMermaidViewerHandoff } from '../utils/mermaidViewerHandoff';
@@ -23,7 +23,7 @@ type MermaidBlockProps = {
 export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 
   if (result?.status === 'failed') return fallback;

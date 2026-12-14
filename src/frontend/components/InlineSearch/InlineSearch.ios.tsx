@@ -1,10 +1,8 @@
-import { useReadingWidthConstrained } from '@cherrystudio/ui/layout';
+import { useReadingWidthConstrained, useNativeSearchAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SearchBarCommands } from 'react-native-screens';
-
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import type { InlineSearchProps } from './InlineSearch.types';
 import { InlineSearchField } from './InlineSearchField';
@@ -22,7 +20,7 @@ export function InlineSearch(props: InlineSearchProps) {
 
 function NativeInlineSearch({ onChangeText, placeholder, value }: InlineSearchProps) {
   const { t } = useTranslation();
-  const [searchFieldTint, foregroundColor] = useThemeColor(['secondary-active', 'foreground']);
+  const appearance = useNativeSearchAppearance();
   const searchBarRef = useRef<SearchBarCommands | null>(null);
   const nativeValueRef = useRef<string | undefined>(undefined);
 
@@ -39,13 +37,7 @@ function NativeInlineSearch({ onChangeText, placeholder, value }: InlineSearchPr
 
   return (
     <Stack.SearchBar
-      allowToolbarIntegration={false}
-      autoCapitalize="none"
-      barTintColor={searchFieldTint}
-      // The field is the screen's only search affordance, so it stays put
-      // rather than scrolling away with the list.
-      hideWhenScrolling={false}
-      obscureBackground={false}
+      {...appearance}
       onCancelButtonPress={() => {
         nativeValueRef.current = '';
         onChangeText('');
@@ -57,9 +49,7 @@ function NativeInlineSearch({ onChangeText, placeholder, value }: InlineSearchPr
         onChangeText(nextValue);
       }}
       placeholder={placeholder ?? t('navigation.search')}
-      placement="stacked"
       ref={searchBarRef}
-      tintColor={foregroundColor}
     />
   );
 }

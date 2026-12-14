@@ -11,13 +11,13 @@ import {
   Glyph,
   Analytics,
 } from '@cherrystudio/ui/components';
+import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { useQuery } from '@/frontend/data';
 import type {
   AiUsageRecordFilters,
@@ -55,7 +55,7 @@ const PERIOD_LABELS = {
 export function AiUsageScreen() {
   const { i18n, t } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const headerHeight = useHeaderHeight();
+  const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const [range, setRange] = useState(() => usageRange('30d'));
   const [todayEnd, setTodayEnd] = useState(() => usageRange('today').to);
@@ -124,7 +124,7 @@ export function AiUsageScreen() {
 
   return (
     <>
-      <Analytics.Page topInset={resolveHeaderContentInset(headerHeight)} testID="ai-usage-content">
+      <Analytics.Page topInset={contentTopInset} testID="ai-usage-content">
         {!records ? (
           <Analytics.Controls>
             <Tabs

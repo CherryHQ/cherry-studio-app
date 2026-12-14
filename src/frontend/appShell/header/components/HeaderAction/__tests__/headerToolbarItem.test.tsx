@@ -10,10 +10,8 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 
 let mockIsLiquidGlassAvailable = true;
-jest.mock('@/frontend/utils/constants', () => ({
-  get isLiquidGlassAvailable() {
-    return mockIsLiquidGlassAvailable;
-  },
+jest.mock('@cherrystudio/ui/materials', () => ({
+  supportsLiquidGlass: () => mockIsLiquidGlassAvailable,
 }));
 
 const Icon = () => null;

@@ -1,10 +1,12 @@
 import { EdgeGuard } from '@cherrystudio/ui/materials';
 
 import { mainHeaderScreenOptions } from '../MainHeaderView.ios';
-jest.mock('@cherrystudio/ui/materials', () => ({ EdgeGuard: { Toolbar: () => null } }));
 jest.mock('expo-router', () => ({}));
 jest.mock('@/frontend/appShell/layout', () => ({}));
-jest.mock('@/frontend/utils/constants', () => ({ isLiquidGlassAvailable: false }));
+jest.mock('expo-glass-effect', () => ({
+  isLiquidGlassAvailable: () => false,
+  isGlassEffectAPIAvailable: () => false,
+}));
 jest.mock('../../../components/HeaderAction', () => ({}));
 jest.mock('../../MainHeaderAgentLabel', () => ({}));
 jest.mock('../../useMainHeaderActions', () => ({}));

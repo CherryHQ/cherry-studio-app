@@ -8,7 +8,7 @@ import {
   MessageFooter,
   PageControls,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -74,7 +74,7 @@ function AssistantMessageHeader({
           avatar={presentation.avatar}
           emoji={presentation.emoji}
           name={presentation.name}
-          size={24}
+          size={avatarMetrics.author}
           uri={presentation.avatarUri}
         />
       }
@@ -85,7 +85,7 @@ function AssistantMessageHeader({
         model
           ? {
               text: model.name,
-              icon: <ModelAvatar model={model} size={16} />,
+              icon: <ModelAvatar model={model} size={avatarMetrics.attribution} />,
               accessibilityLabel: t('chat.message.answeredBy', {
                 agent: presentation.name,
                 model: model.name,

@@ -1,14 +1,10 @@
 import { Transcript, useComposerExpansion } from '@cherrystudio/ui/components';
-import { useTranscriptInsets } from '@cherrystudio/ui/layout';
+import { useTranscriptInsets, useHeaderInset } from '@cherrystudio/ui/layout';
 import { TranscriptEdges } from '@cherrystudio/ui/materials';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { type ComponentProps, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { mainHeaderRowHeight } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
 import { useOptionalComposerPresentationSignals } from '@/frontend/components/Composer';
 import {
@@ -71,23 +67,23 @@ export function ChatTranscript({
   const { height: selectionFooterHeight } = useChatShareFooterHeight();
   const liveDockHeight = composer?.meta.compactDockHeight;
   const dockLift = composer?.meta.dockLift;
-  const scrollProgress = useSharedValue(1);
-  const reportedHeaderHeight = useHeaderHeight();
-  const { top } = useSafeAreaInsets();
+  const reportedHeaderHeight = useHeaderInset(useHeaderHeight(), 'overlay');
   const speechInset = useSpeechPlaybackInset();
-  const { bottomAccessoryHeight, visualBottomAccessoryHeight, contentTopInset } =
-    useTranscriptInsets({
-      reportedHeaderHeight: resolveHeaderContentInset(
-        reportedHeaderHeight,
-        top + mainHeaderRowHeight,
-      ),
-      topInsetOverride,
-      speechInset,
-      selectionFooterHeight: isSelecting ? selectionFooterHeight : undefined,
-      composerInset: composer?.meta.contentInset,
-      liveDockHeight,
-      dockLift,
-    });
+  const {
+    scrollProgress,
+    statusBarInset,
+    bottomAccessoryHeight,
+    visualBottomAccessoryHeight,
+    contentTopInset,
+  } = useTranscriptInsets({
+    reportedHeaderHeight,
+    topInsetOverride,
+    speechInset,
+    selectionFooterHeight: isSelecting ? selectionFooterHeight : undefined,
+    composerInset: composer?.meta.contentInset,
+    liveDockHeight,
+    dockLift,
+  });
   const { isCoverVisible, markListLoaded } = useMessageListInitialRenderGate({
     renderGateKey: list.dataKey,
     requiresInitialHistoryLayout: requiresInitialLayout,
@@ -147,7 +143,7 @@ export function ChatTranscript({
           bottomTestID="chat-transcript-bottom-scrim"
           bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
           contentTopInset={contentTopInset}
-          statusBarInset={top}
+          statusBarInset={statusBarInset}
         />
       ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (

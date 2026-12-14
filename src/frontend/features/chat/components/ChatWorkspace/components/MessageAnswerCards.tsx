@@ -1,4 +1,5 @@
 import { AnswerCarousel, ContentState, Typography } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -152,7 +153,13 @@ const AnswerCard = memo(function AnswerCard({
       accessibilityHint={t('chat.branch.read')}
       truncated={preview.isTruncated}
       avatar={
-        model ? <ModelAvatar model={model.model} provider={model.provider} size={16} /> : null
+        model ? (
+          <ModelAvatar
+            model={model.model}
+            provider={model.provider}
+            size={avatarMetrics.attribution}
+          />
+        ) : null
       }
       status={status === 'error' || status === 'pending' ? status : undefined}
       pendingLabel={pendingLabel}

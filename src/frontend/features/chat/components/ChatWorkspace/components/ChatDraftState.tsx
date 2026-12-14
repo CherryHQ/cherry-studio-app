@@ -6,7 +6,7 @@ import {
   Button,
   Typography,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -81,7 +81,7 @@ function DraftGreeting({
           avatar={assistantAvatar}
           emoji={assistantEmoji}
           name={assistantName}
-          size={48}
+          size={avatarMetrics.featured}
           uri={assistantAvatarUri}
         />
       ) : null}

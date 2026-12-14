@@ -280,7 +280,6 @@ jest.mock('@/frontend/hooks/skill', () => ({
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ state: mockCloudState, cloud: mockCloud }),
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
 let renderer: ReactTestRenderer;

@@ -9,7 +9,7 @@ import {
   Glyph,
   AttachmentTray,
 } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -206,7 +206,11 @@ function PaintingInputControls({
     [t],
   );
   const modelIcon = selectedModel ? (
-    <ModelPickerIcon model={selectedModel} provider={selectedModelItem?.provider} size={20} />
+    <ModelPickerIcon
+      model={selectedModel}
+      provider={selectedModelItem?.provider}
+      size={avatarMetrics.control}
+    />
   ) : undefined;
   const hasSettings = Boolean(
     strategy.canUpscale || (input.resolvedMode && paramFields.length > 0),
@@ -358,7 +362,7 @@ function PaintingInputControls({
                     <ModelPickerIcon
                       model={selectedModel}
                       provider={selectedModelItem?.provider}
-                      size={24}
+                      size={avatarMetrics.option}
                     />
                   ) : undefined,
                   label: modelLabel,

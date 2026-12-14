@@ -1,5 +1,5 @@
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useEffect, useState } from 'react';
-import { useUniwind } from 'uniwind';
 
 import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
 
@@ -9,7 +9,7 @@ export function useRemoteAgentAvatarUri(
   avatar: RemoteAgentAvatar | undefined,
   catalog: ConversationCatalog,
 ): string | undefined {
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
   const digest =
     theme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
   const cachedUri = digest ? catalog.peekAgentAvatarUri?.(digest) : undefined;

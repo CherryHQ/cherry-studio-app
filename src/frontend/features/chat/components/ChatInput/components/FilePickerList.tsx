@@ -3,7 +3,6 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
@@ -229,7 +228,7 @@ function FilePickerFolderContents({
   const { t } = useTranslation();
   const directory = useFilePickerDirectory(folderId, data.folders);
   return (
-    <View testID={`file-picker-folder-contents-${folderId}`}>
+    <ContentStack testID={`file-picker-folder-contents-${folderId}`}>
       {directory.items.map((item) => (
         <FilePickerItem data={data} depth={depth} item={item} key={filePickerItemKey(item)} />
       ))}
@@ -248,7 +247,7 @@ function FilePickerFolderContents({
           </ContentStack>
         ) : null}
       </FileTree.FolderFooter>
-    </View>
+    </ContentStack>
   );
 }
 

@@ -5,6 +5,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ModelPickerSheet } from '../ModelPickerSheet';
 
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 34 }) }));
+
 jest.mock('@cherrystudio/ui/components', () => ({
   Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
   useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')

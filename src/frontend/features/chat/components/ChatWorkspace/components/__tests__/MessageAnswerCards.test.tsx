@@ -65,7 +65,6 @@ jest.mock('../../../../../../../../packages/ui/src/materials/edge-guard', () => 
 
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(0, 0, 0, 0)' }),
 }));

@@ -9,7 +9,7 @@ import {
   Typography,
   Profile,
 } from '@cherrystudio/ui/components';
-import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion, avatarMetrics } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -585,7 +585,7 @@ function AgentEditForm({
           <ModelPickerIcon
             model={selectedModel.model}
             provider={selectedModel.provider}
-            size={20}
+            size={avatarMetrics.control}
           />
         ) : undefined
       }

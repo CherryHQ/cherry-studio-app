@@ -22,6 +22,7 @@ function Page({ surface = 'page', ...props }: PageProps) {
   const clear = surface === 'transparent';
   return (
     <NativeSurface
+      textZoom={clear ? 100 : undefined}
       {...props}
       className={
         clear
@@ -67,6 +68,7 @@ function Fragment({
   const colorScheme = useProductColorScheme();
   return (
     <Strip
+      textZoom={100}
       {...props}
       source={{
         html: `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="${colorScheme}"><meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}body{padding:2px 1px;box-sizing:border-box}</style></head><body>${html}</body></html>`,
@@ -91,7 +93,7 @@ function Measure({ children }: PropsWithChildren) {
 function Renderer(props: NativeProps & { ref?: Ref<WebView> }) {
   return (
     <Measure>
-      <NativeSurface {...props} />
+      <NativeSurface textZoom={100} {...props} />
     </Measure>
   );
 }
@@ -119,18 +121,21 @@ function Capture({
       onLayout={onFrameLayout}
       style={{ width, height, overflow: 'hidden' }}
     >
-      <NativeSurface {...props} className="bg-constant-white" style={{ width, height }} />
+      <NativeSurface
+        textZoom={100}
+        {...props}
+        className="bg-constant-white"
+        style={{ width, height }}
+      />
     </View>
   );
 }
 
 export const WebSurface = Object.assign(Page, {
   Capture,
-  Measure,
   Renderer,
   Fragment,
   Fixed,
   LongImage,
-  Strip,
   DiagramPreview,
 });

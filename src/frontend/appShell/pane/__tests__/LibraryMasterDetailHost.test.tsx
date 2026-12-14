@@ -35,9 +35,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light' }),
-}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#ffffff', '#f5f5f5', '#e5e5e5'],
+  useCSSVariable: () => ['#ffffff', '#f5f5f5', '#e5e5e5'],
 }));
 jest.mock('@/frontend/appShell/layout', () => {
   const { createContext, use } = jest.requireActual('react');
@@ -84,7 +82,6 @@ jest.mock('@/frontend/appShell/header', () => {
   };
 });
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
-  FILES_MASTER_WIDTH: 288,
   WIDE_RAIL_WIDTH: 60,
   useNavigationShellLayout: () => ({
     isFileListCollapsed: mockCollapsed,

@@ -1,9 +1,9 @@
 import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import type { PasteEventPayload } from 'expo-paste-input';
 import { use, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { findNodeHandle } from 'react-native';
-import { useUniwind } from 'uniwind';
 
 import pluginInlineIcons from '@/assets/plugins/inline-icons.json';
 import skillInlineIcon from '@/assets/skills/inline-icon.json';
@@ -54,7 +54,7 @@ export function ComposerField({
   const reportFieldReady = use(ComposerFieldReadyContext);
   const { registerInputTag, setFocusedInput } = useComposerPresentationActions();
 
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
 
   const handlePaste = useCallback(
     (payload: PasteEventPayload) => {

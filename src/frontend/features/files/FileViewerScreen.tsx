@@ -1,5 +1,5 @@
 import { ContentState, SurfaceStatusBar } from '@cherrystudio/ui/components';
-import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
+import { PageContainer, StateRegion, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -13,7 +13,6 @@ import {
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
 import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
 
@@ -24,7 +23,7 @@ import type { FileViewerSource } from './fileViewerSource';
 
 export function FileViewerScreen() {
   const { t } = useTranslation();
-  const [background, foreground] = useThemeColor(['background', 'foreground']);
+  const appearance = useStackAppearance();
   const params = useLocalSearchParams<{
     fileEntryId?: string | string[];
     imageEditRequestId?: string | string[];
@@ -48,14 +47,7 @@ export function FileViewerScreen() {
   }
   return (
     <>
-      <Stack.Screen
-        options={{
-          contentStyle: { backgroundColor: background },
-          headerStyle: { backgroundColor: background },
-          headerTintColor: foreground,
-          headerTransparent: false,
-        }}
-      />
+      <Stack.Screen options={appearance.viewer} />
       <SurfaceStatusBar />
       {previewRequestId ? (
         <TemporaryFileViewer

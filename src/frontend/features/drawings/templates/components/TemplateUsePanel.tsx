@@ -1,6 +1,6 @@
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import { Button, Gallery, ParameterTrigger, useToast } from '@cherrystudio/ui/components';
-import { PageContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { PageContainer, ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -141,7 +141,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                     <ModelPickerIcon
                       model={modelItem.model}
                       provider={modelItem.provider}
-                      size={20}
+                      size={avatarMetrics.control}
                     />
                   ) : undefined
                 }
@@ -232,7 +232,11 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
         <PaintingSettingsBottomSheet
           model={{
             icon: modelItem ? (
-              <ModelPickerIcon model={modelItem.model} provider={modelItem.provider} size={24} />
+              <ModelPickerIcon
+                model={modelItem.model}
+                provider={modelItem.provider}
+                size={avatarMetrics.option}
+              />
             ) : undefined,
             label: modelItem?.model.name ?? t('settings.model.painting.title'),
             onPress: () => {

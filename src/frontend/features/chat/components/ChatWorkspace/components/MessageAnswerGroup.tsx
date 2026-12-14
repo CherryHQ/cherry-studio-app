@@ -1,5 +1,5 @@
 import { AnswerCarousel } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -65,7 +65,9 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
     <AnswerCarousel.Navigation
       title={names[index]}
       avatar={
-        model ? <ModelAvatar model={model.model} provider={model.provider} size={24} /> : null
+        model ? (
+          <ModelAvatar model={model.model} provider={model.provider} size={avatarMetrics.author} />
+        ) : null
       }
       pageLabel={pageLabel(index)}
       countLabel={`${(index + 1).toLocaleString(locale)} / ${siblings.length.toLocaleString(locale)}`}

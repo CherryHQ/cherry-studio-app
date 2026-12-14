@@ -1,16 +1,13 @@
+import { Composer, ContentState } from '@cherrystudio/ui/components';
 import {
-  getComposerExtraBottomOffset,
-  Composer,
-  composerContentGap,
-  ContentState,
-  getComposerKeyboardStickyOffset,
-} from '@cherrystudio/ui/components';
-import { StateRegion, FullScreenLayerHost, ContentStack } from '@cherrystudio/ui/layout';
+  StateRegion,
+  FullScreenLayerHost,
+  ContentStack,
+  useConversationLayout,
+} from '@cherrystudio/ui/layout';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   type AgentRef,
@@ -67,8 +64,6 @@ import {
 import { remoteChatShareTarget } from './remoteChatShareTarget';
 import { RemoteComposer } from './RemoteComposer';
 import { useRemoteChatTurns } from './useRemoteChatTurns';
-
-const PREVIEW_CONTENT_BOTTOM_INSET = 12;
 
 const renderRemoteUsage = (message: MessageListItem) => (
   <RemoteAssistantMessageUsage message={message} />
@@ -241,15 +236,7 @@ export function RemoteConversationBody({
   const { availability } = useConversationSourceState();
   const desktopConnections = useBackendModule('desktopConnections');
   const { t } = useTranslation();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
-  const extraBottomOffset = getComposerExtraBottomOffset(bottom, dockClearance);
-  const sheetKeyboardTracking = useSharedValue(false);
-  const composerHeight = useSharedValue(0);
-  const setComposerHeight = useCallback(
-    (height: number) => composerHeight.set(height),
-    [composerHeight],
-  );
   const session = opened.session;
   const shareTarget = useMemo(
     () => (session ? remoteChatShareTarget(session) : undefined),
@@ -318,12 +305,17 @@ export function RemoteConversationBody({
   const hasAgentsError = hasRemoteDraftAgentsError(existing, agents.isError, Boolean(agent));
   const hasNoAgents = !existing && agents.isSuccess && !agents.items.length;
   const hasComposer = !isPreview && !opened.error && !hasAgentsError && !hasNoAgents;
-  const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
-  const keyboardOffset = isSheet
-    ? undefined
-    : hasComposer
-      ? getComposerKeyboardStickyOffset(bottom) + extraBottomOffset
-      : 0;
+  const {
+    composerHeight,
+    composerDockProps,
+    keyboardOffset,
+    contentBottomInset,
+    statusBottomInset,
+  } = useConversationLayout({
+    dockClearance,
+    hasComposer,
+    surface: isSheet ? 'sheet' : 'conversation',
+  });
   const conversationStatus = useMemo(
     () => (
       <ConversationStatus
@@ -347,17 +339,6 @@ export function RemoteConversationBody({
   const interactionSnapshot = useMemo(
     () => ({ freshness, interactions, failedInteractionResponses }),
     [freshness, interactions, failedInteractionResponses],
-  );
-  const composerDockProps = useMemo<
-    ComponentProps<typeof ConversationInteractionHost>['composerDockProps']
-  >(
-    () => ({
-      surface: isSheet ? undefined : 'conversation',
-      ...(isSheet ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking } : {}),
-      layoutMode: 'expandable-overlay',
-      onHeightChange: setComposerHeight,
-    }),
-    [isSheet, setComposerHeight, sheetKeyboardTracking],
   );
   const { items, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
     workspaces;
@@ -450,7 +431,7 @@ export function RemoteConversationBody({
               </ComposerDismissArea>
             </FullScreenLayerHost>
             {!hasComposer && availability.state !== 'enabled' ? (
-              <StateRegion spacing="none" bottomInset={isSheet ? bottom : extraBottomOffset}>
+              <StateRegion spacing="none" bottomInset={statusBottomInset}>
                 {conversationStatus}
               </StateRegion>
             ) : null}

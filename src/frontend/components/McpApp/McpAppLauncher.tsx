@@ -7,14 +7,12 @@ import {
   Typography,
   WebSurface,
 } from '@cherrystudio/ui/components';
-import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion, useEmbeddedViewport } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useWindowDimensions } from 'react-native';
 import type { WebView } from 'react-native-webview';
-import { useUniwind } from 'uniwind';
 
 import { useBackendModule } from '@/frontend/data';
 import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
@@ -32,10 +30,8 @@ const SHELL_ORIGIN = 'https://mcp-app.invalid';
 
 type LauncherProps = { reference: McpAppReference; input: unknown; result: unknown };
 export function McpAppLauncher({ reference, input, result }: LauncherProps) {
-  const { t } = useTranslation();
-  const { theme } = useUniwind();
-  const { i18n } = useTranslation();
-  const { width, height } = useWindowDimensions();
+  const { t, i18n } = useTranslation();
+  const { theme, containerDimensions } = useEmbeddedViewport();
   const conversation = useMcpAppConversation();
   const [launch, setLaunch] = useState<McpAppLaunch>();
   if (!conversation || conversation.agentId !== reference.agentId) return null;
@@ -49,9 +45,9 @@ export function McpAppLauncher({ reference, input, result }: LauncherProps) {
       input: args.data,
       result: output.data,
       hostContext: {
-        theme: theme === 'dark' ? 'dark' : 'light',
+        theme,
         locale: i18n.resolvedLanguage ?? i18n.language,
-        containerDimensions: { width, height },
+        containerDimensions,
       },
     });
   }
@@ -70,7 +66,11 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
   const mcp = useBackendModule('mcp');
   const conversation = useMcpAppConversation();
   const { t, i18n } = useTranslation();
-  const { theme } = useUniwind();
+  const {
+    theme,
+    containerDimensions: dimensions,
+    onLayout,
+  } = useEmbeddedViewport(launch.hostContext.containerDimensions);
   const webView = useRef<WebView>(null);
   const [nonce] = useState(randomUUID);
   const [view, setView] = useState<McpAppView>();
@@ -79,7 +79,6 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const confirmationRef = useRef<Confirmation | undefined>(undefined);
   const session = useRef<{ id: string; abort: AbortController } | undefined>(undefined);
-  const [dimensions, setDimensions] = useState(launch.hostContext.containerDimensions);
 
   const source = useMemo(
     () =>
@@ -171,7 +170,7 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
   useEffect(() => {
     if (view)
       mcp.updateAppContext(view.id, {
-        theme: theme === 'dark' ? 'dark' : 'light',
+        theme,
         locale: i18n.resolvedLanguage ?? i18n.language,
         containerDimensions: dimensions,
       });
@@ -215,12 +214,7 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
             <ContentState.Loading title={t('mcp.apps.loading')} />
           </ContentStack>
         ) : (
-          <ContentStack
-            size="fill"
-            onLayout={({ nativeEvent }) =>
-              setDimensions({ width: nativeEvent.layout.width, height: nativeEvent.layout.height })
-            }
-          >
+          <ContentStack size="fill" onLayout={onLayout}>
             <WebSurface
               surface="embedded"
               ref={webView}

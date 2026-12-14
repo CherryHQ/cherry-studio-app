@@ -5,15 +5,12 @@ import {
   PageMessageSchema,
 } from '@cherrystudio/file-preview-webview/protocol';
 import { ContentState, WebSurface } from '@cherrystudio/ui/components';
-import { StateRegion } from '@cherrystudio/ui/layout';
+import { StateRegion, useDocumentAppearance } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
-import { useUniwind } from 'uniwind';
 
 import { useFileDocumentPreviewBridge } from '@/frontend/appShell/filePreview';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { FilePreviewSource } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -28,8 +25,6 @@ const logger = loggerService.withContext('FileDocumentPreview');
 
 // All navigation reaches our policy instead of the wrapper opening unknown schemes.
 const ORIGIN_WHITELIST = ['*'];
-// Touch-sized toolbar controls; the package default is 1.75rem.
-const TOOLBAR_BUTTON_SIZE = '2.75rem';
 
 export function FileDocumentPreview({
   file,
@@ -53,39 +48,14 @@ export function FileDocumentPreview({
   bottomInset?: number;
 }) {
   const { t, i18n } = useTranslation();
-  const { theme } = useUniwind();
-  const { bottom } = useSafeAreaInsets();
-  const [background, foreground, primary, secondary, mutedForeground, border, borderSubtle, ring] =
-    useThemeColor([
-      'background',
-      'foreground',
-      'primary',
-      'secondary',
-      'muted-foreground',
-      'border',
-      'border-subtle',
-      'ring',
-    ]);
+  const appearance = useDocumentAppearance(bottomInset);
   const { id: entryId, filename, mediaType, updatedAt } = file.entry;
   const renderMessage: HostMessage = {
     type: 'render',
     captureSelection: Boolean(onSelection),
     source: { id: entryId, name: filename, mediaType, revision: updatedAt },
     locale: i18n.language,
-    isDark: theme === 'dark',
-    style: {
-      '--background': background,
-      '--foreground': foreground,
-      '--primary': primary,
-      // HeroUI reserves `muted`; `secondary` is Cherry's neutral secondary surface.
-      '--muted': secondary,
-      '--muted-foreground': mutedForeground,
-      '--border': border,
-      '--border-subtle': borderSubtle,
-      '--ring': ring,
-      '--file-preview-toolbar-button-size': TOOLBAR_BUTTON_SIZE,
-      '--file-preview-bottom-inset': `${bottomInset ?? bottom}px`,
-    },
+    ...appearance,
   };
   const webViewRef = useRef<WebView>(null);
   const preview = useFileDocumentPreviewBridge(webViewRef, {

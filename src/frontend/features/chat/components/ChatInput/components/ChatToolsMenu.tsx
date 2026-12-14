@@ -15,7 +15,7 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import {
   useComposerActions,
@@ -319,7 +319,7 @@ function ChatToolsMenuRowsSlot<TPanel extends string>({
   render: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
 }) {
   const rows = render(controller);
-  return rows ? <View>{rows}</View> : null;
+  return rows ? <ContentStack>{rows}</ContentStack> : null;
 }
 
 function ChatToolsMenuPanelsSlot<TPanel extends string>({

@@ -80,7 +80,6 @@ jest.mock('@/frontend/appShell/header', () => {
 });
 
 jest.mock('@/frontend/appShell/navigation', () => ({
-  resolveHeaderContentInset: (height: number) => height,
   useFocusedBackPress: (...args: unknown[]) => mockUseFocusedBackPress(...args),
 }));
 

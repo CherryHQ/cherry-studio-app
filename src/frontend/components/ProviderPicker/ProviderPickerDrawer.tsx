@@ -5,7 +5,7 @@ import {
   SearchField,
   Picker,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
@@ -104,7 +104,7 @@ export function ProviderPickerDrawer({
                     presetProviderId={item.provider.presetProviderId}
                     providerId={item.provider.id}
                     providerName={item.provider.name}
-                    size={32}
+                    size={avatarMetrics.directory}
                   />
                 }
                 label={item.provider.name}

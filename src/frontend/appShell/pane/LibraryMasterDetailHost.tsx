@@ -1,23 +1,22 @@
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
 import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
 import { ContentState, Glyph } from '@cherrystudio/ui/components';
-import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
+import {
+  MasterDetail,
+  resolveMasterColumnWidth,
+  PageContainer,
+  StateRegion,
+} from '@cherrystudio/ui/layout';
 import { type ReactElement, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
-import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useUniwind } from 'uniwind';
 
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
 import { isAcross, PaneChromeProvider, useFoldRegion } from '@/frontend/appShell/layout';
 import {
-  FILES_MASTER_WIDTH,
   useNavigationShellActions,
   useNavigationShellLayout,
   useReportMiddleColumnWidth,
-  WIDE_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell/state';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import {
   LibraryMasterDetailContext,
@@ -40,26 +39,13 @@ export function LibraryMasterDetailHost({
   renderPreview,
 }: LibraryMasterDetailHostProps): ReactElement {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const fold = useFoldRegion();
-  const { theme } = useUniwind();
-  const [backgroundColor, sidebarColor, sidebarBorderColor] = useThemeColor([
-    'background',
-    'sidebar',
-    'sidebar-border',
-  ]);
   const { isFileListCollapsed, shellMode } = useNavigationShellLayout();
   const { toggleFileListCollapsed } = useNavigationShellActions();
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
 
   const isMasterDetail = shellMode === 'wide-rail';
-  const masterWidth =
-    !isMasterDetail || isFileListCollapsed
-      ? 0
-      : fold && !isAcross(fold)
-        ? Math.max(240, fold.x - WIDE_RAIL_WIDTH)
-        : FILES_MASTER_WIDTH;
-
+  const masterWidth = isMasterDetail && !isFileListCollapsed ? resolveMasterColumnWidth(fold) : 0;
   useReportMiddleColumnWidth('files', masterWidth);
 
   const contextValue = useMemo<LibraryMasterDetailState>(
@@ -86,7 +72,6 @@ export function LibraryMasterDetailHost({
   );
 
   const leadingToggleAction = fold && !isAcross(fold) ? undefined : toggleAction;
-  const paneInsets = useMemo(() => ({ ...insets, top: 0 }), [insets]);
 
   if (!isMasterDetail) {
     return <LibraryMasterDetailContext value={contextValue}>{library}</LibraryMasterDetailContext>;
@@ -94,37 +79,21 @@ export function LibraryMasterDetailHost({
 
   return (
     <LibraryMasterDetailContext value={contextValue}>
-      <SafeAreaInsetsContext value={paneInsets}>
-        <View className="bg-background flex-1 flex-row" testID="files-master-detail">
-          {!isFileListCollapsed ? (
-            <View
-              className="h-full shrink-0"
-              style={{
-                backgroundColor: theme === 'dark' ? sidebarColor : backgroundColor,
-                borderEndColor: sidebarBorderColor,
-                borderEndWidth: StyleSheet.hairlineWidth,
-                paddingTop: insets.top,
-                width: masterWidth,
-              }}
-              testID="files-master-column"
-            >
-              <PaneChromeProvider leadingAction={undefined} titleAlign="left">
-                {library}
-              </PaneChromeProvider>
-            </View>
-          ) : null}
-
-          <View
-            className="bg-background min-w-0 flex-1"
-            style={{ paddingTop: insets.top }}
-            testID="files-detail-column"
-          >
-            <PaneChromeProvider leadingAction={leadingToggleAction}>
-              {selectedFileId ? renderPreview(selectedFileId) : <FilesMasterEmptyState />}
-            </PaneChromeProvider>
-          </View>
-        </View>
-      </SafeAreaInsetsContext>
+      <MasterDetail
+        testID="files-master-detail"
+        masterWidth={masterWidth}
+        masterTestID="files-master-column"
+        detailTestID="files-detail-column"
+        master={
+          <PaneChromeProvider leadingAction={undefined} titleAlign="left">
+            {library}
+          </PaneChromeProvider>
+        }
+      >
+        <PaneChromeProvider leadingAction={leadingToggleAction}>
+          {selectedFileId ? renderPreview(selectedFileId) : <FilesMasterEmptyState />}
+        </PaneChromeProvider>
+      </MasterDetail>
     </LibraryMasterDetailContext>
   );
 }

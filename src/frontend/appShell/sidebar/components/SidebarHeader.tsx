@@ -42,7 +42,6 @@ export function SidebarHeader() {
               accessibilityRole="button"
               accessibilityState={{ disabled }}
               disabled={disabled}
-              hitSlop={4}
               onPress={openSearch}
               variant="header"
               testID="sidebar-search"
@@ -60,7 +59,6 @@ export function SidebarHeader() {
               accessibilityRole="button"
               accessibilityState={{ disabled }}
               disabled={disabled}
-              hitSlop={4}
               onPress={closeDrawer}
               variant="header"
               testID="sidebar-close"

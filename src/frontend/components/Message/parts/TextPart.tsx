@@ -4,9 +4,9 @@ import {
   Typography,
   InlineMention,
 } from '@cherrystudio/ui/components';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useUniwind } from 'uniwind';
 
 import pluginInlineIcons from '@/assets/plugins/inline-icons.json';
 import skillInlineIcon from '@/assets/skills/inline-icon.json';
@@ -67,7 +67,7 @@ function PlainTextWithMentions({
   const segments = splitTextReferences(text, references, quotes);
   const [preview, setPreview] = useState<{ anchor: InfoPopoverAnchor; text: string }>();
 
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
 
   return (
     <>

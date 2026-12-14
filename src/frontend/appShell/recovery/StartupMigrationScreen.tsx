@@ -1,5 +1,5 @@
 import { ProgressPage } from '@cherrystudio/ui/components';
-import { useUniwind } from 'uniwind';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
@@ -23,8 +23,8 @@ export function StartupMigrationScreen({
   progress: { completed: number; total: number };
 }) {
   const reportReady = useStartupReadyAfterFrames();
-  const { theme } = useUniwind();
-  const logo = getAppLogo(theme === 'dark' ? 'dark' : 'light');
+  const theme = useProductColorScheme();
+  const logo = getAppLogo(theme);
 
   const title = translate('recovery.migrating.title');
   const description = translate('recovery.migrating.description');

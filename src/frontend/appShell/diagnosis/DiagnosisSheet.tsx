@@ -236,13 +236,19 @@ export function DiagnosisSheet({
           <Button
             accessibilityLabel={t('diagnosis.recheck')}
             disabled={busy}
-            hitSlop={2}
+            touchTarget="control"
             icon={<RotateCwIcon />}
             variant="ghost"
             onPress={recheck}
           />
         ) : view.kind === 'analysis' && !(workflow.ai && finding?.id === 'runtime') ? (
-          <Button disabled={busy} hitSlop={4} size="sm" variant="ghost" onPress={feedback}>
+          <Button
+            disabled={busy}
+            touchTarget="control"
+            size="sm"
+            variant="ghost"
+            onPress={feedback}
+          >
             {t('diagnosis.feedback')}
           </Button>
         ) : undefined

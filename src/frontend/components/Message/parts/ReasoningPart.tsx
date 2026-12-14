@@ -7,7 +7,7 @@ import {
   Typography,
   Glyph,
 } from '@cherrystudio/ui/components';
-import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
+import { useMessageListDisclosureToggle, ContentStack } from '@cherrystudio/ui/layout';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   createContext,
@@ -20,7 +20,6 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
@@ -133,7 +132,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
         title={statusText}
       >
         <BackgroundPressArea onPress={showDetail} testID="reasoning-preview">
-          <View
+          <ContentStack
             accessible
             accessibilityActions={[{ name: 'activate' }]}
             accessibilityLabel={t('chat.reasoningDetail.open')}
@@ -152,7 +151,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
             ) : (
               <ReasoningText isStreaming={isThinking} text={part.text} variant="preview" />
             )}
-          </View>
+          </ContentStack>
         </BackgroundPressArea>
       </MessagePart.ToolGroup>
       {isDetailOpen ? (

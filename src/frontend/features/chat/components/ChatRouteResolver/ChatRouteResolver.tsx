@@ -39,7 +39,7 @@ export function ChatRouteResolver({
 
   return (
     <ChatRouteResolverLayout>
-      <ChatEmptyState contentBottomInset={12} />
+      <ChatEmptyState />
     </ChatRouteResolverLayout>
   );
 }

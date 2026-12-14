@@ -33,7 +33,7 @@ export function ModelPickerCherryAiEntry({
         message={t(messageKey)}
         actions={
           <Button
-            hitSlop={4}
+            touchTarget="control"
             icon={isReauth ? undefined : <RefreshCwIcon />}
             loading={!isReauth && state.isRefreshing}
             onPress={onRetry}

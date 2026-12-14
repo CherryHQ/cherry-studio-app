@@ -1,3 +1,4 @@
+import type { SidebarColumnContent } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { type ComponentProps, createContext, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -6,7 +7,6 @@ import type { AppSearchOutcome, AppSearchRequest } from '@/frontend/appShell/sea
 
 import type { SidebarActions } from '../../context';
 import type { SessionSearchResult } from '../../hooks/sessionSearch';
-import type { SidebarColumnContent } from '../../resolveSidebarColumn';
 import { DockedSidebar, Sidebar } from '../Sidebar';
 
 const mockPush = jest.fn();

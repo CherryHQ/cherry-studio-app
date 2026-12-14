@@ -1,12 +1,13 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { ContentState, Tabs, FileCollection } from '@cherrystudio/ui/components';
+import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useLocalEdgeBack } from '@/frontend/appShell/navigationShell/state';
 import {
   FileFolderBreadcrumbs,
@@ -39,7 +40,7 @@ const filterLabelKeys: Record<FileLibraryFilter, string> = {
 function FileLibraryScreenBody() {
   const { t } = useTranslation();
   const router = useRouter();
-  const contentTopInset = resolveHeaderContentInset(useHeaderHeight());
+  const contentTopInset = useHeaderInset(useHeaderHeight());
   const [browseMode, setBrowseMode] = useState<FileLibraryBrowseMode>('recent');
   const isBrowsingFolders = browseMode === 'folders';
   const [folderId, setFolderId] = useState<string | null>(null);

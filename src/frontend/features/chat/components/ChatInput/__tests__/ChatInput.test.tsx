@@ -46,9 +46,12 @@ jest.mock('@cherrystudio/ui/components', () => ({
     EditingBanner: jest.requireActual(
       '../../../../../../../packages/ui/src/components/composer/components/composer-accessories',
     ).ComposerEditingBanner,
-    StackedIcon: jest.requireActual(
+    Clear: jest.requireActual(
       '../../../../../../../packages/ui/src/components/composer/components/composer-accessories',
-    ).ComposerStackedIcon,
+    ).ComposerClear,
+    IconStack: jest.requireActual(
+      '../../../../../../../packages/ui/src/components/composer/components/composer-accessories',
+    ).ComposerIconStack,
   },
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 

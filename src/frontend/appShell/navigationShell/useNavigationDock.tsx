@@ -1,7 +1,7 @@
+import { NavigationDock } from '@cherrystudio/ui/components';
 import type { DockFeedback, NavigationDockProps } from '@cherrystudio/ui/components';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GestureDetector } from 'react-native-gesture-handler';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
@@ -18,7 +18,7 @@ const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
   tabId: NavigationPinTabId;
 }) {
   const panGesture = usePinDragGesture(tabId, 'dock');
-  return <GestureDetector gesture={panGesture}>{children}</GestureDetector>;
+  return <NavigationDock.DragHandle gesture={panGesture}>{children}</NavigationDock.DragHandle>;
 });
 
 function wrapItem(id: NavTabId, children: ReactNode) {

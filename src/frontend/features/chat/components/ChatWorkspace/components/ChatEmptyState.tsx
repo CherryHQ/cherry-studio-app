@@ -3,7 +3,7 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 
 type ChatEmptyStateProps = {
-  contentBottomInset: number;
+  contentBottomInset?: number;
 };
 
 /** Empty chat surface shown until the user selects an Agent or opens a Session. */

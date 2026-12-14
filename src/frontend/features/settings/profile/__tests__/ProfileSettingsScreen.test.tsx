@@ -150,7 +150,6 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => ['Ada', mockSetUserName],
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../../components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
 }));

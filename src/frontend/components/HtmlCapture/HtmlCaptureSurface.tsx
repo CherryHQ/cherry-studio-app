@@ -139,7 +139,7 @@ export function HtmlCaptureSurface({ request }: { request: HtmlCaptureRequest })
       setSupportMultipleWindows={false}
       sharedCookiesEnabled={false}
       source={htmlSource}
-      textZoom={100}
+
       thirdPartyCookiesEnabled={false}
     />
   );

@@ -1,5 +1,5 @@
 import { Analytics, MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -81,7 +81,7 @@ export function AiUsageDetail({
         <ContentStack gap="section">
           {model ? (
             <Inline gap="control">
-              <ModelAvatar model={model} size={28} />
+              <ModelAvatar model={model} size={avatarMetrics.record} />
               <ContentStack gap="detail" size="remaining">
                 <Typography.Compact emphasis="medium" selectable>
                   {model.name}

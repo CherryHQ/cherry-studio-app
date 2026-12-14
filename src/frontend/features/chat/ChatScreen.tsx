@@ -1,17 +1,13 @@
+import { Composer, ContentState } from '@cherrystudio/ui/components';
 import {
-  Composer,
-  getComposerExtraBottomOffset,
-  composerContentGap,
-  ContentState,
-  getComposerKeyboardStickyOffset,
-} from '@cherrystudio/ui/components';
-import { StateRegion, FullScreenLayerHost } from '@cherrystudio/ui/layout';
+  StateRegion,
+  FullScreenLayerHost,
+  useConversationLayout,
+  ContentStack,
+} from '@cherrystudio/ui/layout';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { v7 as uuidv7 } from 'uuid';
 
 import {
@@ -77,7 +73,6 @@ import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/Chat
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import type { ChatShareTarget } from './share/chatShareTarget';
 
-const PREVIEW_CONTENT_BOTTOM_INSET = 12;
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
 
 export function ChatScreen() {
@@ -323,21 +318,9 @@ function ResolvedChatContent({
       }
     }, [activeAgentId, sessionId]),
   );
-  const { bottom: bottomInset } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
-  const extraBottomOffset = getComposerExtraBottomOffset(bottomInset, dockClearance);
-  const composerHeight = useSharedValue(0);
-  const setComposerHeight = useCallback(
-    (height: number) => composerHeight.set(height),
-    [composerHeight],
-  );
-  const composerDockProps = useMemo(
-    () => ({
-      layoutMode: 'expandable-overlay' as const,
-      onHeightChange: setComposerHeight,
-    }),
-    [setComposerHeight],
-  );
+  const { composerHeight, composerDockProps, keyboardOffset, contentBottomInset } =
+    useConversationLayout({ dockClearance, hasComposer });
   const interactionSnapshot = useMemo(
     () => ({
       freshness: snapshot.freshness,
@@ -406,7 +389,7 @@ function ResolvedChatContent({
   const selectionHandoff = target.selectionHandoff;
   const composerChildren = useMemo(
     () => (
-      <View pointerEvents="box-none">
+      <ContentStack pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
         <ChatInput
           agentId={resolvedAgentId}
@@ -420,7 +403,7 @@ function ResolvedChatContent({
           selectionHandoff={selectionHandoff}
           subscriptionModelSource={subscriptionModelSource}
         />
-      </View>
+      </ContentStack>
     ),
     [
       contextUsage,
@@ -434,10 +417,6 @@ function ResolvedChatContent({
       subscriptionModelSource,
     ],
   );
-  const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
-  const keyboardOffset = hasComposer
-    ? getComposerKeyboardStickyOffset(bottomInset) + extraBottomOffset
-    : 0;
 
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
