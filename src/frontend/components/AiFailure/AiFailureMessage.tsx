@@ -96,13 +96,16 @@ export function AiFailureMessage({
       : code === 'attachment_unavailable'
         ? t('attachments.issue.unavailable')
         : undefined;
-  const titleKey = streamingRequired
-    ? 'chat.errorPart.reason.streamingRequired'
-    : rejectedRequest
-      ? 'chat.errorPart.reason.requestRejected'
-      : streamDisconnected
-        ? aiFailureReasonTitleKey('stream_interrupted')
-        : aiFailureReasonTitleKey(reasonCode);
+  const titleKey =
+    code === 'output_truncated'
+      ? 'chat.errorPart.reason.outputTruncated'
+      : streamingRequired
+        ? 'chat.errorPart.reason.streamingRequired'
+        : rejectedRequest
+          ? 'chat.errorPart.reason.requestRejected'
+          : streamDisconnected
+            ? aiFailureReasonTitleKey('stream_interrupted')
+            : aiFailureReasonTitleKey(reasonCode);
   const title = titleKey ? t(titleKey) : (fallbackTitle ?? t('chat.errorPart.title'));
   const cloudMessage =
     code === 'account_disabled' || code === 'cloud_account_disabled'
@@ -127,30 +130,33 @@ export function AiFailureMessage({
     : isAiFailureReason(reasonCode)
       ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
       : undefined;
-  const message = streamingRequired
-    ? t('chat.errorPart.message.streamingRequired')
-    : cloudMessage
-      ? t(cloudMessage)
-      : (fallbackMessage ??
-        t(
-          code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
-            ? 'cloud.amd.activationRequired'
-            : code === 'amd_credential_invalid'
-              ? 'cloud.amd.checkStatus'
-              : code === 'amd_access_denied'
-                ? 'cloud.amd.accessDenied'
-                : rejectedRequest
-                  ? 'chat.errorPart.message.requestRejected'
-                  : streamDisconnected
-                    ? 'chat.errorPart.message.streamInterrupted'
-                    : providerName
-                      ? 'chat.errorPart.message.providerQuota'
-                      : (failureMessageKey ??
-                        (retryable === true
-                          ? 'chat.errorPart.retryable'
-                          : 'chat.errorPart.message')),
-          { provider: providerName },
-        ));
+  const message =
+    code === 'output_truncated'
+      ? t('chat.errorPart.message.outputTruncated')
+      : streamingRequired
+        ? t('chat.errorPart.message.streamingRequired')
+        : cloudMessage
+          ? t(cloudMessage)
+          : (fallbackMessage ??
+            t(
+              code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
+                ? 'cloud.amd.activationRequired'
+                : code === 'amd_credential_invalid'
+                  ? 'cloud.amd.checkStatus'
+                  : code === 'amd_access_denied'
+                    ? 'cloud.amd.accessDenied'
+                    : rejectedRequest
+                      ? 'chat.errorPart.message.requestRejected'
+                      : streamDisconnected
+                        ? 'chat.errorPart.message.streamInterrupted'
+                        : providerName
+                          ? 'chat.errorPart.message.providerQuota'
+                          : (failureMessageKey ??
+                            (retryable === true
+                              ? 'chat.errorPart.retryable'
+                              : 'chat.errorPart.message')),
+              { provider: providerName },
+            ));
 
   const errorProps = {
     accessibilityHint: t('chat.errorPart.detail.hint'),

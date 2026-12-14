@@ -496,6 +496,7 @@ export function projectPiTurn(options: {
   const toolIndexes = new Map<string, number>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
+  let terminalStopReason: AssistantMessage['stopReason'] | undefined;
   let updatedAt = stored.createdAt;
   let contextTokens: number | undefined;
   let startedAt: number | undefined;
@@ -596,6 +597,7 @@ export function projectPiTurn(options: {
     const terminalError = prepared ? prepared.terminalError : readPiTerminalError(message);
     const web = prepared ? prepared.web : readPiWebResult(message);
     if (prepared) {
+      terminalStopReason = message.stopReason;
       const { measured, billed } = prepared;
       if ((measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
       for (const key of Object.keys(billed) as (keyof RuntimeUsage)[])
@@ -877,6 +879,16 @@ export function projectPiTurn(options: {
       message: 'The model returned an invalid response with no content.',
       retryable: true,
       origin: 'provider',
+    };
+  }
+  if (status === 'completed' && answerVisible && terminalStopReason === 'length') {
+    status = 'failed';
+    error = {
+      code: 'output_truncated',
+      message: 'The model stopped at its output limit before finishing the reply.',
+      retryable: true,
+      origin: 'provider',
+      context: { finishReason: 'length' },
     };
   }
   // Recovery can read a terminal input whose last tool never produced a result entry. Persist a
