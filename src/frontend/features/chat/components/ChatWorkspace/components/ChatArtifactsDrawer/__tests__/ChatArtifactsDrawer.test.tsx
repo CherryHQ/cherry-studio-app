@@ -73,7 +73,6 @@ jest.mock('@/frontend/components/Message', () =>
 jest.mock('@/frontend/components/FileEntryPreview', () => {
   const React = jest.requireActual('react');
   return {
-    FileEntrySkeleton: (props: object) => React.createElement('FileEntrySkeleton', props),
     LoadedFileEntryPreview: (props: object) => React.createElement('LoadedFileEntryPreview', props),
     useOpenFileEntry: () => ({ openFileEntry: mockOpenFile }),
     useResolvedFile: (id: string) => mockResolveFile(id),
@@ -98,6 +97,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    FilePlaceholder: (props: object) => React.createElement('FilePlaceholder', props),
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => React.createElement(View, props),
     FileBrowserRow: ({ description, name, preview, ...props }: Record<string, unknown>) =>
@@ -538,7 +538,7 @@ describe('ChatArtifactsDrawer', () => {
       ['unavailable', 'icon', 40],
     ]);
     expect(
-      renderer!.root.findAll((node) => node.type === ('FileEntrySkeleton' as never)),
+      renderer!.root.findAll((node) => node.type === ('FilePlaceholder' as never)),
     ).toHaveLength(1);
     expect(identified('chat-artifact-file-missing')).toHaveLength(0);
     expect(identified('chat-artifact-file-unavailable')[0].props.accessibilityState.disabled).toBe(

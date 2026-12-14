@@ -1,7 +1,5 @@
-import { ImageGenerationLoader } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { ImageGenerationLoader, GenerationFrame } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { type LayoutChangeEvent, View } from 'react-native';
 
 /**
  * Holds a generating image's requested shape at full message width with the
@@ -15,21 +13,16 @@ export function PendingImagePart({
   testID?: string;
 }) {
   const { t } = useTranslation();
-  const [width, setWidth] = useState(0);
-  const handleLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
   return (
-    <View className="w-full" onLayout={handleLayout}>
-      {width > 0 ? (
+    <GenerationFrame aspectRatio={aspectRatio}>
+      {(size) => (
         <ImageGenerationLoader
           accessibilityLabel={t('painting.status.generating')}
           active
-          height={width / aspectRatio}
           testID={testID}
-          width={width}
+          {...size}
         />
-      ) : (
-        <View style={{ aspectRatio }} />
       )}
-    </View>
+    </GenerationFrame>
   );
 }

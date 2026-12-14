@@ -6,7 +6,7 @@ import {
   type MenuItem,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, PageFooter } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -32,7 +32,6 @@ import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { useFileImageEdit } from '../hooks/useFileImageEdit';
 import { resolveFileImageViewerBottomBalanceInset } from '../utils/imageViewerLayout';
 import { readPngDimensions } from '../utils/readPngDimensions';
-import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
 
 export function FileImageViewer({
@@ -189,11 +188,11 @@ export function FileImageViewer({
         </ContentStack>
       </View>
       {addToChat.returnsToSourceChat ? (
-        <FileViewerFooter>
+        <PageFooter>
           <Button disabled={addToChat.isResolving} onPress={addToChat.add}>
             {t('fileViewer.addToChat')}
           </Button>
-        </FileViewerFooter>
+        </PageFooter>
       ) : null}
     </>
   );

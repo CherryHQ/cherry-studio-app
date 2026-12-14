@@ -8,6 +8,7 @@ import {
   Skeleton,
   Surface,
   Typography,
+  FilePlaceholder,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { layoutWidths, ContentStack } from '@cherrystudio/ui/layout';
@@ -38,7 +39,6 @@ import {
   type RemoteSessionSheetTarget,
 } from '@/frontend/appShell/navigation/chat';
 import {
-  FileEntrySkeleton,
   LoadedFileEntryPreview,
   useOpenFileEntry,
   useResolvedFile,
@@ -593,7 +593,7 @@ function ArtifactFileRow({
   if (isLoading) {
     return (
       <View className="min-h-18 flex-row items-center gap-4 py-3">
-        <FileEntrySkeleton size={FILE_PREVIEW_SIZE} variant="icon" />
+        <FilePlaceholder size={FILE_PREVIEW_SIZE} variant="icon" />
         <ContentStack gap="compact" size="remaining">
           <Skeleton className="h-5 w-3/4 rounded-sm" />
           <Skeleton className="h-4 w-2/5 rounded-sm" />

@@ -3,6 +3,7 @@ import { PROVIDER_ICONS, resolveProviderAssetIcon } from '@cherrystudio/ui/icons
 
 import {
   getCloudProviderIconSource,
+  providerArtwork,
   resolveModelIconSources,
   resolveProviderBrandIcon,
 } from '../modelIcons';
@@ -52,6 +53,7 @@ describe('model icon identity', () => {
     const cloudProviderIcon = getCloudProviderIconSource();
     expect(cherryIcon).toBeDefined();
     expect(cloudProviderIcon).toBeDefined();
+    expect(providerArtwork(cloudProviderIcon!)).toBe(cloudProviderIcon);
     expect(resolveProviderAssetIcon('cherryai-subscription')).toBe(cherryIcon);
     expect(resolveProviderBrandIcon(null, undefined, 'cherryai-subscription')).toBe(
       cloudProviderIcon,

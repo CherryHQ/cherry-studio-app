@@ -80,7 +80,10 @@ jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => 
 jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
-jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
+jest.mock('@cherrystudio/ui/utils', () => ({
+  useThemeColor: jest.requireActual('@cherrystudio/ui/utils').useThemeColor,
+  normalizeFontSizeStep: (step: number) => step,
+}));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: (text: string) => mockSetStringAsync(text) }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
@@ -154,6 +157,9 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    AttachmentImage: () => null,
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ContentState: {
       Loading: () => <MockView testID="tool-output-loading" />,

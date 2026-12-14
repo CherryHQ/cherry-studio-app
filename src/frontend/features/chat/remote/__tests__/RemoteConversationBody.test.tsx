@@ -47,9 +47,16 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({
+  useCommittedCallback: jest.requireActual('@cherrystudio/ui/utils').useCommittedCallback,
+  useThemeColor: jest.requireActual('@cherrystudio/ui/utils').useThemeColor,
+
   cn: (...values: (string | undefined)[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  GenerationFrame: jest.requireActual('@cherrystudio/ui/components').GenerationFrame,
+  AttachmentImage: () => null,
+  FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Composer: { ExpansionMeasure: ({ children }: PropsWithChildren) => children },
   composerContentGap: 12,

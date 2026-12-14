@@ -3,14 +3,13 @@ import {
   FileBrowserRow,
   type MenuItem,
   SelectionIndicator,
-  Skeleton,
+  FilePlaceholder,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
+import { LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
 import type { FileLibraryEntry } from '../hooks/useFileEntries';
@@ -75,7 +74,7 @@ export const FileLibraryRow = memo(function FileLibraryRow({
           testID={`file-library-entry-${item.entry.id}`}
           preview={
             item.isPreviewLoading ? (
-              <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
+              <FilePlaceholder size={PREVIEW_SIZE} variant="icon" />
             ) : (
               <LoadedFileEntryPreview
                 entry={item.entry}
@@ -95,15 +94,3 @@ export const FileLibraryRow = memo(function FileLibraryRow({
     </ContextMenu>
   );
 });
-
-export function FileLibraryRowSkeleton() {
-  return (
-    <View className="min-h-18 flex-row items-center gap-4 py-3">
-      <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
-      <ContentStack gap="compact" size="remaining">
-        <Skeleton className="h-5 w-3/4 rounded-sm" />
-        <Skeleton className="h-4 w-2/5 rounded-sm" />
-      </ContentStack>
-    </View>
-  );
-}

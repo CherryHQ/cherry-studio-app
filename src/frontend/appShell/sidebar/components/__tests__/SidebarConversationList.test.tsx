@@ -191,6 +191,9 @@ jest.mock('../../SidebarSelectionProvider', () => ({
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelectionSnapshot(select) : false,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  AttachmentImage: () => null,
+  FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   DisclosureContent: ({ children }: { children?: ReactNode }) => {
     const { useState } = jest.requireActual('react') as typeof import('react');

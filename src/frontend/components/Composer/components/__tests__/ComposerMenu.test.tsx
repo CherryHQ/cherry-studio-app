@@ -72,6 +72,9 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    AttachmentImage: () => null,
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Composer: { Dock: MockDock, Menu: Object.assign(MockMenu, { Item: MockMenuItem }) },
     getComposerBottomPadding: (bottom: number) => Math.max(bottom, 8) + 4,

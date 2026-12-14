@@ -75,7 +75,7 @@ There is no fifth. A new literal must state in its commit which case it falls un
 |---|---|---|
 | **Chrome over uncontrolled content** | Image viewer, camera preview, thumbnail badges | The backdrop is a photo — neither a light nor a dark surface. `--constant-black` / `--constant-white` already cover this; **use them instead of adding more** |
 | **Artwork** | `logoPalette.ts`, curated artwork/theme palettes | Its colors encode relationships with each other, not semantic UI roles; changing one breaks the image (still paired with light/dark readability checks) |
-| **Upstream of the tokens** | `brandAvatarStyles.ts`, which picks ink by luminance | Its output *is* the colour decision; reading a token back would be a cycle |
+| **Upstream of the tokens** | Palette generation from a seed, such as the generated background in `brand-fallback.ts` (its foreground uses constant tokens) | Its output *is* the colour decision; reading a token back would be a cycle |
 | **Outside the render tree** | `LoggerService` `%c` console styles, build scripts | Never passes through uniwind |
 
 "This colour is fixed by the platform" is **not** on the list. The failure mode of literals is silent divergence: the modal scrim was 40% in one place and 20% in another — two dim levels in one app — until it converged on `--scrim`.

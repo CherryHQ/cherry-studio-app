@@ -27,6 +27,8 @@ jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text: RNText } = jest.requireActual('react-native');
   return {
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       children,
@@ -111,7 +113,6 @@ jest.mock('@legendapp/list/react-native', () => {
   };
 });
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
-  FileEntrySkeleton: () => null,
   LoadedFileEntryPreview: () => null,
   useOpenFileEntry: () => ({ openFileEntry: mockOpenFileEntry }),
 }));

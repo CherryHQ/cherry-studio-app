@@ -5,6 +5,7 @@ import {
   ContentState,
   type MenuItem,
   EmptyIllustration,
+  FilePlaceholder,
 } from '@cherrystudio/ui/components';
 import { CONTENT_WIDTH_CLASSES, Inline, ContentStack } from '@cherrystudio/ui/layout';
 import {
@@ -43,7 +44,6 @@ import { fileLibraryLayout, fileLibrarySelectionScope } from '../utils/constants
 import { FileLibraryFolderItem } from './FileLibraryFolderItem';
 import { FILE_LIBRARY_ROW_ESTIMATED_SIZE, FileLibraryRow } from './FileLibraryRow';
 import { FileLibrarySelectionControls } from './FileLibrarySelectionControls';
-import { FileLibrarySkeleton } from './FileLibrarySkeleton';
 
 type FileLibraryListProps = {
   folderId?: string | null;
@@ -204,7 +204,10 @@ export function FileLibraryList({
             />
           </View>
         ) : isLoading || isLoadingMore ? (
-          <FileLibrarySkeleton count={fileLibraryLayout.skeletonRows} />
+          <FilePlaceholder.List
+            testID="file-library-skeleton"
+            count={fileLibraryLayout.skeletonRows}
+          />
         ) : (
           <View className="min-h-48 flex-1 justify-center px-6 pb-24">
             <ContentState.Empty
@@ -229,7 +232,7 @@ export function FileLibraryList({
           />
         </View>
       ) : isLoadingMore ? (
-        <FileLibrarySkeleton count={2} />
+        <FilePlaceholder.List testID="file-library-skeleton" count={2} />
       ) : null,
     [error, isLoadingMore, refresh, t, visibleEntries.length],
   );

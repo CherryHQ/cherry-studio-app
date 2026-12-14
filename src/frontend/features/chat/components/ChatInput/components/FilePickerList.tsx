@@ -8,6 +8,7 @@ import {
   SelectionIndicator,
   TactilePressable,
   Typography,
+  FilePlaceholder,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -15,7 +16,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
-import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
+import { LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
 import { type ResolvedFileEntry, useFileEntryPages } from '@/frontend/hooks/file';
 import type { FileEntryId } from '@/shared/data/types/file';
@@ -354,7 +355,7 @@ function FilePickerFileRow({
         pointerEvents="none"
       >
         {item.isPreviewLoading ? (
-          <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
+          <FilePlaceholder size={PREVIEW_SIZE} variant="icon" />
         ) : (
           <LoadedFileEntryPreview
             entry={item.entry}

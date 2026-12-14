@@ -1,11 +1,10 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, ZoomableImage } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { ArtifactPreviewTarget } from '../ArtifactPreviewTransition/ArtifactPreviewTransition';
-import { ZoomableImage } from './ZoomableImage';
 
 export function ArtifactImageViewer({
   accessibilityLabel,

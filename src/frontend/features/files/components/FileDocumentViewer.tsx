@@ -1,5 +1,6 @@
 import type { FilePreviewSelection } from '@cherrystudio/file-preview-webview/protocol';
-import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, OverflowGuide } from '@cherrystudio/ui/components';
+import { PageFooter } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -25,8 +26,6 @@ import { useReturnToChat } from '../hooks/useReturnToChat';
 import { acceptsSelection } from '../hooks/useSelectionSourceChat';
 import { officeSelectionReference } from '../utils/officeSelection';
 import { FileDocumentPreview } from './FileDocumentPreview';
-import { FileMenuGuide } from './FileMenuGuide';
-import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
 
 export function FileDocumentViewer({
@@ -114,7 +113,7 @@ export function FileDocumentViewer({
       />
       {status === 'tooLarge' ? (
         // System opening stays in the header's overflow menu; this state points there.
-        <FileMenuGuide
+        <OverflowGuide
           hint={t('fileViewer.openWithMenuHint')}
           title={t('fileViewer.tooLargeToPreview')}
         />
@@ -161,7 +160,7 @@ export function FileDocumentViewer({
         />
       )}
       {isSelecting && canSelect ? (
-        <FileViewerFooter>
+        <PageFooter>
           <Typography.Description numberOfLines={2}>
             {selection?.excerpt ?? t('fileViewer.selection.hint')}
           </Typography.Description>
@@ -174,13 +173,13 @@ export function FileDocumentViewer({
               <Button disabled={!selection}>{t('fileViewer.selection.openChat')}</Button>
             </AgentMenu>
           )}
-        </FileViewerFooter>
+        </PageFooter>
       ) : hasAddFooter ? (
-        <FileViewerFooter>
+        <PageFooter>
           <Button disabled={isResolvingSourceChat} onPress={addToChat.add}>
             {t('fileViewer.addToChat')}
           </Button>
-        </FileViewerFooter>
+        </PageFooter>
       ) : null}
     </>
   );
