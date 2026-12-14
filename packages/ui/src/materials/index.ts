@@ -13,3 +13,7 @@ export type { BlurBackdropProps, BlurBackdropTint } from './blur-backdrop';
 export { EdgeScrim } from './edge-scrim';
 export type { EdgeScrimDirection, EdgeScrimProps } from './edge-scrim';
 export { isLiquidGlassAvailable, supportsLiquidGlass } from './glass-capability';
+export { EdgeGuard } from './edge-guard';
+export { getSidebarSurface } from './sidebar-surface';
+export { TranscriptEdges } from './transcript-edges';
+export type { TranscriptEdgesProps } from './transcript-edges';

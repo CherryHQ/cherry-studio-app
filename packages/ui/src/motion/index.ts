@@ -22,3 +22,4 @@ export type { SlideToConfirmProps } from '../components/slide-to-confirm';
 export { TactilePressable, useTactilePress } from '../components/tactile-pressable';
 export type { TactilePressableProps } from '../components/tactile-pressable';
 export type { UseTactilePressOptions } from '../components/button/use-tactile-press';
+export { useSelectionProgress } from './use-selection-progress';

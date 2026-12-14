@@ -1,17 +1,42 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
+import { cn } from '../../utils';
 import { Button } from '../button';
 import { Typography } from '../typography';
 
 type RetryAction = { label: string; loading?: boolean; onPress: () => void };
 
 export type RecoveryNoticeProps = { message: string; testID?: string } & (
+  | { variant: 'actions'; placement?: 'drawer' | 'page'; actions?: ReactNode; retry?: never }
   | { variant: 'error'; retry?: never }
   | { variant: 'inline' | 'banner'; retry?: RetryAction }
 );
 
-export function RecoveryNotice({ variant, message, retry, testID }: RecoveryNoticeProps) {
+export function RecoveryNotice(props: RecoveryNoticeProps) {
+  const { variant, message, retry, testID } = props;
+  if (props.variant === 'actions') {
+    return (
+      <View
+        testID={testID}
+        className={cn(
+          'flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2',
+          props.placement === 'drawer' ? 'px-5' : 'px-4',
+        )}
+      >
+        <Typography.Description fit="remaining" numberOfLines={2}>
+          {message}
+        </Typography.Description>
+        {props.actions ? (
+          <View className="max-w-full shrink-0 flex-row flex-wrap items-center gap-1">
+            {props.actions}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
   if (variant === 'error') {
     return (
       <View

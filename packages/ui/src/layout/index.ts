@@ -17,3 +17,12 @@ export type { ScrollPageProps } from './scroll-page';
 export { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from './sheet-geometry';
 export { layoutSpacing } from './spacing';
 export { PageFooter } from './page-footer';
+export { SelectionFooter } from './selection-footer';
+export type { SelectionFooterProps } from './selection-footer';
+export { drawerMetrics } from './drawer-metrics';
+export { toolbarMetrics, getSelectionListInset, useToolbarIdentityWidth } from './toolbar-metrics';
+export {
+  dockMetrics,
+  resolveFloatingDockBottomPadding,
+  resolveFloatingDockClearance,
+} from './dock-metrics';
