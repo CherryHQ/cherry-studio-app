@@ -79,7 +79,7 @@ block leaves when upstream ships an equivalent.
 | Block | Kind | Source | Upstream | Remove when |
 | --- | --- | --- | --- | --- |
 | Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.1.1 sends the full selection and its HTML in one clipboard transaction | Upstream retries an oversized rich copy as plain text and keeps the selection on failure |
-| Android input null and long-press guards | Bug fix | #973, #1015 | 1.1.1 guards only `Editor.performLongClick`; touch and drag paths are not upstream | Upstream guards the same Sentry crashes |
+| Android input null, selection-range, and long-press guards | Bug fix | #973, #1015, Google Play 0.7.0 touch crashes | 1.1.1 guards only `Editor.performLongClick`; touch cursor/drag NPE and `ArrowKeyMovementMethod` `IndexOutOfBoundsException` paths are not upstream | Upstream guards the same touch and long-press crashes |
 | Android input height invalidation and scroll clamp | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
 | Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.1.1 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
