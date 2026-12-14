@@ -125,6 +125,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     ContentState,
     Image: () => null,
     SelectionIndicator: () => null,
+    Spinner: (props: object) => createElement('Spinner', props),
     useToast: () => ({ toast: { show: mockShowToast } }),
   };
 });
