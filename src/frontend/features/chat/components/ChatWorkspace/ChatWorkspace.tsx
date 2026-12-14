@@ -399,7 +399,10 @@ export function ChatWorkspace({
           >
             <ChatSessionProvider value={sessionId}>
               <MessageFailureReportProvider onReport={reportMessage}>
-                <ChatMessageBlocks sessionId={executionSource === 'local' ? listKey : undefined}>
+                <ChatMessageBlocks
+                  messages={listMessages}
+                  sessionId={executionSource === 'local' ? listKey : undefined}
+                >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
                       artifactsMessages={artifactsMessages}

@@ -24,6 +24,72 @@ describe('splitMarkdownBlocks', () => {
     }
   });
 
+  test('only opted-in streaming fences reserve their slot before completion', () => {
+    const registry = {
+      'openui-lang': Object.assign(jest.fn(), { streamingFallback: 'Loading' }),
+      mermaid: jest.fn(),
+    };
+    // Bare markers can still introduce any language. Do not flash a card for ordinary code.
+    expect(splitMarkdownBlocks('~~~', true, registry)).toEqual([]);
+    expect(splitMarkdownBlocks('Intro\n~~~', true, registry)).toEqual([
+      { kind: 'markdown', key: '0', markdown: 'Intro\n' },
+    ]);
+    for (const tail of [
+      '~~~OpEnUI-',
+      '~~~openui-lang',
+      '~~~openui-lang\n$days = 2',
+      '~~~openui-lang\n$days = 2\n~~~',
+    ]) {
+      expect(splitMarkdownBlocks('Intro\n' + tail, true, registry)).toMatchObject([
+        { kind: 'markdown', markdown: 'Intro\n' },
+        { kind: 'block', key: 'block:openui-lang:0', pending: true },
+      ]);
+    }
+    for (const text of [
+      '~~~js',
+      '~~~\nplain code',
+      '~~~mermaid\ngraph',
+      '~~~other\nx',
+      '> ~~~openui-lang\n> card',
+    ]) {
+      expect(splitMarkdownBlocks(text, true, registry)).toEqual([
+        { kind: 'markdown', markdown: text, key: '0' },
+      ]);
+    }
+    const complete = '~~~openui-lang\n$days = 2\n~~~\n';
+    const [block] = splitMarkdownBlocks(complete, true, registry);
+    expect(block).toMatchObject({
+      kind: 'block',
+      key: 'block:openui-lang:0',
+      source: '$days = 2\n',
+    });
+    expect(block).not.toHaveProperty('pending');
+    expect(splitMarkdownBlocks('~~~openui-lang\nunfinished', false, registry)[0].kind).toBe(
+      'markdown',
+    );
+  });
+
+  test('streaming a second card never exposes its partial body or replaces the first one', () => {
+    const registry = { 'openui-lang': Object.assign(jest.fn(), { streamingFallback: 'Loading' }) };
+    const complete = '```openui-lang\r\nfirst\r\n```\r\n';
+    const next = '```openui-lang\r\n$days = 2\r\nroot = Card("Plan", [days])\r\n```';
+    expect(splitMarkdownBlocks(complete + next.slice(0, 3), true, registry)).toHaveLength(1);
+    for (let end = 4; end <= next.length; end++) {
+      expect(splitMarkdownBlocks(complete + next.slice(0, end), true, registry)).toMatchObject([
+        { kind: 'block', key: 'block:openui-lang:0', source: 'first\n' },
+        { kind: 'block', key: 'block:openui-lang:1', pending: true },
+      ]);
+    }
+    expect(splitMarkdownBlocks(complete + next, true, registry)[1]).toMatchObject({
+      source: '$days = 2\nroot = Card("Plan", [days])\n',
+      pending: true,
+    });
+    expect(splitMarkdownBlocks(complete + next, false, registry)[1]).toMatchObject({
+      key: 'block:openui-lang:1',
+      source: expect.stringContaining('root = Card'),
+    });
+  });
+
   test('only promotes registered, complete top-level languages and preserves other fences', () => {
     const before = '~~~constructor\nkeep\n~~~\n';
     const chart = '~~~OpenUI-Lang settings\nroot = Card([])\n~~~\n';

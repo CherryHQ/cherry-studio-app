@@ -117,7 +117,7 @@ export type PersistCacheSchema = {
   // backgrounded or settled before the user viewed it in the active foreground.
   'chat.interrupted_session_id': string | null;
   /** Recent local answer controls by scoped program digest, reconstructed on cache miss. */
-  'chat.interactive_inputs': Record<string, Record<string, number | boolean | number[]>>;
+  'chat.interactive_inputs': Record<string, string | Record<string, number | boolean | number[]>>;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
   // Persist-layer self-test key: exercises the typed persist API and round-trip

@@ -26,7 +26,7 @@ import {
   useMessageSelectionAction,
 } from '@/frontend/components/Message';
 
-import { ChatDraftAvailableContext } from '../../../context/ChatDraftContext';
+import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { useAgentAnswers } from '../../../runtime';
 import { ConversationMessageContent } from '../../ConversationMessageContent';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
@@ -55,7 +55,7 @@ export function ExpandedAnswerProvider({
     request: ExpandAnswerRequest;
     selectionRejected: boolean;
   }>();
-  const canDraft = use(ChatDraftAvailableContext);
+  const continuation = use(ChatContinuationContext);
   const request = expanded?.request;
   const row = useMemo(
     () =>
@@ -84,7 +84,7 @@ export function ExpandedAnswerProvider({
   }, []);
   const close = useCallback(() => setExpanded(undefined), []);
   return (
-    <ChatDraftAvailableContext value={canDraft && !request}>
+    <ChatContinuationContext value={request ? undefined : continuation}>
       <ExpandAnswerContextProvider value={expand}>
         <AnswerCarousel.Transcript active={Boolean(request)}>{children}</AnswerCarousel.Transcript>
         {expanded && row ? (
@@ -97,7 +97,7 @@ export function ExpandedAnswerProvider({
           />
         ) : null}
       </ExpandAnswerContextProvider>
-    </ChatDraftAvailableContext>
+    </ChatContinuationContext>
   );
 }
 

@@ -42,3 +42,4 @@ export type {
   MessageListVisibleRowSnapshot,
   MessageRenderer,
 } from './types';
+export { partitionMessageParts } from './parts/partitionMessageParts';
