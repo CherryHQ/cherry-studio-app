@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from 'react';
-import { ScrollView, type ScrollViewProps } from 'react-native';
+import { ScrollView, type ScrollViewProps, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cn } from '../utils';
@@ -10,10 +10,11 @@ export type ScrollPageProps = Pick<
   'contentInsetAdjustmentBehavior' | 'keyboardDismissMode' | 'keyboardShouldPersistTaps' | 'testID'
 > & {
   children?: ReactNode;
-  gap?: LayoutGap;
-  fill?: boolean;
   /** Height of persistent chrome overlaying this page, in addition to the native header. */
   topClearance?: number;
+  layout?: 'standard' | 'overview';
+  gap?: LayoutGap;
+  fill?: boolean;
 };
 
 const verticalPadding = 20;
@@ -23,28 +24,37 @@ export function ScrollPage({
   contentInsetAdjustmentBehavior = 'automatic',
   fill,
   gap,
+  layout = 'standard',
   topClearance = 0,
   ...scrollProps
 }: ScrollPageProps) {
   const { bottom } = useSafeAreaInsets();
+  const overview = layout === 'overview';
   const contentContainerStyle = useMemo(
     () => ({
-      paddingBottom: bottom + verticalPadding,
-      paddingTop: verticalPadding + topClearance,
+      paddingBottom: bottom + (overview ? 24 : verticalPadding),
+      paddingTop: (overview ? 0 : verticalPadding) + topClearance,
     }),
-    [bottom, topClearance],
+    [bottom, overview, topClearance],
   );
   return (
     <ScrollView
       {...scrollProps}
       alwaysBounceVertical={false}
-      className="flex-1"
-      contentContainerClassName={cn('px-4', fill && 'flex-grow', gap && layoutGaps[gap])}
+      className={overview ? undefined : 'flex-1'}
+      contentContainerClassName={
+        cn(!overview && 'px-4', fill && 'flex-grow', !overview && gap && layoutGaps[gap]) ||
+        undefined
+      }
       contentContainerStyle={contentContainerStyle}
       contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
       showsVerticalScrollIndicator={false}
     >
-      {children}
+      {overview ? (
+        <View className={cn('px-4 pt-3', layoutGaps[gap ?? 'section'])}>{children}</View>
+      ) : (
+        children
+      )}
     </ScrollView>
   );
 }

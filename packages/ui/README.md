@@ -189,6 +189,10 @@ the header only when the image has neither a footer nor paged content.
 It handles interrupted drags, background returns and temporary field replacements.
 The caller decides whether a workspace retains editing and owns its draft.
 
+`SheetLayer` keeps a sheet above route content without absorbing outside touches.
+
+`ScreenCover` leaves the original subtree mounted and places a fallback over it. The host controls when to cover or restore access.
+
 ## Components
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
@@ -1754,6 +1758,50 @@ preview detaches live following. The host retains original bytes, names and copy
 `ComposerNotice` carries read-only, limit and failure messages. Pass a confirmed
 retry action to `ComposerNotice.Retry`. `Composer.SheetBackdrop` fills the safe
 edge behind the sheet input without capturing touches.
+
+`SessionHistory.Page` contains a scroll interaction boundary, `SessionHistory.Group` a
+controlled disclosure, and `SessionHistory.Item` a link target. `Toolbar.Session`
+switches between a named identity with activity and a selection count. Keep routing,
+selection keys and formatted timestamps in the host.
+
+`ComposerNotice.Delivery` presents a passive result or separates a details trigger
+from recovery controls. `ComposerNotice.Transfer` shows a single retry or an upload
+progress label with a cancel action. The caller owns retries and the file transfer.
+
+`ArchiveList` renders a retention notice and virtualized file rows. `ArchiveList.Item`
+uses the same named actions for the menu and the screen reader. Supply a thumbnail
+recycling key tied to the file version. The host decides availability and confirms
+destructive actions.
+
+Use `FileCollection.DirectoryHeader` for the path and transfer progress,
+`FileCollection.Directory` for a bounded remote directory, and
+`FileCollection.DirectoryFooter` for truncation and diagnostic actions. A destination
+picker can reuse `SessionHistory.Page destination` inside its reading frame.
+
+`Catalog.Details` scrolls metadata and long content above a `PageFooter divided`.
+`Catalog.Controls`, `Catalog.Heading`, `Catalog.Pagination` and `Catalog.Retry` preserve
+the browse list's own spacing. Use `Catalog.Result` for a search match and `Catalog.Issue`
+for a diagnostic with an optional selectable subject.
+
+`Section.Block` and `Section.Feedback` react to `LockedGroup` nesting. Its `layout`
+distinguishes sections from a document. `Section.Fields` holds form rows and
+`Section.Callout` presents a secondary summary. Select `padded` on a section for
+standalone status content. `BrandAvatar.InlineMark` picks the light or dark mark
+from host-supplied artwork.
+
+Use `AvatarTrigger` to cycle measurements on a visible avatar. The app supplies ordered ratios and the ring artwork. The trigger pauses offscreen and in the background and uses the first measurement for reduced motion. `AvatarTrigger.Action` opens a direct action. `.Row` keeps a secondary action outside the profile button. `.Target` forwards capture and accessibility props to the native menu anchor. `Badge.Action` labels a menu action. `ScrollPage` with `layout="overview"` keeps the group padding separate from top overlay clearance.
+
+`FirstUse.Group` keeps inline setup guidance and recovery controls inside the same inset. `Section.LeadingImage` aligns platform artwork with leading glyphs. `Section.Value` constrains long single-line values next to labels. Leave wrapping descriptions in the label area.
+
+Use `DisclosurePanel.Title` for a centered toggle. Omit `onToggle` for a static title. Keep `DisclosurePanel` mounted and control `expanded`. `.Fields` estimates initial height from visible sections, then uses measured content and temporarily disables scrolling while sorting. Save and cancellation remain with the host.
+
+`Section.Note` explains a section outside its card. `Section.Fields` groups summaries or prompts while `SheetContent.Fields` uses editor insets in bottom sheets. The `settings` sheet layout coordinates nested scroll and keyboard dismissal. Reserve `Badge.Slot` for alignment when the parent already announces a row marker.
+
+Use `CompactList` for tall collections with small one-line identities. The list, sortable group and item share the same 44-point estimate. `.Preview` supports reviewing changes. `.Row` separates a trailing action while browsing and treats the whole row as one checkbox during selection. `.Warning` expands inline without deciding which entries are actionable. Keep keys, grouping, protected items and mutations with the caller.
+
+`DirectoryList` renders ordered sections with a shared drag controller and suspends row transitions during drag or reduced motion. `.Catalog` browses non-sticky sections. Use `.Slice` for card boundaries or an organization-wide locked group. The caller supplies membership and allowed moves, never heights or animation parameters.
+
+`SignInPage` arranges the logo, current identity and form vertically or in split panes. The host owns server discovery and sign-in. `ProgressPage` tolerates missing safe-area data, passes the first layout to the host and uses the same panel progress indicator for unknown and measured work.
 
 ## Motion
 

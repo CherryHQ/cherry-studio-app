@@ -3,6 +3,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import { layoutSpacing } from '../../layout/spacing';
+import { ScrollInteractionBoundary } from '../scroll-interaction';
 
 const layouts = {
   sections: 'gap-6 px-4 pb-6 pt-4',
@@ -16,7 +17,25 @@ const layouts = {
 const fill = { flex: 1 };
 const formContent = { paddingBottom: layoutSpacing.listBottomPadding };
 
-function Body({ children, layout }: PropsWithChildren<{ layout: keyof typeof layouts | 'form' }>) {
+function Body({
+  children,
+  layout,
+}: PropsWithChildren<{ layout: keyof typeof layouts | 'form' | 'settings' }>) {
+  if (layout === 'settings') {
+    return (
+      <ScrollInteractionBoundary>
+        {(handlers) => (
+          <ScrollView
+            {...handlers}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+          >
+            <View className="gap-5 px-4 pt-2 pb-10">{children}</View>
+          </ScrollView>
+        )}
+      </ScrollInteractionBoundary>
+    );
+  }
   if (layout === 'form') {
     return (
       <KeyboardAvoidingView behavior="padding" style={fill}>
@@ -56,8 +75,16 @@ function Description({ children, testID }: { children: string; testID?: string }
 function Controls({ children }: PropsWithChildren) {
   return <View className="flex-row flex-wrap items-center gap-3 px-4 pb-3">{children}</View>;
 }
-function Fields({ children }: PropsWithChildren) {
-  return <View className="gap-4 px-4 pb-4">{children}</View>;
+const fieldLayouts = {
+  form: 'gap-4 px-4 pb-4',
+  editor: 'gap-3 px-4 pt-1',
+  grouped: 'gap-4 px-4 pt-1',
+};
+function Fields({
+  children,
+  layout = 'form',
+}: PropsWithChildren<{ layout?: keyof typeof fieldLayouts }>) {
+  return <View className={fieldLayouts[layout]}>{children}</View>;
 }
 function ErrorMessage({ children }: { children: string }) {
   return <Text className="px-4 text-error text-sm">{children}</Text>;

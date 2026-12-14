@@ -1,7 +1,8 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { cn } from '../../utils';
+import { Typography } from '../typography';
 
 type BadgeIcon = ComponentType<{ className?: string }>;
 
@@ -110,4 +111,21 @@ function Status({ label, variant }: BadgeStatusProps) {
   );
 }
 
-export const Badge = Object.assign(BadgeRoot, { Icon: IconBadge, Status });
+function Action({ children }: { children: string }) {
+  return (
+    <View className="rounded-full bg-foreground px-2 py-0.5">
+      <Typography.Caption emphasis="strong" tone="inverse" numberOfLines={1}>
+        {children}
+      </Typography.Caption>
+    </View>
+  );
+}
+function Slot({ children }: { children?: ReactNode }) {
+  return (
+    <View className="w-5 items-center" importantForAccessibility="no-hide-descendants">
+      {children}
+    </View>
+  );
+}
+
+export const Badge = Object.assign(BadgeRoot, { Slot, Icon: IconBadge, Status, Action });

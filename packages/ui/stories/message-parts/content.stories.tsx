@@ -6,6 +6,7 @@ import {
   InlineMention,
   MarkdownText,
   MessagePart,
+  SessionHistory,
   TaskCard,
   TranscriptMarker,
   Typography,
@@ -183,5 +184,26 @@ export const InlineFile: Story = {
         </MessagePart>
       )}
     </MessagePartStoryFrame>
+  ),
+};
+
+export const ScheduledSessions: Story = {
+  render: () => (
+    <SessionHistory>
+      <SessionHistory.Group
+        title="Daily summary"
+        subtitle="Weekdays"
+        expanded
+        onToggle={onSourcePress}
+      >
+        <SessionHistory.Item title="Monday" selected timestamp="08:00" onPress={onSourcePress} />
+        <SessionHistory.Item
+          title="Sunday"
+          selected={false}
+          timestamp="08:00"
+          onPress={onSourcePress}
+        />
+      </SessionHistory.Group>
+    </SessionHistory>
   ),
 };

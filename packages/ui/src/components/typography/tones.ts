@@ -4,6 +4,7 @@ export const tones = {
   subtle: 'text-foreground-tertiary',
   error: 'text-error',
   success: 'text-success',
+  successContrast: 'text-success-subtle-foreground',
   warning: 'text-warning',
   destructive: 'text-destructive',
   link: 'text-link',

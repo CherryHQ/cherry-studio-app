@@ -4,8 +4,16 @@ import {
   ContentState,
   PageAction,
   ShortcutGrid,
+  Section,
+  LockedGroup,
 } from '@cherrystudio/ui/components';
-import { ActionRow, KeyboardForm, ReadingFrame, ScrollPage } from '@cherrystudio/ui/layout';
+import {
+  ActionRow,
+  KeyboardForm,
+  ReadingFrame,
+  ScrollPage,
+  PageFooter,
+} from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import { fn } from 'storybook/test';
@@ -122,5 +130,33 @@ export const Shortcuts: Story = {
         />
       ))}
     </ShortcutGrid>
+  ),
+};
+
+export const CatalogDetails: Story = {
+  render: () => (
+    <>
+      <Catalog.Details>
+        <Catalog.Heading>Collection</Catalog.Heading>
+        <Catalog.Retry label="Retry" onPress={fn()}>
+          Saved results
+        </Catalog.Retry>
+        <Catalog.Result title="Notes" description="Keep notes in one place" />
+        <Catalog.Issue title="Unsupported file" subject="Notes.md" />
+        <Section.Callout>
+          <Catalog.Result title="Connected" description="Workspace linked" />
+        </Section.Callout>
+        <LockedGroup layout="document">
+          <Section.Block header={<Section.Header title="Managed settings" />}>
+            <Section.Feedback>
+              <ContentState.Loading layout="row" title="Loading tools" />
+            </Section.Feedback>
+          </Section.Block>
+        </LockedGroup>
+      </Catalog.Details>
+      <PageFooter divided>
+        <Button size="footer">Create</Button>
+      </PageFooter>
+    </>
   ),
 };

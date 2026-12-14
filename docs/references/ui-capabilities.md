@@ -140,6 +140,13 @@ imports here remain available alongside the dedicated entry points below.
 | Present live task status, a saved result or wrapped progress heading | `TaskCard` |
 | Read formatted, plain or horizontally scrolling source files and bounded inline previews | `DocumentReader` |
 | Announce a read-only composer, size limit, failed run or retry | `ComposerNotice` |
+| Group expandable session links and preserve route selection | `SessionHistory` |
+| Browse retained files with a consistent menu and screen-reader actions | `ArchiveList` |
+| Avatar menu targets, separate profile and account actions and cycling measurement rings | `AvatarTrigger` |
+| Collapsible header, busy subtitle and height-bounded sortable fields | `DisclosurePanel` |
+| Dense selectable or ordered collections with optional review actions | `CompactList` |
+| Grouped directories with keyboard search, ordering, locked sections or catalog browsing | `DirectoryList` |
+| Adaptive sign-in, setup identities and startup progress | `SignInPage`, `ProgressPage` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -213,6 +220,8 @@ for measurements and native styles.
 | Share reserved space below the header with the active playback overlay | `PlaybackInsetProvider`, `usePlaybackInset` |
 | Balance an unpaged image beneath a native header or pane toolbar | `useImageBalanceInset` |
 | Track the composer keyboard, native field focus and picker handoff | `useComposerPresentation` |
+| Layer a route-scoped sheet above active content | `SheetLayer` |
+| Keep a screen mounted while hiding its content, interaction and accessibility | `ScreenCover` |
 
 ## Motion
 

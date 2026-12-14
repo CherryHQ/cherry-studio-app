@@ -1,4 +1,9 @@
-import { AvatarRing, BrandAvatar, IdentityAvatar } from '@cherrystudio/ui/components';
+import {
+  AvatarTrigger,
+  AvatarRing,
+  BrandAvatar,
+  IdentityAvatar,
+} from '@cherrystudio/ui/components';
 import { fitProviderIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
@@ -25,9 +30,12 @@ export const IdentityAndBrand: Story = {
         <Inline gap="item" align="center">
           <IdentityAvatar accessibilityLabel="Profile" emoji="🍒" />
           <IdentityAvatar accessibilityLabel="Edit" initial="A" size={60} editIcon="pencil" />
-          <AvatarRing active artwork={artwork.light} ratio={0.72}>
+          <AvatarTrigger
+            ratios={[0.72, 0.18]}
+            ring={(props) => <AvatarRing {...props} artwork={artwork.light} />}
+          >
             <IdentityAvatar accessibilityLabel="Usage" initial="J" size={36} />
-          </AvatarRing>
+          </AvatarTrigger>
         </Inline>
       </ContentStack>
     );

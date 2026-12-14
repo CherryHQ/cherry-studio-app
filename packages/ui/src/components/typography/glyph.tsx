@@ -23,6 +23,7 @@ export type GlyphProps = {
   size?: keyof typeof sizes | 'message' | 'inherit';
   tone?: keyof typeof tones;
   fixed?: boolean;
+  lightStroke?: boolean;
   accessible?: boolean;
   /** Passed by Button when it owns the size and variant of an icon slot. */
   className?: string;
@@ -33,6 +34,7 @@ export function Glyph({
   icon: Icon,
   size = 'inline',
   fixed,
+  lightStroke,
   tone,
   className,
   accessible,
@@ -41,6 +43,7 @@ export function Glyph({
   const message = size === 'message';
   return (
     <Icon
+      {...(lightStroke ? { strokeWidth: 1.6 } : {})}
       accessible={accessible}
       className={cn(
         className,

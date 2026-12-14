@@ -3,8 +3,10 @@ import { BatchToolbar } from './batch';
 import { OverlayToolbar, ToolbarItem, ToolbarTitle } from './frame';
 import { ToolbarIdentity, ToolbarSwitcher } from './identity';
 import { InlineToolbar } from './inline';
+import { SessionToolbar } from './session';
 
 export const Toolbar = {
+  Session: SessionToolbar,
   Action: HeaderAction,
   Group: InlineHeaderActionGroup,
   Inline: InlineToolbar,

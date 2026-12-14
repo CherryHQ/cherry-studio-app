@@ -301,7 +301,12 @@ function Page({
   );
 }
 
+function Group({ children, compact }: { children: ReactNode; compact?: boolean }) {
+  return <View className={compact ? 'gap-3 px-6' : 'gap-4 px-6'}>{children}</View>;
+}
+
 export const FirstUse = Object.assign(Page, {
+  Group,
   Button: OnboardingButton,
   Choice: OnboardingChoice,
   Field: OnboardingField,

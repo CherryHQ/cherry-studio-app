@@ -1,9 +1,11 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
+import { CONTENT_WIDTH_CLASSES } from '../../layout/content-width';
+import { layoutSpacing } from '../../layout/spacing';
 import { Button } from '../button';
 import { Chip } from '../chip';
 import { FilePlaceholder } from '../file-preview/components/file-placeholder';
@@ -11,11 +13,19 @@ import { ActionMenu, ContextMenu, type MenuItem } from '../menu';
 import { FileBrowserRow, type FileBrowserRowProps } from './file-browser-row';
 import { CollectionList } from './file-lists';
 
-function Frame({ children, topInset }: { children: ReactNode; topInset: number }) {
+function Frame({
+  children,
+  topInset,
+  surface,
+}: {
+  children: ReactNode;
+  topInset: number;
+  surface?: 'background';
+}) {
   const { left, right } = useSafeAreaInsets();
   return (
     <View
-      className="flex-1"
+      className={surface === 'background' ? 'flex-1 bg-background' : 'flex-1'}
       style={{ paddingLeft: left, paddingRight: right, paddingTop: topInset }}
     >
       {children}
@@ -132,7 +142,48 @@ function Loading({ footer = false, testID }: { footer?: boolean; testID?: string
   );
 }
 
+function DirectoryHeader({ children, progress }: { children: ReactNode; progress?: boolean }) {
+  return progress ? (
+    <View
+      className={`${CONTENT_WIDTH_CLASSES.wide} self-center gap-2 px-4 pb-4`}
+      accessibilityLiveRegion="polite"
+    >
+      {children}
+    </View>
+  ) : (
+    <View className={`${CONTENT_WIDTH_CLASSES.wide} self-center gap-1 px-4 pt-2 pb-4`}>
+      {children}
+    </View>
+  );
+}
+
+function Directory({ children, testID }: { children: ReactNode; testID?: string }) {
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <ScrollView
+      className="flex-1"
+      contentContainerClassName={`${CONTENT_WIDTH_CLASSES.wide} grow self-center px-4`}
+      contentContainerStyle={{ paddingBottom: bottom + layoutSpacing.pageGutter }}
+      showsVerticalScrollIndicator={false}
+      testID={testID}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+function DirectoryFooter({ children }: { children: ReactNode }) {
+  return typeof children === 'string' ? (
+    <Text className="pt-4 text-sm text-muted-foreground">{children}</Text>
+  ) : (
+    <View className="pt-4">{children}</View>
+  );
+}
+
 export const FileCollection = Object.assign(Frame, {
+  Directory,
+  DirectoryHeader,
+  DirectoryFooter,
   Header,
   Filters,
   List: CollectionList,
