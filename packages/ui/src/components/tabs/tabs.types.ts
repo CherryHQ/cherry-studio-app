@@ -35,6 +35,7 @@ export type TabsProps<TValue extends string> = {
   /**
    * Omit for the existing platform control; explicit styles share one product rendering. `pill`
    * is a page-level choice: plain labels, with a soft filled pill behind the selected one.
+   * `capsule` groups equal touch targets inside a rounded track with a raised selection.
    */
-  variant?: 'segmented' | 'underline' | 'chips' | 'floating' | 'pill';
+  variant?: 'segmented' | 'underline' | 'chips' | 'floating' | 'pill' | 'capsule';
 };

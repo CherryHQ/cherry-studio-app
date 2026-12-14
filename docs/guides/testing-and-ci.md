@@ -70,6 +70,13 @@ Tests mirror the ownership boundary described in
 - Provider SDKs are mocked only in adapter or fallback tests. Assertions target the shared contract
   mapping, not provider implementation details.
 
+An app suite can render a real CherryUI composite while replacing its native children. The
+[Jest adapter map](../../packages/ui/jest-adapters.cjs) is private to Jest. Keep each replacement
+local to the suite. For example, `jest.mock('@test/cherry-ui/button', () =>
+jest.requireActual('@test/cherry-ui').forward('Button'))` lets the composite use the same
+button double as the app. The getter waits until the public mock has finished initializing.
+Update the map when moving an adapter. Product imports still go through public entry points.
+
 Run `pnpm ui:check-boundaries` when changing CherryUI exports, direct provider imports, or a private
 platform adapter family.
 

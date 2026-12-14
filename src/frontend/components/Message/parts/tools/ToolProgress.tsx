@@ -1,5 +1,6 @@
+import { TaskCard } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { AgentToolProgress } from '@/shared/contracts/agent';
@@ -17,32 +18,25 @@ export function ToolProgress({ progress }: { progress: AgentToolProgress }) {
     interrupted: t('chat.tool.unfinished'),
   };
   return (
-    <View className="gap-6">
+    <ContentStack gap="section">
       {progress.calls.map((call) => {
         const display = getBuiltInToolDisplay(call.name);
         return (
-          <View key={call.id} className="gap-3">
-            <View className="flex-row flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <Text className="min-w-0 shrink font-medium text-foreground text-sm">
-                {display ? t(display.titleKey) : (call.title ?? call.name)}
-              </Text>
-              <Text
-                className={
-                  call.status === 'error' ? 'text-error text-xs' : 'text-muted-foreground text-xs'
-                }
-              >
-                {labels[call.status]}
-              </Text>
-            </View>
+          <ContentStack key={call.id} gap="item">
+            <TaskCard.Progress
+              title={display ? t(display.titleKey) : (call.title ?? call.name)}
+              status={labels[call.status]}
+              failed={call.status === 'error'}
+            />
             <MessageDetailText
               language="json"
               title={t('chat.tool.arguments')}
               value={call.args}
               variant="code"
             />
-          </View>
+          </ContentStack>
         );
       })}
-    </View>
+    </ContentStack>
   );
 }

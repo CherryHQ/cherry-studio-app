@@ -3,6 +3,7 @@ import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 
+import type { PiCompactionDecision } from '@/backend/utils/diagnosticTrace';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -12,6 +13,7 @@ import {
 } from '@/shared/utils/providerDiagnostics';
 
 import { traceErrorAttributes, type TraceAttributes } from '../../../observability';
+import type { PiOverflowCompactionPlan } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
 import type { PiModelResolution } from './piModelTypes';
 
@@ -52,6 +54,17 @@ export function piModelTerminalErrorAttributes(message: AssistantMessage): Trace
     'error.stage': 'stream',
     'error.category': classifyAiFailureReason({ ...error, ...error.context }),
     'error.retry_scope': 'automatic',
+  };
+}
+
+export function piCompactionDecisionAttributes(plan: PiOverflowCompactionPlan): TraceAttributes {
+  const keepRecentBytes = plan ? plan.keepRecentBytes : undefined;
+  let decision: PiCompactionDecision = 'delegate';
+  if (plan === false) decision = 'attachment_too_large';
+  else if (plan) decision = keepRecentBytes === undefined ? 'context_length' : 'payload_too_large';
+  return {
+    'pi.compaction.decision': decision,
+    'pi.compaction.keep_recent_bytes': keepRecentBytes,
   };
 }
 

@@ -1,4 +1,5 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
+import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { useRouter } from 'expo-router';
 import { useNavigationState } from 'expo-router/react-navigation';
@@ -9,7 +10,6 @@ import { usePaneChrome } from '@/frontend/appShell/layout';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import { type SidebarToggle, useSidebarToggle } from '@/frontend/appShell/sidebar/toggle';
 
-import SidebarExpandIcon from '../../icons/SidebarExpandIcon';
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import type { RouteHeaderRootAction } from './RouteHeader.types';
 import { useRouteHeaderRootAction, useRouteHeaderRootRouteNames } from './RouteHeaderProvider';

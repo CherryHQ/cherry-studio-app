@@ -22,6 +22,7 @@ import type {
 } from '@/backend/services/backgroundReply';
 import type { DesktopConnections, DesktopDomainLease } from '@/backend/services/desktopConnections';
 import type {
+  DesktopAgentMethod,
   DesktopSession,
   DesktopParams,
 } from '@/backend/services/desktopConnections/DesktopSession';
@@ -59,6 +60,7 @@ import {
   type RemoteResourceDescriptor,
 } from './remoteAgentViews';
 import { RemoteAttachmentDrafts } from './RemoteAttachmentDrafts';
+import { peekCachedRemoteAvatarUri, resolveRemoteAvatarUri } from './remoteAvatarCache';
 import {
   decodeContent,
   integrity,
@@ -77,6 +79,8 @@ import {
   type GetUploadTransport,
 } from './remoteUploads';
 import { SessionSync } from './SessionSync';
+
+const userTurnCountSchema = z.number().int().nonnegative();
 
 export type SessionLivePreview = RemoteSessionLivePreview & {
   terminal?: { id: string; epoch?: string; version: string };
@@ -730,23 +734,21 @@ export class RemoteAgentScope implements RemoteAgentSource {
         method === 'agent.messages.list' && session.agentMessageSummariesVersion === 1
           ? { ...params, partsMode: 'paged' as const }
           : params;
-      return await this.call(session, method, negotiatedParams as AgentParams<M>, signal);
+      return await this.call(session, method, negotiatedParams as DesktopParams<M>, signal);
     } finally {
       linked?.dispose();
     }
   };
-  private async call<M extends AgentMethod>(
+  private async call<M extends DesktopAgentMethod>(
     session: DesktopSession,
     method: M,
-    params: AgentParams<M>,
+    params: DesktopParams<M>,
     signal: AbortSignal,
   ) {
     this.assertActive();
     signal.throwIfAborted();
     try {
-      const value = await this.track(
-        raceAbort(session.request(method, params as DesktopParams<M>, signal), signal),
-      );
+      const value = await this.track(raceAbort(session.request(method, params, signal), signal));
       // A subscribe reply can still supply the ID needed by a stopped observer's cleanup.
       if (method !== 'agent.sessions.subscribe') this.assertActive();
       signal.throwIfAborted();
@@ -766,6 +768,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           this.readCache.remove(this.cacheEntry(params.sessionId));
         if (
           error.reason === 'UPGRADE_REQUIRED' &&
+          method !== 'agent.avatars.read' &&
           method !== 'agent.tasks.list' &&
           method !== 'agent.models.list' &&
           !(method === 'agent.sessions.create' && 'model' in params)
@@ -790,6 +793,30 @@ export class RemoteAgentScope implements RemoteAgentSource {
   async listAgents(cursor: string | undefined, signal: AbortSignal) {
     const page = await this.request('agent.agents.list', { cursor }, signal);
     return projectAgentPage(page);
+  }
+  peekAvatarUri(digest: string) {
+    return this.stopped || this.lease.signal.aborted
+      ? undefined
+      : peekCachedRemoteAvatarUri(digest);
+  }
+  async readAvatar(digest: string, caller?: AbortSignal): Promise<string | undefined> {
+    const linked = caller ? linkAbortSignals([caller, this.lease.signal]) : undefined;
+    const signal = linked?.signal ?? this.lease.signal;
+    try {
+      this.assertActive();
+      signal.throwIfAborted();
+      const session = await this.ready(signal);
+      if (session.agentAvatarsVersion !== 1) return undefined;
+      return await resolveRemoteAvatarUri(
+        digest,
+        (digest) => this.call(session, 'agent.avatars.read', { digest }, this.lease.signal),
+        signal,
+      );
+    } catch {
+      return undefined;
+    } finally {
+      linked?.dispose();
+    }
   }
   async listModels(
     agentId: string,
@@ -1023,7 +1050,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
     signal.throwIfAborted();
     if (entry.invalidated || entry.epochGeneration !== epochGeneration)
       throw new RemoteAgentError('REVISION_EXPIRED');
-    return { items, next: page.nextCursor ?? undefined };
+    const userTurnCount = userTurnCountSchema.safeParse(page.userTurnCount);
+    return {
+      items,
+      next: page.nextCursor ?? undefined,
+      ...(userTurnCount.success ? { userTurnCount: userTurnCount.data } : {}),
+    };
   }
 
   private async readHistory(
@@ -1527,7 +1559,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
           sessionId,
           {
             request: (method, params, signal) =>
-              this.call(session, method, params, signal ?? this.lease.signal),
+              this.call(
+                session,
+                method,
+                params as DesktopParams<typeof method>,
+                signal ?? this.lease.signal,
+              ),
             disconnect: () => session.close(),
             // The connection can outlive this scope and still hold its subscriptions.
             closeSubscription: (subscriptionId, signal) =>

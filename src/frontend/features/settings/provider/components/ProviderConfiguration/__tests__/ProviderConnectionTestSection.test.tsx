@@ -10,6 +10,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const Passthrough = ({ children }: { children?: ReactNode }) =>
     React.createElement(React.Fragment, null, children);
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     OptionPickerBottomSheet: (props: object) => React.createElement('OptionPicker', props),
     Section: Object.assign(Passthrough, {
       Item: (props: object) => React.createElement('Item', props),

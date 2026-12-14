@@ -76,6 +76,28 @@ describe('Section', () => {
     return renderer!;
   }
 
+  test('announces identity details once and follows adjacent presses', () => {
+    const tree = render(
+      <Section>
+        <Section.IdentityItem
+          label="Remote"
+          description="Connected"
+          onPress={jest.fn()}
+          testID="remote"
+        />
+        <Section.IdentityItem label="Local" onPress={jest.fn()} />
+      </Section>,
+    );
+
+    const row = tree.root.find((node) => node.props.testID === 'remote' && node.props.onPressIn);
+    const separator = () => tree.root.findByProps({ testID: 'section-separator' });
+    expect(row.props.accessibilityLabel).toBe('Remote, Connected');
+    act(() => row.props.onPressIn());
+    expect(separator().props.className).toContain('opacity-0');
+    act(() => row.props.onPressOut());
+    expect(separator().props.className).not.toContain('opacity-0');
+  });
+
   test('renders grouped rows with a title, footer, and inset separators', () => {
     const tree = render(
       <Section footer="Changes apply immediately." title="General">

@@ -1,8 +1,15 @@
-import { Button, Section, useAlert, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ProgressTrack,
+  Section,
+  useAlert,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
@@ -73,13 +80,13 @@ export function OfflineModelSetting() {
   };
   return (
     <Section.Item density="comfortable">
-      <View className="gap-3">
-        <View className="flex-row items-center gap-3">
-          <View className="min-w-0 flex-1 gap-1">
-            <Text className="font-medium text-base text-foreground">SenseVoiceSmall</Text>
-            <Text className="text-xs text-muted-foreground">{description}</Text>
-          </View>
-          <View className="max-w-[45%] shrink">
+      <ContentStack gap="item">
+        <Inline gap="item">
+          <ContentStack gap="tight" size="remaining">
+            <Typography.Body emphasis="medium">SenseVoiceSmall</Typography.Body>
+            <Typography.Caption>{description}</Typography.Caption>
+          </ContentStack>
+          <ContentStack size="accessory">
             {transferring ? (
               <Button
                 onPress={() => run(model.cancel())}
@@ -115,19 +122,16 @@ export function OfflineModelSetting() {
                 {state.status === 'failed' ? t('common.retry') : t('settings.voice.model.download')}
               </Button>
             )}
-          </View>
-        </View>
+          </ContentStack>
+        </Inline>
         {state.status === 'downloading' ? (
-          <View
+          <ProgressTrack
             accessibilityLabel={t('settings.voice.model.downloading')}
-            accessibilityRole="progressbar"
-            accessibilityValue={{ max: 100, min: 0, now: percent }}
-            className="h-1 overflow-hidden rounded-full bg-secondary"
-          >
-            <View className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-          </View>
+            variant="download"
+            percent={percent}
+          />
         ) : null}
-      </View>
+      </ContentStack>
     </Section.Item>
   );
 }

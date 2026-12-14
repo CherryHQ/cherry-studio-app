@@ -72,6 +72,27 @@ describe('ActionMenu.android', () => {
     expect(renderer!.root.findByProps({ testID: 'menu-content' }).props.isOpen).toBe(true);
   });
 
+  it('commits selection once even if the trigger disappears before dismissal completes', () => {
+    const select = jest.fn();
+    act(() => {
+      renderer = create(
+        <ActionMenu actionTiming="onSelect" items={items}>
+          <View />
+        </ActionMenu>,
+      );
+    });
+    act(() => findTrigger().props.onPress());
+    const menu = renderer!.root.findByProps({ testID: 'menu-content' });
+    act(() => {
+      menu.props.onClose(select);
+      menu.props.onClose(select);
+    });
+    expect(menu.props.isOpen).toBe(false);
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
   it('does not open a disabled trigger', () => {
     act(() => {
       renderer = create(

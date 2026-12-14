@@ -73,6 +73,15 @@ describe('enterprise API session handling', () => {
     await expect(api(session).getConfiguration()).resolves.toEqual({ serverUniqueId: 'server' });
     expect(session.refuseProductToken).toHaveBeenCalledWith('old-token');
     expect(sentTokens()).toEqual(['Bearer old-token', 'Bearer new-token']);
+    expect(
+      mockAdapter.mock.calls.map(([config]) => [
+        config.headers.get('Cache-Control'),
+        config.headers.get('Pragma'),
+      ]),
+    ).toEqual([
+      ['no-store, no-cache', 'no-cache'],
+      ['no-store, no-cache', 'no-cache'],
+    ]);
     expect(session.reportRejected).not.toHaveBeenCalled();
   });
 

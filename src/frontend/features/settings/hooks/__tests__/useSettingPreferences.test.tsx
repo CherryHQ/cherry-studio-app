@@ -17,8 +17,13 @@ jest.mock('@/frontend/data/hooks', () => ({
   useMultiplePreferences: () => [mockPreferences, mockSetPreferences],
 }));
 
-jest.mock('@/frontend/utils/theme', () => ({
-  applyThemeModePreference: (themeMode: unknown) => mockApplyThemeMode(themeMode),
+let mockReducedMotion = false;
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
+
+jest.mock('@cherrystudio/ui/utils', () => ({
+  applyThemeMode: (themeMode: unknown) => mockApplyThemeMode(themeMode),
 }));
 
 jest.mock('@/frontend/i18n', () => ({
@@ -77,6 +82,7 @@ describe('useSettingPreferences', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReducedMotion = false;
     mockPreferences = { language: 'en-US', themeMode: ThemeMode.light };
     mockSetPreferences.mockResolvedValue(undefined);
   });
@@ -125,6 +131,18 @@ describe('useSettingPreferences', () => {
     );
   });
 
+  test('applies and persists the selected mode immediately when motion is reduced', () => {
+    mockReducedMotion = true;
+    const settings = mount();
+    act(() => settings.theme.onValueChange(ThemeMode.dark));
+    expect(mockWithThemeTransition).not.toHaveBeenCalled();
+    expect(mockApplyThemeMode).toHaveBeenCalledWith(ThemeMode.dark);
+    expect(mockSetPreferences).toHaveBeenCalledWith(
+      { themeMode: ThemeMode.dark },
+      { optimistic: true },
+    );
+  });
+
   test('swaps the theme inside the transition callback, not around it', () => {
     // Holding the callback instead of running it is the only way to tell "swapped
     // inside the transition" apart from "swapped next to it". The library invokes it
@@ -136,6 +154,7 @@ describe('useSettingPreferences', () => {
     act(() => settings.theme.onValueChange(ThemeMode.dark));
 
     expect(mockApplyThemeMode).not.toHaveBeenCalled();
+    expect(mockWithThemeTransition.mock.calls[0]?.[1]).toEqual({ kind: 'fade', durationMs: 800 });
 
     act(() => mockWithThemeTransition.mock.calls[0]?.[0]());
 

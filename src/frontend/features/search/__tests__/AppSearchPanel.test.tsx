@@ -16,10 +16,24 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: unknown[]) => classes.join(' ') }));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/search-field', () =>
+  jest.requireActual('@test/cherry-ui').forward('SearchField'),
+);
+jest.mock('@test/cherry-ui/content-state', () =>
+  jest.requireActual('@test/cherry-ui').forward('ContentState'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {
+    SearchPanel: jest.requireActual('@cherrystudio/ui/components').SearchPanel,
     Button: () => null,
     ContentState: { Loading: ({ title }: { title: string }) => <MockText>{title}</MockText> },
     SearchField: () => null,

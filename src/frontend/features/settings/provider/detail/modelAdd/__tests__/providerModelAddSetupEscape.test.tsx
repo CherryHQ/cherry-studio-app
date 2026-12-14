@@ -25,6 +25,7 @@ let mockProvider: {
 };
 const mockLoadPullPreview = jest.fn(async () => mockPullResult);
 const mockDismissTo = jest.fn();
+const mockReplace = jest.fn();
 const mockCancelPull = jest.fn();
 const mockCompleteSetup = jest.fn(async () => true);
 
@@ -34,7 +35,7 @@ jest.mock('expo-router', () => {
   return {
     Redirect: () => <MockView testID="redirect" />,
     useLocalSearchParams: () => mockSearchParams,
-    useRouter: () => ({ dismissTo: mockDismissTo, push: jest.fn(), replace: jest.fn() }),
+    useRouter: () => ({ dismissTo: mockDismissTo, push: jest.fn(), replace: mockReplace }),
   };
 });
 
@@ -97,7 +98,17 @@ jest.mock('@cherrystudio/ui/components', () => {
   TextField.Label = TextFieldLabel;
 
   return {
+    SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
+
+    FormPage: jest.requireActual('@cherrystudio/ui/components').FormPage,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
+    PageAction: ({ label, onPress }: { label: string; onPress: () => void }) => (
+      <MockText onPress={onPress}>{label}</MockText>
+    ),
     Chip: { Selectable: ChipSelectable },
     ContentState: {
       Empty: ({
@@ -135,6 +146,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Loading: ({ title }: { title: ReactNode }) => <MockText testID="loading">{title}</MockText>,
     },
     Input: (props: Record<string, unknown>) => <MockTextInput {...props} />,
+    NumericInput: (props: Record<string, unknown>) => <MockTextInput {...props} />,
     TextField,
     useAlert: () => ({ alert: { confirm: jest.fn(), show: jest.fn() } }),
   };
@@ -310,6 +322,27 @@ describe('provider setup flow when the sync has nothing to offer', () => {
       expect.any(Function),
     );
   });
+
+  it.each(['missing-oauth', 'invalid-service-account'] as const)(
+    'opens configuration from a %s recovery message',
+    async (issue) => {
+      mockPullResult = issue;
+      await mountSetupFlow();
+
+      const recovery = renderer?.root.findByProps({ testID: 'error-primary' });
+      expect(recovery?.props.children).toBe(`settings.provider.setup.issues.${issue}`);
+      act(() => recovery?.props.onPress());
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/settings/provider/new',
+        params: {
+          providerId: 'preset',
+          providerName: 'Preset',
+          intent: 'enable',
+          returnTo: '/agents/new',
+        },
+      });
+    },
+  );
 
   it('keeps an empty sync result on the sync screen', async () => {
     mockPullResult = 'empty';

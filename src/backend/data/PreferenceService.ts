@@ -4,6 +4,10 @@ import { eq } from 'drizzle-orm';
 import { BaseService, DependsOn, Injectable } from '@/backend/core/lifecycle';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from '@/backend/data/db/schemas';
+import {
+  normalizeSpeechPlaybackRate,
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+} from '@/shared/contracts/voice';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { editionCapabilities } from '@/shared/data/managedPolicy';
 import {
@@ -87,7 +91,9 @@ export class PreferenceService extends BaseService implements PreferenceClient {
       .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE));
 
     for (const row of rows) {
-      if (isPreferenceKey(row.key)) {
+      if (row.key === SPEECH_PLAYBACK_RATE_PREFERENCE) {
+        this.cache[row.key] = normalizeSpeechPlaybackRate(row.value);
+      } else if (isPreferenceKey(row.key)) {
         this.cache[row.key] =
           row.key === 'ui.chat.assistant_toolbar_actions'
             ? normalizeAssistantMessageToolbarConfig(row.value)
@@ -221,18 +227,20 @@ export class PreferenceService extends BaseService implements PreferenceClient {
         'managed by the enterprise server',
       );
     }
+    const storedValue =
+      key === SPEECH_PLAYBACK_RATE_PREFERENCE ? normalizeSpeechPlaybackRate(value) : value;
     await tx
       .insert(preferenceTable)
-      .values({ key, scope: DEFAULT_PREFERENCE_SCOPE, value })
+      .values({ key, scope: DEFAULT_PREFERENCE_SCOPE, value: storedValue })
       .onConflictDoUpdate({
         target: [preferenceTable.scope, preferenceTable.key],
-        set: { value },
+        set: { value: storedValue },
       });
-    const updates = { [key]: value } as PreferenceUpdateMap;
+    const updates = { [key]: storedValue } as PreferenceUpdateMap;
     return () => {
       const inFlight = this.inFlightOptimistic.get(key);
       if (inFlight) {
-        inFlight.rollback = value;
+        inFlight.rollback = storedValue;
         return;
       }
       this.applyUpdates(updates, this.getChangedKeys(updates));
@@ -263,41 +271,46 @@ export class PreferenceService extends BaseService implements PreferenceClient {
   }
 
   private async runUpdate(updates: PreferenceUpdateMap, options: PreferenceUpdateOptions) {
+    const rate = updates[SPEECH_PLAYBACK_RATE_PREFERENCE];
+    if (rate !== undefined) {
+      updates = {
+        ...updates,
+        [SPEECH_PLAYBACK_RATE_PREFERENCE]: normalizeSpeechPlaybackRate(rate),
+      };
+    }
     const keys = this.getChangedKeys(updates);
 
     if (keys.length === 0) {
       return;
     }
 
-    const previousValues = this.pickCachedValues(keys);
+    // Live audio follows the committed rate, including in batches with optimistic UI keys.
+    const isOptimistic = (key: PreferenceKeyType) =>
+      options.optimistic && key !== SPEECH_PLAYBACK_RATE_PREFERENCE;
+    const optimisticKeys = keys.filter(isOptimistic);
 
-    if (options.optimistic) {
-      for (const key of keys) {
-        this.inFlightOptimistic.set(key, { rollback: previousValues[key] });
-      }
-      this.applyUpdates(updates, keys);
+    for (const key of optimisticKeys) {
+      this.inFlightOptimistic.set(key, { rollback: this.readCached(key) });
     }
+    this.applyUpdates(updates, optimisticKeys);
 
     try {
       await this.persistUpdates(updates, keys);
 
-      if (options.optimistic) {
-        for (const key of keys) {
-          this.inFlightOptimistic.delete(key);
-        }
-      } else {
-        this.applyUpdates(updates, keys);
+      for (const key of optimisticKeys) {
+        this.inFlightOptimistic.delete(key);
       }
+      this.applyUpdates(
+        updates,
+        keys.filter((key) => !isOptimistic(key)),
+      );
     } catch (error) {
-      if (options.optimistic) {
-        const rollbackValues: PreferenceUpdateMap = {};
-        for (const key of keys) {
-          const inFlight = this.inFlightOptimistic.get(key);
-          rollbackValues[key] = inFlight ? inFlight.rollback : previousValues[key];
-          this.inFlightOptimistic.delete(key);
-        }
-        this.restoreValues(rollbackValues, keys);
+      const rollbackValues: PreferenceUpdateMap = {};
+      for (const key of optimisticKeys) {
+        rollbackValues[key] = this.inFlightOptimistic.get(key)?.rollback;
+        this.inFlightOptimistic.delete(key);
       }
+      this.restoreValues(rollbackValues, optimisticKeys);
 
       throw error;
     }
@@ -314,16 +327,6 @@ export class PreferenceService extends BaseService implements PreferenceClient {
 
       return !isPreferenceValueEqual(currentValue, value);
     });
-  }
-
-  private pickCachedValues(keys: PreferenceKeyType[]) {
-    const values: PreferenceUpdateMap = {};
-
-    for (const key of keys) {
-      values[key] = this.getCachedValue(key) ?? getDefaultValue(key);
-    }
-
-    return values;
   }
 
   private applyUpdates(updates: PreferenceUpdateMap, keys: PreferenceKeyType[]) {

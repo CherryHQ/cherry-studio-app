@@ -70,12 +70,34 @@ const SENSITIVE_KEY =
   /authorization|cookie|credential|password|secret|api.?key|access.?token|refresh.?token|prompt|input|output|body|header/i;
 const MAX_TRACE_ATTRIBUTES = 32;
 
+const PI_COMPACTION_DECISIONS = [
+  'delegate',
+  'attachment_too_large',
+  'context_length',
+  'payload_too_large',
+] as const;
+export type PiCompactionDecision = (typeof PI_COMPACTION_DECISIONS)[number];
+
+export function readPiCompactionDecision(value: unknown): PiCompactionDecision | undefined {
+  return PI_COMPACTION_DECISIONS.find((decision) => decision === value);
+}
+
+export function readTraceByteCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 export function sanitizeTraceAttributes(
   attributes: TraceAttributes = {},
 ): Record<string, string | number | boolean> {
   const result: Record<string, string | number | boolean> = {};
   let count = 0;
   for (const [key, value] of Object.entries(attributes)) {
+    if (key === 'pi.compaction.decision' && readPiCompactionDecision(value) === undefined) continue;
+    if (
+      (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes') &&
+      readTraceByteCount(value) === undefined
+    )
+      continue;
     if (SENSITIVE_KEY.test(key) && !(typeof value === 'number' && /tokens|count|bytes/i.test(key)))
       continue;
     let safe: string | number | boolean;

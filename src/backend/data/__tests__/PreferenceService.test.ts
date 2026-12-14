@@ -1,5 +1,6 @@
 import type { DbService } from '@/backend/data/db/DbService';
 import { PreferenceService } from '@/backend/data/PreferenceService';
+import { SPEECH_PLAYBACK_RATE_PREFERENCE, type SpeechPlaybackRate } from '@/shared/contracts/voice';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { ENTERPRISE_DEFAULT_MODEL_KEYS, PreferenceDefaults } from '@/shared/data/preference';
 import {
@@ -357,6 +358,38 @@ test('rolls the model-tools subscription back after a failed save', async () => 
   expect(observed).toEqual(['disabled', 'fallback']);
   expect(service.readCached(key)).toBe('fallback');
   expect(db.rows.get(key)?.value).toBe('fallback');
+});
+
+test('initializes malformed speech rates at 1 and publishes only successful writes', async () => {
+  const key = SPEECH_PLAYBACK_RATE_PREFERENCE;
+  const db = createFakeDbService([{ key, value: '1.5' }]);
+  const service = new PreferenceService(db);
+  await service._doInit();
+  expect(service.readCached(key)).toBe(1);
+  expect(db.writeCount).toBe(0);
+
+  const observed: SpeechPlaybackRate[] = [];
+  service.subscribeChange(key)(() => observed.push(service.readCached(key)));
+  db.failNextWrite = true;
+  await expect(service.set(key, 2)).rejects.toThrow('write failed');
+  expect(observed).toEqual([]);
+  expect(service.readCached(key)).toBe(1);
+
+  const started = db.waitForNextWrite();
+  const write = service.setMultiple({ [key]: 1.25, 'ui.font_size_step': 1 });
+  await started;
+  expect(observed).toEqual([]);
+  expect(service.readCached(key)).toBe(1);
+  expect(service.readCached('ui.font_size_step')).toBe(1);
+  await write;
+  expect(observed).toEqual([1.25]);
+
+  const reloaded = new PreferenceService(db);
+  await reloaded._doInit();
+  expect(reloaded.readCached(key)).toBe(1.25);
+  await service.set(key, 1.75 as SpeechPlaybackRate);
+  expect(observed).toEqual([1.25, 1]);
+  expect(db.rows.get(key)?.value).toBe(1);
 });
 
 test('normalizes stored toolbar configuration into a stable cached snapshot without rewriting storage', async () => {

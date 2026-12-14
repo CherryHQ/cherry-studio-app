@@ -1,8 +1,8 @@
-import { BottomSheet, Button } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Typography, InputQueue } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useComposerIsSubmitting } from '@/frontend/components/Composer';
 import {
@@ -79,7 +79,7 @@ function QueuedInputPreviewSheet({
       onClosed={onClosed}
       closeAction={{ accessibilityLabel: t('common.close') }}
       footer={
-        <View className="gap-2">
+        <ContentStack gap="compact">
           <Button
             accessibilityLabel={t('chat.queue.takeBack')}
             disabled={isPending}
@@ -98,29 +98,25 @@ function QueuedInputPreviewSheet({
           >
             {t('common.remove')}
           </Button>
-        </View>
+        </ContentStack>
       }
     >
-      <ScrollView contentContainerClassName="gap-4 p-5" keyboardShouldPersistTaps="handled">
+      <InputQueue.Preview>
         {displayedInput.userMessage.parts.map((part) =>
           part.type === 'text' ? (
-            <View key={part.id} className="gap-2">
-              {part.text ? (
-                <Text selectable className="text-base text-foreground">
-                  {part.text}
-                </Text>
-              ) : null}
+            <ContentStack key={part.id} gap="compact">
+              {part.text ? <Typography.Body selectable>{part.text}</Typography.Body> : null}
               {part.quotes ? (
-                <Text selectable className="text-sm text-muted-foreground">
+                <Typography.Description selectable>
                   {messageQuoteLine(part, t)}
-                </Text>
+                </Typography.Description>
               ) : null}
-            </View>
+            </ContentStack>
           ) : part.type === 'file' ? (
             <QueuedInputAttachment key={part.id} entryId={part.fileEntryId} onClose={onClose} />
           ) : null,
         )}
-      </ScrollView>
+      </InputQueue.Preview>
     </BottomSheet>
   );
 }
@@ -136,8 +132,7 @@ function QueuedInputAttachment({
   const { data } = useResolvedFile(entryId);
   const { openFileEntry } = useOpenFileEntry();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <InputQueue.Attachment
       accessibilityLabel={t('chat.queue.previewAttachment', {
         name: data?.entry.filename ?? t('chat.queue.message'),
       })}
@@ -147,13 +142,7 @@ function QueuedInputAttachment({
       }}
       testID={`queue-attachment-${entryId}`}
     >
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-      >
-        <FileEntryPreview entryId={entryId} variant="attachment" />
-      </View>
-    </Pressable>
+      <FileEntryPreview entryId={entryId} variant="attachment" />
+    </InputQueue.Attachment>
   );
 }

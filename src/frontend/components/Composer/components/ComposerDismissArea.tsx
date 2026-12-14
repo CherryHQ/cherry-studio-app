@@ -18,7 +18,7 @@ export function ComposerDismissArea({
 
   return (
     <BackgroundPressArea
-      className="flex-1"
+      fill
       accessibilityElementsHidden={isExpanded}
       importantForAccessibility={isExpanded ? 'no-hide-descendants' : 'auto'}
       disabled={disabled || !isEditing || isExpanded}

@@ -57,6 +57,7 @@ import {
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
+import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import {
@@ -92,13 +93,13 @@ export type CreateProviderInput = {
   authConfig?: InsertUserProviderRow['authConfig'];
   defaultChatEndpoint?: InsertUserProviderRow['defaultChatEndpoint'];
   endpointConfigs?: EndpointConfigs | null;
+  logoKey?: string | null;
   name: string;
   presetProviderId?: string | null;
   providerId: string;
   providerSettings?: ProviderSettings | null;
 };
 
-type ProviderInputWithoutOrderKey = Omit<InsertUserProviderRow, 'orderKey'>;
 export type UpdateProviderInput = {
   apiFeatures?: Partial<RuntimeApiFeatures> | null;
   apiKeys?: ApiKeyEntry[];
@@ -106,6 +107,7 @@ export type UpdateProviderInput = {
   defaultChatEndpoint?: InsertUserProviderRow['defaultChatEndpoint'] | null;
   endpointConfigs?: EndpointConfigs | null;
   isEnabled?: boolean;
+  logoKey?: string | null;
   name?: string;
   providerSettings?: ProviderSettings | null;
 };
@@ -274,7 +276,22 @@ function unknownApiKey(value: string): ResolvedProviderApiKey {
   return { value, apiKeySelection: { attribution: 'unknown' } };
 }
 
-function rowToProvider(row: UserProviderRow): Provider {
+type ProviderProjectionRow = Pick<
+  UserProviderRow,
+  | 'apiFeatures'
+  | 'apiKeys'
+  | 'authConfig'
+  | 'defaultChatEndpoint'
+  | 'endpointConfigs'
+  | 'isEnabled'
+  | 'logoKey'
+  | 'name'
+  | 'presetProviderId'
+  | 'providerId'
+  | 'providerSettings'
+>;
+
+function rowToProvider(row: ProviderProjectionRow): Provider {
   const metadata = providerRegistryService.getProviderDisplayMetadata(
     row.providerId,
     row.presetProviderId ?? undefined,
@@ -299,6 +316,7 @@ function rowToProvider(row: UserProviderRow): Provider {
     fastMode: metadata.fastMode,
     id: row.providerId,
     isEnabled: row.isEnabled,
+    logoKey: row.logoKey ?? null,
     modelListSource: metadata.modelListSource,
     name: row.name,
     presetProviderId: row.presetProviderId ?? undefined,
@@ -374,7 +392,17 @@ function afterProviderCursor(cursor: ProviderCursor): SQL {
   return cursor.isEnabled ? or(sameGroup, eq(userProviderTable.isEnabled, false))! : sameGroup;
 }
 
-function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
+function normalizeValidatedLogoKey(logoKey: string | null | undefined): string | null {
+  const normalized = normalizeProviderLogoKey(logoKey);
+  if (!normalized.ok) {
+    throw DataApiErrorFactory.validation({
+      logoKey: ['Provider logoKey must be an icon:<id> reference or null'],
+    });
+  }
+  return normalized.value;
+}
+
+function toInsert(input: CreateProviderInput) {
   return {
     apiFeatures: input.apiFeatures ?? null,
     apiKeys: normalizeApiKeys(input.apiKeys),
@@ -384,11 +412,17 @@ function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
     // New providers always start disabled — enableProviderWhenModelsAvailable flips this
     // once a flow (connection check, model pull) confirms usable models exist.
     isEnabled: false,
+    logoKey: normalizeValidatedLogoKey(input.logoKey),
     name: input.name,
     presetProviderId: input.presetProviderId ?? null,
     providerId: input.providerId,
     providerSettings: input.providerSettings ?? null,
-  };
+  } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
+}
+
+/** Project an unsaved provider using the same defaults as create, without a database write. */
+export function previewProvider(input: CreateProviderInput): Provider {
+  return rowToProvider(toInsert(input));
 }
 
 /**
@@ -667,6 +701,9 @@ export class ProviderService {
     }
     if (input.isEnabled !== undefined) {
       updates.isEnabled = input.isEnabled;
+    }
+    if (input.logoKey !== undefined) {
+      updates.logoKey = normalizeValidatedLogoKey(input.logoKey);
     }
     if (input.name !== undefined) {
       updates.name = input.name;

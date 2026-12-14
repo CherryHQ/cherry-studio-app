@@ -1,8 +1,8 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography, FirstUse } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   AccountSignInFields,
@@ -11,7 +11,7 @@ import {
   useAccountSignInForm,
 } from '@/frontend/appShell/account';
 
-import { OnboardingButton, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import type { OnboardingProgress } from './useOnboardingProgress';
 
 export function AccountOnboardingStep({ progress }: { progress: OnboardingProgress }) {
@@ -34,7 +34,7 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
     if (await form.signInSso()) await progress.advance('completed');
   };
   const signInButton = (variant: 'primary' | 'secondary') => (
-    <OnboardingButton
+    <FirstUse.Button
       disabled={restored || !form.canSignIn}
       loading={form.submitting === 'password' || progress.isSaving}
       onPress={() => void signIn()}
@@ -42,26 +42,23 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
       variant={variant}
     >
       {t('account.login.signIn')}
-    </OnboardingButton>
+    </FirstUse.Button>
   );
   const footer = restored ? (
-    <OnboardingButton
-      loading={progress.isSaving}
-      onPress={() => void progress.advance('completed')}
-    >
+    <FirstUse.Button loading={progress.isSaving} onPress={() => void progress.advance('completed')}>
       {t('onboarding.continue')}
-    </OnboardingButton>
+    </FirstUse.Button>
   ) : isPrivate && server ? (
     server.sso ? (
       <>
-        <OnboardingButton
+        <FirstUse.Button
           disabled={busy}
           loading={form.submitting === 'sso'}
           onPress={() => void signInSso()}
           testID="onboarding-sso"
         >
           {t('account.login.sso')}
-        </OnboardingButton>
+        </FirstUse.Button>
         {signInButton('secondary')}
       </>
     ) : (
@@ -70,25 +67,25 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
   ) : (
     <>
       {isPrivate ? (
-        <OnboardingButton
+        <FirstUse.Button
           disabled={!form.canContinue}
           loading={form.isInspecting}
           onPress={() => void form.inspect()}
           testID="onboarding-private-continue"
         >
           {t('account.login.continue')}
-        </OnboardingButton>
+        </FirstUse.Button>
       ) : (
         signInButton('primary')
       )}
-      <OnboardingButton
+      <FirstUse.Button
         disabled={busy || restored}
         onPress={form.switchMethod}
         testID="onboarding-private-login"
         variant="secondary"
       >
         {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
-      </OnboardingButton>
+      </FirstUse.Button>
     </>
   );
   return (
@@ -123,12 +120,12 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
       title={t(isPrivate ? 'account.login.private' : 'onboarding.account.title')}
     >
       {isPrivate ? (
-        <View className="gap-4">
+        <ContentStack gap="group">
           <PrivateServerChip form={form} />
           <AccountSignInFields form={form} onSubmit={() => void signIn()} />
-        </View>
+        </ContentStack>
       ) : (
-        <Text className="text-sm text-muted-foreground">{t('onboarding.account.sdkHint')}</Text>
+        <Typography.Description>{t('onboarding.account.sdkHint')}</Typography.Description>
       )}
     </OnboardingPage>
   );

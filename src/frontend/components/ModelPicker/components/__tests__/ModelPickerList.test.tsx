@@ -5,20 +5,40 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import {
+  DEFAULT_API_FEATURES,
+  DEFAULT_PROVIDER_SETTINGS,
+  type Provider,
+} from '@/shared/data/types/provider';
 
 import { buildLocalModelPickerList } from '../../utils/buildLocalModelPickerList';
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
 import { ModelPickerList } from '../ModelPickerList';
 
+jest.mock('@test/cherry-ui/index-rail', () =>
+  jest.requireActual('@test/cherry-ui').forward('IndexRail'),
+);
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable: MockPressable, Text: MockText } = jest.requireActual('react-native');
   return {
+    IndexedPicker: jest.requireActual('@cherrystudio/ui/components').IndexedPicker,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
       <MockPressable onPress={onPress} testID="empty-action">
         <MockText>{children}</MockText>
       </MockPressable>
     ),
     SelectionIndicator: () => null,
+    IndexRail: Object.assign(() => null, { width: 48 }),
     ContentState: {
       Empty: ({ description, title }: { description?: string; title?: string }) => (
         <MockText>{title ?? description}</MockText>
@@ -28,7 +48,9 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
-jest.mock('expo-blur', () => ({ BlurTargetView: jest.requireActual('react-native').View }));
+jest.mock('@test/cherry-ui/blur-backdrop', () => ({
+  BlurTargetView: jest.requireActual('react-native').View,
+}));
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -54,8 +76,6 @@ jest.mock('@legendapp/list/react-native', () => ({
     ));
   },
 }));
-
-jest.mock('../ModelPickerFastScroller', () => ({ ModelPickerFastScroller: () => null }));
 
 describe('ModelPickerList', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -109,7 +129,10 @@ describe('ModelPickerList', () => {
     });
     const rows = renderer!.root
       .findAllByProps({ accessibilityLabel: 'Chat' })
-      .filter((node) => typeof node.props.onPress === 'function');
+      .filter(
+        (node) =>
+          node.props.accessibilityRole === 'button' && typeof node.props.onPress === 'function',
+      );
     expect(rows.some((row) => row.props.accessibilityState.selected)).toBe(true);
     act(() => rows.find((row) => !row.props.accessibilityState.selected)!.props.onPress());
     expect(onPressRow).toHaveBeenCalledWith('a/chat');
@@ -138,6 +161,66 @@ describe('ModelPickerList', () => {
     act(() => renderer?.root.findByProps({ testID: 'empty-action' }).props.onPress());
 
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test('shows an unlocked plan tag for a covered paid model and only a free badge for free models', () => {
+    const provider: Provider = {
+      id: CLOUD_PROVIDER_ID,
+      name: CLOUD_PROVIDER_NAME,
+      apiFeatures: DEFAULT_API_FEATURES,
+      apiKeys: [],
+      authType: 'api-key',
+      isEnabled: true,
+      settings: DEFAULT_PROVIDER_SETTINGS,
+    };
+    const picker = buildLocalModelPickerList(
+      [
+        {
+          key: provider.id,
+          title: provider.name,
+          provider,
+          items: ['paid', 'free', 'uncovered'].map((modelId) => {
+            const id = createUniqueModelId(provider.id, modelId);
+            return {
+              key: id,
+              modelId: id,
+              isCloudFree: modelId === 'free',
+              provider,
+              model: {
+                id,
+                modelId,
+                name: modelId,
+                providerId: provider.id,
+                capabilities: [],
+                isEnabled: true,
+                isHidden: false,
+                supportsStreaming: true,
+              },
+            };
+          }),
+        },
+      ],
+      {
+        onSelect: jest.fn(),
+        showBadges: true,
+        cloudPlanNames: new Map([
+          ['paid', 'Plus'],
+          ['free', 'Plus'],
+        ]),
+        t: ((key: string) => key) as TFunction,
+      },
+    );
+    act(() => {
+      renderer = create(<ModelPickerList {...picker} selectedModelId={null} />);
+    });
+    const rowText = (accessibilityLabel: string) =>
+      renderer!.root
+        .findByProps({ accessibilityRole: 'button', accessibilityLabel })
+        .findAllByType(Text)
+        .map((text) => text.props.children);
+    expect(rowText('paid, Plus')).toEqual(['paid', 'Plus']);
+    expect(rowText('free, models.capability.free')).toEqual(['free', 'models.badge.free']);
+    expect(rowText('uncovered')).toEqual(['uncovered']);
   });
 
   test.each([

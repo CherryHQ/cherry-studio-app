@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { duration } from '../../../motion';
 import { Tabs } from '../tabs.ios';
 
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ borderRadius: 9999 }) }));
+
 jest.mock('heroui-native/utils', () => {
   const { twMerge } = jest.requireActual('tailwind-merge');
 
@@ -20,6 +22,8 @@ jest.mock('expo-glass-effect', () => ({
   isLiquidGlassAvailable: () => false,
 }));
 
+jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => false }));
+
 jest.mock('react-native-reanimated', () => {
   const { View: MockView } = jest.requireActual('react-native');
 
@@ -27,6 +31,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View: MockView },
     Easing: { bezier: () => 'bezier' },
+    ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (value: number) => ({ value }),
     withTiming: jest.fn((value: number) => value),
@@ -65,13 +70,13 @@ describe('Tabs.ios fallback', () => {
     const root = renderer!.root.findByProps({ testID: 'account-tabs' });
     const frame = renderer!.root
       .findAllByType(View)
-      .find((node) => node.props.className === 'overflow-hidden rounded-[17px] bg-secondary');
+      .find((node) => node.props.className === 'overflow-hidden rounded-full bg-secondary');
     const messages = renderer!.root.findByProps({ testID: 'messages-tab' });
     const settings = renderer!.root.findByProps({ testID: 'settings-tab' });
 
     expect(frame).toBeDefined();
     expect(StyleSheet.flatten(root.props.style)).toMatchObject({ width: 144 });
-    expect(frame!.props.style).toMatchObject({ borderRadius: 17, height: 34, width: '100%' });
+    expect(frame!.props.style).toMatchObject({ height: 34, width: '100%' });
     expect(messages.props).toMatchObject({
       accessibilityState: { disabled: undefined, selected: true },
       hitSlop: { bottom: 5, top: 5 },
@@ -104,6 +109,7 @@ describe('Tabs.ios fallback', () => {
     expect(withTiming).toHaveBeenLastCalledWith(3, {
       duration: duration.base,
       easing: expect.anything(),
+      reduceMotion: 'never',
     });
   });
 });

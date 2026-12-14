@@ -447,6 +447,12 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
         }
         return scope.listAgents(cursor, signal);
       },
+      peekAvatarUri: (digest) => (disposed ? undefined : scope.peekAvatarUri(digest)),
+      readAvatar: async (digest, signal) => {
+        if (disposed) return undefined;
+        const uri = await scope.readAvatar(digest, signal);
+        return disposed ? undefined : uri;
+      },
       listModels: (...args) => {
         assertActive();
         return scope.listModels(...args);

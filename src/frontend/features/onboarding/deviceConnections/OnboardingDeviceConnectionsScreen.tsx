@@ -1,15 +1,11 @@
+import { FirstUse } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
-import {
-  OnboardingButton,
-  OnboardingMessage,
-  OnboardingOption,
-  OnboardingPage,
-} from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 
 export function OnboardingDeviceConnectionsScreen() {
   const { t } = useTranslation();
@@ -21,31 +17,31 @@ export function OnboardingDeviceConnectionsScreen() {
     <OnboardingPage
       description={t('onboarding.device.description')}
       footer={
-        <OnboardingButton
+        <FirstUse.Button
           onPress={() => router.replace('/onboarding/device-connections/scan')}
           testID="onboarding-device-scan"
         >
           {t('onboarding.device.scan')}
-        </OnboardingButton>
+        </FirstUse.Button>
       }
       onBack={() => router.replace('/onboarding')}
       step={{ current: 1, total: 3, label: t('onboarding.step', { current: 1 }) }}
       title={t('onboarding.device.heading')}
     >
       {isLoading ? (
-        <OnboardingMessage loading>{t('settings.deviceConnections.loading')}</OnboardingMessage>
+        <FirstUse.Message loading>{t('settings.deviceConnections.loading')}</FirstUse.Message>
       ) : error ? (
-        <View className="gap-3">
-          <OnboardingMessage>{t('settings.deviceConnections.loadFailed')}</OnboardingMessage>
-          <OnboardingButton onPress={() => void refetch()}>{t('common.retry')}</OnboardingButton>
-        </View>
+        <ContentStack gap="item">
+          <FirstUse.Message>{t('settings.deviceConnections.loadFailed')}</FirstUse.Message>
+          <FirstUse.Button onPress={() => void refetch()}>{t('common.retry')}</FirstUse.Button>
+        </ContentStack>
       ) : (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {connections.map((connection) => {
             const canSync =
               connection.status === 'paired' && connection.capabilities.includes('configuration');
             return (
-              <OnboardingOption
+              <FirstUse.Option
                 description={t(
                   canSync
                     ? 'onboarding.device.continueSync'
@@ -67,7 +63,7 @@ export function OnboardingDeviceConnectionsScreen() {
               />
             );
           })}
-        </View>
+        </ContentStack>
       )}
     </OnboardingPage>
   );

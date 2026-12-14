@@ -150,7 +150,7 @@ describe('Tabs.android', () => {
     expect(renderer.root.findAllByProps({ testID: 'hug-tabs' }).at(-1)?.props.sourceClassName).toBe(
       'gap-0 self-start',
     );
-    expect(list.props.sourceClassName).toBe('h-[34px] self-start rounded-[17px]');
+    expect(list.props.sourceClassName).toBe('h-8.5 self-start rounded-[17px]');
     // No `flex-1`: a hugging trigger is as wide as its own label.
     expect(
       items.map(

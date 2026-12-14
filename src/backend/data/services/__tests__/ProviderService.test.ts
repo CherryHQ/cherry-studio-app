@@ -435,6 +435,52 @@ describe('ProviderService', () => {
     await expect((await createService(canonicalTx)).delete('canonical')).resolves.toBeUndefined();
     expect(canonicalTx.delete).toHaveBeenCalledTimes(1);
   });
+
+  test('maps, normalizes, and validates provider logoKey', async () => {
+    const existingRow = createProviderRow(
+      {},
+      { logoKey: 'icon:openai', name: 'Custom provider', providerId: 'custom-provider' },
+    );
+    const readService = await createReadService(
+      {},
+      jest.fn(async () => [sqliteProviderRow(existingRow)]),
+    );
+    await expect(readService.list()).resolves.toEqual([
+      expect.objectContaining({ id: 'custom-provider', logoKey: 'icon:openai' }),
+    ]);
+
+    let updatedValues: Partial<UserProviderRow> | undefined;
+    const tx = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [existingRow],
+          }),
+        }),
+      }),
+      update: () => ({
+        set: (values: Partial<UserProviderRow>) => {
+          updatedValues = values;
+          return {
+            where: () => ({
+              returning: async () => [{ ...existingRow, ...values }],
+            }),
+          };
+        },
+      }),
+    };
+
+    const writeService = await createService(tx);
+    const updated = await writeService.update('custom-provider', { logoKey: ' icon:anthropic ' });
+    expect(updatedValues?.logoKey).toBe('icon:anthropic');
+    expect(updated.logoKey).toBe('icon:anthropic');
+
+    await expect(
+      writeService.update('custom-provider', { logoKey: 'invalid-logo' }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+  });
 });
 
 /**

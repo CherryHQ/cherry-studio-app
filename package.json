@@ -1,7 +1,7 @@
 {
   "name": "cherry-studio-app",
   "main": "index.ts",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "engines": {
     "node": "24.x"
   },
@@ -138,10 +138,10 @@
     "@cherrystudio/universal": "workspace:*",
     "@cherrystudio/web-search": "0.9.1",
     "@e965/xlsx": "0.20.3",
-    "@earendil-works/chord": "1.8.0",
-    "@earendil-works/pi-ai": "1.8.0",
-    "@earendil-works/pi-codemode": "1.8.0",
-    "@earendil-works/pi-durable": "1.8.0",
+    "@earendil-works/chord": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-codemode": "1.9.1",
+    "@earendil-works/pi-durable": "1.9.1",
     "@expo/dom-webview": "~58.0.2",
     "@expo/metro-runtime": "~58.0.16",
     "@expo/ui": "~58.0.26",
@@ -293,7 +293,7 @@
     "jest": "^30.5.2",
     "jest-expo": "~58.0.13",
     "oxfmt": "^0.61.0",
-    "oxlint": "^1.76.0",
+    "oxlint": "^1.97.0",
     "react-test-renderer": "19.3.0",
     "sharp": "^0.35.5",
     "storybook": "10.6.9",

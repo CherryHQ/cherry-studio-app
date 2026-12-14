@@ -93,6 +93,7 @@ jest.mock('react-native-reanimated', () => {
     },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
+    useReducedMotion: () => false,
     useSharedValue,
     withSpring: (value: number, config?: unknown) => mockWithSpring(value, config),
     withTiming: (value: number, config?: unknown) => mockWithTiming(value, config),
@@ -325,6 +326,36 @@ describe('Button', () => {
     expect(icon.props.className).not.toContain('text-foreground');
   });
 
+  test('extends the control touch target without changing its visible size', () => {
+    expect(
+      findPressable(render('Continue', { size: 'sm', touchTarget: 'control' })).props.hitSlop,
+    ).toBe(4);
+    expect(
+      findPressable(
+        render(null, {
+          accessibilityLabel: 'Add',
+          icon: <View />,
+          size: 'default',
+          touchTarget: 'control',
+        }),
+      ).props.hitSlop,
+    ).toBe(2);
+    expect(
+      findPressable(render('Continue', { size: 'sm', touchTarget: 'control', hitSlop: 10 })).props
+        .hitSlop,
+    ).toBe(10);
+  });
+
+  test.each([
+    ['body', 6],
+    ['compact', 8],
+    ['caption', 9],
+  ] as const)('extends an inline %s label', (touchTarget, inset) => {
+    expect(findPressable(render('Continue', { size: 'inline', touchTarget })).props.hitSlop).toBe(
+      inset,
+    );
+  });
+
   test('keeps the xs hitSlop directly on the outermost host view so parents cannot clip it', () => {
     const tree = render(null, {
       accessibilityLabel: 'More',
@@ -380,6 +411,11 @@ describe('Button', () => {
       labelClassName: 'text-destructive-foreground',
       surfaceClassNames: ['bg-destructive'],
       variant: 'destructive',
+    },
+    {
+      labelClassName: 'text-error',
+      surfaceClassNames: ['border', 'border-border-strong', 'bg-transparent', 'shadow-none'],
+      variant: 'destructive-outline',
     },
     {
       labelClassName: 'text-foreground',
@@ -461,6 +497,41 @@ describe('Button', () => {
     expect(spinner.props.importantForAccessibility).toBe('no');
     expect(tree.root.findAllByProps({ testID: 'icon' })).toHaveLength(0);
   });
+
+  test.each([
+    ['default', ['min-h-11', 'px-4', 'py-2']],
+    ['sm', ['min-h-9', 'px-4', 'py-0']],
+  ] as const)('keeps the %s destructive-outline pill height content-driven', (size, classes) => {
+    const tree = render('Delete', { shape: 'pill', size, variant: 'destructive-outline' });
+    const surface = findSurface(tree).props.className.split(' ');
+    expect(surface).toEqual(expect.arrayContaining(['rounded-full', ...classes]));
+  });
+
+  test.each([
+    { disabled: true, loading: false },
+    { disabled: false, loading: true },
+  ])(
+    'blocks destructive-outline presses with disabled=$disabled and loading=$loading',
+    ({ disabled, loading }) => {
+      const onPress = jest.fn();
+      const tree = render('Delete', {
+        disabled,
+        haptic: 'medium',
+        loading,
+        onPress,
+        variant: 'destructive-outline',
+      });
+      const pressable = findPressable(tree);
+      expect(pressable.props.disabled).toBe(true);
+      expect(pressable.props.accessibilityState).toEqual({ busy: loading, disabled: true });
+      const spinners = tree.root.findAllByProps({ testID: 'spinner' }, { deep: false });
+      expect(spinners).toHaveLength(loading ? 1 : 0);
+      if (loading) expect(spinners[0].props.color).toBe('#ffffff');
+      act(() => pressable.props.onPress({}));
+      expect(onPress).not.toHaveBeenCalled();
+      expect(mockImpactAsync).not.toHaveBeenCalled();
+    },
+  );
 
   test('uses a medium spinner for a large button', () => {
     const tree = render('Save', { loading: true, size: 'lg' });
@@ -643,6 +714,9 @@ describe('Button', () => {
     const change = subscribe.mock.calls.find(([event]) => event === 'reduceMotionChanged')?.[1];
     if (!change) throw new Error('Missing system motion subscription');
 
+    act(() => findPressable(tree).props.onPressIn({}));
+    expect(mockWithTiming).not.toHaveBeenCalled();
+
     act(() => change(false));
     act(() => findPressable(tree).props.onPressIn({}));
     expect(latestSharedValue?.get()).toBe(pressMotion.scale);
@@ -692,6 +766,7 @@ describe('Button', () => {
     for (const variant of [
       'default',
       'destructive',
+      'destructive-outline',
       'outline',
       'secondary',
       'ghost',

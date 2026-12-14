@@ -1,16 +1,13 @@
-import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
-import { CameraView } from 'expo-camera';
+import { Button, useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
-import { RouteHeader } from '@/frontend/appShell/header';
+import { DesktopScanner } from '@/frontend/components/DesktopPairing';
 import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { canRequestDevicePermission } from '@/shared/contracts';
 
+import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { usePairingInvitationInput } from './usePairingInvitationInput';
 import { usePairingNavigation } from './usePairingNavigation';
 import { useScannerPermissions } from './useScannerPermissions';
@@ -23,7 +20,7 @@ export function DeviceConnectionScannerScreen() {
   const { toast } = useToast();
   const permissions = useBackendModule('permissions');
   const { camera, isPreparing, isActive, canSubmit, prepare } = useScannerPermissions();
-  const insets = useSafeAreaInsets();
+
   const { setInput } = useDesktopPairingInput();
   const { baseRoute, cancel } = usePairingNavigation({ connectionId });
   const { submitted, scanInvalid, scan, paste, retryScan } = usePairingInvitationInput({
@@ -43,7 +40,6 @@ export function DeviceConnectionScannerScreen() {
       }),
   });
   const isReady = isActive && !isPreparing;
-  const showCamera = !isPreparing && !scanInvalid && camera?.state === 'granted';
 
   const openSystemSettings = () => {
     void permissions.openSystemSettings().catch(() => {
@@ -52,99 +48,40 @@ export function DeviceConnectionScannerScreen() {
   };
 
   return (
-    <View className="flex-1 bg-grouped-background">
-      <RouteHeader
-        onBack={cancel}
-        title={t(
+    <SettingsScrollPage
+      gap="panel"
+      headerProps={{
+        onBack: cancel,
+        title: t(
           connectionId
             ? 'settings.deviceConnections.location.scan'
             : 'settings.deviceConnections.scan.title',
+        ),
+      }}
+    >
+      <DesktopScanner
+        camera={camera}
+        ready={isReady && !submitted}
+        isPreparing={isPreparing}
+        scanInvalid={scanInvalid}
+        onScan={scan}
+        onRetry={retryScan}
+        onRequest={() => void prepare(true)}
+        onSettings={openSystemSettings}
+        guidance={t(
+          connectionId
+            ? 'settings.deviceConnections.location.scanHelp'
+            : 'settings.deviceConnections.scan.guidance',
         )}
       />
-      <ScrollView
-        contentContainerClassName="gap-5 px-4 pt-3"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 8 }}
+      <Button
+        disabled={!isReady || submitted}
+        onPress={() => void paste()}
+        testID="desktop-pairing-paste"
+        variant="secondary"
       >
-        <View
-          className={
-            showCamera
-              ? 'aspect-square w-full overflow-hidden rounded-3xl bg-black'
-              : 'aspect-square w-full justify-center overflow-hidden rounded-3xl bg-card px-6'
-          }
-          style={styles.viewport}
-        >
-          {isPreparing ? (
-            <ContentState.Loading title={t('settings.deviceConnections.scan.loadingCamera')} />
-          ) : scanInvalid ? (
-            <ContentState.Error
-              primaryAction={{ children: t('common.retry'), onPress: retryScan }}
-              title={t('settings.deviceConnections.scan.invalidQr')}
-            />
-          ) : camera?.state === 'granted' ? (
-            <>
-              <CameraView
-                active={isReady && !submitted}
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={
-                  !isReady || submitted
-                    ? undefined
-                    : ({ data }) => {
-                        scan(data);
-                      }
-                }
-                style={StyleSheet.absoluteFill}
-              />
-              <View className="flex-1 items-center justify-center" pointerEvents="none">
-                <View className="aspect-square w-2/3">
-                  <View className="absolute top-0 left-0 size-10 rounded-tl-3xl border-white border-t-4 border-l-4" />
-                  <View className="absolute top-0 right-0 size-10 rounded-tr-3xl border-white border-t-4 border-r-4" />
-                  <View className="absolute bottom-0 left-0 size-10 rounded-bl-3xl border-white border-b-4 border-l-4" />
-                  <View className="absolute right-0 bottom-0 size-10 rounded-br-3xl border-white border-r-4 border-b-4" />
-                </View>
-              </View>
-            </>
-          ) : (
-            <ContentState.Empty
-              description={t('settings.deviceConnections.scan.permissionDescription')}
-              primaryAction={
-                canRequestDevicePermission(camera) || camera?.state === 'error'
-                  ? {
-                      children: t('settings.permissions.action.request'),
-                      onPress: () => void prepare(true),
-                    }
-                  : camera?.state === 'denied'
-                    ? {
-                        children: t('settings.permissions.openSystemSettings'),
-                        onPress: openSystemSettings,
-                      }
-                    : undefined
-              }
-              title={t('settings.deviceConnections.scan.permissionTitle')}
-            />
-          )}
-        </View>
-        <Text className="px-6 text-center text-sm text-muted-foreground">
-          {t(
-            connectionId
-              ? 'settings.deviceConnections.location.scanHelp'
-              : 'settings.deviceConnections.scan.guidance',
-          )}
-        </Text>
-        <Button
-          disabled={!isReady || submitted}
-          onPress={() => void paste()}
-          testID="desktop-pairing-paste"
-          variant="secondary"
-        >
-          {t('settings.deviceConnections.scan.pasteInvitation')}
-        </Button>
-      </ScrollView>
-    </View>
+        {t('settings.deviceConnections.scan.pasteInvitation')}
+      </Button>
+    </SettingsScrollPage>
   );
 }
-
-const styles = StyleSheet.create({
-  viewport: {
-    borderCurve: 'continuous',
-  },
-});

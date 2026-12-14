@@ -1,6 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
@@ -23,15 +24,13 @@ export function BuiltinToolPage({
     <>
       <RouteHeader title={name} />
       <PluginPage testID={`builtin-tool-${toolId}`}>
-        <View className="flex-row items-center gap-4">
+        <Inline gap="group">
           <PluginIcon glyph={tool.glyph} size="large" />
-          <View className="min-w-0 flex-1 gap-1">
-            <Text accessibilityRole="header" className="text-2xl font-semibold text-foreground">
-              {name}
-            </Text>
-            <Text className="text-sm text-muted-foreground">{t(tool.summaryKey)}</Text>
-          </View>
-        </View>
+          <ContentStack gap="tight" size="remaining">
+            <Typography.SectionTitle accessibilityRole="header">{name}</Typography.SectionTitle>
+            <Typography.Description>{t(tool.summaryKey)}</Typography.Description>
+          </ContentStack>
+        </Inline>
         {children}
       </PluginPage>
     </>

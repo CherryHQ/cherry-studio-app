@@ -255,7 +255,7 @@ export {
   listModels,
   tokenDanceFetcher,
 } from './listModels';
-export type { ModelListContext, ModelListDiagnostic } from './listModels';
+export type { ModelListContext, ModelListDiagnostic, ModelListResult } from './listModels';
 export {
   DEFAULT_VERTEX_MODEL_PUBLISHERS,
   createVertexModelListRequest,

@@ -4,13 +4,13 @@ import { View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { spring } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
 import { LockedMark } from '../locked/locked-mark';
 
@@ -119,7 +119,7 @@ function SelectionMark({
   onHidden: () => void;
 }) {
   const target = selected ? 1 : 0;
-  const reduced = useReducedMotion();
+  const reduced = useLiveReducedMotion();
   const initialProgress = animateMount && !reduced ? 0 : target;
   const progress = useSharedValue(initialProgress);
   const previousRef = useRef({ recyclingKey, target: initialProgress });

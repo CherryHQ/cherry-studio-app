@@ -411,6 +411,7 @@ export class AccountRuntime implements AccountModule {
         // An in-flight rotation must finish before deletion, so it cannot restore signed-out tokens.
         this.isPrivateSessionClosed = true;
         this.credentialRevision++;
+        this.update({ isSignedIn: false });
         await this.privateRefresh?.catch(() => {});
         await this.options.credentials.delete(this.options.active.id);
         this.privateCredentials = undefined;
@@ -428,7 +429,12 @@ export class AccountRuntime implements AccountModule {
    */
   private async endCloudSession(): Promise<void> {
     this.isCloudSessionClosing = true;
-    this.update({ isSignedIn: false, name: undefined, maskedIdentifier: undefined });
+    this.update({
+      isSignedIn: false,
+      region: undefined,
+      name: undefined,
+      maskedIdentifier: undefined,
+    });
     const logout = await this.portal?.signOut().catch(() => ({ loggedOut: false }));
     if (!logout?.loggedOut) this.options.browserSession.setStale(true);
     this.isCloudSessionClosing = false;
@@ -450,12 +456,14 @@ export class AccountRuntime implements AccountModule {
       this.state.needsSignIn ||
       session?._tag !== 'signedIn' ||
       session.profile?.product !== 'cloud' ||
-      !context
+      !context ||
+      context.region !== this.state.region
     )
       return null;
     return {
       key: JSON.stringify([
         context.issuer,
+        context.region,
         session.subject,
         session.profile.profileId,
         context.cloudApiOrigin,
@@ -463,6 +471,7 @@ export class AccountRuntime implements AccountModule {
       ]),
       profileId: session.profile.profileId,
       apiOrigin: context.cloudApiOrigin,
+      region: context.region,
       justSignedIn: this.hasInteractiveCloudSignIn,
     };
   };
@@ -488,6 +497,26 @@ export class AccountRuntime implements AccountModule {
       reportRejected: () => {
         if (revision === this.sessionRevision) this.reportRejected();
       },
+    };
+  };
+
+  /** Backend-only Team context; token rotation keeps the current sign-in generation. */
+  readonly getEnterpriseContext = () => {
+    const { active } = this.options;
+    if (
+      !active.identity ||
+      !this.state.isSignedIn ||
+      this.state.isRestoringSession ||
+      this.state.needsSignIn ||
+      this.isPrivateSessionClosed ||
+      this.isCloudSessionClosing
+    )
+      return null;
+    return {
+      key: JSON.stringify([active.id, active.address, this.sessionRevision]),
+      profileId: active.id,
+      address: active.address,
+      name: this.state.organizationName,
     };
   };
 
@@ -565,6 +594,7 @@ export class AccountRuntime implements AccountModule {
     this.update({
       needsSignIn: true,
       isSignedIn: false,
+      region: undefined,
       maskedIdentifier: undefined,
       // The private sign-in page keeps the user and asks only for the password.
       ...(!this.state.privateAddress && { name: undefined }),
@@ -676,13 +706,12 @@ export class AccountRuntime implements AccountModule {
 
   private updateCloudSession(session: AuthState, patch?: Partial<AccountState>): void {
     if (this.state.privateAddress) return;
+    const context = this.options.resolveSessionContext(session);
     // Community data is signed in only by a community session; an organization session left by a
     // failed enterprise sign-in does not count.
     const matchesProfile = this.state.isEnterprise
       ? this.matchesCloudProfile(session)
-      : session._tag === 'signedIn' &&
-        session.profile?.product === 'cloud' &&
-        this.options.resolveSessionContext(session) !== null;
+      : session._tag === 'signedIn' && session.profile?.product === 'cloud' && context !== null;
     const needsSignIn = patch?.needsSignIn ?? this.state.needsSignIn;
     const isSignedIn =
       session._tag === 'signedIn' && matchesProfile && !needsSignIn && !this.isCloudSessionClosing;
@@ -690,6 +719,7 @@ export class AccountRuntime implements AccountModule {
     this.update({
       ...patch,
       isSignedIn,
+      region: isSignedIn ? context?.region : undefined,
       name: isSignedIn ? (session.account?.displayName ?? session.name) : undefined,
       maskedIdentifier: isSignedIn ? session.account?.maskedIdentifier : undefined,
       // Only completed sign-in admission can clear a rejection; SDK notifications cannot.
@@ -798,6 +828,7 @@ export class AccountRuntime implements AccountModule {
       if (profile.id === this.options.active.id) {
         this.isPrivateSessionClosed = true;
         this.credentialRevision++;
+        this.update({ isSignedIn: false });
       }
       await this.privateRefresh?.catch(() => {});
       await this.options.credentials.write(profile.id, JSON.stringify(credentials));

@@ -28,6 +28,23 @@ export const WaitingForResponse: Story = {
   ),
 };
 
+export const WithReason: Story = {
+  ...WaitingForResponse,
+  args: { reason: 'Reading attachments' },
+};
+
+export const LinkedPlaceholder: Story = {
+  render: () => (
+    <MessagePartStoryFrame>
+      {() => (
+        <MessagePart>
+          <MessagePart.Placeholder label="Reading attachments" onPress={fn()} />
+        </MessagePart>
+      )}
+    </MessagePartStoryFrame>
+  ),
+};
+
 export const Thinking: Story = {
   render: () => (
     <MessagePartStoryFrame>

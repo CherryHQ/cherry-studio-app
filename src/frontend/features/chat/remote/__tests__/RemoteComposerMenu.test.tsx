@@ -26,9 +26,20 @@ jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    ActionList: jest.requireActual('@cherrystudio/ui/components').ActionList,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open, ...props }: { children: ReactNode; open: boolean }) =>
       React.createElement('Sheet', { ...props, open }, open ? children : null),
     Button: ({ children, ...props }: { children: ReactNode }) =>
@@ -40,6 +51,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Error: () => null,
       Loading: () => null,
     },
+    TactilePressable: jest.requireActual('react-native').Pressable,
     useToast: () => ({ toast: { show: jest.fn() } }),
   };
 });

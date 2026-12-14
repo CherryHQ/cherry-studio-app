@@ -1,8 +1,8 @@
+import { getProductColorScheme } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
-import { Uniwind } from 'uniwind';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
@@ -62,6 +62,7 @@ import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import type { SshRuntime } from '@/backend/services/ssh';
 import { isSshNativeAvailable } from '@/backend/services/ssh/availability';
+import type { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { TrashRuntime } from '@/backend/services/trash';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { createBackend } from '@/bootstrap/composition/createBackend';
@@ -158,7 +159,7 @@ export function createAppBootstrapRuntime(
             }
           : undefined,
       ),
-    getColorScheme: () => (Uniwind.currentTheme === 'dark' ? 'dark' : 'light'),
+    getColorScheme: getProductColorScheme,
     // This preference controls iOS cards only; conversation execution is unconditional.
     isPresentationEnabled: () =>
       Platform.OS !== 'ios' || preference.readCached('chat.background_reply.enabled'),
@@ -290,6 +291,17 @@ export function createAppBootstrapRuntime(
   const getProviderCatalog = () =>
     host.container.get<ProviderCatalogRuntime>('ProviderCatalogRuntime');
   const account = installationAccount();
+  let configuredTeamAgent: TeamAgentRuntime | undefined;
+  function getTeamAgent() {
+    if (configuredTeamAgent) return configuredTeamAgent;
+    const { createEnterpriseTeamAdapter }: typeof import('@/backend/services/enterprise') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep team agent out of cold startup
+      require('@/backend/services/enterprise');
+    const { TeamAgentRuntime }: typeof import('@/backend/services/teamAgent') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep team agent out of cold startup
+      require('@/backend/services/teamAgent');
+    return (configuredTeamAgent = new TeamAgentRuntime([createEnterpriseTeamAdapter(account)]));
+  }
   let configuredCloud: CloudRuntime | undefined;
   function getCloud() {
     if (configuredCloud) return configuredCloud;
@@ -427,6 +439,9 @@ export function createAppBootstrapRuntime(
       return getTrash();
     },
     account,
+    get teamAgent() {
+      return getTeamAgent();
+    },
     get cloud() {
       return getCloud();
     },
@@ -567,6 +582,7 @@ export function createAppBootstrapRuntime(
       disposePromise ??= (async () => {
         unsubscribeVisibleTask();
         unsubscribeAccount();
+        configuredTeamAgent?.dispose();
         await Promise.all([
           disposeSystemEntry(),
           disposeSkills(),
