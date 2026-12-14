@@ -19,6 +19,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     '../../../../../packages/ui/src/components/message-part/utils/message-part-value',
   );
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: () => null,
     CodeBlock: (props: { code: string; onCopy: (code: string) => void }) => {
       capturedCodeProps = props;

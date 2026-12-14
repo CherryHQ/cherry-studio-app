@@ -1,9 +1,9 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { Button, Composer, useToast, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { Button, Composer, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   type AgentSummary,
@@ -363,7 +363,7 @@ export const RemoteComposer = memo(function RemoteComposer({
           }
           secondaryAction={
             canSelectModel || needsDefaultModel || isWorkspaceRequired ? (
-              <View className="min-w-0 shrink flex-row items-center gap-1">
+              <Inline gap="tight" size="compress">
                 {canSelectModel ? (
                   <ComposerModelPillButton
                     disabled={starting || modelLocked}
@@ -381,13 +381,13 @@ export const RemoteComposer = memo(function RemoteComposer({
                     testID="remote-composer-model-button"
                   />
                 ) : needsDefaultModel ? (
-                  <View className="min-w-0 shrink">
+                  <ContentStack size="compress">
                     <Button size="xs" variant="ghost" onPress={() => selectModel()}>
                       <Button.Label numberOfLines={1}>
                         {t('remoteAgent.followAgentModel')}
                       </Button.Label>
                     </Button>
-                  </View>
+                  </ContentStack>
                 ) : null}
                 {isWorkspaceRequired ? (
                   <View
@@ -401,19 +401,16 @@ export const RemoteComposer = memo(function RemoteComposer({
                       accessibilityLabel={t('remoteAgent.workspace')}
                       disabled={!canChangeWorkspace}
                       onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
-                      icon={<FolderIcon className="size-5 text-foreground" />}
+                      icon={<Glyph icon={FolderIcon} size="control" />}
                       testID="composer-workspace-button"
                     >
-                      <Text
-                        className="min-w-0 shrink font-semibold text-sm text-foreground"
-                        numberOfLines={1}
-                      >
+                      <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
                         {t('remoteAgent.workspace')}
-                      </Text>
+                      </Typography.Compact>
                     </Composer.Pill>
                   </View>
                 ) : null}
-              </View>
+              </Inline>
             ) : undefined
           }
         />

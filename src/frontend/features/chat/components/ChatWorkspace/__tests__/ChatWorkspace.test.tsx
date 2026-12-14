@@ -159,6 +159,11 @@ jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+      .getComposerExtraBottomOffset,
+    Composer: { Clearance: ({ children }: { children: ReactNode }) => children },
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
     AttachmentImage: () => null,
 
@@ -318,10 +323,6 @@ function ChatWorkspace(
     />
   );
 }
-
-jest.mock('../components/ChatComposerClearance', () => ({
-  ChatComposerClearance: ({ children }: { children: ReactNode }) => children,
-}));
 
 jest.mock('../../../quotes/MessageQuoteHighlight', () => ({ MessageQuoteHighlight: () => null }));
 

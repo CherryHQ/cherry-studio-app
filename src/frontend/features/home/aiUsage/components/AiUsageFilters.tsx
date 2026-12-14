@@ -1,5 +1,5 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { ContentState, SelectField } from '@cherrystudio/ui/components';
+import { ContentState, SelectField, Glyph } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -91,7 +91,7 @@ export function AiUsageFilters({
                 >
                   {value}
                 </SelectField.ValueText>
-                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <Glyph icon={ChevronDownIcon} size="caption" tone="muted" fixed />
               </SelectField>
             </View>
           );

@@ -6,6 +6,7 @@ import {
   Surface,
   useToast,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { layoutWidths, Inline } from '@cherrystudio/ui/layout';
@@ -402,9 +403,9 @@ const ChatTurnRow = memo(function ChatTurnRow({
       >
         {numbersFromLatest ? `−${number}` : number}
       </Text>
-      <Text className="min-w-0 flex-1 text-popover-foreground text-sm" numberOfLines={1}>
+      <Typography.Compact fit="remaining" tone="popover" numberOfLines={1}>
         {preview}
-      </Text>
+      </Typography.Compact>
     </Pressable>
   );
 });
@@ -621,12 +622,9 @@ function ChatTurnDirectoryPanel({
         <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
           <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
             <Inline gap="snug" size="remaining">
-              <Text
-                className="min-w-0 shrink font-semibold text-popover-foreground text-xs"
-                numberOfLines={1}
-              >
+              <Typography.Caption emphasis="strong" fit="compress" tone="popover" numberOfLines={1}>
                 {t('chat.turns.title')}
-              </Text>
+              </Typography.Caption>
               {totalCount !== undefined && totalCount > 0 ? (
                 <Typography.Caption fit="fixed" format="numeric" numberOfLines={1}>
                   {totalCount.toLocaleString(i18n.resolvedLanguage)}
@@ -641,7 +639,7 @@ function ChatTurnDirectoryPanel({
               onPress={onClose}
               testID="chat-turn-directory-close"
             >
-              <XIcon className="size-3.5 text-muted-foreground" />
+              <Glyph icon={XIcon} size="caption" tone="muted" />
             </Pressable>
           </View>
           {turns.isPending ? (
@@ -654,9 +652,7 @@ function ChatTurnDirectoryPanel({
             </View>
           ) : turns.isError && rows.length === 0 ? (
             <View className="items-start gap-2 px-4 py-3">
-              <Text className="text-popover-foreground text-sm">
-                {t('chat.history.loadFailed')}
-              </Text>
+              <Typography.Compact tone="popover">{t('chat.history.loadFailed')}</Typography.Compact>
               <Button onPress={() => void turns.refetch()} size="sm" variant="tonal">
                 {t('common.retry')}
               </Button>

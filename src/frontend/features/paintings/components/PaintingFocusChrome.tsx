@@ -1,11 +1,11 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import PresentationIcon from '@cherrystudio/app-icons/icons/presentation';
-import { ActionMenu, type MenuItem, Surface } from '@cherrystudio/ui/components';
+import { ActionMenu, type MenuItem, Surface, Glyph, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
@@ -168,7 +168,7 @@ export function PaintingFocusChrome({
               onPress={handleBack}
               testID="painting-focus-back"
             >
-              <ArrowLeftIcon className="size-4.5 text-foreground" />
+              <Glyph icon={ArrowLeftIcon} size="navigation" />
             </Pressable>
           </Surface>
           <View className="max-w-56 shrink items-start" pointerEvents="box-none">
@@ -181,13 +181,10 @@ export function PaintingFocusChrome({
                 onPress={onOpenOverview}
                 testID="painting-focus-board-pill"
               >
-                <PresentationIcon className="size-4 shrink-0 text-foreground" />
-                <Text
-                  className="min-w-0 shrink font-semibold text-foreground text-sm"
-                  numberOfLines={1}
-                >
+                <Glyph icon={PresentationIcon} fixed />
+                <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
                   {boardTitle}
-                </Text>
+                </Typography.Compact>
               </Pressable>
             </Surface>
           </View>
@@ -201,7 +198,7 @@ export function PaintingFocusChrome({
                 className="size-11 items-center justify-center"
                 testID="painting-focus-more"
               >
-                <EllipsisIcon className="size-4.5 text-foreground" />
+                <Glyph icon={EllipsisIcon} size="navigation" />
               </View>
             </ActionMenu>
           </Surface>
@@ -228,13 +225,10 @@ export function PaintingFocusChrome({
             disabled={!onOpenOverview}
             onPress={onOpenOverview}
           >
-            <PresentationIcon className="size-4 shrink-0 text-card-foreground" />
-            <Text
-              className="min-w-0 shrink font-semibold text-card-foreground text-sm"
-              numberOfLines={1}
-            >
+            <Glyph icon={PresentationIcon} tone="card" fixed />
+            <Typography.Compact emphasis="strong" fit="compress" tone="card" numberOfLines={1}>
               {boardTitle}
-            </Text>
+            </Typography.Compact>
           </Pressable>
         </View>
       }

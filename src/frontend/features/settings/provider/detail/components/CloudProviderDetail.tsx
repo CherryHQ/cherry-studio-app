@@ -1,6 +1,13 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Image, Section, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Image,
+  Section,
+  Typography,
+  Glyph,
+} from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
@@ -131,7 +138,7 @@ export function CloudProviderDetail() {
             <Section>
               <View className="gap-2.5 px-4 py-3.5">
                 <Inline gap="control" justify="between">
-                  <View className="min-w-0 shrink flex-row items-center gap-2">
+                  <Inline gap="compact" size="compress">
                     <Image
                       accessibilityIgnoresInvertColors
                       className="size-4.5 rounded"
@@ -140,7 +147,7 @@ export function CloudProviderDetail() {
                     <Typography.Body emphasis="strong" fit="shrink">
                       {summary.activePlan?.display_name?.trim() || t('cloud.title')}
                     </Typography.Body>
-                  </View>
+                  </Inline>
                   {primaryQuota ? (
                     <Typography.Caption fit="fixed" format="numeric">
                       {t('cloud.remainingPercent', {
@@ -217,7 +224,7 @@ export function CloudProviderDetail() {
                         importantForAccessibility="no-hide-descendants"
                       >
                         {offer.canViewUsage ? (
-                          <ExternalLinkIcon className="size-3.5 text-muted-foreground" />
+                          <Glyph icon={ExternalLinkIcon} size="caption" tone="muted" />
                         ) : null}
                       </View>
                     ),

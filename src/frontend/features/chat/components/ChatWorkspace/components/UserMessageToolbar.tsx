@@ -2,7 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Glyph } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -65,9 +65,9 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
               key={message.id}
             >
               {isCopied ? (
-                <CheckIcon className="text-success" size={15} />
+                <Glyph icon={CheckIcon} size="message" tone="success" />
               ) : (
-                <CopyIcon className="text-muted-foreground" size={15} />
+                <Glyph icon={CopyIcon} size="message" tone="muted" />
               )}
             </MorphSlot>
           }
@@ -86,7 +86,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
       ) : null}
       <Button
         accessibilityLabel={t('chat.messageActions.share')}
-        icon={<ShareIcon className="text-muted-foreground" size={15} />}
+        icon={<Glyph icon={ShareIcon} size="message" tone="muted" />}
         onPress={() => shareAssistantMessage({ messageId: message.id })}
         size="xs"
         testID="user-message-share"
@@ -110,7 +110,7 @@ function EditQuestionButton({
     <Button
       accessibilityLabel={label}
       disabled={isBusy || isUnavailable}
-      icon={<PencilIcon className="text-muted-foreground" size={15} />}
+      icon={<Glyph icon={PencilIcon} size="message" tone="muted" />}
       onPress={onPress}
       size="xs"
       testID="user-message-edit"

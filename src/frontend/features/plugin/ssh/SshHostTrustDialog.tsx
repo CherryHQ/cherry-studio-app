@@ -1,7 +1,7 @@
 import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import type { SshProfile } from '@/shared/data/types/ssh';
@@ -32,12 +32,12 @@ export function SshHostTrustDialog({
           selectable
           format="code"
         >{`${profile.username}@${profile.host}:${profile.port}`}</Typography.Compact>
-        <Text className={changed ? 'text-sm text-destructive' : 'text-sm text-foreground'}>
+        <Typography.Compact tone={changed ? 'destructive' : 'default'}>
           {t(changed ? 'ssh.hostKey.warning' : 'ssh.trustDescription', {
             target: `${profile.host}:${profile.port}`,
             fingerprint: probe.fingerprint,
           })}
-        </Text>
+        </Typography.Compact>
         {changed ? (
           <Inline align="stretch" gap="group">
             <ContentStack gap="compact" size="remaining">

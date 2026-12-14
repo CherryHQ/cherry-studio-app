@@ -141,7 +141,7 @@ export function FeedbackHistoryScreen() {
                     </Typography.Caption>
                   }
                   trailing={
-                    <View className="max-w-full flex-row items-center gap-2">
+                    <Inline gap="compact" size="contained">
                       <Chip.Tag className="shrink px-2 py-1">
                         <Chip.Label className="text-xs" numberOfLines={1}>
                           {t(
@@ -163,7 +163,7 @@ export function FeedbackHistoryScreen() {
                         testID={`feedback-delete-${record.reportId}`}
                         variant="ghost"
                       />
-                    </View>
+                    </Inline>
                   }
                 />
               ))}

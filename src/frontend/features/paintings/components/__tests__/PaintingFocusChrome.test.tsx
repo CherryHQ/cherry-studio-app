@@ -32,6 +32,9 @@ jest.mock('@cherrystudio/app-icons/icons/presentation', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+
     ActionMenu: (props: object) => createElement('ActionMenu', props),
     Surface: (props: object) => createElement('Surface', props),
   };

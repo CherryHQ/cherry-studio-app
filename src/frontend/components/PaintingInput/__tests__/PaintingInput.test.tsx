@@ -59,6 +59,8 @@ jest.mock('@react-native-masked-view/masked-view', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const children = ({ children }: { children?: ReactNode }) => children;
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ToolbarLabel: jest.requireActual('@cherrystudio/ui/components').ToolbarLabel,
     Button: Object.assign(children, { Label: children }),

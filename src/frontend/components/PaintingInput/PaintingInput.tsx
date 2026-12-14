@@ -8,6 +8,7 @@ import {
   Typography,
   ToolbarLabel,
   type LabelMeasurement,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useState } from 'react';
@@ -292,7 +293,7 @@ function PaintingInputControls({
                   onPress={openSettings}
                   testID="painting-workspace-settings-button"
                 >
-                  <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
+                  <Glyph icon={Settings2Icon} size="caption" fixed />
                   {showSummary && settingsSummary ? (
                     <ToolbarLabel.Detail label={settingsSummary} />
                   ) : null}
@@ -365,7 +366,7 @@ function PaintingInputControls({
                 onPress={openSettings}
                 testID="painting-input-settings-button"
               >
-                <Settings2Icon className="size-4 text-foreground" />
+                <Glyph icon={Settings2Icon} />
                 {!input.isParamDraftValid ? (
                   <View
                     className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive"

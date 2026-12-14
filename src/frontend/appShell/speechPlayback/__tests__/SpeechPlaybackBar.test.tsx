@@ -52,6 +52,8 @@ jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() }
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     PlaybackWaveform: jest.requireActual('@cherrystudio/ui/components').PlaybackWaveform,
     ProgressTrack: jest.requireActual('@cherrystudio/ui/components').ProgressTrack,
 

@@ -6,13 +6,14 @@ import {
   Dialog,
   Surface,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -364,32 +365,31 @@ export const ChatInput = memo(function ChatInput({
               <Surface shape="pill" testID="chat-input-editing-banner">
                 <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
                   <Inline gap="snug" size="remaining">
-                    <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <Text
-                      className="min-w-0 shrink text-xs font-medium text-foreground"
+                    <Glyph icon={PencilIcon} size="caption" tone="muted" fixed />
+                    <Typography.Caption
+                      emphasis="medium"
+                      fit="compress"
+                      tone="default"
                       numberOfLines={1}
                     >
                       {t('chat.input.editing.title')}
-                    </Text>
+                    </Typography.Caption>
                     {(editing.attachmentCount ?? 0) > 0 ? (
                       <>
                         <Typography.Caption accessibilityElementsHidden fit="fixed">
                           ·
                         </Typography.Caption>
-                        <Text
-                          className="min-w-0 shrink text-xs text-muted-foreground"
-                          numberOfLines={1}
-                        >
+                        <Typography.Caption fit="compress" numberOfLines={1}>
                           {t('chat.input.editing.attachments', {
                             number: editing.attachmentCount,
                           })}
-                        </Text>
+                        </Typography.Caption>
                       </>
                     ) : null}
                   </Inline>
                   <Button
                     accessibilityLabel={t('common.cancel')}
-                    icon={<XIcon className="size-4 text-muted-foreground" />}
+                    icon={<Glyph icon={XIcon} tone="muted" />}
                     onPress={cancelEdit}
                     shape="pill"
                     size="xs"
@@ -829,7 +829,11 @@ const TextChatInput = memo(function TextChatInput({
                   replyModels={replyModels}
                 />
               }
-              trailingAction={reasoningEfforts.length ? <ChatInputEffortTrigger /> : undefined}
+              trailingAction={
+                reasoningEfforts.length ? (
+                  <ChatInputEffortTrigger testID="chat-input-effort-gauge" />
+                ) : undefined
+              }
               dictation
             />
           </ChatInputComposer>

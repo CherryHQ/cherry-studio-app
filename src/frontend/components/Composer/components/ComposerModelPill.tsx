@@ -1,7 +1,6 @@
 import { Composer, LockedMark, LockedTrigger, Typography } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { useModelChoice } from '@/frontend/components/Policy';
 
@@ -62,9 +61,9 @@ export function ComposerModelPillButton({
         onPress={handlePress}
         testID={testID}
       >
-        <Text className="min-w-0 shrink font-semibold text-foreground text-sm" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
           {t('chat.model.select')}
-        </Text>
+        </Typography.Compact>
       </Composer.Pill>
     );
   }
@@ -86,9 +85,9 @@ export function ComposerModelPillButton({
       {hideLabel ? null : renderLabel ? (
         renderLabel(label)
       ) : (
-        <Text className="min-w-0 shrink font-semibold text-foreground text-sm" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
           {label}
-        </Text>
+        </Typography.Compact>
       )}
       {children}
     </Composer.Pill>

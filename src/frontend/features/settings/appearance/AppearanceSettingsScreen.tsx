@@ -5,6 +5,7 @@ import {
   useToast,
   Typography,
   ThemeChoices,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
@@ -84,7 +85,7 @@ export default function AppearanceSettingsScreen() {
                 <Typography.Body align="right">
                   {t(FONT_SIZE_STEP_LABEL_KEYS[normalizedFontSizeStep])}
                 </Typography.Body>
-                <ChevronRightIcon className="size-5 text-muted-foreground" />
+                <Glyph icon={ChevronRightIcon} size="control" tone="muted" />
               </Inline>
             }
           />

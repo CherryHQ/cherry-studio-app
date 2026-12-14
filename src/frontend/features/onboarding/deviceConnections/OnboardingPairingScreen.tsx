@@ -1,5 +1,5 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -70,13 +70,13 @@ export function OnboardingPairingScreen({
         {progress.map((event, index) => (
           <Inline gap="group" key={event.stage}>
             {complete || index < progress.length - 1 ? (
-              <CheckIcon className="size-5 text-foreground" />
+              <Glyph icon={CheckIcon} size="control" />
             ) : (
               <Text className="w-5 text-center text-sm text-muted-foreground">{index + 1}</Text>
             )}
-            <Text className="flex-1 text-base text-foreground">
+            <Typography.Body fit="fill">
               {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
-            </Text>
+            </Typography.Body>
           </Inline>
         ))}
       </ContentStack>

@@ -7,6 +7,7 @@ import {
   ShimmerText,
   useTactilePress,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline } from '@cherrystudio/ui/layout';
@@ -62,12 +63,12 @@ function DispatchRowStatus({
         </>
       ) : state === 'completed' ? (
         <>
-          <CheckIcon className="size-3.5 shrink-0 text-success" />
+          <Glyph icon={CheckIcon} size="caption" tone="success" fixed />
           <Typography.Caption numberOfLines={1}>{status}</Typography.Caption>
         </>
       ) : state === 'failed' ? (
         <>
-          <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" />
+          <Glyph icon={TriangleAlertIcon} size="caption" tone="destructive" fixed />
           <Typography.Caption emphasis="medium" tone="destructive" numberOfLines={1}>
             {status}
           </Typography.Caption>
@@ -77,7 +78,7 @@ function DispatchRowStatus({
           {status}
         </Typography.Caption>
       )}
-      {canOpen ? <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-tertiary" /> : null}
+      {canOpen ? <Glyph icon={ChevronRightIcon} size="caption" tone="subtle" fixed /> : null}
     </Inline>
   );
 }
@@ -129,7 +130,7 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
     <>
       <Inline gap="control" justify="between">
         <Inline gap="compact" size="remaining">
-          <MonitorIcon className="size-4 shrink-0 text-muted-foreground" />
+          <Glyph icon={MonitorIcon} tone="muted" fixed />
           <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
             {title}
           </Typography.Compact>

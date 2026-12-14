@@ -41,6 +41,8 @@ jest.mock('../FileViewerHeader', () => ({
   FileViewerHeader: (props: object) => jest.requireActual('react').createElement('Header', props),
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({
+  StateRegion: jest.requireActual('@cherrystudio/ui/layout').StateRegion,
+
   PageFooter: ({ children }: { children: ReactNode }) => children,
 }));
 

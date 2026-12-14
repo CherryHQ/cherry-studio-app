@@ -9,6 +9,7 @@ import {
   useAlert,
   useToast,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
@@ -658,7 +659,7 @@ function AgentEditForm({
                       uri={form.avatarUri}
                     />
                     <View className="absolute right-0 bottom-0 size-7 items-center justify-center rounded-full border border-border bg-card">
-                      <CameraIcon className="size-4 text-muted-foreground" />
+                      <Glyph icon={CameraIcon} tone="muted" />
                     </View>
                   </View>
                 </AvatarImagePicker>

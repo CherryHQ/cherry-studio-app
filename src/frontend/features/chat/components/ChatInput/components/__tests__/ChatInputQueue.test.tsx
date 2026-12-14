@@ -157,6 +157,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
     AttachmentImage: () => null,
 

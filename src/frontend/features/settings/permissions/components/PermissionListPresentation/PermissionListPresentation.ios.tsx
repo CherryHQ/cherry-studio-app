@@ -1,5 +1,5 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
-import { Image } from '@cherrystudio/ui/components';
+import { Image, Glyph } from '@cherrystudio/ui/components';
 
 import type { PermissionKind } from '@/frontend/hooks/devicePermission/permissionConfig';
 
@@ -19,7 +19,7 @@ const permissionImages: Partial<Record<PermissionKind, number>> = {
 };
 
 export function PermissionListLeading({ kind }: { kind: PermissionKind }) {
-  if (kind === 'camera') return <CameraIcon className="size-5 text-foreground" />;
+  if (kind === 'camera') return <Glyph icon={CameraIcon} size="control" />;
   return (
     <Image
       cachePolicy="memory-disk"

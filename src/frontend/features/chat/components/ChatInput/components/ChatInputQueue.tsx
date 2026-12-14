@@ -9,6 +9,7 @@ import {
   useAlert,
   useToast,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -350,7 +351,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
         accessibilityLabel={sendLabel}
         disabled={pending}
         loading={steering}
-        icon={<ArrowUpIcon className="text-muted-foreground" />}
+        icon={<Glyph icon={ArrowUpIcon} size="inherit" tone="muted" />}
         onPress={() => onSteer(input)}
         size="xs"
         variant="ghost"
@@ -361,7 +362,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
       <Button
         accessibilityLabel={t('chat.queue.remove', { position })}
         disabled={pending}
-        icon={<XIcon className="text-muted-foreground" />}
+        icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
         loading={pending && !steering}
         onPress={() => onRemove(input)}
         shape="pill"

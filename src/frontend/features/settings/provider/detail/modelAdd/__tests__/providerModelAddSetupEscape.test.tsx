@@ -98,6 +98,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   TextField.Label = TextFieldLabel;
 
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
     PageAction: ({ label, onPress }: { label: string; onPress: () => void }) => (

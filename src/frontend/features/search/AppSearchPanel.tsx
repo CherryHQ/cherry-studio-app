@@ -7,7 +7,7 @@ import {
   Surface,
   Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -157,16 +157,16 @@ export function AppSearchPanel<TItem>({
           {phase === 'idle' ? (
             <ContentStack size="fill" />
           ) : phase === 'loading' && listItems.length === 0 ? (
-            <View className="flex-1 justify-center px-6">
+            <StateRegion placement="fill" spacing="row">
               <ContentState.Loading title={t('appSearch.loading')} />
-            </View>
+            </StateRegion>
           ) : phase === 'error' && listItems.length === 0 ? (
-            <View className="flex-1 justify-center px-6">
+            <StateRegion placement="fill" spacing="row">
               <ContentState.Error
                 primaryAction={{ children: t('appSearch.retry'), onPress: retry }}
                 title={t('appSearch.loadFailed')}
               />
-            </View>
+            </StateRegion>
           ) : (
             <ContentStack
               accessibilityState={{ busy: isRefreshing }}

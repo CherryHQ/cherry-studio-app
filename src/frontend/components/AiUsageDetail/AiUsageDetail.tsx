@@ -153,9 +153,9 @@ export function AiUsageDetail({
                     <View className="size-1.5 rounded-full bg-foreground" />
                     <Typography.Description>{t('chat.messageUsage.input')}</Typography.Description>
                   </Inline>
-                  <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
+                  <Typography.SubsectionTitle emphasis="medium" format="numeric" selectable>
                     {formatTokens(detail.inputTokens)}
-                  </Text>
+                  </Typography.SubsectionTitle>
                 </ContentStack>
                 <ContentStack gap="compact">
                   {inputDetails.map(([key, value]) =>
@@ -177,9 +177,9 @@ export function AiUsageDetail({
                     <View className="size-1.5 rounded-full bg-muted-foreground" />
                     <Typography.Description>{t('chat.messageUsage.output')}</Typography.Description>
                   </Inline>
-                  <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
+                  <Typography.SubsectionTitle emphasis="medium" format="numeric" selectable>
                     {formatTokens(detail.outputTokens)}
-                  </Text>
+                  </Typography.SubsectionTitle>
                 </ContentStack>
                 {detail.reasoningTokens !== undefined ? (
                   <ValueRow
@@ -201,9 +201,9 @@ export function AiUsageDetail({
               {visiblePerformance.map(([key, value]) => (
                 <View className="min-w-32 flex-1 gap-1" key={key}>
                   <Typography.Caption>{t(key)}</Typography.Caption>
-                  <Text className="font-medium text-foreground text-lg tabular-nums" selectable>
+                  <Typography.Heading emphasis="medium" format="numeric" selectable>
                     {value}
-                  </Text>
+                  </Typography.Heading>
                 </View>
               ))}
             </View>
@@ -226,13 +226,13 @@ export function AiUsageDetail({
                 className="flex-row flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
                 key={cost.currency}
               >
-                <View className="min-w-0 shrink flex-row flex-wrap items-baseline gap-2">
+                <Inline align="baseline" gap="compact" size="compress" wrap>
                   <Typography.Compact emphasis="medium">{cost.currency}</Typography.Compact>
                   <Typography.Caption>{t(sourceKey)}</Typography.Caption>
-                </View>
-                <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
+                </Inline>
+                <Typography.SubsectionTitle emphasis="medium" format="numeric" selectable>
                   {formatAiUsageCost(cost.amount, cost.currency, locale)}
-                </Text>
+                </Typography.SubsectionTitle>
               </View>
             );
           })}

@@ -13,9 +13,10 @@ import {
   useToast,
   Typography,
   EmptyIllustration,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { EdgeGuard } from '@cherrystudio/ui/materials';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
@@ -641,7 +642,7 @@ function PaintingBoardContent({
   let canvas;
   if (boardId && board.loadError && !board.board) {
     canvas = (
-      <View className="flex-1 justify-center px-8 py-16">
+      <StateRegion placement="fill">
         <ContentState.Error
           description={t('painting.board.unavailableDescription')}
           primaryAction={{ children: t('common.retry'), onPress: board.refetch }}
@@ -649,7 +650,7 @@ function PaintingBoardContent({
           secondaryAction={{ children: t('common.back'), onPress: onClose }}
           title={t('painting.board.unavailable')}
         />
-      </View>
+      </StateRegion>
     );
   } else if (mode === 'overview' && boardId && board.isLoading) {
     // The canvas positions itself from the first layout it sees, so it waits for the board.
@@ -932,17 +933,19 @@ function PaintingBoardContent({
                       <Surface shape="pill" testID="painting-retry-banner">
                         <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
                           <Inline gap="snug" size="remaining">
-                            <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                            <Text
-                              className="min-w-0 shrink font-medium text-foreground text-xs"
+                            <Glyph icon={PencilIcon} size="caption" tone="muted" fixed />
+                            <Typography.Caption
+                              emphasis="medium"
+                              fit="compress"
+                              tone="default"
                               numberOfLines={1}
                             >
                               {t('painting.status.editingFailed')}
-                            </Text>
+                            </Typography.Caption>
                           </Inline>
                           <Button
                             accessibilityLabel={t('common.close')}
-                            icon={<XIcon className="size-4 text-muted-foreground" />}
+                            icon={<Glyph icon={XIcon} tone="muted" />}
                             onPress={() => setEditingRetryTarget(null)}
                             shape="pill"
                             size="xs"
@@ -1066,15 +1069,9 @@ function AnnotationChip({
           }
         />
       ) : null}
-      <Text
-        className={
-          selected
-            ? 'font-medium text-background text-sm'
-            : 'font-medium text-card-foreground text-sm'
-        }
-      >
+      <Typography.Compact emphasis="medium" tone={selected ? 'inverse' : 'card'}>
         {label}
-      </Text>
+      </Typography.Compact>
     </Pressable>
   );
 }

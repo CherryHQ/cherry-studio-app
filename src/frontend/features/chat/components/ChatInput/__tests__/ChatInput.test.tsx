@@ -28,6 +28,8 @@ let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   BottomSheet: ({ children }: { children?: ReactNode }) => children,

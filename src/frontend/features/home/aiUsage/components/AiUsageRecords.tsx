@@ -9,6 +9,7 @@ import {
   TactilePressable,
   Typography,
   ValueRow,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
@@ -284,7 +285,7 @@ export function AiUsageRecords({
                   ) : null}
                 </ContentStack>
                 <View className="self-center">
-                  <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                  <Glyph icon={ChevronRightIcon} size="caption" tone="muted" />
                 </View>
               </View>
             </TactilePressable>

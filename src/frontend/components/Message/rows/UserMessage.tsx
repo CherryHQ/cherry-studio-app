@@ -1,9 +1,9 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import { Typography } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { FilePart } from '../parts/FilePart';
 import { MessageParts } from '../parts/MessageParts';
@@ -41,12 +41,12 @@ export const UserMessage = memo(function UserMessage({
   const notices = attachments ? [] : attachmentNotices(fileParts, t);
 
   return (
-    <View className="w-full items-end">
+    <ContentStack align="end" size="fullWidth">
       <View
         className={variant === 'selection' ? 'w-[86%] items-end gap-2' : 'w-[88%] items-end gap-2'}
       >
         {attachments || fileParts.length > 0 ? (
-          <View className="w-full items-end gap-1">
+          <ContentStack align="end" gap="tight" size="fullWidth">
             <UserMessageAttachments>
               {attachments ??
                 fileParts.map(({ part }) => (
@@ -54,7 +54,7 @@ export const UserMessage = memo(function UserMessage({
                 ))}
             </UserMessageAttachments>
             {notices.length > 0 ? (
-              <View className="w-full items-end gap-1">
+              <ContentStack align="end" gap="tight" size="fullWidth">
                 {notices.map((notice) =>
                   notice.tone === 'neutral' ? (
                     <Typography.Caption align="right" key={notice.key}>
@@ -63,15 +63,13 @@ export const UserMessage = memo(function UserMessage({
                   ) : (
                     <Inline align="start" gap="snug" key={notice.key}>
                       <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
-                      <Text className="min-w-0 shrink text-muted-foreground text-xs">
-                        {notice.text}
-                      </Text>
+                      <Typography.Caption fit="compress">{notice.text}</Typography.Caption>
                     </Inline>
                   ),
                 )}
-              </View>
+              </ContentStack>
             ) : null}
-          </View>
+          </ContentStack>
         ) : null}
         {bodyMessage ? (
           <View
@@ -94,7 +92,7 @@ export const UserMessage = memo(function UserMessage({
         ) : null}
         {quote}
       </View>
-    </View>
+    </ContentStack>
   );
 });
 

@@ -72,6 +72,11 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+      .getComposerExtraBottomOffset,
+
     AttachmentImage: () => null,
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
 

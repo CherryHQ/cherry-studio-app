@@ -14,6 +14,7 @@ import {
   TextField,
   Typography,
   Stepper,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
@@ -454,9 +455,9 @@ function PaintingSettingField({
         <ContentStack gap="tight">
           {isFixed ? (
             <FieldRow label={label} testID={testID}>
-              <Text className="min-w-0 shrink text-right text-muted-foreground text-sm">
+              <Typography.Description align="right" fit="compress">
                 {display}
-              </Text>
+              </Typography.Description>
             </FieldRow>
           ) : isVisualDimension ? (
             <RatioStrip
@@ -522,7 +523,9 @@ function PaintingSettingField({
       return (
         <View className="gap-1 px-6 py-1">
           <Inline gap="item" justify="between">
-            <Text className="min-w-0 shrink font-medium text-foreground text-sm">{label}</Text>
+            <Typography.Compact emphasis="medium" fit="compress">
+              {label}
+            </Typography.Compact>
             <Typography.Description format="numeric">{numericValue}</Typography.Description>
           </Inline>
           <Slider
@@ -570,7 +573,9 @@ function FieldRow({
 }) {
   return (
     <View className="min-h-11 flex-row items-center justify-between gap-3 px-6" testID={testID}>
-      <Text className="min-w-0 shrink font-medium text-foreground text-sm">{label}</Text>
+      <Typography.Compact emphasis="medium" fit="compress">
+        {label}
+      </Typography.Compact>
       {children}
     </View>
   );
@@ -611,7 +616,7 @@ function NavigationRow({
         >
           {value}
         </Text>
-        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+        <Glyph icon={ChevronRightIcon} tone="muted" fixed />
       </Inline>
     </Pressable>
   );
@@ -621,11 +626,11 @@ function GifFormatHint({ onPress, type }: { onPress: () => void; type: 'size' | 
   const { t } = useTranslation();
   return (
     <View className="flex-row flex-wrap items-center gap-x-2 px-6">
-      <Text className="min-w-0 shrink text-muted-foreground text-xs">
+      <Typography.Caption fit="compress">
         {type === 'size'
           ? t('painting.settings.gifSizeHint')
           : t('painting.settings.gifBackgroundHint')}
-      </Text>
+      </Typography.Caption>
       <Pressable
         accessibilityRole="button"
         className="min-h-8 flex-row items-center gap-1 rounded-full bg-secondary px-2.5 active:opacity-70"
@@ -635,7 +640,7 @@ function GifFormatHint({ onPress, type }: { onPress: () => void; type: 'size' | 
         <Typography.Caption emphasis="medium" tone="default">
           {t('painting.settings.changeFormat')}
         </Typography.Caption>
-        <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
+        <Glyph icon={ChevronRightIcon} size="indicator" tone="muted" fixed />
       </Pressable>
     </View>
   );

@@ -1,5 +1,5 @@
 import { ContentState, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -140,9 +140,9 @@ export function ProviderModelSyncTask({
         ) : isPreviewLoading ||
           syncLoadResult === undefined ||
           (syncLoadResult === 'empty' && isConfiguredModelsLoading) ? (
-          <View className="px-6 py-10">
+          <StateRegion spacing="sheet">
             <ContentState.Loading title={t('settings.provider.models.pulling')} />
-          </View>
+          </StateRegion>
         ) : syncLoadResult !== 'empty' && syncLoadResult !== 'ready' ? (
           <ProviderModelSyncError
             error={syncLoadResult}
@@ -152,7 +152,7 @@ export function ProviderModelSyncTask({
             showDescription
           />
         ) : hasConfiguredModels ? (
-          <View className="px-6 py-10">
+          <StateRegion spacing="sheet">
             <ContentState.Empty
               primaryAction={{
                 children: t(
@@ -164,9 +164,9 @@ export function ProviderModelSyncTask({
               secondaryAction={{ children: t('common.retry'), onPress: loadSyncPreview }}
               title={t('settings.provider.models.pullUpToDate')}
             />
-          </View>
+          </StateRegion>
         ) : (
-          <View className="px-6 py-10">
+          <StateRegion spacing="sheet">
             <ContentState.Empty
               description={t('settings.provider.models.pullEmptyDescription')}
               primaryAction={{
@@ -176,7 +176,7 @@ export function ProviderModelSyncTask({
               secondaryAction={{ children: t('common.retry'), onPress: loadSyncPreview }}
               title={t('settings.provider.models.pullEmpty')}
             />
-          </View>
+          </StateRegion>
         )}
       </ContentStack>
     </>

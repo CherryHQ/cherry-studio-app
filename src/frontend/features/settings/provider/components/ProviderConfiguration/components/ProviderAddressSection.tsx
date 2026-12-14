@@ -3,7 +3,6 @@ import { Inline } from '@cherrystudio/ui/layout';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import type {
   ProviderAddress,
@@ -208,8 +207,8 @@ function CustomAddressRows({
 
 function AddressValue({ text }: { text: string }) {
   return (
-    <Text className="min-w-0 shrink text-right text-base text-muted-foreground" numberOfLines={1}>
+    <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
       {text}
-    </Text>
+    </Typography.Body>
   );
 }

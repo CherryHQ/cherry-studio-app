@@ -9,7 +9,7 @@ import {
   useToast,
   Typography,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
 import { clearInitialURL } from 'expo-linking';
 import {
@@ -194,11 +194,11 @@ function McpServerIdentity({
     <Inline gap="group">
       <PluginIcon size="large" source={mcpIcon} />
       <ContentStack gap="tight" size="remaining">
-        <View className="min-w-0 flex-row items-center gap-2">
+        <Inline gap="compact" size="bounded">
           <Typography.SectionTitle accessibilityRole="header" fit="shrink" numberOfLines={1}>
             {server.name}
           </Typography.SectionTitle>
-        </View>
+        </Inline>
         <Typography.Description>
           <Text
             className={
@@ -226,7 +226,9 @@ function McpServerStateScreen({ children }: { children: ReactNode }) {
   return (
     <>
       <RouteHeader title={t('settings.mcp.tabs.configuration')} />
-      <View className="flex-1 justify-center px-6">{children}</View>
+      <StateRegion placement="fill" spacing="row">
+        {children}
+      </StateRegion>
     </>
   );
 }

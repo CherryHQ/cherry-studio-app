@@ -69,6 +69,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     }) => createElement(name, props, children, footer, trailing);
   }
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     RecoveryNotice: ({ message }: { message: string }) =>
       jest.requireActual('react').createElement('Text', {}, message),
 

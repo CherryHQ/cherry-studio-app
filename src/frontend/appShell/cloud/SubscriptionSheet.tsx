@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, SelectionIndicator, Typography } from '@cherrystudio/ui/components';
+import { Button, SelectionIndicator, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -207,9 +207,9 @@ export function SubscriptionSheet({
                 </Text>
                 {badge ? (
                   <View className="max-w-full rounded-full bg-brand/10 px-2.5 py-0.5">
-                    <Text className="text-xs font-medium text-brand" numberOfLines={1}>
+                    <Typography.Caption emphasis="medium" tone="brand" numberOfLines={1}>
                       {badge}
-                    </Text>
+                    </Typography.Caption>
                   </View>
                 ) : null}
               </Inline>
@@ -247,7 +247,7 @@ export function SubscriptionSheet({
                     {highlights.map((text) => (
                       <Inline align="start" gap="control" key={text}>
                         <View className="h-6.5 justify-center">
-                          <CheckIcon className="size-5 text-brand" />
+                          <Glyph icon={CheckIcon} size="control" tone="brand" />
                         </View>
                         <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
                           {text}
@@ -382,9 +382,9 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
                       {catalogModel ? (
                         <ModelAvatar model={toCloudModelPreview(catalogModel)} size={22} />
                       ) : null}
-                      <Text className="flex-1 text-base font-medium text-foreground">
+                      <Typography.Body emphasis="medium" fit="fill">
                         {displayName}
-                      </Text>
+                      </Typography.Body>
                       <Text
                         className={`shrink text-right tabular-nums ${
                           isTopAllowance
@@ -545,13 +545,14 @@ function SubscriptionSheetFooter({
           {isSubscribed ? (
             <>
               {' · '}
-              <Text
+              <Typography.Span
                 accessibilityRole="link"
-                className="text-link underline"
+                tone="link"
+                underline
                 onPress={() => void openExternalUrl(subscriptionTermsUrl)}
               >
                 {t('cloud.sheet.subscriptionServiceAgreement')}
-              </Text>
+              </Typography.Span>
             </>
           ) : null}
         </Typography.Caption>

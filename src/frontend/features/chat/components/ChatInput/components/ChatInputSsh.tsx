@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
-import { BottomSheet, Button, Typography } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect } from 'expo-router';
 import { type RefObject, useCallback, useRef, useState } from 'react';
@@ -182,7 +182,7 @@ export function ChatInputSshSheet({
                     : endpoint}
               </Typography.Description>
             </ContentStack>
-            {selected ? <CheckIcon className="size-5 text-primary" /> : null}
+            {selected ? <Glyph icon={CheckIcon} size="control" tone="primary" /> : null}
           </Pressable>
         );
       })}

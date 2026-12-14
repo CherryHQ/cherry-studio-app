@@ -1,5 +1,12 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { type MenuItem, Section, Sortable, Switch, Typography } from '@cherrystudio/ui/components';
+import {
+  type MenuItem,
+  Section,
+  Sortable,
+  Switch,
+  Typography,
+  Glyph,
+} from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -179,7 +186,7 @@ function ApiKeysSection({
               disabled={value.isBusy}
               label={
                 <Inline gap="compact">
-                  <PlusIcon className="size-5 text-foreground" />
+                  <Glyph icon={PlusIcon} size="control" />
                   <Typography.Body>{t('settings.provider.apiService.keys.add')}</Typography.Body>
                 </Inline>
               }

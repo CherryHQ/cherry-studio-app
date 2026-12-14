@@ -6,6 +6,7 @@ import {
   SearchField,
   Picker,
   IdentityChoice,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -137,7 +138,7 @@ export function AgentPickerSheet({
       footer={
         onCreate ? (
           <Button
-            icon={<PlusIcon className="size-5 text-foreground" />}
+            icon={<Glyph icon={PlusIcon} size="control" />}
             onPress={() => closeWithAction(onCreate)}
             variant="secondary"
           >

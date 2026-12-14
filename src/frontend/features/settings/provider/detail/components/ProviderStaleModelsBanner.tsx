@@ -1,9 +1,9 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import { Button, DisclosureContent } from '@cherrystudio/ui/components';
+import { Button, DisclosureContent, Glyph, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -48,13 +48,15 @@ export function ProviderStaleModelsBanner({
       testID="provider-stale-models-banner"
     >
       <Inline gap="compact">
-        <TriangleAlertIcon className="size-4 shrink-0 text-warning-subtle-foreground" />
-        <Text
-          className="min-w-0 flex-1 text-sm font-medium text-warning-subtle-foreground"
+        <Glyph icon={TriangleAlertIcon} tone="warningContrast" fixed />
+        <Typography.Compact
+          emphasis="medium"
+          fit="remaining"
+          tone="warningContrast"
           numberOfLines={1}
         >
           {t('settings.provider.detail.staleModelsFound', { count: staleModels.length })}
-        </Text>
+        </Typography.Compact>
         <Button
           disabled={isCleaning}
           onPress={() => setIsExpanded((current) => !current)}

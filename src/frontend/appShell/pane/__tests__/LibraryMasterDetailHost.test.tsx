@@ -21,6 +21,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const Node = ({ children }: { children?: ReactNode; testID?: string }) =>
     createElement('View', null, children);
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     ContentState: {
       Empty: ({ title }: { title: string }) =>
         createElement(Node, { testID: 'empty-preview' }, title),

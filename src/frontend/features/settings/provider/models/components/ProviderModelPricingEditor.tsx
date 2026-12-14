@@ -8,11 +8,12 @@ import {
   TextField,
   Typography,
   NumericInput,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 
 import { CURRENCY } from '@/shared/data/types/model';
 
@@ -111,21 +112,18 @@ export function ProviderModelPricingEditor({
               accessibilityState={{ expanded: isExpanded }}
               disabled={disabled}
               trailing={
-                <View className="min-w-0 flex-row items-center gap-2">
+                <Inline gap="compact" size="bounded">
                   {!isExpanded && !hasTierErrors && tierSummary ? (
-                    <Text
-                      className="min-w-0 shrink text-right text-sm text-muted-foreground"
-                      numberOfLines={1}
-                    >
+                    <Typography.Description align="right" fit="compress" numberOfLines={1}>
                       {tierSummary}
-                    </Text>
+                    </Typography.Description>
                   ) : null}
                   {isExpanded ? (
-                    <ChevronUpIcon className="size-5 shrink-0 text-muted-foreground" />
+                    <Glyph icon={ChevronUpIcon} size="control" tone="muted" fixed />
                   ) : (
-                    <ChevronDownIcon className="size-5 shrink-0 text-muted-foreground" />
+                    <Glyph icon={ChevronDownIcon} size="control" tone="muted" fixed />
                   )}
-                </View>
+                </Inline>
               }
               onPress={() => {
                 Keyboard.dismiss();

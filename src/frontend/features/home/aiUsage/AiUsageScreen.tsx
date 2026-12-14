@@ -10,6 +10,7 @@ import {
   type DateRangeValue,
   Tabs,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, PageContainer } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
@@ -173,7 +174,7 @@ export function AiUsageScreen() {
                 <Typography.Caption fit="shrink">
                   {dateFormatter.format(rangeStart)} – {dateFormatter.format(range.to)}
                 </Typography.Caption>
-                <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+                <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
               </Pressable>
               {span > 0 ? (
                 <View className="min-h-11 flex-row items-center gap-1">
@@ -369,7 +370,7 @@ function AiUsageDateRange({
         >
           <Button size="sm" variant="ghost">
             <Button.Label>{t('aiUsage.quickRanges')}</Button.Label>
-            <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+            <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
           </Button>
         </ActionMenu>
       }

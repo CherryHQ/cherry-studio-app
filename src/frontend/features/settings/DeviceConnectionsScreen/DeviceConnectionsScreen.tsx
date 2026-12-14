@@ -1,6 +1,6 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import NetworkIcon from '@cherrystudio/app-icons/icons/network';
-import { ContentState, Section, Badge, Typography } from '@cherrystudio/ui/components';
+import { ContentState, Section, Badge, Typography, Glyph } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,7 +57,7 @@ export function DeviceConnectionsScreen() {
           description={t('settings.deviceConnections.emptyDescription')}
           icon={
             <ContentState.Icon>
-              <NetworkIcon className="size-7 text-foreground" />
+              <Glyph icon={NetworkIcon} size="preview" />
             </ContentState.Icon>
           }
           primaryAction={{

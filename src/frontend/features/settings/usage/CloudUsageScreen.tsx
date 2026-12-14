@@ -252,7 +252,9 @@ function CloudQuotaBlock({ entry }: { entry: CloudQuotaWindowEntry }) {
   return (
     <View className="gap-2.5 px-4 py-3.5">
       <Inline gap="item" justify="between">
-        <Text className="flex-1 text-base font-medium text-foreground">{title}</Text>
+        <Typography.Body emphasis="medium" fit="fill">
+          {title}
+        </Typography.Body>
         {resetLabel ? (
           <Text className="max-w-1/2 text-right text-xs text-muted-foreground tabular-nums">
             {resetLabel}

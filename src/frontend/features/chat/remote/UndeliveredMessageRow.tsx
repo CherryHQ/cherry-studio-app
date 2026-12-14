@@ -1,5 +1,5 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BottomSheet, Button, useToast, Typography } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, useToast, Typography, Glyph } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -187,7 +187,7 @@ export function UndeliveredMessageRow({
             variant="ghost"
             accessibilityLabel={t('remoteAgent.undelivered.discard')}
             disabled={!!resending}
-            icon={<XIcon className="text-muted-foreground" />}
+            icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
             onPress={discard}
           />
         </Inline>

@@ -171,6 +171,8 @@ jest.mock('@legendapp/list/keyboard', () => {
 });
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
   MarkdownStyleProvider: ({ children }: { children?: React.ReactNode }) => children,
   ScrollInteractionBoundary: ({

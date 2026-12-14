@@ -1,5 +1,5 @@
 import { Button, Typography } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, PageContainer } from '@cherrystudio/ui/layout';
 import { duration, easing, fadeFastEnter } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
@@ -193,14 +193,14 @@ export function OnboardingPage({
               {!welcome ? <Typography.Heading>Cherry Studio</Typography.Heading> : null}
             </Inline>
             {!welcome ? (
-              <View className="min-w-0 shrink">
+              <ContentStack size="compress">
                 {headerAction ??
                   (onBack ? (
                     <Button onPress={onBack} size="sm" variant="ghost" testID="onboarding-back">
                       {t('common.back')}
                     </Button>
                   ) : null)}
-              </View>
+              </ContentStack>
             ) : null}
           </View>
           {!welcome && step ? (
@@ -235,7 +235,7 @@ export function OnboardingPage({
               style={{ flex: 1, minHeight: 0 }}
             >
               <View className="min-h-0 flex-1 gap-6 pt-6">
-                <View className="px-6">{heading}</View>
+                <PageContainer gutter="wide">{heading}</PageContainer>
                 {children}
               </View>
             </KeyboardAvoidingView>

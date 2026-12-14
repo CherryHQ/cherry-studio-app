@@ -1,5 +1,5 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { Spinner, TactilePressable } from '@cherrystudio/ui/components';
+import { Spinner, TactilePressable, Glyph } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
@@ -96,7 +96,7 @@ export function ProviderDetailHeaderTitle({
       </Text>
       {canToggleConfig ? (
         <Animated.View pointerEvents="none" style={chevronStyle}>
-          <ChevronDownIcon className="size-4 text-muted-foreground" />
+          <Glyph icon={ChevronDownIcon} tone="muted" />
         </Animated.View>
       ) : null}
     </Inline>

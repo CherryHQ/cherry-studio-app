@@ -118,6 +118,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     Icon: (props: object) => createElement('ContentStateIcon', props),
   };
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: Object.assign(
       ({ children, ...props }: { children: ReactNode }) => createElement('Button', props, children),

@@ -19,11 +19,12 @@ import {
   Sortable,
   useSortableScrollController,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
+import { ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 import {
   ASSISTANT_TOOLBAR_MAX_PINNED,
@@ -128,11 +129,11 @@ export function AssistantToolbarManageSheet({
                         </Typography.Caption>
                       )}
                       <View className="p-1.5">
-                        <EllipsisIcon className="text-muted-foreground" size={15} />
+                        <Glyph icon={EllipsisIcon} size="message" tone="muted" />
                       </View>
-                      <Text className="flex-1 text-right text-xs text-foreground-tertiary tabular-nums">
+                      <Typography.Caption align="right" fit="fill" format="numeric" tone="subtle">
                         1.2k · {previewDuration}
-                      </Text>
+                      </Typography.Caption>
                     </View>
                   </View>
                 </Sortable.Chrome>

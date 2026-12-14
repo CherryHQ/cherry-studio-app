@@ -1,6 +1,6 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Button, MessagePart, Section, Typography } from '@cherrystudio/ui/components';
+import { Button, MessagePart, Section, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -138,9 +138,9 @@ export function DiagnosticEvidenceDetail({
         testID={`diagnosis-evidence-${evidence.id}`}
         trailing={
           isExpanded ? (
-            <ChevronDownIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronDownIcon} tone="muted" />
           ) : (
-            <ChevronRightIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronRightIcon} tone="muted" />
           )
         }
       />

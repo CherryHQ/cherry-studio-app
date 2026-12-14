@@ -1,7 +1,7 @@
-import { RadioGroup, type RadioGroupProps, Switch } from '@cherrystudio/ui/components';
+import { RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
@@ -44,17 +44,35 @@ jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
+jest.mock('../../../../../../../packages/ui/src/components/background-press', () => ({
+  BackgroundPressExclusion: jest.requireActual('react-native').View,
+}));
+jest.mock('../../../../../../../packages/ui/src/components/button', () => {
+  const { createElement } = jest.requireActual('react');
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+  };
+});
+jest.mock('../../../../../../../packages/ui/src/components/input', () => ({
+  Input: jest.requireActual('react-native').TextInput,
+}));
+jest.mock('../../../../../../../packages/ui/src/components/surface', () => ({
+  Surface: jest.requireActual('react-native').View,
+}));
+jest.mock('../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  TactilePressable: jest.requireActual('react-native').Pressable,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
-  const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
+  const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
     NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
-    BackgroundPressExclusion: ({ children }: PropsWithChildren) =>
-      createElement(View, null, children),
-    TactilePressable: Pressable,
-    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+    InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
+    RadioGroup: jest.requireActual('@cherrystudio/ui/components').RadioGroup,
+    Button: jest.requireActual('@cherrystudio/ui/components').Button,
     ContentState: {
       Error: ({
         primaryAction,
@@ -82,14 +100,6 @@ jest.mock('@cherrystudio/ui/components', () => {
           createElement(Text, null, title),
         ),
     },
-    Input: TextInput,
-    RadioGroup: Object.assign(
-      ({ children, options }: RadioGroupProps) =>
-        createElement(View, null, options ? options.map(children) : children),
-      { Item: () => null },
-    ),
-    Surface: ({ children, ...props }: PropsWithChildren<object>) =>
-      createElement(View, props, children),
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
         onPress: () => props.onValueChange(!props.value),
@@ -592,9 +602,8 @@ it('renders boolean switch and compact segmented select inside elicitation form'
 
   expect(renderer.root.findByProps({ children: 'Publish settings' })).toBeDefined();
   expect(renderer.root.findAllByProps({ children: 'Complete fields below' })).toHaveLength(0);
-  const branchInput = findByTestID('remote-interaction-field-branch').findByProps({
-    value: 'main',
-  });
+  const branchInput = findByTestID('remote-interaction-field-branch').findByType(TextInput);
+  expect(branchInput.props.value).toBe('main');
   expect(branchInput.props.className).toContain('bg-code-block');
   expect(branchInput.props.className).toContain('rounded-xl');
   expect(StyleSheet.flatten(branchInput.props.style)?.textAlign).not.toBe('right');

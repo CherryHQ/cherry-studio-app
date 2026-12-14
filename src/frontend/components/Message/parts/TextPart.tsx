@@ -93,9 +93,9 @@ function PlainTextWithMentions({
             );
           if (segment.reference.type === 'ssh')
             return (
-              <Text className="text-link" key={segment.reference.offset}>
+              <Typography.Span tone="link" key={segment.reference.offset}>
                 {segment.text}
-              </Text>
+              </Typography.Span>
             );
           const icon =
             segment.reference.type === 'plugin'
@@ -104,7 +104,7 @@ function PlainTextWithMentions({
                 ? { base64: pluginInlineIcons['file-text'], tint: true }
                 : { base64: skillInlineIcon['tool-case'], tint: true };
           return (
-            <Text className="text-link" key={segment.reference.offset}>
+            <Typography.Span tone="link" key={segment.reference.offset}>
               <Image
                 accessible={false}
                 accessibilityIgnoresInvertColors
@@ -115,7 +115,7 @@ function PlainTextWithMentions({
               />
               {'\u2009'}
               {segment.text}
-            </Text>
+            </Typography.Span>
           );
         })}
       </Typography.Body>

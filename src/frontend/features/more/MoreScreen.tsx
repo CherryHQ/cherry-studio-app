@@ -1,9 +1,9 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { ScrollInteractionBoundary, ShortcutGrid } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
@@ -88,7 +88,7 @@ export function MoreScreen() {
   );
 
   return (
-    <View className="bg-background flex-1">
+    <PageContainer flex gutter="none" surface="background">
       <RouteHeader rightActions={rightActions} title={t('common.more')} />
       <ScrollInteractionBoundary>
         {(scrollHandlers) => (
@@ -114,6 +114,6 @@ export function MoreScreen() {
           </ShortcutGrid>
         )}
       </ScrollInteractionBoundary>
-    </View>
+    </PageContainer>
   );
 }

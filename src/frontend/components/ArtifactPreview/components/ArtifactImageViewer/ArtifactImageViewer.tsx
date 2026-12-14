@@ -1,5 +1,5 @@
 import { ContentState, ZoomableImage } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -36,7 +36,7 @@ export function ArtifactImageViewer({
         }
       >
         {failedUri === uri ? (
-          <View className="flex-1 items-center justify-center p-6">
+          <StateRegion placement="center" spacing="panel">
             <View className="w-full rounded-2xl bg-background p-6">
               <ContentState.Error
                 description={t('fileViewer.readFailedDescription')}
@@ -44,7 +44,7 @@ export function ArtifactImageViewer({
                 title={t('fileViewer.previewFailed')}
               />
             </View>
-          </View>
+          </StateRegion>
         ) : height > 0 && width > 0 ? (
           <ZoomableImage
             key={uri}

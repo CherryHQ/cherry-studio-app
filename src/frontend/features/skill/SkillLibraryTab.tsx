@@ -5,8 +5,9 @@ import {
   Section,
   Typography,
   EmptyIllustration,
+  Glyph,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -120,14 +121,14 @@ function InstalledSkillRowView({ onPress, skill }: { onPress: () => void; skill:
         </ContentStack>
       }
       label={
-        <View className="min-w-0 flex-row items-center gap-2">
+        <Inline gap="compact" size="bounded">
           <Typography.Body fit="shrink">{skill.name}</Typography.Body>
           <ManagedMark />
-        </View>
+        </Inline>
       }
       onPress={onPress}
       testID={`skill-${skill.id}`}
-      trailing={<ChevronRightIcon className="size-5 text-muted-foreground" />}
+      trailing={<Glyph icon={ChevronRightIcon} size="control" tone="muted" />}
     />
   );
 }

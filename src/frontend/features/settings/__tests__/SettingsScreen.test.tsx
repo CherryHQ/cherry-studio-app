@@ -63,6 +63,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     createElement('Section', props, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
     ContentState: {

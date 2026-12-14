@@ -2,7 +2,6 @@ import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
@@ -51,12 +50,12 @@ function SkillAdaptationPart({
   const { t } = useTranslation();
   if (output?.status === 'error')
     return (
-      <View className="w-full gap-2">
+      <ContentStack gap="compact" size="fullWidth">
         <Typography.Compact accessibilityRole="alert" tone="error">
           {t('skills.adaptation.failed')}
         </Typography.Compact>
         <GenericToolPart {...detailProps} />
-      </View>
+      </ContentStack>
     );
   if (!output || !['adapted', 'unchanged'].includes(String(output.status)))
     return <GenericToolPart {...detailProps} />;
@@ -71,7 +70,7 @@ function SkillAdaptationPart({
       )
     : [];
   return (
-    <View className="w-full gap-3" testID="skill-adaptation-receipt">
+    <ContentStack gap="item" size="fullWidth" testID="skill-adaptation-receipt">
       <ContentStack gap="tight">
         <Typography.Body emphasis="medium" selectable>
           {typeof output.name === 'string' ? output.name : t('skills.adaptation.title')}
@@ -106,7 +105,7 @@ function SkillAdaptationPart({
           ))}
         </ContentStack>
       </MessagePart.Tool>
-    </View>
+    </ContentStack>
   );
 }
 

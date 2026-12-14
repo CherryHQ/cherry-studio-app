@@ -10,6 +10,7 @@ import {
   TactilePressable,
   Typography,
   ValueRow,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
@@ -99,7 +100,7 @@ export function AiUsageBreakdown({
         <Typography.Body emphasis="strong">{t('aiUsage.distribution')}</Typography.Body>
         <Button variant="ghost" size="inline" onPress={() => setGroupOpen(true)}>
           <Typography.Caption>{t(GROUP_LABELS[groupBy])}</Typography.Caption>
-          <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+          <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
         </Button>
       </Inline>
       <ContentStack align="end">
@@ -286,7 +287,7 @@ function AiUsageRanking({
                 {label}
               </Typography.Compact>
               <Typography.Caption>{format(value)}</Typography.Caption>
-              <ChevronRightIcon className="size-4 text-muted-foreground" />
+              <Glyph icon={ChevronRightIcon} tone="muted" />
             </Inline>
             {(bucket.groupBy === 'model' || bucket.groupBy === 'apiKey') && bucket.providerName ? (
               <Typography.Caption numberOfLines={1}>{bucket.providerName}</Typography.Caption>
@@ -335,7 +336,7 @@ export function AiUsageMetricSelect({
         variant="ghost"
       >
         <Button.Label>{labels[metric]}</Button.Label>
-        <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+        <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
       </Button>
     </ActionMenu>
   );
@@ -381,7 +382,7 @@ export function AiUsageComposition({
           text={t('aiUsage.compositionHint')}
         >
           <View className="size-8 items-center justify-center">
-            <InfoIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={InfoIcon} tone="muted" />
           </View>
         </InfoPopover>
       </Inline>

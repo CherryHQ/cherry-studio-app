@@ -8,7 +8,7 @@ import {
   TactilePressable,
   Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -94,12 +94,12 @@ function TaskList({ connectionId }: { connectionId: string }) {
               onRepair={() => router.push('/settings/device-connections')}
             />
             {tasks.isLoading ? (
-              <View className="px-8 py-16">
+              <StateRegion>
                 <ContentState.Loading title={t('remoteTasks.loading')} />
-              </View>
+              </StateRegion>
             ) : null}
             {tasks.isError && !tasks.data ? (
-              <View className="px-8 py-16">
+              <StateRegion>
                 <ContentState.Error
                   title={t('remoteTasks.loadFailed')}
                   description={unsupported ? t('remoteTasks.upgradeRequired') : undefined}
@@ -108,15 +108,15 @@ function TaskList({ connectionId }: { connectionId: string }) {
                     onPress: () => void tasks.refetch(),
                   }}
                 />
-              </View>
+              </StateRegion>
             ) : null}
             {tasks.isSuccess && !tasks.items.length && !tasks.hasNextPage ? (
-              <View className="px-8 py-16">
+              <StateRegion>
                 <ContentState.Empty
                   title={t('remoteTasks.emptyTitle')}
                   description={t('remoteTasks.emptyDescription')}
                 />
-              </View>
+              </StateRegion>
             ) : null}
             <View key={source.scope} className="gap-2 px-2">
               {tasks.items.map((task) => (

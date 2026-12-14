@@ -1,6 +1,6 @@
 import FileIcon from '@cherrystudio/app-icons/icons/file';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { ActionMenu, Image, type MenuItem, Typography } from '@cherrystudio/ui/components';
+import { ActionMenu, Image, type MenuItem, Typography, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -95,9 +95,9 @@ function TrashThumbnail({ item }: { item: TrashItem }) {
       pointerEvents="none"
     >
       {item.kind === 'folder' ? (
-        <FolderIcon className="size-6 text-foreground" />
+        <Glyph icon={FolderIcon} size="action" />
       ) : (
-        <FileIcon className="size-6 text-foreground" />
+        <Glyph icon={FileIcon} size="action" />
       )}
       {entryId && thumbnail.data?.uri ? (
         <Image

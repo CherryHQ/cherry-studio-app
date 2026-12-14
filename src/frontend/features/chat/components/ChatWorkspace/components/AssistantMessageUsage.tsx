@@ -1,7 +1,6 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
@@ -86,12 +85,9 @@ function MessageUsageButton({
         testID="assistant-message-usage"
         variant="ghost"
       >
-        <Text
-          className="min-w-0 shrink text-muted-foreground text-xs tabular-nums"
-          numberOfLines={1}
-        >
+        <Typography.Caption fit="compress" format="numeric" numberOfLines={1}>
           {summary}
-        </Text>
+        </Typography.Caption>
       </Button>
       {isOpen ? renderDetail(() => setIsOpen(false)) : null}
     </>

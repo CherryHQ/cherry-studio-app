@@ -1,6 +1,7 @@
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
 import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Glyph } from '@cherrystudio/ui/components';
+import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactElement, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
@@ -132,18 +133,18 @@ function FilesMasterEmptyState() {
   const { t } = useTranslation();
 
   return (
-    <View className="bg-background flex-1">
+    <PageContainer flex gutter="none" surface="background">
       <RouteHeader title="" />
-      <View className="flex-1 items-center justify-center p-6">
+      <StateRegion placement="center" spacing="panel">
         <ContentState.Empty
           icon={
             <ContentState.Icon>
-              <FolderOpenIcon className="text-muted-foreground size-8" />
+              <Glyph icon={FolderOpenIcon} size="empty" tone="muted" />
             </ContentState.Icon>
           }
           title={t('navigation.filesEmptySelection')}
         />
-      </View>
-    </View>
+      </StateRegion>
+    </PageContainer>
   );
 }

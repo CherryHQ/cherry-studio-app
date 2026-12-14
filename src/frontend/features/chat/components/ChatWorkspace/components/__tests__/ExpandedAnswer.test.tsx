@@ -132,6 +132,8 @@ jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: (props: object) => createElement('Button', props),
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,

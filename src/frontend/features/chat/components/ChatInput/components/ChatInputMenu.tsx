@@ -2,7 +2,7 @@ import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Image, ActionList } from '@cherrystudio/ui/components';
+import { Image, ActionList, Glyph } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type RefObject, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -126,7 +126,7 @@ export function ChatInputMenu({
           ) : null}
           {showPlugins ? (
             <ActionList.Row
-              icon={<BoxesIcon className="size-5 text-muted-foreground" />}
+              icon={<Glyph icon={BoxesIcon} size="control" tone="muted" />}
               label={t('plugins.title')}
               onPress={() => menu.openPanel('plugins')}
               ref={pluginRef}
@@ -135,7 +135,7 @@ export function ChatInputMenu({
           ) : null}
           {skillAgentId ? (
             <ActionList.Row
-              icon={<ToolCaseIcon className="size-5 text-muted-foreground" />}
+              icon={<Glyph icon={ToolCaseIcon} size="control" tone="muted" />}
               label={t('skills.title')}
               onPress={() => menu.openPanel('skills')}
               ref={skillRef}
@@ -151,7 +151,7 @@ export function ChatInputMenu({
           ) : null}
           {onPickSsh ? (
             <ActionList.Row
-              icon={<TerminalIcon className="size-5 text-muted-foreground" />}
+              icon={<Glyph icon={TerminalIcon} size="control" tone="muted" />}
               label={t('ssh.title')}
               onPress={() => {
                 onPickSsh();
@@ -266,7 +266,7 @@ function ChatInputWorkspaceRow({
 
   return (
     <ActionList.Row
-      icon={<FolderIcon className="size-5 text-muted-foreground" />}
+      icon={<Glyph icon={FolderIcon} size="control" tone="muted" />}
       label={t('library.folders.title')}
       value={value}
       onPress={onPress}

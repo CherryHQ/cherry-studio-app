@@ -54,7 +54,7 @@ export function PaintingGenerationFailure({
   }
 
   return (
-    <View className="w-full items-center gap-5" testID="painting-generation-failure">
+    <ContentStack align="center" gap="panel" size="fullWidth" testID="painting-generation-failure">
       <View
         className="items-center justify-center gap-3 overflow-hidden rounded-xl border border-dashed border-border-strong bg-secondary px-8 py-6"
         style={{ minHeight: height, width }}
@@ -127,6 +127,6 @@ export function PaintingGenerationFailure({
           testID="painting-error-detail"
         />
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

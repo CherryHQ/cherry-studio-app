@@ -1,8 +1,7 @@
 import { OptionPickerBottomSheet, Section, Spinner, Typography } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   filterModelsByType,
@@ -84,11 +83,11 @@ export function ProviderConnectionTestSection({
         </Typography.Body>
       </Inline>
     ) : modelStatus?.status === 'success' ? (
-      <Text className="text-base text-success">
+      <Typography.Body tone="success">
         {modelStatus.latency !== undefined
           ? t('settings.provider.config.testPassedLatency', { latency: modelStatus.latency })
           : t('settings.provider.models.checkSuccess')}
-      </Text>
+      </Typography.Body>
     ) : modelStatus?.status === 'failed' ? (
       <Typography.Body tone="destructive">
         {t('settings.provider.models.checkFailedStatus')}
@@ -115,12 +114,12 @@ export function ProviderConnectionTestSection({
             onPress={() => setIsKeyPickerOpen(true)}
             testID="provider-connection-test-key"
             value={
-              <View className="min-w-0 shrink items-end gap-1">
+              <ContentStack align="end" gap="tight" size="compress">
                 <Typography.Body numberOfLines={1}>{selectedKeyName}</Typography.Body>
                 <Typography.Description format="code">
                   {maskProviderApiKey(selectableApiKey.key)}
                 </Typography.Description>
-              </View>
+              </ContentStack>
             }
           />
         ) : null}

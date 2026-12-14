@@ -12,7 +12,13 @@ import {
   useToast,
   Typography,
 } from '@cherrystudio/ui/components';
-import { PageContainer, layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
+import {
+  PageContainer,
+  layoutSpacing,
+  ContentStack,
+  StateRegion,
+  Inline,
+} from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -285,15 +291,15 @@ function AgentListScreenBody() {
     [],
   );
   const listEmpty = isFiltering ? (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Empty title={t('agent.list.noResults')} />
-    </View>
+    </StateRegion>
   ) : isLoading ? (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Loading title={t('agent.list.loading')} />
-    </View>
+    </StateRegion>
   ) : error ? (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Error
         primaryAction={{
           children: t('agent.actions.retry'),
@@ -301,9 +307,9 @@ function AgentListScreenBody() {
         }}
         title={t('agent.list.loadFailed')}
       />
-    </View>
+    </StateRegion>
   ) : (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Empty
         description={t('agent.list.emptyDescription')}
         primaryAction={{
@@ -314,7 +320,7 @@ function AgentListScreenBody() {
         prominence="prominent"
         title={t('agent.list.emptyTitle')}
       />
-    </View>
+    </StateRegion>
   );
 
   return (
@@ -626,12 +632,12 @@ const AgentListRowView = memo(function AgentListRow({
       <View className="min-w-0 flex-row items-center gap-3 px-4 py-3">
         <AgentAvatar avatar={agent.avatar} name={agent.name} uri={agent.avatarUri} />
         <ContentStack gap="detail" size="remaining">
-          <View className="min-w-0 flex-row items-center gap-2">
+          <Inline gap="compact" size="bounded">
             <Typography.Body fit="shrink" numberOfLines={1}>
               {agent.name}
             </Typography.Body>
             <ManagedMark />
-          </View>
+          </Inline>
           <Typography.Description numberOfLines={1}>
             {agent.modelName ?? t('agent.model.none')}
           </Typography.Description>

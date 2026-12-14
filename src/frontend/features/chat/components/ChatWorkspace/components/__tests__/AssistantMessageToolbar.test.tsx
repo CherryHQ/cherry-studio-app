@@ -105,6 +105,8 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: ({ children, items }: { children: unknown; items: unknown }) =>
       createElement('ActionMenu', { items }, children),
@@ -659,9 +661,10 @@ describe('AssistantMessageToolbar', () => {
     expect(button.props.accessibilityLabel).toBe(
       visible ? 'chat.translation.hide' : 'chat.translation.show',
     );
-    expect(button.props.icon.props.className).toBe(
-      visible ? 'text-foreground' : 'text-muted-foreground',
-    );
+    expect(button.props.icon.props).toMatchObject({
+      size: 'message',
+      tone: visible ? 'default' : 'muted',
+    });
     act(() => button.props.onPress());
     expect(mockTranslationToggle).toHaveBeenCalledWith(mockMessageTranslation.source);
     expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);

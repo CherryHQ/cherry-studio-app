@@ -1,7 +1,7 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import ImagesIcon from '@cherrystudio/app-icons/icons/images';
 import PaperclipIcon from '@cherrystudio/app-icons/icons/paperclip';
-import { Composer } from '@cherrystudio/ui/components';
+import { Composer, Glyph } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type RefObject, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, type ViewInstance } from 'react-native';
@@ -74,18 +74,18 @@ export function ComposerMenu({
       {attachmentsDisabled ? null : (
         <>
           <Composer.Menu.Item
-            icon={<CameraIcon className="size-5 text-foreground" />}
+            icon={<Glyph icon={CameraIcon} size="control" />}
             label={t('chat.media.camera')}
             onPress={() => present('camera', openCamera)}
           />
           <Composer.Menu.Item
-            icon={<ImagesIcon className="size-5 text-foreground" />}
+            icon={<Glyph icon={ImagesIcon} size="control" />}
             label={t('chat.media.photos')}
             onPress={() => present('photo', openPhotoLibrary)}
           />
           {media === 'all' ? (
             <Composer.Menu.Item
-              icon={<PaperclipIcon className="size-5 text-foreground" />}
+              icon={<Glyph icon={PaperclipIcon} size="control" />}
               label={t('chat.media.file')}
               onPress={() => present('file', openFiles)}
             />

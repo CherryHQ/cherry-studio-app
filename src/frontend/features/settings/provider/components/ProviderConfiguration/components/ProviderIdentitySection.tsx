@@ -1,5 +1,5 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
-import { BrandAvatar, type MenuItem } from '@cherrystudio/ui/components';
+import { BrandAvatar, type MenuItem, Typography, Glyph } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -89,9 +89,9 @@ function IdentitySection({
     return (
       <View className="flex-row items-center gap-4 px-1">
         <IdentityAvatar value={value} />
-        <Text className="min-w-0 shrink text-xl font-semibold text-foreground" numberOfLines={1}>
+        <Typography.SubsectionTitle fit="compress" numberOfLines={1}>
           {displayName}
-        </Text>
+        </Typography.SubsectionTitle>
       </View>
     );
   }
@@ -113,7 +113,7 @@ function IdentitySection({
           <View>
             <IdentityAvatar value={value} />
             <View className="absolute -right-1 -bottom-1 size-6 items-center justify-center rounded-full border border-border bg-card">
-              <CameraIcon className="size-3.5 text-muted-foreground" />
+              <Glyph icon={CameraIcon} size="caption" tone="muted" />
             </View>
           </View>
         </AvatarImagePicker>

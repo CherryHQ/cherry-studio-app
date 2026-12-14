@@ -1,10 +1,9 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button, Typography } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { BackgroundPressExclusion, Button, Typography, Glyph } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -28,7 +27,9 @@ export function MessageAnswerGroup({
     return (
       <>
         <MessageAnswerCards message={message} />
-        <View className="w-full gap-2">{children}</View>
+        <ContentStack gap="compact" size="fullWidth">
+          {children}
+        </ContentStack>
       </>
     );
   }
@@ -64,7 +65,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
 
   return (
     <BackgroundPressExclusion>
-      <View className="w-full flex-row items-center gap-2">
+      <Inline gap="compact" size="fullWidth">
         {model ? <ModelAvatar model={model.model} provider={model.provider} size={24} /> : null}
         <Typography.Compact emphasis="strong" fit="remaining" numberOfLines={1}>
           {names[index]}
@@ -73,7 +74,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
           <Button
             accessibilityLabel={t('chat.branch.previous')}
             disabled={!selectBranch || index === 0}
-            icon={<ChevronLeftIcon className="size-4 text-muted-foreground" />}
+            icon={<Glyph icon={ChevronLeftIcon} tone="muted" />}
             onPress={() => show(index - 1)}
             size="xs"
             testID="message-answer-previous"
@@ -93,14 +94,14 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
           <Button
             accessibilityLabel={t('chat.branch.next')}
             disabled={!selectBranch || index >= siblings.length - 1}
-            icon={<ChevronRightIcon className="size-4 text-muted-foreground" />}
+            icon={<Glyph icon={ChevronRightIcon} tone="muted" />}
             onPress={() => show(index + 1)}
             size="xs"
             testID="message-answer-next"
             variant="ghost"
           />
         </Inline>
-      </View>
+      </Inline>
     </BackgroundPressExclusion>
   );
 }

@@ -10,10 +10,11 @@ import {
   Typography,
   ProgressTrack,
   PlaybackWaveform,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import {
@@ -86,11 +87,11 @@ export function SpeechPlaybackBar({
   const infoContent = (
     <>
       <Inline gap="tight">
-        <Text className="min-w-0 shrink font-medium text-sm text-foreground" numberOfLines={1}>
+        <Typography.Compact emphasis="medium" fit="compress" numberOfLines={1}>
           {title}
-        </Text>
+        </Typography.Compact>
         {canReturnToSource ? (
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <Glyph icon={ChevronRightIcon} size="caption" tone="muted" fixed />
         ) : null}
       </Inline>
       <Typography.Caption numberOfLines={1}>{statusLine}</Typography.Caption>
@@ -182,7 +183,7 @@ export function SpeechPlaybackBar({
             <Button
               accessibilityLabel={t('voice.speech.stop')}
               haptic="light"
-              icon={<XIcon className="text-muted-foreground" size={15} />}
+              icon={<Glyph icon={XIcon} size="message" tone="muted" />}
               onPress={onStop}
               shape="pill"
               size="xs"

@@ -12,6 +12,7 @@ import {
   Spinner,
   useOverlayNavigation,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
@@ -278,13 +279,13 @@ export function DiagnosisSheet({
           {view.kind === 'checks' ? (
             <>
               <ContentStack gap="compact">
-                <Text
+                <Typography.Heading
                   accessibilityLiveRegion="polite"
                   accessibilityRole="header"
-                  className="text-lg font-medium text-foreground"
+                  emphasis="medium"
                 >
                   {summary}
-                </Text>
+                </Typography.Heading>
                 {target ? (
                   <Typography.Caption>
                     {target.providerName} · {target.modelName}
@@ -329,11 +330,11 @@ export function DiagnosisSheet({
                 <DiagnosticAiResult report={workflow.ai} />
               ) : (
                 <ContentStack accessibilityLiveRegion="polite" gap="group">
-                  <Text accessibilityRole="header" className="text-lg font-medium text-foreground">
+                  <Typography.Heading accessibilityRole="header" emphasis="medium">
                     {workflow.error
                       ? t(`diagnosis.error.${workflow.error}`)
                       : t('diagnosis.aiRunning')}
-                  </Text>
+                  </Typography.Heading>
                   {workflow.busy === 'ai' ? (
                     <Inline gap="item">
                       <Spinner size="sm" />
@@ -371,23 +372,17 @@ function DiagnosticCheckStatus({ check }: { check: DiagnosticCheck }) {
   const { t } = useTranslation();
 
   return (
-    <View className="min-w-0 flex-row items-center gap-2">
+    <Inline gap="compact" size="bounded">
       {check.status === 'pending' ? (
         <Spinner size="sm" />
       ) : needsAttention(check) ? (
-        <CircleAlertIcon className="size-4 text-warning" />
+        <Glyph icon={CircleAlertIcon} tone="warning" />
       ) : check.status === 'skipped' ? (
-        <ClockIcon className="size-4 text-muted-foreground" />
+        <Glyph icon={ClockIcon} tone="muted" />
       ) : (
-        <CheckIcon className="size-4 text-muted-foreground" />
+        <Glyph icon={CheckIcon} tone="muted" />
       )}
-      <Text
-        className={
-          needsAttention(check)
-            ? 'shrink text-xs text-warning'
-            : 'shrink text-xs text-muted-foreground'
-        }
-      >
+      <Typography.Caption fit="shrink" tone={needsAttention(check) ? 'warning' : 'muted'}>
         {t(
           check.id === 'endpoint' && check.status === 'pass'
             ? 'diagnosis.endpointReachable'
@@ -397,8 +392,8 @@ function DiagnosticCheckStatus({ check }: { check: DiagnosticCheck }) {
                 ? 'diagnosis.running'
                 : statusKeys[check.status],
         )}
-      </Text>
-    </View>
+      </Typography.Caption>
+    </Inline>
   );
 }
 
@@ -426,9 +421,9 @@ function DiagnosticCheckEvidence({
         testID="diagnosis-check-evidence"
         trailing={
           isExpanded ? (
-            <ChevronDownIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronDownIcon} tone="muted" />
           ) : (
-            <ChevronRightIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronRightIcon} tone="muted" />
           )
         }
       />
@@ -492,17 +487,17 @@ function DiagnosticCheckDetail({
   const numbers = new Intl.NumberFormat(i18n.resolvedLanguage);
   return (
     <>
-      <Text className="text-lg font-medium text-foreground">
+      <Typography.Heading emphasis="medium">
         {t(
           check.id === 'endpoint' && check.status === 'pass'
             ? 'diagnosis.endpointReachable'
             : statusKeys[check.status],
         )}
-      </Text>
+      </Typography.Heading>
       {check.issue ? <Typography.Body>{t(issueKeys[check.issue])}</Typography.Body> : null}
       {Object.entries(check.facts ?? {}).map(([key, value]) => (
         <Inline key={key} align="stretch" gap="group" justify="between">
-          <Text className="flex-1 text-sm text-muted-foreground">{t(factKeys[key])}</Text>
+          <Typography.Description fit="fill">{t(factKeys[key])}</Typography.Description>
           <Typography.Compact selectable>{numbers.format(Number(value))}</Typography.Compact>
         </Inline>
       ))}

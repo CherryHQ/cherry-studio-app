@@ -1,5 +1,5 @@
 import { Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useQuery as useWorkflowQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -185,7 +185,7 @@ function OnboardingModelSelection({
           </OnboardingButton>
         </View>
       ) : selectionMode === 'manual' && data.provider ? (
-        <View className="px-6">
+        <PageContainer gutter="wide">
           <OnboardingField
             editable={!isBusy}
             label={t('onboarding.model.manualLabel')}
@@ -195,11 +195,11 @@ function OnboardingModelSelection({
             testID="onboarding-model-manual-input"
             value={manualId}
           />
-        </View>
+        </PageContainer>
       ) : loading ? (
-        <View className="px-6">
+        <PageContainer gutter="wide">
           <OnboardingMessage loading>{t('onboarding.model.loading')}</OnboardingMessage>
-        </View>
+        </PageContainer>
       ) : data.loadError ? (
         <View className="gap-4 px-6">
           <OnboardingMessage>

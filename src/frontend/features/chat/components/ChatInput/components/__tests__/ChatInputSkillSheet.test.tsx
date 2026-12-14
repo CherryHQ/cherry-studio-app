@@ -15,6 +15,8 @@ import { ChatInputSkillSheet } from '../ChatInputSkillSheet';
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/tool-case', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
   Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
   useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
 

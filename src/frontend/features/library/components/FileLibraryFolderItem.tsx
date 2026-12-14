@@ -6,6 +6,7 @@ import {
   ContextMenu,
   FileBrowserRow,
   type MenuItem,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
@@ -40,7 +41,7 @@ export function FileLibraryFolderItem({
             onPress={() => onOpen(folder.id)}
             disabled={disabled}
             testID={`file-library-folder-${folder.id}`}
-            preview={<FolderIcon className="size-7 text-muted-foreground" />}
+            preview={<Glyph icon={FolderIcon} size="preview" tone="muted" />}
           />
         </ContextMenu>
       </ContentStack>

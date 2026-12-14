@@ -1,4 +1,5 @@
 import { Spinner, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -29,12 +30,13 @@ export function CompactionAnchorPart({ data }: { data: CompactionAnchorData }) {
   const showLabel = isCompacting || isInLoop || saved !== undefined;
 
   return (
-    <View
+    <Inline
       accessible
       accessibilityLabel={label}
       accessibilityLiveRegion={isCompacting ? 'polite' : 'none'}
       accessibilityState={{ busy: isCompacting }}
-      className="w-full flex-row items-center gap-2"
+      gap="compact"
+      size="fullWidth"
     >
       {!isInLoop ? <CompactionRule /> : null}
       {showSpinner ? (
@@ -44,7 +46,7 @@ export function CompactionAnchorPart({ data }: { data: CompactionAnchorData }) {
       ) : null}
       {showLabel ? <Typography.Caption fit="shrink">{label}</Typography.Caption> : null}
       {!isInLoop ? <CompactionRule /> : null}
-    </View>
+    </Inline>
   );
 }
 

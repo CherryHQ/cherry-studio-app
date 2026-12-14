@@ -83,6 +83,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     trailing?: ReactNode;
   }) => createElement('SectionItem', { ...props, trailing }, children, trailing);
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

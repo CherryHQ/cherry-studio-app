@@ -1,6 +1,6 @@
 import { Typography, ActivityDot } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
 
@@ -26,9 +26,10 @@ export function DictationStatus({
   const elapsedMs = useElapsedTime(listening);
 
   return (
-    <View
+    <Inline
       accessibilityLiveRegion="polite"
-      className="min-w-0 shrink flex-row items-center gap-2"
+      gap="compact"
+      size="compress"
       pointerEvents="none"
       testID="chat-composer-dictation-status"
     >
@@ -41,6 +42,6 @@ export function DictationStatus({
           {formatElapsed(elapsedMs)}
         </Typography.Body>
       ) : null}
-    </View>
+    </Inline>
   );
 }

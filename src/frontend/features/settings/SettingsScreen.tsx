@@ -11,8 +11,8 @@ import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Button, Section, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { Button, Section, Typography, Glyph } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -69,12 +69,12 @@ export default function SettingsScreen() {
   );
   const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
   const accountDetail = organization ? (
-    <View className="max-w-full flex-row items-center gap-1.5">
+    <Inline gap="snug" size="contained">
       {DetailIcon ? <DetailIcon className="size-3.5 text-muted-foreground" /> : null}
       <Typography.Description fit="shrink" numberOfLines={1}>
         {organization.label}
       </Typography.Description>
-    </View>
+    </Inline>
   ) : account.isSignedIn ? (
     account.name || account.maskedIdentifier || t('account.signedIn')
   ) : account.isEnterprise ? (
@@ -169,7 +169,7 @@ export default function SettingsScreen() {
             {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
               <Section.Item
                 label={t('cloud.subscription')}
-                leading={<SparklesIcon className="size-4 text-foreground" />}
+                leading={<Glyph icon={SparklesIcon} />}
                 onPress={() =>
                   account.isSignedIn && summary.isSubscribed
                     ? router.push('/settings/usage')
@@ -194,7 +194,7 @@ export default function SettingsScreen() {
                   label={t('settings.items.modelService')}
                 />
               }
-              leading={<CloudIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={CloudIcon} />}
               onPress={openProviderList}
               onPressIn={prepareProviderList}
             />
@@ -206,12 +206,12 @@ export default function SettingsScreen() {
                   label={t('settings.items.defaultModel')}
                 />
               }
-              leading={<PackageIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={PackageIcon} />}
               onPress={() => router.push('/settings/model')}
             />
             <Section.Item
               label={t('aiUsage.title')}
-              leading={<ActivityIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={ActivityIcon} />}
               onPress={() => router.push('/home/ai-usage')}
               testID="settings-ai-usage"
             />
@@ -219,44 +219,44 @@ export default function SettingsScreen() {
           <Section>
             <Section.Item
               label={t('settings.general.title')}
-              leading={<Settings2Icon className="size-4 text-foreground" />}
+              leading={<Glyph icon={Settings2Icon} />}
               onPress={() => router.push('/settings/appearance')}
               testID="settings-general"
             />
             <Section.Item
               label={t('settings.voice.title')}
-              leading={<MicIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={MicIcon} />}
               onPress={() => router.push('/settings/voice')}
               testID="settings-voice"
             />
             {Platform.OS === 'ios' || Platform.OS === 'android' ? (
               <Section.Item
                 label={t('settings.items.notifications')}
-                leading={<BellIcon className="size-4 text-foreground" />}
+                leading={<Glyph icon={BellIcon} />}
                 onPress={() => router.push('/settings/notifications')}
               />
             ) : null}
             <Section.Item
               label={t('settings.items.permissions')}
-              leading={<LockIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={LockIcon} />}
               onPress={() => router.push('/settings/permissions')}
             />
           </Section>
           <Section>
             <Section.Item
               label={t('settings.data.title')}
-              leading={<DatabaseIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={DatabaseIcon} />}
               onPress={() => router.push('/settings/data')}
               testID="settings-data"
             />
             <Section.Item
               label={t('settings.privacy.title')}
-              leading={<ShieldIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={ShieldIcon} />}
               onPress={() => router.push('/settings/privacy')}
             />
             <Section.Item
               label={t('settings.items.aboutUs')}
-              leading={<InfoIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={InfoIcon} />}
               onPress={() => router.push('/settings/about')}
             />
           </Section>

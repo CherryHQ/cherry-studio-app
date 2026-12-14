@@ -15,6 +15,7 @@ import {
   OptionPickerBottomSheet,
   Spinner,
   type MenuItem,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useCallback, useMemo, useState, type ReactElement } from 'react';
@@ -122,9 +123,9 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 key={message.id}
               >
                 {isCopied ? (
-                  <CheckIcon className="text-success" size={15} />
+                  <Glyph icon={CheckIcon} size="message" tone="success" />
                 ) : (
-                  <CopyIcon className="text-muted-foreground" size={15} />
+                  <Glyph icon={CopyIcon} size="message" tone="muted" />
                 )}
               </MorphSlot>
             ),
@@ -159,12 +160,13 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                     size="sm"
                   />
                 ) : speech.isSpeaking ? (
-                  <SquareIcon
-                    className={speech.phase === 'playing' ? 'text-primary' : 'text-foreground'}
-                    size={15}
+                  <Glyph
+                    icon={SquareIcon}
+                    size="message"
+                    tone={speech.phase === 'playing' ? 'primary' : 'default'}
                   />
                 ) : (
-                  <Volume2Icon className="text-muted-foreground" size={15} />
+                  <Glyph icon={Volume2Icon} size="message" tone="muted" />
                 )}
               </MorphSlot>
             ),
@@ -180,7 +182,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             label: t(
               message.status === 'success' ? 'chat.messageActions.regenerate' : 'common.retry',
             ),
-            icon: <RotateCcwIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={RotateCcwIcon} size="message" tone="muted" />,
             onPress: () => retryAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-retry',
           },
@@ -191,7 +193,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           answerWith: {
             id: 'answerWith',
             label: t('chat.messageActions.answerWith'),
-            icon: <AtSignIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={AtSignIcon} size="message" tone="muted" />,
             onPress: () => answerWithModel({ messageId: message.id }),
             testID: 'assistant-message-answer-with',
           },
@@ -202,7 +204,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           fork: {
             id: 'fork',
             label: t('chat.messageActions.fork'),
-            icon: <SplitIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={SplitIcon} size="message" tone="muted" />,
             onPress: () => forkFromAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-fork',
           },
@@ -214,7 +216,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             id: 'edit',
             label: t('chat.messageActions.editAnswerAction'),
             disabled: isEditAnswerUnavailable,
-            icon: <PencilIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={PencilIcon} size="message" tone="muted" />,
             onPress: () => editAnswer({ messageId: message.id }),
             testID: 'assistant-message-edit',
           },
@@ -232,13 +234,10 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 : 'chat.translation.translate',
             ),
             icon: (
-              <LanguagesIcon
-                className={
-                  hasTranslation && translation.state.visible
-                    ? 'text-foreground'
-                    : 'text-muted-foreground'
-                }
-                size={15}
+              <Glyph
+                icon={LanguagesIcon}
+                size="message"
+                tone={hasTranslation && translation.state.visible ? 'default' : 'muted'}
               />
             ),
             onPress: () => {
@@ -256,7 +255,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     share: {
       id: 'share',
       label: t('chat.messageActions.share'),
-      icon: <ShareIcon className="text-muted-foreground" size={15} />,
+      icon: <Glyph icon={ShareIcon} size="message" tone="muted" />,
       onPress: () => shareAssistantMessage({ messageId: message.id }),
       testID: 'assistant-message-share',
     },
@@ -378,7 +377,7 @@ function AssistantOverflowMenu({ items, label }: { items: MenuItem[]; label: str
     <ActionMenu items={visibleItems}>
       <Button
         accessibilityLabel={label}
-        icon={<EllipsisIcon className="text-muted-foreground" size={15} />}
+        icon={<Glyph icon={EllipsisIcon} size="message" tone="muted" />}
         size="xs"
         testID="assistant-message-more"
         variant="ghost"

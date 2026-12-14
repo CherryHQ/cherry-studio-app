@@ -1,5 +1,5 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, Spinner, useToast } from '@cherrystudio/ui/components';
+import { Button, Spinner, useToast, Glyph } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
@@ -51,7 +51,7 @@ export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
         <Text className="font-mono text-foreground/60 text-xs">mermaid</Text>
         <Button
           accessibilityLabel={t('mermaid.copySource')}
-          icon={<CopyIcon className="text-muted-foreground" />}
+          icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
           onPress={() => void copy()}
           size="sm"
           variant="ghost"

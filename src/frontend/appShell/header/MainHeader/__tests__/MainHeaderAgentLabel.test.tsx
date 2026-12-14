@@ -157,6 +157,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     Label: ({ children }: { children: React.ReactNode }) => children,
   });
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Toolbar: jest.requireActual('@cherrystudio/ui/components').Toolbar,
 
     IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,

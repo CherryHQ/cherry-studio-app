@@ -10,6 +10,7 @@ import {
   useAlert,
   useToast,
   Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { CONTENT_WIDTH_CLASSES, ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -307,7 +308,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
                     onPress={() => void read(entry)}
                     preview={
                       entry.type === 'directory' ? (
-                        <FolderIcon className="size-7 text-muted-foreground" />
+                        <Glyph icon={FolderIcon} size="preview" tone="muted" />
                       ) : (
                         <FilePreview
                           labels={{

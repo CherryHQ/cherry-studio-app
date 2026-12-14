@@ -1,6 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
@@ -50,9 +50,9 @@ export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () 
       }}
       originWhitelist={ORIGIN_WHITELIST}
       renderLoading={() => (
-        <View className="absolute inset-0 items-center justify-center bg-background p-6">
+        <StateRegion placement="cover" spacing="panel">
           <ContentState.Loading title={t('fileViewer.loading')} />
-        </View>
+        </StateRegion>
       )}
       sharedCookiesEnabled={false}
       source={{ html }}
