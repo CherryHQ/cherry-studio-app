@@ -12,4 +12,3 @@ export {
   fileEntryPreviewKind,
   type FileEntryKind,
 } from './utils/fileEntryPresentation';
-export { PreviewImage } from './PreviewImage';

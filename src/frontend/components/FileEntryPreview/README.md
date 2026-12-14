@@ -27,7 +27,7 @@ logging, and the single opening policy shared by the composer, messages, and fil
   it was opened from, retain that chat's route identity so Office selections and added files return
   to its existing composer. `openFileEntryWithSystem` is the viewer's
   explicit escape hatch.
-- CherryUI `AttachmentImage` owns the decoded ratio and shows a translated fallback for unavailable files. `PreviewImage` handles the sharing card.
+- CherryUI `AttachmentImage` owns the decoded ratio and shows a translated fallback for unavailable files. `ExportPreview.FilePages` handles the sharing card and reuses the same decode fallback.
 
 Application-level sharing and watermark preparation belong to `appShell/fileExport`. System
 opening consumes its `prepareFileExport`; managed bitmap images follow the requested watermark style.

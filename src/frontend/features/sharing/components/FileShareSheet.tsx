@@ -1,8 +1,7 @@
-import { CardStack, ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentState, ExportPreview } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
 
 import { prepareSharedFile, shareFiles, useExportWatermark } from '@/frontend/appShell/fileExport';
 import { getShareRequest } from '@/frontend/appShell/sharing';
@@ -10,14 +9,12 @@ import { useFileShareConversionPreview } from '@/frontend/appShell/sharing/previ
 import {
   fileEntryPreviewKind,
   LoadedFileEntryPreview,
-  PreviewImage,
 } from '@/frontend/components/FileEntryPreview';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
 import { useShareDelivery } from '../hooks/useShareDelivery';
 import { ShareFormatTabs, type ShareFormat } from './ShareFormatTabs';
-import { ShareSheet } from './ShareSheet';
 
 type Request = Extract<NonNullable<ReturnType<typeof getShareRequest>>, { kind: 'files' }>;
 type Preview = { uri: string; name: string; original?: ResolvedFile };
@@ -27,16 +24,6 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
   const [format, setFormat] = useState<ShareFormat>('original');
   const watermark = request.watermark;
   const [index, setIndex] = useState(0);
-  const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({});
-  const [failedUris, setFailedUris] = useState<Record<string, true>>({});
-  const recordAspectRatio = useCallback((uri: string, width: number, height: number) => {
-    if (width <= 0 || height <= 0) return;
-    const ratio = width / height;
-    setAspectRatios((current) => (current[uri] === ratio ? current : { ...current, [uri]: ratio }));
-  }, []);
-  const recordFailure = useCallback((uri: string) => {
-    setFailedUris((current) => (current[uri] ? current : { ...current, [uri]: true }));
-  }, []);
   const canConvert =
     request.allowConversion &&
     request.files.every((file) => fileEntryPreviewKind(file.entry) === 'html');
@@ -105,78 +92,11 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
       }
     });
   };
-  const renderItem = useCallback(
-    (item: Preview, frame: { width: number; height: number }, bottomInset: number) => {
-      const previewSize = Math.max(48, Math.min(112, frame.width - 32));
-      if (item.original && fileEntryPreviewKind(item.original.entry) !== 'image') {
-        return (
-          <View
-            className="flex-1 items-center justify-center gap-5 overflow-hidden rounded-3xl bg-card px-4 dark:border dark:border-border dark:bg-background"
-            pointerEvents="none"
-          >
-            <LoadedFileEntryPreview
-              entry={item.original.entry}
-              previewUri={undefined}
-              uri={item.original.uri}
-              size={previewSize}
-              iconSize={(previewSize / 112) * 60}
-              variant="icon"
-            />
-            <Typography.Body align="center" emphasis="medium" numberOfLines={2}>
-              {item.name}
-            </Typography.Body>
-          </View>
-        );
-      }
-      if (format !== 'original') {
-        return (
-          <PreviewImage
-            key={item.uri}
-            label={item.name}
-            source={{ uri: item.uri }}
-            contentFit="contain"
-            className="h-full w-full bg-card"
-            recyclingKey={item.uri}
-          />
-        );
-      }
-      const isSingle = previews.length === 1;
-      const horizontalMargin = isSingle ? 16 : 0;
-      const availWidth = Math.max(1, frame.width - horizontalMargin * 2);
-      const availHeight = Math.max(1, frame.height - (isSingle ? bottomInset : 0));
-      const ratio = aspectRatios[item.uri];
-      const hasFailed = Boolean(failedUris[item.uri]);
-      const fittedWidth = ratio ? Math.min(availWidth, availHeight * ratio) : availWidth;
-      const fittedHeight = ratio ? fittedWidth / ratio : Math.min(availWidth, availHeight);
-      return (
-        <ContentStack align="center" justify="center" size="fill">
-          <View
-            className={
-              hasFailed
-                ? 'overflow-hidden rounded-3xl bg-card dark:border dark:border-border dark:bg-background'
-                : 'overflow-hidden rounded-3xl border border-border-subtle'
-            }
-            style={{ height: fittedHeight, width: fittedWidth }}
-          >
-            <PreviewImage
-              key={item.uri}
-              label={item.name}
-              source={{ uri: item.uri }}
-              contentFit={ratio ? 'cover' : 'contain'}
-              className="h-full w-full"
-              onError={() => recordFailure(item.uri)}
-              onLoad={({ source }) => recordAspectRatio(item.uri, source.width, source.height)}
-              recyclingKey={item.uri}
-            />
-          </View>
-        </ContentStack>
-      );
-    },
-    [aspectRatios, failedUris, format, previews.length, recordAspectRatio, recordFailure],
-  );
   return (
-    <ShareSheet
-      height={552}
+    <ExportPreview.Sheet
+      kind="files"
+      capture={surface}
+      shareLabel={t('common.share')}
       isPending={isPending || isConverting}
       canShare={!current?.error}
       onClose={() => {
@@ -208,18 +128,31 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
       }
     >
       {(bottomInset) => (
-        <ContentStack size="viewport">
-          <ScrollView
-            accessibilityElementsHidden
-            className="absolute inset-0"
-            importantForAccessibility="no-hide-descendants"
-            pointerEvents="none"
-            removeClippedSubviews={false}
-          >
-            {surface}
-          </ScrollView>
-          <View className="min-h-0 flex-1 pt-3.5 pb-2">
-            {current?.error ? (
+        <ExportPreview.FilePages
+          items={previews}
+          index={index}
+          onIndexChange={setIndex}
+          original={format === 'original'}
+          bottomInset={bottomInset}
+          failureLabel={t('fileViewer.previewFailed')}
+          renderFileIcon={(item, metrics) =>
+            item.original && fileEntryPreviewKind(item.original.entry) !== 'image' ? (
+              <LoadedFileEntryPreview
+                entry={item.original.entry}
+                previewUri={undefined}
+                uri={item.original.uri}
+                {...metrics}
+                variant="icon"
+              />
+            ) : null
+          }
+          labels={{
+            previous: t('sharing.previous'),
+            next: t('sharing.next'),
+            page: (page, total) => t('documentExport.page', { page, total }),
+          }}
+          fallback={
+            current?.error ? (
               <StateRegion placement="fill" spacing="panel">
                 <ContentState.Error
                   title={t(
@@ -238,35 +171,10 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
               <ContentStack justify="center" size="fill">
                 <ContentState.Loading />
               </ContentStack>
-            ) : (
-              <View
-                className="min-h-0 flex-1"
-                style={{ paddingBottom: previews.length > 1 ? bottomInset : 0 }}
-              >
-                <CardStack
-                  items={previews}
-                  index={index}
-                  onIndexChange={setIndex}
-                  surface={format === 'original' ? 'none' : 'card'}
-                  renderItem={(item, frame) => (
-                    <View
-                      className="flex-1"
-                      style={{ paddingBottom: previews.length === 1 ? bottomInset : 0 }}
-                    >
-                      {renderItem(item, frame, bottomInset)}
-                    </View>
-                  )}
-                  labels={{
-                    previous: t('sharing.previous'),
-                    next: t('sharing.next'),
-                    page: (page, total) => t('documentExport.page', { page, total }),
-                  }}
-                />
-              </View>
-            )}
-          </View>
-        </ContentStack>
+            ) : null
+          }
+        />
       )}
-    </ShareSheet>
+    </ExportPreview.Sheet>
   );
 }

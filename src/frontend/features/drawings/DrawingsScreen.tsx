@@ -1,10 +1,8 @@
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
-import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
+import { PageContainer, OverlayLayer, SideSafeFrame } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -50,7 +48,6 @@ export function DrawingsScreen() {
 function DrawingsScreenBody() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { left, right } = useSafeAreaInsets();
   const startGeneration = useStartPaintingGeneration();
   const [dockHeight, setDockHeight] = useState(0);
   const { exitEditing } = useSelectionActions();
@@ -82,19 +79,11 @@ function DrawingsScreenBody() {
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
         title={t('navigation.paintings')}
       />
-      {/* Margins, not padding: the dock is absolutely placed and would otherwise reach under a
-          side safe area, such as the status bar down an iPhone Duo's trailing edge. */}
-      <View className="flex-1" style={{ marginLeft: left, marginRight: right }}>
+      <SideSafeFrame>
         <PaintingBoardList bottomInset={dockHeight} />
-        <View
-          accessibilityElementsHidden={isEditing}
-          importantForAccessibility={isEditing ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isEditing ? 'none' : 'box-none'}
-          className="absolute inset-0"
-          style={{ opacity: isEditing ? 0 : 1 }}
-        >
+        <OverlayLayer hidden={isEditing}>
           <ComposerDock layoutMode="expandable" onHeightChange={measureDock}>
-            <View className={isExpanded ? 'w-full' : `mx-auto ${CONTENT_WIDTH_CLASSES.reading}`}>
+            <PageContainer gutter="none" maxWidth={isExpanded ? 'full' : 'reading'}>
               <PaintingWorkspaceInput
                 onCancel={noop}
                 onGenerate={handleGenerate}
@@ -102,10 +91,10 @@ function DrawingsScreenBody() {
                 placeholder={t('painting.home.placeholder')}
                 status="idle"
               />
-            </View>
+            </PageContainer>
           </ComposerDock>
-        </View>
-      </View>
+        </OverlayLayer>
+      </SideSafeFrame>
     </>
   );
 }

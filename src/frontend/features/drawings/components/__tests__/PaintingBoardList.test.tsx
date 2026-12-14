@@ -7,7 +7,6 @@ const mockSelectIds = jest.fn();
 const mockToggleAll = jest.fn();
 const mockToggleId = jest.fn();
 const mockShare = jest.fn(async () => undefined);
-const mockLightHaptic = jest.fn();
 
 let mockSelectionState = {
   isEditing: false,
@@ -20,75 +19,15 @@ jest.mock('react-i18next', () => ({
     t: (key: string) => key,
   }),
 }));
-jest.mock('react-native', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    Platform: { OS: 'ios' },
-    Pressable: (props: object) => createElement('Pressable', props),
-    StyleSheet: { absoluteFill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 } },
-    Text: (props: object) => createElement('Text', props),
-    View: (props: object) => createElement('View', props),
-  };
-});
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 47 }),
-}));
 jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   useRouter: () => ({ push: jest.fn() }),
 }));
-jest.mock('@cherrystudio/ui/layout', () => ({
-  ...jest.requireActual('@cherrystudio/ui/layout'),
-  SelectionFooter: 'SelectionFooter',
+jest.mock('@cherrystudio/ui/components', () => ({
+  Gallery: 'Gallery',
+  EmptyIllustration: () => null,
+  ContentState: { Empty: () => null, Error: () => null },
 }));
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
-}));
-jest.mock('@shopify/flash-list', () => ({
-  FlashList: ({
-    ListHeaderComponent,
-    data,
-    extraData,
-    renderItem,
-    ...rest
-  }: {
-    ListHeaderComponent?: unknown;
-    data: unknown[];
-    extraData: unknown;
-    renderItem: (info: { extraData: unknown; index: number; item: unknown }) => unknown;
-  }) => {
-    const { createElement } = jest.requireActual('react');
-    return createElement(
-      'FlashList',
-      rest,
-      ListHeaderComponent,
-      data.map((item, index) => renderItem({ extraData, index, item })),
-    );
-  },
-}));
-jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
-jest.mock('@cherrystudio/ui/haptics', () => ({
-  haptics: { light: () => mockLightHaptic() },
-}));
-jest.mock('@cherrystudio/ui/components', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    EmptyIllustration: () => null,
-
-    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
-    ActionMenu: (props: object) => createElement('ActionMenu', props),
-    Button: (props: object) => createElement('Button', props),
-    ContentState: {
-      Empty: (props: object) => createElement('ContentStateEmpty', props),
-      Error: (props: object) => createElement('ContentStateError', props),
-      Loading: () => null,
-    },
-    ScrollShadow: (props: object) => createElement('ScrollShadow', props),
-    SelectionIndicator: (props: object) => createElement('SelectionIndicator', props),
-    Spinner: () => null,
-  };
-});
 jest.mock('@/frontend/appShell/layout', () => ({
   isAcross: () => false,
   useFoldRegion: () => null,
@@ -127,20 +66,6 @@ jest.mock('@/frontend/data/paintings/usePaintings', () => ({
 jest.mock('@/frontend/hooks/painting', () => ({
   useSharePaintingBoards: () => ({ isSharing: false, share: mockShare }),
 }));
-jest.mock('@/frontend/hooks/useLayoutWidth', () => ({
-  useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
-}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#ffffff',
-}));
-jest.mock('../GallerySectionHeader', () => ({
-  GallerySectionHeader: (props: object) =>
-    jest.requireActual('react').createElement('GallerySectionHeader', props),
-}));
-jest.mock('../PaintingBoardCover', () => ({
-  PaintingBoardCover: (props: object) =>
-    jest.requireActual('react').createElement('PaintingBoardCover', props),
-}));
 jest.mock('../PaintingTemplateStrip', () => ({ PaintingTemplateStrip: () => null }));
 
 describe('PaintingBoardList', () => {
@@ -155,37 +80,31 @@ describe('PaintingBoardList', () => {
     act(() => renderer.unmount());
   });
 
-  it('omits the explicit select-files header button and enters selection on board long-press', () => {
+  it('enters selection with the pressed board id', () => {
     act(() => {
       renderer = create(<PaintingBoardList bottomInset={90} />);
     });
-
-    const sectionHeader = renderer.root.findByType('GallerySectionHeader' as never);
-    expect(sectionHeader.props.action).toBeUndefined();
-
-    const boardCard = renderer.root.findByProps({ testID: 'painting-board-board-1' });
-    act(() => boardCard.props.onLongPress());
-
-    expect(mockLightHaptic).toHaveBeenCalledTimes(1);
+    const { items, getCard, selection } = renderer.root.findByType('Gallery' as never).props;
+    expect(selection).toBeUndefined();
+    const card = getCard(items[0]);
+    expect(card.testID).toBe('painting-board-board-1');
+    expect(card.selected).toBeUndefined();
+    act(() => card.onSelect());
     expect(mockEnterEditing).toHaveBeenCalledTimes(1);
     expect(mockSelectIds).toHaveBeenCalledWith(['board-1']);
   });
 
-  it('disables ScrollShadow and aligns the bottom bar with chat share during selection', () => {
+  it('passes selected state and uses gallery order for sharing', () => {
     mockSelectionState = { isEditing: true, selectedIds: new Set(['board-1']) };
-
     act(() => {
       renderer = create(<PaintingBoardList bottomInset={90} />);
     });
-
-    const shadow = renderer.root.findByType('ScrollShadow' as never);
-    expect(shadow.props.isEnabled).toBe(false);
-    expect(shadow.props.visibility).toBe('none');
-
-    const buttons = renderer.root.findAllByType('Button' as never);
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'footer', variant: 'tonal' });
-    expect(buttons[1].props).toMatchObject({ shape: 'pill', size: 'footer' });
-    expect(renderer.root.findAllByType('SelectionFooter' as never)).toHaveLength(1);
+    const { items, getCard, selection } = renderer.root.findByType('Gallery' as never).props;
+    const card = getCard(items[0]);
+    expect(card.selected).toBe(true);
+    act(() => card.onPress());
+    expect(mockToggleId).toHaveBeenCalledWith('board-1');
+    act(() => selection.onConfirm());
+    expect(mockShare).toHaveBeenCalledWith(['board-1']);
   });
 });

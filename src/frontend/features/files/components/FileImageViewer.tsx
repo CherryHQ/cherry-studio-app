@@ -1,21 +1,19 @@
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
 import {
   Button,
   ContentState,
   ImageEditor,
   type MenuItem,
   useToast,
+  SurfaceStatusBar,
 } from '@cherrystudio/ui/components';
 import { ContentStack, PageFooter } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useUniwind } from 'uniwind';
 
 import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
 import { mainHeaderRowHeight } from '@/frontend/appShell/header';
@@ -44,7 +42,6 @@ export function FileImageViewer({
   sourceChat?: ChatTarget;
 }) {
   const { t } = useTranslation();
-  const { theme } = useUniwind();
   const { toast } = useToast();
   const insets = useSafeAreaInsets();
   const reportedHeaderHeight = useHeaderHeight();
@@ -114,7 +111,7 @@ export function FileImageViewer({
         }
       >
         {isInPane ? null : <Stack.Screen options={{ gestureEnabled: false, headerShown: false }} />}
-        <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+        <SurfaceStatusBar />
         <ImageEditor
           uri={file.uri}
           getGeometry={imageEditGeometry}

@@ -1,10 +1,7 @@
-import { ContentState } from '@cherrystudio/ui/components';
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
+import { ContentState, SurfaceStatusBar } from '@cherrystudio/ui/components';
 import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { Stack, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from 'react-i18next';
-import { useUniwind } from 'uniwind';
 
 import { useTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -28,7 +25,6 @@ import type { FileViewerSource } from './fileViewerSource';
 export function FileViewerScreen() {
   const { t } = useTranslation();
   const [background, foreground] = useThemeColor(['background', 'foreground']);
-  const { theme } = useUniwind();
   const params = useLocalSearchParams<{
     fileEntryId?: string | string[];
     imageEditRequestId?: string | string[];
@@ -60,7 +56,7 @@ export function FileViewerScreen() {
           headerTransparent: false,
         }}
       />
-      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <SurfaceStatusBar />
       {previewRequestId ? (
         <TemporaryFileViewer
           entryId={entryId.data}
