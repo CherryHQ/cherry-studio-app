@@ -15,8 +15,6 @@ import {
   type Cursor,
   type EntryId,
   type Extension,
-  CompactionEntry,
-  ResetEntry,
   type HookApi,
   type JsonObject,
   type Registry,
@@ -104,7 +102,7 @@ import {
   type PiWebToolRoutes,
 } from './piWebTools';
 import {
-  createPiContextCheckpoint,
+  createPiContextCheckpointFromView,
   createWorkingPiEntries,
   fitWorkingPiEntries,
 } from './piWorkingHistory';
@@ -860,10 +858,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         if (boundedAt === undefined) return { contextCheckpoint: null };
         view = await conversation.context(BACKGROUND_CONTEXT, { at: boundedAt });
       }
-      const contextCheckpoint =
-        view.head && (CompactionEntry.is(view.head) || ResetEntry.is(view.head))
-          ? createPiContextCheckpoint(stored.turnId, view.messages)
-          : null;
+      const contextCheckpoint = createPiContextCheckpointFromView(stored.turnId, view);
       return { contextCheckpoint };
     } catch (error) {
       throw this.wrapCorruptLaneError(error, lane);
@@ -906,10 +901,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       }),
     );
     const updated = await conversation.context(BACKGROUND_CONTEXT);
-    const checkpoint =
-      updated.head && (CompactionEntry.is(updated.head) || ResetEntry.is(updated.head))
-        ? createPiContextCheckpoint(latest.identity.turnId, updated.messages)
-        : null;
+    const checkpoint = createPiContextCheckpointFromView(latest.identity.turnId, updated);
     return {
       contextCheckpoint: checkpoint
         ? { assistantMessageId: latest.assistantMessageId, checkpoint }

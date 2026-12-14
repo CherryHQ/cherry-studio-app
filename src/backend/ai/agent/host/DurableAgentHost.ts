@@ -149,6 +149,7 @@ type Admission = {
   kind: 'turn' | 'compaction' | 'command';
   controller: AbortController;
   promise: Promise<unknown>;
+  started: boolean;
 };
 type SessionExecution = {
   lease?: KeepAliveLease;
@@ -3346,7 +3347,7 @@ export class DurableAgentHost implements AgentProtocol {
           this.controller.signal.aborted ||
           this.recoveryFailures.has(sessionId) ||
           this.deleting.has(sessionId) ||
-          this.admissions.has(sessionId) ||
+          this.admissions.get(sessionId)?.started === true ||
           this.isBusy(lane)
         )
           return;
@@ -3368,7 +3369,7 @@ export class DurableAgentHost implements AgentProtocol {
             this.controller.signal.aborted ||
             this.recoveryFailures.has(sessionId) ||
             this.deleting.has(sessionId) ||
-            this.admissions.has(sessionId) ||
+            this.admissions.get(sessionId)?.started === true ||
             this.isBusy(lane) ||
             !(await this.isCurrentConversation(lane))
           )
@@ -4475,14 +4476,18 @@ export class DurableAgentHost implements AgentProtocol {
     if (this.deleting.has(sessionId) || this.admissions.has(sessionId))
       fail('SESSION_BUSY', 'This session is already admitting input.');
     const controller = new AbortController();
+    const admission: Admission = { kind, controller, promise: Promise.resolve(), started: false };
     const promise = Promise.resolve()
       .then(() =>
         this.traceOperation(
           'ai.admission',
           { sessionId },
           async () => {
-            await this.checkpointCaptures.get(sessionId)?.catch(() => {});
-            controller.signal.throwIfAborted();
+            while (this.checkpointCaptures.has(sessionId)) {
+              await this.checkpointCaptures.get(sessionId)?.catch(() => {});
+              controller.signal.throwIfAborted();
+            }
+            admission.started = true;
             if (kind === 'turn') this.startSessionExecution(sessionId);
             else if (kind === 'compaction')
               this.startSessionExecution(sessionId, { prepareBackgroundReply: false });
@@ -4508,7 +4513,8 @@ export class DurableAgentHost implements AgentProtocol {
         this.admissions.delete(sessionId);
         this.updateSessionExecution(sessionId);
       });
-    this.admissions.set(sessionId, { kind, controller, promise });
+    admission.promise = promise;
+    this.admissions.set(sessionId, admission);
     return promise;
   }
 

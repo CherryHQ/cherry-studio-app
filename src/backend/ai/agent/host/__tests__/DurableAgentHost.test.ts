@@ -1876,6 +1876,10 @@ describe('durable tool diagnostics', () => {
       releaseExport.resolve();
       await submitting;
       expect(order).toEqual(['export:start', 'export:end', 'submit']);
+      await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+        assistantMessageId: turn.assistantMessageId,
+        checkpoint,
+      });
       observation.unsubscribe();
     } finally {
       await f.host.close();

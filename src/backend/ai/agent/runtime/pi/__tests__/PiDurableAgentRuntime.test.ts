@@ -5112,6 +5112,8 @@ describe('Persistent Agent facade', () => {
 
   test('persists a real non-blocking background auto-compaction checkpoint after the turn settles', async () => {
     const state = fixture();
+    let storage = state.storage;
+    state.create = () => new PiDurableAgentRuntime(state.dependencies, async () => storage);
     const summaryStarted = deferred<void>();
     const releaseSummary = deferred<void>();
     const resolveModel = state.dependencies.resolveModel;
@@ -5168,7 +5170,7 @@ describe('Persistent Agent facade', () => {
         },
       };
     };
-    const { host, harness, agentId } = durableHostFixture(state, {
+    const { host, harness, agentId, ports } = durableHostFixture(state, {
       resolve: async () => ({ tools: [], pluginGuides: [] }),
     });
     const { store } = harness;
@@ -5222,6 +5224,38 @@ describe('Persistent Agent facade', () => {
       expect(saved?.assistantMessageId).toBe(secondId);
       expect(JSON.stringify(saved?.checkpoint)).toContain('Background summary text');
       expect(contextStatuses).not.toContain('compacting');
+
+      // Rebuild the working copy from the persisted background compaction checkpoint and send
+      // another turn: pre-compaction assistant usage must be zeroed so Pi does not redundantly
+      // re-compact immediately on restore.
+      const requestsBeforeRestore = state.requests.length;
+      jest.spyOn(ports.durableStorage!, 'discard').mockImplementation(() => {
+        storage = new ReopenableMemoryStorage();
+      });
+      await host.clearWorkingStorage();
+      const thirdId = uuid();
+      const thirdDone = whenFinalized(thirdId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: thirdId,
+        parts: [{ type: 'text', text: 'Follow-up after restore' }],
+      });
+      await expect(thirdDone).resolves.toBe('success');
+      const postRestoreRequests = state.requests.slice(requestsBeforeRestore);
+      expect(
+        postRestoreRequests.some((req) =>
+          req.messages.some((message) =>
+            JSON.stringify(message.content).includes('Write a conversation summary'),
+          ),
+        ),
+      ).toBe(false);
+      expect(JSON.stringify(postRestoreRequests.at(-1)?.messages)).toContain(
+        'Background summary text',
+      );
+      expect(JSON.stringify(postRestoreRequests.at(-1)?.messages)).toContain(
+        'Follow-up after restore',
+      );
     } finally {
       releaseSummary.resolve();
       observation?.unsubscribe();

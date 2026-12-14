@@ -2,6 +2,7 @@ import type { Api, Message, Model } from '@earendil-works/pi-ai';
 import {
   AssistantEntry,
   CompactionEntry,
+  type ContextView,
   ResetEntry,
   type EntryDraft,
   SystemEntry,
@@ -118,7 +119,7 @@ export function createWorkingPiEntries(
   if (working)
     return [
       { kind: ResetEntry.kind, head: 'self' },
-      ...stripRebuiltNestedCodemodeCalls(working).map(historyEntry),
+      ...stripStaleCheckpointUsage(stripRebuiltNestedCodemodeCalls(working)).map(historyEntry),
       ...conversation.historyTurns.flatMap((turn) => turn.messages.map(historyEntry)),
     ];
   const payload = parseCheckpointPayload(checkpoint?.payload);
@@ -193,6 +194,60 @@ function discardUnderestimatedRebuiltUsage(messages: readonly Message[]): Messag
   return messages.map((message, index) =>
     index === anchoredIndex ? { ...message, usage: EMPTY_PI_USAGE } : message,
   );
+}
+
+/**
+ * Invalidate pre-compaction assistant usage measurements carried inside a restored checkpoint
+ * whose leading summary message has a newer timestamp than retained messages before compaction.
+ */
+function stripStaleCheckpointUsage(messages: readonly Message[]): Message[] {
+  const headTimestamp = messages[0]?.timestamp;
+  if (typeof headTimestamp !== 'number' || headTimestamp <= 0) return messages as Message[];
+  let changed = false;
+  const result = messages.map((message, index) => {
+    if (
+      index > 0 &&
+      message.role === 'assistant' &&
+      message.usage.totalTokens > 0 &&
+      message.timestamp < headTimestamp
+    ) {
+      changed = true;
+      return { ...message, usage: EMPTY_PI_USAGE };
+    }
+    return message;
+  });
+  return changed ? result : (messages as Message[]);
+}
+
+/**
+ * Export a Pi ContextView as a durable context checkpoint, zeroing pre-compaction assistant usage
+ * measurements (`entry.id < head.id`) so restoring after ResetEntry never re-applies pre-compaction
+ * token counts and triggers redundant re-compaction.
+ */
+export function createPiContextCheckpointFromView(
+  anchorTurnId: string,
+  view: Pick<ContextView, 'head' | 'entries' | 'contributions' | 'messages'>,
+): RuntimeContextCheckpoint | null {
+  if (!view.head || (!CompactionEntry.is(view.head) && !ResetEntry.is(view.head))) return null;
+  let messages: readonly Message[] = view.messages;
+  if (CompactionEntry.is(view.head)) {
+    const headId = view.head.id;
+    const preCompaction = new Set<Message>();
+    for (let index = 0; index < view.entries.length; index += 1) {
+      if (view.entries[index]!.id >= headId) continue;
+      for (const message of view.contributions[index] ?? []) {
+        if (message.role === 'assistant') preCompaction.add(message);
+      }
+    }
+    if (preCompaction.size > 0) {
+      messages = view.messages.map((message) =>
+        message.role === 'assistant' && preCompaction.has(message)
+          ? { ...message, usage: EMPTY_PI_USAGE }
+          : message,
+      );
+    }
+  }
+  return createPiContextCheckpoint(anchorTurnId, messages);
 }
 
 function historyEntry(message: Message): EntryDraft {

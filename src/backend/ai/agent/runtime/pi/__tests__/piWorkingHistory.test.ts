@@ -291,6 +291,60 @@ describe('Cherry history working-copy import', () => {
     });
   });
 
+  test('invalidates pre-compaction assistant usage when restoring a compacted checkpoint', () => {
+    const preCompactionAssistant: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [{ type: 'text', text: 'Pre-compaction answer' }],
+      timestamp: 100,
+      usage: {
+        ...emptyAssistantMessage(model).usage,
+        input: 150_000,
+        output: 500,
+        totalTokens: 150_500,
+      },
+    };
+    const postCompactionAssistant: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [{ type: 'text', text: 'Post-compaction answer' }],
+      timestamp: 300,
+      usage: {
+        ...emptyAssistantMessage(model).usage,
+        input: 8_000,
+        output: 200,
+        totalTokens: 8_200,
+      },
+    };
+    const checkpoint = createPiContextCheckpoint('turn-2', [
+      { role: 'user', content: '<summary>Compact summary</summary>', timestamp: 200 },
+      { role: 'user', content: 'Kept recent question', timestamp: 90 },
+      preCompactionAssistant,
+      { role: 'user', content: 'Post-compaction question', timestamp: 250 },
+      postCompactionAssistant,
+    ]);
+    const entries = createWorkingPiEntries(
+      {
+        instructions: 'System',
+        input: [{ type: 'text', text: 'Next' }],
+        history: [],
+        contextCheckpoint: checkpoint,
+      },
+      model,
+    );
+    const assistants = entries
+      .filter((entry) => entry.kind === AssistantEntry.kind)
+      .map((entry) => entry.model?.[0]);
+    expect(assistants).toEqual([
+      expect.objectContaining({
+        content: [{ type: 'text', text: 'Pre-compaction answer' }],
+        usage: expect.objectContaining({ input: 0, totalTokens: 0 }),
+      }),
+      expect.objectContaining({
+        content: [{ type: 'text', text: 'Post-compaction answer' }],
+        usage: expect.objectContaining({ input: 8_000, totalTokens: 8_200 }),
+      }),
+    ]);
+  });
+
   test('rejects malformed new context payloads instead of importing a truncated transcript', () => {
     const input = request();
     input.contextCheckpoint!.payload = { kind: 'pi-durable-context-v1', messages: [null] };
