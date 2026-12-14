@@ -565,6 +565,15 @@ export { SignInPage } from './first-use/sign-in-page';
 export type { SignInPageProps } from './first-use/sign-in-page';
 export { ProgressPage } from './progress/progress-page';
 export type { ProgressPageProps } from './progress/progress-page';
+export { AgentCreation } from './agent-creation';
+export type {
+  AgentCreateEntryProps,
+  AgentCreateResultProps,
+  AgentCreateSummaryRow,
+  AgentCreateWorkingProps,
+  AgentCreationHeroProps,
+  AgentCreationHeroVariant,
+} from './agent-creation';
 export { NavigationFrame } from './navigation-dock/frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {

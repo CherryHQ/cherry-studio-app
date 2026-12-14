@@ -80,7 +80,12 @@ import { AgentInstructionsSection } from './components/AgentInstructionsSection'
 import { AgentSkillsSection } from './components/AgentSkillsSection';
 import { AgentToolsSection } from './components/AgentToolsSection';
 import { useAgentAutoSave } from './hooks/useAgentAutoSave';
-import { type AgentFormState, buildAgentDto, createAgentFormState } from './utils/agentForm';
+import {
+  type AgentFormInitialDraft,
+  type AgentFormState,
+  buildAgentDto,
+  createAgentFormState,
+} from './utils/agentForm';
 import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
@@ -99,6 +104,7 @@ type AgentEditorPresentation =
 
 type AgentEditorProps = AgentEditorPresentation & {
   agentId?: string;
+  initialDraft?: AgentFormInitialDraft;
   loginReturnTo?: string;
   shouldStartChat?: boolean;
   template?: { content: AgentTemplate; language: string };
@@ -107,6 +113,7 @@ type AgentEditorProps = AgentEditorPresentation & {
 /** Shared editing workflow for the management page and the current chat Agent. */
 export function AgentEditor({
   agentId,
+  initialDraft,
   loginReturnTo,
   shouldStartChat = false,
   template,
@@ -182,6 +189,7 @@ export function AgentEditor({
           agentId={agentId}
           hasServersError={Boolean(serversError)}
           headerHeight={headerHeight}
+          initialDraft={agentId ? undefined : initialDraft}
           isFocused={focused}
           isServersLoading={areServersLoading}
           loginReturnTo={loginReturnTo}
@@ -239,6 +247,7 @@ function AgentEditForm({
   agentId,
   hasServersError,
   headerHeight,
+  initialDraft,
   isFocused,
   isServersLoading,
   loginReturnTo,
@@ -254,6 +263,7 @@ function AgentEditForm({
   agentId?: string;
   hasServersError: boolean;
   headerHeight: number;
+  initialDraft?: AgentFormInitialDraft;
   isFocused: boolean;
   isServersLoading: boolean;
   loginReturnTo?: string;
@@ -299,7 +309,7 @@ function AgentEditForm({
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
-    createAgentFormState(agent, template?.content),
+    createAgentFormState(agent, template?.content, initialDraft),
   );
   const [syncedDefaultSshProfileId, setSyncedDefaultSshProfileId] = useState(
     agent?.defaultSshProfileId ?? null,
@@ -359,7 +369,7 @@ function AgentEditForm({
     createAgentToolBindingDraft(originalToolBindings),
   );
   const skillBindings = createAgentSkillBindingDraft(skills, skillBindingUpdates);
-  const [hasPickedModel, setHasPickedModel] = useState(false);
+  const [hasPickedModel, setHasPickedModel] = useState(() => Boolean(initialDraft?.model));
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
 
   const selectedModel = modelPickerData.getModelItem(form.model);

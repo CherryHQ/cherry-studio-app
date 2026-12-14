@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
+import { AgentCreateScreen } from '@/frontend/features/agents/create';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
@@ -65,6 +66,10 @@ export default function AgentEditScreen() {
         </StateRegion>
       </>
     );
+  }
+
+  if (!agentId && !templateId) {
+    return <AgentCreateScreen shouldStartChat={getSingleRouteParam(params.startChat) === 'true'} />;
   }
 
   return (

@@ -44,19 +44,24 @@ function isCreateAvatarLiteral(value: string | null): value is string {
   );
 }
 
+export type AgentFormInitialDraft = Partial<
+  Pick<AgentFormState, 'avatar' | 'avatarUri' | 'instructions' | 'model' | 'name'>
+>;
+
 export function createAgentFormState(
   agent?: Agent,
   template?: Pick<AgentTemplate, 'name' | 'prompt'> & { emoji?: string },
+  initialDraft?: AgentFormInitialDraft,
 ): AgentFormState {
   return {
-    avatar: agent?.avatar ?? template?.emoji ?? null,
-    avatarUri: agent?.avatarUri ?? null,
+    avatar: agent?.avatar ?? template?.emoji ?? initialDraft?.avatar ?? null,
+    avatarUri: agent?.avatarUri ?? initialDraft?.avatarUri ?? null,
     defaultSshProfileId: agent?.defaultSshProfileId ?? null,
     defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
-    instructions: agent?.instructions ?? template?.prompt ?? '',
+    instructions: agent?.instructions ?? template?.prompt ?? initialDraft?.instructions ?? '',
     mode: agent?.mode ?? DEFAULT_AGENT_MODE,
-    model: agent?.model ?? null,
-    name: agent?.name ?? template?.name ?? '',
+    model: agent?.model ?? initialDraft?.model ?? null,
+    name: agent?.name ?? template?.name ?? initialDraft?.name ?? '',
     toolApprovalMode: agent?.toolApprovalMode ?? DEFAULT_AGENT_TOOL_APPROVAL_MODE,
   };
 }
