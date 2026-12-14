@@ -29,6 +29,7 @@ import {
 } from '../toolResults';
 import {
   markImmutableRuntimePart,
+  type RuntimeArtifact,
   type RuntimeError,
   type RuntimeJsonValue,
   type RuntimeOutputPart,
@@ -494,6 +495,7 @@ export function projectPiTurn(options: {
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];
   const toolIndexes = new Map<string, number>();
+  const artifactIndexes = new Map<string, number>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
   let updatedAt = stored.createdAt;
@@ -746,15 +748,31 @@ export function projectPiTurn(options: {
       if (cacheable) result.parts.set(part.id, markImmutableRuntimePart(part));
     }
     parts[index] = part;
-    for (const artifact of part.output!.artifacts)
-      parts.push({
-        id: `pi:${entry.id}:artifact:${artifact.ref.fileEntryId}`,
-        type: 'file',
-        ref: artifact.ref,
-        mediaType: artifact.mediaType,
-        name: artifact.name,
-        purpose: 'artifact',
-      });
+    for (const artifact of part.output!.artifacts) appendArtifact(entry.id, artifact);
+  }
+
+  function appendArtifact(entryId: number, artifact: RuntimeArtifact) {
+    const existingIndex = artifactIndexes.get(artifact.ref.fileEntryId);
+    if (existingIndex !== undefined) {
+      const existing = parts[existingIndex];
+      if (existing?.type === 'file') {
+        parts[existingIndex] = {
+          ...existing,
+          name: artifact.name,
+          mediaType: artifact.mediaType,
+        };
+      }
+      return;
+    }
+    artifactIndexes.set(artifact.ref.fileEntryId, parts.length);
+    parts.push({
+      id: `pi:${entryId}:artifact:${artifact.ref.fileEntryId}`,
+      type: 'file',
+      ref: artifact.ref,
+      mediaType: artifact.mediaType,
+      name: artifact.name,
+      purpose: 'artifact',
+    });
   }
 
   for (const entry of entries) {
@@ -786,6 +804,12 @@ export function projectPiTurn(options: {
         }),
       );
     }
+    // These verified receipts survive parent cancellation and task-document retirement. Project
+    // them in transcript order so incremental part persistence keeps a stable part ID and seq
+    // when the parent tool result later settles with the same artifacts.
+    if (PiCodemodeArtifactsEntry.is(entry) && toolIndexes.has(entry.data.callId)) {
+      for (const artifact of entry.data.artifacts) appendArtifact(entry.id, artifact);
+    }
     for (const message of entry.model ?? []) {
       if (message.role === 'assistant') assistant(message, `pi:${entry.id}`, false);
       else if (message.role === 'toolResult') toolResult(entry, message);
@@ -793,32 +817,6 @@ export function projectPiTurn(options: {
   }
   if (options.partial)
     assistant(options.partial, options.partialId ?? `pi:live:${record.id}`, true);
-  // These verified receipts survive parent cancellation and task-document retirement. Keep the
-  // interrupted tool-result contract intact while retaining its confirmed file attachments.
-  const files = new Map(
-    parts.flatMap((part) => (part.type === 'file' ? [[part.ref.fileEntryId, part] as const] : [])),
-  );
-  for (const entry of entries) {
-    if (!PiCodemodeArtifactsEntry.is(entry) || !toolIndexes.has(entry.data.callId)) continue;
-    for (const artifact of entry.data.artifacts) {
-      const existing = files.get(artifact.ref.fileEntryId);
-      if (existing) {
-        existing.name = artifact.name;
-        existing.mediaType = artifact.mediaType;
-      } else {
-        const part = {
-          id: `pi:${entry.id}:artifact:${artifact.ref.fileEntryId}`,
-          type: 'file' as const,
-          ref: artifact.ref,
-          mediaType: artifact.mediaType,
-          name: artifact.name,
-          purpose: 'artifact' as const,
-        };
-        files.set(artifact.ref.fileEntryId, part);
-        parts.push(part);
-      }
-    }
-  }
   const answerVisible =
     record.type === 'input' &&
     record.status === 'done' &&

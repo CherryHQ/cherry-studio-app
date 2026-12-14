@@ -10,6 +10,8 @@ import { toAgentErrorView, toAgentMessagePart } from '../../../host/runtimeProje
 import { DURABLE_IMAGE_TOOL_NAME } from '../../durableTypes';
 import { RuntimeJsonValueSchema } from '../../runtimeSchemas';
 import type { RuntimeError } from '../../types';
+import { PiCodemodeArtifactsEntry } from '../piCodemodeFiles';
+import { PiCodemodeMcpResultEntry } from '../piCodemodeResults';
 import {
   failedPiToolGroups,
   PiConfigurationSchema,
@@ -185,6 +187,166 @@ describe('Pi turn projection', () => {
       });
       expect(message.stopReason).toBe('stop');
     }
+  });
+
+  test('keeps Code Mode artifact receipt IDs and order stable across nested results and settled tool output', () => {
+    const firstArtifact = {
+      ref: { kind: 'managed-file' as const, fileEntryId: 'file-1' },
+      name: 'draft.csv',
+      mediaType: 'text/csv',
+      kind: 'created' as const,
+    };
+    const updatedFirstArtifact = {
+      ...firstArtifact,
+      name: 'report.csv',
+    };
+    const secondArtifact = {
+      ref: { kind: 'managed-file' as const, fileEntryId: 'file-2' },
+      name: 'chart.png',
+      mediaType: 'image/png',
+      kind: 'created' as const,
+    };
+    const callMessage: AssistantMessage = {
+      ...call('', 2_000),
+      content: [
+        {
+          type: 'toolCall',
+          id: 'call-codemode',
+          name: 'codemode',
+          arguments: { code: 'return 1;' },
+        },
+      ],
+    };
+    const toolCallEntry = {
+      id: 2,
+      conversationId: 1,
+      kind: 'pi.assistant',
+      model: [callMessage],
+    } as unknown as EntryRecord;
+    const receiptEntry = {
+      id: 3,
+      conversationId: 1,
+      kind: PiCodemodeArtifactsEntry.kind,
+      data: {
+        callId: 'call-codemode',
+        artifacts: [firstArtifact],
+      },
+    } as unknown as EntryRecord;
+    const mcpEntry = {
+      id: 4,
+      conversationId: 1,
+      kind: PiCodemodeMcpResultEntry.kind,
+      data: {
+        parentCallId: 'call-codemode',
+        callId: 'call-mcp-1',
+        ref: { source: 'mcp', serverId: 'srv', rawToolName: 'lookup' },
+        providerName: 'mcp_lookup',
+        displayName: 'lookup',
+        input: { query: 'sales' },
+        output: { value: { ok: true }, artifacts: [] },
+      },
+    } as unknown as EntryRecord;
+    const toolResultEntry = {
+      id: 5,
+      conversationId: 1,
+      kind: 'pi.toolResult',
+      model: [
+        {
+          role: 'toolResult',
+          toolCallId: 'call-codemode',
+          toolName: 'codemode',
+          content: [{ type: 'text', text: 'done' }],
+          details: {
+            kind: 'cherry.tool-result',
+            ref: { source: 'builtin', capabilityId: 'run_js' },
+            providerName: 'codemode',
+            displayName: 'Run JS',
+            output: {
+              value: { output: 'done' },
+              artifacts: [updatedFirstArtifact, secondArtifact],
+            },
+          },
+          isError: false,
+          timestamp: 2_500,
+        },
+      ],
+    } as unknown as EntryRecord;
+    const finalAssistantEntry = {
+      id: 6,
+      conversationId: 1,
+      kind: 'pi.assistant',
+      model: [
+        {
+          ...call('', 3_000),
+          content: [{ type: 'text', text: 'Finished generating files.' }],
+          stopReason: 'stop',
+        },
+      ],
+    } as unknown as EntryRecord;
+
+    const project = (entries: EntryRecord[], active: boolean, partial?: AssistantMessage) =>
+      projectPiTurn({
+        lane: { sessionId: 'session', slot: 0 },
+        metadata,
+        active,
+        partial,
+        record: {
+          id: 1,
+          type: 'input',
+          status: active ? 'unanswered' : 'done',
+          entry: 1,
+          ...(active ? {} : { answer: 6 }),
+        } as SubmissionRecord,
+        entries,
+      });
+
+    const whileRunning = project([toolCallEntry, receiptEntry], true);
+    expect(whileRunning.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+    ]);
+
+    const afterMcp = project([toolCallEntry, receiptEntry, mcpEntry], true);
+    expect(afterMcp.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+      ['pi:4:mcp-result', 'tool'],
+    ]);
+
+    const afterToolResult = project(
+      [toolCallEntry, receiptEntry, mcpEntry, toolResultEntry],
+      true,
+      {
+        ...call('', 2_800),
+        content: [{ type: 'text', text: 'Finished' }],
+        stopReason: 'stop',
+      },
+    );
+    expect(afterToolResult.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+      ['pi:4:mcp-result', 'tool'],
+      ['pi:5:artifact:file-2', 'file'],
+      ['pi:live:1:block:0', 'text'],
+    ]);
+    expect(afterToolResult.parts[1]).toMatchObject({
+      id: 'pi:3:artifact:file-1',
+      type: 'file',
+      name: 'report.csv',
+      mediaType: 'text/csv',
+    });
+
+    const completed = project(
+      [toolCallEntry, receiptEntry, mcpEntry, toolResultEntry, finalAssistantEntry],
+      false,
+    );
+    expect(completed.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+      ['pi:4:mcp-result', 'tool'],
+      ['pi:5:artifact:file-2', 'file'],
+      ['pi:6:block:0', 'text'],
+    ]);
   });
 
   test('keeps coalesced input placeholders without an answer entry completed', () => {
