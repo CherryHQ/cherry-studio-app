@@ -16,7 +16,9 @@ const uiSourceRoot = path.join(repoRoot, 'packages/ui/src');
 const platformUiPackages = [
   '@expo/ui',
   '@shopify/react-native-skia',
+  'expo-blur',
   'expo-glass-effect',
+  'expo-linear-gradient',
   'heroui-native',
 ];
 
