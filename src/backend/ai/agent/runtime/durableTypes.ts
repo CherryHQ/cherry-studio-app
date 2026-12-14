@@ -398,6 +398,7 @@ export type RuntimeConversationEvent =
   | { type: 'projection.failed'; error: unknown }
   | { type: 'turn.updated'; turn: RuntimeDurableTurn }
   | { type: 'context.updated'; status: 'compacting' | 'compaction-failed' | null }
+  | { type: 'compaction.committed'; entryId: number }
   | { type: 'context.usage.updated'; usage: RuntimeContextUsage | null }
   | { type: 'queue.updated'; queue: readonly RuntimeDurableTurn[] }
   | { type: 'approvals.updated'; approvals: readonly RuntimePendingApproval[] }
@@ -519,7 +520,7 @@ export interface DurableAgentRuntime {
   exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options?: { currentContext?: boolean },
+    options?: { currentContext?: boolean; includeUnanswered?: boolean },
   ): Promise<{ contextCheckpoint: RuntimeContextCheckpoint | null }>;
   respondApproval?(
     lane: RuntimeLane,

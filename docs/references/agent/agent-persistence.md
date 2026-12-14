@@ -291,7 +291,7 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `status` | text | NOT NULL, CHECK in 6 protocol statuses | `pending` … `interrupted` |
 | `stats` | text (json) | NULL | Desktop-aligned `MessageStats`; current executions persist wall-clock, tool-execution, and approval-wait spans in `runtimeTiming`, and the latest positive measured request input in `contextTokens`, which need not be the final request or a post-compaction size |
 | `error` | text (json) | NULL | Terminal `AgentErrorView` diagnostics, including cancellation reasons with no inline error part; historical Turn views are not reconstructed from this column |
-| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` writes `NULL` when status is other than `success`. Later capture after compaction, during quiescence, or before eviction of a current idle working copy can save a checkpoint on an eligible row. |
+| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` persists it atomically on `success` rows and on settled non-success rows when explicitly opted in (`persistNonSuccessCheckpoint`). Later capture after background/manual compaction, during quiescence, or before eviction of a current idle working copy can also save a checkpoint on an eligible row. |
 | `modelId` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | Model selected when the assistant placeholder was reserved |
 | `inferenceSnapshot` | text (json) | NULL | Versioned Agent inference snapshot; raw JSON retained for unknown versions |
 | `searchableText` | text | NOT NULL DEFAULT `''` | Visible plain text of `text` parts, written by the store |
@@ -386,7 +386,8 @@ projection:
   `DbService.withWriteTx()` transaction (invariant 2). *Finalize* settles the assistant message —
   status, parts, token counts in `stats`, `stats.runtimeTiming`, turn-level error and an optional validated context
   checkpoint — in one write (invariant 5). Finalization writes `NULL` for the checkpoint on failed,
-  cancelled, and interrupted rows. Failed turns write the same `AgentErrorView` to the inline part and
+  cancelled, and interrupted rows unless the caller opts in via `persistNonSuccessCheckpoint` for a
+  settled turn that entered model context. Failed turns write the same `AgentErrorView` to the inline part and
   diagnostic column. Cancellation retains its reason only in the column; historical rows without
   a failure snapshot remain valid. Reservation advances
   Session `lastActivityAt` to the assistant placeholder's `createdAt`; normal finalization advances

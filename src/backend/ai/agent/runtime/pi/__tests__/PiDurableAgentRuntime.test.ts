@@ -5110,6 +5110,239 @@ describe('Persistent Agent facade', () => {
     },
   );
 
+  test('persists a real non-blocking background auto-compaction checkpoint after the turn settles', async () => {
+    const state = fixture();
+    const summaryStarted = deferred<void>();
+    const releaseSummary = deferred<void>();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => {
+      const resolved = await resolveModel(...args);
+      return {
+        ...resolved,
+        streamFn: (currentModel, context) => {
+          const summarizing = context.messages.some((message) =>
+            JSON.stringify(message.content).includes('Write a conversation summary'),
+          );
+          if (summarizing) {
+            state.requests.push(context);
+            summaryStarted.resolve();
+            const stream = new AssistantMessageEventStream();
+            void releaseSummary.promise.then(() => {
+              const message = {
+                ...emptyAssistantMessage(currentModel),
+                content: [{ type: 'text' as const, text: 'Background summary text' }],
+                stopReason: 'stop' as const,
+                usage: {
+                  ...emptyAssistantMessage(currentModel).usage,
+                  input: 100,
+                  output: 10,
+                  totalTokens: 110,
+                },
+              };
+              stream.push({ type: 'start', partial: message });
+              stream.push({ type: 'done', reason: 'stop', message });
+            });
+            return stream;
+          }
+          const stream = new AssistantMessageEventStream();
+          state.requests.push(context);
+          // Preflight window is 32768/28672: keepRecent=5120, background=16384, blocking=20480.
+          // Turn 1 reports 11000 input + Turn 2 adds ~6000 tokens = ~17500 (non-blocking background).
+          const inputTokens = context.messages.length > 1 ? 17_500 : 11_000;
+          const message = {
+            ...emptyAssistantMessage(currentModel),
+            content: [{ type: 'text' as const, text: `Reply ${state.requests.length}` }],
+            stopReason: 'stop' as const,
+            usage: {
+              ...emptyAssistantMessage(currentModel).usage,
+              input: inputTokens,
+              output: 10,
+              totalTokens: inputTokens + 10,
+            },
+          };
+          queueMicrotask(() => {
+            stream.push({ type: 'start', partial: message });
+            stream.push({ type: 'done', reason: 'stop', message });
+          });
+          return stream;
+        },
+      };
+    };
+    const { host, harness, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const { store } = harness;
+    const { id: sessionId } = await harness.createEmptySession({ agentId });
+    const finalized = new Map<string, (status: string) => void>();
+    const contextStatuses: (string | null)[] = [];
+    const whenFinalized = (id: string) => {
+      const result = deferred<string>();
+      finalized.set(id, result.resolve);
+      return result.promise;
+    };
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized')
+          finalized.get(event.message.id)?.(event.message.status);
+        if (event.type === 'context.updated') contextStatuses.push(event.status);
+      });
+      const firstId = uuid();
+      const firstDone = whenFinalized(firstId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: firstId,
+        parts: [{ type: 'text', text: 'Earlier topic to summarize' }],
+      });
+      await expect(firstDone).resolves.toBe('success');
+
+      const secondId = uuid();
+      const secondDone = whenFinalized(secondId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: secondId,
+        parts: [{ type: 'text', text: 'recent material '.repeat(1_500) }],
+      });
+      await expect(secondDone).resolves.toBe('success');
+      await summaryStarted.promise;
+      expect(contextStatuses).not.toContain('compacting');
+      await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toBeNull();
+
+      releaseSummary.resolve();
+      const deadline = Date.now() + 3_000;
+      let saved = await store.getLatestContextCheckpoint(sessionId);
+      while (!saved && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        saved = await store.getLatestContextCheckpoint(sessionId);
+      }
+      expect(saved).not.toBeNull();
+      expect(saved?.assistantMessageId).toBe(secondId);
+      expect(JSON.stringify(saved?.checkpoint)).toContain('Background summary text');
+      expect(contextStatuses).not.toContain('compacting');
+    } finally {
+      releaseSummary.resolve();
+      observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test('exports a bounded checkpoint for a settled unanswered turn without leaking a later turn', async () => {
+    const state = fixture();
+    const cancelledQuestion = 'Question to cancel';
+    const started = deferred<void>();
+    let held = false;
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => {
+      const resolved = await resolveModel(...args);
+      return {
+        ...resolved,
+        streamFn: (model, context, options) => {
+          const lastUser = context.messages.findLast(({ role }) => role === 'user');
+          if (!held && lastUser?.content === cancelledQuestion) {
+            held = true;
+            state.requests.push(context);
+            const stream = new AssistantMessageEventStream();
+            options?.signal?.addEventListener(
+              'abort',
+              () => {
+                stream.push({
+                  type: 'error',
+                  reason: 'aborted',
+                  error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+                });
+              },
+              { once: true },
+            );
+            started.resolve();
+            return stream;
+          }
+          return resolved.streamFn(model, context, options);
+        },
+      };
+    };
+    const { host, runtime, harness, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const { id: sessionId } = await harness.createEmptySession({ agentId });
+    const target = runtimeLane(sessionId);
+    const finalized = new Map<string, (status: string) => void>();
+    const whenFinalized = (id: string) => {
+      const result = deferred<string>();
+      finalized.set(id, result.resolve);
+      return result.promise;
+    };
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized')
+          finalized.get(event.message.id)?.(event.message.status);
+      });
+      for (const question of ['Old prefix question', 'recent material '.repeat(2_000)]) {
+        const id = uuid();
+        const done = whenFinalized(id);
+        await host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: id,
+          parts: [{ type: 'text', text: question }],
+        });
+        await expect(done).resolves.toBe('success');
+      }
+      const latestBefore = (await runtime.history(target, { limit: 1 })).turns[0]!;
+      await expect(
+        host.compactContext({ sessionId, messageId: latestBefore.assistantMessageId }),
+      ).resolves.toBe('compacted');
+
+      const cancelledId = uuid();
+      const cancelledDone = whenFinalized(cancelledId);
+      const submission = await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: cancelledId,
+        parts: [{ type: 'text', text: cancelledQuestion }],
+      });
+      await started.promise;
+      await host.cancelTurn({ sessionId, turnId: submission.turnId });
+      await expect(cancelledDone).resolves.toBe('cancelled');
+      const cancelledTurn = (await runtime.message(target, cancelledId))!.turn;
+
+      const laterId = uuid();
+      const laterDone = whenFinalized(laterId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: laterId,
+        parts: [{ type: 'text', text: 'Later turn that must not leak' }],
+      });
+      await expect(laterDone).resolves.toBe('success');
+
+      await expect(runtime.exportTurn(target, cancelledTurn.identity.requestId)).resolves.toEqual({
+        contextCheckpoint: null,
+      });
+      await expect(
+        runtime.exportTurn(target, cancelledTurn.identity.requestId, { currentContext: true }),
+      ).resolves.toEqual({ contextCheckpoint: null });
+      const bounded = await runtime.exportTurn(target, cancelledTurn.identity.requestId, {
+        includeUnanswered: true,
+      });
+      expect(bounded.contextCheckpoint).not.toBeNull();
+      expect(bounded.contextCheckpoint?.anchorTurnId).toBe(cancelledTurn.identity.turnId);
+      expect(JSON.stringify(bounded.contextCheckpoint?.payload)).toContain(cancelledQuestion);
+      expect(JSON.stringify(bounded.contextCheckpoint?.payload)).not.toContain(
+        'Later turn that must not leak',
+      );
+    } finally {
+      observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
   test('reopens an existing working copy and continues without replaying tools', async () => {
     const fixtureState = fixture();
     let runtime = fixtureState.create();

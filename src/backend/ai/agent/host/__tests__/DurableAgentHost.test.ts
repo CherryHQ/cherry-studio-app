@@ -1771,7 +1771,7 @@ describe('durable tool diagnostics', () => {
   });
 
   test.each(['failed', 'cancelled', 'interrupted'] as const)(
-    'immediately captures the current checkpoint when a %s turn settles without waiting for quiesce',
+    'atomically persists the bounded checkpoint when a %s turn settles without waiting for quiesce',
     async (status) => {
       const f = fixture();
       const turn = await f.reserve('running');
@@ -1780,11 +1780,10 @@ describe('durable tool diagnostics', () => {
         anchorTurnId: turn.identity.turnId,
         payload: { ok: true },
       };
-      jest
-        .spyOn(f.conversations, 'exportTurn')
-        .mockImplementation(async (_lane, _req, options) => ({
-          contextCheckpoint: options?.currentContext ? checkpoint : null,
-        }));
+      const saveSpy = jest.spyOn(f.store, 'saveContextCheckpoint');
+      const exportSpy = jest.spyOn(f.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: checkpoint,
+      });
       await f.host.initialize();
       try {
         const observation = await f.host.observeSession(f.sessionId, () => {});
@@ -1792,6 +1791,11 @@ describe('durable tool diagnostics', () => {
         f.copies.get(f.sessionId)!.turns = [terminal];
         f.emit(terminal);
         await settle();
+        expect(exportSpy).toHaveBeenCalledWith(turn.identity, turn.identity.requestId, {
+          includeUnanswered: true,
+        });
+        // Committed in the same finalizeAssistantMessage transaction, never a crash-prone second tx.
+        expect(saveSpy).not.toHaveBeenCalled();
         await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
           assistantMessageId: turn.assistantMessageId,
           checkpoint,
@@ -1803,7 +1807,7 @@ describe('durable tool diagnostics', () => {
     },
   );
 
-  test('immediately captures the checkpoint when an idle lane finishes background compaction', async () => {
+  test('immediately captures the checkpoint when background compaction commits on an idle lane', async () => {
     const f = fixture();
     const turn = await f.reserve('completed');
     await f.host.initialize();
@@ -1817,13 +1821,61 @@ describe('durable tool diagnostics', () => {
     }));
     try {
       const observation = await f.host.observeSession(f.sessionId, () => {});
-      f.listeners.get(f.sessionId)?.({ type: 'context.updated', status: 'compacting' });
-      f.listeners.get(f.sessionId)?.({ type: 'context.updated', status: null });
+      f.listeners.get(f.sessionId)?.({ type: 'compaction.committed', entryId: 10 });
       await settle();
       await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
         assistantMessageId: turn.assistantMessageId,
         checkpoint,
       });
+      observation.unsubscribe();
+    } finally {
+      await f.host.close();
+    }
+  });
+
+  test('serializes new submissions behind an in-flight idle compaction checkpoint capture', async () => {
+    const f = fixture();
+    const turn = await f.reserve('completed');
+    await f.host.initialize();
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: turn.identity.turnId,
+      payload: { bg: 'serialized' },
+    };
+    const exportStarted = Promise.withResolvers<void>();
+    const releaseExport = Promise.withResolvers<void>();
+    const order: string[] = [];
+    jest.spyOn(f.conversations, 'exportTurn').mockImplementation(async (_lane, _req, options) => {
+      if (!options?.currentContext) return { contextCheckpoint: null };
+      order.push('export:start');
+      exportStarted.resolve();
+      await releaseExport.promise;
+      order.push('export:end');
+      return { contextCheckpoint: checkpoint };
+    });
+    const submitMock = f.conversations.submit as jest.MockedFunction<typeof f.conversations.submit>;
+    const originalSubmit = submitMock.getMockImplementation();
+    submitMock.mockImplementation(async (...args) => {
+      order.push('submit');
+      return originalSubmit!(...args);
+    });
+    try {
+      const observation = await f.host.observeSession(f.sessionId, () => {});
+      f.listeners.get(f.sessionId)?.({ type: 'compaction.committed', entryId: 11 });
+      await exportStarted.promise;
+
+      const submitting = f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Next turn' }],
+      });
+      await settle();
+      expect(order).toEqual(['export:start']);
+
+      releaseExport.resolve();
+      await submitting;
+      expect(order).toEqual(['export:start', 'export:end', 'submit']);
       observation.unsubscribe();
     } finally {
       await f.host.close();

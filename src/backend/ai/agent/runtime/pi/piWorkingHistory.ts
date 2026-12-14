@@ -15,6 +15,8 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { RuntimeImageLimits, RuntimeImageProcessor } from '../durableTypes';
 import type { RuntimeContextCheckpoint, RuntimeJsonValue } from '../types';
 import {
+  EMPTY_PI_USAGE,
+  estimatePiContextUsage,
   type PiConversationInput,
   stripRebuiltNestedCodemodeCalls,
   toPiConversation,
@@ -140,6 +142,10 @@ export function createWorkingPiEntries(
     turns = [{ ...first, messages: first.messages.slice(offset) }, ...turns.slice(1)];
   }
 
+  const rebuiltMessages = payload
+    ? turns.flatMap((turn) => turn.messages)
+    : discardUnderestimatedRebuiltUsage(turns.flatMap((turn) => turn.messages));
+
   return [
     ...(payload
       ? [
@@ -157,8 +163,36 @@ export function createWorkingPiEntries(
           },
         ]
       : []),
-    ...turns.flatMap((turn) => turn.messages.map(historyEntry)),
+    ...rebuiltMessages.map(historyEntry),
   ];
+}
+
+/**
+ * Drop a stored provider `contextTokens` anchor during a full-history rebuild when the rebuilt
+ * prefix before that answer already estimates higher than the stored measurement (which happens
+ * when the measurement came from a compacted working context whose checkpoint was not reused).
+ */
+function discardUnderestimatedRebuiltUsage(messages: readonly Message[]): Message[] {
+  let anchoredIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role === 'assistant' && message.usage.totalTokens > 0) {
+      anchoredIndex = index;
+      break;
+    }
+  }
+  if (anchoredIndex < 0) return messages as Message[];
+  const anchored = messages[anchoredIndex] as Extract<Message, { role: 'assistant' }>;
+  const prefixWithoutUsage = messages
+    .slice(0, anchoredIndex)
+    .map((message) =>
+      message.role === 'assistant' ? { ...message, usage: EMPTY_PI_USAGE } : message,
+    );
+  const estimatedPrefixTokens = estimatePiContextUsage(prefixWithoutUsage).tokens;
+  if (anchored.usage.totalTokens >= estimatedPrefixTokens) return messages as Message[];
+  return messages.map((message, index) =>
+    index === anchoredIndex ? { ...message, usage: EMPTY_PI_USAGE } : message,
+  );
 }
 
 function historyEntry(message: Message): EntryDraft {
@@ -232,18 +266,6 @@ function stripInlineImages(messages: readonly Message[]): Message[] {
   return changed ? result : (messages as Message[]);
 }
 
-function dropOldestPostSummaryTurn(messages: readonly Message[]): Message[] | null {
-  if (messages.length <= 1) return null;
-  let nextUserIndex = messages.length;
-  for (let index = 2; index < messages.length; index++) {
-    if (messages[index]?.role === 'user') {
-      nextUserIndex = index;
-      break;
-    }
-  }
-  return [messages[0]!, ...messages.slice(nextUserIndex)];
-}
-
 /**
  * Use the public, already edited ContextView instead of translating Pi entry IDs into Cherry IDs.
  * The whole retained context is anchored after this turn, so partial-turn compaction and reset
@@ -252,7 +274,6 @@ function dropOldestPostSummaryTurn(messages: readonly Message[]): Message[] | nu
 export function createPiContextCheckpoint(
   anchorTurnId: string,
   messages: readonly Message[],
-  options: { compacted?: boolean } = {},
 ): RuntimeContextCheckpoint | null {
   let candidate: Message[] = messages.filter((message) => message.role !== 'system');
   let encoded = serializeCheckpointMessages(candidate);
@@ -264,17 +285,8 @@ export function createPiContextCheckpoint(
     candidate = stripInlineImages(candidate);
     encoded = serializeCheckpointMessages(candidate);
   }
-  if (options.compacted && encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
-    // Keep the compaction summary at index 0 and shed the oldest whole post-summary turns so
-    // rebuilding never discards the summary and falls back to full-transcript replay.
-    while (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
-      const trimmed = dropOldestPostSummaryTurn(candidate);
-      if (!trimmed) break;
-      candidate = trimmed;
-      encoded = serializeCheckpointMessages(candidate);
-    }
-  }
-  // Never truncate a signed block or individual message; only skip when nothing safe fits.
+  // Never truncate a signed block, individual message, or unsummarized turn; skip safely so the
+  // anchorTurnId contract stays exact and any earlier valid checkpoint remains intact.
   if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
     logger.warn('Agent context checkpoint skipped', {
       operation: 'ai.checkpoint',

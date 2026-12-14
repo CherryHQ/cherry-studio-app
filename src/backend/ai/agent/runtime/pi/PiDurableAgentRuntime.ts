@@ -828,27 +828,41 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   async exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options: { currentContext?: boolean } = {},
+    options: { currentContext?: boolean; includeUnanswered?: boolean } = {},
   ) {
     const runtime = this.requireRuntime();
     try {
-      const record = await runtime.inputRecord(laneKey(lane), requestId);
+      const key = laneKey(lane);
+      const record = await runtime.inputRecord(key, requestId);
       if (!record || record.type !== 'input') return { contextCheckpoint: null };
-      if (record.status !== 'done' && (!options.currentContext || record.status !== 'unanswered'))
+      const allowUnanswered = Boolean(options.currentContext || options.includeUnanswered);
+      if (record.status !== 'done' && (!allowUnanswered || record.status !== 'unanswered'))
         return { contextCheckpoint: null };
-      if (options.currentContext && record.entry === undefined) return { contextCheckpoint: null };
+      if (record.entry === undefined) return { contextCheckpoint: null };
+      if (options.currentContext && (await runtime.nextInput(key, record)) !== undefined) {
+        return { contextCheckpoint: null };
+      }
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
-      const conversation = await runtime.conversation(laneKey(lane));
+      const conversation = await runtime.conversation(key);
       if (!conversation) throw new Error('The working copy is missing.');
-      const view = await conversation.context(
-        BACKGROUND_CONTEXT,
-        options.currentContext ? {} : { at: await runtime.answerBoundary(laneKey(lane), record) },
-      );
+      let at = options.currentContext ? undefined : await runtime.answerBoundary(key, record);
+      // When exporting the live head (no fixed `at` boundary), refuse to anchor to `record` if
+      // any later input already entered Pi's model context before or during the read.
+      if (at === undefined && (await runtime.nextInput(key, record)) !== undefined) {
+        if (options.currentContext) return { contextCheckpoint: null };
+        at = await runtime.answerBoundary(key, record);
+        if (at === undefined) return { contextCheckpoint: null };
+      }
+      let view = await conversation.context(BACKGROUND_CONTEXT, at !== undefined ? { at } : {});
+      if (at === undefined && (await runtime.nextInput(key, record)) !== undefined) {
+        if (options.currentContext) return { contextCheckpoint: null };
+        const boundedAt = await runtime.answerBoundary(key, record);
+        if (boundedAt === undefined) return { contextCheckpoint: null };
+        view = await conversation.context(BACKGROUND_CONTEXT, { at: boundedAt });
+      }
       const contextCheckpoint =
         view.head && (CompactionEntry.is(view.head) || ResetEntry.is(view.head))
-          ? createPiContextCheckpoint(stored.turnId, view.messages, {
-              compacted: CompactionEntry.is(view.head),
-            })
+          ? createPiContextCheckpoint(stored.turnId, view.messages)
           : null;
       return { contextCheckpoint };
     } catch (error) {
@@ -894,9 +908,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const updated = await conversation.context(BACKGROUND_CONTEXT);
     const checkpoint =
       updated.head && (CompactionEntry.is(updated.head) || ResetEntry.is(updated.head))
-        ? createPiContextCheckpoint(latest.identity.turnId, updated.messages, {
-            compacted: CompactionEntry.is(updated.head),
-          })
+        ? createPiContextCheckpoint(latest.identity.turnId, updated.messages)
         : null;
     return {
       contextCheckpoint: checkpoint

@@ -146,6 +146,8 @@ export type TurnPlan = {
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
+  /** True when rebuilding full history without a usable checkpoint after prior compaction/rejection. */
+  contextTokensStale?: boolean;
   runtimeContentAttachments: RuntimeAttachmentContents;
   sessionTitle: string;
   tools: readonly RuntimeTool[];
@@ -237,7 +239,7 @@ export async function prepareTurn(
   const { sessionId } = parsed;
   const { session, configuredAgent } = await loadTurnAgent(dependencies, parsed, signal);
 
-  const { storedTurnContext, runtimeContextCheckpoint } = await loadTurnContext(
+  const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } = await loadTurnContext(
     dependencies,
     sessionId,
     signal,
@@ -255,6 +257,7 @@ export async function prepareTurn(
     documentParserMode,
     signal,
     scope,
+    contextTokensStale,
   );
 }
 
@@ -290,6 +293,7 @@ export async function loadTurnContext(
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
+  contextTokensStale: boolean;
 }> {
   const storedContextCandidate = await raceAbort(
     options
@@ -337,10 +341,21 @@ export async function loadTurnContext(
       sessionId,
     });
   }
+  const resolvedCheckpoint =
+    requestedCheckpoint && storedTurnContext.anchorFound ? requestedCheckpoint : null;
+  const hasPriorCompaction = storedTurnContext.history.some((message) =>
+    message.parts.some(
+      (part) => part.type === 'data-compaction-anchor' && part.data.status !== 'skipped',
+    ),
+  );
   return {
     storedTurnContext,
-    runtimeContextCheckpoint:
-      requestedCheckpoint && storedTurnContext.anchorFound ? requestedCheckpoint : null,
+    runtimeContextCheckpoint: resolvedCheckpoint,
+    contextTokensStale:
+      resolvedCheckpoint === null &&
+      (runtimeContextIssue !== null ||
+        excludeCheckpointMessageId !== undefined ||
+        hasPriorCompaction),
   };
 }
 
@@ -592,6 +607,7 @@ export async function prepareResolvedTurn(
   documentParserMode: DocumentParserMode,
   signal: AbortSignal,
   scope: TurnScope = {},
+  contextTokensStale = false,
 ): Promise<TurnPlan> {
   const agent = applyTurnOverrides(
     configuredAgent,
@@ -898,6 +914,7 @@ export async function prepareResolvedTurn(
     modelPreflight,
     resources,
     runtimeContextCheckpoint,
+    ...(contextTokensStale ? { contextTokensStale: true } : {}),
     runtimeContentAttachments,
     sessionTitle: session.name,
     tools,
