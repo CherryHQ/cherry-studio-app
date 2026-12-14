@@ -1,5 +1,9 @@
 import type { Api, AssistantMessage, JsonValue, Model } from '@earendil-works/pi-ai';
-import type { EntryRecord, SubmissionRecord } from '@earendil-works/pi-durable';
+import {
+  ToolResultEntry,
+  type EntryRecord,
+  type SubmissionRecord,
+} from '@earendil-works/pi-durable';
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
@@ -249,7 +253,8 @@ describe('Pi turn projection', () => {
     const toolResultEntry = {
       id: 5,
       conversationId: 1,
-      kind: 'pi.toolResult',
+      kind: ToolResultEntry.kind,
+      data: { diagnostics: [] },
       model: [
         {
           role: 'toolResult',
@@ -293,7 +298,7 @@ describe('Pi turn projection', () => {
         record: {
           id: 1,
           type: 'input',
-          status: active ? 'unanswered' : 'done',
+          status: active ? 'placed' : 'done',
           entry: 1,
           ...(active ? {} : { answer: 6 }),
         } as SubmissionRecord,
@@ -346,6 +351,106 @@ describe('Pi turn projection', () => {
       ['pi:4:mcp-result', 'tool'],
       ['pi:5:artifact:file-2', 'file'],
       ['pi:6:block:0', 'text'],
+    ]);
+  });
+
+  test('deduplicates repeated receipts, tool-result-first receipts, and cross-call file artifacts', () => {
+    const artifact = {
+      ref: { kind: 'managed-file' as const, fileEntryId: 'file-shared' },
+      name: 'v1.txt',
+      mediaType: 'text/plain',
+      kind: 'created' as const,
+    };
+    const callMessage: AssistantMessage = {
+      ...call('', 2_000),
+      content: [
+        { type: 'toolCall', id: 'call-1', name: 'codemode', arguments: { code: '1' } },
+        { type: 'toolCall', id: 'call-2', name: 'write_file', arguments: { filename: 'v1.txt' } },
+      ],
+    };
+    const entries: EntryRecord[] = [
+      { id: 2, conversationId: 1, kind: 'pi.assistant', model: [callMessage] },
+      {
+        id: 3,
+        conversationId: 1,
+        kind: ToolResultEntry.kind,
+        data: { diagnostics: [] },
+        model: [
+          {
+            role: 'toolResult',
+            toolCallId: 'call-1',
+            toolName: 'codemode',
+            content: [{ type: 'text', text: 'ok' }],
+            details: {
+              kind: 'cherry.tool-result',
+              ref: { source: 'builtin', capabilityId: 'run_js' },
+              providerName: 'codemode',
+              displayName: 'Run JS',
+              output: { value: { output: 'ok' }, artifacts: [artifact] },
+            },
+            isError: false,
+            timestamp: 2_100,
+          },
+        ],
+      },
+      {
+        id: 4,
+        conversationId: 1,
+        kind: PiCodemodeArtifactsEntry.kind,
+        data: {
+          callId: 'call-1',
+          artifacts: [
+            { ...artifact, name: 'v2.txt' },
+            { ...artifact, name: 'v3.txt' },
+          ],
+        },
+      },
+      {
+        id: 5,
+        conversationId: 1,
+        kind: ToolResultEntry.kind,
+        data: { diagnostics: [] },
+        model: [
+          {
+            role: 'toolResult',
+            toolCallId: 'call-2',
+            toolName: 'write_file',
+            content: [{ type: 'text', text: 'written' }],
+            details: {
+              kind: 'cherry.tool-result',
+              ref: { source: 'builtin', capabilityId: 'write_file' },
+              providerName: 'write_file',
+              displayName: 'Write file',
+              output: {
+                value: { ok: true },
+                artifacts: [{ ...artifact, name: 'final.txt', mediaType: 'text/markdown' }],
+              },
+            },
+            isError: false,
+            timestamp: 2_200,
+          },
+        ],
+      },
+    ] as unknown as EntryRecord[];
+
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      active: true,
+      record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+      entries,
+    });
+
+    const fileParts = turn.parts.filter((part) => part.type === 'file');
+    expect(fileParts).toEqual([
+      {
+        id: 'pi:3:artifact:file-shared',
+        type: 'file',
+        ref: artifact.ref,
+        name: 'final.txt',
+        mediaType: 'text/markdown',
+        purpose: 'artifact',
+      },
     ]);
   });
 
