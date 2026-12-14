@@ -17,3 +17,8 @@ export const generativeUI = {
 } as const;
 
 export type GenerativeComponent = keyof typeof generativeUI;
+
+export const generativeUIExample = `root = Card("Travel budget", [days, total])
+$days = 3
+days = Slider("Days", $days, 1, 14)
+total = Metric("Total (USD)", 90 * $days)`;

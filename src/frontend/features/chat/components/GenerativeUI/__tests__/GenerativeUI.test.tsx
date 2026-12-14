@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { generativeUI } from '@/shared/data/types/generativeUI';
+import { generativeUI, generativeUIExample } from '@/shared/data/types/generativeUI';
 
 import { GenerativeUI } from '..';
 import { components } from '../library';
@@ -121,4 +121,10 @@ test.each([
   expect(readProgram(source)).toBeNull();
   mount(source);
   expect(renderer.toJSON()).toBe('Original');
+});
+
+test('the exact example offered to the model is executable', () => {
+  const root = mount(generativeUIExample);
+  act(() => root.findByType('Slider').props.onValueChange(7));
+  expect(root.findByType('Result').props.children).toBe(630);
 });
