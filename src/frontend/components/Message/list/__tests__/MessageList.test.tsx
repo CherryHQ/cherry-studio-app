@@ -207,6 +207,7 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
 
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+  scheduleOnUI: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
@@ -769,6 +770,35 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListMounts).toBe(2);
   });
 
+  test('follows the new conversation without waiting for the previous scroll to finish', async () => {
+    let finishPrevious!: () => void;
+    mockListScrollToEnd.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishPrevious = resolve;
+        }),
+    );
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('first', 'assistant')])} />);
+    });
+    await loadList();
+    act(() => {
+      renderer?.update(
+        <MessageList {...listProps([createMessage('second', 'assistant')], { dataKey: 'next' })} />,
+      );
+    });
+    await loadList();
+    mockListState.contentLength = 1_200;
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
+    act(flushAnimationFrames);
+    act(flushAnimatedReactions);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 800, false);
+
+    requestAnimationFrameSpy.mockClear();
+    await act(async () => finishPrevious());
+    expect(requestAnimationFrameSpy).not.toHaveBeenCalled();
+  });
+
   test('reveals a settled empty window without onLoad or an explicit target success', async () => {
     const onReady = jest.fn();
     const onTargetRestored = jest.fn();
@@ -1036,14 +1066,21 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
 
     mockListState.contentLength = 1_080;
-    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_000));
+    requestAnimationFrameSpy.mockClear();
+    act(() => {
+      mockLatestListProps?.onContentSizeChange?.(390, 950);
+      mockLatestListProps?.onContentSizeChange?.(390, 1_000);
+    });
+    expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(1);
     act(flushAnimationFrames);
     act(flushAnimatedReactions);
     expect(mockScrollTo).toHaveBeenLastCalledWith(expect.anything(), 0, 680, false);
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
 
     mockScrollTo.mockClear();
+    requestAnimationFrameSpy.mockClear();
     act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_000));
+    expect(requestAnimationFrameSpy).not.toHaveBeenCalled();
     act(flushAnimationFrames);
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
 
@@ -1056,6 +1093,25 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockScrollTo).not.toHaveBeenCalled();
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+  });
+
+  test('does not rewind when the visible offset has already reached the measured edge', async () => {
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('answer', 'assistant')])} />);
+    });
+    await loadList();
+    mockListScrollToEnd.mockClear();
+    // The native scroll event can reach the UI before the list updates its JS snapshot.
+    mockListState.contentLength = 1_200;
+    mockListState.scroll = 500;
+    act(() => {
+      mockLatestListProps?.sharedValues?.scrollOffset.set(800);
+      mockLatestListProps?.onContentSizeChange?.(390, 1_200);
+      flushAnimationFrames();
+      flushAnimatedReactions();
+    });
+    expect(mockScrollTo).not.toHaveBeenCalled();
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
   });
 
   test('keeps following a final burst larger than the viewport after a pause', async () => {
