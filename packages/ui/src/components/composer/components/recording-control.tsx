@@ -47,7 +47,7 @@ function Status({ label, elapsed, testID }: { label: string; elapsed?: string; t
         {label}
       </Typography.Body>
       {listening ? (
-        <Typography.Body format="numeric" tone="subtle">
+        <Typography.Body format="numeric" tone="muted">
           {elapsed}
         </Typography.Body>
       ) : null}
@@ -88,6 +88,7 @@ function RecordingButton({
   label,
   state,
   level,
+  occluded = false,
   onStart,
   onStop,
   testID,
@@ -96,6 +97,7 @@ function RecordingButton({
   label: string;
   state: RecordingState;
   level: SharedValue<number>;
+  occluded?: boolean;
   onStart: () => void;
   onStop: () => void;
   testID?: string;
@@ -107,8 +109,9 @@ function RecordingButton({
 
   // Motion: while listening, the disc breathes with the input level so speaking is visibly heard.
   // It follows each level sample and settles to full size when dictation ends; with reduced motion
-  // it stays still and the finish glyph alone marks listening.
+  // or when covered by the full-screen voice overlay, it stays still.
   const discStyle = useAnimatedStyle(() => {
+    if (occluded) return { transform: [{ scale: 1 }] };
     const target =
       state === 'listening' && !reducedMotion
         ? QUIET_SCALE + Math.min(1, level.get()) * (1 - QUIET_SCALE)
@@ -143,13 +146,13 @@ function RecordingButton({
         className="size-7.25 items-center justify-center rounded-full bg-foreground"
         style={discStyle}
       >
-        {state === 'finishing' ? (
+        {!occluded && state === 'finishing' ? (
           <Spinner
             color={typeof glyphColor === 'string' ? glyphColor : undefined}
             size="sm"
             testID={busyTestID}
           />
-        ) : isActive ? (
+        ) : !occluded && isActive ? (
           <CheckIcon className="size-4.25 text-background" />
         ) : (
           <MicIcon className="size-4.25 text-background" />

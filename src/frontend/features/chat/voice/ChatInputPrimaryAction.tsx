@@ -19,11 +19,13 @@ type Dictation = ReturnType<typeof useDictation>;
 export function ChatInputPrimaryAction({
   canDictate,
   dictation,
+  occluded = false,
   send,
   streaming,
 }: {
   canDictate: boolean;
   dictation: Dictation;
+  occluded?: boolean;
   send: ReactNode;
   streaming: boolean;
 }) {
@@ -41,6 +43,7 @@ export function ChatInputPrimaryAction({
           label={t(dictation.state === 'idle' ? 'voice.dictation.start' : 'voice.dictation.stop')}
           state={dictation.state}
           level={dictation.level}
+          occluded={occluded}
           onStart={dictation.start}
           onStop={dictation.stop}
           testID="chat-composer-dictation"

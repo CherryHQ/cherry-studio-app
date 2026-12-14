@@ -549,3 +549,15 @@ export type { SignInPageProps } from './first-use/sign-in-page';
 export { ProgressPage } from './progress/progress-page';
 export type { ProgressPageProps } from './progress/progress-page';
 export { NavigationFrame } from './navigation-dock/frame';
+export { VoiceVisualizer } from './voice-visualizer';
+export type {
+  VoiceVisualColorScheme,
+  VoiceVisualizerBackdropProps,
+  VoiceVisualizerOverlayProps,
+  VoiceVisualizerProps,
+  VoiceVisualizerStageProps,
+  VoiceVisualPhase,
+  VoiceVisualPlacement,
+  VoiceVisualRendererProps,
+  VoiceVisualTokens,
+} from './voice-visualizer';
