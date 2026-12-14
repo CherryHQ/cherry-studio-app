@@ -3,6 +3,7 @@ import { Surface } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Platform, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
+import { useResolveClassNames } from 'uniwind';
 
 import { useAccount } from '@/frontend/appShell/account';
 import {
@@ -15,6 +16,7 @@ import { appSidebar } from '@/frontend/utils/constants';
 
 export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
+  const buttonStyle = useResolveClassNames('flex-row items-center justify-center gap-1.5 px-3.5');
   const { state: account } = useAccount();
   const { state: cloud } = useCloud();
   const { isSubscribed } = selectCloudSubscriptionSummary(cloud, {
@@ -40,13 +42,9 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
           disabled={disabled}
           onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
           style={({ pressed }) => ({
-            alignItems: 'center',
-            flexDirection: 'row',
-            gap: 6,
+            ...buttonStyle,
             height: appSidebar.dockHeight,
-            justifyContent: 'center',
             opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-            paddingHorizontal: 14,
           })}
           testID="sidebar-subscription"
         >

@@ -322,7 +322,7 @@ function PaintingSettingsRootPage({
 
   return (
     <ScrollView
-      contentContainerStyle={styles.rootContent}
+      contentContainerClassName="gap-2 pt-3 pb-6"
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
@@ -805,10 +805,10 @@ function RatioStrip({
                         ? 'rounded-sm bg-foreground'
                         : 'rounded-sm border border-foreground/25 bg-foreground/10'
                       : isSelected
-                        ? 'rounded-sm border-2 border-foreground'
-                        : 'rounded-sm border border-foreground/40'
+                        ? 'size-6 rounded-sm border-2 border-dashed border-foreground'
+                        : 'size-6 rounded-sm border border-dashed border-foreground/40'
                   }
-                  style={ratio ? ratioShapeSize(ratio, 24 * 24, 34) : styles.dashedShape}
+                  style={ratio ? ratioShapeSize(ratio, 24 * 24, 34) : undefined}
                 />
               </View>
               <View className="items-center">
@@ -871,7 +871,7 @@ function EnumSelectionPage({
 
   return (
     <ScrollView
-      contentContainerStyle={styles.selectionContent}
+      contentContainerClassName="pt-2 pb-6"
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       testID={`painting-setting-options-${field.key}`}
@@ -954,7 +954,7 @@ function CustomSizeSubpage({
   };
   return (
     <ScrollView
-      contentContainerStyle={styles.editorContent}
+      contentContainerClassName="gap-4 p-6"
       keyboardShouldPersistTaps="handled"
       testID="painting-setting-custom-size-page"
     >
@@ -1009,7 +1009,7 @@ function TextEditSubpage({
   const multiline = field.spec.multiline;
   return (
     <ScrollView
-      contentContainerStyle={styles.editorContent}
+      contentContainerClassName="gap-4 p-6"
       keyboardShouldPersistTaps="handled"
       testID={`painting-setting-text-page-${field.key}`}
     >
@@ -1141,9 +1141,5 @@ function hasInvalidFields(subset: readonly ImageParamField[], values: ImageParam
 }
 
 const styles = StyleSheet.create({
-  dashedShape: { borderStyle: 'dashed', height: 24, width: 24 },
-  editorContent: { gap: 16, padding: PAGE_INSET },
   ratioContent: { gap: RATIO_GAP, paddingHorizontal: PAGE_INSET },
-  rootContent: { gap: 8, paddingBottom: 24, paddingTop: 12 },
-  selectionContent: { paddingBottom: 24, paddingTop: 8 },
 });

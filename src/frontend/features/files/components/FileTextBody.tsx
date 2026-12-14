@@ -1,13 +1,15 @@
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { splitTextBlocks, type TextBlockLimits } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames } from 'uniwind';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 
-const pagePadding = 16;
+const READABLE_COLUMN = 'w-full max-w-[720px] self-center';
 // A native text view lays out and draws its whole block, so a large file is read through bounded
 // blocks that mount only near the viewport. Source rows continue past 240 characters so a block
 // stays a few screens wide.
@@ -38,11 +40,11 @@ export function FileTextBody({
 }
 
 function MarkdownBody({ bottomInset, text }: TextBodyProps) {
-  const contentContainerStyle = usePageContentStyle(pagePadding, bottomInset);
+  const contentContainerStyle = usePageContentStyle(layoutSpacing.pageGutter, bottomInset);
 
   return (
     <ScrollView className="flex-1" contentContainerStyle={contentContainerStyle}>
-      <View className="mx-auto w-full max-w-[720px]">
+      <View className={READABLE_COLUMN}>
         <MarkdownText markdown={text} selectable={false} />
       </View>
     </ScrollView>
@@ -50,8 +52,9 @@ function MarkdownBody({ bottomInset, text }: TextBodyProps) {
 }
 
 function PlainTextBody({ bottomInset, text }: TextBodyProps) {
+  const readableColumn = useResolveClassNames(READABLE_COLUMN);
   const blocks = useMemo(() => splitTextBlocks(text), [text]);
-  const contentContainerStyle = usePageContentStyle(pagePadding, bottomInset);
+  const contentContainerStyle = usePageContentStyle(layoutSpacing.pageGutter, bottomInset);
 
   return (
     <LegendList
@@ -61,7 +64,7 @@ function PlainTextBody({ bottomInset, text }: TextBodyProps) {
       keyExtractor={blockKeyExtractor}
       recycleItems
       renderItem={renderPlainTextBlock}
-      style={[styles.list, styles.readableColumn]}
+      style={[styles.list, readableColumn]}
     />
   );
 }
@@ -84,12 +87,12 @@ function SourceTextBody({ bottomInset, text }: TextBodyProps) {
   const contentContainerStyle = usePageContentStyle(0, bottomInset);
 
   return (
-    <ScrollView horizontal onLayout={onLayout} style={styles.list}>
-      <View style={{ minWidth: width, paddingHorizontal: pagePadding }}>
+    <ScrollView horizontal onLayout={onLayout} className="flex-1">
+      <View style={{ minWidth: width, paddingHorizontal: layoutSpacing.pageGutter }}>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={styles.ruler}
+          className="h-0 overflow-hidden opacity-0"
         >
           <Text className="font-mono text-base" numberOfLines={1}>
             {longestRow}
@@ -112,9 +115,9 @@ function SourceTextBody({ bottomInset, text }: TextBodyProps) {
 function usePageContentStyle(paddingHorizontal: number, bottomInset: number) {
   return useMemo(
     () => ({
-      paddingBottom: bottomInset + pagePadding,
+      paddingBottom: bottomInset + layoutSpacing.pageGutter,
       paddingHorizontal,
-      paddingTop: pagePadding,
+      paddingTop: layoutSpacing.pageGutter,
     }),
     [bottomInset, paddingHorizontal],
   );
@@ -142,6 +145,4 @@ function renderSourceBlock({ item }: LegendListRenderItemProps<string>) {
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
-  readableColumn: { alignSelf: 'center', maxWidth: 720, width: '100%' },
-  ruler: { height: 0, opacity: 0, overflow: 'hidden' },
 });

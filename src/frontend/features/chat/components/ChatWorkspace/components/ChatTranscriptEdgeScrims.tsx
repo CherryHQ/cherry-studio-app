@@ -10,7 +10,6 @@ import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 const TOP_SCRIM_GRADIENT_START = { x: 0.5, y: 0 } as const;
 const TOP_SCRIM_GRADIENT_END = { x: 0.5, y: 1 } as const;
 const TOP_SCRIM_FADE_TAIL = 18;
-const BOTTOM_FADE_HEIGHT = 28;
 const BOTTOM_COMPOSER_TOP_OVERLAP = 8;
 
 type ChatTranscriptEdgeScrimsProps = {
@@ -103,7 +102,7 @@ function ChatTranscriptEdgeScrimsContent({
           style={[styles.bottomScrim, bottomScrimStyle]}
           testID="chat-transcript-bottom-scrim"
         >
-          <View pointerEvents="none" style={styles.bottomFadeBand}>
+          <View pointerEvents="none" className="h-7">
             <EdgeScrim
               colors={bottomColors}
               end={TOP_SCRIM_GRADIENT_END}
@@ -120,9 +119,6 @@ function ChatTranscriptEdgeScrimsContent({
 }
 
 const styles = StyleSheet.create({
-  bottomFadeBand: {
-    height: BOTTOM_FADE_HEIGHT,
-  },
   bottomScrim: {
     bottom: 0,
     left: 0,

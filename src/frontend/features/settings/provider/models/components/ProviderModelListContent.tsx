@@ -183,9 +183,7 @@ export function ProviderModelListContent({
                     : 'settings.provider.models.section.painting',
                 )}
               </Text>
-              <Text className="text-foreground-tertiary text-sm" style={styles.counter}>
-                {item.count}
-              </Text>
+              <Text className="text-foreground-tertiary text-sm tabular-nums">{item.count}</Text>
             </View>
           </Sortable.Chrome>
         );
@@ -506,10 +504,6 @@ function getProviderModelListItemType(item: ProviderModelListItem) {
 const styles = StyleSheet.create({
   contentContainer: {
     flexGrow: 1,
-    paddingBottom: 96,
-  },
-  counter: {
-    fontVariant: ['tabular-nums'],
   },
   list: {
     flex: 1,

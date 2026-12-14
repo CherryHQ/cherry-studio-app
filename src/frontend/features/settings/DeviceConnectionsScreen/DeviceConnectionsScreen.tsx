@@ -4,7 +4,7 @@ import { ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
@@ -66,7 +66,7 @@ export function DeviceConnectionsScreen() {
           title={t('settings.deviceConnections.empty')}
         />
       ) : (
-        <View className="overflow-hidden rounded-2xl bg-card" style={styles.card}>
+        <View className="overflow-hidden rounded-2xl border-continuous bg-card">
           {connections.map((connection, index) => (
             <SettingsServiceRow
               id={connection.id}
@@ -89,9 +89,3 @@ export function DeviceConnectionsScreen() {
     </SettingsScrollPage>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    borderCurve: 'continuous',
-  },
-});

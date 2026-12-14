@@ -63,11 +63,10 @@ function CatalogCardSlice({ children, item }: { children: ReactNode; item: Provi
   return (
     <View
       className={cn(
-        'mx-4 overflow-hidden bg-card',
+        'mx-4 overflow-hidden border-continuous bg-card',
         item.isFirst && 'rounded-t-2xl',
         item.isLast && 'rounded-b-2xl',
       )}
-      style={styles.cardSlice}
     >
       {item.isFirst ? null : <SettingsGroupedSeparator />}
       {children}
@@ -397,9 +396,6 @@ export function ProviderCatalogContent({
 }
 
 const styles = StyleSheet.create({
-  cardSlice: {
-    borderCurve: 'continuous',
-  },
   list: {
     flex: 1,
   },

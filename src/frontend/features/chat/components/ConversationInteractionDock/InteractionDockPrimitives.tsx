@@ -8,7 +8,12 @@ import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import { BackgroundPressExclusion, Button, Input, Surface } from '@cherrystudio/ui/components';
-import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '@cherrystudio/ui/layout';
+import {
+  computeKeyboardLift,
+  KEYBOARD_CLEARANCE_GAP,
+  SHEET_GEOMETRY,
+  SHEET_SURFACE_STYLE,
+} from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -24,15 +29,7 @@ import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalSh
 import type { DockPreviewSummary } from './dockPresentation';
 
 const TOP_CLEARANCE_OFFSET = 72;
-const TOP_CORNER_RADIUS = 32;
-const MAX_SHEET_WIDTH = 720;
 const MIN_SHEET_HEIGHT = 240;
-
-const SHEET_SURFACE_STYLE = {
-  borderCurve: 'continuous' as const,
-  borderTopLeftRadius: TOP_CORNER_RADIUS,
-  borderTopRightRadius: TOP_CORNER_RADIUS,
-};
 
 function formatDetailJson(value: unknown): string {
   try {
@@ -81,7 +78,7 @@ export function DockCardSurface({
 
   return (
     <BackgroundPressExclusion>
-      <View className="w-full self-center shadow-md" style={{ maxWidth: MAX_SHEET_WIDTH }}>
+      <View className="w-full self-center shadow-md" style={{ maxWidth: SHEET_GEOMETRY.maxWidth }}>
         <View
           className="w-full overflow-hidden rounded-b-none border-x border-t border-border bg-popover"
           style={[SHEET_SURFACE_STYLE, { maxHeight }]}

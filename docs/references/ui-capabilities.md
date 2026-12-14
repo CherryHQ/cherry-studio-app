@@ -105,6 +105,7 @@ class maps when a container already owns its view. For numeric styles, `layoutSp
 | Horizontal page gutters and optional fill | `PageContainer`, `PAGE_GUTTER_CLASSES` |
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
 | Numeric gaps, gutters, and list padding for native styles and safe-area calculations | `layoutSpacing` |
+| Shared maximum width and continuous top corners for sheets and docks | `SHEET_GEOMETRY`, `SHEET_SURFACE_STYLE` |
 | Keyboard lift and default clearance for sheets and docks | `computeKeyboardLift`, `KEYBOARD_CLEARANCE_GAP` |
 
 ## Motion
@@ -171,7 +172,14 @@ and success, warning, or error for a confirmed outcome.
 - `cherry-ui/no-arbitrary-spacing-radius` rejects bracket values for padding, margin, gap, and
   radius in static `className` and `cn(...)` text under `src/`. Use the
   [spacing and radius scales](../../DESIGN.md#shape-and-spacing) and [Layout](#layout).
-- `cherry-ui/no-numeric-border-radius` checks style literals in `src/app`, `src/frontend`, and
+- `cherry-ui/no-static-inline-style` checks product layout literals, continuous corners and
+  tabular numbers in style props and style sheets. Use `className` and `contentContainerClassName`.
+  Keep measured values, animated styles and shared layout calculations in JavaScript.
+- `cherry-ui/no-raw-black-white` checks product and CherryUI color utilities. Prefer semantic
+  colors or `constant-black` and `constant-white` over uncontrolled backgrounds.
+- Use `useSafeAreaInsets()` from `react-native-safe-area-context` with layout classes or styles.
+  Product code cannot import `SafeAreaView` from either React Native or the safe-area package.
+- `cherry-ui/no-numeric-border-radius` checks style literals and local numeric constants in `src/app`, `src/frontend`, and
   `packages/ui/src`. It covers `borderRadius`, all four physical corners (such as
   `borderTopLeftRadius`), and all four logical corners (such as `borderStartEndRadius`).
   The rule permits `0` and `9999`. Use `rounded-*` classes or `useResolveClassNames(...)` for

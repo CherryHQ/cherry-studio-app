@@ -564,11 +564,10 @@ function AgentSortableSlice({
   return (
     <View
       className={cn(
-        'overflow-hidden bg-card',
+        'overflow-hidden border-continuous bg-card',
         isFirst && 'rounded-t-2xl',
         isLast && 'rounded-b-2xl',
       )}
-      style={styles.cardSlice}
     >
       {isFirst ? null : <View className="mx-4 h-px bg-border" />}
       <AgentListRow
@@ -678,6 +677,5 @@ const AgentListRow = withResourcePolicy(
 );
 
 const styles = StyleSheet.create({
-  cardSlice: { borderCurve: 'continuous' },
   list: { flex: 1 },
 });

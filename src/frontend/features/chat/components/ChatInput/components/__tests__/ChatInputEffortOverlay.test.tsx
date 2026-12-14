@@ -774,8 +774,8 @@ describe('ChatInputEffortOverlay motion', () => {
         keyboard ? 'chat-input-effort-keyboard-backdrop' : 'chat-input-effort-backdrop',
       );
       expect(backdrop.props.pointerEvents).toBe('auto');
-      expect(style(backdrop).zIndex).toEqual(expect.any(Number));
-      expect(style(trigger).zIndex).toBeGreaterThan(style(backdrop).zIndex ?? 0);
+      expect(backdrop.props.className).toContain('z-1');
+      expect(trigger.props.className).toContain('z-3');
       close();
       expect(mockAnimation).toBe(exit);
       expect(visualState()).toEqual(frame);

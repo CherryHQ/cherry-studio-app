@@ -32,6 +32,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useResolveClassNames } from 'uniwind';
 
 import type { HistoryPosition } from '@/frontend/appShell/conversation/remote';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -40,25 +41,14 @@ import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 
 import type { ChatTurn, ChatTurnNavigator } from '../chatTurns';
 
-const DIRECTORY_WIDTH = 300;
 const MAX_LIST_HEIGHT = 300;
-const PANEL_LIMIT = { width: DIRECTORY_WIDTH, maxWidth: '100%', maxHeight: '100%' } as const;
 const SURFACE_SHRINK_STYLE = { flexShrink: 1 } as const;
 const ESTIMATED_ROW_HEIGHT = 44;
 const LOAD_MORE_ROW_HEIGHT = 48;
 const LOAD_MORE_ROW_STYLE = { height: LOAD_MORE_ROW_HEIGHT } as const;
 const LOAD_MORE_ITEM_KEY = '__chat-turn-directory-load-more__';
 const TOP_LOAD_THRESHOLD = 0.2;
-const LIST_CONTENT_STYLE = {
-  paddingTop: 6,
-  paddingBottom: 10,
-  paddingLeft: 8,
-  paddingRight: 12,
-} as const;
-const LIST_CONTENT_VERTICAL_PADDING =
-  LIST_CONTENT_STYLE.paddingTop + LIST_CONTENT_STYLE.paddingBottom;
 const LIST_SCROLL_INDICATOR_INSETS = { top: 4, bottom: 12, right: 0 } as const;
-const RAIL_STYLE = { gap: 4.5, width: 14 } as const;
 const TRIGGER_TICKS = ['t0', 't1', 't2', 't3', 't4', 't5', 't6'] as const;
 export const MAX_TRIGGER_TICKS = TRIGGER_TICKS.length;
 const TICK_MIN_WIDTH = 5.5;
@@ -67,8 +57,7 @@ const TICK_MIN_OPACITY = 0.22;
 const TICK_MAX_OPACITY = 0.68;
 const TICK_MIN_SCALE_Y = 0.75;
 const TICK_FISHEYE_RADIUS = 1.65;
-const TICK_TRACK_STYLE = { height: 2, width: TICK_MAX_WIDTH } as const;
-const TICK_BAR_STYLE = { width: TICK_MAX_WIDTH } as const;
+const TICK_WIDTH_STYLE = { width: TICK_MAX_WIDTH } as const;
 
 type TurnListItem = { kind: 'load-more' } | { kind: 'turn'; turn: ChatTurn; turnIndex: number };
 
@@ -122,10 +111,10 @@ function FisheyeTick({
   });
 
   return (
-    <View className="overflow-hidden rounded-r-full" style={TICK_TRACK_STYLE}>
+    <View className="h-0.5 overflow-hidden rounded-r-full" style={TICK_WIDTH_STYLE}>
       <Animated.View
         className="h-0.5 rounded-full bg-foreground"
-        style={[TICK_BAR_STYLE, animatedStyle]}
+        style={[TICK_WIDTH_STYLE, animatedStyle]}
         testID="chat-turn-directory-tick"
       />
     </View>
@@ -291,7 +280,7 @@ export function ChatTurnDirectory({
               onPress={open}
               testID="chat-turn-directory-trigger"
             >
-              <View className="items-end" style={RAIL_STYLE}>
+              <View className="w-3.5 items-end gap-1">
                 {TRIGGER_TICKS.slice(0, tickCount).map((id, index) => (
                   <FisheyeTick
                     count={tickCount}
@@ -454,11 +443,12 @@ function ChatTurnDirectoryList({
     }));
     return hasNextPage ? [{ kind: 'load-more' }, ...turnItems] : turnItems;
   }, [hasNextPage, rows]);
+  const contentStyle = useResolveClassNames('pt-1.5 pr-3 pb-2.5 pl-2');
+  const verticalPadding =
+    Number(contentStyle.paddingTop ?? 0) + Number(contentStyle.paddingBottom ?? 0);
   const minListHeight = Math.min(
     MAX_LIST_HEIGHT,
-    rows.length * ESTIMATED_ROW_HEIGHT +
-      LIST_CONTENT_VERTICAL_PADDING +
-      (hasNextPage ? LOAD_MORE_ROW_HEIGHT : 0),
+    rows.length * ESTIMATED_ROW_HEIGHT + verticalPadding + (hasNextPage ? LOAD_MORE_ROW_HEIGHT : 0),
   );
   const [measuredListHeight, setMeasuredListHeight] = useState<number | null>(null);
   const hasLoadedRef = useRef(false);
@@ -545,7 +535,7 @@ function ChatTurnDirectoryList({
     <LegendList
       automaticallyAdjustsScrollIndicatorInsets={false}
       className="shrink"
-      contentContainerStyle={LIST_CONTENT_STYLE}
+      contentContainerStyle={contentStyle}
       data={items}
       dataKey={listKey}
       estimatedItemSize={ESTIMATED_ROW_HEIGHT}
@@ -612,7 +602,10 @@ function ChatTurnDirectoryPanel({
   const listKey = useMemo(() => JSON.stringify(navigator.queryKey), [navigator.queryKey]);
 
   return (
-    <View className="shrink rounded-3xl shadow-md" style={PANEL_LIMIT} testID="chat-turn-directory">
+    <View
+      className="max-h-full w-75 max-w-full shrink rounded-3xl shadow-md"
+      testID="chat-turn-directory"
+    >
       <Surface
         className="shrink border border-border-subtle bg-popover"
         shape="card"
