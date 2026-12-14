@@ -11,8 +11,8 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | --- | --- | --- |
 | `components/` | `@cherrystudio/ui/components` | Controls, product primitives, and media including `Image`, `ImageProps`, and `ImageSource` |
 | `materials/` | `@cherrystudio/ui/materials` | Glass capability, surfaces, blur, and edge fades |
-| `layout/` | `@cherrystudio/ui/layout` | Page gutters and card padding |
-| `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, hooks, and transitions |
+| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, and numeric spacing |
+| `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
@@ -22,7 +22,9 @@ The app shell retains its dedicated `@cherrystudio/ui/shell` entry point.
 ## Materials
 
 Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
-edge-anchored blur. `supportsLiquidGlass()` checks both system and effect API availability.
+edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
+(`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
+`supportsLiquidGlass()` checks both system and effect API availability.
 `isLiquidGlassAvailable()` exposes the system check alone.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
@@ -66,6 +68,16 @@ import { CardContainer, PageContainer } from '@cherrystudio/ui/layout';
   <CardContainer padding="lg">{content}</CardContainer>
 </PageContainer>;
 ```
+
+For native style props and inset calculations, import `layoutSpacing` from the same entry point.
+It supplies `pageGutter`, `sheetGutter`, `compactGap`, `itemGap`, `sectionGap`, `listTopPadding`, and
+`listBottomPadding`. For example, a sheet list can use `paddingHorizontal: layoutSpacing.sheetGutter`
+and `paddingBottom: insets.bottom + layoutSpacing.listBottomPadding` without a second container.
+
+In product code, `cherry-ui/no-arbitrary-spacing-radius` checks padding, margin, gap, and radius
+classes. `cherry-ui/no-numeric-border-radius` also checks individual physical and logical corners
+in styles. See [UI enforcement](../../docs/references/ui-capabilities.md#enforcement) for scope
+and exceptions.
 
 ## Components
 
@@ -150,8 +162,10 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 <Button accessibilityLabel="Add" icon={<PlusIcon />} onPress={add} />;
 ```
 
-`Image` wraps `expo-image` with Uniwind `className` support while preserving the underlying image
-API.
+`Image` wraps `expo-image` with Uniwind `className` support. Product code imports `Image`,
+`ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. ESLint guards direct display
+imports from React Native and Expo. The preview decoder and canvas loaders have
+[narrow exceptions](../../docs/references/ui-capabilities.md#enforcement).
 
 `ImagePreviewToolbar` lays out optional `.Action` children on a continuous footer surface. Actions
 take caller-owned labels, icons and callbacks, with optional primary emphasis; icons and wrapping
@@ -452,7 +466,14 @@ untinted Liquid Glass on supported iOS versions and a 95% opaque card fill with 
 
 ```tsx
 <Surface interactive shape="pill" tone="chrome">
-  <Pressable className="size-11 items-center justify-center">...</Pressable>
+  <TactilePressable
+    accessibilityLabel={label}
+    accessibilityRole="button"
+    className="size-11 items-center justify-center"
+    onPress={onPress}
+  >
+    {icon}
+  </TactilePressable>
 </Surface>
 ```
 
@@ -557,8 +578,9 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 8-point hit slop by default so its effective touch target remains usable.
 
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
-React Native's `Pressable` outermost for `hitSlop` and accessibility. Callers style the surface
-with `contentClassName` or `contentStyle` and can override the pressed scale with `scaleTo`.
+React Native's `Pressable` outermost for `hitSlop` and accessibility. Keep placement, `active:`,
+and `disabled:` classes on `className`. Put row direction, child alignment, gaps, and the surface
+that scales in `contentClassName` or `contentStyle`. Override the pressed scale with `scaleTo`.
 Disabled controls and Reduce Motion skip scaling. Plain children get Button's `active:opacity-80`
 feedback even under Reduce Motion. Override it with `className` or pass a child function that
 uses `pressed` to provide its own feedback. `useTactilePress` and `useTactilePressScale`
@@ -1186,6 +1208,11 @@ content scrolls. `useComposerMenu().close(afterClose)` can defer a composed acti
 Import motion tokens and reusable transitions from `@cherrystudio/ui/motion`. Components exported
 by this entry point read the internal `motion/tokens.ts` directly to avoid circular imports.
 
+The [motion presets](src/motion/presets.ts) are four named exports. There is no `motionPresets`
+export. Use `fadeEnter` or `fadeFastEnter` for `entering`, `fadeExit` for `exiting`, and
+`rowLayoutTransition` for `layout`. All use `easing.settle` and `ReduceMotion.System`.
+Pass them directly to the animated view. Chaining modifiers mutates the shared builders.
+
 `Presence` mounts its children when `visible` is true (the default) and removes them when false.
 Choose `fade` (default) or `fade-scale`. Both skip transitions while the system setting is pending
 or Reduce Motion is on. For keyed replacements in a stable slot, use `MorphSlot`.
@@ -1218,7 +1245,8 @@ Components name curve and duration pairings after the gesture. This vocabulary c
 components; app-local easings remain outside it.
 
 `useLiveReducedMotion()` and `useAmbientMotion(active)` are exported from
-`@cherrystudio/ui/motion-preferences`.
+`@cherrystudio/ui/motion-preferences`. ESLint blocks direct product imports of Reanimated's
+startup snapshot `useReducedMotion` so controls can respond to preference changes while mounted.
 The ambient gate combines the live system preference with foreground app state. Callers pass their
 own visibility or activity state through `active` and supply a static presentation when it returns false.
 
@@ -1332,8 +1360,8 @@ const icon = resolveIcon(modelId, providerId) ?? resolveProviderIcon(providerId)
 const source = icon?.[theme];
 ```
 
-Call sites pass the selected source to `expo-image`. Theme switching is handled
-by choosing `light` or `dark` from the returned pair.
+Choose `light` or `dark` from the returned pair and pass the selected source to `Image` from
+`@cherrystudio/ui/components`.
 
 If a dark SVG does not exist, the generated dark WebP entry points to the light
 WebP unless the source uses `currentColor`. This keeps the API stable while still
@@ -1356,8 +1384,6 @@ paths.
 Generated icon directories are excluded from lint and format checks in
 `.oxlintrc.json` and `.oxfmtrc.json`. Run those against hand-written package
 files instead of generated icon output.
-
-The model picker and settings pages render resolver output with `expo-image`.
 
 ## Validation
 

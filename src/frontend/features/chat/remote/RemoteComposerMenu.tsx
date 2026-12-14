@@ -1,9 +1,9 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, ContentState, TactilePressable } from '@cherrystudio/ui/components';
 import { type RefObject, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
+import { ScrollView, Text, View, type ViewInstance } from 'react-native';
 
 import type { useConversationWorkspaces, WorkspaceSummary } from '@/frontend/appShell/conversation';
 
@@ -135,12 +135,13 @@ export function RemoteWorkspaceSheet({
           const label = item.kind === 'system' ? t('remoteAgent.systemWorkspace') : item.name;
           const selected = selectedWorkspace?.ref === item.ref;
           return (
-            <Pressable
+            <TactilePressable
               key={item.ref}
               accessibilityLabel={label}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected, disabled }}
-              className="min-h-14 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-40"
+              className="rounded-xl active:bg-secondary-active disabled:opacity-40"
+              contentClassName="min-h-14 flex-row items-center gap-3 px-3 py-2"
               disabled={disabled}
               onPress={() => onSelect(item)}
               testID={
@@ -158,7 +159,7 @@ export function RemoteWorkspaceSheet({
                 {label}
               </Text>
               {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
-            </Pressable>
+            </TactilePressable>
           );
         })}
         {workspaces.isLoading ? (

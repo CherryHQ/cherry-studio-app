@@ -14,11 +14,12 @@ import {
   OptionPickerBottomSheet,
   Section,
   Switch,
+  TactilePressable,
 } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 import { useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
@@ -186,10 +187,9 @@ export function FeedbackFormFields({
               label={t('settings.about.feedback.screenshot')}
               trailing={
                 <View className="flex-row items-center gap-3">
-                  <Pressable
+                  <TactilePressable
                     accessibilityLabel={t('settings.about.feedback.previewScreenshot')}
                     accessibilityRole="imagebutton"
-                    className="active:opacity-80"
                     hitSlop={6}
                     onPress={() => setPicker('screenshot')}
                     testID="feedback-preview-screenshot"
@@ -199,7 +199,7 @@ export function FeedbackFormFields({
                       contentFit="cover"
                       source={{ uri: screenshot.uri }}
                     />
-                  </Pressable>
+                  </TactilePressable>
                   <Switch
                     accessibilityLabel={t('settings.about.feedback.includeScreenshot')}
                     onValueChange={onScreenshotIncludedChange}

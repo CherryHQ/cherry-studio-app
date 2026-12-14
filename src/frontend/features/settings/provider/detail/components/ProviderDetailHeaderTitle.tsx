@@ -1,11 +1,11 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { Spinner } from '@cherrystudio/ui/components';
+import { Spinner, TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -109,7 +109,7 @@ export function ProviderDetailHeaderTitle({
   return (
     <View className="items-center justify-center">
       {canToggleConfig ? (
-        <Pressable
+        <TactilePressable
           accessibilityHint={t('settings.provider.detail.toggleConfigHint')}
           accessibilityLabel={providerName}
           accessibilityRole="button"
@@ -120,7 +120,7 @@ export function ProviderDetailHeaderTitle({
           testID="provider-detail-header-title"
         >
           {titleRow}
-        </Pressable>
+        </TactilePressable>
       ) : (
         <View
           accessibilityLabel={providerName}

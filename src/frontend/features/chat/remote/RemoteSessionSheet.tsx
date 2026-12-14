@@ -1,6 +1,11 @@
 import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  BottomSheetProvider,
+  ContentState,
+  TactilePressable,
+} from '@cherrystudio/ui/components';
 import { ambientMotion } from '@cherrystudio/ui/motion';
 import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { router, useFocusEffect, usePathname } from 'expo-router';
@@ -15,7 +20,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, Text, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
 
 import {
@@ -370,7 +375,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
   if (selection) {
     return (
       <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
-        <Pressable
+        <TactilePressable
           accessibilityLabel={t('common.cancel')}
           accessibilityRole="button"
           className="-ml-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
@@ -378,7 +383,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
           testID="remote-session-modal-close"
         >
           <XIcon className="size-6 text-foreground" />
-        </Pressable>
+        </TactilePressable>
         <Text
           accessibilityRole="header"
           className="min-w-0 flex-1 font-semibold text-base text-foreground"
@@ -427,7 +432,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
         </View>
       </View>
       {expandTarget && onExpand ? (
-        <Pressable
+        <TactilePressable
           accessibilityLabel={t('desktopDispatch.modal.expand')}
           accessibilityRole="button"
           className="-mr-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
@@ -435,7 +440,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
           testID="remote-session-modal-expand"
         >
           <Maximize2Icon className="size-5 text-foreground" />
-        </Pressable>
+        </TactilePressable>
       ) : null}
     </View>
   );
