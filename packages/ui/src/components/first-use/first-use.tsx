@@ -22,10 +22,10 @@ import { Typography } from '../typography';
 import {
   OnboardingButton,
   OnboardingChoice,
+  OnboardingConsent,
   OnboardingField,
-  OnboardingLink,
   OnboardingMessage,
-  OnboardingOption,
+  OnboardingQuietActions,
 } from './controls';
 import {
   LOGO_ASPECT_RATIO,
@@ -61,7 +61,6 @@ export type FirstUseProps = {
   children?: ReactNode;
   description?: string;
   footer?: ReactNode;
-  headerAction?: ReactNode;
   back?: { onPress: () => void; label: string; testID?: string };
   brandName: string;
   startupCoverVisible: boolean;
@@ -80,7 +79,6 @@ function Page({
   children,
   description,
   footer,
-  headerAction,
   back,
   brandName,
   startupCoverVisible,
@@ -170,7 +168,12 @@ function Page({
         {title}
       </Text>
       {description ? (
-        <Text className={`text-base text-muted-foreground${welcome ? ' text-center' : ''}`}>
+        <Text
+          className={cn(
+            'text-base text-muted-foreground',
+            welcome && 'max-w-75 self-center text-center',
+          )}
+        >
           {description}
         </Text>
       ) : null}
@@ -185,12 +188,7 @@ function Page({
     >
       <View className="flex-1 bg-background" style={{ paddingTop: insets.top }} testID={testID}>
         <ContentStack ref={root} size="fill" onLayout={measure}>
-          <View
-            className={cn(
-              'flex-row items-center justify-between px-6 py-3',
-              welcome ? 'min-h-20' : 'min-h-16',
-            )}
-          >
+          <View className="min-h-16 flex-row items-center justify-between px-6 py-3">
             <Inline gap="item">
               <View
                 ref={dock}
@@ -201,14 +199,11 @@ function Page({
               </View>
               {!welcome ? <Typography.Heading>{brandName}</Typography.Heading> : null}
             </Inline>
-            {!welcome ? (
+            {!welcome && back ? (
               <ContentStack size="compress">
-                {headerAction ??
-                  (back ? (
-                    <Button onPress={back.onPress} size="sm" variant="ghost" testID={back.testID}>
-                      {back.label}
-                    </Button>
-                  ) : null)}
+                <Button onPress={back.onPress} size="sm" variant="ghost" testID={back.testID}>
+                  {back.label}
+                </Button>
               </ContentStack>
             ) : null}
           </View>
@@ -253,7 +248,7 @@ function Page({
               automaticallyAdjustKeyboardInsets={false}
               contentContainerClassName={
                 welcome
-                  ? 'flex-grow justify-center gap-8 px-6 pt-12 pb-52'
+                  ? 'flex-grow justify-center gap-7 px-6 pt-4 pb-10'
                   : 'flex-grow gap-6 px-6 pt-6 pb-6'
               }
               keyboardDismissMode="on-drag"
@@ -309,8 +304,8 @@ export const FirstUse = Object.assign(Page, {
   Group,
   Button: OnboardingButton,
   Choice: OnboardingChoice,
+  Consent: OnboardingConsent,
   Field: OnboardingField,
-  Link: OnboardingLink,
   Message: OnboardingMessage,
-  Option: OnboardingOption,
+  QuietActions: OnboardingQuietActions,
 });

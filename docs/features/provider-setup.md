@@ -6,7 +6,7 @@ and adding or editing individual models (including pricing and purpose tabs).
 ## User Entry
 
 - From Sidebar (`testID:sidebar`) -> Settings (`testID:sidebar-settings`) -> Providers
-  (`testID:provider-list`), or from onboarding model source (`testID:onboarding-connect`).
+  (`testID:provider-list`), or from onboarding login (`testID:onboarding-use-own-provider`).
 - Catalog screen: `testID:provider-catalog-entry-custom`, `testID:provider-catalog-custom`, and
   onboarding variants `testID:onboarding-provider-show-all`, `testID:onboarding-provider-custom`.
 - Provider detail & configuration:
