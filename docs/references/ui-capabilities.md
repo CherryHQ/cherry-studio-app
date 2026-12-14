@@ -12,6 +12,9 @@ imports here remain available alongside the dedicated entry points below.
 | Use case | Public exports |
 | --- | --- |
 | Buttons and actions | `Button` |
+| Fixed primary action with a disabled hint and safe bottom edge | `PageAction` |
+| Responsive entry, mark, preview and virtual list | `Catalog` |
+| Draggable, multi-line tiles with safe gutters and empty state | `ShortcutGrid` |
 | Custom press surface with shared press scale and recovery | `TactilePressable` |
 | Press handlers with an animated style or shared scale value | `useTactilePress`, `useTactilePressScale` |
 | In-place content swap keyed by state | `MorphSlot` |
@@ -20,19 +23,25 @@ imports here remain available alongside the dedicated entry points below.
 | Check or radio selection marks | `SelectionIndicator` |
 | Single selection in cards and custom layouts | `RadioGroup` |
 | Native-adapted on/off control | `Switch` |
-| Adjustable values | `Slider` |
-| Field input and field text state | `Input`, `useFieldText` |
+| Adjustable values and bounded discrete steps | `Slider`, `Stepper` |
+| Field input, numeric draft entry and field text state | `Input`, `NumericInput`, `useFieldText` |
 | Labeled text fields and validation | `TextField` |
 | Embedded search field (use the app’s `InlineSearch` for screen-level search) | `SearchField` |
 | Labeled option selection | `SelectField` |
 | Controlled calendar range | `DateRangePicker` |
-| Groups and settings rows | `Section` |
+| Groups, identity rows, virtualized section slices and dividers | `Section` |
+| Compact, wrapped or overview label/value pairs | `ValueRow` |
+| Inert annotations, icon marks and positive status labels | `Badge` |
 | Scalable body and compact text, descriptions, captions, headings, and titles with semantic tone and fitting | `Typography` |
 | Surface shape and tone (also in Materials) | `Surface` |
 | Horizontal navigation among peer views | `Tabs` |
 | Floating bottom navigation and its geometry | `BottomTabBar`, `BOTTOM_TAB_BAR_PILL_HEIGHT`, `BOTTOM_TAB_BAR_PILL_WIDTH`, `BOTTOM_TAB_BAR_ROW_HEIGHT` |
 | Path navigation | `Breadcrumbs` |
 | Sheet, host, and bounds for constrained layouts | `BottomSheet`, `BottomSheetProvider`, `BottomSheetBoundsProvider` |
+| Search placement, filters, grouped choices, results and edit actions | `Picker`, `IdentityChoice` |
+| Overlay focus, dismissal, expansion and interrupted search reset | `useOverlayPickerSheet`, `useSearchablePickerSheet` |
+| Scrollable section index with press-and-hold preview and adjustable accessibility actions | `IndexRail` |
+| Tool tiles, disclosure actions and read-only metadata in a sheet | `ActionList` |
 | Option selection in a sheet | `OptionPickerBottomSheet` |
 | Icon selection in a sheet | `IconPickerBottomSheet` |
 | Declarative blocking dialog | `Dialog` |
@@ -65,6 +74,10 @@ imports here remain available alongside the dedicated entry points below.
 | Inline attachment and file preview, plugins, and native open | `FileAttachmentPreview`, `FilePreview`, `FilePreviewPluginProvider`, `openFilePreview` |
 | Small ordered preview stack | `CardStack` |
 | Locked control marking, grouping, and appearance | `LockedMark`, `LockedTrigger`, `LockedGroup`, `LockedGroupSlice`, `LockedAppearanceProvider`, `useIsInLockedGroup` |
+| Progress with a known value or indeterminate phase, and a compact completed-work track | `ProgressBar`, `ProgressTrack` |
+| Resource use with a bounded arc and an independently formatted value | `CapacityMeter` |
+| Active, paused and recording indicators | `PlaybackWaveform`, `ActivityDot` |
+| Decorative scenes, advisory text and recoverable errors | `EmptyIllustration`, `NoticeLine`, `RecoveryNotice` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -109,6 +122,10 @@ for measurements and native styles.
 | Use case | Public exports |
 | --- | --- |
 | Vertical groups and horizontal rows with shared gaps, alignment, wrapping, and available-space constraints | `ContentStack`, `Inline` |
+| Reading column and available-width threshold with horizontal safe areas | `ReadingFrame`, `useReadingWidthConstrained` |
+| Scrolling page with optional persistent chrome, gap and fill | `ScrollPage` |
+| Keyboard-aware form with optional header and fixed actions | `KeyboardForm` |
+| Pair of equally wide actions | `ActionRow` |
 | Horizontal page gutters, optional fill and centered content width | `PageContainer`, `PAGE_GUTTER_CLASSES` |
 | Full-width columns with semantic maximum widths and matching numeric limits | `CONTENT_WIDTH_CLASSES`, `layoutWidths` |
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
@@ -167,6 +184,12 @@ and success, warning, or error for a confirmed outcome.
 | --- | --- |
 | Trigger a haptic from a semantic intent value | `triggerHaptic` |
 | Call a named semantic haptic directly, such as `haptics.selection()` | `haptics` |
+
+## Theme values
+
+Import `useThemeColor` and `ThemeColorName` from `@cherrystudio/ui/utils` for native color
+inputs such as SVG strokes. Token names come from the design contract. Prefer semantic props
+when a component already owns the color.
 
 ## Enforcement
 

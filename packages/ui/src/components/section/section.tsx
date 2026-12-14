@@ -17,8 +17,11 @@ import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from '../switch/switch-indicator';
+import { Typography } from '../typography';
+import { SectionListHeader, SectionSeparator, SectionSlice } from './section-list';
 import type {
   SectionHeaderProps,
+  SectionIdentityItemProps,
   SectionItemDensity,
   SectionItemProps,
   SectionProps,
@@ -211,6 +214,44 @@ function SectionItem({
   );
 }
 
+/** Accessory content is inert. A caller with a badge or status supplies its spoken meaning. */
+function SectionIdentityItem({
+  accessibilityLabel,
+  description,
+  label,
+  labelAccessory,
+  prominence = 'default',
+  ...props
+}: SectionIdentityItemProps & SectionItemPressProps) {
+  const strong = prominence === 'strong';
+  return (
+    <SectionItem
+      {...props}
+      accessibilityLabel={accessibilityLabel ?? [label, description].filter(Boolean).join(', ')}
+      description={
+        description ? (
+          <Typography.Description numberOfLines={1} tone={strong ? undefined : 'subtle'}>
+            {description}
+          </Typography.Description>
+        ) : undefined
+      }
+      label={
+        <View className="min-w-0 flex-row items-center gap-2">
+          <Typography.Body
+            className="min-w-0"
+            emphasis={strong ? 'medium' : undefined}
+            fit="shrink"
+            numberOfLines={1}
+          >
+            {label}
+          </Typography.Body>
+          {labelAccessory}
+        </View>
+      }
+    />
+  );
+}
+
 function SectionRadioItem({ onPressedChange, selected, ...props }: InternalSectionRadioItemProps) {
   return (
     <SectionItem
@@ -307,6 +348,7 @@ function isSectionItemElement(
       | InternalSectionSwitchItemProps
     >(child) &&
     (child.type === SectionItem ||
+      child.type === SectionIdentityItem ||
       child.type === SectionRadioItem ||
       child.type === SectionSelectItem ||
       child.type === SectionSwitchItem ||
@@ -369,13 +411,9 @@ function SectionRoot({
           return (
             <Fragment key={key}>
               {variant === 'grouped' && index > 0 ? (
-                <View
-                  className={cn(
-                    hasLeading ? 'ml-11 mr-3' : 'mx-3',
-                    'h-px bg-border',
-                    (pressedIndex === index || pressedIndex === index - 1) && 'opacity-0',
-                  )}
-                  testID="section-separator"
+                <SectionSeparator
+                  hidden={pressedIndex === index || pressedIndex === index - 1}
+                  inset={hasLeading ? 'leading' : 'content'}
                 />
               ) : null}
               {isSectionItemElement(row)
@@ -403,13 +441,18 @@ function SectionRoot({
 SectionRoot.displayName = 'Section';
 SectionHeader.displayName = 'Section.Header';
 SectionItem.displayName = 'Section.Item';
+SectionIdentityItem.displayName = 'Section.IdentityItem';
 SectionRadioItem.displayName = 'Section.RadioItem';
 SectionSelectItem.displayName = 'Section.SelectItem';
 SectionSwitchItem.displayName = 'Section.SwitchItem';
 
 export const Section = Object.assign(SectionRoot, {
   Header: SectionHeader,
+  IdentityItem: SectionIdentityItem,
   Item: SectionItem,
+  ListHeader: SectionListHeader,
+  Separator: SectionSeparator,
+  Slice: SectionSlice,
   RadioItem: SectionRadioItem,
   SelectItem: SectionSelectItem,
   SwitchItem: SectionSwitchItem,

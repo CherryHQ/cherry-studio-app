@@ -8,6 +8,7 @@ const tones = {
   muted: 'text-muted-foreground',
   subtle: 'text-foreground-tertiary',
   error: 'text-error',
+  success: 'text-success',
   warning: 'text-warning',
   destructive: 'text-destructive',
   link: 'text-link',

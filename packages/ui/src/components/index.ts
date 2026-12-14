@@ -47,8 +47,21 @@ export type {
   ButtonSize,
   ButtonVariant,
 } from './button';
+export { PageAction } from './button/page-action';
+export type { PageActionProps } from './button/page-action';
 export { CardStack } from './card-stack';
 export type { CardStackProps } from './card-stack';
+export { Badge } from './chip/badge';
+export type { BadgeProps, BadgeIconProps, BadgeStatusProps } from './chip/badge';
+export { Catalog } from './catalog/catalog';
+export type { CatalogLibraryProps, CatalogLibraryItemProps } from './catalog/library';
+export type {
+  CatalogBrowseProps,
+  CatalogEntryProps,
+  CatalogListProps,
+  CatalogMarkProps,
+  CatalogPreviewProps,
+} from './catalog/catalog';
 export { Chip } from './chip';
 export type { ChipLabelProps, ChipRemovableProps, ChipSelectableProps, ChipTagProps } from './chip';
 export {
@@ -115,6 +128,11 @@ export type {
   FilePreviewTransfer,
   FilePreviewVariant,
 } from './file-preview';
+export { ActionList } from './menu/action-list';
+export { IdentityChoice } from './picker/identity-choice';
+export type { IdentityChoiceProps } from './picker/identity-choice';
+export { IndexRail } from './index-rail/index-rail';
+export type { IndexRailProps } from './index-rail/index-rail';
 export { IconPickerBottomSheet } from './icon-picker-bottom-sheet';
 export type {
   IconPickerBottomSheetProps,
@@ -129,6 +147,8 @@ export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
 export { ImagePreviewToolbar } from './image-preview-toolbar';
 export { AnchoredInfoPopover, InfoPopover } from './info-popover';
 export type { InfoPopoverAnchor, InfoPopoverProps } from './info-popover';
+export { NumericInput } from './input/numeric-input';
+export type { NumericInputProps } from './input/numeric-input';
 export { Input, useFieldText } from './input';
 export type {
   InputAutoCapitalize,
@@ -201,6 +221,18 @@ export type {
 } from './message-part';
 export { MorphSlot } from './morph-slot';
 export type { MorphSlotProps } from './morph-slot';
+export { Picker } from './picker/picker';
+export type {
+  PickerChoiceProps,
+  PickerGroupProps,
+  PickerOptionProps,
+  PickerResultProps,
+  PickerSearchProps,
+} from './picker/picker';
+export { useOverlayPickerSheet } from './picker/use-overlay-picker-sheet';
+export type { OverlayPickerSheetProps } from './picker/use-overlay-picker-sheet';
+export { useSearchablePickerSheet } from './picker/use-searchable-picker-sheet';
+export type { SearchablePickerSheetProps } from './picker/use-searchable-picker-sheet';
 export { OptionPickerBottomSheet } from './option-picker-bottom-sheet';
 export type {
   OptionPickerBottomSheetProps,
@@ -244,6 +276,10 @@ export type { SelectionIndicatorProps, SelectionIndicatorVariant } from './selec
 export { Section } from './section';
 export type {
   SectionHeaderProps,
+  SectionIdentityItemProps,
+  SectionListHeaderProps,
+  SectionSeparatorProps,
+  SectionSliceProps,
   SectionItemComponent,
   SectionItemDensity,
   SectionItemPressProps,
@@ -256,10 +292,14 @@ export type {
 } from './section';
 export { ShimmerText } from './shimmer-text';
 export type { ShimmerTextProps } from './shimmer-text';
+export { ShortcutGrid } from './shortcut-grid/shortcut-grid';
+export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid/shortcut-grid';
 export { Skeleton } from './skeleton';
 export type { SkeletonAnimation, SkeletonAnimationContextValue, SkeletonProps } from './skeleton';
 export { SlideToConfirm } from './slide-to-confirm';
 export type { SlideToConfirmProps } from './slide-to-confirm';
+export { Stepper } from './slider/stepper';
+export type { StepperProps } from './slider/stepper';
 export { Slider } from './slider';
 export type { SliderProps } from './slider';
 export {
@@ -313,5 +353,23 @@ export type {
 } from './text-field';
 export { Toast, useToast } from './toast';
 export type { ToastController, ToastProviderProps, ToastShowOptions, ToastVariant } from './toast';
+export { ValueRow } from './section/value-row';
+export type { ValueRowProps } from './section/value-row';
 export { Typography } from './typography';
 export type { TypographyProps } from './typography';
+export { ProgressBar } from './progress/progress-bar';
+export type { ProgressBarProps } from './progress/progress-bar';
+export { PlaybackWaveform } from './progress/playback-waveform';
+export type { PlaybackWaveformProps } from './progress/playback-waveform';
+export { ActivityDot } from './progress/activity-dot';
+export type { ActivityDotProps, ActivityDotTone } from './progress/activity-dot';
+export { EmptyIllustration } from './content-state/empty-illustration';
+export type { EmptyIllustrationProps } from './content-state/empty-illustration';
+export { CapacityMeter } from './progress/capacity-meter';
+export type { CapacityArcProps, CapacityMeterProps } from './progress/capacity-meter';
+export { ProgressTrack } from './progress/progress-track';
+export type { ProgressTrackProps } from './progress/progress-track';
+export { NoticeLine } from './content-state/notice-line';
+export type { NoticeLineProps } from './content-state/notice-line';
+export { RecoveryNotice } from './content-state/recovery-notice';
+export type { RecoveryNoticeProps } from './content-state/recovery-notice';

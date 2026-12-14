@@ -6,3 +6,5 @@ export {
   resolveTypographyScale,
 } from './typography-scale';
 export type { TypographyScale, TypographySizeStep } from './typography-scale';
+export { useThemeColor } from './use-theme-color';
+export type { ThemeColorName } from './use-theme-color';

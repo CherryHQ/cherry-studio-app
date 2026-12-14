@@ -14,6 +14,9 @@ history loading on Android; native progress avoids per-frame ShadowTree commits.
 uses a static indicator. iOS and the tooling/web fallback retain the existing HeroUI rendering.
 Platform selection stays inside CherryUI; local and remote screens use the same public component.
 
+Use `color="foreground"` for an activity glyph taking the place of a toolbar icon. The token
+subscription only mounts with this variant.
+
 ## ImageGenerationLoader
 
 `ImageGenerationLoader` is the pending state for generated images, in one treatment at every size:

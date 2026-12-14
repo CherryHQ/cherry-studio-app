@@ -65,6 +65,17 @@ describe('TextField', () => {
     expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
   });
 
+  it('accepts a plain label without requiring a separate label slot', () => {
+    act(() => {
+      renderer = create(
+        <TextField label="Limit">
+          <View />
+        </TextField>,
+      );
+    });
+    expect(renderer!.root.findByType('hero-label').props.children).toBe('Limit');
+  });
+
   it('owns the label, description, and error presentation defaults', () => {
     act(() => {
       renderer = create(
