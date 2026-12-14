@@ -35,8 +35,6 @@ const MAX_SHEET_WIDTH = 720;
 const MIN_SHEET_HEIGHT = 240;
 
 const SHEET_SURFACE_STYLE = {
-  borderBottomLeftRadius: 0,
-  borderBottomRightRadius: 0,
   borderCurve: 'continuous' as const,
   borderTopLeftRadius: TOP_CORNER_RADIUS,
   borderTopRightRadius: TOP_CORNER_RADIUS,
@@ -99,7 +97,7 @@ export function DockCardSurface({
     <BackgroundPressExclusion>
       <View className="w-full self-center shadow-md" style={{ maxWidth: MAX_SHEET_WIDTH }}>
         <View
-          className="w-full overflow-hidden border-x border-t border-border bg-popover"
+          className="w-full overflow-hidden rounded-b-none border-x border-t border-border bg-popover"
           style={[SHEET_SURFACE_STYLE, { maxHeight }]}
           testID={testID}
         >
