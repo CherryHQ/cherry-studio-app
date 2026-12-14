@@ -127,7 +127,8 @@ export function readProgram(source: string) {
     for (const statement of statements) {
       const { id, start, tokens } = statement;
       check(
-        !source.slice(end, start).trim() &&
+        start !== undefined &&
+          !source.slice(end, start).trim() &&
           !declarations.has(id) &&
           /^\$?[a-zA-Z]\w{0,39}$/.test(id) &&
           !(id in Object.prototype),
