@@ -1462,7 +1462,8 @@ small unframed round control. The `fitProviderIcon` helper in `@cherrystudio/ui/
 the optical inset for a resolved provider mark. Supply raw artwork for a full canvas. Component
 imports stay independent of the generated icon registries.
 
-`IdentityAvatar` shows a resolved image, emoji or initial with an optional edit badge.
+`IdentityAvatar` shows a resolved image, emoji or initial. Wrap an editable portrait in
+`Profile.EditableAvatar` for a camera badge. Use `compact` for the smaller row layout.
 `AvatarRing` takes a decorative image and an optional fraction. A visible rim glints once,
 then follows the fraction. Reduced motion switches immediately. Identity lookup, active
 entitlements, and the choice of artwork remain with the caller.
@@ -1740,8 +1741,9 @@ Supply a group only while reordering is allowed. The sortable row excludes its s
 action from the drag menu. During selection, supply the stable item ID and lock state
 instead. A split row keeps both actions independently reachable.
 
-Use `Profile` for an editable or read-only identity. Use `Profile.Name` for a controlled
-inline draft and `Profile.Rename` when opening a confirmation sheet. Keep validation,
+Use `Profile` for an editable or read-only identity. `Profile.Name` edits a controlled draft
+in place. Use `variant="row"` beside a compact avatar or `variant="prominent"` for a large
+centered name. A read-only identity displays text without the input or badge. Keep validation,
 permissions, media selection and saving in the caller. When the keyboard appears,
 `Profile.Editor` assigns bottom clearance to a single owner. A sheet handles its own
 keyboard avoidance.

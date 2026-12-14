@@ -17,7 +17,7 @@ import { Keyboard, type TextInputInstance } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
-import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/Avatar';
+import { AvatarImagePicker, ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
@@ -158,11 +158,12 @@ export default function ProfileSettingsScreen() {
           onSelect={persistSelectedAvatar}
           size={Profile.avatarSize}
         >
-          <ProfileEditableAvatar
-            accessibilityLabel={t('settings.profile.changeAvatar')}
-            icon="camera"
-            size={Profile.avatarSize}
-          />
+          <Profile.EditableAvatar>
+            <ProfileAvatarImage
+              accessibilityLabel={t('settings.profile.changeAvatar')}
+              size={Profile.avatarSize}
+            />
+          </Profile.EditableAvatar>
         </AvatarImagePicker>
         <Profile.Name
           accessibilityLabel={t('settings.profile.userName')}

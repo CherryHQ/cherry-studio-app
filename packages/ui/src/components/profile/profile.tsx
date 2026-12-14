@@ -1,6 +1,6 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { cn } from '../../utils/cn';
 import { Chip } from '../chip';
@@ -92,67 +92,34 @@ function EditableAvatar({ children, compact }: Children & { compact?: boolean })
 type NameProps = Pick<
   InputProps,
   | 'accessibilityLabel'
+  | 'editable'
   | 'onBlur'
   | 'onChangeText'
   | 'onSubmitEditing'
   | 'placeholder'
   | 'ref'
   | 'returnKeyLabel'
+  | 'testID'
   | 'value'
 > & {
   invalid?: boolean;
-  prominent?: boolean;
+  variant?: 'default' | 'prominent' | 'row';
 };
 
-function Name({ invalid, prominent, ...props }: NameProps) {
+function Name({ invalid, variant, ...props }: NameProps) {
   return (
     <Input
       {...props}
       autoCorrect={false}
       className={cn(
-        'min-w-40 max-w-full border-b px-2 pb-1.5 text-center font-semibold text-foreground',
-        prominent ? 'text-2xl' : 'text-xl',
+        'border-b pb-1.5 font-semibold text-foreground',
+        variant === 'row' ? 'min-w-0 flex-1 text-left' : 'min-w-40 max-w-full px-2 text-center',
+        variant === 'prominent' ? 'text-2xl' : 'text-xl',
         invalid ? 'border-error' : 'border-border-strong',
       )}
       returnKeyType="done"
       variant="bare"
     />
-  );
-}
-
-function Rename({
-  accessibilityHint,
-  children,
-  disabled,
-  onPress,
-  placeholder,
-  testID,
-}: {
-  accessibilityHint: string;
-  children: string;
-  disabled?: boolean;
-  onPress: () => void;
-  placeholder?: boolean;
-  testID?: string;
-}) {
-  return (
-    <Pressable
-      accessibilityHint={accessibilityHint}
-      accessibilityRole="button"
-      className="min-w-0 shrink border-border-strong border-b pr-6 pb-1.5 active:opacity-70"
-      disabled={disabled}
-      onPress={onPress}
-      testID={testID}
-    >
-      <Text
-        className={
-          placeholder ? 'text-xl text-muted-foreground' : 'text-xl font-semibold text-foreground'
-        }
-        numberOfLines={1}
-      >
-        {children}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -181,7 +148,6 @@ export const Profile = {
   Identity,
   EditableAvatar,
   Name,
-  Rename,
   Editor,
   Details,
   Note,

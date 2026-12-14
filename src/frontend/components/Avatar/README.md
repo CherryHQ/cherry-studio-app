@@ -21,8 +21,8 @@ icon registry. A custom logo or a model-specific canvas keeps its native proport
   caching only; ordinary persisted avatar URIs retain their existing cache policy.
 - `AvatarImagePicker` owns the shared camera/library and square-crop interaction while leaving
   persistence to its caller.
-- `ProfileAvatarImage` resolves the persisted user avatar for display-only surfaces.
-- `ProfileEditableAvatar` adds a camera or pencil badge for avatar-editing surfaces.
+- `ProfileAvatarImage` resolves the persisted user avatar. Wrap it in `Profile.EditableAvatar`
+  inside `AvatarImagePicker` to show the shared camera badge when editing.
 
 Callers outside this module import from `@/frontend/components/Avatar`. Uploaded provider avatars
 are read and written through `@/frontend/hooks/useProviderAvatar`, whose shared store keeps every

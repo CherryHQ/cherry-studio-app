@@ -132,7 +132,7 @@ jest.mock('@/frontend/components/Avatar', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
     AvatarImagePicker: ({ children }: { children: ReactNode }) => children,
-    ProfileEditableAvatar: (props: object) => createElement('ProfileEditableAvatar', props),
+    ProfileAvatarImage: (props: object) => createElement('ProfileAvatarImage', props),
   };
 });
 jest.mock('@/frontend/data', () => ({
@@ -191,7 +191,7 @@ describe('ProfileSettingsScreen', () => {
   test('signed-out state renders avatar, nickname, and sign-in button in community card', () => {
     const { items, sections } = renderProfile();
 
-    expect(renderer!.root.findByType('ProfileEditableAvatar' as never)).toBeTruthy();
+    expect(renderer!.root.findByType('ProfileAvatarImage' as never)).toBeTruthy();
     expect(renderer!.root.findByType(TextInput).props.value).toBe('Ada');
     expect(sections).toHaveLength(1);
     expect(items).toHaveLength(1);

@@ -83,7 +83,7 @@ imports here remain available alongside the dedicated entry points below.
 | Explain an overflow action when an inline preview is unavailable | `OverflowGuide` |
 | Zoomable graph of media, captions, edges and selection | `MediaBoard` |
 | Framed brand marks, plain round logos and uploaded artwork | `BrandAvatar` |
-| Photo, emoji or initial with optional edit badge | `IdentityAvatar` |
+| Photo, emoji or initial, with a camera badge supplied by Profile when editable | `IdentityAvatar` |
 | Decorative rim transitioning to fractional usage | `AvatarRing` |
 | Controlled system, light and dark samples | `ThemeChoices` |
 | Measured toolbar text with a masked tail | `ToolbarLabel` |
