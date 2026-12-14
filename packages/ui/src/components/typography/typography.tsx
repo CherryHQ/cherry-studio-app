@@ -2,25 +2,18 @@ import type { ComponentPropsWithRef } from 'react';
 import { Text } from 'react-native';
 
 import { cn } from '../../utils';
-
-const tones = {
-  default: 'text-foreground',
-  muted: 'text-muted-foreground',
-  subtle: 'text-foreground-tertiary',
-  error: 'text-error',
-  success: 'text-success',
-  warning: 'text-warning',
-  destructive: 'text-destructive',
-  link: 'text-link',
-};
+import { tones } from './tones';
 
 const emphasisClasses = {
   medium: 'font-medium',
+  bold: 'font-bold',
   strong: 'font-semibold',
 };
 
 const fits = {
   remaining: 'min-w-0 flex-1',
+  compress: 'min-w-0 shrink',
+  fill: 'flex-1',
   shrink: 'shrink',
   fixed: 'shrink-0',
 };
@@ -33,13 +26,14 @@ export type TypographyProps = ComponentPropsWithRef<typeof Text> & {
   className?: string;
   emphasis?: keyof typeof emphasisClasses;
   fit?: keyof typeof fits;
+  underline?: boolean;
   format?: keyof typeof formats;
   tone?: keyof typeof tones;
 };
 
 function renderText(
   role: string,
-  { align, className, emphasis, fit, format, tone, ...props }: TypographyProps,
+  { align, className, emphasis, fit, format, tone, underline, ...props }: TypographyProps,
 ) {
   return (
     <Text
@@ -51,10 +45,16 @@ function renderText(
         format && formats[format],
         align && alignments[align],
         fit && fits[fit],
+        underline && 'underline',
         className,
       )}
     />
   );
+}
+
+/** Nested copy inherits the parent's size, weight and color unless explicitly overridden. */
+function Span(props: TypographyProps) {
+  return renderText('', props);
 }
 
 function Body(props: TypographyProps) {
@@ -90,6 +90,7 @@ function Title(props: TypographyProps) {
 }
 
 export const Typography = {
+  Span,
   Body,
   Compact,
   Description,

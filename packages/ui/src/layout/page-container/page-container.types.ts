@@ -9,4 +9,5 @@ export type PageContainerProps = Pick<ViewProps, 'children' | 'style' | 'testID'
   gutter?: PageGutter;
   maxWidth?: ContentWidth;
   flex?: boolean;
+  surface?: 'background' | 'card';
 };

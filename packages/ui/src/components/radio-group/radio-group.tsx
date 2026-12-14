@@ -1,5 +1,5 @@
 import { createContext, type ReactElement, use, useMemo } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { haptics } from '../../haptics';
 import type { RadioGroupItemProps, RadioGroupProps, RadioGroupValue } from './radio-group.types';
@@ -84,4 +84,58 @@ function RadioGroupItem<TValue extends RadioGroupValue = string>({
   );
 }
 
-export const RadioGroup = Object.assign(RadioGroupRoot, { Item: RadioGroupItem });
+type SegmentProps<Value extends RadioGroupValue> = {
+  accessibilityLabel: string;
+  disabled?: boolean;
+  allowDeselect?: boolean;
+  options: readonly { value: Value; label: string; accessibilityLabel?: string }[];
+  value: NoInfer<Value> | undefined;
+  onValueChange: (value: NoInfer<Value> | undefined) => void;
+};
+
+function Segments<Value extends RadioGroupValue>({
+  accessibilityLabel,
+  disabled,
+  allowDeselect = false,
+  options,
+  value,
+  onValueChange,
+}: SegmentProps<Value>) {
+  return (
+    <RadioGroupRoot<Value>
+      accessibilityLabel={accessibilityLabel}
+      allowDeselect={allowDeselect}
+      className="flex-row rounded-lg bg-secondary p-0.5"
+      disabled={disabled}
+      options={options.map((option) => option.value)}
+      value={value}
+      onValueChange={onValueChange}
+    >
+      {(optionValue, index) => {
+        const option = options[index];
+        return (
+          <RadioGroupItem
+            key={optionValue}
+            value={optionValue}
+            accessibilityLabel={option.accessibilityLabel ?? option.label}
+          >
+            {({ selected }) => (
+              <View
+                className={`min-h-7 items-center justify-center rounded-md px-2.5 ${selected ? 'bg-popover shadow-xs' : ''}`}
+              >
+                <Text
+                  className={`text-xs ${selected ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                  numberOfLines={1}
+                >
+                  {option.label}
+                </Text>
+              </View>
+            )}
+          </RadioGroupItem>
+        );
+      }}
+    </RadioGroupRoot>
+  );
+}
+
+export const RadioGroup = Object.assign(RadioGroupRoot, { Item: RadioGroupItem, Segments });

@@ -36,6 +36,11 @@ const sizes = {
   viewport: 'min-h-0 flex-1',
   fixed: 'shrink-0',
   shrink: 'shrink',
+  bounded: 'min-w-0',
+  compress: 'min-w-0 shrink',
+  fullWidth: 'w-full',
+  full: 'size-full',
+  contained: 'max-w-full',
 };
 
 export type LayoutGap = keyof typeof layoutGaps;

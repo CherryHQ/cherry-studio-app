@@ -26,3 +26,5 @@ export {
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
 } from './dock-metrics';
+export { StateRegion } from './state-region';
+export type { StateRegionProps } from './state-region';

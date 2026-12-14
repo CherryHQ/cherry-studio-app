@@ -16,6 +16,7 @@ export function PageContainer({
   flex,
   gutter = 'default',
   maxWidth,
+  surface,
   ...props
 }: PageContainerProps) {
   return (
@@ -24,6 +25,8 @@ export function PageContainer({
       className={cn(
         PAGE_GUTTER_CLASSES[gutter],
         flex && 'flex-1',
+        surface === 'background' && 'bg-background',
+        surface === 'card' && 'bg-card',
         maxWidth && `mx-auto ${CONTENT_WIDTH_CLASSES[maxWidth]}`,
         className,
       )}
