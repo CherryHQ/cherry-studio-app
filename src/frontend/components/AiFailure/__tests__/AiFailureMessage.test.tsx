@@ -130,6 +130,40 @@ describe('AiFailureMessage', () => {
     },
   );
 
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'shows the localized output limit guidance inline for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                reasonCode: 'unknown',
+                retryable: true,
+                message: 'The model reached its output token limit before producing a reply.',
+                source: { layer: 'provider', code: 'output_length_limit' },
+                context: { finishReason: 'incomplete.max_output_tokens' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const { title, message } = renderer.root.findByType('MessagePartError').props;
+      expect(title).toBe(catalog['chat.errorPart.reason.outputLengthLimit']);
+      expect(message).toBe(catalog['chat.errorPart.message.outputLengthLimit']);
+      if (language === 'en-US') {
+        expect(title).toBe('Output limit reached');
+      } else {
+        expect(message).not.toBe(englishCatalog['chat.errorPart.message.outputLengthLimit']);
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
   describe.each([
     {
       code: 'amd_access_denied',

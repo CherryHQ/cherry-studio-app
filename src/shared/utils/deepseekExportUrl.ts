@@ -19,11 +19,16 @@ export function parseDeepseekExportUrl(input: string, now = Date.now()): string 
     !url.hostname.toLowerCase().includes('deepseek')
   )
     throw new DeepseekImportError('invalid-link');
-  if (
-    /^chat\.deepseek\.com\.?$/.test(url.hostname) &&
-    (url.pathname === '/share' || url.pathname.startsWith('/share/'))
-  )
-    throw new DeepseekImportError('share-link');
+  if (/^chat\.deepseek\.com\.?$/.test(url.hostname)) {
+    if (
+      url.pathname === '/share' ||
+      url.pathname.startsWith('/share/') ||
+      url.pathname === '/a/chat' ||
+      url.pathname.startsWith('/a/chat/')
+    )
+      throw new DeepseekImportError('share-link');
+    if (url.pathname === '' || url.pathname === '/') throw new DeepseekImportError('invalid-link');
+  }
   // Signed object-storage links carry their expiry in seconds; report it before downloading.
   const expires = url.searchParams.get('Expires');
   if (expires && /^\d{1,12}$/.test(expires) && Number(expires) * 1000 <= now)

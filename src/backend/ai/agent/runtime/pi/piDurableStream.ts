@@ -128,19 +128,20 @@ function protectedMessage(message: AssistantMessage, secrets: readonly string[])
   };
 }
 
-function protectJson(value: JsonValue, secrets: readonly string[]): JsonValue {
+const MAX_PROTECT_JSON_DEPTH = 32;
+
+function protectJson(value: JsonValue, secrets: readonly string[], depth = 0): JsonValue {
   if (typeof value === 'string')
     return value.trim() ? normalizeProtectedError(value, secrets).message : value;
-  if (Array.isArray(value)) return value.map((child) => protectJson(child, secrets));
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, child]) => [
-        key,
-        CREDENTIAL_FIELD.test(key) || key.toLowerCase() === 'file_data'
-          ? '[REDACTED]'
-          : protectJson(child, secrets),
-      ]),
-    );
-  }
-  return value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= MAX_PROTECT_JSON_DEPTH) return '[TRUNCATED]';
+  if (Array.isArray(value)) return value.map((child) => protectJson(child, secrets, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      CREDENTIAL_FIELD.test(key) || key.toLowerCase() === 'file_data'
+        ? '[REDACTED]'
+        : protectJson(child, secrets, depth + 1),
+    ]),
+  );
 }
