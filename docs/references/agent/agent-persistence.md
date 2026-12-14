@@ -264,6 +264,8 @@ listing/cascade and MCP server delete-time disabling.
 | `rootSessionId` | text | NULL | Root of the fork family, derived from `forkedFromSessionId` |
 | `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
 | `createdAt` / `updatedAt` | integer | helper defaults | Hard delete; no `deletedAt` |
+| `ownerSessionId` | text | FK → `agent_session.id` ON DELETE CASCADE | Owner of a private delegated Session. Catalog and search readers exclude owned Sessions. |
+| `spawnToolCallId` | text | NULL | Identifies the original tool call when checking whether a requested child belongs to the current branch. |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |
 | `activeNodeId` | text | NULL | Selected leaf of the message tree; the visible transcript and model history are its ancestor chain. Application-owned, like the fork boundary; `NULL` only without messages |
@@ -297,6 +299,12 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `searchableText` | text | NOT NULL DEFAULT `''` | Visible plain text of `text` parts, written by the store |
 | `ftsRowid` | integer | NULL, UNIQUE | Stable FTS5 `content_rowid`, trigger-assigned |
 | `createdAt` / `updatedAt` | integer | helper defaults | Physical row timestamps; hard delete via session cascade |
+
+Migration `0026` adds the parent Session reference and the originating tool call ID to
+`agent_session`. A child keeps its own ordinary messages and stays out of the public catalog
+and search results. Deleting a question or answer leaves the private transcript intact.
+Deleting the parent Session cascades to its children and their messages. Pi owns pending
+work and supplies stable message IDs when it replays an unfinished call.
 
 Indexes include `(sessionId, createdAt)`, `(sessionId, pos)`, `turnId`, `status` for settlement
 recovery, and unique `ftsRowid`. Multiple pending assistant rows represent queued inputs.

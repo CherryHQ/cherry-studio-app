@@ -1,9 +1,12 @@
 import type {
+  SubagentCommand,
+  SubagentSummary,
   AgentReplyPartEdit,
   AgentUserAnswers,
   AgentUserQuestions,
 } from '@/shared/contracts/agent';
 import { MAX_PARALLEL_ANSWERS } from '@/shared/contracts/agent/inputs';
+import { summarizeDiagnosticZodIssues } from '@/shared/utils/diagnosticSchemaIssue';
 
 import type { TraceSpan } from '../../observability';
 import type {
@@ -35,11 +38,13 @@ export const DURABLE_QUESTION_TOOL_NAME = 'ask_user_question';
 /** Durable lane payload or configuration failed schema validation and must be isolated. */
 export class RuntimeCorruptLaneError extends Error {
   readonly lane?: RuntimeLane;
+  readonly schemaIssue?: string;
 
   constructor(message: string, options?: { lane?: RuntimeLane; cause?: unknown }) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'RuntimeCorruptLaneError';
     this.lane = options?.lane;
+    this.schemaIssue = summarizeDiagnosticZodIssues(options?.cause);
   }
 }
 
@@ -176,8 +181,23 @@ export type RuntimeImageProcessor = {
   ): Promise<RuntimePreparedImage | undefined>;
 };
 
+// The engine keeps these identifiers stable across replays of the same tool task.
+export type RuntimeSubagentCall = {
+  callId: string;
+  taskId: number;
+  sessionId: string;
+  userId: string;
+  answerId: string;
+};
+
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
+  subagent?(
+    identity: RuntimeExecutionIdentity,
+    call: RuntimeSubagentCall,
+    command: SubagentCommand,
+    signal: AbortSignal,
+  ): Promise<SubagentSummary | SubagentSummary[]>;
   scriptSandbox?: RuntimeScriptSandbox;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(
@@ -255,6 +275,8 @@ export type RuntimeConversationConfiguration = {
   /** Host-owned replaceable system sections, seeded once for this configuration. */
   initialInstructions?: readonly { key: string; text: string }[];
   options: RuntimeOptions;
+  /** Only standard, single-answer turns may delegate tasks. */
+  subagents?: boolean;
   /** The current offered schema/catalog; execution resolves the owning durable run through ports. */
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];
@@ -264,6 +286,7 @@ export type RuntimeConversationConfiguration = {
 };
 
 export type RuntimeConversationSeed = {
+  ownerTaskId?: number;
   lane: RuntimeLane;
   /** Cherry-owned history revision. A different revision must never resume this working copy. */
   revision: number;

@@ -4521,6 +4521,166 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
+  test('isolates a live turn that fails host schema projection during present or settlement without crashing the observer', async () => {
+    for (const phase of ['present', 'settle'] as const) {
+      const state = fixture();
+      const active = await state.reserve('running');
+      const events: unknown[] = [];
+      await state.host.initialize();
+      try {
+        const observation = await state.host.observeSession(state.sessionId, (event) => {
+          events.push(event);
+        });
+        const corruptTurn: RuntimeDurableTurn = {
+          ...active,
+          status: phase === 'present' ? 'running' : 'completed',
+          metadata: {},
+        };
+        expect(() => state.emit(corruptTurn)).not.toThrow();
+        await settle();
+        expect(events).toContainEqual({ type: 'runtime.failed', reason: 'session-isolated' });
+        await expect(async () =>
+          state.host.submitMessage({
+            sessionId: state.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Follow-up after isolation' }],
+          }),
+        ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+        observation.unsubscribe();
+      } finally {
+        await state.host.close();
+      }
+    }
+  });
+
+  test('isolates a corrupt unsettled reservation during submitMessage with SESSION_RECOVERY_FAILED instead of leaking raw RuntimeCorruptLaneError', async () => {
+    const state = fixture();
+    const unreadable = await state.reserve();
+    unreadable.metadata = {};
+    await state.host.initialize();
+    try {
+      await expect(
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Try sending on corrupt session' }],
+        }),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('rejects waitForOwner execution gate when live projection isolates a corrupt running turn', async () => {
+    const state = fixture();
+    const initial = await state.reserve('completed');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    await state.host.initialize();
+    try {
+      const requestId = uuid();
+      const waiting = state
+        .execution()!
+        .assertExecutionAllowed(
+          { sessionId: state.sessionId, slot: 0, turnId: initial.identity.turnId, requestId },
+          new AbortController().signal,
+        );
+      await settle();
+
+      state.emit({
+        ...initial,
+        identity: { ...initial.identity, requestId },
+        status: 'running',
+        metadata: {},
+      });
+
+      await expect(waiting).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED' },
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('isolates corrupt queued turns delivered via queue.updated instead of throwing unhandled errors', async () => {
+    const state = fixture();
+    const initial = await state.reserve('completed');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    await state.host.initialize();
+    try {
+      const events: unknown[] = [];
+      const observation = await state.host.observeSession(state.sessionId, (event) =>
+        events.push(event),
+      );
+      await settle();
+
+      expect(() =>
+        state.listeners.get(state.sessionId)?.({
+          type: 'queue.updated',
+          queue: [
+            {
+              ...initial,
+              identity: { ...initial.identity, turnId: uuid(), requestId: uuid() },
+              status: 'queued',
+              metadata: {},
+            },
+          ],
+        }),
+      ).not.toThrow();
+      await settle();
+
+      expect(events).toContainEqual({ type: 'runtime.failed', reason: 'session-isolated' });
+      observation.unsubscribe();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('isolates a corrupt pending approval snapshot during startup without failing Host initialization', async () => {
+    const state = fixture();
+    const initial = await state.reserve('running');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    const observe = state.conversations.observe;
+    jest.spyOn(state.conversations, 'observe').mockImplementationOnce(async (lane, listener) => {
+      const observed = await observe(lane, listener);
+      return {
+        ...observed,
+        snapshot: {
+          ...observed.snapshot,
+          pendingApprovals: [
+            {
+              id: 'approval-bad',
+              turnId: initial.identity.turnId,
+              requestId: initial.identity.requestId,
+              toolCallId: 123 as unknown as string,
+              toolRef: { source: 'builtin', capabilityId: 'files' },
+              providerName: 'write_file',
+              displayName: 'write_file',
+              input: {},
+              requestedAt: Date.now(),
+            },
+          ],
+        },
+      };
+    });
+    try {
+      await expect(state.host.initialize()).resolves.toBeUndefined();
+      await expect(
+        Promise.resolve().then(() =>
+          state.host.submitMessage({
+            sessionId: state.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Next' }],
+          }),
+        ),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('keeps storage failures fatal while reconciling startup reservations', async () => {
     const state = fixture();
     await state.reserve();

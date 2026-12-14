@@ -29,6 +29,7 @@ jest.mock('../RunJsToolPart', () => ({
   ...mockCreateToolPart('RunJsToolPart'),
   isRunJsToolPart: (part: ToolMessagePart) => mockGetToolName(part) === 'run_js',
 }));
+jest.mock('../SubagentToolPart', () => mockCreateToolPart('SubagentToolPart'));
 jest.mock('../SkillToolPart', () => mockCreateToolPart('SkillToolPart'));
 jest.mock('../SshToolPart', () => mockCreateToolPart('SshToolPart'));
 jest.mock('../TranscribeAudioToolPart', () => mockCreateToolPart('TranscribeAudioToolPart'));
@@ -58,6 +59,7 @@ describe('ToolPartRenderer', () => {
     ['load_skill', 'SkillToolPart'],
     ['find_skills', 'SkillToolPart'],
     ['install_skill', 'SkillToolPart'],
+    ['subagent', 'GenericToolPart'],
     ['other', 'GenericToolPart'],
   ])('routes %s tools to %s', (toolName, expectedType) => {
     const part = makeToolPart(toolName);
@@ -67,6 +69,18 @@ describe('ToolPartRenderer', () => {
     });
 
     expect(renderer?.root.findByType(expectedType).props.part).toBe(part);
+  });
+
+  it('routes the local delegation receipt to its task details', () => {
+    const part: ToolMessagePart = {
+      ...makeToolPart('subagent'),
+      toolRef: { source: 'meta', name: 'subagent' },
+    };
+    let renderer: ReactTestRenderer | undefined;
+    act(() => {
+      renderer = create(<ToolPartRenderer part={part} />);
+    });
+    expect(renderer?.root.findByType('SubagentToolPart').props.part).toBe(part);
   });
 
   it('routes a built-in desktop dispatch to its task card', () => {

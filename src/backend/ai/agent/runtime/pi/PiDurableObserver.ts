@@ -12,12 +12,14 @@ import type {
   SubmissionRecord,
   WatchHandle,
 } from '@earendil-works/pi-durable';
+import { ZodError } from 'zod';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
   isStorageOutOfMemoryError,
   laneKey,
+  RuntimeCorruptLaneError,
   type RuntimeConversationEvent,
   type RuntimeConversationSnapshot,
   type RuntimeContextUsage,
@@ -207,8 +209,19 @@ export class PiDurableObserver {
       if (!this.stopped && next) await this.advance(next);
     });
     const reported = pending.catch((error: unknown) => {
-      if (!this.stopped && isStorageOutOfMemoryError(error))
-        this.listener({ type: 'projection.failed', error });
+      if (!this.stopped) {
+        if (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError) {
+          this.listener({ type: 'projection.failed', error });
+        } else if (error instanceof ZodError) {
+          this.listener({
+            type: 'projection.failed',
+            error: new RuntimeCorruptLaneError('Durable Pi turn state failed schema validation.', {
+              lane: this.lane,
+              cause: error,
+            }),
+          });
+        }
+      }
       throw error;
     });
     this.processing = reported.catch(() => {});

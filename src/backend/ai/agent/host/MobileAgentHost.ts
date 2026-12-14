@@ -80,6 +80,10 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   clearWorkingStorage = () => this.host.clearWorkingStorage();
   readReasoning: AgentProtocol['readReasoning'] = (input) => this.host.readReasoning(input);
   readToolOutput: AgentProtocol['readToolOutput'] = (input) => this.host.readToolOutput(input);
+  get subagents() {
+    return this.host.subagents;
+  }
+
   getSessionStatus = (sessionId: string) => this.host.getSessionStatus(sessionId);
   subscribeSessionStatus = (sessionId: string, listener: () => void) =>
     this.host.subscribeSessionStatus(sessionId, listener);

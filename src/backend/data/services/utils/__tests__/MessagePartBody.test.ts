@@ -58,6 +58,29 @@ test('stores one raw oversized output and a compact reference bound to its part'
   expect(JSON.parse(exempt.storedPayload).output).toEqual(part.output);
 });
 
+test('a large delegated failure keeps the task identity needed to match a later retry', () => {
+  const value = { id: 'task-a', state: 'failed', error: 'x'.repeat(DEFER_TOOL_OUTPUT_BYTES) };
+  const part = {
+    ...receipt('receipt'),
+    toolName: 'subagent',
+    output: { value, artifacts: [] },
+  };
+  const identity = { ...owner, id: 'storage-id', seq: 0 };
+  const body = MessagePartBody.fromPart(identity, {
+    ...part,
+    toolRef: { source: 'meta', name: 'subagent' },
+  });
+  expect(JSON.parse(body.storedPayload).output.summary).toMatchObject({
+    id: value.id,
+    state: 'failed',
+  });
+  const external = MessagePartBody.fromPart(identity, {
+    ...part,
+    toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'subagent' },
+  });
+  expect(JSON.parse(external.storedPayload).output.summary).not.toHaveProperty('id');
+});
+
 test('rejects invalid identities, dual ownership, oversized inline output, and a foreign reference', () => {
   const identity = { ...owner, id: 'storage-id', seq: 0 };
   const part = receipt('receipt');
