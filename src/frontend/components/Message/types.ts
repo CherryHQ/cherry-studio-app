@@ -1,7 +1,11 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
-import type { ReactNode, Ref } from 'react';
-import type { ScrollViewProps } from 'react-native';
-import type { SharedValue } from 'react-native-reanimated';
+import type {
+  TranscriptListOptions,
+  TranscriptListHandle,
+  TranscriptVisibleRow,
+  TranscriptVisibleRowSnapshot,
+} from '@cherrystudio/ui/components';
+import type { ReactNode } from 'react';
 
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { FileAttachmentReport } from '@/shared/contracts/fileAttachment';
@@ -67,58 +71,13 @@ export type MessageListItem = Readonly<{
   turnId?: string;
 }>;
 
-export type MessageListProps = {
-  ref?: Ref<MessageListHandle>;
-  /** The list frame owns row gutters and spacing, including selection layouts. */
-  rowInsets?: { horizontal: number; user: number; assistant: number };
-  /** Floating content reserved through the keyboard adapter without resizing the viewport. */
-  bottomAccessoryHeight?: SharedValue<number>;
-  /** Live visual position for floating controls when it differs from the scroll inset. */
-  visualBottomAccessoryHeight?: SharedValue<number>;
-  contentBottomInset: number;
-  contentTopInset: number;
-  dataKey?: string;
-  enteringMessageId?: string;
-  extraData?: unknown;
-  initialLayoutReady?: boolean;
-  /** Applied once per dataKey, before restoring a saved reading position. */
-  initialScrollTarget?: 'end' | { messageId: string };
-  /** The loaded window ends before the current conversation's live edge. */
-  hasNewerMessages?: boolean;
-  /** Omit when the parent resizes the viewport to avoid the keyboard. */
-  keyboardOffset?: number;
-  /** Signals a programmatic send-time blur whose native keyboard transition may arrive on the next frame. */
-  isKeyboardDismissPending?: SharedValue<boolean>;
-  /** Use 'always' when an outer press target owns background dismissal. */
-  keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
+export type MessageListProps = TranscriptListOptions & {
   messages: readonly MessageListItem[];
-  onLoadOlder?: () => Promise<void>;
-  onLoadNewer?: () => Promise<void>;
-  onReturnToLatest?: () => void;
-  onReady?: () => void;
-  onTargetRestored?: (target: { dataKey: string; messageId: string }) => void;
-  /** UI-thread reading progress in [0, 1] updated without React re-renders. */
-  scrollProgress?: SharedValue<number>;
   renderMessage: MessageRenderer;
 };
 
-export type MessageListVisibleRow = { id: string; top: number; bottom: number };
-
-export type MessageListVisibleRowSnapshot = {
-  dataKey?: string;
-  scrollOffset: number;
-  /** Measured rows in the render window, in scroll content coordinates. */
-  rows: readonly MessageListVisibleRow[];
-};
-
-/** Controlled direct manipulation without exposing the virtualized-list implementation. */
-export type MessageListHandle = {
-  beginInteraction(): void;
-  scrollBy(distance: number): void;
-  endInteraction(): void;
-  getScrollOffset?(): number;
-  getVisibleRowSnapshot?(): MessageListVisibleRowSnapshot | null;
-  scrollToMessage(messageId: string): Promise<boolean>;
-};
+export type MessageListVisibleRow = TranscriptVisibleRow;
+export type MessageListVisibleRowSnapshot = TranscriptVisibleRowSnapshot;
+export type MessageListHandle = TranscriptListHandle;
 
 export type MessageRenderer = (message: MessageListItem) => ReactNode;

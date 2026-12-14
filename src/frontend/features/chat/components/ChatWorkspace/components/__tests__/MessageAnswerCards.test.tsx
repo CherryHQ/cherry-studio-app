@@ -13,9 +13,32 @@ const mockRenderMarkdown = jest.fn();
 let mockActions: Record<string, jest.Mock | undefined> = {};
 let mockAnswers = new Map<string, MessageListItem>();
 
+jest.mock('../../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/shimmer-text', () => ({
+  get ShimmerText() {
+    return jest.requireMock('@cherrystudio/ui/components').ShimmerText;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/skeleton', () => ({
+  get Skeleton() {
+    return jest.requireMock('@cherrystudio/ui/components').Skeleton;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    AnswerCarousel: jest.requireActual('@cherrystudio/ui/components').AnswerCarousel,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -26,9 +49,19 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
+jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/reader', () => ({
+  AnswerReader: () => null,
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/transcript', () => ({
+  AnswerTranscript: () => null,
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/navigation', () => ({
+  AnswerNavigation: () => null,
+}));
 
-jest.mock('@cherrystudio/ui/materials', () => ({ EdgeGuard: { FoldedCard: () => null } }));
+jest.mock('../../../../../../../../packages/ui/src/materials/edge-guard', () => ({
+  EdgeGuard: { FoldedCard: () => null },
+}));
 
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 

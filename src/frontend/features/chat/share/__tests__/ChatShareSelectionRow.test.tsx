@@ -1,4 +1,4 @@
-import { SelectionExcerpt } from '@cherrystudio/ui/components';
+import { TranscriptSelection } from '@cherrystudio/ui/components';
 import { type PropsWithChildren } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -8,16 +8,12 @@ import { ChatShareSelectionRow } from '../ChatShareControls';
 let mockSelected = false;
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  BackgroundPressArea: ({ children }: PropsWithChildren) => children,
-  BackgroundPressExclusion: ({ children }: PropsWithChildren) => children,
-  SelectionIndicator: () => null,
-  SelectionExcerpt: () => null,
+  TranscriptSelection: { Row: ({ children }: PropsWithChildren) => children },
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({}));
 jest.mock('../../components/ChatWorkspace/context/ChatMessageRowContext', () => ({
   useChatMessageRow: () => ({}),
 }));
-jest.mock('../ChatShareDragSelection', () => ({ useChatShareDragRow: () => ({}) }));
 jest.mock('../chatShareSelection', () => ({
   useChatShareSelectionActions: () => ({}),
   useChatShareSelectionState: () => ({}),
@@ -30,7 +26,7 @@ test.each([
   ['assistant', false],
   ['assistant', true],
 ] as const)(
-  'passes selection to the excerpt for assistant rows only (%s, selected: %s)',
+  'passes the message role and current selection to the shared row (%s, selected: %s)',
   (role, selected) => {
     mockSelected = selected;
     let row!: ReactTestRenderer;
@@ -42,12 +38,12 @@ test.each([
       );
     });
     try {
-      const excerpts = row.root.findAllByType(SelectionExcerpt);
-      if (role === 'user') expect(excerpts).toHaveLength(0);
-      else {
-        expect(excerpts).toHaveLength(1);
-        expect(excerpts[0].props.selected).toBe(selected);
-      }
+      expect(row.root.findByType(TranscriptSelection.Row).props).toMatchObject({
+        id: 'long',
+        role,
+        selected,
+        disabled: false,
+      });
     } finally {
       act(() => row.unmount());
     }

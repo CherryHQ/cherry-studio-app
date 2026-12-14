@@ -1,8 +1,7 @@
+import { useMessageListLiveTailVisible } from '@cherrystudio/ui/layout';
 import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState } from 'react-native';
-
-import { useMessageListLiveTailVisible } from '../list/MessageListLiveTailContext';
 
 const ELAPSED_STEP_MS = 1_000;
 

@@ -2,11 +2,10 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
-import { Button, Glyph } from '@cherrystudio/ui/components';
+import { Button, Glyph, MessageActions } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
@@ -54,16 +53,12 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
       : undefined;
 
   return (
-    <View className="min-h-7 flex-row items-center gap-1" testID="user-message-toolbar">
+    <MessageActions testID="user-message-toolbar">
       {copyText ? (
         <Button
           accessibilityLabel={t(isCopied ? 'chat.messageActions.copied' : 'common.copy')}
           icon={
-            <MorphSlot
-              className="items-center justify-center"
-              slotKey={isCopied ? 'copied' : 'copy'}
-              key={message.id}
-            >
+            <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'} key={message.id}>
               {isCopied ? (
                 <Glyph icon={CheckIcon} size="message" tone="success" />
               ) : (
@@ -92,7 +87,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         testID="user-message-share"
         variant="ghost"
       />
-    </View>
+    </MessageActions>
   );
 });
 

@@ -7,6 +7,7 @@ import {
   Typography,
   Glyph,
 } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   createContext,
@@ -28,7 +29,6 @@ import type { AgentReadReasoningInput } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
-import { useMessageListDisclosureToggle } from '../list/MessageListDisclosureContext';
 import type { MessageListItem } from '../types';
 import { findLatestActivityPart } from './partitionMessageParts';
 

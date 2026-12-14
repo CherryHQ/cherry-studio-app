@@ -1,15 +1,16 @@
+import type { AnswerFrame } from '@cherrystudio/ui/components';
+import {
+  FullScreenLayerProvider,
+  useIsFullScreenLayerCoveringChrome,
+  useIsFullScreenLayerPresented,
+} from '@cherrystudio/ui/layout';
 import type { ReactElement, ReactNode } from 'react';
 import { BackHandler, Platform, Pressable } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import {
-  FullScreenLayerProvider,
-  useIsFullScreenLayerCoveringChrome,
-  useIsFullScreenLayerPresented,
-} from '../../../FullScreenLayer';
-import { type AnswerFrame, useExpandAnswer } from '../../context/ExpandAnswerContext';
+import { useExpandAnswer } from '../../context/ExpandAnswerContext';
 import { ExpandedAnswerProvider } from '../ExpandedAnswer';
 
 const mockSelectBranch = jest.fn();
@@ -17,6 +18,14 @@ let mockAnswers = new Map<string, MessageListItem>();
 let mockFocused = true;
 let mockComposerHeight = 116;
 
+jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/indicator', () => ({
+  AnswerStatus: () => null,
+  AnswerDots: () => null,
+  AnswerSkeleton: () => null,
+}));
+jest.mock('../../../../../../../../packages/ui/src/materials/edge-guard', () => ({
+  EdgeGuard: { FoldedCard: () => null },
+}));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ borderRadius: 14.4 }) }));
 
 jest.mock('expo-router', () => ({
@@ -129,9 +138,43 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 
+jest.mock('../../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock(
+  '../../../../../../../../packages/ui/src/components/menu/context-menu/context-menu-exclusion',
+  () => ({
+    get ContextMenuExclusion() {
+      return jest.requireMock('@cherrystudio/ui/components').ContextMenuExclusion;
+    },
+  }),
+);
+jest.mock(
+  '../../../../../../../../packages/ui/src/components/composer/components/composer-expansion',
+  () => ({
+    get useComposerExpansion() {
+      return jest.requireMock('@cherrystudio/ui/components').useComposerExpansion;
+    },
+  }),
+);
+jest.mock('../../../../../../../../packages/ui/src/components/skeleton', () => ({
+  get Skeleton() {
+    return jest.requireMock('@cherrystudio/ui/components').Skeleton;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    AnswerCarousel: jest.requireActual('@cherrystudio/ui/components').AnswerCarousel,
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
 
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
@@ -142,7 +185,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@cherrystudio/ui/motion', () => ({
+jest.mock('../../../../../../../../packages/ui/src/motion/tokens', () => ({
   duration: { base: 1, fast: 1, slow: 1 },
   easing: { settle: undefined },
   spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },
@@ -199,10 +242,9 @@ jest.mock('../AssistantMessageToolbar', () => {
 });
 
 jest.mock('../MessageAnswerCards', () => ({
-  AnswerDots: () => null,
-  AnswerStatus: () => null,
   useAnswerGroup: (row: MessageListItem) => ({
     models: [],
+    pageLabel: (index: number) => String(index + 1),
     names: (row.branch?.siblings ?? []).map((sibling) => `name:${sibling.id}`),
     siblings: row.branch?.siblings ?? [],
   }),

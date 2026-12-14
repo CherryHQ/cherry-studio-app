@@ -1,9 +1,9 @@
+import { useFullScreenLayer } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreenFrame } from '../ChatScreenFrame';
-import { useFullScreenLayer } from '../FullScreenLayer';
 
 const mockUseHideFloatingDock = jest.fn();
 
@@ -24,8 +24,15 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('@cherrystudio/ui/layout', () => ({
+jest.mock('../../../../../../packages/ui/src/layout/reading-frame', () => ({
   ReadingFrame: ({ children }: { children?: ReactNode }) => children,
+}));
+jest.mock('@cherrystudio/ui/layout', () => ({
+  useFullScreenLayer: jest.requireActual('@cherrystudio/ui/layout').useFullScreenLayer,
+  FullScreenLayerProvider: jest.requireActual('@cherrystudio/ui/layout').FullScreenLayerProvider,
+  useIsFullScreenLayerCoveringChrome:
+    jest.requireActual('@cherrystudio/ui/layout').useIsFullScreenLayerCoveringChrome,
+  ConversationFrame: jest.requireActual('@cherrystudio/ui/layout').ConversationFrame,
 }));
 
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({

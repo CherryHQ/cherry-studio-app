@@ -16,11 +16,12 @@ import {
   Spinner,
   type MenuItem,
   Glyph,
+  MessageActions,
 } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useCallback, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
@@ -117,11 +118,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             id: 'copy',
             label: t(isCopied ? 'chat.messageActions.copied' : 'common.copy'),
             icon: (
-              <MorphSlot
-                className="items-center justify-center"
-                slotKey={isCopied ? 'copied' : 'copy'}
-                key={message.id}
-              >
+              <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'} key={message.id}>
                 {isCopied ? (
                   <Glyph icon={CheckIcon} size="message" tone="success" />
                 ) : (
@@ -146,11 +143,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                   : 'voice.speech.start',
             ),
             icon: (
-              <MorphSlot
-                className="items-center justify-center"
-                slotKey={speech.phase}
-                key={message.id}
-              >
+              <MorphSlot centered slotKey={speech.phase} key={message.id}>
                 {isSpeechPreparing ? (
                   <Spinner
                     accessibilityElementsHidden
@@ -293,7 +286,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   }
 
   return (
-    <View className="min-h-7 flex-row items-center gap-1" testID="assistant-message-toolbar">
+    <MessageActions testID="assistant-message-toolbar">
       {toolbarConfig.pinned.map((id) => {
         const action = actions[id];
         return action ? (
@@ -331,7 +324,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           title={t('chat.translation.translate')}
         />
       ) : null}
-    </View>
+    </MessageActions>
   );
 });
 

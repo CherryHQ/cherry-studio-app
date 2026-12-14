@@ -114,7 +114,10 @@ jest.mock('../../components/ChatWorkspace', () => ({
 jest.mock('../../components/ConversationInteractionDock', () => ({
   ConversationInteractionHost: mockSlot,
 }));
-jest.mock('../../components/FullScreenLayer', () => ({ FullScreenLayerHost: () => null }));
+jest.mock('@cherrystudio/ui/layout', () => ({
+  StateRegion: jest.requireActual('@cherrystudio/ui/layout').StateRegion,
+  FullScreenLayerHost: () => null,
+}));
 jest.mock('../RemoteComposer', () => ({ RemoteComposer: () => null }));
 jest.mock('@/frontend/utils/constants', () => ({ isLiquidGlassAvailable: false }));
 

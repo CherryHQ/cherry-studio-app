@@ -105,6 +105,8 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -231,7 +233,7 @@ describe('AssistantMessageToolbar', () => {
     ).toBe('chat.messageActions.copied');
     expect(copyButton?.findByType(MorphSlot).props).toMatchObject({
       slotKey: 'copied',
-      children: { props: { className: 'text-success' } },
+      children: { props: { tone: 'success', size: 'message' } },
     });
     expect(mockToastShow).not.toHaveBeenCalled();
   });
@@ -423,14 +425,14 @@ describe('AssistantMessageToolbar', () => {
     renderToolbar({ ...message });
     expect(icon.props).toMatchObject({
       slotKey: 'playing',
-      children: { props: { className: 'text-primary' } },
+      children: { props: { tone: 'primary', size: 'message' } },
     });
 
     mockSpeechPhase = 'paused';
     renderToolbar({ ...message });
     expect(icon.props).toMatchObject({
       slotKey: 'paused',
-      children: { props: { className: 'text-foreground' } },
+      children: { props: { tone: 'default', size: 'message' } },
     });
 
     mockSpeechPhase = 'idle';

@@ -1,3 +1,7 @@
+import {
+  useMessageListDisclosureToggle,
+  useMessageListLiveTailVisible,
+} from '@cherrystudio/ui/layout';
 import type { LegendListRef } from '@legendapp/list/react-native';
 import { createRef, type ReactNode, type Ref } from 'react';
 import { Platform, Pressable, Text, type LayoutChangeEvent } from 'react-native';
@@ -13,8 +17,6 @@ import { cacheService } from '@/frontend/data/CacheService';
 
 import { MessageList } from '../../MessageList';
 import type { MessageListHandle, MessageListItem, MessageListProps } from '../../types';
-import { useMessageListDisclosureToggle } from '../MessageListDisclosureContext';
-import { useMessageListLiveTailVisible } from '../MessageListLiveTailContext';
 
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
@@ -170,7 +172,19 @@ jest.mock('@legendapp/list/keyboard', () => {
   };
 });
 
+jest.mock('../../../../../../packages/ui/src/components/scroll-interaction', () => ({
+  get ScrollInteractionBoundary() {
+    return jest.requireMock('@cherrystudio/ui/components').ScrollInteractionBoundary;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/scroll-to-bottom-button', () => ({
+  get ScrollToBottomButton() {
+    return jest.requireMock('@cherrystudio/ui/components').ScrollToBottomButton;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  TranscriptList: jest.requireActual('@cherrystudio/ui/components').TranscriptList,
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,

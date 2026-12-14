@@ -7,7 +7,15 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { MessageListItem } from '../../types';
 import { UserMessage } from '../UserMessage';
 
+jest.mock('../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
+
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: (props: object) =>
     jest.requireActual('react').createElement('BackgroundPressExclusion', props),

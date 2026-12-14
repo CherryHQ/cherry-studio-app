@@ -53,10 +53,6 @@ jest.mock('../MessagePartRenderer', () => {
   };
 });
 
-jest.mock('../../list/MessageListDisclosureContext', () => ({
-  useMessageListDisclosureToggle: () => jest.fn(),
-}));
-
 describe('ProcessGroupPart', () => {
   let renderer: ReactTestRenderer | undefined;
 

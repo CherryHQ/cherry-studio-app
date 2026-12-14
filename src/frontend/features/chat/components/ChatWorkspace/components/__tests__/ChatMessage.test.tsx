@@ -47,7 +47,40 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.mock('../../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+
+jest.mock('../../../../../../../../packages/ui/src/components/info-popover', () => ({
+  get InfoPopover() {
+    return jest.requireMock('@cherrystudio/ui/components').InfoPopover;
+  },
+}));
+
+jest.mock('../../../../../../../../packages/ui/src/motion/presets', () => ({
+  fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
+  MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+  MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
+  MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
+  PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+  MessageQuote: ({ text }: { text: string }) =>
+    jest.requireActual('react').createElement('MessageQuote', { text }),
+
+  AnswerCarousel: {
+    Navigation: jest.requireActual(
+      '../../../../../../../../packages/ui/src/components/answer-carousel/navigation',
+    ).AnswerNavigation,
+  },
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -122,29 +155,10 @@ jest.mock('../UserMessageToolbar', () => {
 jest.mock('../MessageAnswerCards', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    AnswerDots: ({
-      count,
-      onSelect,
-      pageLabel,
-    }: {
-      count: number;
-      onSelect: (index: number) => void;
-      pageLabel?: (index: number) => string;
-    }) =>
-      createElement(
-        'AnswerDots',
-        null,
-        Array.from({ length: count }, (_, dot) =>
-          createElement('AnswerDot', {
-            accessibilityLabel: pageLabel?.(dot) ?? 'answer-dot',
-            key: dot,
-            onPress: () => onSelect(dot),
-          }),
-        ),
-      ),
     MessageAnswerCards: (props: object) => createElement('MessageAnswerCards', props),
     useAnswerGroup: (message: MessageListItem) => ({
       models: [],
+      pageLabel: (index: number) => String(index + 1),
       names: (message.branch?.siblings ?? []).map((sibling) => sibling.modelId),
       siblings: message.branch?.siblings ?? [],
     }),
