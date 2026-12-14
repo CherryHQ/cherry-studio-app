@@ -146,9 +146,11 @@ A fresh child sees the task prompt. A fork imports the origin branch through the
 and uses the origin model. A live native continuation or a restored checkpoint already owns
 that history.
 
-Each call records the owning answer and tool call before admission. Independent calls
-run concurrently. Mobile sets no child concurrency cap or tool-round limit. The
-coordinator recovers a run by its reserved answer ID. It waits outside the queue lock
+The first call reserves a private Session and writes the request on its owning answer
+before admission. Each subsequent call records its own parent answer and child message IDs.
+The child transcript supplies the execution status. Independent calls run concurrently.
+Mobile sets no child concurrency cap or tool-round limit. The coordinator recovers a run
+by its reserved answer ID. It waits outside the queue lock
 and returns each result to Pi in the original tool round, so the main model sees all
 results before it answers. Follow-ups and retries keep their own answer identities.
 Stopping an answer cancels its running and queued work. Recovery checks the owning

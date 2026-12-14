@@ -455,7 +455,6 @@ export class DurableAgentHost implements AgentProtocol {
   ) {
     if (this.deleting.has(task.parentId)) fail('SESSION_NOT_FOUND', 'The parent is being removed.');
     signal.throwIfAborted();
-    const parent = await this.requireSession(task.parentId);
     const input: AgentSubmitMessageInput = {
       sessionId: task.id,
       userMessageId: run.userId,
@@ -463,27 +462,13 @@ export class DurableAgentHost implements AgentProtocol {
       modelId: task.modelId,
       parts: [{ type: 'text', text: run.prompt }],
     };
-    if (await this.store.getSession(task.id)) {
-      const result = await this.submitNative(
-        AgentSubmitMessageInputSchema.parse(input),
-        signal,
-        run.workspaceFolderId,
-      );
-      signal.throwIfAborted();
-      if (steer) await this.steerQueuedInput({ sessionId: task.id, turnId: result.turnId });
-    } else {
-      await this.startSession(
-        {
-          ...input,
-          agentId: parent.agentId,
-          sessionModelId: task.modelId,
-          workspaceFolderId: run.workspaceFolderId ?? undefined,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      await this.renameSession({ sessionId: task.id, name: task.description });
-    }
+    const result = await this.submitNative(
+      AgentSubmitMessageInputSchema.parse(input),
+      signal,
+      run.workspaceFolderId,
+    );
+    signal.throwIfAborted();
+    if (steer) await this.steerQueuedInput({ sessionId: task.id, turnId: result.turnId });
   }
 
   async initialize(signal?: AbortSignal) {
@@ -1829,7 +1814,13 @@ export class DurableAgentHost implements AgentProtocol {
               ...reservation,
               ...initial,
             })
-          : await this.store.reserveSubmission({ ...reservation, parentMessageId: parent });
+          : await this.store.reserveSubmission({
+              ...reservation,
+              parentMessageId: parent,
+              ...(child && primary.plan.workspaceFolderId
+                ? { workspaceFolderId: primary.plan.workspaceFolderId }
+                : {}),
+            });
     } catch (error) {
       if (initial && !isStorageOutOfMemoryError(error)) {
         await this.detachConversation(sessionId).catch(() => undefined);
