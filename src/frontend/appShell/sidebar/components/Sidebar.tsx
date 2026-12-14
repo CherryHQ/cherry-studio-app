@@ -1,3 +1,4 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
@@ -122,7 +123,7 @@ function DeferredOverlaySidebar({
   }, [coverVisible, mounted]);
 
   if (!mounted) {
-    return <View className="flex-1" />;
+    return <ContentStack size="fill" />;
   }
 
   return (
@@ -484,9 +485,9 @@ function SidebarContent({
           testID="sidebar"
         >
           {/* Search covers the sidebar instead of replacing it, so its list keeps its place. */}
-          <View
+          <ContentStack
             accessibilityElementsHidden={isSearching}
-            className="flex-1"
+            size="fill"
             importantForAccessibility={isSearching ? 'no-hide-descendants' : 'auto'}
           >
             <SidebarBody dockHeight={dockHeight} />
@@ -497,7 +498,7 @@ function SidebarContent({
               dockHeight={dockHeight}
               onDockHeightChange={setDockHeight}
             />
-          </View>
+          </ContentStack>
           {isSearchVisible && SearchPanel ? (
             <Animated.View
               accessibilityElementsHidden={!isSearching}

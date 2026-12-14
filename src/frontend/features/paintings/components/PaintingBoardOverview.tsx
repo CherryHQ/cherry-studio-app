@@ -1,7 +1,7 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { Image, ImageGenerationLoader } from '@cherrystudio/ui/components';
+import { Image, ImageGenerationLoader, Typography } from '@cherrystudio/ui/components';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { useCallback, useMemo, useState } from 'react';
@@ -482,9 +482,9 @@ function BoardNodeCard({
             style={{ width: cardWidth }}
             testID={`painting-prompt-preview-${node.id}`}
           >
-            <Text className="min-w-0 flex-1 text-xs text-muted-foreground" numberOfLines={2}>
+            <Typography.Caption fit="remaining" numberOfLines={2}>
               {prompt}
-            </Text>
+            </Typography.Caption>
             <View className="pt-0.5">
               <InfoIcon className="size-3 shrink-0 text-muted-foreground" />
             </View>

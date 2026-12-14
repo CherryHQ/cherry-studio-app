@@ -1,8 +1,8 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { useSkillsApi } from '@/frontend/hooks/skill';
@@ -64,11 +64,11 @@ export function ChatInputSkillSheet({
     >
       {isLoading || error || skills.length === 0 ? (
         <View className="gap-2 px-3 py-2">
-          <Text className="text-sm text-muted-foreground">
+          <Typography.Description>
             {t(
               isLoading ? 'skills.loading' : error ? 'skills.loadFailed' : 'skills.composer.empty',
             )}
-          </Text>
+          </Typography.Description>
           {error ? (
             <Button onPress={() => void refetch()} size="sm" variant="ghost">
               {t('common.retry')}

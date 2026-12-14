@@ -1,6 +1,7 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Image, Input, Section, useToast } from '@cherrystudio/ui/components';
+import { Button, Image, Input, Section, useToast, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -93,19 +94,19 @@ export default function ProfileSettingsScreen() {
       : t('account.cloudAccount');
 
   const cardDescription = state.privateAddress ? (
-    <View className="flex-row items-center gap-1.5">
+    <Inline gap="snug">
       <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+      <Typography.Description fit="shrink" numberOfLines={1}>
         {t('account.kind.private')}
-      </Text>
-    </View>
+      </Typography.Description>
+    </Inline>
   ) : state.isEnterprise ? (
-    <View className="flex-row items-center gap-1.5">
+    <Inline gap="snug">
       <Building2Icon className="size-3.5 shrink-0 text-muted-foreground" />
-      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+      <Typography.Description fit="shrink" numberOfLines={1}>
         {t('account.kind.organization')}
-      </Text>
-    </View>
+      </Typography.Description>
+    </Inline>
   ) : isSignedIn ? (
     accountName || t('account.signedIn')
   ) : (
@@ -192,9 +193,9 @@ export default function ProfileSettingsScreen() {
           density="comfortable"
           description={cardDescription}
           label={
-            <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+            <Typography.Body emphasis="strong" numberOfLines={1}>
               {cardTitle}
-            </Text>
+            </Typography.Body>
           }
           leading={<AccountTile />}
           testID="profile-account-card"
@@ -221,9 +222,7 @@ export default function ProfileSettingsScreen() {
             label={row.label}
             testID={`profile-account-detail-${row.key}`}
             trailing={
-              <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-                {row.value}
-              </Text>
+              <Typography.Description numberOfLines={1}>{row.value}</Typography.Description>
             }
           />
         ))}

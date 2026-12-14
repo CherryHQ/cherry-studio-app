@@ -1,6 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { Button, Spinner } from '@cherrystudio/ui/components';
+import { Button, Spinner, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useState } from 'react';
@@ -101,14 +102,14 @@ export function FeedbackScreen() {
                 screenshot={screenshot}
                 value={form}
               />
-              <View className="gap-3">
+              <ContentStack gap="item">
                 <Button onPress={submit} testID="feedback-submit">
                   {t('settings.about.diagnostics.upload')}
                 </Button>
                 <Text className="px-2 text-center text-xs text-muted-foreground">
                   {t('settings.about.feedback.consent')}
                 </Text>
-              </View>
+              </ContentStack>
             </>
           ) : isSubmitting ? (
             <View
@@ -120,14 +121,14 @@ export function FeedbackScreen() {
                 accessibilityLabel={t('settings.about.feedback.submitting')}
                 size="default"
               />
-              <View className="gap-2">
-                <Text className="text-center text-base font-medium text-foreground">
+              <ContentStack gap="compact">
+                <Typography.Body align="center" emphasis="medium">
                   {t('settings.about.feedback.submitting')}
-                </Text>
-                <Text className="text-center text-sm text-muted-foreground">
+                </Typography.Body>
+                <Typography.Description align="center">
                   {t('settings.about.feedback.submittingHint')}
-                </Text>
-              </View>
+                </Typography.Description>
+              </ContentStack>
             </View>
           ) : (
             <>
@@ -148,10 +149,10 @@ export function FeedbackScreen() {
                 </Text>
                 {state.status === 'uploaded' && (
                   <View className="w-full gap-1 rounded-lg bg-secondary px-4 py-3">
-                    <View className="flex-row items-center justify-between gap-3">
-                      <Text className="text-xs text-muted-foreground">
+                    <Inline gap="item" justify="between">
+                      <Typography.Caption>
                         {t('settings.about.diagnostics.reportId')}
-                      </Text>
+                      </Typography.Caption>
                       <Button
                         size="inline"
                         variant="link"
@@ -161,14 +162,12 @@ export function FeedbackScreen() {
                       >
                         {t('common.copy')}
                       </Button>
-                    </View>
-                    <Text className="text-sm text-foreground" selectable>
-                      {state.reportId}
-                    </Text>
+                    </Inline>
+                    <Typography.Compact selectable>{state.reportId}</Typography.Compact>
                   </View>
                 )}
               </View>
-              <View className="gap-2">
+              <ContentStack gap="compact">
                 {state.status === 'uploaded' ? (
                   <>
                     <Button
@@ -196,7 +195,7 @@ export function FeedbackScreen() {
                     </Button>
                   </>
                 )}
-              </View>
+              </ContentStack>
             </>
           )}
         </View>

@@ -1,4 +1,5 @@
 import { SearchField } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -51,7 +52,7 @@ export function OnboardingModelList({
   });
 
   return (
-    <View className="min-h-0 flex-1 gap-2" testID="onboarding-model-list">
+    <ContentStack gap="compact" size="viewport" testID="onboarding-model-list">
       <View className="px-6">
         <SearchField
           accessibilityLabel={t('modelPicker.searchPlaceholder')}
@@ -72,6 +73,6 @@ export function OnboardingModelList({
         {...picker}
         selectedModelId={selectedId ?? null}
       />
-    </View>
+    </ContentStack>
   );
 }

@@ -7,8 +7,8 @@ import {
   FileBrowserRow,
   type MenuItem,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
@@ -28,8 +28,8 @@ export function FileLibraryFolderItem({
 }) {
   const { t } = useTranslation();
   return (
-    <View className="flex-row items-center gap-2">
-      <View className="min-w-0 flex-1">
+    <Inline gap="compact">
+      <ContentStack size="remaining">
         <ContextMenu items={menuItems}>
           <FileBrowserRow
             accessibilityLabel={folder.name}
@@ -43,7 +43,7 @@ export function FileLibraryFolderItem({
             preview={<FolderIcon className="size-7 text-muted-foreground" />}
           />
         </ContextMenu>
-      </View>
+      </ContentStack>
       {menuItems.length > 0 ? (
         <ActionMenu items={menuItems}>
           <Button
@@ -56,6 +56,6 @@ export function FileLibraryFolderItem({
           />
         </ActionMenu>
       ) : null}
-    </View>
+    </Inline>
   );
 }

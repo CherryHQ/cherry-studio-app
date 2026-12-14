@@ -1,9 +1,9 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, Spinner } from '@cherrystudio/ui/components';
+import { Button, Spinner, Typography } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { CloudState } from '@/shared/contracts/cloud';
 
@@ -38,13 +38,14 @@ export function ModelPickerCherryAiEntry({
             accessible={false}
             className={cn('mt-0.5 size-4 shrink-0', isReauth ? 'text-warning' : 'text-error')}
           />
-          <Text
+          <Typography.Compact
             accessibilityLiveRegion="polite"
             accessibilityRole="alert"
-            className="min-w-0 flex-1 font-medium text-foreground text-sm"
+            emphasis="medium"
+            fit="remaining"
           >
             {t(messageKey)}
-          </Text>
+          </Typography.Compact>
         </View>
         <Button
           hitSlop={4}
@@ -79,16 +80,16 @@ export function ModelPickerCherryAiEntry({
           accessibilityRole="progressbar"
           size="sm"
         />
-        <Text className="min-w-0 flex-1 text-muted-foreground text-sm">
+        <Typography.Description fit="remaining">
           {t('settings.provider.models.loading')}
-        </Text>
+        </Typography.Description>
       </View>
     );
   }
 
   return (
     <View className="min-h-10 justify-center py-2" testID="model-picker-cherryai-empty">
-      <Text className="text-muted-foreground text-sm">{t('modelPicker.empty')}</Text>
+      <Typography.Description>{t('modelPicker.empty')}</Typography.Description>
     </View>
   );
 }

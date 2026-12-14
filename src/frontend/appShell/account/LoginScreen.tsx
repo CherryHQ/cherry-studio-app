@@ -1,9 +1,9 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Image } from '@cherrystudio/ui/components';
-import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
+import { Button, Image, Typography } from '@cherrystudio/ui/components';
+import { CONTENT_WIDTH_CLASSES, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -127,18 +127,17 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
             className="size-20 rounded-2xl"
             source={getAppLogo()}
           />
-          <View className="items-center gap-3">
-            <Text
-              accessibilityRole="header"
-              className="text-center font-semibold text-3xl text-foreground"
-            >
+          <ContentStack align="center" gap="item">
+            <Typography.Title accessibilityRole="header" align="center">
               {title}
-            </Text>
+            </Typography.Title>
             {description ? (
-              <Text className="text-center text-base text-muted-foreground">{description}</Text>
+              <Typography.Body align="center" tone="muted">
+                {description}
+              </Typography.Body>
             ) : null}
             {isPrivate ? <PrivateServerChip className="self-center" form={form} /> : null}
-          </View>
+          </ContentStack>
         </View>
         <View
           className={
@@ -156,7 +155,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
             </>
           ) : null}
           {isPrivate ? <AccountSignInFields form={form} onSubmit={signIn} /> : null}
-          <View className="gap-2">
+          <ContentStack gap="compact">
             {isPrivate && !server ? (
               <Button
                 disabled={!form.canContinue}
@@ -188,7 +187,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
                 {t('account.signOut')}
               </Button>
             ) : null}
-          </View>
+          </ContentStack>
         </View>
       </ScrollView>
     </View>

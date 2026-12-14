@@ -1,10 +1,18 @@
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
-import { BottomSheet, Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Image,
+  Section,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, Text, View } from 'react-native';
+import { Keyboard, ScrollView } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { queryKeys, useBackendModule } from '@/frontend/data';
@@ -114,7 +122,7 @@ function ToolsSection({
   if (readOnly && bindings.length === 0) return null;
 
   return (
-    <View className="gap-6">
+    <ContentStack gap="section">
       {enabledServers.length > 0 || !readOnly ? (
         <Section title={enabledServers.length > 0 ? t('agent.tools.section') : undefined}>
           {enabledServers.map((option) => {
@@ -243,7 +251,7 @@ function ToolsSection({
           )}
         </ScrollView>
       </BottomSheet>
-    </View>
+    </ContentStack>
   );
 }
 
@@ -264,9 +272,9 @@ function statusCaption(
     return undefined;
   }
   return (
-    <Text className="text-error text-sm" selectable>
+    <Typography.Compact tone="error" selectable>
       {t(`${translationPrefix}.${status}`)}
-    </Text>
+    </Typography.Compact>
   );
 }
 

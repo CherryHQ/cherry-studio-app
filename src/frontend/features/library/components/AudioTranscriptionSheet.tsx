@@ -1,7 +1,13 @@
-import { BottomSheet, Button, ContentState, useToast } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule, usePreference } from '@/frontend/data';
@@ -90,7 +96,7 @@ export function AudioTranscriptionSheet({
       }
     >
       <ScrollView contentContainerClassName="gap-4 px-4 py-2">
-        <Text className="font-medium text-base text-foreground">{state.file.name}</Text>
+        <Typography.Body emphasis="medium">{state.file.name}</Typography.Body>
         {state.status === 'running' ? (
           <>
             <ContentState.Loading title={t('library.transcription.running')} />
@@ -100,26 +106,26 @@ export function AudioTranscriptionSheet({
                 accessibilityLabel={t('library.transcription.running')}
                 accessibilityValue={{ min: 0, max: 100, now: Math.floor(fraction * 100) }}
               >
-                <Text className="text-sm text-muted-foreground">
+                <Typography.Description>
                   {fraction.toLocaleString(i18n.resolvedLanguage, {
                     style: 'percent',
                     maximumFractionDigits: 0,
                   })}
-                </Text>
+                </Typography.Description>
               </View>
             ) : null}
-            <Text className="text-sm text-muted-foreground">
+            <Typography.Description>
               {t(
                 engine === 'deepseek'
                   ? 'deepseek.transcriptionDescription'
                   : 'library.transcription.offline',
               )}
-            </Text>
+            </Typography.Description>
           </>
         ) : state.status === 'complete' ? (
-          <Text className="text-base text-foreground">
+          <Typography.Body>
             {t('library.transcription.saved', { name: state.result.entry.filename })}
-          </Text>
+          </Typography.Body>
         ) : (
           <ContentState.Error title={t(voiceErrorLabelKey(state.error))} />
         )}

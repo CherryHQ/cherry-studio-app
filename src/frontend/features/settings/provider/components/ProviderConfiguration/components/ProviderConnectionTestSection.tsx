@@ -1,4 +1,5 @@
-import { OptionPickerBottomSheet, Section, Spinner } from '@cherrystudio/ui/components';
+import { OptionPickerBottomSheet, Section, Spinner, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -76,12 +77,12 @@ export function ProviderConnectionTestSection({
 
   const result =
     isChecking || modelStatus?.status === 'checking' ? (
-      <View className="flex-row items-center gap-2">
+      <Inline gap="compact">
         <Spinner accessibilityLabel={t('settings.provider.models.checkChecking')} size="sm" />
-        <Text className="text-base text-muted-foreground">
+        <Typography.Body tone="muted">
           {t('settings.provider.models.checkChecking')}
-        </Text>
-      </View>
+        </Typography.Body>
+      </Inline>
     ) : modelStatus?.status === 'success' ? (
       <Text className="text-base text-success">
         {modelStatus.latency !== undefined
@@ -89,9 +90,9 @@ export function ProviderConnectionTestSection({
           : t('settings.provider.models.checkSuccess')}
       </Text>
     ) : modelStatus?.status === 'failed' ? (
-      <Text className="text-base text-destructive">
+      <Typography.Body tone="destructive">
         {t('settings.provider.models.checkFailedStatus')}
-      </Text>
+      </Typography.Body>
     ) : undefined;
 
   return (
@@ -115,12 +116,10 @@ export function ProviderConnectionTestSection({
             testID="provider-connection-test-key"
             value={
               <View className="min-w-0 shrink items-end gap-1">
-                <Text className="text-foreground text-base" numberOfLines={1}>
-                  {selectedKeyName}
-                </Text>
-                <Text className="font-mono text-muted-foreground text-sm">
+                <Typography.Body numberOfLines={1}>{selectedKeyName}</Typography.Body>
+                <Typography.Description format="code">
                   {maskProviderApiKey(selectableApiKey.key)}
-                </Text>
+                </Typography.Description>
               </View>
             }
           />
@@ -147,9 +146,9 @@ export function ProviderConnectionTestSection({
                 key: maskProviderApiKey(entry.key),
               }),
               description: (
-                <Text className="font-mono text-muted-foreground text-sm">
+                <Typography.Description format="code">
                   {maskProviderApiKey(entry.key)}
-                </Text>
+                </Typography.Description>
               ),
               label: name,
               value: entry.id,

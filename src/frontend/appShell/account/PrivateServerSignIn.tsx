@@ -1,9 +1,10 @@
 import KeyRoundIcon from '@cherrystudio/app-icons/icons/key-round';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Chip } from '@cherrystudio/ui/components';
+import { Button, Chip, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
@@ -59,10 +60,10 @@ export function PrivateSsoButton({ form, onSignedIn }: { form: Form; onSignedIn?
 export function PasswordSignInDivider() {
   const { t } = useTranslation();
   return (
-    <View className="flex-row items-center gap-3">
+    <Inline gap="item">
       <View className="h-px flex-1 bg-border" />
-      <Text className="text-sm text-muted-foreground">{t('account.login.ssoDivider')}</Text>
+      <Typography.Description>{t('account.login.ssoDivider')}</Typography.Description>
       <View className="h-px flex-1 bg-border" />
-    </View>
+    </Inline>
   );
 }

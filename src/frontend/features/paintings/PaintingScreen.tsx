@@ -1,5 +1,6 @@
 /* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
 import { ContentState, Spinner } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
@@ -61,13 +62,13 @@ export function PaintingScreen() {
   let content;
   if (opening && !openingBoardId) {
     content = paintingQuery.isLoading ? (
-      <View className="flex-1 items-center justify-center">
+      <ContentStack align="center" justify="center" size="fill">
         <Spinner
           accessibilityLabel={t('painting.board.loading')}
           accessibilityRole="progressbar"
           color={foreground}
         />
-      </View>
+      </ContentStack>
     ) : (
       <>
         <RouteHeader onBack={close} />

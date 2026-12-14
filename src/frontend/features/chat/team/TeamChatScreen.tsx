@@ -2,7 +2,9 @@ import {
   composerContentGap,
   ContentState,
   getComposerKeyboardStickyOffset,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   createContext,
@@ -102,12 +104,10 @@ function renderTeamLoading() {
 function renderTeamUsage(item: MessageListItem) {
   if (!item.modelName && !item.usage) return null;
   return (
-    <View className="gap-1">
-      {item.modelName ? (
-        <Text className="text-xs text-muted-foreground">{item.modelName}</Text>
-      ) : null}
+    <ContentStack gap="tight">
+      {item.modelName ? <Typography.Caption>{item.modelName}</Typography.Caption> : null}
       {item.usage ? <RemoteAssistantMessageUsage message={item} /> : null}
-    </View>
+    </ContentStack>
   );
 }
 function TeamHeader({
@@ -365,9 +365,9 @@ function TeamChatContent({
                         title={agent?.name ?? t('teamAgent.noAgents')}
                       />
                       {agent?.description ? (
-                        <Text className="text-center text-xs text-muted-foreground">
+                        <Typography.Caption align="center">
                           {t('teamAgent.memoryNotice')}
-                        </Text>
+                        </Typography.Caption>
                       ) : null}
                     </>
                   ) : null}

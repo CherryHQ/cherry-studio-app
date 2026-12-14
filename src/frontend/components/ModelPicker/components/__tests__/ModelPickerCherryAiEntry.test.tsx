@@ -10,6 +10,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText } = jest.requireActual('react-native');
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: ({
       children,
       icon,

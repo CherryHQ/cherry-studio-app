@@ -1,10 +1,11 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Image, Section, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, Text, View } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
@@ -129,25 +130,25 @@ export function CloudProviderDetail() {
           {summary.isSubscribed ? (
             <Section>
               <View className="gap-2.5 px-4 py-3.5">
-                <View className="flex-row items-center justify-between gap-2.5">
+                <Inline gap="control" justify="between">
                   <View className="min-w-0 shrink flex-row items-center gap-2">
                     <Image
                       accessibilityIgnoresInvertColors
                       className="size-4.5 rounded"
                       source={getAppLogo()}
                     />
-                    <Text className="shrink font-semibold text-base text-foreground">
+                    <Typography.Body emphasis="strong" fit="shrink">
                       {summary.activePlan?.display_name?.trim() || t('cloud.title')}
-                    </Text>
+                    </Typography.Body>
                   </View>
                   {primaryQuota ? (
-                    <Text className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <Typography.Caption fit="fixed" format="numeric">
                       {t('cloud.remainingPercent', {
                         percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
                       })}
-                    </Text>
+                    </Typography.Caption>
                   ) : null}
-                </View>
+                </Inline>
                 {primaryQuota ? (
                   <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                     <View

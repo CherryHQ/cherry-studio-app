@@ -1,8 +1,7 @@
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
@@ -20,7 +19,7 @@ export function SshConnectionGroup() {
   return (
     <PluginGroup title={t('ssh.title')} testID="plugins-ssh">
       {!ssh.isAvailable() ? (
-        <Text className="text-sm text-muted-foreground">{t('ssh.error.unavailable')}</Text>
+        <Typography.Description>{t('ssh.error.unavailable')}</Typography.Description>
       ) : null}
       {profiles.isLoading ? <ContentState.Loading title={t('ssh.loading')} /> : null}
       {profiles.error ? (

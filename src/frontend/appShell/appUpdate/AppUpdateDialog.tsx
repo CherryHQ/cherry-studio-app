@@ -1,4 +1,5 @@
-import { MarkdownText, type MarkdownTextProps } from '@cherrystudio/ui/components';
+import { MarkdownText, type MarkdownTextProps, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog, Spinner } from '@cherrystudio/ui/shell';
 import { normalizeFontSizeStep, type TypographySizeStep } from '@cherrystudio/ui/utils';
 import { useIsFetching, useQuery } from '@tanstack/react-query';
@@ -125,9 +126,9 @@ function AppUpdateDialogContent({
     >
       {current ? (
         <>
-          <Text className="text-sm text-muted-foreground">
+          <Typography.Description>
             {t('appUpdate.currentVersion', { version: current.currentVersion })}
-          </Text>
+          </Typography.Description>
           <ReleaseNotes
             markdown={
               current.channel === 'apk' ||
@@ -201,7 +202,7 @@ function ReleaseNotes({
           selectionMenuLabels={selectionMenuLabels}
         />
       ) : (
-        <Text className="text-base text-foreground">{notes}</Text>
+        <Typography.Body>{notes}</Typography.Body>
       )}
     </ScrollView>
   );
@@ -233,15 +234,15 @@ function AppUpdateDialogActionsView({
           ? Math.min(100, Math.floor((100 * transfer.receivedBytes) / transfer.totalBytes))
           : null;
       return (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {percent === null ? (
             <View className="h-6 flex-row items-center gap-3">
               <Spinner size="sm" />
-              <Text className="text-sm text-muted-foreground">
+              <Typography.Description>
                 {t(
                   transfer.status === 'verifying' ? 'appUpdate.verifying' : 'appUpdate.downloading',
                 )}
-              </Text>
+              </Typography.Description>
             </View>
           ) : (
             <View
@@ -271,43 +272,43 @@ function AppUpdateDialogActionsView({
               </Button>
             </>
           )}
-        </View>
+        </ContentStack>
       );
     }
     case 'ready':
       return (
-        <View className="gap-3">
-          <Text className="text-sm text-muted-foreground">{t('appUpdate.installDescription')}</Text>
+        <ContentStack gap="item">
+          <Typography.Description>{t('appUpdate.installDescription')}</Typography.Description>
           <Button onPress={() => void actions.install()} testID="app-update-install">
             {t('appUpdate.install')}
           </Button>
           {later}
-        </View>
+        </ContentStack>
       );
     case 'failed':
       return (
-        <View className="gap-3">
-          <Text className="text-sm text-error">
+        <ContentStack gap="item">
+          <Typography.Compact tone="error">
             {t(
               transfer.reason === 'verification'
                 ? 'appUpdate.verificationFailed'
                 : 'appUpdate.downloadFailed',
             )}
-          </Text>
+          </Typography.Compact>
           <Button onPress={() => void actions.checkAndStart()} testID="app-update-retry">
             {t('appUpdate.retryDownload')}
           </Button>
           {later}
-        </View>
+        </ContentStack>
       );
     case 'idle':
       return (
-        <View className="gap-3">
+        <ContentStack gap="item">
           <Button onPress={() => actions.start(release)} testID="app-update-start">
             {t(release.channel === 'apk' ? 'appUpdate.download' : STORE_KEYS[release.channel])}
           </Button>
           {later}
-        </View>
+        </ContentStack>
       );
   }
 }

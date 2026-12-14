@@ -1,15 +1,14 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import { BottomSheet, type BottomSheetProps, Spinner } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  type BottomSheetProps,
+  Spinner,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect } from 'expo-router';
 import { createContext, type ReactNode, use, useCallback, useRef } from 'react';
-import {
-  type AccessibilityState,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  type ViewInstance,
-} from 'react-native';
+import { type AccessibilityState, Pressable, ScrollView, type ViewInstance } from 'react-native';
 
 const InitialFocusContext = createContext<BottomSheetProps['initialFocusRef']>(undefined);
 
@@ -90,12 +89,10 @@ export function PickerOptionRow({
       testID={testID}
     >
       {icon}
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="text-base text-foreground" numberOfLines={numberOfLines}>
-          {accessibilityLabel}
-        </Text>
-        {description ? <Text className="text-xs text-muted-foreground">{description}</Text> : null}
-      </View>
+      <ContentStack gap="detail" size="remaining">
+        <Typography.Body numberOfLines={numberOfLines}>{accessibilityLabel}</Typography.Body>
+        {description ? <Typography.Caption>{description}</Typography.Caption> : null}
+      </ContentStack>
       {accessibilityState.selected ? <CheckIcon className="size-5 text-primary" /> : null}
       {accessibilityState.busy ? <Spinner size="sm" /> : null}
     </Pressable>

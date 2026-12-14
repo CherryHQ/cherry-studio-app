@@ -109,6 +109,7 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: ({ children, items }: { children: unknown; items: unknown }) =>
       createElement('ActionMenu', { items }, children),
     Button: (props: { icon?: unknown }) => createElement('Button', props, props.icon as never),

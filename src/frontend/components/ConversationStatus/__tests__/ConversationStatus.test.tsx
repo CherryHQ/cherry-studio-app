@@ -14,6 +14,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     return '';
   };
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: Object.assign(
       ({ children, onPress }: { children: unknown; onPress?: () => void }) =>
         createElement(

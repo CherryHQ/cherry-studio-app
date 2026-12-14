@@ -2,10 +2,12 @@ import {
   BackgroundPressExclusion,
   MessagePart,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -57,7 +59,7 @@ export function SourceGroup({
           contentClassName="min-h-11 flex-row items-center gap-2 px-2"
           onPress={() => setIsOpen(true)}
         >
-          <View className="flex-row items-center">
+          <Inline>
             {sources.slice(0, 3).map((source, index) => (
               <View
                 key={source.url}
@@ -66,8 +68,10 @@ export function SourceGroup({
                 <WebSourceFavicon source={source} />
               </View>
             ))}
-          </View>
-          <Text className="font-medium text-foreground-tertiary text-sm">{label}</Text>
+          </Inline>
+          <Typography.Compact emphasis="medium" tone="subtle">
+            {label}
+          </Typography.Compact>
         </TactilePressable>
       </BackgroundPressExclusion>
       {isOpen ? (
@@ -76,11 +80,11 @@ export function SourceGroup({
           title={t('chat.webSearch.detailTitle', { count: sources.length })}
           variant="source-list"
         >
-          <View className="gap-3">
+          <ContentStack gap="item">
             {sources.map((source) => (
               <WebSourceCard key={source.url} source={source} />
             ))}
-          </View>
+          </ContentStack>
         </MessagePart.Detail>
       ) : null}
     </>

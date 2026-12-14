@@ -13,12 +13,15 @@ import {
   Input,
   Surface,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
 import {
   KeyboardSpacer,
   KEYBOARD_CLEARANCE_GAP,
   SHEET_GEOMETRY,
   SHEET_SURFACE_STYLE,
+  Inline,
+  ContentStack,
 } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -132,14 +135,14 @@ export function DockHeader({
   const { t } = useTranslation();
 
   return (
-    <View className="shrink-0 flex-row items-start justify-between gap-2.5">
+    <Inline align="start" gap="control" justify="between" size="fixed">
       <View className="min-h-7 min-w-0 flex-1 justify-center">
-        <Text className="font-medium text-base text-foreground" numberOfLines={3}>
+        <Typography.Body emphasis="medium" numberOfLines={3}>
           {title}
-        </Text>
+        </Typography.Body>
       </View>
       {showStepper || meta || collapsible ? (
-        <View className="shrink-0 flex-row items-center gap-0.5">
+        <Inline gap="detail" size="fixed">
           {meta && !showStepper ? (
             <Text className="pr-1 text-muted-foreground text-xs tabular-nums" numberOfLines={1}>
               {meta}
@@ -194,9 +197,9 @@ export function DockHeader({
               <ChevronDownIcon className="size-4 text-foreground-tertiary" />
             </TactilePressable>
           ) : null}
-        </View>
+        </Inline>
       ) : null}
-    </View>
+    </Inline>
   );
 }
 
@@ -216,14 +219,14 @@ export function CollapsedInteractionBar({
           className="flex-row items-center justify-between gap-2.5 py-1.5 pr-1.5 pl-3.5"
           testID="interaction-dock-collapsed"
         >
-          <Text className="min-w-0 flex-1 font-medium text-foreground text-sm" numberOfLines={1}>
+          <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
             {t('chat.interaction.pendingBanner', { title })}
-          </Text>
-          <View className="shrink-0">
+          </Typography.Compact>
+          <ContentStack size="fixed">
             <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
               <Button.Label numberOfLines={1}>{t('chat.interaction.expand')}</Button.Label>
             </Button>
-          </View>
+          </ContentStack>
         </View>
       </Surface>
     </BackgroundPressExclusion>
@@ -346,16 +349,16 @@ export function DockNoticeLine({ notice, testID }: { notice: InteractionNotice; 
   const Icon = notice.tone === 'info' ? InfoIcon : TriangleAlertIcon;
 
   return (
-    <View className="flex-row items-start gap-1.5" testID={testID}>
+    <Inline align="start" gap="snug" testID={testID}>
       <Icon className={`mt-0.5 size-3.5 shrink-0 ${noticeIconColor[notice.tone]}`} />
-      <Text
+      <Typography.Caption
         accessibilityRole={notice.tone === 'info' ? undefined : 'alert'}
-        className="min-w-0 flex-1 text-muted-foreground text-xs"
+        fit="remaining"
         selectable
       >
         {notice.text}
-      </Text>
-    </View>
+      </Typography.Caption>
+    </Inline>
   );
 }
 
@@ -459,9 +462,9 @@ export function InlineGuidanceRow({
 }) {
   return (
     <View className="shrink-0 flex-row items-center gap-2.5 pt-0.5">
-      <View className="min-w-0 flex-1 flex-row items-center gap-2">
+      <Inline gap="compact" size="remaining">
         <PencilIcon className="size-4 shrink-0 text-foreground-tertiary" />
-        <View className="min-w-0 flex-1">
+        <ContentStack size="remaining">
           <Input
             accessibilityLabel={accessibilityLabel}
             className="min-h-9 px-0 py-1 text-foreground text-sm rtl:text-right"
@@ -475,9 +478,11 @@ export function InlineGuidanceRow({
             testID={testID}
             value={value}
           />
-        </View>
-      </View>
-      <View className="shrink-0 flex-row items-center gap-1.5">{children}</View>
+        </ContentStack>
+      </Inline>
+      <Inline gap="snug" size="fixed">
+        {children}
+      </Inline>
     </View>
   );
 }
@@ -522,12 +527,12 @@ export function NumberedOptionRow({
           {index + 1}
         </Text>
       </View>
-      <View className="min-w-0 flex-1 gap-0.5">
+      <ContentStack gap="detail" size="remaining">
         <Text className={`text-sm ${selected ? 'font-medium text-foreground' : 'text-foreground'}`}>
           {label}
         </Text>
-        {description ? <Text className="text-muted-foreground text-xs">{description}</Text> : null}
-      </View>
+        {description ? <Typography.Caption>{description}</Typography.Caption> : null}
+      </ContentStack>
       {selected ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
     </TactilePressable>
   );
@@ -549,18 +554,14 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
       content = <MarkdownText markdown={block.text} />;
       break;
     case 'text':
-      content = (
-        <Text className="text-foreground text-sm" selectable>
-          {block.text}
-        </Text>
-      );
+      content = <Typography.Compact selectable>{block.text}</Typography.Compact>;
       break;
     case 'code':
     case 'json':
       content = (
-        <Text className="font-mono text-foreground text-xs" selectable>
+        <Typography.Caption format="code" tone="default" selectable>
           {block.kind === 'code' ? block.text : formatDetailJson(block.value)}
-        </Text>
+        </Typography.Caption>
       );
       break;
     case 'kv':
@@ -572,20 +573,20 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
           <Text className="max-w-[45%] shrink text-muted-foreground text-xs" numberOfLines={2}>
             {label}
           </Text>
-          <Text className="min-w-0 flex-1 text-right font-mono text-foreground text-xs" selectable>
+          <Typography.Caption align="right" fit="remaining" format="code" tone="default" selectable>
             {value}
-          </Text>
+          </Typography.Caption>
         </View>
       ));
       break;
   }
 
   return (
-    <View className="gap-1.5">
+    <ContentStack gap="snug">
       {block.title ? (
-        <Text className="font-medium text-foreground text-sm">{block.title}</Text>
+        <Typography.Compact emphasis="medium">{block.title}</Typography.Compact>
       ) : null}
       {content}
-    </View>
+    </ContentStack>
   );
 }

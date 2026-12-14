@@ -1,4 +1,9 @@
-import { AnchoredInfoPopover, Image, type InfoPopoverAnchor } from '@cherrystudio/ui/components';
+import {
+  AnchoredInfoPopover,
+  Image,
+  type InfoPopoverAnchor,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, useWindowDimensions } from 'react-native';
@@ -75,7 +80,7 @@ function PlainTextWithMentions({
 
   return (
     <>
-      <Text className="text-base text-foreground" accessibilityLabel={text} selectable>
+      <Typography.Body accessibilityLabel={text} selectable>
         {segments.map((segment) => {
           if (!segment.reference) return renderMentionSegments(splitToolMentions(segment.text));
           if (segment.reference.type === 'quote')
@@ -113,7 +118,7 @@ function PlainTextWithMentions({
             </Text>
           );
         })}
-      </Text>
+      </Typography.Body>
       <AnchoredInfoPopover
         anchor={preview?.anchor}
         text={preview?.text ?? ''}
@@ -159,9 +164,9 @@ export function TextPart({
     // Every legacy tool mention contains this delimiter, even when its label is empty.
     if (!meta?.references?.length && !meta?.quotes?.length && !text.includes('](tool://')) {
       return (
-        <Text className="text-base text-foreground" accessibilityLabel={text} selectable>
+        <Typography.Body accessibilityLabel={text} selectable>
           {text}
-        </Text>
+        </Typography.Body>
       );
     }
 

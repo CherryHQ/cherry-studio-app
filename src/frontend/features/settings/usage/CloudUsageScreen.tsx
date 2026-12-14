@@ -1,5 +1,6 @@
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Image, Section, Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -135,7 +136,7 @@ export function CloudUsageScreen() {
           <Section>
             {summary.isSubscribed ? (
               <View className="flex-row flex-wrap items-center justify-between gap-2.5 px-4 py-3">
-                <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                <Inline gap="control" size="remaining">
                   <View className="size-10 shrink-0 overflow-hidden rounded-xl border border-border bg-secondary">
                     <Image
                       accessibilityIgnoresInvertColors
@@ -143,22 +144,22 @@ export function CloudUsageScreen() {
                       source={getAppLogo()}
                     />
                   </View>
-                  <View className="min-w-0 flex-1 gap-0.5">
+                  <ContentStack gap="detail" size="remaining">
                     {summary.activePlan ? (
-                      <Text className="text-base font-semibold text-foreground" numberOfLines={1}>
+                      <Typography.Body emphasis="strong" numberOfLines={1}>
                         {summary.activePlan.display_name}
-                      </Text>
+                      </Typography.Body>
                     ) : null}
-                    <View className="flex-row items-center gap-1.5">
+                    <Inline gap="snug">
                       <View className="size-2 shrink-0 rounded-full bg-success" />
-                      <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+                      <Typography.Caption fit="shrink" numberOfLines={1}>
                         {expiryDate
                           ? t('cloud.sheet.activeUntil', { date: expiryDate })
                           : t('cloud.sheet.activeStatus')}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
+                      </Typography.Caption>
+                    </Inline>
+                  </ContentStack>
+                </Inline>
                 <Button
                   onPress={() => openSubscriptionSheet({ source: 'usage' })}
                   shape="pill"
@@ -210,7 +211,7 @@ export function CloudUsageScreen() {
                       content: isLocked ? (
                         <CloudModelLock label={label} />
                       ) : (
-                        <Text className="shrink-0 text-xs text-muted-foreground">{label}</Text>
+                        <Typography.Caption fit="fixed">{label}</Typography.Caption>
                       ),
                     }}
                     isCloudFree={model.is_free}
@@ -250,18 +251,18 @@ function CloudQuotaBlock({ entry }: { entry: CloudQuotaWindowEntry }) {
 
   return (
     <View className="gap-2.5 px-4 py-3.5">
-      <View className="flex-row items-center justify-between gap-3">
+      <Inline gap="item" justify="between">
         <Text className="flex-1 text-base font-medium text-foreground">{title}</Text>
         {resetLabel ? (
           <Text className="max-w-1/2 text-right text-xs text-muted-foreground tabular-nums">
             {resetLabel}
           </Text>
         ) : null}
-      </View>
+      </Inline>
       <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
         <View className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
       </View>
-      <Text className="text-sm text-muted-foreground tabular-nums">{remainingLabel}</Text>
+      <Typography.Description format="numeric">{remainingLabel}</Typography.Description>
     </View>
   );
 }

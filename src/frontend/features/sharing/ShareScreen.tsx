@@ -1,4 +1,5 @@
 import { Alert, BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -27,7 +28,7 @@ function ShareRoute({ requestId }: { requestId?: string }) {
   const { t } = useTranslation();
   const request = useShareRequest(requestId);
   return (
-    <View className="flex-1">
+    <ContentStack size="fill">
       {request?.kind === 'document' ? (
         <DocumentShareSheet request={request} onClose={closeShare} />
       ) : request?.kind === 'files' ? (
@@ -39,7 +40,7 @@ function ShareRoute({ requestId }: { requestId?: string }) {
           </View>
         </BottomSheet>
       )}
-    </View>
+    </ContentStack>
   );
 }
 

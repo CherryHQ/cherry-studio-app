@@ -7,10 +7,11 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, Text } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -244,7 +245,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
 
   return (
     <>
-      <View className="gap-4">
+      <ContentStack gap="group">
         <TextField disabled={busy}>
           <TextField.Label>{t('backup.cloud.s3.endpointLabel')}</TextField.Label>
           <Input
@@ -331,8 +332,8 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
           />
         </TextField>
 
-        <View className="flex-row gap-3">
-          <View className="flex-1">
+        <Inline align="stretch" gap="item">
+          <ContentStack size="fill">
             <Button
               disabled={busy}
               loading={saving}
@@ -341,8 +342,8 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             >
               {t('common.save')}
             </Button>
-          </View>
-          <View className="flex-1">
+          </ContentStack>
+          <ContentStack size="fill">
             <Button
               disabled={busy}
               loading={testing}
@@ -352,8 +353,8 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             >
               {t('backup.cloud.testConnection')}
             </Button>
-          </View>
-        </View>
+          </ContentStack>
+        </Inline>
 
         {isConfigured ? (
           <Button
@@ -365,7 +366,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             {t('common.cancel')}
           </Button>
         ) : null}
-      </View>
+      </ContentStack>
 
       {isConfigured ? (
         <Section>

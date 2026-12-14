@@ -1,9 +1,10 @@
 import FileIcon from '@cherrystudio/app-icons/icons/file';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { ActionMenu, Image, type MenuItem } from '@cherrystudio/ui/components';
+import { ActionMenu, Image, type MenuItem, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import type { TrashItem } from '@/shared/data/api/schemas/trash';
@@ -63,12 +64,10 @@ export function TrashEntryRow({
         testID={`trash-entry-${item.kind}-${item.id}`}
       >
         <TrashThumbnail item={item} />
-        <View className="min-w-0 flex-1 gap-0.5">
-          <Text className="text-base text-foreground" numberOfLines={2}>
-            {title}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{daysLeft}</Text>
-        </View>
+        <ContentStack gap="detail" size="remaining">
+          <Typography.Body numberOfLines={2}>{title}</Typography.Body>
+          <Typography.Description>{daysLeft}</Typography.Description>
+        </ContentStack>
       </Pressable>
     </ActionMenu>
   );

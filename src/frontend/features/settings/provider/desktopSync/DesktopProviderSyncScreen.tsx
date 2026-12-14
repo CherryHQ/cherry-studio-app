@@ -6,10 +6,11 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type Href, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import {
@@ -264,14 +265,14 @@ function ProviderSelection({
           );
         })}
       </Section>
-      <View className="gap-3">
+      <ContentStack gap="item">
         <Text className="px-3 text-center text-xs text-muted-foreground">
           {t('settings.provider.desktopSync.credentialsNotice')}
         </Text>
         <Button disabled={selectedProviderIds.size === 0} loading={isImporting} onPress={onApply}>
           {t('settings.provider.desktopSync.apply', { count: selectedProviderIds.size })}
         </Button>
-      </View>
+      </ContentStack>
     </>
   );
 }

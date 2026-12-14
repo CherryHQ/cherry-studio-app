@@ -3,6 +3,7 @@ import {
   ScrollInteractionBoundary,
   ScrollToBottomButton,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -385,7 +386,7 @@ export function MessageList({
         isVisible={liveTailVisibilityOverride}
         ref={liveTailRef}
       >
-        <View className="flex-1" testID="chat-message-list">
+        <ContentStack size="fill" testID="chat-message-list">
           <ScrollInteractionBoundary
             onMomentumScrollBegin={handleMomentumScrollBegin}
             onMomentumScrollEnd={handleMomentumScrollEnd}
@@ -464,7 +465,7 @@ export function MessageList({
             scrollOffset={scrollOffset}
             viewportHeight={viewportHeight}
           />
-        </View>
+        </ContentStack>
       </MessageListLiveTailProvider>
     </MessageListDisclosureProvider>
   );

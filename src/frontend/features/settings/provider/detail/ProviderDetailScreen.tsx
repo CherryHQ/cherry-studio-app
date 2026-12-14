@@ -1,12 +1,12 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { fadeFastEnter } from '@cherrystudio/ui/motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -409,11 +409,11 @@ function ProviderDetailSettings({
               !isVirtualPreset &&
               (managedModels.length > 0 || isConfigured) ? (
                 <View className="flex-row items-center justify-between px-4 py-2">
-                  <Text className="text-sm text-muted-foreground">
+                  <Typography.Description>
                     {t('settings.provider.models.management.listTitle', {
                       count: managedModels.length,
                     })}
-                  </Text>
+                  </Typography.Description>
                   <Button
                     disabled={!provider || isConfigurationBusy || management.isDeleting}
                     icon={<RefreshCwIcon />}

@@ -7,7 +7,9 @@ import {
   ContentState,
   SearchField,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -194,7 +196,7 @@ export function AgentPickerSheet({
         ) : filteredAgents.length === 0 ? (
           <ContentState.Empty title={t('agent.list.noResults')} />
         ) : (
-          <View className="gap-1">
+          <ContentStack gap="tight">
             {[
               ...filteredAgents.filter((agent) => isPinned(agent)),
               ...filteredAgents.filter((agent) => !isPinned(agent)),
@@ -211,7 +213,7 @@ export function AgentPickerSheet({
                 selected={isSelected(agent)}
               />
             ))}
-          </View>
+          </ContentStack>
         )}
         {catalog.hasNextPage && catalog.fetchNextPage ? (
           <Button
@@ -267,7 +269,7 @@ function AgentPickerRowView({
           size={36}
           uri={agent.avatarUri}
         />
-        <View className="min-w-0 flex-1 gap-0.5">
+        <ContentStack gap="detail" size="remaining">
           <View className="min-w-0 flex-row items-center gap-1.5">
             <Text
               className="min-w-0 shrink font-semibold text-base text-foreground"
@@ -278,12 +280,8 @@ function AgentPickerRowView({
             {isCloud ? <CloudMark /> : null}
             <ManagedMark />
           </View>
-          {subtitle ? (
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {subtitle}
-            </Text>
-          ) : null}
-        </View>
+          {subtitle ? <Typography.Caption numberOfLines={1}>{subtitle}</Typography.Caption> : null}
+        </ContentStack>
         {selected ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
       </TactilePressable>
       {onEdit && !isCloud ? (

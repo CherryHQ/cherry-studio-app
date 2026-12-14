@@ -1,6 +1,6 @@
 import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 /**
  * Neutral linear indicator showing an Agent or conversation runs on the Team cloud server.
@@ -16,11 +16,13 @@ export function CloudMark({
   const { t } = useTranslation();
 
   return (
-    <View
+    <ContentStack
       accessible={accessible}
       accessibilityLabel={accessible ? t('teamAgent.cloudExecution') : undefined}
       accessibilityRole={accessible ? 'image' : undefined}
-      className="shrink-0 items-center justify-center"
+      align="center"
+      justify="center"
+      size="fixed"
       testID="cloud-execution-mark"
     >
       <CloudIcon
@@ -30,6 +32,6 @@ export function CloudMark({
         }
         strokeWidth={1.6}
       />
-    </View>
+    </ContentStack>
   );
 }

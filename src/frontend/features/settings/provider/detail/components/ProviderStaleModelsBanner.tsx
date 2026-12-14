@@ -1,5 +1,6 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import { Button, DisclosureContent } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -46,7 +47,7 @@ export function ProviderStaleModelsBanner({
       className="mx-4 mb-2 rounded-2xl border border-warning-border bg-warning-subtle px-3.5 py-2.5"
       testID="provider-stale-models-banner"
     >
-      <View className="flex-row items-center gap-2">
+      <Inline gap="compact">
         <TriangleAlertIcon className="size-4 shrink-0 text-warning-subtle-foreground" />
         <Text
           className="min-w-0 flex-1 text-sm font-medium text-warning-subtle-foreground"
@@ -67,7 +68,7 @@ export function ProviderStaleModelsBanner({
               : 'settings.provider.detail.cleanupAction',
           )}
         </Button>
-      </View>
+      </Inline>
 
       <DisclosureContent animateOnMount={false}>
         {isExpanded ? (

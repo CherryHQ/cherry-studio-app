@@ -1,4 +1,4 @@
-import { Button, ContentState, Dialog } from '@cherrystudio/ui/components';
+import { Button, ContentState, Dialog, Typography } from '@cherrystudio/ui/components';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -78,18 +78,16 @@ export function McpResourcePreview({
         {error ? <Text className="text-sm text-danger">{t('mcp.content.failed')}</Text> : null}
         {preview ? (
           <>
-            <Text className="text-base font-semibold text-foreground">
+            <Typography.Body emphasis="strong">
               {preview.serverName} · {preview.title}
-            </Text>
-            <Text className="text-base text-foreground" selectable>
-              {preview.text}
-            </Text>
+            </Typography.Body>
+            <Typography.Body selectable>{preview.text}</Typography.Body>
             {preview.files.map((file) => (
-              <Text className="text-sm text-muted-foreground" key={file.name}>
+              <Typography.Description key={file.name}>
                 {file.name} · {file.mimeType}
-              </Text>
+              </Typography.Description>
             ))}
-            <Text className="text-sm text-muted-foreground">{t('mcp.content.draftHint')}</Text>
+            <Typography.Description>{t('mcp.content.draftHint')}</Typography.Description>
           </>
         ) : null}
       </ScrollView>

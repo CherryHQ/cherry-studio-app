@@ -1,7 +1,7 @@
-import { Spinner } from '@cherrystudio/ui/components';
+import { Spinner, Typography } from '@cherrystudio/ui/components';
 import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -42,7 +42,7 @@ export function CompactionAnchorPart({ data }: { data: CompactionAnchorData }) {
       ) : isInLoop || !showLabel || isCompacting ? (
         <View className="size-1.5 rounded-full bg-border" />
       ) : null}
-      {showLabel ? <Text className="shrink text-xs text-muted-foreground">{label}</Text> : null}
+      {showLabel ? <Typography.Caption fit="shrink">{label}</Typography.Caption> : null}
       {!isInLoop ? <CompactionRule /> : null}
     </View>
   );

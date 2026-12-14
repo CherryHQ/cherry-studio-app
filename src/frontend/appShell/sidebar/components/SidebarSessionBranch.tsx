@@ -1,4 +1,5 @@
 import { DisclosureChevron } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -83,7 +84,7 @@ function FlatSidebarRowFrame({
       exiting={exiting}
       className={cn(sidebarRowFrameClassName, selected && 'bg-secondary/70')}
     >
-      <View className="min-w-0 flex-1">{children(renderFlatCanvas)}</View>
+      <ContentStack size="remaining">{children(renderFlatCanvas)}</ContentStack>
       {disclosure}
     </Animated.View>
   );

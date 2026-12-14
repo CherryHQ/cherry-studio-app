@@ -1,5 +1,6 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { ChatComposerClearance } from './ChatComposerClearance';
 
@@ -16,14 +17,12 @@ export function ChatEmptyState({ contentBottomInset }: ChatEmptyStateProps) {
       className="flex-1 items-center justify-center px-8"
       contentBottomInset={contentBottomInset}
     >
-      <View className="items-center gap-2">
-        <Text className="text-center font-semibold text-foreground text-lg">
-          {t('chat.newSession.title')}
-        </Text>
-        <Text className="text-center text-foreground text-sm" numberOfLines={3}>
+      <ContentStack align="center" gap="compact">
+        <Typography.Heading align="center">{t('chat.newSession.title')}</Typography.Heading>
+        <Typography.Compact align="center" numberOfLines={3}>
           {t('chat.newSession.description')}
-        </Text>
-      </View>
+        </Typography.Compact>
+      </ContentStack>
     </ChatComposerClearance>
   );
 }

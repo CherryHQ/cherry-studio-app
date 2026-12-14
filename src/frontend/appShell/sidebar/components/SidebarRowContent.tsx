@@ -1,3 +1,4 @@
+import { Inline } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
@@ -37,7 +38,9 @@ export function SidebarRowContent({
       }}
     >
       {leading}
-      <View className="min-w-0 flex-1 flex-row items-center gap-2">{children}</View>
+      <Inline gap="compact" size="remaining">
+        {children}
+      </Inline>
     </View>
   );
 }

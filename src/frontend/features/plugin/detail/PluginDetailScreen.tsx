@@ -3,6 +3,7 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import SquareArrowOutUpRightIcon from '@cherrystudio/app-icons/icons/square-arrow-out-up-right';
 import { Button, ContentState, Typography, useAlert, useToast } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -142,16 +143,16 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
             {entry ? (
               <PluginIdentity entry={entry} />
             ) : (
-              <View className="gap-2">
+              <ContentStack gap="compact">
                 <Typography.SectionTitle>{name}</Typography.SectionTitle>
                 <Typography.Description>
                   {t('plugins.unavailableDescription')}
                 </Typography.Description>
-              </View>
+              </ContentStack>
             )}
             {connection ? (
               <View className="gap-3 rounded-2xl bg-secondary p-5">
-                <View className="flex-row items-center gap-2">
+                <Inline gap="compact">
                   {connectionStatus === 'connected' ? (
                     <CheckIcon className="size-4 text-success" />
                   ) : (
@@ -166,10 +167,8 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                   >
                     {t(`plugins.connectionStatus.${connectionStatus}`)}
                   </Text>
-                </View>
-                <Text className="text-lg font-semibold text-foreground">
-                  {connection.accountLabel}
-                </Text>
+                </Inline>
+                <Typography.Heading>{connection.accountLabel}</Typography.Heading>
                 {connection.authorization?.reason ? (
                   <Typography.Description>
                     {t(`plugins.errors.${connection.authorization.reason}`)}
@@ -178,7 +177,7 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
               </View>
             ) : null}
             {disconnectResult?.revocation === 'unconfirmed' && !connection ? (
-              <View className="gap-3">
+              <ContentStack gap="item">
                 <Typography.Description>
                   {t('plugins.authorization.revocationUnconfirmed')}
                 </Typography.Description>
@@ -190,26 +189,20 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                     {t('plugins.authorization.manageAuthorization')}
                   </Button>
                 ) : null}
-              </View>
+              </ContentStack>
             ) : null}
             {entry ? (
               <>
-                <View className="gap-3">
-                  <Text
-                    accessibilityRole="header"
-                    className="text-base font-semibold text-foreground"
-                  >
+                <ContentStack gap="item">
+                  <Typography.Body accessibilityRole="header" emphasis="strong">
                     {t('plugins.capabilities')}
-                  </Text>
+                  </Typography.Body>
                   <Typography.Body>{t(`plugins.catalog.${pluginId}.description`)}</Typography.Body>
-                </View>
-                <View className="gap-4">
-                  <Text
-                    accessibilityRole="header"
-                    className="text-base font-semibold text-foreground"
-                  >
+                </ContentStack>
+                <ContentStack gap="group">
+                  <Typography.Body accessibilityRole="header" emphasis="strong">
                     {t('plugins.examples.title')}
-                  </Text>
+                  </Typography.Body>
                   <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.first`)}
                   </Typography.Body>
@@ -217,19 +210,16 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                     {t(`plugins.catalog.${pluginId}.examples.second`)}
                   </Typography.Body>
                   <Typography.Description>{t('plugins.usage')}</Typography.Description>
-                </View>
-                <View className="gap-3">
-                  <Text
-                    accessibilityRole="header"
-                    className="text-base font-semibold text-foreground"
-                  >
+                </ContentStack>
+                <ContentStack gap="item">
+                  <Typography.Body accessibilityRole="header" emphasis="strong">
                     {t('plugins.privacy')}
-                  </Text>
+                  </Typography.Body>
                   <Typography.Description>
                     {t(`plugins.catalog.${pluginId}.access`)}
                   </Typography.Description>
                   <Typography.Description>{t('plugins.privacyDescription')}</Typography.Description>
-                  <View className="flex-row flex-wrap items-start gap-4">
+                  <Inline align="start" gap="group" wrap>
                     <Button
                       size="inline"
                       icon={<SquareArrowOutUpRightIcon />}
@@ -246,8 +236,8 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                     >
                       {t('plugins.privacyPolicy')}
                     </Button>
-                  </View>
-                </View>
+                  </Inline>
+                </ContentStack>
               </>
             ) : null}
           </>

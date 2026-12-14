@@ -1,5 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { Button, Composer, useToast } from '@cherrystudio/ui/components';
+import { Button, Composer, useToast, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -237,13 +238,13 @@ export const RemoteComposer = memo(function RemoteComposer({
         {draftError ? (
           <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
             <View className="size-2 shrink-0 rounded-full bg-destructive" />
-            <Text
+            <Typography.Description
               accessibilityLiveRegion="polite"
-              className="min-w-0 flex-1 text-sm text-muted-foreground"
+              fit="remaining"
               numberOfLines={1}
             >
               {t('remoteAgent.loadFailed')}
-            </Text>
+            </Typography.Description>
           </View>
         ) : null}
       </Composer.ExpansionMeasure>
@@ -327,16 +328,16 @@ export const RemoteComposer = memo(function RemoteComposer({
           ) : null}
           {upload ? (
             <View className="flex-row items-center gap-2 px-4">
-              <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
+              <Typography.Description fit="remaining" numberOfLines={1}>
                 {t('remoteAgent.uploadProgress', {
                   percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
                 })}
-              </Text>
-              <View className="shrink-0">
+              </Typography.Description>
+              <ContentStack size="fixed">
                 <Button size="xs" variant="ghost" onPress={upload.cancel}>
                   <Button.Label numberOfLines={1}>{t('common.cancel')}</Button.Label>
                 </Button>
-              </View>
+              </ContentStack>
             </View>
           ) : null}
         </ChatInputAccessories>

@@ -1,8 +1,9 @@
 import { Button, MessagePart } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { router } from 'expo-router';
 import { type ComponentProps, createContext, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
 import {
@@ -200,17 +201,17 @@ function CloudAiFailureMessage({
     (code === 'cloud_quota_exhausted' || code === 'quota_exhausted') &&
     isFreeCloudModel(cloudState, modelId);
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       <MessagePart.Error
         {...errorProps}
         message={isFreeQuota ? t('cloud.error.freeDailyLimit') : errorProps.message}
       />
       {action === 'subscription_required' ? (
-        <View className="flex-row">
+        <Inline align="stretch">
           <AiFailureUpgradeButton cloudState={cloudState} modelId={modelId} />
-        </View>
+        </Inline>
       ) : (
-        <View className="flex-row flex-wrap gap-2">
+        <Inline align="stretch" gap="compact" wrap>
           {isFreeQuota ? <FreeQuotaRecovery cloudState={cloudState} modelId={modelId} /> : null}
           <Button
             onPress={() => router.push('/settings/usage')}
@@ -221,9 +222,9 @@ function CloudAiFailureMessage({
           >
             {t('cloud.error.viewUsage')}
           </Button>
-        </View>
+        </Inline>
       )}
-    </View>
+    </ContentStack>
   );
 }
 

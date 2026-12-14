@@ -1,3 +1,5 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -15,7 +17,7 @@ export function ContextUsageProgress({ usage }: { usage: ContextUsage }) {
       ? '—'
       : formatContextUsagePercent(usage.ratio, language, usage.estimated);
   return (
-    <View className="flex-row items-center gap-2.5">
+    <Inline gap="control">
       <View
         accessibilityRole="progressbar"
         accessibilityValue={
@@ -38,11 +40,11 @@ export function ContextUsageProgress({ usage }: { usage: ContextUsage }) {
         />
       </View>
       <Text className="font-medium text-popover-foreground text-xs tabular-nums">{percent}</Text>
-      <Text className="shrink text-muted-foreground text-xs tabular-nums">
+      <Typography.Caption fit="shrink" format="numeric">
         {t('chat.contextUsage.capacityShort', {
           value: formatContextCapacity(usage.capacity, language),
         })}
-      </Text>
-    </View>
+      </Typography.Caption>
+    </Inline>
   );
 }

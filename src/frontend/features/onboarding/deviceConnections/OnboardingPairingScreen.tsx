@@ -1,4 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -50,9 +52,7 @@ export function OnboardingPairingScreen({
         <OnboardingMessage>{t('settings.deviceConnections.pairing.complete')}</OnboardingMessage>
       ) : current?.stage === 'waiting' ? (
         <View className="gap-4 rounded-2xl bg-card p-6">
-          <Text className="text-base text-foreground">
-            {t('settings.deviceConnections.scan.approveOnDesktop')}
-          </Text>
+          <Typography.Body>{t('settings.deviceConnections.scan.approveOnDesktop')}</Typography.Body>
           <Text
             accessibilityLabel={`${t('settings.deviceConnections.scan.verificationCode')}: ${current.claim.verificationCode.split('').join(' ')}`}
             className="font-mono text-3xl text-foreground"
@@ -66,9 +66,9 @@ export function OnboardingPairingScreen({
           {t('settings.deviceConnections.pairing.inProgress')}
         </OnboardingMessage>
       )}
-      <View className="gap-5">
+      <ContentStack gap="panel">
         {progress.map((event, index) => (
-          <View className="flex-row items-center gap-4" key={event.stage}>
+          <Inline gap="group" key={event.stage}>
             {complete || index < progress.length - 1 ? (
               <CheckIcon className="size-5 text-foreground" />
             ) : (
@@ -77,9 +77,9 @@ export function OnboardingPairingScreen({
             <Text className="flex-1 text-base text-foreground">
               {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
             </Text>
-          </View>
+          </Inline>
         ))}
-      </View>
+      </ContentStack>
     </OnboardingPage>
   );
 }

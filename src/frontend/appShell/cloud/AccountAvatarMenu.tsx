@@ -3,7 +3,13 @@ import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
+import {
+  PopoverMenu,
+  type PopoverMenuItem,
+  Surface,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useAmbientMotion, useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useRouter } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
@@ -154,11 +160,11 @@ export function AccountAvatarMenu({
 
   const subscriptionTrailing = isSubscribed ? (
     primaryQuota ? (
-      <Text className="text-xs text-muted-foreground tabular-nums" numberOfLines={1}>
+      <Typography.Caption format="numeric" numberOfLines={1}>
         {t('cloud.remainingPercentShort', {
           percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
         })}
-      </Text>
+      </Typography.Caption>
     ) : undefined
   ) : (
     <View className="rounded-full bg-foreground px-2 py-0.5">
@@ -234,7 +240,7 @@ export function AccountAvatarMenu({
   });
 
   const header = (
-    <View className="flex-row items-center gap-2.5">
+    <Inline gap="control">
       {isSubscribed ? (
         <CloudAvatarRing active={false} ratio={undefined} size={42}>
           {avatarImage}
@@ -242,18 +248,18 @@ export function AccountAvatarMenu({
       ) : (
         avatarImage
       )}
-      <View className="min-w-0 flex-1">
+      <ContentStack size="remaining">
         <Text className="font-semibold text-sm text-popover-foreground" numberOfLines={1}>
           {displayName}
         </Text>
-        <View className="flex-row items-center gap-1">
+        <Inline gap="tight">
           {DetailIcon ? <DetailIcon className="size-3 shrink-0 text-muted-foreground" /> : null}
-          <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+          <Typography.Caption fit="shrink" numberOfLines={1}>
             {subtitle}
-          </Text>
-        </View>
-      </View>
-    </View>
+          </Typography.Caption>
+        </Inline>
+      </ContentStack>
+    </Inline>
   );
 
   const accessibilityValue = [

@@ -1,7 +1,8 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { BottomSheet, Button, Section, useToast } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Section, useToast, Typography } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -62,9 +63,9 @@ export function PaintingGenerationInfoSheet({
   const showUsePrompt = Boolean(onUsePrompt && promptText);
   const footer =
     showUsePrompt || onRemix ? (
-      <View className="flex-row items-center gap-3">
+      <Inline gap="item">
         {showUsePrompt && onUsePrompt ? (
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               onPress={() => onUsePrompt(fullPrompt)}
               shape="pill"
@@ -74,10 +75,10 @@ export function PaintingGenerationInfoSheet({
             >
               <Button.Label>{t('painting.focus.info.usePrompt')}</Button.Label>
             </Button>
-          </View>
+          </ContentStack>
         ) : null}
         {onRemix ? (
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               onPress={onRemix}
               shape="pill"
@@ -87,9 +88,9 @@ export function PaintingGenerationInfoSheet({
             >
               <Button.Label>{t('painting.focus.info.remix')}</Button.Label>
             </Button>
-          </View>
+          </ContentStack>
         ) : null}
-      </View>
+      </Inline>
     ) : undefined;
 
   return (
@@ -104,11 +105,11 @@ export function PaintingGenerationInfoSheet({
     >
       <ScrollView contentContainerClassName="gap-5 px-5 pb-6 pt-2">
         {promptText ? (
-          <View className="gap-2">
+          <ContentStack gap="compact">
             <View className="flex-row items-center justify-between gap-2 px-1">
-              <Text className="font-medium text-muted-foreground text-xs">
+              <Typography.Caption emphasis="medium">
                 {t('painting.focus.info.prompt')}
-              </Text>
+              </Typography.Caption>
               <Button
                 accessibilityLabel={
                   copied ? t('painting.focus.info.copied') : t('painting.focus.info.copyPrompt')
@@ -127,23 +128,17 @@ export function PaintingGenerationInfoSheet({
               </Button>
             </View>
             <View className="rounded-2xl border-continuous bg-card p-4">
-              <Text
-                className="text-base text-foreground"
-                selectable
-                testID="painting-info-prompt-text"
-              >
+              <Typography.Body selectable testID="painting-info-prompt-text">
                 {fullPrompt}
-              </Text>
+              </Typography.Body>
             </View>
-          </View>
+          </ContentStack>
         ) : null}
         <Section>
           {painting.mode === 'upscale' ? (
             <Section.Item
               label={t('painting.focus.info.mode')}
-              trailing={
-                <Text className="text-base text-foreground">{t('painting.mode.upscale')}</Text>
-              }
+              trailing={<Typography.Body>{t('painting.mode.upscale')}</Typography.Body>}
             />
           ) : null}
           <Section.Item
@@ -156,11 +151,11 @@ export function PaintingGenerationInfoSheet({
           />
           <Section.Item
             label={t('painting.focus.info.createdAt')}
-            trailing={<Text className="text-base text-foreground">{createdAt}</Text>}
+            trailing={<Typography.Body>{createdAt}</Typography.Body>}
           />
         </Section>
         {paramEntries.length > 0 ? (
-          <View className="gap-2">
+          <ContentStack gap="compact">
             <Text className="px-1 font-medium text-muted-foreground text-xs">
               {t('painting.focus.info.parameters')}
             </Text>
@@ -177,7 +172,7 @@ export function PaintingGenerationInfoSheet({
                 />
               ))}
             </Section>
-          </View>
+          </ContentStack>
         ) : null}
       </ScrollView>
     </BottomSheet>

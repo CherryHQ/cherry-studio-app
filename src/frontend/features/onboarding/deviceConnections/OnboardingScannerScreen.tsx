@@ -1,3 +1,4 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { CameraView } from 'expo-camera';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
@@ -76,9 +77,9 @@ export function OnboardingScannerScreen({
               onBarcodeScanned={ready ? ({ data }) => onScan(data) : undefined}
               style={StyleSheet.absoluteFill}
             />
-            <View className="flex-1 items-center justify-center" pointerEvents="none">
+            <ContentStack align="center" justify="center" size="fill" pointerEvents="none">
               <View className="aspect-square w-2/3 rounded-3xl border-2 border-constant-white" />
-            </View>
+            </ContentStack>
           </>
         ) : (
           <>

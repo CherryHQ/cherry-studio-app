@@ -1,10 +1,11 @@
 import { createMcpAppHtml, createMcpAppReceiveScript } from '@cherrystudio/mcp-app-webview';
-import { BottomSheet, Button, ContentState, Dialog } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, ContentState, Dialog, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useUniwind, withUniwind } from 'uniwind';
 
@@ -204,12 +205,12 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
             <ContentState.Error title={t('mcp.apps.failed')} description={t('mcp.apps.fallback')} />
           </View>
         ) : !view ? (
-          <View className="flex-1 justify-center">
+          <ContentStack justify="center" size="fill">
             <ContentState.Loading title={t('mcp.apps.loading')} />
-          </View>
+          </ContentStack>
         ) : (
-          <View
-            className="flex-1"
+          <ContentStack
+            size="fill"
             onLayout={({ nativeEvent }) =>
               setDimensions({ width: nativeEvent.layout.width, height: nativeEvent.layout.height })
             }
@@ -251,7 +252,7 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
               onRenderProcessGone={fail}
               onContentProcessDidTerminate={fail}
             />
-          </View>
+          </ContentStack>
         )}
       </BottomSheet>
       {confirmation ? (
@@ -263,11 +264,11 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
           title={t(confirmation.kind === 'link' ? 'mcp.apps.openLink' : 'mcp.apps.message')}
         >
           <ScrollView className="max-h-80">
-            <Text className="text-base text-foreground" selectable>
+            <Typography.Body selectable>
               {confirmation.kind === 'link'
                 ? `${new URL(confirmation.value).host}\n\n${confirmation.value}`
                 : confirmation.value}
-            </Text>
+            </Typography.Body>
           </ScrollView>
           <Button onPress={() => confirmation.finish(true)}>
             {t(confirmation.kind === 'link' ? 'mcp.interaction.open' : 'mcp.content.add')}

@@ -5,7 +5,9 @@ import {
   Section,
   Switch,
   type SwitchProps,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { memo, type ReactNode, useState } from 'react';
 import type { AccessibilityProps, ViewProps } from 'react-native';
@@ -79,9 +81,9 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
         disabled={disabled}
         description={
           subtitle ? (
-            <Text className="text-foreground-tertiary text-sm" numberOfLines={1}>
+            <Typography.Compact tone="subtle" numberOfLines={1}>
               {subtitle}
-            </Text>
+            </Typography.Compact>
           ) : undefined
         }
         label={
@@ -119,7 +121,7 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
         testID={testID}
         trailing={
           statusLabel || enabledSwitch || trailingAction || (onPress && showChevron) ? (
-            <View className="flex-row items-center gap-2">
+            <Inline gap="compact">
               {statusLabel && statusTone === 'success' ? (
                 <View className="shrink-0 items-center justify-center rounded-lg border border-success-border bg-success-subtle px-1.5 py-0.5">
                   <Text
@@ -146,7 +148,7 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
               {onPress && showChevron ? (
                 <ChevronRightIcon className="size-5 text-muted-foreground" />
               ) : null}
-            </View>
+            </Inline>
           ) : undefined
         }
       />

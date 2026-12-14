@@ -1,6 +1,13 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, ContentState, SearchField, Spinner, Surface } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import {
+  Button,
+  ContentState,
+  SearchField,
+  Spinner,
+  Surface,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -9,7 +16,7 @@ import {
 } from '@legendapp/list/react-native';
 import { createContext, use, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View, Text } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -89,9 +96,9 @@ export function AppSearchPanel<TItem>({
       if (item.type === 'header') {
         return (
           <View className="px-5 pt-4 pb-2">
-            <Text accessibilityRole="header" className="font-medium text-base text-foreground">
+            <Typography.Body accessibilityRole="header" emphasis="medium">
               {item.title}
-            </Text>
+            </Typography.Body>
           </View>
         );
       }
@@ -148,7 +155,7 @@ export function AppSearchPanel<TItem>({
             </View>
           ) : null}
           {phase === 'idle' ? (
-            <View className="flex-1" />
+            <ContentStack size="fill" />
           ) : phase === 'loading' && listItems.length === 0 ? (
             <View className="flex-1 justify-center px-6">
               <ContentState.Loading title={t('appSearch.loading')} />
@@ -161,9 +168,9 @@ export function AppSearchPanel<TItem>({
               />
             </View>
           ) : (
-            <View
+            <ContentStack
               accessibilityState={{ busy: isRefreshing }}
-              className="flex-1"
+              size="fill"
               pointerEvents={isRefreshing ? 'none' : 'auto'}
             >
               <LegendList
@@ -214,7 +221,7 @@ export function AppSearchPanel<TItem>({
                   size="sm"
                 />
               ) : null}
-            </View>
+            </ContentStack>
           )}
           <View
             className="flex-row items-center gap-3 px-4 pt-3"

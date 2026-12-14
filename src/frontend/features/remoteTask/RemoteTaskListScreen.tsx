@@ -6,8 +6,9 @@ import {
   DisclosureContent,
   ScrollInteractionBoundary,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -197,14 +198,14 @@ function TaskGroup({
             <View className="w-7 items-center">
               <ClockIcon className="size-4.75 text-foreground" />
             </View>
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="font-medium text-base text-foreground" numberOfLines={1}>
+            <ContentStack gap="detail" size="remaining">
+              <Typography.Body emphasis="medium" numberOfLines={1}>
                 {task.name || t('remoteTasks.untitled')}
-              </Text>
-              <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+              </Typography.Body>
+              <Typography.Caption numberOfLines={1}>
                 {t('remoteTasks.subtitle', { agent: agentName, schedule })}
-              </Text>
-            </View>
+              </Typography.Caption>
+            </ContentStack>
             <DisclosureChevron expanded={expanded} />
           </View>
         )}
@@ -257,13 +258,13 @@ function TaskGroup({
                       )}
                     >
                       <View className="w-7" />
-                      <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
+                      <Typography.Body fit="remaining" numberOfLines={1}>
                         {session.title || t('session.list.untitled')}
-                      </Text>
+                      </Typography.Body>
                       {session.updatedAt ? (
-                        <Text className="text-muted-foreground text-xs">
+                        <Typography.Caption>
                           {dates.format(new Date(session.updatedAt))}
-                        </Text>
+                        </Typography.Caption>
                       ) : null}
                     </View>
                   )}

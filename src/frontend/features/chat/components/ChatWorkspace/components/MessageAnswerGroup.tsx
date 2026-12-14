@@ -1,9 +1,10 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -65,10 +66,10 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
     <BackgroundPressExclusion>
       <View className="w-full flex-row items-center gap-2">
         {model ? <ModelAvatar model={model.model} provider={model.provider} size={24} /> : null}
-        <Text className="min-w-0 flex-1 font-semibold text-foreground text-sm" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" fit="remaining" numberOfLines={1}>
           {names[index]}
-        </Text>
-        <View className="flex-row items-center" testID="message-answer-navigation">
+        </Typography.Compact>
+        <Inline testID="message-answer-navigation">
           <Button
             accessibilityLabel={t('chat.branch.previous')}
             disabled={!selectBranch || index === 0}
@@ -78,17 +79,17 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
             testID="message-answer-previous"
             variant="ghost"
           />
-          <Text
+          <Typography.Caption
             accessibilityLabel={t('chat.branch.page', {
               index: index + 1,
               total: siblings.length,
               model: names[index],
             })}
             accessibilityLiveRegion="polite"
-            className="text-muted-foreground text-xs tabular-nums"
+            format="numeric"
           >
             {(index + 1).toLocaleString(locale)} / {siblings.length.toLocaleString(locale)}
-          </Text>
+          </Typography.Caption>
           <Button
             accessibilityLabel={t('chat.branch.next')}
             disabled={!selectBranch || index >= siblings.length - 1}
@@ -98,7 +99,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
             testID="message-answer-next"
             variant="ghost"
           />
-        </View>
+        </Inline>
       </View>
     </BackgroundPressExclusion>
   );

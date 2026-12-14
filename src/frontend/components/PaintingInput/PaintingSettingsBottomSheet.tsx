@@ -14,8 +14,10 @@ import {
   Switch,
   Tabs,
   TextField,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import type { TFunction } from 'i18next';
@@ -366,18 +368,20 @@ function PaintingSettingsRootPage({
             onPress={() => setIsAdvancedOpen(!showAdvanced)}
             testID="painting-settings-advanced-toggle"
           >
-            <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
-              <Text className="font-medium text-foreground text-sm">
+            <Inline gap="compact" size="remaining" wrap>
+              <Typography.Compact emphasis="medium">
                 {t('painting.settings.advanced')}
-              </Text>
+              </Typography.Compact>
               {hasInvalidAdvanced ? (
-                <Text className="text-destructive text-xs">{t('painting.settings.needsFix')}</Text>
+                <Typography.Caption tone="destructive">
+                  {t('painting.settings.needsFix')}
+                </Typography.Caption>
               ) : modifiedAdvancedCount > 0 ? (
-                <Text className="text-muted-foreground text-xs">
+                <Typography.Caption>
                   {t('painting.settings.modifiedCount', { count: modifiedAdvancedCount })}
-                </Text>
+                </Typography.Caption>
               ) : null}
-            </View>
+            </Inline>
             <DisclosureChevron expanded={showAdvanced} />
           </Pressable>
           <DisclosureContent animateOnMount={false}>
@@ -449,7 +453,7 @@ function PaintingSettingField({
       const display = settingsOptionLabel(t, key, String(current ?? 'auto'));
 
       return (
-        <View className="gap-1">
+        <ContentStack gap="tight">
           {isFixed ? (
             <FieldRow label={label} testID={testID}>
               <Text className="min-w-0 shrink text-right text-muted-foreground text-sm">
@@ -491,7 +495,7 @@ function PaintingSettingField({
               type={gifHint}
             />
           ) : null}
-        </View>
+        </ContentStack>
       );
     }
     case 'range': {
@@ -500,7 +504,7 @@ function PaintingSettingField({
         return (
           <FieldRow label={label} testID={testID}>
             {spec.max <= spec.min ? (
-              <Text className="text-muted-foreground text-sm tabular-nums">{spec.min}</Text>
+              <Typography.Description format="numeric">{spec.min}</Typography.Description>
             ) : (
               <RangeStepper
                 field={{ key, spec }}
@@ -514,10 +518,10 @@ function PaintingSettingField({
       }
       return (
         <View className="gap-1 px-6 py-1">
-          <View className="flex-row items-center justify-between gap-3">
+          <Inline gap="item" justify="between">
             <Text className="min-w-0 shrink font-medium text-foreground text-sm">{label}</Text>
-            <Text className="text-muted-foreground text-sm tabular-nums">{numericValue}</Text>
-          </View>
+            <Typography.Description format="numeric">{numericValue}</Typography.Description>
+          </Inline>
           <Slider
             accessibilityLabel={label}
             max={spec.max}
@@ -593,7 +597,7 @@ function NavigationRow({
       testID={testID}
     >
       <Text className="max-w-[48%] shrink font-medium text-foreground text-sm">{label}</Text>
-      <View className="min-w-0 flex-1 flex-row items-center justify-end gap-2">
+      <Inline gap="compact" justify="end" size="remaining">
         {leading}
         <Text
           className={
@@ -605,7 +609,7 @@ function NavigationRow({
           {value}
         </Text>
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-      </View>
+      </Inline>
     </Pressable>
   );
 }
@@ -625,9 +629,9 @@ function GifFormatHint({ onPress, type }: { onPress: () => void; type: 'size' | 
         onPress={onPress}
         testID={`painting-setting-gif-format-hint-${type}`}
       >
-        <Text className="font-medium text-foreground text-xs">
+        <Typography.Caption emphasis="medium" tone="default">
           {t('painting.settings.changeFormat')}
-        </Text>
+        </Typography.Caption>
         <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
       </Pressable>
     </View>
@@ -655,7 +659,7 @@ function RangeStepper({
   };
 
   return (
-    <View className="shrink-0 flex-row items-center gap-2">
+    <Inline gap="compact" size="fixed">
       <StepperButton
         disabled={value <= min}
         icon={<MinusIcon className="size-4 text-foreground" />}
@@ -671,7 +675,7 @@ function RangeStepper({
         onPress={() => change(step)}
         testID={`painting-setting-stepper-inc-${field.key}`}
       />
-    </View>
+    </Inline>
   );
 }
 
@@ -811,7 +815,7 @@ function RatioStrip({
                   style={ratio ? ratioShapeSize(ratio, 24 * 24, 34) : undefined}
                 />
               </View>
-              <View className="items-center">
+              <ContentStack align="center">
                 <Text
                   className={
                     isSelected
@@ -821,10 +825,8 @@ function RatioStrip({
                 >
                   {ratioLabel}
                 </Text>
-                {pixels ? (
-                  <Text className="text-muted-foreground text-xs tabular-nums">{pixels}</Text>
-                ) : null}
-              </View>
+                {pixels ? <Typography.Caption format="numeric">{pixels}</Typography.Caption> : null}
+              </ContentStack>
             </Pressable>
           );
         })}
@@ -980,9 +982,9 @@ function CustomSizeSubpage({
         />
         <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
       </TextField>
-      <Text className="text-muted-foreground text-sm">
+      <Typography.Description>
         {t('painting.settings.sizeRange', { max: field.spec.maxSide, min: field.spec.minSide })}
-      </Text>
+      </Typography.Description>
       <Button disabled={!formatted} onPress={commit} testID="painting-setting-custom-size-done">
         <Button.Label>{t('common.done')}</Button.Label>
       </Button>
@@ -1029,7 +1031,7 @@ function TextEditSubpage({
         />
         <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
       </TextField>
-      <View className="flex-row justify-end gap-2">
+      <Inline align="stretch" gap="compact" justify="end">
         {text ? (
           <Button
             onPress={() => onValueChange(field.key, '')}
@@ -1042,7 +1044,7 @@ function TextEditSubpage({
         <Button onPress={onDone} testID={`painting-setting-text-done-${field.key}`}>
           <Button.Label>{t('common.done')}</Button.Label>
         </Button>
-      </View>
+      </Inline>
     </ScrollView>
   );
 }

@@ -37,6 +37,7 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   Spinner: () => null,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   MarkdownText: ({ markdown }: { markdown: string }) => markdown,
 }));
 const release: AppUpdateRelease = {

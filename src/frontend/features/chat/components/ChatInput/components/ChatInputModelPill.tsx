@@ -1,4 +1,5 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 
@@ -73,7 +74,7 @@ function StackedReplyModelPill({
     <ComposerModelPill
       disabled={disabled}
       icon={
-        <View className="flex-row">
+        <Inline align="stretch">
           {stacked.map((item, index) => (
             <View
               className={index > 0 ? '-ml-1.5 rounded-full border border-card' : undefined}
@@ -82,7 +83,7 @@ function StackedReplyModelPill({
               <ModelPickerIcon model={item.model} provider={item.provider} size={18} />
             </View>
           ))}
-        </View>
+        </Inline>
       }
       label={t('chat.multiModel.selectedModels', { count: replyModels.length })}
       onPress={onPress}

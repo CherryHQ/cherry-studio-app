@@ -4,14 +4,15 @@ import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import MailIcon from '@cherrystudio/app-icons/icons/mail';
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Chip, Image, Section, useToast } from '@cherrystudio/ui/components';
+import { Chip, Image, Section, useToast, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Platform, Text, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 
 import { useAppUpdateEntry } from '@/frontend/appShell/appUpdate';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -84,12 +85,10 @@ export default function AboutSettingsScreen() {
             className="size-20 rounded-2xl"
             source={getAppLogo()}
           />
-          <View className="items-center gap-1">
-            <Text className="text-xl font-semibold text-foreground">
-              {t('common.cherryStudio')}
-            </Text>
-            <Text className="text-center text-sm text-muted-foreground">{versionDetails}</Text>
-          </View>
+          <ContentStack align="center" gap="tight">
+            <Typography.SubsectionTitle>{t('common.cherryStudio')}</Typography.SubsectionTitle>
+            <Typography.Description align="center">{versionDetails}</Typography.Description>
+          </ContentStack>
         </View>
 
         <Section>

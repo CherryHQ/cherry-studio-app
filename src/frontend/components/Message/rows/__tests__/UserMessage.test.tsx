@@ -8,6 +8,7 @@ import type { MessageListItem } from '../../types';
 import { UserMessage } from '../UserMessage';
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: (props: object) =>
     jest.requireActual('react').createElement('BackgroundPressExclusion', props),
 }));

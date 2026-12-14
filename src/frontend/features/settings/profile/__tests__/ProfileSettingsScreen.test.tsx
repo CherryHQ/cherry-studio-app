@@ -83,6 +83,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     trailing?: ReactNode;
   }) => createElement('SectionItem', { ...props, trailing }, children, trailing);
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: host('Button'),
     Image: host('Image'),
     Input: jest.requireActual('react-native').TextInput,

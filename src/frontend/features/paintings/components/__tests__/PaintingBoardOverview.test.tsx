@@ -58,6 +58,7 @@ jest.mock('@cherrystudio/app-icons/icons/info', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Image: (props: object) => createElement('Image', props),
     ImageGenerationLoader: (props: object) => createElement('ImageGenerationLoader', props),
   };

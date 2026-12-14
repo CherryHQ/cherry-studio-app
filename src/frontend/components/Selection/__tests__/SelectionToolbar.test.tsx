@@ -46,6 +46,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   TactilePressable: jest.requireActual('react-native').Pressable,
 }));
 

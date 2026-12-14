@@ -6,9 +6,10 @@ import {
   ScrollShadow,
   SelectionIndicator,
   Spinner,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { layoutWidths, PageContainer } from '@cherrystudio/ui/layout';
+import { layoutWidths, PageContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
 import { useIsFocused, useRouter } from 'expo-router';
@@ -154,7 +155,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const header = (
     <PageContainer className="gap-8 pt-2 pb-5" gutter="none" maxWidth="gallery">
       <PaintingTemplateStrip />
-      <View className="gap-3">
+      <ContentStack gap="item">
         <GallerySectionHeader title={t('painting.home.boards')} />
         <View className="px-4">
           {latest ? (
@@ -184,7 +185,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
             </View>
           )}
         </View>
-      </View>
+      </ContentStack>
     </PageContainer>
   );
 
@@ -238,7 +239,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
           />
-          <View className="flex-row items-center gap-3">
+          <Inline gap="item">
             <Button
               disabled={isSharing || boardIds.length === 0}
               onPress={() => toggleAll(boardIds)}
@@ -248,7 +249,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
             >
               {t(allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll')}
             </Button>
-            <View className="flex-1">
+            <ContentStack size="fill">
               <Button
                 disabled={!selectedIds.size || isSharing}
                 loading={isSharing}
@@ -258,8 +259,8 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
               >
                 {t('common.share')}
               </Button>
-            </View>
-          </View>
+            </ContentStack>
+          </Inline>
         </View>
       ) : null}
     </>
@@ -358,8 +359,8 @@ function BoardCard({
           </View>
         ) : null}
       </View>
-      <View className="gap-0.5">
-        <View className="flex-row items-center gap-2">
+      <ContentStack gap="detail">
+        <Inline gap="compact">
           <Text
             className={
               layout === 'wide'
@@ -380,11 +381,9 @@ function BoardCard({
               />
             </ActionMenu>
           ) : null}
-        </View>
-        <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-          {meta}
-        </Text>
-      </View>
+        </Inline>
+        <Typography.Caption numberOfLines={1}>{meta}</Typography.Caption>
+      </ContentStack>
     </Pressable>
   );
 }

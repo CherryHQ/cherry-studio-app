@@ -13,7 +13,10 @@ jest.mock('@/frontend/appShell/navigation/chat', () =>
   jest.requireActual('@/frontend/appShell/navigation/chat/chatComposerHandoff'),
 );
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@cherrystudio/ui/components', () => ({ Button: () => null }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  Button: () => null,
+}));
 jest.mock('@/frontend/components/AgentMenu', () => ({
   AgentMenu: (props: object) => jest.requireActual('react').createElement('AgentMenu', props),
 }));

@@ -1,6 +1,6 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { BottomSheet, ContentState, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, ContentState, Section, Typography } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -96,9 +96,9 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
           accessibilityLabel={t('settings.about.diagnostics.description')}
           density="compact"
           label={
-            <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+            <Typography.Description numberOfLines={1}>
               {record.description.replace(/\s+/g, ' ')}
-            </Text>
+            </Typography.Description>
           }
           onPress={() => setOpen(true)}
           testID="feedback-description-preview"
@@ -121,14 +121,14 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
               {record.description}
             </Text>
             {record.lastCheckedAt && (
-              <Text className="text-xs text-muted-foreground">
+              <Typography.Caption>
                 {t('settings.about.feedback.history.checkedAt', {
                   time: new Intl.DateTimeFormat(i18n.resolvedLanguage, {
                     dateStyle: 'medium',
                     timeStyle: 'short',
                   }).format(new Date(record.lastCheckedAt)),
                 })}
-              </Text>
+              </Typography.Caption>
             )}
           </ScrollView>
         </BottomSheet>

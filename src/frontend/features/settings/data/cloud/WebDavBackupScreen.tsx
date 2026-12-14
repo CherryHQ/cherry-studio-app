@@ -7,10 +7,11 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, Text } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -236,9 +237,9 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
 
   return (
     <>
-      <View className="gap-4">
+      <ContentStack gap="group">
         <TextField disabled={busy}>
-          <View className="flex-row items-center justify-between gap-2">
+          <Inline gap="compact" justify="between">
             <TextField.Label>{t('backup.cloud.webdav.urlLabel')}</TextField.Label>
             <Button
               disabled={busy}
@@ -249,7 +250,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             >
               {t('backup.cloud.webdav.nutstorePreset')}
             </Button>
-          </View>
+          </Inline>
           <Input
             accessibilityLabel={t('backup.cloud.webdav.urlLabel')}
             autoCapitalize="none"
@@ -308,8 +309,8 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
           />
         </TextField>
 
-        <View className="flex-row gap-3">
-          <View className="flex-1">
+        <Inline align="stretch" gap="item">
+          <ContentStack size="fill">
             <Button
               disabled={busy}
               loading={saving}
@@ -318,8 +319,8 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             >
               {t('common.save')}
             </Button>
-          </View>
-          <View className="flex-1">
+          </ContentStack>
+          <ContentStack size="fill">
             <Button
               disabled={busy}
               loading={testing}
@@ -329,8 +330,8 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             >
               {t('backup.cloud.testConnection')}
             </Button>
-          </View>
-        </View>
+          </ContentStack>
+        </Inline>
 
         {isConfigured ? (
           <Button
@@ -342,7 +343,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             {t('common.cancel')}
           </Button>
         ) : null}
-      </View>
+      </ContentStack>
 
       {isConfigured ? (
         <Section>

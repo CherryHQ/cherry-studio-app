@@ -49,6 +49,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     composerContentGap: 0,
     getComposerKeyboardStickyOffset: () => 0,
     ContentState: {

@@ -27,6 +27,7 @@ jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text: RNText } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       children,
       footer,

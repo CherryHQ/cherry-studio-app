@@ -1,4 +1,4 @@
-import { Composer, LockedMark, LockedTrigger } from '@cherrystudio/ui/components';
+import { Composer, LockedMark, LockedTrigger, Typography } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
@@ -75,9 +75,9 @@ export function ComposerModelPillButton({
       disabled={disabled}
       icon={
         icon ?? (
-          <Text className="font-semibold text-foreground text-sm">
+          <Typography.Compact emphasis="strong">
             {label.trim().charAt(0).toUpperCase() || 'M'}
-          </Text>
+          </Typography.Compact>
         )
       }
       onPress={handlePress}

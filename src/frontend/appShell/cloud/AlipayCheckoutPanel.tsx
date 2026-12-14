@@ -1,5 +1,12 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import { Button, Image, SelectionIndicator, Spinner } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Image,
+  SelectionIndicator,
+  Spinner,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -44,17 +51,15 @@ function AlipayOrderForm({
   return (
     <>
       <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-        <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+        <Inline gap="control" size="remaining">
           <View className="size-9 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary">
             <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
           </View>
-          <View className="min-w-0 flex-1">
+          <ContentStack size="remaining">
             <Text className="font-semibold text-foreground">{planTitle}</Text>
-            {intervalLabel ? (
-              <Text className="text-xs text-muted-foreground">{intervalLabel}</Text>
-            ) : null}
-          </View>
-        </View>
+            {intervalLabel ? <Typography.Caption>{intervalLabel}</Typography.Caption> : null}
+          </ContentStack>
+        </Inline>
         {firstCycle ? (
           <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
             {firstCycle}
@@ -66,10 +71,10 @@ function AlipayOrderForm({
           <View key={label}>
             {index > 0 ? <View className="h-px bg-border/60" /> : null}
             <View className="flex-row items-center justify-between gap-3 px-4 py-2.5">
-              <Text className="shrink text-sm text-muted-foreground">{label}</Text>
-              <Text className="shrink text-right text-sm font-medium text-foreground tabular-nums">
+              <Typography.Description fit="shrink">{label}</Typography.Description>
+              <Typography.Compact align="right" emphasis="medium" fit="shrink" format="numeric">
                 {value}
-              </Text>
+              </Typography.Compact>
             </View>
           </View>
         ))}
@@ -96,7 +101,7 @@ function AlipayFooterActions({
   });
 
   return (
-    <View className="gap-2.5">
+    <ContentStack gap="control">
       {children}
       <Button
         disabled={!canPay}
@@ -118,7 +123,7 @@ function AlipayFooterActions({
       >
         {t('cloud.sheet.privacyPolicy')}
       </Text>
-    </View>
+    </ContentStack>
   );
 }
 
@@ -143,7 +148,7 @@ export function AlipayQuoteFooter({
   return (
     <AlipayFooterActions busy={busy} canPay={canPay} onConfirm={() => onConfirm(accepted)}>
       {hasAgreements && service_terms_url && renewal_terms_url ? (
-        <View className="flex-row items-center gap-2">
+        <Inline gap="compact">
           <Pressable
             accessibilityLabel={t('cloud.alipay.consent')}
             accessibilityRole="checkbox"
@@ -178,11 +183,11 @@ export function AlipayQuoteFooter({
               t={t}
             />
           </Text>
-        </View>
+        </Inline>
       ) : (
-        <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+        <Typography.Description accessibilityLiveRegion="polite">
           {t('cloud.alipay.agreementsUnavailable')}
-        </Text>
+        </Typography.Description>
       )}
     </AlipayFooterActions>
   );
@@ -201,9 +206,9 @@ export function AlipayResumeFooter({
 
   return (
     <AlipayFooterActions busy={busy} canPay={canConfirm && !busy} onConfirm={onConfirm}>
-      <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+      <Typography.Description accessibilityLiveRegion="polite">
         {t('cloud.alipay.resumeNotice')}
-      </Text>
+      </Typography.Description>
     </AlipayFooterActions>
   );
 }
@@ -223,7 +228,7 @@ export function AlipayAwaitingReturnFooter({
   const actionDisabled = !canConfirm || busy;
 
   return (
-    <View className="gap-2.5">
+    <ContentStack gap="control">
       <Button
         disabled={actionDisabled}
         loading={busy}
@@ -245,10 +250,10 @@ export function AlipayAwaitingReturnFooter({
           onPress={onReopenAlipay}
           testID="alipay-checkout-reopen"
         >
-          <Text className="text-xs text-muted-foreground">{t('cloud.alipay.reopenAlipay')}</Text>
+          <Typography.Caption>{t('cloud.alipay.reopenAlipay')}</Typography.Caption>
         </Pressable>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -283,7 +288,7 @@ export function AlipayCheckoutPanel({
 
   return (
     <>
-      <View className="flex-row items-center gap-2">
+      <Inline gap="compact">
         <View className="w-11 items-center">
           <Button
             accessibilityLabel={t('common.back')}
@@ -303,7 +308,7 @@ export function AlipayCheckoutPanel({
           {t('cloud.billing.channelAlipayApp')}
         </Text>
         <View className="w-11" />
-      </View>
+      </Inline>
       {view.type === 'loading' ? (
         <Text accessibilityLiveRegion="polite" className="p-3 text-center text-muted-foreground">
           {t('cloud.alipay.loadingQuote')}
@@ -333,12 +338,10 @@ export function AlipayCheckoutPanel({
               {view.type === 'awaiting_return' && view.phase === 'checking' ? (
                 <Spinner color={foregroundColor} size="sm" />
               ) : null}
-              <Text className="text-center text-sm font-medium text-foreground">
+              <Typography.Compact align="center" emphasis="medium">
                 {t(awaitingCopy.title)}
-              </Text>
-              <Text className="text-center text-xs text-muted-foreground">
-                {t(awaitingCopy.hint)}
-              </Text>
+              </Typography.Compact>
+              <Typography.Caption align="center">{t(awaitingCopy.hint)}</Typography.Caption>
             </View>
           ) : null}
         </>

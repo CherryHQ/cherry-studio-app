@@ -9,13 +9,14 @@ import {
   DateRangePicker,
   type DateRangeValue,
   Tabs,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing, PageContainer } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -166,12 +167,12 @@ export function AiUsageScreen() {
                 onPress={() => setDateOpen(true)}
                 testID="ai-usage-periods"
               >
-                <Text className="font-medium text-foreground text-xs">
+                <Typography.Caption emphasis="medium" tone="default">
                   {t(PERIOD_LABELS[range.period])}
-                </Text>
-                <Text className="shrink text-muted-foreground text-xs">
+                </Typography.Caption>
+                <Typography.Caption fit="shrink">
                   {dateFormatter.format(rangeStart)} – {dateFormatter.format(range.to)}
-                </Text>
+                </Typography.Caption>
                 <ChevronDownIcon className="size-3.5 text-muted-foreground" />
               </Pressable>
               {span > 0 ? (
@@ -295,12 +296,10 @@ export function AiUsageScreen() {
                         />
                         {data.composition.imageCount !== null ? (
                           <View className="flex-row justify-between gap-3 border-t border-border-subtle px-1 pt-4">
-                            <Text className="text-muted-foreground text-xs">
-                              {t('aiUsage.images')}
-                            </Text>
-                            <Text className="font-medium text-foreground text-sm">
+                            <Typography.Caption>{t('aiUsage.images')}</Typography.Caption>
+                            <Typography.Compact emphasis="medium">
                               {data.composition.imageCount.toLocaleString(locale)}
-                            </Text>
+                            </Typography.Compact>
                           </View>
                         ) : null}
                       </>
@@ -386,11 +385,11 @@ function AiUsageDateRange({
       }
     >
       <ScrollView contentContainerClassName="gap-4 px-4 pb-4">
-        <Text accessibilityLiveRegion="polite" className="font-medium text-base text-foreground">
+        <Typography.Body accessibilityLiveRegion="polite" emphasis="medium">
           {draft.startDate ? dateFormatter.format(draft.startDate) : t('aiUsage.fromDate')}
           {' – '}
           {draft.endDate ? dateFormatter.format(draft.endDate) : t('aiUsage.toDate')}
-        </Text>
+        </Typography.Body>
         <DateRangePicker
           locale={locale}
           minimumDate={new Date(0)}

@@ -8,7 +8,9 @@ import {
   Spinner,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { fadeFastEnter, fadeExit, rowLayoutTransition } from '@cherrystudio/ui/motion';
 import { cn } from '@cherrystudio/ui/utils';
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -241,7 +243,7 @@ function SidebarAgentGroups({
       </>
     );
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       {!onSelect && query.isCachedCatalog && query.items.length > 0 ? (
         <Text className="px-5 text-muted-foreground text-sm">{t('remoteAgent.cachedCatalog')}</Text>
       ) : null}
@@ -276,7 +278,7 @@ function SidebarAgentGroups({
         </View>
       ) : null}
       {notice}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -300,8 +302,8 @@ function SidebarAgentGroup({
     <View testID={`sidebar-agent-group-${agent.id}`}>
       <View className="px-2">
         {onSelect ? (
-          <View className="flex-row items-center">
-            <View className="min-w-0 flex-1">
+          <Inline>
+            <ContentStack size="remaining">
               <SidebarPressable
                 accessibilityRole="button"
                 accessibilityLabel={t('conversation.destination.new', { name: agent.name })}
@@ -317,7 +319,7 @@ function SidebarAgentGroup({
                   <SidebarAgentRowContent agent={agent} pressed={pressed} status={status} />
                 )}
               </SidebarPressable>
-            </View>
+            </ContentStack>
             <SidebarPressable
               accessibilityRole="button"
               accessibilityLabel={t(
@@ -332,7 +334,7 @@ function SidebarAgentGroup({
             >
               {disclosure}
             </SidebarPressable>
-          </View>
+          </Inline>
         ) : (
           <SidebarPressable
             accessibilityRole="button"
@@ -430,12 +432,12 @@ function SidebarAgentRowContent({
         </SidebarAgentIconSlot>
       }
     >
-      <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+      <Inline gap="snug" size="remaining">
         <Text className="min-w-0 shrink text-base text-sidebar-foreground" numberOfLines={1}>
           {agent.name}
         </Text>
         {isCloud ? <CloudMark /> : null}
-      </View>
+      </Inline>
       <SidebarSessionStatus status={status} />
       {children}
     </SidebarRowContent>
@@ -769,9 +771,9 @@ function SidebarSessionList({
       ) : null}
       {showAll && isFetchingNextPage ? (
         <SidebarRowContent leading={leading}>
-          <Text className="min-w-0 flex-1 text-muted-foreground text-sm">
+          <Typography.Description fit="remaining">
             {t('session.list.loading')}
-          </Text>
+          </Typography.Description>
         </SidebarRowContent>
       ) : null}
     </>
@@ -971,9 +973,9 @@ function SidebarSessionChildren({
     />
   ) : query.isLoading ? (
     <SidebarRowContent leading={rowLeading}>
-      <Text className="min-w-0 flex-1 text-muted-foreground text-sm" numberOfLines={1}>
+      <Typography.Description fit="remaining" numberOfLines={1}>
         {t('session.list.loading')}
-      </Text>
+      </Typography.Description>
     </SidebarRowContent>
   ) : null;
   return (
@@ -1367,7 +1369,7 @@ function SidebarSessionContent({
   const { t } = useTranslation();
   return (
     <>
-      <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+      <Inline gap="snug" size="remaining">
         <Text
           className={cn(
             'min-w-0 shrink text-base text-sidebar-foreground',
@@ -1378,7 +1380,7 @@ function SidebarSessionContent({
           {title || t('session.list.untitled')}
         </Text>
         {isCloud ? <CloudMark /> : null}
-      </View>
+      </Inline>
       <SidebarSessionStatus status={status} />
     </>
   );
@@ -1389,19 +1391,19 @@ function SidebarSessionStatus({ status }: { status?: ConversationListStatus }) {
   const color = useThemeColor('muted-foreground');
   if (status === 'awaiting-approval' || status === 'awaiting-input')
     return (
-      <View className="shrink-0">
-        <Text className="font-medium text-warning text-xs" numberOfLines={1}>
+      <ContentStack size="fixed">
+        <Typography.Caption emphasis="medium" tone="warning" numberOfLines={1}>
           {t(
             status === 'awaiting-input'
               ? 'session.status.awaitingInputShort'
               : 'session.status.awaitingApprovalShort',
           )}
-        </Text>
-      </View>
+        </Typography.Caption>
+      </ContentStack>
     );
   if (!status) return null;
   return (
-    <View className="shrink-0">
+    <ContentStack size="fixed">
       {status === 'running' ? (
         <Spinner accessible={false} color={color} size="sm" />
       ) : status === 'failed' ? (
@@ -1409,7 +1411,7 @@ function SidebarSessionStatus({ status }: { status?: ConversationListStatus }) {
       ) : (
         <View className="size-1.5 rounded-full bg-success" />
       )}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -1441,9 +1443,9 @@ function LoadMore({
           className={cn('w-full', pressed && 'bg-sidebar-accent')}
           leading={leading}
         >
-          <Text className="min-w-0 flex-1 text-muted-foreground text-sm" numberOfLines={1}>
+          <Typography.Description fit="remaining" numberOfLines={1}>
             {label ?? t('session.list.loadMore')}
-          </Text>
+          </Typography.Description>
         </SidebarRowContent>
       )}
     </SidebarPressable>

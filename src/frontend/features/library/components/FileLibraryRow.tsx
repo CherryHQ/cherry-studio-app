@@ -5,6 +5,7 @@ import {
   SelectionIndicator,
   Skeleton,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -99,10 +100,10 @@ export function FileLibraryRowSkeleton() {
   return (
     <View className="min-h-18 flex-row items-center gap-4 py-3">
       <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
-      <View className="min-w-0 flex-1 gap-2">
+      <ContentStack gap="compact" size="remaining">
         <Skeleton className="h-5 w-3/4 rounded-sm" />
         <Skeleton className="h-4 w-2/5 rounded-sm" />
-      </View>
+      </ContentStack>
     </View>
   );
 }

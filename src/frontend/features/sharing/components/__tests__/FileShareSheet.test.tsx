@@ -9,6 +9,7 @@ import { FileShareSheet } from '../FileShareSheet';
 let mockConvertFormat: string | undefined;
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   // CardStack retains its foreground slot when the index changes.
   CardStack: ({ index, renderItem, items, onIndexChange, surface }: CardStackProps<unknown>) => {
     const { createElement } = jest.requireActual('react');

@@ -9,8 +9,9 @@ import {
   FilePreview,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
+import { CONTENT_WIDTH_CLASSES, ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback, useState } from 'react';
@@ -230,10 +231,10 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
             ]}
             testID="ssh-file-breadcrumbs"
           />
-          <Text selectable className="font-mono text-sm text-muted-foreground">
+          <Typography.Description selectable format="code">
             {directory?.path || profile.remoteDirectory}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{t('ssh.files.notice')}</Text>
+          </Typography.Description>
+          <Typography.Description>{t('ssh.files.notice')}</Typography.Description>
         </View>
         {action.busy ? (
           <View
@@ -241,20 +242,20 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
             accessibilityLiveRegion="polite"
           >
             {progress ? (
-              <Text className="text-sm text-foreground">
+              <Typography.Compact>
                 {t('ssh.files.progress', {
                   transferred: number.format(progress.transferred),
                   total: progress.total === null ? '—' : number.format(progress.total),
                 })}
-              </Text>
+              </Typography.Compact>
             ) : (
               <ContentState.Loading title={t('ssh.loading')} />
             )}
-            <View className="items-start">
+            <ContentStack align="start">
               <Button size="sm" variant="ghost" onPress={action.cancel}>
                 {t('common.cancel')}
               </Button>
-            </View>
+            </ContentStack>
           </View>
         ) : null}
         <ScrollView

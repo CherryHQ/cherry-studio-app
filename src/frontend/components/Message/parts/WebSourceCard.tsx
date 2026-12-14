@@ -1,7 +1,13 @@
-import { BackgroundPressExclusion, Image, TactilePressable } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Image,
+  TactilePressable,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -31,30 +37,25 @@ export function WebSourceCard({ source }: WebSourceCardProps) {
         contentClassName="gap-2.5 px-3 py-4"
         onPress={() => void openExternalUrl(source.url)}
       >
-        <View className="flex-row items-center gap-1.5">
+        <Inline gap="snug">
           <WebSourceFavicon key={source.url} source={source} />
-          <Text
-            className="min-w-0 flex-1 font-medium text-muted-foreground text-xs"
-            numberOfLines={1}
-          >
+          <Typography.Caption emphasis="medium" fit="remaining" numberOfLines={1}>
             {source.siteName}
-          </Text>
+          </Typography.Caption>
           {source.publishedDate ? (
-            <Text className="shrink-0 text-muted-foreground text-xs">{source.publishedDate}</Text>
+            <Typography.Caption fit="fixed">{source.publishedDate}</Typography.Caption>
           ) : null}
-        </View>
-        <View className="gap-1">
+        </Inline>
+        <ContentStack gap="tight">
           {source.title ? (
-            <Text className="font-medium text-foreground text-sm" numberOfLines={2}>
+            <Typography.Compact emphasis="medium" numberOfLines={2}>
               {source.title}
-            </Text>
+            </Typography.Compact>
           ) : null}
           {source.content ? (
-            <Text className="text-muted-foreground text-xs" numberOfLines={3}>
-              {source.content}
-            </Text>
+            <Typography.Caption numberOfLines={3}>{source.content}</Typography.Caption>
           ) : null}
-        </View>
+        </ContentStack>
       </TactilePressable>
     </BackgroundPressExclusion>
   );
@@ -91,7 +92,9 @@ export function WebSourceFavicon({ source }: { source: WebSource }) {
       importantForAccessibility="no-hide-descendants"
     >
       {status !== 'loaded' ? (
-        <Text className="font-semibold text-foreground-tertiary text-xs">{fallbackInitial}</Text>
+        <Typography.Caption emphasis="strong" tone="subtle">
+          {fallbackInitial}
+        </Typography.Caption>
       ) : null}
       {faviconUrl && status !== 'failed' ? (
         <Image

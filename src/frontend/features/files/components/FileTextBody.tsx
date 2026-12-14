@@ -1,3 +1,4 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { CONTENT_WIDTH_CLASSES, layoutSpacing } from '@cherrystudio/ui/layout';
 import { splitTextBlocks, type TextBlockLimits } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -128,18 +129,14 @@ function blockKeyExtractor(_block: string, index: number) {
 }
 
 function renderPlainTextBlock({ item }: LegendListRenderItemProps<string>) {
-  return (
-    <Text className="text-base text-foreground" selectable={false}>
-      {item}
-    </Text>
-  );
+  return <Typography.Body selectable={false}>{item}</Typography.Body>;
 }
 
 function renderSourceBlock({ item }: LegendListRenderItemProps<string>) {
   return (
-    <Text className="font-mono text-base text-foreground" selectable={false}>
+    <Typography.Body format="code" selectable={false}>
       {item}
-    </Text>
+    </Typography.Body>
   );
 }
 

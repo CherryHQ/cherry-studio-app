@@ -1,7 +1,8 @@
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { Surface } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View } from 'react-native';
+import { Platform, Text } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import {
@@ -32,7 +33,7 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const label = t('cloud.subscription');
 
   return (
-    <View className="shrink">
+    <ContentStack size="shrink">
       <Surface interactive shape="pill">
         <SidebarPressable
           accessibilityLabel={label}
@@ -50,6 +51,6 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
           </Text>
         </SidebarPressable>
       </Surface>
-    </View>
+    </ContentStack>
   );
 }

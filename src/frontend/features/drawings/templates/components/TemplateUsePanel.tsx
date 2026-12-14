@@ -3,8 +3,8 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Image, Input, useToast } from '@cherrystudio/ui/components';
-import { PageContainer } from '@cherrystudio/ui/layout';
+import { Button, Image, Input, useToast, Typography } from '@cherrystudio/ui/components';
+import { PageContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -149,7 +149,9 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                   photo={photo}
                 />
               ) : (
-                <View className="flex-1 items-start">{photoButton}</View>
+                <ContentStack align="start" size="fill">
+                  {photoButton}
+                </ContentStack>
               )}
             </Row>
           ) : null}
@@ -197,7 +199,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
           ))}
           <View className="pl-4">
             <View className="border-border-subtle border-t py-3 pr-4">
-              <View className="flex-row items-center justify-between gap-3">
+              <Inline gap="item" justify="between">
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: isPromptExpanded }}
@@ -205,9 +207,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                   onPress={() => setIsPromptExpanded((expanded) => !expanded)}
                   testID="painting-template-prompt-toggle"
                 >
-                  <Text className="text-muted-foreground text-xs">
-                    {t('painting.templates.promptPreview')}
-                  </Text>
+                  <Typography.Caption>{t('painting.templates.promptPreview')}</Typography.Caption>
                   {isPromptExpanded ? (
                     <ChevronDownIcon className="size-3.5 text-muted-foreground" />
                   ) : (
@@ -221,12 +221,10 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                     onPress={() => setCustomPrompt(null)}
                     testID="painting-template-prompt-reset"
                   >
-                    <Text className="text-muted-foreground text-xs">
-                      {t('painting.settings.reset')}
-                    </Text>
+                    <Typography.Caption>{t('painting.settings.reset')}</Typography.Caption>
                   </Pressable>
                 ) : null}
-              </View>
+              </Inline>
               {isPromptExpanded ? (
                 <Input
                   accessibilityLabel={t('painting.templates.promptPreview')}
@@ -244,7 +242,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
         </KeyboardAwareScrollView>
       </View>
       <View className="mt-auto gap-3 px-4 pt-3" style={{ paddingBottom: Math.max(bottom, 16) }}>
-        <View className="flex-row items-center gap-2">
+        <Inline gap="compact">
           <Pressable
             accessibilityLabel={t('settings.model.painting.title')}
             accessibilityRole="button"
@@ -293,7 +291,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
               ) : null}
             </Pressable>
           ) : null}
-        </View>
+        </Inline>
         <Button
           disabled={!canGenerate}
           loading={isSending}
@@ -389,7 +387,7 @@ function Row({
 function PhotoValue({ onRemove, photo }: { onRemove: () => void; photo: ComposerAttachmentDraft }) {
   const { t } = useTranslation();
   return (
-    <View className="flex-1 flex-row items-center gap-3">
+    <Inline gap="item" size="fill">
       <Image
         accessibilityLabel={t('painting.templates.myPhoto')}
         className="size-9 rounded-md bg-secondary"
@@ -406,6 +404,6 @@ function PhotoValue({ onRemove, photo }: { onRemove: () => void; photo: Composer
         size="xs"
         variant="ghost"
       />
-    </View>
+    </Inline>
   );
 }

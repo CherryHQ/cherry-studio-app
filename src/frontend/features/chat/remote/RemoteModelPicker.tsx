@@ -1,4 +1,5 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -137,7 +138,7 @@ export function RemoteModelPicker({
       }
     >
       {({ expand }) => (
-        <View className="min-h-0 flex-1">
+        <ContentStack size="viewport">
           <ModelPickerSearch
             value={search}
             onChange={(value) => setSearch(value.slice(0, 256))}
@@ -176,7 +177,7 @@ export function RemoteModelPicker({
               }
             />
           )}
-        </View>
+        </ContentStack>
       )}
     </ModelPickerSheet>
   );

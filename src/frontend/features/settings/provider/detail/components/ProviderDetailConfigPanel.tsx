@@ -9,6 +9,7 @@ import {
   useSortableScrollController,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -212,8 +213,8 @@ function ConfigDrawer({
   };
 
   const sections = (
-    <View
-      className="gap-3"
+    <ContentStack
+      gap="item"
       onLayout={
         needsSortable
           ? (event) => updateScrollContentHeight(event.nativeEvent.layout.height)
@@ -280,7 +281,7 @@ function ConfigDrawer({
       ) : apiKeys !== null ? (
         <ProviderApiKeysSection apiKeys={apiKeys} value={drawerValue} />
       ) : null}
-    </View>
+    </ContentStack>
   );
 
   return (
@@ -313,7 +314,7 @@ function ConfigDrawer({
         sections
       )}
       {isConfigured && isOpen ? (
-        <View className="items-center">
+        <ContentStack align="center">
           <Button
             icon={<ChevronUpIcon />}
             onPress={onClose}
@@ -323,7 +324,7 @@ function ConfigDrawer({
           >
             {t('settings.provider.detail.collapse')}
           </Button>
-        </View>
+        </ContentStack>
       ) : null}
     </>
   );

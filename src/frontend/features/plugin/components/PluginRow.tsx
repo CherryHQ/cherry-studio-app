@@ -1,5 +1,5 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { Button, Section } from '@cherrystudio/ui/components';
+import { Button, Section, Typography } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
@@ -44,16 +44,14 @@ export function PluginRow({
       accessibilityLabel={[managedTitle, status?.label, description].filter(Boolean).join(', ')}
       description={
         description ? (
-          <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-            {description}
-          </Text>
+          <Typography.Description numberOfLines={1}>{description}</Typography.Description>
         ) : undefined
       }
       label={
         <View className="min-w-0 flex-row items-center gap-2">
-          <Text className="shrink text-base font-medium text-foreground" numberOfLines={1}>
+          <Typography.Body emphasis="medium" fit="shrink" numberOfLines={1}>
             {title}
-          </Text>
+          </Typography.Body>
           <ManagedMark />
         </View>
       }

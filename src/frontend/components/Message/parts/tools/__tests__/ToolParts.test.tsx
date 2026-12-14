@@ -154,6 +154,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ContentState: {
       Loading: () => <MockView testID="tool-output-loading" />,
       Error: (props: object) => <MockView {...props} testID="tool-output-error" />,

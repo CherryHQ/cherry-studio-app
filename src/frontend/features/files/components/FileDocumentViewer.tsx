@@ -1,8 +1,8 @@
 import type { FilePreviewSelection } from '@cherrystudio/file-preview-webview/protocol';
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   createChatComposerHandoff,
@@ -162,9 +162,9 @@ export function FileDocumentViewer({
       )}
       {isSelecting && canSelect ? (
         <FileViewerFooter>
-          <Text className="text-sm text-muted-foreground" numberOfLines={2}>
+          <Typography.Description numberOfLines={2}>
             {selection?.excerpt ?? t('fileViewer.selection.hint')}
-          </Text>
+          </Typography.Description>
           {returnsToSourceChat ? (
             <Button disabled={!selection || isResolvingSourceChat} onPress={referenceInSourceChat}>
               {t('fileViewer.selection.referenceInChat')}

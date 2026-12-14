@@ -8,8 +8,9 @@ import {
   Section,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
@@ -24,7 +25,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, Text, View } from 'react-native';
+import { Keyboard, ScrollView, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -626,7 +627,7 @@ function AgentEditForm({
           showsVerticalScrollIndicator={false}
           className="flex-1"
         >
-          <View className="gap-6">
+          <ContentStack gap="section">
             {/* The hero is the one primary object: who this Agent is. Create and edit
             share it, so a new Agent is filled in exactly where it will later be read. */}
             <View className="items-center gap-4 pb-2">
@@ -667,12 +668,13 @@ function AgentEditForm({
                   field="name"
                   fallback={
                     <View className="max-w-full flex-row items-center gap-1.5 px-2">
-                      <Text
+                      <Typography.SectionTitle
                         accessibilityRole="header"
-                        className="shrink text-center font-semibold text-2xl text-foreground"
+                        align="center"
+                        fit="shrink"
                       >
                         {form.name}
-                      </Text>
+                      </Typography.SectionTitle>
                       <ManagedMark />
                     </View>
                   }
@@ -693,9 +695,9 @@ function AgentEditForm({
                     variant="bare"
                   />
                   {isNameInvalid ? (
-                    <Text accessibilityLiveRegion="polite" className="text-error text-sm">
+                    <Typography.Compact accessibilityLiveRegion="polite" tone="error">
                       {t('agent.form.nameRequired')}
-                    </Text>
+                    </Typography.Compact>
                   ) : null}
                 </PolicyEditable>
               </View>
@@ -709,9 +711,9 @@ function AgentEditForm({
                     label={t('agent.form.instructions')}
                     locked
                     trailing={
-                      <Text className="text-base text-muted-foreground">
+                      <Typography.Body tone="muted">
                         {t('enterprise.managed.hidden')}
-                      </Text>
+                      </Typography.Body>
                     }
                   />
                   {isModelLocked ? modelRow : null}
@@ -738,7 +740,7 @@ function AgentEditForm({
                 ) : null}
               </PolicyGroup>
             </PolicyManaged>
-          </View>
+          </ContentStack>
           <PolicySecret>
             <AgentInstructionsSection
               onBlur={flush}
@@ -746,8 +748,8 @@ function AgentEditForm({
               value={form.instructions}
             />
           </PolicySecret>
-          <View className="gap-6">
-            <View className="gap-3">
+          <ContentStack gap="section">
+            <ContentStack gap="item">
               <Section
                 footer={
                   form.mode === 'minimal'
@@ -808,7 +810,7 @@ function AgentEditForm({
                   {t('modelPicker.addProvider')}
                 </AddProviderButton>
               ) : null}
-            </View>
+            </ContentStack>
             {form.mode === 'standard' ? (
               <AgentToolsSection
                 bindings={toolBindings}
@@ -845,7 +847,7 @@ function AgentEditForm({
                 </Section>
               </PolicyDeletable>
             ) : null}
-          </View>
+          </ContentStack>
         </ScrollView>
         {template ? (
           <View

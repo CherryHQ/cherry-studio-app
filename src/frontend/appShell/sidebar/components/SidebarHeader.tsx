@@ -2,6 +2,7 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { ActionMenu, type MenuItem, Surface } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -69,7 +70,7 @@ export function SidebarHeader() {
       >
         <SidebarDeviceTitle />
         {openSearch ? (
-          <View className="shrink-0">
+          <ContentStack size="fixed">
             <Surface interactive shape="circle">
               <SidebarPressable
                 accessibilityLabel={t('session.search.placeholder')}
@@ -85,10 +86,10 @@ export function SidebarHeader() {
                 <SearchIcon className="size-5 text-sidebar-foreground" />
               </SidebarPressable>
             </Surface>
-          </View>
+          </ContentStack>
         ) : null}
         {showCloseButton ? (
-          <View className="shrink-0">
+          <ContentStack size="fixed">
             <Surface interactive shape="circle">
               <SidebarPressable
                 accessibilityLabel={t('navigation.closeSidebar')}
@@ -104,7 +105,7 @@ export function SidebarHeader() {
                 <XIcon className="size-5 text-sidebar-foreground" />
               </SidebarPressable>
             </Surface>
-          </View>
+          </ContentStack>
         ) : null}
       </View>
     </View>
@@ -140,12 +141,13 @@ function SidebarDeviceTitle() {
   const name = current?.name ?? brand;
   const [width, setWidth] = useState(0);
   const frame = (content: ReactNode) => (
-    <View
-      className="min-w-0 flex-1 flex-row"
+    <Inline
+      align="stretch"
+      size="remaining"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       {content}
-    </View>
+    </Inline>
   );
   if (!connections.length) return frame(<SidebarTitle name={name} width={width} />);
   const items: MenuItem[] = [

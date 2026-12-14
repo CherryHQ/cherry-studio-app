@@ -11,7 +11,9 @@ import {
   Section,
   Spinner,
   useOverlayNavigation,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -150,7 +152,7 @@ export function DiagnosisSheet({
           key={check.id}
           accessibilityLabel={t(checkKeys[check.id])}
           inset="none"
-          label={<Text className="text-sm text-foreground">{t(checkKeys[check.id])}</Text>}
+          label={<Typography.Compact>{t(checkKeys[check.id])}</Typography.Compact>}
           onPress={check.status === 'pending' ? undefined : () => showDetail(check)}
           trailing={<DiagnosticCheckStatus check={check} />}
         />
@@ -161,27 +163,25 @@ export function DiagnosisSheet({
   let footer: ReactNode;
   if (view.kind === 'checks')
     footer = (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <Button
           disabled={busy}
           onPress={workflow.report ? () => setView({ kind: 'models' }) : recheck}
         >
           {t(busy || workflow.report ? 'diagnosis.startAi' : 'diagnosis.recheck')}
         </Button>
-        <Text className="text-center text-xs text-muted-foreground">
-          {t('diagnosis.localOnly')}
-        </Text>
-      </View>
+        <Typography.Caption align="center">{t('diagnosis.localOnly')}</Typography.Caption>
+      </ContentStack>
     );
   else if (view.kind === 'models')
     footer = (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <MessagePart.ToolGroup
           state="complete"
           statusText={t('diagnosis.aiCost')}
           title={t('diagnosis.sendSummary')}
         >
-          <Text className="text-sm text-muted-foreground">{t('diagnosis.sendSummaryNote')}</Text>
+          <Typography.Description>{t('diagnosis.sendSummaryNote')}</Typography.Description>
         </MessagePart.ToolGroup>
         <Button
           disabled={busy || !model || !workflow.report}
@@ -194,7 +194,7 @@ export function DiagnosisSheet({
         >
           {t('diagnosis.startAnalysis')}
         </Button>
-      </View>
+      </ContentStack>
     );
   else if (view.kind === 'analysis')
     footer =
@@ -277,7 +277,7 @@ export function DiagnosisSheet({
         >
           {view.kind === 'checks' ? (
             <>
-              <View className="gap-2">
+              <ContentStack gap="compact">
                 <Text
                   accessibilityLiveRegion="polite"
                   accessibilityRole="header"
@@ -286,36 +286,34 @@ export function DiagnosisSheet({
                   {summary}
                 </Text>
                 {target ? (
-                  <Text className="text-xs text-muted-foreground">
+                  <Typography.Caption>
                     {target.providerName} · {target.modelName}
-                  </Text>
+                  </Typography.Caption>
                 ) : null}
                 {context.executionSource === 'desktop' ? (
-                  <Text className="text-sm text-muted-foreground">
-                    {t('diagnosis.issue.remote')}
-                  </Text>
+                  <Typography.Description>{t('diagnosis.issue.remote')}</Typography.Description>
                 ) : null}
                 {finding && ['model', 'data', 'runtime'].includes(finding.id) ? (
-                  <View className="items-start">
+                  <ContentStack align="start">
                     <Button size="inline" variant="text" onPress={() => void settings()}>
                       {t(
                         finding.id === 'runtime' ? 'diagnosis.feedback' : 'diagnosis.openSettings',
                       )}
                     </Button>
-                  </View>
+                  </ContentStack>
                 ) : null}
-              </View>
-              <View className="gap-2">
-                <View className="flex-row justify-between gap-3">
-                  <Text className="text-sm font-medium text-foreground">
+              </ContentStack>
+              <ContentStack gap="compact">
+                <Inline align="stretch" gap="item" justify="between">
+                  <Typography.Compact emphasis="medium">
                     {t('diagnosis.applicationChecks')}
-                  </Text>
-                  <Text className="text-xs text-muted-foreground">
+                  </Typography.Compact>
+                  <Typography.Caption>
                     {numbers.format(completed)} / {numbers.format(checks.length)}
-                  </Text>
-                </View>
+                  </Typography.Caption>
+                </Inline>
                 {rows}
-              </View>
+              </ContentStack>
               <MessagePart.ToolGroup state="complete" title={t('diagnosis.incidentDetails')}>
                 <DiagnosticIncident context={context} />
               </MessagePart.ToolGroup>
@@ -326,40 +324,40 @@ export function DiagnosisSheet({
               ) : null}
             </>
           ) : view.kind === 'analysis' ? (
-            <View className="gap-6">
+            <ContentStack gap="section">
               {workflow.ai ? (
                 <DiagnosticAiResult report={workflow.ai} />
               ) : (
-                <View accessibilityLiveRegion="polite" className="gap-4">
+                <ContentStack accessibilityLiveRegion="polite" gap="group">
                   <Text accessibilityRole="header" className="text-lg font-medium text-foreground">
                     {workflow.error
                       ? t(`diagnosis.error.${workflow.error}`)
                       : t('diagnosis.aiRunning')}
                   </Text>
                   {workflow.busy === 'ai' ? (
-                    <View className="flex-row items-center gap-3">
+                    <Inline gap="item">
                       <Spinner size="sm" />
-                      <Text className="text-sm text-muted-foreground">{model?.model.name}</Text>
-                    </View>
+                      <Typography.Description>{model?.model.name}</Typography.Description>
+                    </Inline>
                   ) : null}
-                </View>
+                </ContentStack>
               )}
-              <View className="gap-2">
-                <Text accessibilityRole="header" className="text-sm font-medium text-foreground">
+              <ContentStack gap="compact">
+                <Typography.Compact accessibilityRole="header" emphasis="medium">
                   {t('diagnosis.evidence')}
-                </Text>
+                </Typography.Compact>
                 <DiagnosticCheckEvidence checks={checks} summary={summary} />
                 {workflow.evidence.map((entry) => (
                   <DiagnosticEvidenceDetail key={entry.id} evidence={entry} target={target} />
                 ))}
-              </View>
+              </ContentStack>
               {workflow.ai ? (
-                <Text className="text-xs text-muted-foreground">
+                <Typography.Caption>
                   {workflow.ai.modelName}
                   {model ? ` \u00B7 ${model.provider.name}` : ''}
-                </Text>
+                </Typography.Caption>
               ) : null}
-            </View>
+            </ContentStack>
           ) : (
             <DiagnosticCheckDetail check={view.entry} onSettings={settings} />
           )}
@@ -416,14 +414,14 @@ function DiagnosticCheckEvidence({
   const numbers = new Intl.NumberFormat(i18n.resolvedLanguage);
 
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       <Section.Item
         accessibilityLabel={`${t('diagnosis.applicationChecks')}, ${summary}`}
         accessibilityState={{ expanded: isExpanded }}
         density="compact"
-        description={<Text className="text-xs text-muted-foreground">{summary}</Text>}
+        description={<Typography.Caption>{summary}</Typography.Caption>}
         inset="none"
-        label={<Text className="text-sm text-foreground">{t('diagnosis.applicationChecks')}</Text>}
+        label={<Typography.Compact>{t('diagnosis.applicationChecks')}</Typography.Compact>}
         onPress={() => setIsExpanded(!isExpanded)}
         testID="diagnosis-check-evidence"
         trailing={
@@ -437,18 +435,16 @@ function DiagnosticCheckEvidence({
       {isExpanded ? (
         <Section variant="plain" className="pb-3" contentClassName="gap-2">
           {checks.map((check) => (
-            <View key={check.id} className="gap-2">
+            <ContentStack key={check.id} gap="compact">
               <Section.Item
                 density="compact"
                 description={
                   check.issue ? (
-                    <Text className="text-xs text-muted-foreground">
-                      {t(issueKeys[check.issue])}
-                    </Text>
+                    <Typography.Caption>{t(issueKeys[check.issue])}</Typography.Caption>
                   ) : undefined
                 }
                 inset="none"
-                label={<Text className="text-sm text-foreground">{t(checkKeys[check.id])}</Text>}
+                label={<Typography.Compact>{t(checkKeys[check.id])}</Typography.Compact>}
                 trailing={<DiagnosticCheckStatus check={check} />}
               />
               {Object.entries(check.facts ?? {}).map(([key, value]) => (
@@ -461,27 +457,27 @@ function DiagnosticCheckEvidence({
                   </Text>
                 </View>
               ))}
-            </View>
+            </ContentStack>
           ))}
         </Section>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
 function DiagnosticIncident({ context }: { context: DiagnosticFeedbackContext }) {
   const { t } = useTranslation();
   return (
-    <View className="gap-3">
-      <Text className="text-sm text-muted-foreground">{t('diagnosis.attachmentDescription')}</Text>
+    <ContentStack gap="item">
+      <Typography.Description>{t('diagnosis.attachmentDescription')}</Typography.Description>
       {context.error ? (
-        <Text className="font-mono text-sm text-foreground" selectable>
+        <Typography.Compact format="code" selectable>
           {JSON.stringify(context.error, null, 2)}
-        </Text>
+        </Typography.Compact>
       ) : (
-        <Text className="text-sm text-muted-foreground">{t('diagnosis.evidenceUnavailable')}</Text>
+        <Typography.Description>{t('diagnosis.evidenceUnavailable')}</Typography.Description>
       )}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -503,18 +499,14 @@ function DiagnosticCheckDetail({
             : statusKeys[check.status],
         )}
       </Text>
-      {check.issue ? (
-        <Text className="text-base text-foreground">{t(issueKeys[check.issue])}</Text>
-      ) : null}
+      {check.issue ? <Typography.Body>{t(issueKeys[check.issue])}</Typography.Body> : null}
       {Object.entries(check.facts ?? {}).map(([key, value]) => (
-        <View key={key} className="flex-row justify-between gap-4">
+        <Inline key={key} align="stretch" gap="group" justify="between">
           <Text className="flex-1 text-sm text-muted-foreground">{t(factKeys[key])}</Text>
-          <Text className="text-sm text-foreground" selectable>
-            {numbers.format(Number(value))}
-          </Text>
-        </View>
+          <Typography.Compact selectable>{numbers.format(Number(value))}</Typography.Compact>
+        </Inline>
       ))}
-      <Text className="text-sm text-muted-foreground">
+      <Typography.Description>
         {t(
           check.id === 'endpoint'
             ? 'diagnosis.endpointNote'
@@ -524,7 +516,7 @@ function DiagnosticCheckDetail({
                 ? 'diagnosis.runtimeNote'
                 : 'diagnosis.analysisNote',
         )}
-      </Text>
+      </Typography.Description>
       {needsAttention(check) ? (
         <Button variant="secondary" onPress={() => void onSettings(check)}>
           {t(check.id === 'runtime' ? 'diagnosis.feedback' : 'diagnosis.openSettings')}

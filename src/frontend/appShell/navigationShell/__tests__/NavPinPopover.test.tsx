@@ -21,6 +21,7 @@ jest.mock('@cherrystudio/app-icons/icons/pin', () => 'PinIcon');
 jest.mock('@cherrystudio/app-icons/icons/pin-off', () => 'PinOffIcon');
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Surface: ({ children }: { children?: ReactNode }) => children,
 }));
 

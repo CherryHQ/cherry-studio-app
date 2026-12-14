@@ -1,7 +1,8 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
@@ -36,7 +37,7 @@ export function OnboardingConnectionScreen({
       footer={
         <>
           {continueHint ? (
-            <Text className="text-center text-xs text-muted-foreground">{continueHint}</Text>
+            <Typography.Caption align="center">{continueHint}</Typography.Caption>
           ) : null}
           <OnboardingButton
             disabled={!canContinue || Boolean(value?.isBusy)}

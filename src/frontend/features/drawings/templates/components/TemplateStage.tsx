@@ -1,5 +1,6 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
-import { Button, Image } from '@cherrystudio/ui/components';
+import { Button, Image, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
@@ -326,9 +327,9 @@ export function TemplateStage({
 
   return (
     <GestureDetector gesture={pan}>
-      <View
+      <ContentStack
         accessibilityViewIsModal
-        className="flex-1"
+        size="fill"
         onAccessibilityEscape={mode === 'use' ? exitUse : dismiss}
       >
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, backdropStyle]}>
@@ -419,12 +420,12 @@ export function TemplateStage({
           style={{ top: cardTop + cardHeight + 28 }}
         >
           <Animated.View className="items-center gap-1 px-8" style={infoStyle}>
-            <Text className="text-center font-semibold text-2xl text-foreground" numberOfLines={1}>
+            <Typography.SectionTitle align="center" numberOfLines={1}>
               {current.title}
-            </Text>
-            <Text className="text-center text-muted-foreground text-sm" numberOfLines={2}>
+            </Typography.SectionTitle>
+            <Typography.Description align="center" numberOfLines={2}>
               {current.summary}
-            </Text>
+            </Typography.Description>
           </Animated.View>
           <Animated.View className="px-6" style={browseChromeStyle}>
             <Button onPress={enterUse} shape="pill" size="lg" testID="painting-template-use">
@@ -462,7 +463,7 @@ export function TemplateStage({
             </Animated.View>
           </>
         ) : null}
-      </View>
+      </ContentStack>
     </GestureDetector>
   );
 }

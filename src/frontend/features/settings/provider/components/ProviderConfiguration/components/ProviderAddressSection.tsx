@@ -1,8 +1,9 @@
-import { Chip, Section } from '@cherrystudio/ui/components';
+import { Chip, Section, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import type {
   ProviderAddress,
@@ -183,8 +184,8 @@ function CustomAddressRows({
             accessibilityLabel={label}
             key={endpoint}
             label={
-              <View className="flex-row items-center gap-2">
-                <Text className="shrink text-base text-foreground">{label}</Text>
+              <Inline gap="compact">
+                <Typography.Body fit="shrink">{label}</Typography.Body>
                 {url && endpoint === address.defaultChatEndpoint ? (
                   <Chip.Tag className="px-2 py-0.5">
                     <Chip.Label className="text-xs">
@@ -192,7 +193,7 @@ function CustomAddressRows({
                     </Chip.Label>
                   </Chip.Tag>
                 ) : null}
-              </View>
+              </Inline>
             }
             // The address sits under its protocol so neither has to be cut short.
             description={url ? displayHost(url) : t('settings.provider.config.notSet')}

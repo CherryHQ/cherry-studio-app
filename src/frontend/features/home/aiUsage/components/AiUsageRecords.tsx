@@ -7,8 +7,9 @@ import {
   Section,
   SearchField,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -135,13 +136,13 @@ export function AiUsageRecords({
         onEndReachedThreshold={0.3}
         ListHeaderComponent={
           <View className="gap-3 pb-3">
-            <Text className="text-muted-foreground text-xs">
+            <Typography.Caption>
               {range.period === 'all'
                 ? t('aiUsage.periodAll')
                 : `${formatUsageDate(range.from, locale)} – ${formatUsageDate(range.to, locale)}`}
               {scopeLabel ? ` · ${scopeLabel}` : null}
               {costCurrency ? ` · ${costCurrency}` : null}
-            </Text>
+            </Typography.Caption>
             <SearchField
               accessibilityLabel={t('aiUsage.search')}
               placeholder={t('aiUsage.search')}
@@ -245,15 +246,12 @@ export function AiUsageRecords({
             >
               <View className="flex-row items-start gap-3 py-4">
                 <ModelAvatar model={recordModel(item, t('aiUsage.unknownModel'))} size={28} />
-                <View className="min-w-0 flex-1 gap-3">
-                  <View className="gap-0.5">
-                    <View className="flex-row items-baseline gap-3">
-                      <Text
-                        className="min-w-0 flex-1 font-medium text-foreground text-sm"
-                        numberOfLines={2}
-                      >
+                <ContentStack gap="item" size="remaining">
+                  <ContentStack gap="detail">
+                    <Inline align="baseline" gap="item">
+                      <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={2}>
                         {item.modelName || item.modelId || t('aiUsage.unknownModel')}
-                      </Text>
+                      </Typography.Compact>
                       <Text
                         adjustsFontSizeToFit
                         className="max-w-[45%] font-medium text-foreground text-xl tabular-nums"
@@ -262,31 +260,28 @@ export function AiUsageRecords({
                       >
                         {value}
                       </Text>
-                    </View>
-                    <View className="flex-row items-baseline gap-3">
-                      <Text
-                        className="min-w-0 flex-1 text-muted-foreground text-xs"
-                        numberOfLines={1}
-                      >
+                    </Inline>
+                    <Inline align="baseline" gap="item">
+                      <Typography.Caption fit="remaining" numberOfLines={1}>
                         {item.providerName || item.providerId || t('aiUsage.unknownProvider')}
-                      </Text>
+                      </Typography.Caption>
                       <Text className="max-w-[45%] text-right text-muted-foreground text-xs">
                         {unit}
                       </Text>
-                    </View>
-                  </View>
-                  <View className="flex-row items-baseline gap-3">
-                    <Text className="min-w-0 flex-1 font-mono text-muted-foreground text-xs">
+                    </Inline>
+                  </ContentStack>
+                  <Inline align="baseline" gap="item">
+                    <Typography.Caption fit="remaining" format="code">
                       {dateFormatter.format(new Date(item.createdAt))}
-                    </Text>
+                    </Typography.Caption>
                     <Text className="max-w-[60%] shrink text-right text-muted-foreground text-xs tabular-nums">
                       {summary}
                     </Text>
-                  </View>
+                  </Inline>
                   {item.recordKind === 'legacy-aggregate' ? (
-                    <Text className="text-muted-foreground text-xs">{t('aiUsage.legacy')}</Text>
+                    <Typography.Caption>{t('aiUsage.legacy')}</Typography.Caption>
                   ) : null}
-                </View>
+                </ContentStack>
                 <View className="self-center">
                   <ChevronRightIcon className="size-3.5 text-muted-foreground" />
                 </View>
@@ -360,7 +355,7 @@ function AiUsageRecordDetail({
       }}
       costDetails={
         entry.costBreakdown && entry.costCurrency ? (
-          <View className="gap-2">
+          <ContentStack gap="compact">
             {(Object.keys(costLabels) as (keyof typeof costLabels)[]).map((key) => {
               const value = entry.costBreakdown?.[key];
               return value === undefined ? null : (
@@ -371,27 +366,27 @@ function AiUsageRecordDetail({
                 />
               );
             })}
-          </View>
+          </ContentStack>
         ) : null
       }
     >
       {entry.recordKind === 'legacy-aggregate' ? (
-        <Text className="text-muted-foreground text-xs">{t('aiUsage.legacyHint')}</Text>
+        <Typography.Caption>{t('aiUsage.legacyHint')}</Typography.Caption>
       ) : null}
-      <View className="gap-4">
+      <ContentStack gap="group">
         <TactilePressable
           accessibilityRole="button"
           accessibilityState={{ expanded: metadataOpen }}
           contentClassName="min-h-11 flex-row items-center justify-between gap-3"
           onPress={() => setMetadataOpen(!metadataOpen)}
         >
-          <Text className="font-medium text-foreground text-sm">{t('common.more')}</Text>
+          <Typography.Compact emphasis="medium">{t('common.more')}</Typography.Compact>
           <ChevronDownIcon
             className={`size-4 text-muted-foreground ${metadataOpen ? 'rotate-180' : ''}`}
           />
         </TactilePressable>
         {metadataOpen ? (
-          <View className="gap-4">
+          <ContentStack gap="group">
             {entry.modelId ? (
               <AiUsageDetailRow label={t('aiUsage.modelId')} value={entry.modelId} />
             ) : null}
@@ -415,9 +410,9 @@ function AiUsageRecordDetail({
               label={t('chat.messageUsage.message')}
               value={entry.messageId || t('aiUsage.noConversation')}
             />
-          </View>
+          </ContentStack>
         ) : null}
-      </View>
+      </ContentStack>
     </AiUsageDetail>
   );
 }

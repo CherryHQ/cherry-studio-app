@@ -1,5 +1,11 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { ActionMenu, ContentState, type MenuItem, useToast } from '@cherrystudio/ui/components';
+import {
+  ActionMenu,
+  ContentState,
+  type MenuItem,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -77,7 +83,7 @@ export function SidebarRecents({
       className="min-h-10 flex-row items-center gap-1.5"
       testID="sidebar-recents-mode-toggle"
     >
-      <Text className="text-muted-foreground text-sm">{modeLabel}</Text>
+      <Typography.Description>{modeLabel}</Typography.Description>
       <ChevronDownIcon className="size-4 text-muted-foreground" />
     </View>
   );
@@ -159,12 +165,9 @@ function SidebarSelectionHeader() {
 
   return (
     <>
-      <Text
-        className="min-w-0 flex-1 text-muted-foreground text-sm"
-        accessibilityLiveRegion="polite"
-      >
+      <Typography.Description fit="remaining" accessibilityLiveRegion="polite">
         {t('common.selection.count', { count: selectedCount })}
-      </Text>
+      </Typography.Description>
       <SidebarPressable
         accessibilityRole="button"
         accessibilityState={{ disabled }}

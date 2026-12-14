@@ -1,4 +1,5 @@
-import { SelectionIndicator } from '@cherrystudio/ui/components';
+import { SelectionIndicator, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, type AccessibilityProps, type ViewProps } from 'react-native';
@@ -103,7 +104,7 @@ export function ProviderModelRow({
           draws, and the one the picker sheet draws beside the same single line
           of text. */}
       <ModelAvatar model={model} provider={provider} />
-      <View className="min-w-0 flex-1">
+      <ContentStack size="remaining">
         <Text
           className={
             tone === 'struck'
@@ -114,16 +115,14 @@ export function ProviderModelRow({
         >
           {model.name}
         </Text>
-        {statusLabel ? (
-          <Text className="text-foreground-tertiary text-xs">{statusLabel}</Text>
-        ) : null}
-      </View>
+        {statusLabel ? <Typography.Caption tone="subtle">{statusLabel}</Typography.Caption> : null}
+      </ContentStack>
       {badges.length > 0 ? (
-        <View className="flex-row items-center gap-1">
+        <Inline gap="tight">
           {badges.map((badge) => (
             <ProviderModelBadgeChip badge={badge} key={`${model.id}:${badge}`} />
           ))}
-        </View>
+        </Inline>
       ) : null}
       {endMark?.content}
     </>

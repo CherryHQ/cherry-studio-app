@@ -2,10 +2,11 @@ import ImageOffIcon from '@cherrystudio/app-icons/icons/image-off';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { AiFailureDetailSheet } from '@/frontend/components/AiFailure';
 import type { AiFailureSnapshot } from '@/shared/contracts/aiFailure';
@@ -63,21 +64,18 @@ export function PaintingGenerationFailure({
         <View className="absolute bottom-4 left-4 size-5 border-b border-l border-border-selected" />
         <View className="absolute bottom-4 right-4 size-5 border-b border-r border-border-selected" />
         <ImageOffIcon className="size-8 text-foreground-tertiary" strokeWidth={1} />
-        <View className="items-center gap-1">
-          <Text
-            accessibilityRole="header"
-            className="text-center font-medium text-foreground text-sm"
-          >
+        <ContentStack align="center" gap="tight">
+          <Typography.Compact accessibilityRole="header" align="center" emphasis="medium">
             {t(titleKey)}
-          </Text>
+          </Typography.Compact>
           {prompt ? (
-            <Text className="text-center text-muted-foreground text-sm" selectable>
+            <Typography.Description align="center" selectable>
               {prompt}
-            </Text>
+            </Typography.Description>
           ) : null}
-        </View>
+        </ContentStack>
       </View>
-      <View className="flex-row flex-wrap items-center justify-center gap-2">
+      <Inline gap="compact" justify="center" wrap>
         {onRetry ? (
           <Button
             accessibilityLabel={t('painting.status.retry')}
@@ -116,7 +114,7 @@ export function PaintingGenerationFailure({
             variant="tonal"
           />
         ) : null}
-      </View>
+      </Inline>
       {isDetailOpen ? (
         <AiFailureDetailSheet
           data={{

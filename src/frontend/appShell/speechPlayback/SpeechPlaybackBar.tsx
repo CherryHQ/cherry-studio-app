@@ -2,7 +2,8 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { ActionMenu, Button, Spinner, Surface } from '@cherrystudio/ui/components';
+import { ActionMenu, Button, Spinner, Surface, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
@@ -78,17 +79,15 @@ export function SpeechPlaybackBar({
 
   const infoContent = (
     <>
-      <View className="flex-row items-center gap-1">
+      <Inline gap="tight">
         <Text className="min-w-0 shrink font-medium text-sm text-foreground" numberOfLines={1}>
           {title}
         </Text>
         {canReturnToSource ? (
           <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
         ) : null}
-      </View>
-      <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-        {statusLine}
-      </Text>
+      </Inline>
+      <Typography.Caption numberOfLines={1}>{statusLine}</Typography.Caption>
       {hasProgress ? (
         <View
           accessibilityRole="progressbar"
@@ -139,7 +138,7 @@ export function SpeechPlaybackBar({
             <View className="min-w-0 flex-1 py-2">{infoContent}</View>
           )}
 
-          <View className="shrink-0 flex-row items-center gap-1.5">
+          <Inline gap="snug" size="fixed">
             <Button
               accessibilityLabel={t(isPaused ? 'voice.speech.resume' : 'voice.speech.pause')}
               disabled={isPreparing}
@@ -178,9 +177,9 @@ export function SpeechPlaybackBar({
                   testID="speech-playback-rate"
                   variant="ghost"
                 >
-                  <Text className="font-medium text-sm text-foreground tabular-nums">
+                  <Typography.Compact emphasis="medium" format="numeric">
                     {formatSpeechPlaybackRate(playbackRate)}
-                  </Text>
+                  </Typography.Compact>
                 </Button>
               </View>
             </ActionMenu>
@@ -194,7 +193,7 @@ export function SpeechPlaybackBar({
               testID="speech-playback-stop"
               variant="ghost"
             />
-          </View>
+          </Inline>
         </View>
       </Surface>
     </View>

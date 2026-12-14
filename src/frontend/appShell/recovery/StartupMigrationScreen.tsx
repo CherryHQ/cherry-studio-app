@@ -1,4 +1,5 @@
-import { Image } from '@cherrystudio/ui/components';
+import { Image, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { ambientMotion, duration, easing } from '@cherrystudio/ui/motion';
 import { useAmbientMotion, useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { use, useEffect } from 'react';
@@ -60,7 +61,7 @@ export function StartupMigrationScreen({
       onLayout={reportReady}
       style={{ paddingBottom: Math.max(insets.bottom, 16), paddingTop: insets.top }}
     >
-      <View className="flex-1 items-center justify-center">
+      <ContentStack align="center" justify="center" size="fill">
         <View className="w-full -translate-y-3.5 items-center">
           <View className="mb-6 size-18 overflow-hidden rounded-3xl border border-border">
             <Image
@@ -70,12 +71,12 @@ export function StartupMigrationScreen({
               source={logo}
             />
           </View>
-          <View className="items-center gap-2">
-            <Text className="text-center text-xl font-semibold text-foreground">{title}</Text>
+          <ContentStack align="center" gap="compact">
+            <Typography.SubsectionTitle align="center">{title}</Typography.SubsectionTitle>
             <Text className="max-w-71 text-center text-sm text-muted-foreground">
               {description}
             </Text>
-          </View>
+          </ContentStack>
           <View className="mt-7 min-h-11 w-62 items-center">
             <MigrationProgressIndicator
               percent={percent}
@@ -84,7 +85,7 @@ export function StartupMigrationScreen({
             />
           </View>
         </View>
-      </View>
+      </ContentStack>
       <View className="items-center pb-2">
         <Text className="max-w-72 text-center text-xs text-muted-foreground">{resumeHint}</Text>
       </View>

@@ -27,6 +27,7 @@ jest.mock('react-native', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ScrollInteractionBoundary: ({
       children,
     }: {

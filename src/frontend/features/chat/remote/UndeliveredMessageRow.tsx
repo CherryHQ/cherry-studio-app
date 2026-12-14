@@ -1,8 +1,9 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BottomSheet, Button, useToast } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, useToast, Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import type { ConversationFailure } from '@/frontend/appShell/conversation';
 import type {
@@ -99,9 +100,9 @@ export function UndeliveredMessageRow({
     return delivered ? (
       <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
         <View className="size-2 shrink-0 rounded-full bg-success" />
-        <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
+        <Typography.Description fit="remaining" numberOfLines={1}>
           {t('remoteAgent.undelivered.delivered')}
-        </Text>
+        </Typography.Description>
       </View>
     ) : null;
   }
@@ -160,11 +161,11 @@ export function UndeliveredMessageRow({
           testID="undelivered-message"
         >
           <View className="size-2 shrink-0 rounded-full bg-destructive" />
-          <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground">
+          <Typography.Compact numberOfLines={1} fit="remaining">
             {summary}
-          </Text>
+          </Typography.Compact>
         </Pressable>
-        <View className="shrink-0 flex-row items-center gap-1">
+        <Inline gap="tight" size="fixed">
           {edit || modelRecovery ? (
             <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
               <Button.Label numberOfLines={1}>{editLabel}</Button.Label>
@@ -189,7 +190,7 @@ export function UndeliveredMessageRow({
             icon={<XIcon className="text-muted-foreground" />}
             onPress={discard}
           />
-        </View>
+        </Inline>
       </View>
       {!modelRecovery?.defaultOnly && modelRecovery?.availability.state === 'enabled' && (
         <RemoteModelPicker
@@ -211,13 +212,13 @@ export function UndeliveredMessageRow({
           title={modelRecovery?.defaultOnly ? editLabel : t('remoteAgent.undelivered.title')}
           size="medium"
           footer={
-            <View className="flex-row gap-3">
-              <View className="min-w-0 flex-1">
+            <Inline align="stretch" gap="item">
+              <ContentStack size="remaining">
                 <Button variant="secondary" onPress={discard}>
                   {t('remoteAgent.undelivered.discard')}
                 </Button>
-              </View>
-              <View className="min-w-0 flex-1">
+              </ContentStack>
+              <ContentStack size="remaining">
                 {modelRecovery?.defaultOnly ? (
                   <Button
                     disabled={editDisabled}
@@ -233,19 +234,17 @@ export function UndeliveredMessageRow({
                     {editLabel}
                   </Button>
                 )}
-              </View>
-            </View>
+              </ContentStack>
+            </Inline>
           }
         >
           <ScrollView contentContainerClassName="gap-3 px-4 pb-4">
-            <Text selectable className="text-base text-foreground">
-              {text}
-            </Text>
-            <Text className="text-sm text-muted-foreground">
+            <Typography.Body selectable>{text}</Typography.Body>
+            <Typography.Description>
               {shown.failure
                 ? t(conversationFailureKey(shown.failure))
                 : t('remoteAgent.undelivered.interruptedDetail')}
-            </Text>
+            </Typography.Description>
             <FailureDetail failure={shown.failure} />
           </ScrollView>
         </BottomSheet>
@@ -258,8 +257,8 @@ export function UndeliveredMessageRow({
 function FailureDetail({ failure }: { failure?: ConversationFailure }) {
   if (!failure?.detail) return null;
   return (
-    <Text selectable className="font-mono text-xs text-muted-foreground">
+    <Typography.Caption selectable format="code">
       {[failure.detail.code, failure.detail.message].filter(Boolean).join('\n')}
-    </Text>
+    </Typography.Caption>
   );
 }

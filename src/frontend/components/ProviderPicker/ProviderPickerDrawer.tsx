@@ -4,11 +4,12 @@ import {
   type BottomSheetSize,
   type BottomSheetSizes,
   SearchField,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
@@ -84,9 +85,9 @@ export function ProviderPickerDrawer({
       testID="provider-picker"
       title={title}
     >
-      <View className="min-h-0 flex-1">
+      <ContentStack size="viewport">
         <View className="flex-row items-center gap-2 px-5 pb-2">
-          <View className="min-w-0 flex-1">
+          <ContentStack size="remaining">
             <SearchField
               accessibilityLabel={searchPlaceholder}
               clearAccessibilityLabel={t('common.clear')}
@@ -99,7 +100,7 @@ export function ProviderPickerDrawer({
               value={searchText}
               variant="subtle"
             />
-          </View>
+          </ContentStack>
         </View>
         <ScrollView
           contentContainerClassName="gap-1"
@@ -126,23 +127,23 @@ export function ProviderPickerDrawer({
                   providerName={item.provider.name}
                   size={32}
                 />
-                <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={2}>
+                <Typography.Body fit="remaining" numberOfLines={2}>
                   {item.provider.name}
-                </Text>
+                </Typography.Body>
                 {isSelected ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
               </Pressable>
             );
           })}
           {providers.length === 0 ? (
             <View className="items-center justify-center px-6 py-8">
-              <Text className="text-center text-base text-muted-foreground">
+              <Typography.Body align="center" tone="muted">
                 {isLoading ? loadingText : emptyText}
-              </Text>
+              </Typography.Body>
             </View>
           ) : null}
           {children}
         </ScrollView>
-      </View>
+      </ContentStack>
     </BottomSheet>
   );
 }

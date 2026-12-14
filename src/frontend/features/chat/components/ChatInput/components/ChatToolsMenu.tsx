@@ -9,7 +9,9 @@ import {
   ImageEditor,
   type ImageEdit,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -211,7 +213,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
 
   return (
     <>
-      <View className="shrink-0" collapsable={false} ref={triggerRef}>
+      <ContentStack size="fixed" collapsable={false} ref={triggerRef}>
         <Composer.Action
           accessibilityLabel={t('chat.media.attach')}
           disabled={!enabled}
@@ -220,7 +222,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
         >
           <PlusIcon className="size-4.5 text-foreground" />
         </Composer.Action>
-      </View>
+      </ContentStack>
       <BottomSheet
         active={activePanel === null}
         onClose={() => closeMenu()}
@@ -234,7 +236,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
       >
         <View className="gap-5 px-6 pt-1 pb-3">
           {media !== 'none' ? (
-            <View className="flex-row gap-3">
+            <Inline align="stretch" gap="item">
               <MediaTile
                 disabled={mediaDisabled}
                 icon={<CameraIcon className="size-6 text-foreground" />}
@@ -256,7 +258,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
                   ref={fileRef}
                 />
               ) : null}
-            </View>
+            </Inline>
           ) : null}
           {sheetMounted && renderRows ? (
             <ChatToolsMenuRowsSlot controller={controller} render={renderRows} />
@@ -354,7 +356,7 @@ function MediaTile({
       ref={ref}
     >
       {icon}
-      <Text className="text-center text-sm text-foreground">{label}</Text>
+      <Typography.Compact align="center">{label}</Typography.Compact>
     </Pressable>
   );
 }
@@ -377,10 +379,10 @@ export function ChatToolsMenuRow({
 }) {
   const content = (
     <>
-      <View className="shrink-0">{icon}</View>
-      <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
+      <ContentStack size="fixed">{icon}</ContentStack>
+      <Typography.Body fit="remaining" numberOfLines={1}>
         {label}
-      </Text>
+      </Typography.Body>
       {value ? (
         <Text
           className="min-w-0 max-w-40 shrink text-sm text-muted-foreground"

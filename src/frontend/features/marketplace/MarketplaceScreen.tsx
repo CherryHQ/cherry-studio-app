@@ -1,4 +1,5 @@
 import { Tabs } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -24,12 +25,12 @@ export function MarketplaceScreen() {
   const query = queries[tab];
   const isSkills = tab === 'skills';
   const browseHeader = query.trim() ? null : (
-    <View className="gap-4">
+    <ContentStack gap="group">
       {isSkills ? <MarketplaceSkillLibraryPreview /> : <MarketplaceAgentLibraryPreview />}
       <Text accessibilityRole="header" className="px-4 text-base font-medium text-muted-foreground">
         {t('marketplace.discover')}
       </Text>
-    </View>
+    </ContentStack>
   );
 
   function changeQuery(value: string) {

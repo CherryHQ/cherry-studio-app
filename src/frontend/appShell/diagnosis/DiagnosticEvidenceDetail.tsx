@@ -1,6 +1,7 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Button, MessagePart, Section } from '@cherrystudio/ui/components';
+import { Button, MessagePart, Section, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -125,14 +126,14 @@ export function DiagnosticEvidenceDetail({
   }
 
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       <Section.Item
         accessibilityLabel={`${title}, ${summary}`}
         accessibilityState={{ expanded: isExpanded }}
         density="compact"
-        description={<Text className="text-xs text-muted-foreground">{summary}</Text>}
+        description={<Typography.Caption>{summary}</Typography.Caption>}
         inset="none"
-        label={<Text className="text-sm text-foreground">{title}</Text>}
+        label={<Typography.Compact>{title}</Typography.Compact>}
         onPress={() => setIsExpanded(!isExpanded)}
         testID={`diagnosis-evidence-${evidence.id}`}
         trailing={
@@ -154,12 +155,12 @@ export function DiagnosticEvidenceDetail({
             </View>
           ))}
           {isEndpointReachable ? (
-            <Text className="text-xs text-muted-foreground">{t('diagnosis.endpointNote')}</Text>
+            <Typography.Caption>{t('diagnosis.endpointNote')}</Typography.Caption>
           ) : null}
           {evidence.tool === 'logs' && !('unavailable' in evidence) && evidence.data.length > 0 ? (
             <MessagePart.TextBody value={JSON.stringify(evidence.data, null, 2)} />
           ) : null}
-          <View className="items-end">
+          <ContentStack align="end">
             <Button
               onPress={copyRawData}
               size="inline"
@@ -168,9 +169,9 @@ export function DiagnosticEvidenceDetail({
             >
               {t('diagnosis.copyRawData')}
             </Button>
-          </View>
+          </ContentStack>
         </View>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

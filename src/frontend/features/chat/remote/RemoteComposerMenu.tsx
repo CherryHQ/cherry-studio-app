@@ -1,9 +1,15 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState, TactilePressable } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  TactilePressable,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { type RefObject, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View, type ViewInstance } from 'react-native';
+import { ScrollView, View, type ViewInstance } from 'react-native';
 
 import type { useConversationWorkspaces, WorkspaceSummary } from '@/frontend/appShell/conversation';
 
@@ -151,13 +157,9 @@ export function RemoteWorkspaceSheet({
               }
             >
               <FolderIcon className="size-5 text-muted-foreground" />
-              <Text
-                className="min-w-0 flex-1 text-base text-foreground"
-                ellipsizeMode="middle"
-                numberOfLines={1}
-              >
+              <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
                 {label}
-              </Text>
+              </Typography.Body>
               {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
             </TactilePressable>
           );

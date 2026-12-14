@@ -1,5 +1,5 @@
 import { Button, SelectionIndicator, TactilePressable } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { FlashList } from '@shopify/flash-list';
 import { usePreventRemove } from 'expo-router';
@@ -96,7 +96,7 @@ export function PaintingImageSelection({
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
         />
-        <View className="flex-row items-center gap-3">
+        <Inline gap="item">
           <Button
             onPress={() => setSelected(selected.size === ids.length ? new Set() : new Set(ids))}
             shape="pill"
@@ -109,7 +109,7 @@ export function PaintingImageSelection({
                 : 'common.selection.selectAll',
             )}
           </Button>
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               disabled={!selected.size}
               onPress={() => onShare(orderedSelection(selected, ids))}
@@ -118,8 +118,8 @@ export function PaintingImageSelection({
             >
               {t('common.share')}
             </Button>
-          </View>
-        </View>
+          </ContentStack>
+        </Inline>
       </View>
     </View>
   );

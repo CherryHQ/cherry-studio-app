@@ -1,5 +1,5 @@
-import { LockedMark } from '@cherrystudio/ui/components';
-import { Text, View } from 'react-native';
+import { LockedMark, Typography } from '@cherrystudio/ui/components';
+import { View } from 'react-native';
 
 import { type EditionCapabilities, editionCapabilities } from '@/shared/data/managedPolicy';
 
@@ -16,9 +16,9 @@ export function CapabilityLabel({
 }) {
   return (
     <View className="min-w-0 flex-row items-center gap-1.5">
-      <Text className="shrink text-base text-foreground" numberOfLines={1}>
+      <Typography.Body fit="shrink" numberOfLines={1}>
         {label}
-      </Text>
+      </Typography.Body>
       {editionCapabilities()[capability] ? null : <LockedMark />}
     </View>
   );

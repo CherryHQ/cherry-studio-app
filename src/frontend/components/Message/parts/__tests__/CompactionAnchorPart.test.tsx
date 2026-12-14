@@ -4,7 +4,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CompactionAnchorPart } from '../CompactionAnchorPart';
 
-jest.mock('@cherrystudio/ui/components', () => ({ Spinner: () => null }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  Spinner: () => null,
+}));
 jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: (token: string) => token }));

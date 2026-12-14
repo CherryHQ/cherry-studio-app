@@ -5,6 +5,7 @@ import {
   type InputKeyboardType,
   TextField,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -64,7 +65,7 @@ export function ProviderValueSheet({
       avoidKeyboard
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
-        <View className="gap-2">
+        <ContentStack gap="compact">
           <Button disabled={submitDisabled} onPress={onSubmit} testID={`${testID}-submit`}>
             {t('common.save')}
           </Button>
@@ -77,7 +78,7 @@ export function ProviderValueSheet({
               {secondaryAction.label}
             </Button>
           ) : null}
-        </View>
+        </ContentStack>
       }
       onClose={onClose}
       open={open}

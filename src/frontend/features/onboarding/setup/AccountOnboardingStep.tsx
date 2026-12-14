@@ -1,8 +1,8 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   AccountSignInFields,
@@ -123,12 +123,12 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
       title={t(isPrivate ? 'account.login.private' : 'onboarding.account.title')}
     >
       {isPrivate ? (
-        <View className="gap-4">
+        <ContentStack gap="group">
           <PrivateServerChip form={form} />
           <AccountSignInFields form={form} onSubmit={() => void signIn()} />
-        </View>
+        </ContentStack>
       ) : (
-        <Text className="text-sm text-muted-foreground">{t('onboarding.account.sdkHint')}</Text>
+        <Typography.Description>{t('onboarding.account.sdkHint')}</Typography.Description>
       )}
     </OnboardingPage>
   );

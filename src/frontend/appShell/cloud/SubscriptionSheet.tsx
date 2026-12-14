@@ -1,6 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import { Button, SelectionIndicator, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -196,8 +197,8 @@ export function SubscriptionSheet({
               </View>
             ) : null}
 
-            <View className="gap-2">
-              <View className="flex-row flex-wrap items-center gap-2.5">
+            <ContentStack gap="compact">
+              <Inline gap="control" wrap>
                 <Text
                   accessibilityRole="header"
                   className="text-[28px] font-bold tracking-tight text-foreground"
@@ -211,21 +212,21 @@ export function SubscriptionSheet({
                     </Text>
                   </View>
                 ) : null}
-              </View>
+              </Inline>
               {isSubscribed ? (
                 <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
-                  <View className="flex-row items-center gap-1.5">
+                  <Inline gap="snug">
                     <View className="size-2 shrink-0 rounded-full bg-success" />
                     <Text className="shrink text-sm leading-5 text-muted-foreground tabular-nums">
                       {expiryDate
                         ? t('cloud.sheet.activeUntil', { date: expiryDate })
                         : t('cloud.sheet.activeStatus')}
                     </Text>
-                  </View>
+                  </Inline>
                   {resolvedPriceLabel ? (
-                    <Text className="text-sm font-medium text-muted-foreground tabular-nums">
+                    <Typography.Description emphasis="medium" format="numeric">
                       {resolvedPriceLabel}
-                    </Text>
+                    </Typography.Description>
                   ) : null}
                 </View>
               ) : contextualSubtitle ? (
@@ -237,35 +238,35 @@ export function SubscriptionSheet({
                   {storeDescription}
                 </Text>
               ) : null}
-            </View>
+            </ContentStack>
 
             {highlights.length > 0 || hasAllowance ? (
-              <View className="gap-8">
+              <ContentStack gap="page">
                 {highlights.length > 0 ? (
-                  <View className="gap-4">
+                  <ContentStack gap="group">
                     {highlights.map((text) => (
-                      <View className="flex-row items-start gap-2.5" key={text}>
+                      <Inline align="start" gap="control" key={text}>
                         <View className="h-6.5 justify-center">
                           <CheckIcon className="size-5 text-brand" />
                         </View>
                         <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
                           {text}
                         </Text>
-                      </View>
+                      </Inline>
                     ))}
-                  </View>
+                  </ContentStack>
                 ) : null}
 
                 {hasAllowance ? (
-                  <View className="gap-5">
+                  <ContentStack gap="panel">
                     <PlanAllowanceList groups={summary.planAllowanceGroups} />
                     <PlanAllowanceNotes
                       groups={summary.planAllowanceGroups}
                       quotaDetailsUrl={quotaDetailsUrl}
                     />
-                  </View>
+                  </ContentStack>
                 ) : null}
-              </View>
+              </ContentStack>
             ) : null}
           </>
         )}
@@ -350,28 +351,25 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
   const showWindowHeading = columns.size > 1 || hasRollingWindow || hasDailyWindow;
 
   return (
-    <View className="gap-4">
-      <View className="flex-row items-center justify-between gap-2">
-        <Text accessibilityRole="header" className="text-base font-semibold text-foreground">
+    <ContentStack gap="group">
+      <Inline gap="compact" justify="between">
+        <Typography.Body accessibilityRole="header" emphasis="strong">
           {t('cloud.sheet.modelColumn')}
-        </Text>
-        <Text
-          accessibilityRole="header"
-          className="shrink text-right text-base font-semibold text-foreground"
-        >
+        </Typography.Body>
+        <Typography.Body accessibilityRole="header" align="right" emphasis="strong" fit="shrink">
           {hasRollingWindow || hasDailyWindow
             ? t('cloud.sheet.singleModelUsageLimits')
             : t('cloud.sheet.monthlyUsageLimits')}
-        </Text>
-      </View>
+        </Typography.Body>
+      </Inline>
 
-      <View className="gap-4">
+      <ContentStack gap="group">
         {Array.from(columns, ([label, models]) => {
           const hasLowerAllowance = models.some(
             (entry) => entry.ratio !== undefined && entry.ratio < 1,
           );
           return (
-            <View className="gap-5" key={label}>
+            <ContentStack gap="panel" key={label}>
               {showWindowHeading ? (
                 <Text className="text-[13px] font-medium text-muted-foreground">{label}</Text>
               ) : null}
@@ -379,8 +377,8 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
                 const amount = allowance && formatPlanModelAllowance(allowance, language, t);
                 const isTopAllowance = amount !== undefined && ratio === 1 && hasLowerAllowance;
                 return (
-                  <View className="gap-2" key={id}>
-                    <View className="flex-row items-center gap-2">
+                  <ContentStack gap="compact" key={id}>
+                    <Inline gap="compact">
                       {catalogModel ? (
                         <ModelAvatar model={toCloudModelPreview(catalogModel)} size={22} />
                       ) : null}
@@ -400,7 +398,7 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
                             ? amount
                             : t('cloud.sheet.usageMaximum', { amount })}
                       </Text>
-                    </View>
+                    </Inline>
                     {amount !== undefined && ratio !== undefined ? (
                       <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                         <View
@@ -409,14 +407,14 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
                         />
                       </View>
                     ) : null}
-                  </View>
+                  </ContentStack>
                 );
               })}
-            </View>
+            </ContentStack>
           );
         })}
-      </View>
-    </View>
+      </ContentStack>
+    </ContentStack>
   );
 }
 
@@ -443,7 +441,7 @@ function PlanAllowanceNotes({
   );
 
   return (
-    <View className="gap-1.5">
+    <ContentStack gap="snug">
       {hasNonRollingAllowance ? (
         <Text className="text-[13px] leading-5 text-muted-foreground">
           <Trans
@@ -462,7 +460,7 @@ function PlanAllowanceNotes({
           />
         </Text>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -520,7 +518,7 @@ function SubscriptionSheetFooter({
   );
 
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       {showPrimary ? (
         <Button
           disabled={isPrimaryDisabled}
@@ -537,15 +535,12 @@ function SubscriptionSheetFooter({
         </Button>
       ) : null}
       {actionProps?.unavailableNotice ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          className="text-center text-xs text-muted-foreground"
-        >
+        <Typography.Caption accessibilityLiveRegion="polite" align="center">
           {actionProps.unavailableNotice}
-        </Text>
+        </Typography.Caption>
       ) : null}
       {footnote ? (
-        <Text className="text-center text-xs text-muted-foreground">
+        <Typography.Caption align="center">
           {footnote}
           {isSubscribed ? (
             <>
@@ -559,7 +554,7 @@ function SubscriptionSheetFooter({
               </Text>
             </>
           ) : null}
-        </Text>
+        </Typography.Caption>
       ) : null}
       {showAgreement ? (
         <Pressable
@@ -572,13 +567,13 @@ function SubscriptionSheetFooter({
           testID="subscription-agreement-toggle"
         >
           <SelectionIndicator control="radio" disabled={actionsBusy} selected={agreed} />
-          <Text className="shrink text-xs text-muted-foreground">
+          <Typography.Caption fit="shrink">
             <Trans
               components={{ agreement: agreementLink }}
               i18nKey="cloud.sheet.consentWithServiceAgreement"
               t={t}
             />
-          </Text>
+          </Typography.Caption>
         </Pressable>
       ) : null}
       {onRestore || onWebCheckout ? (
@@ -593,14 +588,10 @@ function SubscriptionSheetFooter({
               onPress={onRestore}
               testID="subscription-sheet-restore"
             >
-              <Text className="text-xs text-muted-foreground">
-                {t('cloud.sheet.restorePurchases')}
-              </Text>
+              <Typography.Caption>{t('cloud.sheet.restorePurchases')}</Typography.Caption>
             </Pressable>
           ) : null}
-          {onRestore && onWebCheckout ? (
-            <Text className="text-xs text-muted-foreground">·</Text>
-          ) : null}
+          {onRestore && onWebCheckout ? <Typography.Caption>·</Typography.Caption> : null}
           {onWebCheckout ? (
             <Pressable
               accessibilityRole="link"
@@ -611,13 +602,11 @@ function SubscriptionSheetFooter({
               onPress={onWebCheckout}
               testID="subscription-sheet-secondary-cta"
             >
-              <Text className="text-xs text-muted-foreground">
-                {t('cloud.billing.subscribeWeb')}
-              </Text>
+              <Typography.Caption>{t('cloud.billing.subscribeWeb')}</Typography.Caption>
             </Pressable>
           ) : null}
         </View>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

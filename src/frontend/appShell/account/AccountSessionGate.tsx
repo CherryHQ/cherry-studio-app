@@ -1,3 +1,4 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { ContentState, useOverlayNavigation } from '@cherrystudio/ui/shell';
 import {
   useGlobalSearchParams,
@@ -80,7 +81,7 @@ export function AccountSessionGate({ children }: PropsWithChildren) {
   ]);
 
   return (
-    <View className="flex-1">
+    <ContentStack size="fill">
       <View
         accessibilityElementsHidden={covered}
         className="flex-1"
@@ -95,6 +96,6 @@ export function AccountSessionGate({ children }: PropsWithChildren) {
           <ContentState.Loading />
         </View>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

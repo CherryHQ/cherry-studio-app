@@ -50,6 +50,7 @@ jest.mock('@cherrystudio/ui/utils', () => ({
   cn: (...values: (string | undefined)[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Composer: { ExpansionMeasure: ({ children }: PropsWithChildren) => children },
   composerContentGap: 12,
   ContentState: { Error: () => null },

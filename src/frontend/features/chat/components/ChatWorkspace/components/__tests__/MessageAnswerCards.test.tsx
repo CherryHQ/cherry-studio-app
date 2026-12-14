@@ -16,6 +16,7 @@ let mockAnswers = new Map<string, MessageListItem>();
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     ShimmerText: (props: object) => createElement('ShimmerText', props),
     Skeleton: () => createElement('Skeleton'),

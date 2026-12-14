@@ -1,4 +1,5 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -45,5 +46,9 @@ export function ChatRouteResolver({
 }
 
 function ChatRouteResolverLayout({ children }: { children: ReactNode }) {
-  return <View className="flex-1 justify-center">{children}</View>;
+  return (
+    <ContentStack justify="center" size="fill">
+      {children}
+    </ContentStack>
+  );
 }

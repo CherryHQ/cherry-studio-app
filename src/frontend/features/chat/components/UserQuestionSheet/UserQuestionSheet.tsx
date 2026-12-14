@@ -6,9 +6,11 @@ import {
   Input,
   SelectionIndicator,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
 import { useResolveClassNames } from 'uniwind';
 
@@ -63,7 +65,7 @@ export function UserQuestionSheet({
       closeAction={onClose ? { accessibilityLabel: t('common.cancel') } : undefined}
       dismissible={Boolean(onClose)}
       footer={
-        <View className="flex-row items-center gap-3">
+        <Inline gap="item">
           {total > 1 ? (
             // Browsing moves between questions without skipping; the action answers.
             <View className="min-h-11 flex-row items-center rounded-xl bg-secondary">
@@ -76,16 +78,17 @@ export function UserQuestionSheet({
                 testID="user-question-previous"
                 variant="ghost"
               />
-              <Text
+              <Typography.Compact
                 accessibilityLabel={t('chat.question.progressLabel', {
                   current: form.index + 1,
                   total,
                 })}
                 accessibilityLiveRegion="polite"
-                className="font-medium text-foreground text-sm tabular-nums"
+                emphasis="medium"
+                format="numeric"
               >
                 {t('chat.question.progress', { current: form.index + 1, total })}
-              </Text>
+              </Typography.Compact>
               <Button
                 accessibilityLabel={t('chat.question.next')}
                 disabled={form.locked || form.index === total - 1}
@@ -99,7 +102,7 @@ export function UserQuestionSheet({
           ) : null}
           {form.isReview ? (
             form.question.options.toReversed().map((option) => (
-              <View key={option.id} className="flex-1">
+              <ContentStack key={option.id} size="fill">
                 <Button
                   disabled={form.locked}
                   loading={form.busy && form.answer.selectedOptionIds.includes(option.id)}
@@ -109,10 +112,10 @@ export function UserQuestionSheet({
                 >
                   <Button.Label>{option.label}</Button.Label>
                 </Button>
-              </View>
+              </ContentStack>
             ))
           ) : (
-            <View className="flex-1">
+            <ContentStack size="fill">
               {/* Remount on a variant change: switching the mounted button from secondary to
                 default in place left its label invisible on iOS. */}
               <Button
@@ -125,9 +128,9 @@ export function UserQuestionSheet({
               >
                 <Button.Label>{actionLabel}</Button.Label>
               </Button>
-            </View>
+            </ContentStack>
           )}
-        </View>
+        </Inline>
       }
       onClose={onClose ?? ignoreClose}
       onClosed={onClosed}
@@ -148,17 +151,15 @@ export function UserQuestionSheet({
         showsVerticalScrollIndicator={false}
       >
         {presentation === 'overlay' ? (
-          <Text accessibilityRole="header" className="font-semibold text-base text-foreground">
+          <Typography.Body accessibilityRole="header" emphasis="strong">
             {form.question.question}
-          </Text>
+          </Typography.Body>
         ) : null}
         {form.question.description ? (
-          <Text className="text-sm text-muted-foreground" selectable>
-            {form.question.description}
-          </Text>
+          <Typography.Description selectable>{form.question.description}</Typography.Description>
         ) : null}
         {!form.isReview && form.question.options.length ? (
-          <View className="gap-2">
+          <ContentStack gap="compact">
             {form.question.options.map((option) => {
               const selected = form.answer.selectedOptionIds.includes(option.id);
               return (
@@ -173,12 +174,12 @@ export function UserQuestionSheet({
                   disabled={form.locked}
                   onPress={() => form.select(option.id)}
                 >
-                  <View className="min-w-0 flex-1 gap-0.5">
-                    <Text className="font-medium text-base text-foreground">{option.label}</Text>
+                  <ContentStack gap="detail" size="remaining">
+                    <Typography.Body emphasis="medium">{option.label}</Typography.Body>
                     {option.description ? (
-                      <Text className="text-foreground-tertiary text-sm">{option.description}</Text>
+                      <Typography.Compact tone="subtle">{option.description}</Typography.Compact>
                     ) : null}
-                  </View>
+                  </ContentStack>
                   <SelectionIndicator
                     control={form.question.selection === 'multiple' ? 'checkbox' : 'radio'}
                     selected={selected}
@@ -186,18 +187,18 @@ export function UserQuestionSheet({
                 </TactilePressable>
               );
             })}
-          </View>
+          </ContentStack>
         ) : null}
         {form.question.textChanges?.map((change) => (
           <TextChangePreview key={change.before} change={change} t={t} />
         ))}
         {form.answer.skipped ? (
-          <Text className="text-foreground-tertiary text-sm">{t('chat.question.skipped')}</Text>
+          <Typography.Compact tone="subtle">{t('chat.question.skipped')}</Typography.Compact>
         ) : null}
         {form.failed ? (
-          <Text accessibilityRole="alert" className="text-sm text-error">
+          <Typography.Compact accessibilityRole="alert" tone="error">
             {t('chat.question.failed')}
-          </Text>
+          </Typography.Compact>
         ) : null}
       </ScrollView>
       {/* Outside the scroll view, so the keyboard shrinks the options instead of hiding it. */}

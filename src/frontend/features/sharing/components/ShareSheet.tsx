@@ -1,5 +1,6 @@
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
 import { BottomSheet, Button, ProgressiveBlur } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materials';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -52,7 +53,7 @@ export function ShareSheet({
       onClose={onClose}
       height={height}
       footer={
-        <View className="flex-row items-center gap-3">
+        <Inline gap="item">
           {onSave ? (
             <Button
               accessibilityLabel={saveLabel ?? t('common.save')}
@@ -65,7 +66,7 @@ export function ShareSheet({
               {saveLabel ?? t('common.save')}
             </Button>
           ) : null}
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               disabled={isPending || !canShare}
               loading={isPending}
@@ -74,11 +75,11 @@ export function ShareSheet({
             >
               {t('common.share')}
             </Button>
-          </View>
-        </View>
+          </ContentStack>
+        </Inline>
       }
     >
-      <View className="min-h-0 flex-1">
+      <ContentStack size="viewport">
         <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
           <View className="min-h-0 flex-1 bg-background dark:bg-popover">
             <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
@@ -112,7 +113,7 @@ export function ShareSheet({
             </View>
           </>
         ) : null}
-      </View>
+      </ContentStack>
     </BottomSheet>
   );
 }

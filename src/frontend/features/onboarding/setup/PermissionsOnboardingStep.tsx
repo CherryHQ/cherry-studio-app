@@ -4,9 +4,10 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import HeartIcon from '@cherrystudio/app-icons/icons/heart-pulse';
 import ListTodoIcon from '@cherrystudio/app-icons/icons/list-checks';
 import MapPinIcon from '@cherrystudio/app-icons/icons/map-pin';
-import { Section } from '@cherrystudio/ui/components';
+import { Section, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   getPermissionStatusKey,
@@ -40,9 +41,9 @@ export function PermissionsOnboardingStep({ progress }: { progress: OnboardingPr
       description={t('onboarding.permissions.description')}
       footer={
         <>
-          <Text className="text-center text-xs text-muted-foreground">
+          <Typography.Caption align="center">
             {t('onboarding.permissions.optional')}
-          </Text>
+          </Typography.Caption>
           <OnboardingButton
             loading={progress.isSaving}
             onPress={() => void progress.advance('notifications')}
@@ -57,7 +58,7 @@ export function PermissionsOnboardingStep({ progress }: { progress: OnboardingPr
       testID="onboarding-permissions"
       title={t('onboarding.permissions.title')}
     >
-      <View className="gap-3">
+      <ContentStack gap="item">
         {permissionKinds
           .filter((kind) => isPermissionSupported(kind, statuses))
           .map((kind) => (
@@ -69,7 +70,7 @@ export function PermissionsOnboardingStep({ progress }: { progress: OnboardingPr
               statuses={statuses}
             />
           ))}
-      </View>
+      </ContentStack>
     </OnboardingPage>
   );
 }
@@ -103,9 +104,9 @@ function PermissionOption({
   const statusLabel = (
     <View className="min-w-0 shrink flex-row items-center justify-end gap-1">
       {settled && !pending ? <CheckIcon className="size-3.5 shrink-0 text-foreground" /> : null}
-      <Text className="shrink text-right text-xs text-muted-foreground">
+      <Typography.Caption align="right" fit="shrink">
         {pending ? t('onboarding.loading') : settled ? statusText : actionLabel || statusText}
-      </Text>
+      </Typography.Caption>
     </View>
   );
 
@@ -119,18 +120,18 @@ function PermissionOption({
       density="comfortable"
       inset="none"
     >
-      <View className="flex-row items-center gap-4">
+      <Inline gap="group">
         <Icon className="size-5 shrink-0 text-foreground" />
-        <View className="min-w-0 flex-1 gap-1">
-          <View className="flex-row items-center justify-between gap-3">
-            <Text className="shrink font-medium text-base text-foreground">{label}</Text>
+        <ContentStack gap="tight" size="remaining">
+          <Inline gap="item" justify="between">
+            <Typography.Body emphasis="medium" fit="shrink">
+              {label}
+            </Typography.Body>
             {statusLabel}
-          </View>
-          <Text className="text-sm text-muted-foreground">
-            {t(`onboarding.permissions.${kind}`)}
-          </Text>
-        </View>
-      </View>
+          </Inline>
+          <Typography.Description>{t(`onboarding.permissions.${kind}`)}</Typography.Description>
+        </ContentStack>
+      </Inline>
     </Section.Item>
   );
 }

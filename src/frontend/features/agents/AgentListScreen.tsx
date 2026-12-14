@@ -10,8 +10,9 @@ import {
   useAlert,
   useSortableScrollController,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { PageContainer, layoutSpacing } from '@cherrystudio/ui/layout';
+import { PageContainer, layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -21,14 +22,7 @@ import {
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  type AccessibilityProps,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type ViewProps,
-} from 'react-native';
+import { type AccessibilityProps, Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 
 import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -334,7 +328,7 @@ function AgentListScreenBody() {
         }
         title={t('agent.list.title')}
       />
-      <View className="flex-1">
+      <ContentStack size="fill">
         {isEditing ? null : (
           <PageContainer gutter="none" maxWidth="reading">
             <InlineSearch onChangeText={setQuery} value={query} />
@@ -409,7 +403,7 @@ function AgentListScreenBody() {
             <SelectionControls scope={agentSelectionScope} />
           </>
         )}
-      </View>
+      </ContentStack>
     </>
   );
 }
@@ -631,17 +625,17 @@ const AgentListRowView = memo(function AgentListRow({
     >
       <View className="min-w-0 flex-row items-center gap-3 px-4 py-3">
         <AgentAvatar avatar={agent.avatar} name={agent.name} uri={agent.avatarUri} />
-        <View className="min-w-0 flex-1 gap-0.5">
+        <ContentStack gap="detail" size="remaining">
           <View className="min-w-0 flex-row items-center gap-2">
-            <Text className="shrink text-base text-foreground" numberOfLines={1}>
+            <Typography.Body fit="shrink" numberOfLines={1}>
               {agent.name}
-            </Text>
+            </Typography.Body>
             <ManagedMark />
           </View>
-          <Text className="text-muted-foreground text-sm" numberOfLines={1}>
+          <Typography.Description numberOfLines={1}>
             {agent.modelName ?? t('agent.model.none')}
-          </Text>
-        </View>
+          </Typography.Description>
+        </ContentStack>
         {isEditing ? (
           <SelectionIndicator
             locked={!isSelectable}

@@ -48,6 +48,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement, useLayoutEffect } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: ({ children }: { children: ReactNode }) => children,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: ({ icon, ...props }: { icon?: ReactNode }) => <View {...props}>{icon}</View>,

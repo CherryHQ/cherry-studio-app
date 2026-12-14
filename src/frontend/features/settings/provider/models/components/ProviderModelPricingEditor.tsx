@@ -1,6 +1,7 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import { Button, Chip, Input, Section, TextField } from '@cherrystudio/ui/components';
+import { Button, Chip, Input, Section, TextField, Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, View } from 'react-native';
@@ -38,8 +39,10 @@ export function ProviderModelPricingEditor({
   return (
     <View>
       <View className="flex-row flex-wrap items-center gap-3 px-4 pb-3">
-        <View
-          className="flex-row flex-wrap gap-2"
+        <Inline
+          align="stretch"
+          gap="compact"
+          wrap
           accessibilityRole="radiogroup"
           accessibilityLabel={t('settings.provider.models.pricing.currency')}
         >
@@ -57,10 +60,10 @@ export function ProviderModelPricingEditor({
               {t(`settings.provider.models.pricing.${currency}`)}
             </Chip.Selectable>
           ))}
-        </View>
-        <Text className="text-muted-foreground text-sm">
+        </Inline>
+        <Typography.Description>
           {t('settings.provider.models.pricing.unit')}
-        </Text>
+        </Typography.Description>
       </View>
       {draft.tiers.map((tier, index) => {
         const isExpanded = expandedTierId === tier.id;
@@ -92,7 +95,9 @@ export function ProviderModelPricingEditor({
               label={tierLabel}
               accessibilityLabel={[tierLabel, tierError ?? tierSummary].filter(Boolean).join(', ')}
               description={
-                tierError ? <Text className="text-error text-sm">{tierError}</Text> : undefined
+                tierError ? (
+                  <Typography.Compact tone="error">{tierError}</Typography.Compact>
+                ) : undefined
               }
               accessibilityState={{ expanded: isExpanded }}
               disabled={disabled}
@@ -121,7 +126,7 @@ export function ProviderModelPricingEditor({
             {isExpanded ? (
               <View className="gap-4 px-4 pb-4">
                 {index > 0 ? (
-                  <View className="gap-1">
+                  <ContentStack gap="tight">
                     <ProviderModelNumberField
                       disabled={disabled}
                       label={t('settings.provider.models.pricing.minInputTokens')}
@@ -132,10 +137,10 @@ export function ProviderModelPricingEditor({
                         errors[index]?.minInputTokens ? t(errors[index].minInputTokens) : undefined
                       }
                     />
-                    <Text className="text-muted-foreground text-xs">
+                    <Typography.Caption>
                       {t('settings.provider.models.pricing.tierHelp')}
-                    </Text>
-                  </View>
+                    </Typography.Caption>
+                  </ContentStack>
                 ) : null}
                 {modelPriceFields.map((field) => (
                   <TextField

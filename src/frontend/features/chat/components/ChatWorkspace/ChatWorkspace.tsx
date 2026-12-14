@@ -1,4 +1,5 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -356,7 +357,7 @@ export function ChatWorkspace({
   return (
     // No background of its own: the screen paints it, and a layer reaching over the composer leaves
     // the composer visible beneath it.
-    <View className="flex-1" onTouchStart={onQuoteTakeover}>
+    <ContentStack size="fill" onTouchStart={onQuoteTakeover}>
       <MessageTranslationProvider
         isEnabled={isTranslationEnabled}
         readingAidScope={readingAidScope}
@@ -448,6 +449,6 @@ export function ChatWorkspace({
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
-    </View>
+    </ContentStack>
   );
 }

@@ -1,8 +1,9 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Button, ContentState, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Section, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useAppSearch } from '@/frontend/appShell/search';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
@@ -40,10 +41,8 @@ export function useSkillLibrarySearch() {
       placeholder: t('skills.search'),
       renderItem: (skill) => (
         <View className="gap-0.5 py-3">
-          <Text className="text-base text-foreground">{skill.name}</Text>
-          <Text className="text-sm text-muted-foreground" numberOfLines={2}>
-            {skill.description}
-          </Text>
+          <Typography.Body>{skill.name}</Typography.Body>
+          <Typography.Description numberOfLines={2}>{skill.description}</Typography.Description>
         </View>
       ),
       search: async ({ cursor, query, signal }) => {
@@ -68,24 +67,24 @@ export function SkillLibraryTab({ onDiscover }: { onDiscover: () => void }) {
   return (
     <>
       {isLoading ? (
-        <View className="flex-1 justify-center">
+        <ContentStack justify="center" size="fill">
           <ContentState.Loading title={t('skills.loading')} />
-        </View>
+        </ContentStack>
       ) : error ? (
-        <View className="flex-1 justify-center">
+        <ContentStack justify="center" size="fill">
           <ContentState.Error
             primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
             title={t('skills.loadFailed')}
           />
-        </View>
+        </ContentStack>
       ) : skills.length === 0 ? (
-        <View className="flex-1 justify-center">
+        <ContentStack justify="center" size="fill">
           <ContentState.Empty
             icon={<EmptyIllustration scene="collection" />}
             title={t('skills.installedEmpty')}
             primaryAction={{ children: t('skills.discover.title'), onPress: onDiscover }}
           />
-        </View>
+        </ContentStack>
       ) : (
         <Section>
           {skills.map((skill) => (
@@ -108,18 +107,16 @@ function InstalledSkillRowView({ onPress, skill }: { onPress: () => void; skill:
     <Section.Item
       accessibilityLabel={useManagedLabel(skill.name)}
       description={
-        <View className="gap-0.5">
-          <Text className="text-sm text-muted-foreground" numberOfLines={2}>
-            {skill.description}
-          </Text>
+        <ContentStack gap="detail">
+          <Typography.Description numberOfLines={2}>{skill.description}</Typography.Description>
           {skill.isPackageMissing ? (
-            <Text className="text-warning text-xs">{t('skills.packageMissing')}</Text>
+            <Typography.Caption tone="warning">{t('skills.packageMissing')}</Typography.Caption>
           ) : null}
-        </View>
+        </ContentStack>
       }
       label={
         <View className="min-w-0 flex-row items-center gap-2">
-          <Text className="shrink text-base text-foreground">{skill.name}</Text>
+          <Typography.Body fit="shrink">{skill.name}</Typography.Body>
           <ManagedMark />
         </View>
       }

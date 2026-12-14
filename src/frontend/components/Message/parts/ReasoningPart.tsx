@@ -4,6 +4,7 @@ import {
   Button,
   ContentState,
   MessagePart,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
@@ -17,7 +18,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
@@ -277,9 +278,7 @@ function ReasoningText({
   ) {
     return (
       <MessagePart.SectionBody>
-        <Text className="text-base text-foreground" numberOfLines={SHORT_SETTLED_PREVIEW_MAX_LINES}>
-          {text}
-        </Text>
+        <Typography.Body numberOfLines={SHORT_SETTLED_PREVIEW_MAX_LINES}>{text}</Typography.Body>
       </MessagePart.SectionBody>
     );
   }

@@ -1,8 +1,8 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useComposerAttachments } from '@/frontend/components/Composer';
 import { useBackendModule, usePreference } from '@/frontend/data';
@@ -49,7 +49,7 @@ function TranscriptionAvailability() {
             : t('voice.error.unsupported');
   return (
     <View className="gap-2 px-1 pb-2">
-      <Text className="text-xs text-muted-foreground">{label}</Text>
+      <Typography.Caption>{label}</Typography.Caption>
       {needsSettings ? (
         <View className="self-start">
           <Button

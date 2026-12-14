@@ -1,6 +1,6 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
-import { ScrollInteractionBoundary } from '@cherrystudio/ui/components';
-import { PageContainer, layoutSpacing } from '@cherrystudio/ui/layout';
+import { ScrollInteractionBoundary, Typography } from '@cherrystudio/ui/components';
+import { PageContainer, layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,9 +44,9 @@ function MoreModuleCardBody({ id, label }: { id: MoreModuleId; label: string }) 
   return (
     <>
       <NavCardBadge id={id} />
-      <Text className="text-foreground min-w-0 flex-1 text-base font-medium" numberOfLines={1}>
+      <Typography.Body emphasis="medium" fit="remaining" numberOfLines={1}>
         {label}
-      </Text>
+      </Typography.Body>
     </>
   );
 }
@@ -149,13 +149,13 @@ export function MoreScreen() {
                   </Text>
                 </View>
               ) : (
-                <View className="gap-3">
+                <ContentStack gap="item">
                   {rows.map((row) => (
-                    <View key={row.join('-')} className="flex-row gap-3">
+                    <Inline key={row.join('-')} align="stretch" gap="item">
                       {row.map((id) => {
                         const openModule = () => router.push(getNavHref(id) as Href);
                         return (
-                          <View key={id} className="flex-1">
+                          <ContentStack key={id} size="fill">
                             <DraggableMoreModuleCard
                               id={id}
                               isArmed={armedCardId === id}
@@ -163,19 +163,19 @@ export function MoreScreen() {
                               onArmedChange={handleCardArmedChange}
                               onPress={openModule}
                             />
-                          </View>
+                          </ContentStack>
                         );
                       })}
                       {row.length < columns
                         ? ([0, 1] as const)
                             .slice(0, columns - row.length)
                             .map((slot) => (
-                              <View key={`${row.join('-')}-spacer-${slot}`} className="flex-1" />
+                              <ContentStack key={`${row.join('-')}-spacer-${slot}`} size="fill" />
                             ))
                         : null}
-                    </View>
+                    </Inline>
                   ))}
-                </View>
+                </ContentStack>
               )}
 
               <Text

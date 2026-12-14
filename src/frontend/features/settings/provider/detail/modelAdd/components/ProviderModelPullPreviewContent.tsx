@@ -1,9 +1,9 @@
-import { Button } from '@cherrystudio/ui/components';
-import { layoutSpacing, PageContainer } from '@cherrystudio/ui/layout';
+import { Button, Typography } from '@cherrystudio/ui/components';
+import { layoutSpacing, PageContainer, ContentStack } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { ModelSearchControls } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
@@ -172,9 +172,9 @@ export function ProviderModelPullPreviewContent({
       ListFooterComponent={
         isSearchEmpty ? (
           <PageContainer className="items-center justify-center py-10">
-            <Text className="text-center text-base text-foreground">
+            <Typography.Body align="center">
               {t('settings.provider.models.search.empty')}
-            </Text>
+            </Typography.Body>
           </PageContainer>
         ) : null
       }
@@ -268,16 +268,18 @@ const PullSectionHeader = memo(function PullSectionHeader({
           : 'mt-3 flex-row items-center gap-2 pb-2'
       }
     >
-      <Text className="font-medium text-foreground-tertiary text-sm">
+      <Typography.Compact emphasis="medium" tone="subtle">
         {t(
           section === 'added'
             ? 'settings.provider.models.pullAddedSection'
             : 'settings.provider.models.pullMissingSection',
         )}
-      </Text>
-      <Text className="text-foreground-tertiary text-sm tabular-nums">{count}</Text>
-      <View className="flex-1" />
-      <View className="shrink-0">
+      </Typography.Compact>
+      <Typography.Compact format="numeric" tone="subtle">
+        {count}
+      </Typography.Compact>
+      <ContentStack size="fill" />
+      <ContentStack size="fixed">
         <Button
           accessibilityLabel={actionLabel}
           disabled={isApplying || ids.length === 0}
@@ -287,7 +289,7 @@ const PullSectionHeader = memo(function PullSectionHeader({
         >
           <Button.Label>{actionLabel}</Button.Label>
         </Button>
-      </View>
+      </ContentStack>
     </PageContainer>
   );
 });
@@ -328,9 +330,9 @@ const PullModelRow = memo(function PullModelRow({
       variant="synchronization"
     >
       {isProtected ? (
-        <Text className="text-foreground-tertiary text-xs">
+        <Typography.Caption tone="subtle">
           {t('settings.provider.models.management.defaultProtected')}
-        </Text>
+        </Typography.Caption>
       ) : null}
     </ProviderModelRow>
   );

@@ -1,5 +1,5 @@
-import { TactilePressable } from '@cherrystudio/ui/components';
-import { Text, View } from 'react-native';
+import { TactilePressable, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 
 import { MarketplaceIcon } from './MarketplaceIcon';
 
@@ -41,16 +41,14 @@ export function MarketplaceRow({
       ) : (
         <MarketplaceIcon emoji={entry.emoji} kind="template" name={entry.title} />
       )}
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="text-base font-medium text-foreground" numberOfLines={1}>
+      <ContentStack gap="detail" size="remaining">
+        <Typography.Body emphasis="medium" numberOfLines={1}>
           {entry.title}
-        </Text>
+        </Typography.Body>
         {entry.description ? (
-          <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-            {entry.description}
-          </Text>
+          <Typography.Description numberOfLines={1}>{entry.description}</Typography.Description>
         ) : null}
-      </View>
+      </ContentStack>
     </TactilePressable>
   );
 }

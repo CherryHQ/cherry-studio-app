@@ -1,6 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import NewConversationIcon from '../../icons/NewConversationIcon';
 import { SidebarPressable } from './SidebarPressable';
@@ -41,9 +42,9 @@ export function SidebarAgentNewChatRow({
           className={cn('w-full', pressed && 'bg-sidebar-accent', disabled && 'opacity-40')}
           leading={leading}
         >
-          <Text className="min-w-0 flex-1 text-base text-muted-foreground" numberOfLines={1}>
+          <Typography.Body fit="remaining" tone="muted" numberOfLines={1}>
             {label}
-          </Text>
+          </Typography.Body>
           <View className="w-5 shrink-0 items-center">
             <NewConversationIcon accessible={false} className="size-4 text-muted-foreground" />
           </View>

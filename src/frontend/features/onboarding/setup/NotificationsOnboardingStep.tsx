@@ -1,5 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { useNotificationSystemSettings } from '@/frontend/data/hooks';
@@ -69,13 +71,13 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
         testID="onboarding-notifications-enabled"
       />
       {progress.saveFailed ? (
-        <Text className="text-sm text-destructive">{t('onboarding.saveFailed')}</Text>
+        <Typography.Compact tone="destructive">{t('onboarding.saveFailed')}</Typography.Compact>
       ) : null}
       {blocked ? (
-        <View className="items-start gap-2">
-          <Text className="text-sm text-muted-foreground">
+        <ContentStack align="start" gap="compact">
+          <Typography.Description>
             {t('settings.notifications.completion.permissionDenied')}
-          </Text>
+          </Typography.Description>
           <OnboardingButton
             disabled={busy}
             onPress={() => void act(() => permissions.openSystemSettings())}
@@ -83,17 +85,17 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
           >
             {t('settings.notifications.completion.systemSettings')}
           </OnboardingButton>
-        </View>
+        </ContentStack>
       ) : null}
-      <View className="gap-4">
-        <Text className="font-medium text-base text-foreground">{t('backgroundRun.title')}</Text>
-        <Text className="text-sm text-muted-foreground">
+      <ContentStack gap="group">
+        <Typography.Body emphasis="medium">{t('backgroundRun.title')}</Typography.Body>
+        <Typography.Description>
           {t(Platform.OS === 'ios' ? 'backgroundRun.ios.guide' : 'backgroundRun.android.guide')}
-        </Text>
+        </Typography.Description>
         {settings?.lowPowerMode ? (
-          <Text className="text-sm text-muted-foreground">
+          <Typography.Description>
             {t('backgroundRun.ios.power')}: {t('backgroundRun.enabled')}
-          </Text>
+          </Typography.Description>
         ) : null}
         <OnboardingButton
           disabled={busy}
@@ -102,7 +104,7 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
         >
           {t('backgroundRun.settings')}
         </OnboardingButton>
-      </View>
+      </ContentStack>
     </OnboardingPage>
   );
 }

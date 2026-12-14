@@ -1,4 +1,6 @@
-import { Text, View } from 'react-native';
+import { Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { View } from 'react-native';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
 
@@ -26,19 +28,17 @@ export function InlineHeaderChrome({
         className="flex-row items-center justify-between px-4"
         style={{ height: mainHeaderRowHeight }}
       >
-        <View className="min-w-0 flex-1 flex-row items-center gap-2">
+        <Inline gap="compact" size="remaining">
           <InlineHeaderActionGroup actions={leftActions} placement="left" tone={actionTone} />
-          <View accessibilityRole="header" className="min-w-0 flex-1">
+          <ContentStack accessibilityRole="header" size="remaining">
             {titleElement ?? (
-              <Text className="font-semibold text-xl text-foreground" numberOfLines={1}>
-                {title}
-              </Text>
+              <Typography.SubsectionTitle numberOfLines={1}>{title}</Typography.SubsectionTitle>
             )}
-          </View>
-        </View>
-        <View className="flex-row items-center justify-end">
+          </ContentStack>
+        </Inline>
+        <Inline justify="end">
           <InlineHeaderActionGroup actions={trailingActions} placement="right" tone={actionTone} />
-        </View>
+        </Inline>
       </View>
     );
   }
@@ -49,16 +49,16 @@ export function InlineHeaderChrome({
       <View className="flex-1 flex-row items-center justify-start">
         <InlineHeaderActionGroup actions={leftActions} placement="left" tone={actionTone} />
       </View>
-      <View accessibilityRole="header" className="shrink items-center">
+      <ContentStack accessibilityRole="header" align="center" size="shrink">
         {titleElement ?? (
-          <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+          <Typography.Body emphasis="strong" numberOfLines={1}>
             {title}
-          </Text>
+          </Typography.Body>
         )}
-      </View>
-      <View className="flex-1 flex-row items-center justify-end">
+      </ContentStack>
+      <Inline justify="end" size="fill">
         <InlineHeaderActionGroup actions={trailingActions} placement="right" tone={actionTone} />
-      </View>
+      </Inline>
     </View>
   );
 }

@@ -1,9 +1,10 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -56,37 +57,31 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
   return (
     <BackgroundPressExclusion>
       <View className={CARD_CLASS} testID="agent-tool-card">
-        <View className="flex-row items-center gap-2.5">
+        <Inline gap="control">
           <AgentAvatar
             avatar={liveAgent?.avatar}
             name={agent.name}
             size={36}
             uri={liveAgent?.avatarUri}
           />
-          <Text
-            className="min-w-0 flex-1 font-semibold text-base text-foreground"
-            numberOfLines={1}
-            selectable
-          >
+          <Typography.Body emphasis="strong" fit="remaining" numberOfLines={1} selectable>
             {agent.name}
-          </Text>
-          <View className="shrink-0 flex-row items-center gap-1">
+          </Typography.Body>
+          <Inline gap="tight" size="fixed">
             <CheckIcon className="size-3.5 shrink-0 text-success" />
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {statusLabel}
-            </Text>
-          </View>
-        </View>
+            <Typography.Caption numberOfLines={1}>{statusLabel}</Typography.Caption>
+          </Inline>
+        </Inline>
         {summary ? (
-          <Text className="text-muted-foreground text-xs" numberOfLines={2} selectable>
+          <Typography.Caption numberOfLines={2} selectable>
             {summary}
-          </Text>
+          </Typography.Caption>
         ) : null}
         <View className={FOOTER_CLASS}>
-          <Text className="min-w-0 flex-1 text-foreground-tertiary text-xs" numberOfLines={1}>
+          <Typography.Caption fit="remaining" tone="subtle" numberOfLines={1}>
             {modelLabel}
-          </Text>
-          <View className="shrink-0 flex-row items-center gap-1.5">
+          </Typography.Caption>
+          <Inline gap="snug" size="fixed">
             {agent.model ? (
               <>
                 <Button
@@ -124,7 +119,7 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
                 <ChevronRightIcon className="size-3.5 shrink-0 text-foreground" />
               </Button>
             )}
-          </View>
+          </Inline>
         </View>
       </View>
     </BackgroundPressExclusion>

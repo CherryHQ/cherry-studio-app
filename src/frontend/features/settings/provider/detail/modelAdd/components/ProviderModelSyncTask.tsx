@@ -1,7 +1,8 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
@@ -108,16 +109,16 @@ export function ProviderModelSyncTask({
         rightActions={rightActions}
         title={t('settings.provider.models.syncTitle')}
       />
-      <View className="flex-1">
+      <ContentStack size="fill">
         {modelListUrl && !hasSavedModels ? (
           <View className="gap-2 px-6 py-3">
             <ProviderRequestUrl
               label={t('settings.provider.apiService.modelListUrl')}
               url={modelListUrl}
             />
-            <Text className="text-muted-foreground text-xs">
+            <Typography.Caption>
               {t('settings.provider.apiService.modelListHint')}
-            </Text>
+            </Typography.Caption>
           </View>
         ) : null}
         {hasSavedModels && shouldEnableProvider ? (
@@ -177,7 +178,7 @@ export function ProviderModelSyncTask({
             />
           </View>
         )}
-      </View>
+      </ContentStack>
     </>
   );
 }

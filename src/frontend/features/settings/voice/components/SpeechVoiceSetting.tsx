@@ -1,6 +1,7 @@
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import SquareIcon from '@cherrystudio/app-icons/icons/square';
 import { BottomSheet, Button, Section, useToast } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -137,7 +138,7 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
                     testID={`settings-voice-preview-${value || 'default'}`}
                     variant={isPreviewing ? 'default' : 'tonal'}
                   />
-                  <View className="min-w-0 flex-1">
+                  <ContentStack size="remaining">
                     <Section.RadioItem
                       accessibilityLabel={name}
                       description={description}
@@ -149,7 +150,7 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
                       }}
                       selected={selected === value}
                     />
-                  </View>
+                  </ContentStack>
                 </View>
               );
             })}

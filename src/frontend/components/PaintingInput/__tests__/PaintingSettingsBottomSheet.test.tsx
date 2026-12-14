@@ -23,6 +23,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     return Component;
   };
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: node('sheet'),
     Button: Object.assign(node('button'), { Label: children }),
     DisclosureChevron: () => null,

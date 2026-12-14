@@ -1,6 +1,7 @@
-import { TactilePressable } from '@cherrystudio/ui/components';
+import { TactilePressable, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -44,7 +45,7 @@ export function InlineSelectionToolbar({
         pointerEvents="none"
         style={{ top: selectionToolbarGap }}
       />
-      <View className="flex-row items-center justify-between gap-2" testID="selection-toolbar">
+      <Inline gap="compact" justify="between" testID="selection-toolbar">
         <TactilePressable
           accessibilityLabel={selectionLabel}
           accessibilityRole="button"
@@ -54,9 +55,9 @@ export function InlineSelectionToolbar({
           disabled={isToggleAllDisabled}
           onPress={onToggleAll}
         >
-          <Text className="font-medium text-foreground text-sm" numberOfLines={1}>
+          <Typography.Compact emphasis="medium" numberOfLines={1}>
             {selectionLabel}
-          </Text>
+          </Typography.Compact>
         </TactilePressable>
 
         {actions?.map((action) => (
@@ -71,9 +72,9 @@ export function InlineSelectionToolbar({
             onPress={action.onPress}
             testID={`selection-${action.id}`}
           >
-            <Text className="font-medium text-foreground text-sm" numberOfLines={1}>
+            <Typography.Compact emphasis="medium" numberOfLines={1}>
               {action.label}
-            </Text>
+            </Typography.Compact>
           </TactilePressable>
         ))}
 
@@ -85,11 +86,11 @@ export function InlineSelectionToolbar({
           disabled={isDeleteDisabled}
           onPress={onDelete}
         >
-          <Text className="font-medium text-destructive text-sm" numberOfLines={1}>
+          <Typography.Compact emphasis="medium" tone="destructive" numberOfLines={1}>
             {t('common.delete')}
-          </Text>
+          </Typography.Compact>
         </TactilePressable>
-      </View>
+      </Inline>
     </Animated.View>
   );
 }

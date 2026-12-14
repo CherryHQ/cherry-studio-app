@@ -1,9 +1,16 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { ActionMenu, Button, InfoPopover, TactilePressable } from '@cherrystudio/ui/components';
+import {
+  ActionMenu,
+  Button,
+  InfoPopover,
+  TactilePressable,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type {
   AiUsageRecordAnalyticsResponse,
@@ -40,12 +47,10 @@ export function AiUsagePerformance({
   };
   const maximum = Math.max(0, ...models.map((model) => model[statistic] ?? 0));
   return (
-    <View className="gap-6">
+    <ContentStack gap="section">
       <View className="gap-6 rounded-3xl bg-card p-5">
-        <View className="flex-row flex-wrap items-center justify-between gap-3">
-          <Text className="font-semibold text-base text-foreground">
-            {t('aiUsage.responsePerformance')}
-          </Text>
+        <Inline gap="item" justify="between" wrap>
+          <Typography.Body emphasis="strong">{t('aiUsage.responsePerformance')}</Typography.Body>
           <ActionMenu
             items={(['median', 'p95', 'average'] as const).map((value) => ({
               id: value,
@@ -63,41 +68,39 @@ export function AiUsagePerformance({
               <ChevronDownIcon className="size-3.5 text-muted-foreground" />
             </Button>
           </ActionMenu>
-        </View>
-        <View className="flex-row flex-wrap gap-6">
+        </Inline>
+        <Inline align="stretch" gap="section" wrap>
           {Object.entries(PERFORMANCE_LABELS).map(([metric, label]) => {
             const item = performance[metric as keyof typeof performance];
             const value = item[statistic];
             return (
               <View className="min-w-0 flex-1 basis-[40%] gap-2" key={metric}>
-                <Text className="text-muted-foreground text-xs">{t(label)}</Text>
-                <View className="gap-1">
-                  <Text className="font-semibold text-3xl text-foreground tabular-nums">
+                <Typography.Caption>{t(label)}</Typography.Caption>
+                <ContentStack gap="tight">
+                  <Typography.Title format="numeric">
                     {formatUsageNumber(
                       value === null ? null : metric === 'tokensPerSecond' ? value : value / 1000,
                       locale,
                       2,
                     )}
-                  </Text>
-                  <Text className="text-muted-foreground text-xs">
+                  </Typography.Title>
+                  <Typography.Caption>
                     {metric === 'tokensPerSecond'
                       ? t('aiUsage.tokensPerSecondUnit')
                       : t('aiUsage.secondsUnit')}
-                  </Text>
-                </View>
-                <Text className="text-muted-foreground text-xs">
+                  </Typography.Caption>
+                </ContentStack>
+                <Typography.Caption>
                   {t('aiUsage.samples', { value: formatUsageNumber(item.sampleCount, locale) })}
-                </Text>
+                </Typography.Caption>
               </View>
             );
           })}
-        </View>
+        </Inline>
       </View>
       <View className="gap-5 px-1">
-        <View className="flex-row items-center justify-between gap-3">
-          <Text className="font-semibold text-base text-foreground">
-            {t('chat.messageUsage.firstToken')}
-          </Text>
+        <Inline gap="item" justify="between">
+          <Typography.Body emphasis="strong">{t('chat.messageUsage.firstToken')}</Typography.Body>
           <InfoPopover
             accessibilityLabel={t('aiUsage.performanceInfo')}
             text={t('aiUsage.performanceInfoDescription')}
@@ -106,7 +109,7 @@ export function AiUsagePerformance({
               <InfoIcon className="size-4 text-muted-foreground" />
             </View>
           </InfoPopover>
-        </View>
+        </Inline>
         {models.map((model, index) => {
           const value = model[statistic];
           return (
@@ -117,26 +120,23 @@ export function AiUsagePerformance({
               contentClassName="gap-2"
               onPress={() => onSelect(model)}
             >
-              <View className="flex-row items-baseline justify-between gap-3">
-                <Text
-                  className="min-w-0 flex-1 font-medium text-foreground text-sm"
-                  numberOfLines={2}
-                >
+              <Inline align="baseline" gap="item" justify="between">
+                <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={2}>
                   {model.modelId ?? t('aiUsage.unknownModel')}
-                </Text>
-                <Text className="text-muted-foreground text-xs">
+                </Typography.Compact>
+                <Typography.Caption>
                   {formatUsageNumber(value === null ? null : value / 1000, locale, 2)}{' '}
                   {t('aiUsage.secondsUnit')}
-                </Text>
-              </View>
-              <View className="flex-row flex-wrap justify-between gap-2">
-                <Text className="shrink text-muted-foreground text-xs">
+                </Typography.Caption>
+              </Inline>
+              <Inline align="stretch" gap="compact" justify="between" wrap>
+                <Typography.Caption fit="shrink">
                   {model.providerName ?? model.providerId ?? t('aiUsage.unknownProvider')}
-                </Text>
-                <Text className="text-muted-foreground text-xs">
+                </Typography.Caption>
+                <Typography.Caption>
                   {t('aiUsage.samples', { value: formatUsageNumber(model.sampleCount, locale) })}
-                </Text>
-              </View>
+                </Typography.Caption>
+              </Inline>
               <View className="h-1 overflow-hidden rounded-full bg-secondary">
                 <View
                   className={`h-full rounded-full ${SERIES_CLASSES[index % SERIES_CLASSES.length]}`}
@@ -160,6 +160,6 @@ export function AiUsagePerformance({
           </View>
         ) : null}
       </View>
-    </View>
+    </ContentStack>
   );
 }

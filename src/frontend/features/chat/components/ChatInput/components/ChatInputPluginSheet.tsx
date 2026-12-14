@@ -1,7 +1,7 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 
 import { useComposerMeta, useComposerState } from '@/frontend/components/Composer';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
@@ -63,7 +63,7 @@ export function ChatInputPluginSheet({
     >
       {plugins.length === 0 ? (
         <View className="gap-2 px-3 py-2">
-          <Text className="text-sm text-muted-foreground">{t('plugins.composer.empty')}</Text>
+          <Typography.Description>{t('plugins.composer.empty')}</Typography.Description>
         </View>
       ) : (
         plugins.map((plugin, index) => (
