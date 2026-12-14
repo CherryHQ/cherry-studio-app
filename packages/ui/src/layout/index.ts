@@ -28,3 +28,5 @@ export {
 } from './dock-metrics';
 export { StateRegion } from './state-region';
 export type { StateRegionProps } from './state-region';
+export { fileBrowserMetrics } from './file-browser-metrics';
+export { useLayoutWidth } from './use-layout-width';

@@ -56,6 +56,7 @@ export type ComposerActionProps = {
    * `GlassView` sitting on the composer's own surface renders nothing at all.
    */
   className?: string;
+  transparent?: boolean;
   disabled?: boolean;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;

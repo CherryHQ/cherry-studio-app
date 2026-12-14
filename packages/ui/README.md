@@ -157,6 +157,10 @@ Choose `flow` in a list, `fill` for an available viewport, `center` to constrain
 `cover` for a temporary opaque overlay. `PageContainer` can paint the page or card surface
 without changing the screen gutter.
 
+Use `fileBrowserMetrics` when passing a resolved preview into a file row or its compact workspace counterpart.
+
+`useLayoutWidth` reports positive widths from the receiving view, including side-by-side and resizable panes.
+
 ## Components
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
@@ -1455,6 +1459,28 @@ inside a button that provides icon size and tint, and `size="message"` for the f
 action strip. A tone overrides only the tint. Brand artwork remains an image.
 `Typography.Span` inherits nested text styles. `fit="compress"` lets a text or flow shrink
 beside fixed controls without claiming the remaining row.
+
+### Composer accessories
+
+`AttachmentTray` displays staged items. Supply the actual preview as an `Item` child, keep import
+and deletion in the app, and unmount the entire `Group` when the last item leaves. `DropArea`
+accepts the platform target as a render function. `RecordingControl` displays the current capture
+state and follows a shared level value. It never starts microphone access itself.
+`InputQueue` accepts ordered children. The caller supplies turn identity, translated actions,
+pending operations and the expanded state.
+
+Use `Composer.EditingBanner` above both text and image modes, `Composer.Note` for a compact
+explanation and action, and `Composer.EditorTrailing` for the fixed end of an editor row.
+`Composer.ActionDot` and `Composer.StackedIcon` handle status and overlapping identity marks.
+`CapacityMeter.Failure` occupies the same fixed footprint as its arc during recovery.
+
+`FileCollection` keeps filters, recycled results, loading placeholders and contextual actions on the same columns as `FileBrowserRow`.
+Use `FileTree.List` for a destination, attachment or workspace sheet. In attachment mode a folder toggles as one target. In workspace mode, `Location` keeps the radio target and expansion button separate, even while selection is saving. The host supplies the flattened rows, selection, preview availability, IDs and paging callbacks. Keep expanded IDs and pending actions above recycled rows.
+
+`TurnDirectory` aligns a progress rail and interruptible popover to the same reading column and live keyboard boundary.
+Pair `useTurnDirectory` with the host's focused back handling. Hand `select` the target fraction and a jump callback. Resolve it with `false` to restore the old fraction if a message cannot be reached. The list keeps only actual turns as prepend anchors. The host owns the query, order, counts, translation, stale branch hints and retry policy.
+
+`DockedPanel` keeps a file and activity handle clear of the turn directory and keyboard. Pass the dock loaded for the session and persist the new side and height ratio only from `onDockChange`. A cancelled drag springs back without writing. Use `useDockedPanel` to bind the focused back action and to close before routing into an item. The host decides which tasks are active.
 
 ## Motion
 

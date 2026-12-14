@@ -1,3 +1,4 @@
+import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import { Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -20,6 +21,11 @@ function normalizedRatio(ratio?: number) {
     : Math.max(0, Math.min(1, ratio));
 }
 
+const arcSize = 18;
+function Failure() {
+  return <CircleAlertIcon accessible={false} size={arcSize} className="text-error" />;
+}
+
 function Arc({ ratio, severity }: CapacityArcProps) {
   const arcRatio = normalizedRatio(ratio);
   const [track, normal, warning, error] = useThemeColor([
@@ -31,7 +37,7 @@ function Arc({ ratio, severity }: CapacityArcProps) {
   const circumference = 2 * Math.PI * 7.5;
   const color = severity === 'warning' ? warning : severity === 'error' ? error : normal;
   return (
-    <Svg width={18} height={18} viewBox="0 0 20 20">
+    <Svg width={arcSize} height={arcSize} viewBox="0 0 20 20">
       <Circle cx={10} cy={10} r={7.5} stroke={track} strokeWidth={2} fill="none" opacity={0.28} />
       {arcRatio !== undefined ? (
         <Circle
@@ -91,4 +97,4 @@ function Meter({
     </Inline>
   );
 }
-export const CapacityMeter = Object.assign(Meter, { Arc });
+export const CapacityMeter = Object.assign(Meter, { Arc, Failure });

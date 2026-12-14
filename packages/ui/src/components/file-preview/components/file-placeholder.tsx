@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import { ContentStack } from '../../../layout/content-stack';
+import { fileBrowserMetrics } from '../../../layout/file-browser-metrics';
 import { Skeleton } from '../../skeleton';
 import type { FilePreviewProps } from '../file-preview.types';
 import { resolvePreviewSize } from '../preview-size';
@@ -34,7 +35,7 @@ function Attachment({ aspectRatio }: FileAttachmentPlaceholderProps) {
 function Row() {
   return (
     <View className="min-h-18 flex-row items-center gap-4 py-3">
-      <Tile size={40} variant="icon" />
+      <Tile size={fileBrowserMetrics.preview} variant="icon" />
       <ContentStack gap="compact" size="remaining">
         <Skeleton className="h-5 w-3/4 rounded-sm" />
         <Skeleton className="h-4 w-2/5 rounded-sm" />
@@ -53,4 +54,4 @@ function List({ count, testID }: FileListPlaceholderProps) {
   );
 }
 
-export const FilePlaceholder = Object.assign(Tile, { Attachment, List });
+export const FilePlaceholder = Object.assign(Tile, { Attachment, List, Row });

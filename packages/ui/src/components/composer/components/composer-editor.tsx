@@ -223,10 +223,13 @@ export function useComposerEditorInput(
 }
 
 /** Preserves the leading toolbar slot structure inside `Composer.Editor`. */
-export function ComposerEditorLeading({ children }: PropsWithChildren) {
+export function ComposerEditorLeading({
+  children,
+  reserveSpace,
+}: PropsWithChildren<{ reserveSpace?: boolean }>) {
   return (
     <View className="shrink-0" pointerEvents="box-none">
-      {children}
+      {children ?? (reserveSpace ? <View className="w-8 shrink-0" /> : null)}
     </View>
   );
 }
