@@ -16,6 +16,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@cherrystudio/ui/components', () => ({
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Button: () => null,
+  OverflowGuide: () => null,
 }));
 jest.mock('@/frontend/components/AgentMenu', () => ({
   AgentMenu: (props: object) => jest.requireActual('react').createElement('AgentMenu', props),
@@ -39,10 +40,9 @@ jest.mock('../FileDocumentPreview', () => ({
 jest.mock('../FileViewerHeader', () => ({
   FileViewerHeader: (props: object) => jest.requireActual('react').createElement('Header', props),
 }));
-jest.mock('../FileViewerFooter', () => ({
-  FileViewerFooter: ({ children }: { children: ReactNode }) => children,
+jest.mock('@cherrystudio/ui/layout', () => ({
+  PageFooter: ({ children }: { children: ReactNode }) => children,
 }));
-jest.mock('../FileMenuGuide', () => ({ FileMenuGuide: () => null }));
 
 it('hands an Office reference to a new chat with the matching managed attachment and selection', () => {
   const entry = FileEntrySchema.parse({

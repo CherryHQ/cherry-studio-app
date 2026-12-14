@@ -149,10 +149,7 @@ jest.mock('@/frontend/components/FileEntryPreview/hooks/useOpenFileEntry', () =>
 jest.mock('@/frontend/components/FileEntryPreview/FileEntryImage', () => ({
   FileEntryImage: () => null,
 }));
-jest.mock('@/frontend/components/FileEntryPreview/FileEntrySkeleton', () => ({
-  FileEntrySkeleton: () => null,
-  FileEntryAttachmentSkeleton: () => null,
-}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const host = (name: string) =>
@@ -160,6 +157,9 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+    AttachmentImage: () => null,
+
     CapacityMeter: jest.requireActual('@cherrystudio/ui/components').CapacityMeter,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

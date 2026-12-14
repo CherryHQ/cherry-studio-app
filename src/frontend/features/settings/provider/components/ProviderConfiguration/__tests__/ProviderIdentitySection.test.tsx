@@ -24,9 +24,6 @@ jest.mock('@/frontend/components/Avatar', () => {
   return {
     AvatarImagePicker: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('AvatarImagePicker', props, children),
-    BrandAvatar: ({ children, ...props }: { children?: ReactNode }) =>
-      createElement('BrandAvatar', props, children),
-    BrandAvatarPhoto: (props: object) => createElement('BrandAvatarPhoto', props),
     ProviderBrandAvatar: (props: object) => createElement('ProviderBrandAvatar', props),
   };
 });

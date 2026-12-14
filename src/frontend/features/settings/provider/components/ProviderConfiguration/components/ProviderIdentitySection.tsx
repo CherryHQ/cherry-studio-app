@@ -1,16 +1,11 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
-import { type MenuItem } from '@cherrystudio/ui/components';
+import { BrandAvatar, type MenuItem } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, Text, View } from 'react-native';
 
-import {
-  AvatarImagePicker,
-  BrandAvatar,
-  BrandAvatarPhoto,
-  ProviderBrandAvatar,
-} from '@/frontend/components/Avatar';
+import { AvatarImagePicker, ProviderBrandAvatar } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -24,7 +19,7 @@ const logger = loggerService.withContext('ProviderIdentitySection');
 function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
   return value.avatarUri ? (
     <BrandAvatar label={value.name} size={IDENTITY_AVATAR_SIZE}>
-      <BrandAvatarPhoto uri={value.avatarUri} />
+      <BrandAvatar.Photo uri={value.avatarUri} />
     </BrandAvatar>
   ) : (
     <ProviderBrandAvatar

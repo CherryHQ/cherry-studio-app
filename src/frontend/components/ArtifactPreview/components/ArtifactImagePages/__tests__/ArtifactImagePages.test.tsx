@@ -5,7 +5,10 @@ import { ArtifactImagePages } from '../ArtifactImagePages';
 jest.mock('@legendapp/list/react-native', () => ({ LegendList: 'LegendList' }));
 jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));
 jest.mock('react-native-webview', () => ({ WebView: 'WebView' }));
-jest.mock('../../ArtifactImageViewer/ZoomableImage', () => ({ ZoomableImage: 'ZoomableImage' }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  ZoomableImage: 'ZoomableImage',
+}));
 
 const images = [
   { uri: 'file:///first.png', width: 1200, height: 1800, label: 'Page 1' },

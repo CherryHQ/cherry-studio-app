@@ -27,7 +27,10 @@ jest.mock('expo-clipboard', () => ({
 }));
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockHaptic() } }));
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => true }));
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
+jest.mock('@cherrystudio/ui/utils', () => ({
+  useCommittedCallback: jest.requireActual('@cherrystudio/ui/utils').useCommittedCallback,
+  cn: (...classes: string[]) => classes.join(' '),
+}));
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
   return {

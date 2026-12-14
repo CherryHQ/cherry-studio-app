@@ -24,6 +24,8 @@ jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       children,
@@ -99,7 +101,6 @@ jest.mock('@/frontend/components/FileFolderPicker', () => ({
 }));
 
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
-  FileEntrySkeleton: () => null,
   LoadedFileEntryPreview: () => null,
 }));
 

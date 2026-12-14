@@ -159,6 +159,9 @@ jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+    AttachmentImage: () => null,
+
     PlaybackWaveform: jest.requireActual('@cherrystudio/ui/components').PlaybackWaveform,
     ProgressTrack: jest.requireActual('@cherrystudio/ui/components').ProgressTrack,
 

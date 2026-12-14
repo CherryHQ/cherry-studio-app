@@ -1,6 +1,7 @@
+import { BrandAvatar } from '@cherrystudio/ui/components';
+
 import { useProviderAvatar } from '@/frontend/hooks/useProviderAvatar';
 
-import { BrandAvatar, BrandAvatarPhoto } from './BrandAvatar';
 import { ProviderBrandAvatar } from './ProviderBrandAvatar';
 
 type ProviderAvatarProps = {
@@ -33,7 +34,7 @@ export function ProviderAvatar({
   if (avatarUri) {
     return (
       <BrandAvatar label={providerName} shape={shape} size={size}>
-        <BrandAvatarPhoto uri={avatarUri} />
+        <BrandAvatar.Photo uri={avatarUri} />
       </BrandAvatar>
     );
   }

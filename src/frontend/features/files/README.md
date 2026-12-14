@@ -53,7 +53,7 @@ Backend.documentExport.
   WebView page from [`@cherrystudio/file-preview-webview`](../../../../packages/file-preview-webview/README.md).
   `useDocumentPreviewPage` loads the bundled page; `FilePreviewBridge` serves exact byte ranges and
   bundled PDF resources over the page's message bridge. Other document types keep the system-open
-  state; a document too large to preview shows `FileMenuGuide`, which points to system opening in
+  state; a document too large to preview shows CherryUI `OverflowGuide`, which points to system opening in
   the header's overflow menu. The package owns everything inside the document; this page owns file access, the container,
   theme, locale, logging and the system-open fallback. For previewed Office files, the header menu
   enables structural selection. A footer shows the selected excerpt and opens a new chat draft

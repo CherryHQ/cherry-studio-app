@@ -5,6 +5,7 @@ import {
   useToast,
   Typography,
 } from '@cherrystudio/ui/components';
+import { PageFooter } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
@@ -22,7 +23,6 @@ import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { FileHtmlBody } from './FileHtmlBody';
 import { FileTextBody } from './FileTextBody';
-import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
 
 const logger = loggerService.withContext('FileViewer');
@@ -148,11 +148,11 @@ export function FileTextViewer({
         </View>
       </View>
       {content && addToChat.returnsToSourceChat ? (
-        <FileViewerFooter>
+        <PageFooter>
           <Button disabled={addToChat.isResolving} onPress={addToChat.add}>
             {t('fileViewer.addToChat')}
           </Button>
-        </FileViewerFooter>
+        </PageFooter>
       ) : null}
     </>
   );

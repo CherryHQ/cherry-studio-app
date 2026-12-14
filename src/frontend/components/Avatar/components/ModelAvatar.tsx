@@ -1,9 +1,9 @@
+import { BrandAvatar } from '@cherrystudio/ui/components';
+
 import { useProviderAvatar } from '@/frontend/hooks/useProviderAvatar';
-import { resolveModelIconSources } from '@/frontend/utils/modelIcons';
+import { providerArtwork, resolveModelIconSources } from '@/frontend/utils/modelIcons';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
-
-import { BrandAvatar, BrandAvatarIcon, BrandAvatarPhoto } from './BrandAvatar';
 
 type ModelAvatarProps = {
   /** Compact identity rows prefer the maker's mark over model-specific artwork. */
@@ -39,27 +39,17 @@ export function ModelAvatar({
   const providerAvatarUri = useProviderAvatar(
     isProviderFallback && !builtinOnly ? (provider?.id ?? model.providerId) : undefined,
   );
-  const frameProps = { label: model.name, ...(size !== undefined && { size }) };
-
-  if (isProviderFallback && providerAvatarUri) {
-    return (
-      <BrandAvatar {...frameProps}>
-        <BrandAvatarPhoto uri={providerAvatarUri} />
-      </BrandAvatar>
-    );
-  }
-
-  if (!iconSource) {
-    return <BrandAvatar {...frameProps} />;
-  }
 
   return (
-    <BrandAvatar {...frameProps}>
-      <BrandAvatarIcon
-        displayContext={modelIconSource ? undefined : 'provider'}
-        recyclingKey={model.id ?? JSON.stringify([model.providerId, model.modelId])}
-        source={iconSource}
-      />
+    <BrandAvatar label={model.name} size={size}>
+      {isProviderFallback && providerAvatarUri ? (
+        <BrandAvatar.Photo uri={providerAvatarUri} />
+      ) : iconSource ? (
+        <BrandAvatar.Icon
+          recyclingKey={model.id ?? JSON.stringify([model.providerId, model.modelId])}
+          source={modelIconSource ? iconSource : providerArtwork(iconSource)}
+        />
+      ) : undefined}
     </BrandAvatar>
   );
 }

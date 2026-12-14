@@ -1,11 +1,9 @@
-import { Typography } from '@cherrystudio/ui/components';
+import { Typography, ZoomableImage } from '@cherrystudio/ui/components';
 import { LegendList } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
 import { PixelRatio, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
-
-import { ZoomableImage } from '../ArtifactImageViewer/ZoomableImage';
 
 export type ArtifactImagePage = { uri: string; width: number; height: number; label: string };
 // Resolve padding and gaps before LegendList measures its virtual rows.

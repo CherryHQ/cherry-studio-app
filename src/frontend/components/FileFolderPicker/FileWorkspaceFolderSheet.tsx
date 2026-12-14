@@ -3,7 +3,13 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleSlashIcon from '@cherrystudio/app-icons/icons/circle-slash';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Typography,
+  FilePlaceholder,
+} from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useIsFocused } from 'expo-router';
@@ -11,11 +17,7 @@ import { memo, type ReactNode, type RefObject, useCallback, useMemo, useState } 
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
-import {
-  FileEntrySkeleton,
-  LoadedFileEntryPreview,
-  useOpenFileEntry,
-} from '@/frontend/components/FileEntryPreview';
+import { LoadedFileEntryPreview, useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useFileEntryPages } from '@/frontend/hooks/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
@@ -364,7 +366,7 @@ function WorkspaceFolderFiles({
               pointerEvents="none"
             >
               {item.isPreviewLoading ? (
-                <FileEntrySkeleton size={24} variant="icon" />
+                <FilePlaceholder size={24} variant="icon" />
               ) : (
                 <LoadedFileEntryPreview
                   entry={item.entry}

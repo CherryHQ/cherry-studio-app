@@ -7,5 +7,4 @@ export {
   fileEntryPreviewKind,
   type FileEntryKind,
 } from './utils/fileEntryPresentation';
-export { FileEntryAttachmentSkeleton, FileEntrySkeleton } from './FileEntrySkeleton';
 export { PreviewImage } from './PreviewImage';
