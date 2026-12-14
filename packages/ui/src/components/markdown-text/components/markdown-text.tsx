@@ -16,7 +16,7 @@ import {
   type MarkdownStyle,
 } from 'react-native-enriched-markdown';
 import { StreamdownText } from 'react-native-streamdown';
-import { useCSSVariable, useUniwind } from 'uniwind';
+import { useCSSVariable, useResolveClassNames, useUniwind } from 'uniwind';
 
 import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
@@ -89,19 +89,19 @@ export type MarkdownTextProps = {
  */
 function createMarkdownTypographyStyle(
   fontSizeStep: TypographySizeStep,
-  monoFontFamily: string,
+  { monoFontFamily, blockRadius, headingWeight, markerWeight }: MarkdownTheme,
 ): MarkdownStyle {
   const scale = resolveTypographyScale(fontSizeStep);
   const prose = { ...scale.base, lineHeight: scale.base.lineHeight + 2 };
 
   return {
     paragraph: { ...prose, marginBottom: 12, marginTop: 0 },
-    h1: { ...scale.xl, fontWeight: '600', marginBottom: 10, marginTop: 0 },
-    h2: { ...scale.lg, fontWeight: '600', marginBottom: 8, marginTop: 0 },
-    h3: { ...scale.base, fontWeight: '600', marginBottom: 8, marginTop: 0 },
-    h4: { ...scale.base, fontWeight: '600', marginBottom: 6, marginTop: 0 },
-    h5: { ...scale.base, fontWeight: '600', marginBottom: 6, marginTop: 0 },
-    h6: { ...scale.sm, fontWeight: '600', marginBottom: 6, marginTop: 0 },
+    h1: { ...scale.xl, fontWeight: headingWeight, marginBottom: 10, marginTop: 0 },
+    h2: { ...scale.lg, fontWeight: headingWeight, marginBottom: 8, marginTop: 0 },
+    h3: { ...scale.base, fontWeight: headingWeight, marginBottom: 8, marginTop: 0 },
+    h4: { ...scale.base, fontWeight: headingWeight, marginBottom: 6, marginTop: 0 },
+    h5: { ...scale.base, fontWeight: headingWeight, marginBottom: 6, marginTop: 0 },
+    h6: { ...scale.sm, fontWeight: headingWeight, marginBottom: 6, marginTop: 0 },
     blockquote: {
       ...prose,
       borderRadius: 0,
@@ -119,7 +119,7 @@ function createMarkdownTypographyStyle(
       marginBottom: 12,
       marginLeft: 8,
       marginTop: 0,
-      markerFontWeight: '500',
+      markerFontWeight: markerWeight,
       // Floors every marker column to the width an ordered list reserves for
       // "99." so bullet, number and task items all start their text on the
       // same edge instead of bullets hugging the paragraph margin.
@@ -128,7 +128,7 @@ function createMarkdownTypographyStyle(
     code: { fontFamily: monoFontFamily, fontSize: scale.sm.fontSize },
     codeBlock: {
       ...scale.sm,
-      borderRadius: 12,
+      borderRadius: blockRadius,
       borderWidth: 0,
       fontFamily: monoFontFamily,
       marginBottom: 12,
@@ -137,7 +137,7 @@ function createMarkdownTypographyStyle(
     },
     table: {
       ...scale.sm,
-      borderRadius: 12,
+      borderRadius: blockRadius,
       borderWidth: 1,
       cellPaddingHorizontal: 12,
       cellPaddingVertical: 9,
@@ -160,6 +160,12 @@ export function MarkdownText(props: MarkdownTextProps) {
 
 function useMarkdownTheme() {
   const { theme } = useUniwind();
+  const block = useResolveClassNames('rounded-xl');
+  const small = useResolveClassNames('rounded-sm');
+  const blockRadius = typeof block.borderRadius === 'number' ? block.borderRadius : undefined;
+  const smallRadius = typeof small.borderRadius === 'number' ? small.borderRadius : undefined;
+  const headingWeight = String(useResolveClassNames('font-semibold').fontWeight ?? '600');
+  const markerWeight = String(useResolveClassNames('font-medium').fontWeight ?? '500');
   const [
     foregroundValue,
     backgroundValue,
@@ -191,6 +197,10 @@ function useMarkdownTheme() {
   return useMemo(
     () => ({
       background,
+      blockRadius,
+      smallRadius,
+      headingWeight,
+      markerWeight,
       border,
       codeBlock,
       foreground,
@@ -207,6 +217,10 @@ function useMarkdownTheme() {
     }),
     [
       background,
+      blockRadius,
+      smallRadius,
+      headingWeight,
+      markerWeight,
       border,
       codeBlock,
       foreground,
@@ -251,7 +265,8 @@ function getMarkdownStyle(
     inlineCode,
     inlineCodeForeground,
     link,
-    monoFontFamily,
+    blockRadius,
+    smallRadius,
     mutedForeground,
     primary,
     secondary,
@@ -266,7 +281,7 @@ function getMarkdownStyle(
   const cached = styleCache.get(key);
   if (cached) return cached;
 
-  const typography = createMarkdownTypographyStyle(fontSizeStep, monoFontFamily);
+  const typography = createMarkdownTypographyStyle(fontSizeStep, sharedTheme);
 
   const style: MarkdownStyle = {
     ...typography,
@@ -312,7 +327,7 @@ function getMarkdownStyle(
     strikethrough: { color: mutedForeground },
     underline: { color: foreground },
     image: {
-      borderRadius: 12,
+      borderRadius: blockRadius,
       marginBottom: 12,
       marginTop: 0,
       maxHeight: 320,
@@ -333,13 +348,13 @@ function getMarkdownStyle(
       checkedColor: primary,
       checkedTextColor: mutedForeground,
       checkmarkColor: background,
-      checkboxBorderRadius: 4,
+      checkboxBorderRadius: smallRadius,
       checkboxSize: 16,
     },
     math: { ...typography.math, backgroundColor: 'transparent', color: foreground },
     inlineMath: { color: foreground },
     highlight: { backgroundColor: secondary, color: foreground },
-    spoiler: { color: mutedForeground, solid: { borderRadius: 4 } },
+    spoiler: { color: mutedForeground, solid: { borderRadius: smallRadius } },
     superscript: { baselineOffsetScale: 0.3, fontScale: 0.75 },
   };
   styleCache.set(key, style);

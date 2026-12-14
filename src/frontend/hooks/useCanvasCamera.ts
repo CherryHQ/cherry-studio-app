@@ -1,3 +1,4 @@
+import { gestureMotion } from '@cherrystudio/ui/motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
@@ -17,10 +18,12 @@ const OVERSCROLL_MARGIN = 48;
 const PINCH_MIN_OVERSCALE = 0.8;
 const PINCH_MAX_OVERSCALE = 1.15;
 const GESTURE_PRESS_COOLDOWN_MS = 160;
-const CAMERA_TIMING = { duration: 240, reduceMotion: ReduceMotion.System } as const;
+const CAMERA_TIMING = {
+  duration: gestureMotion.duration,
+  reduceMotion: ReduceMotion.System,
+} as const;
 const SETTLE_SPRING = {
-  dampingRatio: 1,
-  duration: 320,
+  ...gestureMotion.cameraSettle,
   reduceMotion: ReduceMotion.System,
 } as const;
 
@@ -285,7 +288,7 @@ export function useCanvasCamera({
           translateX.set(
             withDecay({
               clamp: [minX, maxX],
-              deceleration: 0.994,
+              deceleration: gestureMotion.panDeceleration,
               reduceMotion: ReduceMotion.System,
               velocity: event.velocityX,
             }),
@@ -297,7 +300,7 @@ export function useCanvasCamera({
           translateY.set(
             withDecay({
               clamp: [minY, maxY],
-              deceleration: 0.994,
+              deceleration: gestureMotion.panDeceleration,
               reduceMotion: ReduceMotion.System,
               velocity: event.velocityY,
             }),

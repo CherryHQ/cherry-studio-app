@@ -2,7 +2,8 @@ import type { LucideIconProps } from '@cherrystudio/app-icons';
 import { cn } from '@cherrystudio/ui/utils';
 import type { ComponentType } from 'react';
 import { Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
+
+import { SidebarPressable } from './SidebarPressable';
 
 type SidebarNavRowProps = {
   icon: ComponentType<LucideIconProps>;
@@ -14,12 +15,6 @@ type SidebarNavRowProps = {
   isSelected?: boolean;
 };
 
-// Gesture Handler's Pressable, not React Native's: these rows sit inside the
-// drawer's pan gesture, and only the RNGH one negotiates with it instead of
-// racing it.
-//
-// Uniwind does not resolve className or active: on RNGH Pressable. Keep the
-// row's layout and pressed background on a native View using RNGH's press state.
 export function SidebarNavRow({
   icon: Icon,
   label,
@@ -29,7 +24,7 @@ export function SidebarNavRow({
   isSelected,
 }: SidebarNavRowProps) {
   return (
-    <Pressable
+    <SidebarPressable
       accessibilityRole="button"
       accessibilityState={{ disabled, selected: isSelected }}
       disabled={disabled}
@@ -50,6 +45,6 @@ export function SidebarNavRow({
           </Text>
         </View>
       )}
-    </Pressable>
+    </SidebarPressable>
   );
 }

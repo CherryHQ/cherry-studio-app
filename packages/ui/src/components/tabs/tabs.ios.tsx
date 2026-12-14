@@ -178,15 +178,9 @@ function PlatformTabs<TValue extends string>({
       style={[{ height: tabHeight }, style]}
       testID={testID}
     >
-      {variant === 'floating' ? (
-        <FloatingTabsFrame onLayout={handleLayout} style={frameStyle}>
-          {content}
-        </FloatingTabsFrame>
-      ) : (
-        <TabsFrame onLayout={handleLayout} style={{ borderRadius: 17, ...frameStyle }}>
-          {content}
-        </TabsFrame>
-      )}
+      <TabsFrame floating={variant === 'floating'} onLayout={handleLayout} style={frameStyle}>
+        {content}
+      </TabsFrame>
     </View>
   );
 }
@@ -197,19 +191,20 @@ type TabsFrameProps = {
   style: ViewStyle;
 };
 
-function FloatingTabsFrame({ style, ...props }: TabsFrameProps) {
-  const roundStyle = useResolveClassNames('rounded-full');
-  return <TabsFrame {...props} floating style={{ ...roundStyle, ...style }} />;
-}
-
 function TabsFrame({
   children,
   floating,
   onLayout,
   style,
 }: TabsFrameProps & { floating?: boolean }) {
+  const roundStyle = useResolveClassNames('rounded-full');
   return supportsGlass ? (
-    <GlassView glassEffectStyle="regular" isInteractive onLayout={onLayout} style={style}>
+    <GlassView
+      glassEffectStyle="regular"
+      isInteractive
+      onLayout={onLayout}
+      style={{ ...roundStyle, ...style }}
+    >
       {children}
     </GlassView>
   ) : (
@@ -217,7 +212,7 @@ function TabsFrame({
       className={
         floating
           ? 'overflow-hidden rounded-full bg-[var(--gray-200)]/82 dark:bg-[var(--gray-200)]/88'
-          : 'overflow-hidden rounded-[17px] bg-secondary'
+          : 'overflow-hidden rounded-full bg-secondary'
       }
       onLayout={onLayout}
       style={style}

@@ -25,6 +25,15 @@ jest.mock('uniwind', () => ({
       name === '--font-mono' ? 'GeistMono-Regular' : name.replace('--color-', ''),
     ),
   ),
+  useResolveClassNames: (name: string) =>
+    (
+      ({
+        'rounded-xl': { borderRadius: 12 },
+        'rounded-sm': { borderRadius: 4 },
+        'font-semibold': { fontWeight: 600 },
+        'font-medium': { fontWeight: 500 },
+      }) as Record<string, object>
+    )[name],
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
@@ -52,6 +61,10 @@ describe('MarkdownText', () => {
 
     expect(selectionColor).toBe(expected);
     expect(selectionHandleColor).toBe('muted-foreground');
+    expect(markdownStyle.h1.fontWeight).toBe('600');
+    expect(markdownStyle.list.markerFontWeight).toBe('500');
+    expect(markdownStyle.codeBlock.borderRadius).toBe(12);
+    expect(markdownStyle.table.borderRadius).toBe(12);
     expect(markdownStyle.table.headerBackgroundColor).toBe('secondary');
     expect(markdownStyle.highlight.backgroundColor).toBe('secondary');
     act(() => renderer.unmount());

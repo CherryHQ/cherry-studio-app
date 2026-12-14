@@ -2,8 +2,6 @@ import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { Surface } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Platform, Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
-import { useResolveClassNames } from 'uniwind';
 
 import { useAccount } from '@/frontend/appShell/account';
 import {
@@ -14,9 +12,10 @@ import {
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { appSidebar } from '@/frontend/utils/constants';
 
+import { SidebarPressable } from './SidebarPressable';
+
 export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
-  const buttonStyle = useResolveClassNames('flex-row items-center justify-center gap-1.5 px-3.5');
   const { state: account } = useAccount();
   const { state: cloud } = useCloud();
   const { isSubscribed } = selectCloudSubscriptionSummary(cloud, {
@@ -35,24 +34,21 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   return (
     <View className="shrink">
       <Surface interactive shape="pill">
-        <Pressable
+        <SidebarPressable
           accessibilityLabel={label}
           accessibilityRole="button"
           accessibilityState={{ disabled }}
           disabled={disabled}
           onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
-          style={({ pressed }) => ({
-            ...buttonStyle,
-            height: appSidebar.dockHeight,
-            opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-          })}
+          className="flex-row items-center justify-center gap-1.5 px-3.5"
+          style={{ height: appSidebar.dockHeight }}
           testID="sidebar-subscription"
         >
           <SparklesIcon className="size-4 shrink-0 text-sidebar-foreground" />
           <Text className="shrink font-medium text-sm text-sidebar-foreground" numberOfLines={1}>
             {label}
           </Text>
-        </Pressable>
+        </SidebarPressable>
       </Surface>
     </View>
   );

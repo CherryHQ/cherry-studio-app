@@ -1,8 +1,10 @@
-import { ContentState, Image, Spinner } from '@cherrystudio/ui/components';
+import { ContentState, Image, Spinner, TactilePressable } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { LegendList } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Text, View, type ViewInstance } from 'react-native';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 
@@ -11,12 +13,10 @@ import { setPaintingTemplateOrigin } from '../utils/paintingTemplateOrigin';
 import type { PaintingTemplate } from '../utils/paintingTemplates';
 import { GallerySectionHeader } from './GallerySectionHeader';
 
-const cardGap = 8;
-const edgePadding = 16;
-const contentContainerStyle = { paddingHorizontal: edgePadding };
+const contentContainerStyle = { paddingHorizontal: layoutSpacing.pageGutter };
 
 function TemplateSeparator() {
-  return <View style={{ width: cardGap }} />;
+  return <View className="w-2" />;
 }
 
 function templateKey(template: PaintingTemplate) {
@@ -50,19 +50,15 @@ export function PaintingTemplateStrip() {
         title={t('painting.templates.title')}
       />
       {templates.data ? (
-        <FlatList
+        <LegendList
           contentContainerStyle={contentContainerStyle}
           data={templates.data}
-          getItemLayout={(_data, index) => ({
-            index,
-            length: cardWidth,
-            offset: edgePadding + index * (cardWidth + cardGap),
-          })}
+          estimatedItemSize={cardWidth}
+          extraData={cardWidth}
           horizontal
-          initialNumToRender={8}
           ItemSeparatorComponent={TemplateSeparator}
           keyExtractor={templateKey}
-          maxToRenderPerBatch={6}
+          recycleItems={false}
           renderItem={({ item }) => (
             <TemplateCard
               cardHeight={cardHeight}
@@ -73,7 +69,6 @@ export function PaintingTemplateStrip() {
           )}
           showsHorizontalScrollIndicator={false}
           testID="painting-template-strip"
-          windowSize={5}
         />
       ) : templates.isPending ? (
         <View className="items-center justify-center" style={{ height: cardHeight }}>
@@ -121,10 +116,11 @@ function TemplateCard({
   };
 
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={t('painting.templates.item', { title: template.title })}
       accessibilityRole="button"
-      className="gap-1.5 active:opacity-75"
+      className="active:opacity-75"
+      contentClassName="gap-1.5"
       onPress={open}
       style={{ width: cardWidth }}
       testID={`painting-template-${template.id}`}
@@ -144,6 +140,6 @@ function TemplateCard({
       <Text className="font-medium text-foreground text-sm" numberOfLines={1}>
         {template.title}
       </Text>
-    </Pressable>
+    </TactilePressable>
   );
 }

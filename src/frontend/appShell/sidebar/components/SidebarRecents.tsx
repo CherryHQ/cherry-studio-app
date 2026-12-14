@@ -3,8 +3,6 @@ import { ActionMenu, ContentState, type MenuItem, useToast } from '@cherrystudio
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
-import { useResolveClassNames } from 'uniwind';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { TeamCatalogOverlayProvider } from '@/frontend/appShell/conversation/team';
@@ -15,6 +13,7 @@ import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSele
 import type { RenderSidebarViewport } from './SidebarBranchScrollView';
 import { SidebarConversationList } from './SidebarConversationList';
 import { SidebarDesktopSource } from './SidebarDesktopSource';
+import { SidebarPressable } from './SidebarPressable';
 
 type SidebarRecentsProps = {
   navigationRow: ReactNode;
@@ -150,7 +149,6 @@ export function SidebarRecents({
 }
 
 function SidebarSelectionHeader() {
-  const buttonStyle = useResolveClassNames('min-h-11 max-w-[60%] justify-center');
   const { t } = useTranslation();
   const selection = useSidebarSelection();
   const selectedCount = useSidebarSelectionSnapshot((state) => state.selectedIds.size);
@@ -167,22 +165,19 @@ function SidebarSelectionHeader() {
       >
         {t('common.selection.count', { count: selectedCount })}
       </Text>
-      <Pressable
+      <SidebarPressable
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
         hitSlop={4}
         onPress={selection.toggleAll}
-        style={({ pressed }) => ({
-          ...buttonStyle,
-          opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-        })}
+        className="min-h-11 max-w-[60%] justify-center"
         testID="sidebar-select-all"
       >
         <Text className="text-right text-sidebar-foreground text-sm">
           {t(allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll')}
         </Text>
-      </Pressable>
+      </SidebarPressable>
     </>
   );
 }
