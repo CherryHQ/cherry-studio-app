@@ -196,6 +196,8 @@ export type {
   MessagePartUnknownProps,
   MessagePartValueSectionProps,
 } from './message-part';
+export { MorphSlot } from './morph-slot';
+export type { MorphSlotProps } from './morph-slot';
 export { OptionPickerBottomSheet } from './option-picker-bottom-sheet';
 export type {
   OptionPickerBottomSheetProps,
@@ -285,6 +287,8 @@ export { Switch } from './switch';
 export type { SwitchProps, SwitchSize } from './switch';
 export { Tabs } from './tabs';
 export type { TabsItem, TabsItemState, TabsLayout, TabsProps } from './tabs';
+export { TactilePressable, useTactilePress, useTactilePressScale } from './tactile-pressable';
+export type { TactilePressableProps } from './tactile-pressable';
 export { TextAnimation } from './text-animation';
 export type {
   TextAnimationDirection,
