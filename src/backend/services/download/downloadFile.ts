@@ -1,6 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { parseRetryAfterDelayMs } from '@/backend/utils/httpRetryAfter';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -8,24 +9,14 @@ export type FileDownloadProgress =
   | { status: 'downloading'; receivedBytes: number; totalBytes: number | null }
   | { status: 'verifying' };
 
-const MAX_RETRY_AFTER_MS = 60_000;
-
-function parseRetryAfterMs(headers: Record<string, string> | undefined): number | undefined {
-  if (!headers) return undefined;
-  let raw: string | undefined;
-  for (const [key, value] of Object.entries(headers)) {
+function parseRetryAfterHeaderMs(headers: unknown): number | undefined {
+  if (typeof headers !== 'object' || headers === null) return undefined;
+  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
     if (key.toLowerCase() === 'retry-after') {
-      raw = value.trim();
-      break;
+      return parseRetryAfterDelayMs(value);
     }
   }
-  if (!raw) return undefined;
-  if (/^\d+$/.test(raw)) {
-    return Math.min(MAX_RETRY_AFTER_MS, Number(raw) * 1000);
-  }
-  const timestamp = Date.parse(raw);
-  if (!Number.isFinite(timestamp)) return undefined;
-  return Math.max(0, Math.min(MAX_RETRY_AFTER_MS, timestamp - Date.now()));
+  return undefined;
 }
 
 export class FileDownloadError extends Error {
@@ -161,7 +152,7 @@ export async function downloadFile(options: FileDownloadOptions): Promise<string
     if (!response || response.status < 200 || response.status >= 300) {
       const retryAfterMs =
         response && (response.status === 429 || response.status === 503)
-          ? parseRetryAfterMs(response.headers)
+          ? parseRetryAfterHeaderMs(response.headers)
           : undefined;
       throw new FileDownloadError('download', response?.status, undefined, retryAfterMs);
     }

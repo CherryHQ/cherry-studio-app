@@ -38,8 +38,10 @@ export class DeepseekImportError extends Error {
     | 'malformed'
     | 'missing-file'
     | 'too-large'
+    | 'read-failed'
     | 'invalid-json'
     | 'schema-invalid'
+    | 'no-usable-message'
     | 'rate-limited';
 
   constructor(

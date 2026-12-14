@@ -34,17 +34,24 @@ import { DEEPSEEK_IMPORT_LIMITS, deepseekConversationSchema } from './deepseekFo
 const logger = loggerService.withContext('DeepseekImport');
 const MAX_DOWNLOAD_RATE_LIMIT_RETRIES = 2;
 const INITIAL_DOWNLOAD_RETRY_DELAY_MS = 1_500;
-const MAX_DOWNLOAD_RETRY_DELAY_MS = 30_000;
+const MAX_LOCAL_RETRY_DELAY_MS = 30_000;
+const MAX_SERVER_RETRY_AFTER_MS = 60_000;
 
-type ConversationReadReason = 'missing-file' | 'too-large' | 'invalid-json' | 'schema-invalid';
+type ConversationReadReason =
+  | 'missing-file'
+  | 'too-large'
+  | 'read-failed'
+  | 'invalid-json'
+  | 'schema-invalid';
+type ConversationSkipReason = ConversationReadReason | 'no-usable-message';
 type ConversationReadResult =
   | { ok: true; data: ReturnType<typeof deepseekConversationSchema.parse> }
   | { ok: false; reason: ConversationReadReason };
 
-function dominantSkipReason(
-  counts: ReadonlyMap<ConversationReadReason, number>,
-): ConversationReadReason | undefined {
-  let bestReason: ConversationReadReason | undefined;
+function dominantSkipReason<T extends ConversationSkipReason>(
+  counts: ReadonlyMap<T, number>,
+): T | undefined {
+  let bestReason: T | undefined;
   let bestCount = 0;
   for (const [reason, count] of counts) {
     if (count > bestCount) {
@@ -53,6 +60,13 @@ function dominantSkipReason(
     }
   }
   return bestReason;
+}
+
+export function defaultDownloadRetryDelayMs(attempt: number, retryAfterMs?: number): number | null {
+  if (retryAfterMs !== undefined) {
+    return retryAfterMs <= MAX_SERVER_RETRY_AFTER_MS ? retryAfterMs : null;
+  }
+  return Math.min(MAX_LOCAL_RETRY_DELAY_MS, INITIAL_DOWNLOAD_RETRY_DELAY_MS * 2 ** attempt);
 }
 
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -84,22 +98,16 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
   private controller: AbortController | undefined;
   private stopped = false;
 
-  private readonly retryDelayMs: (attempt: number, retryAfterMs?: number) => number;
+  private readonly retryDelayMs: (attempt: number, retryAfterMs?: number) => number | null;
 
   constructor(
     private readonly dbService: DbService,
     preference: PreferenceService,
-    options?: { retryDelayMs?: (attempt: number, retryAfterMs?: number) => number },
+    options?: { retryDelayMs?: (attempt: number, retryAfterMs?: number) => number | null },
   ) {
     this.files = new FileEntryService(dbService);
     this.agents = new AgentService(dbService, preference);
-    this.retryDelayMs =
-      options?.retryDelayMs ??
-      ((attempt, retryAfterMs) =>
-        Math.min(
-          MAX_DOWNLOAD_RETRY_DELAY_MS,
-          retryAfterMs ?? INITIAL_DOWNLOAD_RETRY_DELAY_MS * 2 ** attempt,
-        ));
+    this.retryDelayMs = options?.retryDelayMs ?? defaultDownloadRetryDelayMs;
   }
 
   hasPendingStorageWork = () => this.pending !== undefined;
@@ -136,7 +144,12 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
     const usedFileIds = new Set<string>();
     let committed = false;
     let phase: 'link' | 'download' | 'archive' | 'conversation' | 'write' = 'link';
-    let failedConversations = 0;
+    let skippedConversations = 0;
+    const skipReasons = new Map<ConversationSkipReason, number>();
+    const recordSkip = (reason: ConversationSkipReason) => {
+      skippedConversations += 1;
+      skipReasons.set(reason, (skipReasons.get(reason) ?? 0) + 1);
+    };
     const progress: typeof report = (value) => {
       try {
         report(value);
@@ -173,22 +186,23 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
       phase = 'conversation';
       const slice = createTimeSlice(signal);
       const readable: DeepseekArchiveConversation[] = [];
-      const skipReasons = new Map<ConversationReadReason, number>();
       let hasReadableConversation = false;
       let hasMessages = false;
       for (const item of conversations) {
         await slice();
         const readResult = await this.readConversation(files.get(`chat_sessions/${item.id}.json`));
         if (!readResult.ok) {
-          failedConversations += 1;
-          skipReasons.set(readResult.reason, (skipReasons.get(readResult.reason) ?? 0) + 1);
+          recordSkip(readResult.reason);
           continue;
         }
         const conversation = readResult.data;
         hasReadableConversation = true;
         // A nonempty tree needs a question to keep any answers. A truly empty list is valid.
         if (conversation.messages.length > 0) {
-          if (!conversation.messages.some((message) => message.role === 'USER')) continue;
+          if (!conversation.messages.some((message) => message.role === 'USER')) {
+            recordSkip('no-usable-message');
+            continue;
+          }
           hasMessages = true;
         }
         readable.push(item);
@@ -232,7 +246,9 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         }
         throw new DeepseekImportError('invalid', { reasonCode: dominantReason });
       }
-      if (!hasMessages) throw new DeepseekImportError('empty');
+      if (!hasMessages) {
+        throw new DeepseekImportError('empty', { reasonCode: dominantSkipReason(skipReasons) });
+      }
       phase = 'write';
       progress({ phase: 'importing', completed: 0, total: readable.length });
       const now = Date.now();
@@ -249,6 +265,8 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         let sessions = 0;
         let messages = 0;
         let completed = 0;
+        let writeReadFailed = 0;
+        const writeReadReasons = new Map<ConversationReadReason, number>();
         for (const item of readable) {
           await slice();
           const readResult = await this.readConversation(
@@ -256,7 +274,12 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
           );
           progress({ phase: 'importing', completed: ++completed, total: readable.length });
           if (!readResult.ok) {
-            skipReasons.set(readResult.reason, (skipReasons.get(readResult.reason) ?? 0) + 1);
+            writeReadFailed += 1;
+            writeReadReasons.set(
+              readResult.reason,
+              (writeReadReasons.get(readResult.reason) ?? 0) + 1,
+            );
+            recordSkip(readResult.reason);
             continue;
           }
           const conversation = readResult.data;
@@ -269,7 +292,10 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
             files: importedFiles,
             createId: createOrderedUuid,
           });
-          if (conversation.messages.length > 0 && converted.messages.length === 0) continue;
+          if (conversation.messages.length > 0 && converted.messages.length === 0) {
+            recordSkip('no-usable-message');
+            continue;
+          }
           signal.throwIfAborted();
           await tx.insert(agentSessionTable).values(converted.session);
           // Stay under SQLite's historical bound on statement parameters.
@@ -298,7 +324,16 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
           sessions += 1;
         }
         signal.throwIfAborted();
-        if (messages === 0) throw new DeepseekImportError('empty');
+        if (messages === 0) {
+          if (writeReadFailed > 0 && sessions === 0) {
+            const dominantWriteReason = dominantSkipReason(writeReadReasons);
+            if (dominantWriteReason === 'too-large' && writeReadReasons.size === 1) {
+              throw new DeepseekImportError('too-large', { reasonCode: 'too-large' });
+            }
+            throw new DeepseekImportError('invalid', { reasonCode: dominantWriteReason });
+          }
+          throw new DeepseekImportError('empty', { reasonCode: dominantSkipReason(skipReasons) });
+        }
         return {
           agentId: agent.id,
           sessions,
@@ -337,7 +372,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         code: error.code,
         reasonCode: error.reasonCode,
         statusCode: cause instanceof FileDownloadError ? cause.statusCode : undefined,
-        skippedConversations: failedConversations > 0 ? failedConversations : undefined,
+        skippedConversations: skippedConversations > 0 ? skippedConversations : undefined,
       });
       throw error;
     } finally {
@@ -387,7 +422,12 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         ) {
           throw error;
         }
-        await sleepAbortable(this.retryDelayMs(attempt, error.retryAfterMs), signal);
+        const delayMs = this.retryDelayMs(attempt, error.retryAfterMs);
+        if (delayMs === null) {
+          throw error;
+        }
+        progress({ phase: 'downloading', completed: 0, total: null });
+        await sleepAbortable(delayMs, signal);
       }
     }
   }
@@ -403,6 +443,14 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
       return { ok: false, reason: 'schema-invalid' };
     } catch (error) {
       if (!(error instanceof DeepseekImportError)) throw error;
+      if (
+        error.reasonCode === 'missing-file' ||
+        error.reasonCode === 'too-large' ||
+        error.reasonCode === 'read-failed' ||
+        error.reasonCode === 'invalid-json'
+      ) {
+        return { ok: false, reason: error.reasonCode };
+      }
       return { ok: false, reason: error.code === 'too-large' ? 'too-large' : 'invalid-json' };
     }
   }

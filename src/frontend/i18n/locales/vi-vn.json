@@ -2294,6 +2294,7 @@
   "settings.data.deepseek.error.failed": "Không thể nhập dữ liệu. Các cuộc trò chuyện hiện có không thay đổi. Vui lòng thử lại.",
   "settings.data.deepseek.error.invalid": "Tệp bị hỏng hoặc chứa dữ liệu trò chuyện không hợp lệ. Hãy xuất lại từ DeepSeek.",
   "settings.data.deepseek.error.invalidLink": "Đây không phải là liên kết xuất dữ liệu DeepSeek hợp lệ.",
+  "settings.data.deepseek.error.rateLimited": "DeepSeek tạm thời giới hạn tốc độ tải xuống này. Hãy đợi một lát rồi thử lại hoặc yêu cầu liên kết xuất mới.",
   "settings.data.deepseek.error.shareLink": "Đây là liên kết trò chuyện hoặc chia sẻ của DeepSeek, không phải liên kết xuất dữ liệu. Hãy xuất dữ liệu trong Cài đặt DeepSeek và dán liên kết tải xuống từ email của bạn.",
   "settings.data.deepseek.error.tooLarge": "Bản xuất quá lớn đối với thiết bị này.",
   "settings.data.deepseek.error.unsupported": "Định dạng xuất này chưa được hỗ trợ. Hãy yêu cầu bản xuất mới trên trang web DeepSeek.",

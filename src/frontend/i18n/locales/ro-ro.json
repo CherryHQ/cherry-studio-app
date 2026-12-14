@@ -2350,6 +2350,7 @@
   "settings.data.deepseek.error.failed": "Datele nu au putut fi importate. Conversațiile existente nu au fost modificate. Încearcă din nou.",
   "settings.data.deepseek.error.invalid": "Fișierul este deteriorat sau conține conversații nevalide. Exportă-l din nou din DeepSeek.",
   "settings.data.deepseek.error.invalidLink": "Acesta nu este un link valid de export DeepSeek.",
+  "settings.data.deepseek.error.rateLimited": "DeepSeek a limitat temporar această descărcare. Așteptați un moment și încercați din nou sau solicitați un nou link de export.",
   "settings.data.deepseek.error.shareLink": "Acesta este un link de conversație sau partajare DeepSeek, nu un link de export al datelor. Exportați datele din setările DeepSeek și lipiți linkul de descărcare primit pe e-mail.",
   "settings.data.deepseek.error.tooLarge": "Acest export este prea mare pentru acest dispozitiv.",
   "settings.data.deepseek.error.unsupported": "Acest format de export nu este acceptat. Solicită un export nou pe site-ul DeepSeek.",

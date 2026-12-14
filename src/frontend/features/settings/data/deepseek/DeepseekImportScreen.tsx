@@ -86,7 +86,17 @@ function ImportAction() {
         if (code === 'invalid-link' || code === 'expired-link' || code === 'share-link') {
           setLinkError(code);
         } else {
-          toast.show({ label: t(ERROR_KEYS[code]), variant: 'danger' });
+          const messageKey =
+            error instanceof DeepseekImportError &&
+            code === 'download' &&
+            error.reasonCode === 'rate-limited'
+              ? 'settings.data.deepseek.error.rateLimited'
+              : error instanceof DeepseekImportError &&
+                  code === 'invalid' &&
+                  error.reasonCode === 'schema-invalid'
+                ? ERROR_KEYS.unsupported
+                : ERROR_KEYS[code];
+          toast.show({ label: t(messageKey), variant: 'danger' });
         }
       } finally {
         if (isCurrent()) setProgress(undefined);

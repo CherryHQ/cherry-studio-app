@@ -5,9 +5,10 @@ import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
 import { DeepseekImportError } from '@/shared/contracts/deepseekImport';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
-import { DeepseekImportRuntime } from '../DeepseekImportRuntime';
+import { DeepseekImportRuntime, defaultDownloadRetryDelayMs } from '../DeepseekImportRuntime';
 
 const mockConversations = new Map<string, unknown>();
 const mockArchiveFiles = new Map<string, string>();
@@ -438,10 +439,24 @@ test('reports too-large instead of invalid when every conversation JSON exceeds 
 test.each([
   ['missing-file', () => mockArchiveFiles.clear()],
   [
+    'read-failed',
+    () => {
+      for (const id of ['first', 'second']) {
+        mockConversations.set(
+          `chat_sessions/${id}.json`,
+          new DeepseekImportError('invalid', { reasonCode: 'read-failed' }),
+        );
+      }
+    },
+  ],
+  [
     'invalid-json',
     () => {
       for (const id of ['first', 'second']) {
-        mockConversations.set(`chat_sessions/${id}.json`, new DeepseekImportError('invalid'));
+        mockConversations.set(
+          `chat_sessions/${id}.json`,
+          new DeepseekImportError('invalid', { reasonCode: 'invalid-json' }),
+        );
       }
     },
   ],
@@ -462,3 +477,126 @@ test.each([
     ).rejects.toMatchObject({ code: 'invalid', reasonCode: expectedReason });
   },
 );
+
+test('defaultDownloadRetryDelayMs honors Retry-After up to 60s and stops retrying when server requests longer', () => {
+  expect(defaultDownloadRetryDelayMs(0, undefined)).toBe(1_500);
+  expect(defaultDownloadRetryDelayMs(1, undefined)).toBe(3_000);
+  expect(defaultDownloadRetryDelayMs(0, 45_000)).toBe(45_000);
+  expect(defaultDownloadRetryDelayMs(0, 60_000)).toBe(60_000);
+  expect(defaultDownloadRetryDelayMs(0, 60_001)).toBeNull();
+  expect(defaultDownloadRetryDelayMs(0, 120_000)).toBeNull();
+});
+
+test('fails fast with rate-limited without retrying early when Retry-After exceeds auto-retry budget', async () => {
+  const defaultImporter = new DeepseekImportRuntime(db.dbService, {
+    get: async () => null,
+  } as unknown as PreferenceService);
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValueOnce(new FileDownloadError('download', 429, undefined, 120_000));
+  try {
+    await expect(
+      defaultImporter.importFromUrl(url, {
+        signal: new AbortController().signal,
+        onProgress: () => {},
+      }),
+    ).rejects.toMatchObject({ code: 'download', reasonCode: 'rate-limited' });
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+  } finally {
+    await defaultImporter.dispose();
+  }
+});
+
+test('aborts cleanly during HTTP 429 retry backoff without starting another download', async () => {
+  const waitingImporter = new DeepseekImportRuntime(
+    db.dbService,
+    { get: async () => null } as unknown as PreferenceService,
+    { retryDelayMs: () => 30_000 },
+  );
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValueOnce(new FileDownloadError('download', 429, undefined, 30_000));
+  const controller = new AbortController();
+  const promise = waitingImporter.importFromUrl(url, {
+    signal: controller.signal,
+    onProgress: () => {},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  controller.abort(new Error('cancelled'));
+  await expect(promise).rejects.toThrow('cancelled');
+  expect(downloadFile).toHaveBeenCalledTimes(1);
+  await waitingImporter.dispose();
+});
+
+test('logs phase write and real reasonCode when conversations disappear before second-pass read', async () => {
+  const warnSpy = jest.spyOn(loggerService, 'warn');
+  const firstReads = new Set<string>();
+  const archiveModule = jest.requireMock('../deepseekArchive') as {
+    readDeepseekJson: (file: { uri: string }) => Promise<unknown>;
+  };
+  const originalRead = archiveModule.readDeepseekJson;
+  archiveModule.readDeepseekJson = async (file: { uri: string }) => {
+    if (!firstReads.has(file.uri)) {
+      firstReads.add(file.uri);
+      return originalRead(file);
+    }
+    throw new DeepseekImportError('invalid', { reasonCode: 'missing-file' });
+  };
+  try {
+    await expect(
+      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+    ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'missing-file' });
+    expect(warnSpy).toHaveBeenCalledWith(
+      'DeepSeek import failed',
+      expect.objectContaining({
+        phase: 'write',
+        code: 'invalid',
+        reasonCode: 'missing-file',
+        skippedConversations: 2,
+      }),
+    );
+  } finally {
+    archiveModule.readDeepseekJson = originalRead;
+    warnSpy.mockRestore();
+  }
+});
+
+test('counts mixed corrupt and assistant-only conversations accurately when import is empty', async () => {
+  const warnSpy = jest.spyOn(loggerService, 'warn');
+  mockConversations.set(
+    'chat_sessions/first.json',
+    new DeepseekImportError('invalid', { reasonCode: 'invalid-json' }),
+  );
+  mockConversations.set('chat_sessions/second.json', {
+    id: 'second',
+    title: 'Assistant only',
+    current_message_id: 2,
+    inserted_at: '2026-11-01T00:00:00Z',
+    messages: [
+      {
+        id: 2,
+        parent_id: null,
+        role: 'ASSISTANT',
+        status: 'FINISHED',
+        inserted_at: '2026-11-01T00:00:00Z',
+        fragments: [{ type: 'RESPONSE', content: 'Orphan answer' }],
+      },
+    ],
+  });
+  try {
+    await expect(
+      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+    ).rejects.toMatchObject({ code: 'empty', reasonCode: 'invalid-json' });
+    expect(warnSpy).toHaveBeenCalledWith(
+      'DeepSeek import failed',
+      expect.objectContaining({
+        phase: 'conversation',
+        code: 'empty',
+        reasonCode: 'invalid-json',
+        skippedConversations: 2,
+      }),
+    );
+  } finally {
+    warnSpy.mockRestore();
+  }
+});
