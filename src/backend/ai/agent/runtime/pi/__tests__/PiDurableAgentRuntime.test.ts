@@ -1385,9 +1385,14 @@ describe('Subagent tools', () => {
     }
   });
 
-  test.each(['awaiting-input', 'awaiting-approval'])(
-    'the main chat shows %s and releases the screen until a response',
-    async (status) => {
+  test.each([
+    ['awaiting-input', 'respond'],
+    ['awaiting-approval', 'respond'],
+    ['awaiting-input', 'stop'],
+    ['awaiting-approval', 'stop'],
+  ])(
+    'the main chat shows %s and can finish after the user chooses to %s',
+    async (status, action) => {
       const question = status === 'awaiting-input';
       const chat = delegatedChat([
         [delegate],
@@ -1446,6 +1451,13 @@ describe('Subagent tools', () => {
         expect(host.getSessionStatus(sessionId)?.status).toBe(status);
         expect(leases).toBe(0);
         const [child] = await host.subagents!.activity(sessionId);
+        if (action === 'stop') {
+          await host.subagents!.stopTask(sessionId, child!.id, child!.answerId);
+          await done;
+          expect(await host.subagents!.activity(sessionId)).toMatchObject([{ state: 'stopped' }]);
+          expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
+          return;
+        }
         const observation = await host.observeSession(child!.id, () => {});
         try {
           if (question) {
