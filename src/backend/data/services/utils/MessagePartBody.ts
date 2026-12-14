@@ -98,6 +98,13 @@ export function extractToolOutputForStorage(
   const summary = {
     ...Object.fromEntries(
       Object.entries(DeferredToolOutputSummarySchema.shape).flatMap(([key, schema]) => {
+        // Copied answers group delegated attempts by task. Other tools' IDs stay offloaded.
+        if (
+          key === 'id' &&
+          (part.toolRef.source !== 'meta' ||
+            !['subagent', 'message_subagent', 'retry_subagent'].includes(part.toolRef.name))
+        )
+          return [];
         const field =
           key === 'error'
             ? (error.message ?? value.error ?? output.error)
