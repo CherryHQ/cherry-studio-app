@@ -112,13 +112,14 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
 | Public CherryUI exports, import paths, and guardrails | [UI Capabilities](./ui-capabilities.md) |
 | Standard actions and custom press targets | `Button` and `TactilePressable` from `@cherrystudio/ui/components` own press feedback. The caller owns the action and accessibility semantics. |
-| Sidebar drawer actions | `SidebarPressable` in `src/frontend/appShell/sidebar/components` coordinates taps with drawer drags and resolves pressed and disabled styles. |
-| Virtualized lists and grids | `LegendList` from `@legendapp/list/react-native` for rows and horizontal strips, `FlashList` from `@shopify/flash-list` for grids |
+| Sidebar drawer actions | `Drawer.Button` from `@cherrystudio/ui/components` coordinates taps with drawer drags and owns pressed and disabled feedback. |
+| Virtualized lists and grids | Choose the owning CherryUI family, such as `DirectoryList`, `FileCollection`, `TranscriptList` or `Gallery`. Their package implementations select the native list or grid. |
 | Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
 | Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur`, `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
 | Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
-| Content width limits | `PageContainer` centers a column with `maxWidth`. Use `CONTENT_WIDTH_CLASSES` for existing containers and `layoutWidths` for numeric calculations. Both use `ContentWidth` keys from `@cherrystudio/ui/layout`. |
+| Content width limits | Use `PageContainer` with a named `maxWidth`, or `ReadingFrame` for a constrained route. CherryUI owns `layoutWidths` and `CONTENT_WIDTH_CLASSES`. |
 | Scrolling forms with keyboard avoidance and optional fixed actions | `FormPage` in `src/frontend/appShell/layout` supplies the header height to CherryUI `KeyboardForm`. Use `ScrollPage` for an ordinary scrolling page or `PageAction` for a standalone fixed action. |
+| Layout of related content | `ContentStack` and `Inline` from `@cherrystudio/ui/layout`. Choose a named gap or use a pattern that owns its internal spacing. |
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
 | Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
 | Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
@@ -127,10 +128,10 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
 | Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
 | Image zoom and translation bounds | CherryUI `ZoomableImage` and `AnnotatedImage` own clipping, gesture priority, resets and image-space hit testing. Features supply host insets and handle edits. |
-| Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview`; shared by question review and Skill adaptation receipts |
+| Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview` supplies localized question and skill labels to CherryUI `TextChange` |
 | Semantic haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`triggerHaptic`, `haptics`, `HapticIntent`) |
 | File/folder row presentation and path navigation | CherryUI `FileBrowserRow` and `Breadcrumbs`, shared by library folders and SSH files; callers own local or remote identities and file operations |
-| Preserving reading position before expanding message content or switching answers | `useMessageListDisclosureToggle` from `src/frontend/components/Message` |
+| Preserving reading position before expanding message content or switching answers | `useMessageListDisclosureToggle` from `@cherrystudio/ui/layout` |
 | Controlled calendar range selection | CherryUI `DateRangePicker`; caller-owned drafts, presets and calendar-day boundaries |
 | Inline within-group drag reordering & long-press menu | CherryUI `Sortable` (`Sortable.Root`, `Sortable.Group`, `Sortable.Item`, `Sortable.Chrome`, `Sortable.Exclusion`); paired with `useReorder` (`src/frontend/data/hooks/useReorder.ts`) and `computeMinimalMoves` (`src/frontend/data/utils/reorder.ts`) for persistent collections |
 | Window size classes and the docked-sidebar rule | `useWindowClass` and `useCanDockSidebar` from `@cherrystudio/ui/layout` |

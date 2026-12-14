@@ -24,6 +24,7 @@ const cherryUiLayoutClipPrimitives = [
 ];
 
 const productOnlyRules = new Set([
+  'no-presentation-props',
   'no-manual-press-scale',
   'no-arbitrary-spacing-radius',
   'no-static-inline-style',
@@ -39,6 +40,7 @@ const namespaces = {
   'cherry-reanimated': ['no-native-deps-array'],
   'cherry-haptics': ['no-press-in-trigger'],
   'cherry-ui': [
+    'no-presentation-props',
     'no-input-color-overrides',
     'no-arbitrary-spacing-radius',
     'no-arbitrary-pixel-size',
@@ -86,19 +88,30 @@ const sharedUiImportRestrictions = [
     name: 'react-native',
     importNames: ['Animated', ...touchableImports],
     message:
-      "Use Reanimated for animations. Standard actions use Button and custom press surfaces use TactilePressable from '@cherrystudio/ui/components'. Use Gesture Handler for custom gestures.",
+      "Use Button or TactilePressable from '@cherrystudio/ui/components'. Implement animations and gestures inside CherryUI.",
   },
   {
     name: 'react-native-gesture-handler',
     importNames: touchableImports,
     message:
-      "Use TactilePressable or Button from '@cherrystudio/ui/components', or react-native Pressable with Gesture Handler gestures.",
+      "Use TactilePressable or Button from '@cherrystudio/ui/components'. Keep custom gestures inside CherryUI.",
   },
 ];
 
 const productUiReplacements = {
-  SafeAreaView:
-    "Use useSafeAreaInsets() from 'react-native-safe-area-context' with layout classes/styles instead of SafeAreaView.",
+  View: "Compose ContentStack, Inline or a page layout from '@cherrystudio/ui/layout'.",
+  Text: 'Use Typography or the label slot of the owning CherryUI component.',
+  Pressable:
+    "Use Button, TactilePressable or a gesture-aware action from '@cherrystudio/ui/components'.",
+  ScrollView: 'Use a CherryUI page, list or scroll container.',
+  StyleSheet: 'Define presentation in packages/ui and pass semantic options to the component.',
+  KeyboardAvoidingView:
+    "Use KeyboardForm or a keyboard-aware layout from '@cherrystudio/ui/layout'.",
+  ImageBackground: "Use a media surface with Image from '@cherrystudio/ui/components'.",
+  RefreshControl: 'Use the refresh callback of the owning CherryUI list.',
+  StatusBar: 'Use SurfaceStatusBar for the active page.',
+  TouchableNativeFeedback: "Use Button or TactilePressable from '@cherrystudio/ui/components'.",
+  SafeAreaView: 'Use the host safe-area measurements with a CherryUI layout.',
   Button: "Use Button from '@cherrystudio/ui/components'.",
   Image: "Use Image from '@cherrystudio/ui/components'.",
   Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
@@ -111,6 +124,47 @@ const productUiReplacements = {
 };
 
 const productUiImportRestrictions = [
+  ...[
+    'uniwind',
+    '@legendapp/list',
+    'react-native-svg',
+    'react-native-webview',
+    'expo-status-bar',
+    'react-native-worklets',
+    'react-native-gesture-handler/ReanimatedSwipeable',
+    '@legendapp/list/react-native',
+    '@legendapp/list/section-list',
+    '@shopify/flash-list',
+  ].map((name) => ({
+    name,
+    allowTypeImports: true,
+    message:
+      'Use the corresponding CherryUI component. Native renderers and visual effects belong in packages/ui.',
+  })),
+  {
+    name: '@cherrystudio/ui/utils',
+    importNames: ['cn'],
+    message: 'Keep class composition in packages/ui. Pass a semantic option or a slot.',
+  },
+  {
+    name: 'react-native-reanimated',
+    allowTypeImports: true,
+    message:
+      "Use CherryUI motion components and hooks. Replace useReducedMotion with useLiveReducedMotion or useAmbientMotion from '@cherrystudio/ui/motion-preferences'.",
+  },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: [
+      'Gesture',
+      'GestureDetector',
+      'ScrollView',
+      'Swipeable',
+      'ReanimatedSwipeable',
+      'DrawerLayout',
+    ],
+    allowTypeImports: true,
+    message: 'Keep drag, scroll and swipe behavior with the owning CherryUI component.',
+  },
   ...Object.entries(productUiReplacements).map(([name, message]) => ({
     name: 'react-native',
     importNames: [name],
@@ -191,10 +245,9 @@ const productSymbolImportRestrictions = [
     packageName: 'react-native-gesture-handler',
     importName: 'Pressable',
     includeTests: true,
-    // Sidebar targets must yield to the drawer pan in the same gesture arena.
-    exemptFiles: ['src/frontend/appShell/sidebar/components/SidebarPressable.tsx'],
+    exemptFiles: [],
     message:
-      'Use Button or TactilePressable from @cherrystudio/ui/components. Inside the sidebar use SidebarPressable.',
+      'Use Button or TactilePressable from @cherrystudio/ui/components. Inside the sidebar use Drawer.Button.',
   },
   {
     packageName: 'expo-image',
@@ -207,15 +260,13 @@ const productSymbolImportRestrictions = [
     packageName: 'react-native',
     importName: 'FlatList',
     exemptFiles: [],
-    message:
-      "Use LegendList from '@legendapp/list/react-native' for lists or FlashList from '@shopify/flash-list' for grids.",
+    message: 'Use a CherryUI collection such as Catalog, DirectoryList or Gallery.',
   },
   {
     packageName: 'react-native',
     importName: 'SectionList',
     exemptFiles: [],
-    message:
-      "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.",
+    message: 'Use DirectoryList or a grouped CherryUI collection.',
   },
 ];
 
@@ -223,7 +274,13 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
   const isProduct = files.every((file) => file.startsWith('src/'));
   const productPaths = isProduct ? productUiImportRestrictions : [];
   const symbols = isProduct
-    ? [...symbolImportRestrictions, ...productSymbolImportRestrictions]
+    ? // All Reanimated values are restricted in product code. Keep token-specific guidance inside UI.
+      [
+        ...symbolImportRestrictions.filter(
+          ({ packageName }) => packageName !== 'react-native-reanimated',
+        ),
+        ...productSymbolImportRestrictions,
+      ]
     : symbolImportRestrictions;
   // Flat config replaces rule options. Every block carries its scope's full import policy.
   function block(matchingFiles, exemptFile, base = false) {

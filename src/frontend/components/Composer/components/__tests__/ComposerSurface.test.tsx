@@ -49,16 +49,14 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
-jest.mock('../../../../../../packages/ui/src/components/disclosure/disclosure-content', () => ({
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
   get DisclosureContent() {
     return jest.requireMock('@cherrystudio/ui/components').Composer.Collapsible;
   },
 }));
-jest.mock('../../../../../../packages/ui/src/components/loading/spinner', () => ({
-  get Spinner() {
-    return jest.requireMock('@cherrystudio/ui/components').Spinner;
-  },
-}));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');

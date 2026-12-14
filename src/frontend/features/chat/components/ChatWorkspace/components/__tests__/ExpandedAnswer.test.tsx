@@ -18,12 +18,12 @@ let mockAnswers = new Map<string, MessageListItem>();
 let mockFocused = true;
 let mockComposerHeight = 116;
 
-jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/indicator', () => ({
+jest.mock('@test/cherry-ui/answer-indicator', () => ({
   AnswerStatus: () => null,
   AnswerDots: () => null,
   AnswerSkeleton: () => null,
 }));
-jest.mock('../../../../../../../../packages/ui/src/materials/edge-guard', () => ({
+jest.mock('@test/cherry-ui/edge-guard', () => ({
   EdgeGuard: { FoldedCard: () => null },
 }));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ borderRadius: 14.4 }) }));
@@ -138,37 +138,19 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 
-jest.mock('../../../../../../../../packages/ui/src/components/background-press', () => ({
-  get BackgroundPressExclusion() {
-    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock(
-  '../../../../../../../../packages/ui/src/components/menu/context-menu/context-menu-exclusion',
-  () => ({
-    get ContextMenuExclusion() {
-      return jest.requireMock('@cherrystudio/ui/components').ContextMenuExclusion;
-    },
-  }),
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
 );
-jest.mock(
-  '../../../../../../../../packages/ui/src/components/composer/components/composer-expansion',
-  () => ({
-    get useComposerExpansion() {
-      return jest.requireMock('@cherrystudio/ui/components').useComposerExpansion;
-    },
-  }),
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/context-menu-exclusion', () =>
+  jest.requireActual('@test/cherry-ui').forward('ContextMenuExclusion'),
 );
-jest.mock('../../../../../../../../packages/ui/src/components/skeleton', () => ({
-  get Skeleton() {
-    return jest.requireMock('@cherrystudio/ui/components').Skeleton;
-  },
-}));
+jest.mock('@test/cherry-ui/composer-expansion', () =>
+  jest.requireActual('@test/cherry-ui').forward('useComposerExpansion'),
+);
+jest.mock('@test/cherry-ui/skeleton', () =>
+  jest.requireActual('@test/cherry-ui').forward('Skeleton'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -185,7 +167,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('../../../../../../../../packages/ui/src/motion/tokens', () => ({
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
   duration: { base: 1, fast: 1, slow: 1 },
   easing: { settle: undefined },
   spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },

@@ -117,11 +117,9 @@ jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 
-jest.mock('../../../../../packages/ui/src/components/surface', () => ({
-  get Surface() {
-    return jest.requireMock('@cherrystudio/ui/components').Surface;
-  },
-}));
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');

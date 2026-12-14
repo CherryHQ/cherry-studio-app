@@ -4,11 +4,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CompactionAnchorPart } from '../CompactionAnchorPart';
 
-jest.mock('../../../../../../packages/ui/src/components/loading/spinner', () => ({
-  get Spinner() {
-    return jest.requireMock('@cherrystudio/ui/components').Spinner;
-  },
-}));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => ({
   TranscriptMarker: jest.requireActual('@cherrystudio/ui/components').TranscriptMarker,

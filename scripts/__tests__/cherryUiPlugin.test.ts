@@ -472,6 +472,31 @@ it.each([
   ).toHaveLength(product ? 2 : 0);
 });
 
+tester.run('no-presentation-props', rules['no-presentation-props'], {
+  valid: [
+    '<Inline gap="item"><Button touchTarget="control" size="sm" /></Inline>;',
+    '<ImagePages width={viewport.width} height={measuredHeight} />;',
+    '<ContentStack {...hostProps} />;',
+    "const options = {style:'currency'}; const formatter = new Intl.NumberFormat('en', options);",
+    '<Typography.Caption numberOfLines={2} />;',
+    '<ModelAvatar size={avatarMetrics.record} />;',
+    '<Stepper min={1} max={9} step={2} />;',
+  ],
+  invalid: [
+    '<Root style={sharedStyle} />;',
+    '<Title className="text-lg" />;',
+    '<Page contentContainerStyle={container} />;',
+    '<Row trailingClassName={tone} />;',
+    '<Button hitSlop={inset} />;',
+    '<Row entering={preset} />;',
+    'const props={ size:24 }; <Avatar {...props} />;',
+    'const height=50; <Group estimatedItemHeight={height} />;',
+    'const base={style:props.style}; const attrs={...base}; <Root {...attrs} />;',
+    'const value={textZoom:100}; <WebSurface {...(ready?value:{})} />;',
+    'const opts={gap:8}; <Inline {...(show&&opts)} />;',
+  ].map((code) => ({ code, errors: [{ messageId: 'presentation' }] })),
+});
+
 const staticStyle = { messageId: 'staticStyle' };
 tester.run('no-static-inline-style', rules['no-static-inline-style'], {
   valid: [
@@ -796,9 +821,8 @@ describe('React Native UI imports', () => {
     'src/frontend/utils/openExternalUrl.ts',
   ];
   const flatListReplacement =
-    "Use LegendList from '@legendapp/list/react-native' for lists or FlashList from '@shopify/flash-list' for grids.";
-  const sectionListReplacement =
-    "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.";
+    'Use a CherryUI collection such as Catalog, DirectoryList or Gallery.';
+  const sectionListReplacement = 'Use DirectoryList or a grouped CherryUI collection.';
 
   async function lintImports(filePath: string, names: string[], source = 'react-native') {
     const imports = names.join(', ');
@@ -812,13 +836,12 @@ describe('React Native UI imports', () => {
   it.each(productFiles)('reports native UI replacements in %s', async (filePath) => {
     const replacements = {
       TouchableWithoutFeedback:
-        "Use Reanimated for animations. Standard actions use Button and custom press surfaces use TactilePressable from '@cherrystudio/ui/components'. Use Gesture Handler for custom gestures.",
+        "Use Button or TactilePressable from '@cherrystudio/ui/components'. Implement animations and gestures inside CherryUI.",
       Button: "Use Button from '@cherrystudio/ui/components'.",
       Image: "Use Image from '@cherrystudio/ui/components'.",
       Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
       Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
-      SafeAreaView:
-        "Use useSafeAreaInsets() from 'react-native-safe-area-context' with layout classes/styles instead of SafeAreaView.",
+      SafeAreaView: 'Use the host safe-area measurements with a CherryUI layout.',
       ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
       TextInput: textInputReplacement,
       Modal:
@@ -840,7 +863,7 @@ describe('React Native UI imports', () => {
     [
       'react-native-safe-area-context',
       'SafeAreaView',
-      "Use useSafeAreaInsets() from 'react-native-safe-area-context' with layout classes/styles instead of SafeAreaView.",
+      'Use the host safe-area measurements with a CherryUI layout.',
     ],
     ['expo-image', 'Image', '@cherrystudio/ui/components'],
     [
@@ -961,22 +984,25 @@ describe('React Native UI imports', () => {
     },
   );
 
-  it('allows only the drawer gesture adapter to import Pressable without relaxing other rules', async () => {
+  it('keeps the drawer gesture adapter inside CherryUI', async () => {
+    expect(
+      await lintImports(
+        'packages/ui/src/components/drawer/pressable.tsx',
+        ['Pressable'],
+        gestureHandler,
+      ),
+    ).toEqual([]);
     const directory = 'src/frontend/appShell/sidebar/components';
-    const owner = directory + '/SidebarPressable.tsx';
-    expect(await lintImports(owner, ['Pressable'], gestureHandler)).toEqual([]);
-    expect(await lintImports(owner, ['FlatList'], gestureHandler)).toMatchObject([
-      { ruleId: 'no-restricted-imports' },
-    ]);
     for (const filePath of [
       ...productFiles,
+      directory + '/SidebarPressable.tsx',
       directory + '/SidebarFooter.tsx',
       directory + '/__tests__/SidebarFooter.test.tsx',
     ]) {
       expect(await lintImports(filePath, ['Pressable'], gestureHandler)).toContainEqual(
         expect.objectContaining({
           ruleId: 'no-restricted-imports',
-          message: expect.stringContaining('SidebarPressable'),
+          message: expect.stringContaining('Drawer.Button'),
         }),
       );
     }
@@ -1036,7 +1062,7 @@ describe('React Native UI imports', () => {
   const touchables = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
   const touchableErrors = touchables.map(
     (name) =>
-      `'${name}' import from '${gestureHandler}' is restricted. Use TactilePressable or Button from '@cherrystudio/ui/components', or react-native Pressable with Gesture Handler gestures.`,
+      `'${name}' import from '${gestureHandler}' is restricted. Use TactilePressable or Button from '@cherrystudio/ui/components'. Keep custom gestures inside CherryUI.`,
   );
 
   it.each(productFiles)('blocks Gesture Handler controls in %s', async (filePath) => {
@@ -1063,15 +1089,43 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
-    ['Gesture', 'GestureDetector'],
-    ['ScrollView', 'Gesture'],
-    ['Swipeable', 'Gesture'],
-  ])('allows Gesture Handler %s and %s in product code', async (...names) => {
-    const messages = await lintImports(
-      'src/frontend/components/fixture.tsx',
-      names,
-      gestureHandler,
+    ['react-native', 'View'],
+    ['react-native', 'Text'],
+    ['react-native', 'Pressable'],
+    ['react-native', 'StyleSheet'],
+    ['react-native', 'ScrollView'],
+    ['react-native-reanimated', 'useAnimatedStyle'],
+    ['react-native-reanimated', 'withTiming'],
+    ['react-native-webview', 'WebView'],
+    ['@legendapp/list/react-native', 'LegendList'],
+    ['@shopify/flash-list', 'FlashList'],
+    ['uniwind', 'useResolveClassNames'],
+    ['@cherrystudio/ui/utils', 'cn'],
+    [gestureHandler, 'Gesture'],
+    [gestureHandler, 'GestureDetector'],
+    [gestureHandler, 'Swipeable'],
+    [gestureHandler, 'ScrollView'],
+  ])('keeps %s value %s in CherryUI', async (source, name) => {
+    const code = `import { ${name} as NativeValue } from '${source}'; export {NativeValue};`;
+    const [product] = await eslint.lintText(code, {
+      filePath: 'src/frontend/components/fixture.tsx',
+    });
+    expect(product.messages).toMatchObject([{ ruleId: 'no-restricted-imports' }]);
+    const [component] = await eslint.lintText(code, {
+      filePath: 'packages/ui/src/components/fixture.tsx',
+    });
+    expect(component.messages).toEqual([]);
+  });
+
+  it.each([
+    ['react-native-reanimated', 'SharedValue'],
+    ['react-native-webview', 'WebView'],
+    ['@legendapp/list/react-native', 'LegendListRef'],
+  ])('allows native host types from %s', async (source, name) => {
+    const [result] = await eslint.lintText(
+      `import type { ${name} } from '${source}'; export type { ${name} };`,
+      { filePath: 'src/frontend/components/fixture.tsx' },
     );
-    expect(messages).toEqual([]);
+    expect(result.messages).toEqual([]);
   });
 });

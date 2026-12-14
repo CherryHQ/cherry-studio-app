@@ -13,26 +13,18 @@ const mockRenderMarkdown = jest.fn();
 let mockActions: Record<string, jest.Mock | undefined> = {};
 let mockAnswers = new Map<string, MessageListItem>();
 
-jest.mock('../../../../../../../../packages/ui/src/components/background-press', () => ({
-  get BackgroundPressExclusion() {
-    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/loading/spinner', () => ({
-  get Spinner() {
-    return jest.requireMock('@cherrystudio/ui/components').Spinner;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/shimmer-text', () => ({
-  get ShimmerText() {
-    return jest.requireMock('@cherrystudio/ui/components').ShimmerText;
-  },
-}));
-jest.mock('../../../../../../../../packages/ui/src/components/skeleton', () => ({
-  get Skeleton() {
-    return jest.requireMock('@cherrystudio/ui/components').Skeleton;
-  },
-}));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/shimmer-text', () =>
+  jest.requireActual('@test/cherry-ui').forward('ShimmerText'),
+);
+jest.mock('@test/cherry-ui/skeleton', () =>
+  jest.requireActual('@test/cherry-ui').forward('Skeleton'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -49,17 +41,17 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/reader', () => ({
+jest.mock('@test/cherry-ui/answer-reader', () => ({
   AnswerReader: () => null,
 }));
-jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/transcript', () => ({
+jest.mock('@test/cherry-ui/answer-transcript', () => ({
   AnswerTranscript: () => null,
 }));
-jest.mock('../../../../../../../../packages/ui/src/components/answer-carousel/navigation', () => ({
+jest.mock('@test/cherry-ui/answer-navigation', () => ({
   AnswerNavigation: () => null,
 }));
 
-jest.mock('../../../../../../../../packages/ui/src/materials/edge-guard', () => ({
+jest.mock('@test/cherry-ui/edge-guard', () => ({
   EdgeGuard: { FoldedCard: () => null },
 }));
 

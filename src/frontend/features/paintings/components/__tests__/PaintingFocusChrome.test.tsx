@@ -29,16 +29,12 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('@cherrystudio/app-icons/icons/arrow-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/presentation', () => () => null);
-jest.mock('../../../../../../packages/ui/src/components/menu', () => ({
-  get ActionMenu() {
-    return jest.requireMock('@cherrystudio/ui/components').ActionMenu;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/surface', () => ({
-  get Surface() {
-    return jest.requireMock('@cherrystudio/ui/components').Surface;
-  },
-}));
+jest.mock('@test/cherry-ui/menu', () =>
+  jest.requireActual('@test/cherry-ui').forward('ActionMenu'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');

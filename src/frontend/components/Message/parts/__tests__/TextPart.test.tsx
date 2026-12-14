@@ -10,11 +10,7 @@ import { splitTextReferences } from '../textReferences';
 
 type TextMessagePart = Extract<CherryMessagePart, { type: 'text' }>;
 
-jest.mock('../../../../../../packages/ui/src/components/image', () => ({
-  get Image() {
-    return jest.requireMock('@cherrystudio/ui/components').Image;
-  },
-}));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => ({
   InlineMention: jest.requireActual('@cherrystudio/ui/components').InlineMention,

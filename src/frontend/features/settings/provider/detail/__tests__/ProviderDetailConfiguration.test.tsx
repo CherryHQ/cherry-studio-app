@@ -54,26 +54,15 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (work: () => void) => work() }));
-jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock('../../../../../../../packages/ui/src/components/sortable', () => ({
-  get Sortable() {
-    return jest.requireMock('@cherrystudio/ui/components').Sortable;
-  },
-  get useSortableScrollController() {
-    return jest.requireMock('@cherrystudio/ui/components').useSortableScrollController;
-  },
-}));
-jest.mock('../../../../../../../packages/ui/src/components/scroll-interaction', () => ({
-  get ScrollInteractionBoundary() {
-    return jest.requireMock('@cherrystudio/ui/components').ScrollInteractionBoundary;
-  },
-}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/sortable', () =>
+  jest.requireActual('@test/cherry-ui').forward('Sortable', 'useSortableScrollController'),
+);
+jest.mock('@test/cherry-ui/scroll-interaction', () =>
+  jest.requireActual('@test/cherry-ui').forward('ScrollInteractionBoundary'),
+);
 
-jest.mock('../../../../../../../packages/ui/src/components/disclosure/disclosure-title', () => ({
+jest.mock('@test/cherry-ui/disclosure-title', () => ({
   DisclosureTitle: () => null,
 }));
 jest.mock('@cherrystudio/ui/components', () => {

@@ -15,11 +15,7 @@ const mockSetDraft = (next: SetStateAction<string>) => {
   mockDraft = typeof next === 'function' ? next(mockDraft) : next;
 };
 
-jest.mock('../../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 
 jest.mock('@cherrystudio/ui/components', () => ({
   ComposerNotice: jest.requireActual('@cherrystudio/ui/components').ComposerNotice,

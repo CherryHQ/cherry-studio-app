@@ -68,16 +68,8 @@ jest.mock('@/frontend/utils/openExternalUrl', () => ({
 }));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
-jest.mock('../../../../../../packages/ui/src/components/input', () => ({
-  get Input() {
-    return jest.requireMock('@cherrystudio/ui/components').Input;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/image', () => ({
-  get Image() {
-    return jest.requireMock('@cherrystudio/ui/components').Image;
-  },
-}));
+jest.mock('@test/cherry-ui/input', () => jest.requireActual('@test/cherry-ui').forward('Input'));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');

@@ -13,30 +13,15 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/minus', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/rotate-ccw', () => () => null);
-jest.mock('../../../../../packages/ui/src/components/bottom-sheet', () => ({
-  get BottomSheet() {
-    return jest.requireMock('@cherrystudio/ui/components').BottomSheet;
-  },
-}));
-jest.mock('../../../../../packages/ui/src/components/button', () => ({
-  get Button() {
-    return jest.requireMock('@cherrystudio/ui/components').Button;
-  },
-}));
-jest.mock('../../../../../packages/ui/src/components/slider', () => ({
-  get Slider() {
-    return jest.requireMock('@cherrystudio/ui/components').Slider;
-  },
-}));
-jest.mock('../../../../../packages/ui/src/components/disclosure', () => ({
-  get DisclosureChevron() {
-    return jest.requireMock('@cherrystudio/ui/components').DisclosureChevron;
-  },
-  get DisclosureContent() {
-    return jest.requireMock('@cherrystudio/ui/components').DisclosureContent;
-  },
-}));
-jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+jest.mock('@test/cherry-ui/bottom-sheet', () =>
+  jest.requireActual('@test/cherry-ui').forward('BottomSheet'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/slider', () => jest.requireActual('@test/cherry-ui').forward('Slider'));
+jest.mock('@test/cherry-ui/disclosure', () =>
+  jest.requireActual('@test/cherry-ui').forward('DisclosureChevron', 'DisclosureContent'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
   TactilePressable: jest.requireActual('react-native').Pressable,
 }));
 
@@ -50,6 +35,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     return Component;
   };
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ParameterSheet: jest.requireActual('@cherrystudio/ui/components').ParameterSheet,
     RatioPicker: jest.requireActual('@cherrystudio/ui/components').RatioPicker,
     BottomSheet: node('sheet'),

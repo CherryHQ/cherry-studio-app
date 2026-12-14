@@ -80,16 +80,12 @@ jest.mock('@/frontend/components/Message', () => {
     useMessageProcessTitle: () => 'process',
   };
 });
-jest.mock('../../../../../../packages/ui/src/components/section', () => ({
-  get Section() {
-    return jest.requireMock('@cherrystudio/ui/components').Section;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/input/input', () => ({
-  get Input() {
-    return jest.requireMock('@cherrystudio/ui/components').Input;
-  },
-}));
+jest.mock('@test/cherry-ui/section', () =>
+  jest.requireActual('@test/cherry-ui').forward('Section'),
+);
+jest.mock('@test/cherry-ui/input-root', () =>
+  jest.requireActual('@test/cherry-ui').forward('Input'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => ({
   FormPage: jest.requireActual('@cherrystudio/ui/components').FormPage,

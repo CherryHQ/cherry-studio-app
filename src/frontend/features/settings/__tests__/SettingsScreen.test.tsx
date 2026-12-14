@@ -56,11 +56,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => mockInsets,
 }));
 
-jest.mock('../../../../../packages/ui/src/components/image', () => ({
-  get Image() {
-    return jest.requireMock('@cherrystudio/ui/components').Image;
-  },
-}));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');

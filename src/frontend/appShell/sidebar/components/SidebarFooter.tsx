@@ -92,7 +92,6 @@ export function SidebarFooter({
               onPress={selection.requestDelete}
               variant="dock"
               keepContrast
-
               testID="sidebar-delete-selected"
             >
               {isDeleting ? (
@@ -133,7 +132,6 @@ function SidebarFooterSettingsButton({
         disabled={disabled}
         onPress={onPress}
         variant="dock"
-
         testID="sidebar-settings"
       >
         <Drawer.Glyph icon={SettingsIcon} />
@@ -297,7 +295,6 @@ function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () 
         disabled={disabled}
         onPress={onPress}
         variant="dock"
-
         testID="sidebar-new-chat"
       >
         <Drawer.Glyph icon={NewConversationIcon} />

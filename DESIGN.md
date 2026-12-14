@@ -39,10 +39,12 @@ product.css                47 Cherry product semantics
         ↓
 native.css                 Generated. Never edit by hand.
         ↓
-components                 className="bg-card text-foreground"  or  useThemeColor('primary')
+CherryUI internals         className="bg-card text-foreground"  or  useThemeColor('primary')
 ```
 
-Two ways to take a colour, and only two:
+In `src`, select a semantic component role or supply content through a slot. The component in
+`packages/ui` chooses the visual treatment, including contrast, pressed state and platform
+fallbacks. Apply the following color rules inside the owner.
 
 - Prefer `className`: `bg-card`, `text-muted-foreground`, `border-border-strong`, `bg-primary/10`.
 - Use the hook when a colour must be passed as a value to a native prop (`ActivityIndicator color`, Skia, `@expo/ui` `Image color`, `Stack.Screen` options):
@@ -74,7 +76,7 @@ There is no fifth. A new literal must state in its commit which case it falls un
 | Case | Examples | Why a token cannot serve |
 |---|---|---|
 | **Chrome over uncontrolled content** | Image viewer, camera preview, thumbnail badges | The backdrop is a photo — neither a light nor a dark surface. `--constant-black` / `--constant-white` already cover this; **use them instead of adding more** |
-| **Artwork** | `logoPalette.ts`, curated artwork/theme palettes | Its colors encode relationships with each other, not semantic UI roles; changing one breaks the image (still paired with light/dark readability checks) |
+| **Artwork** | `logo-palette.ts`, curated artwork/theme palettes | Its colors encode relationships with each other, not semantic UI roles; changing one breaks the image (still paired with light/dark readability checks) |
 | **Upstream of the tokens** | Palette generation from a seed, such as the generated background in `brand-fallback.ts` (its foreground uses constant tokens) | Its output *is* the colour decision; reading a token back would be a cycle |
 | **Outside the render tree** | `LoggerService` `%c` console styles, build scripts | Never passes through uniwind |
 
@@ -262,7 +264,7 @@ Direct manipulations (sheet/drawer drags, keyboard progress) track displacement 
   spacing (`KeyboardSpacer`). When product content must reflow or clip to a measured boundary,
   explain the constraint on the individual animated property.
 - Use `Button` for actions and `TactilePressable` for custom targets. Sidebar controls use
-  `SidebarPressable` so the drawer pan can cancel pending taps.
+  `Drawer.Button` so the drawer pan can cancel pending taps.
 - Run animations on the UI or GPU thread (`>= 60fps`, scaling natively to `90Hz / 120Hz+` without fixed caps).
 - Never start entrances from `scale(0)` (enter from `~0.9–0.96` with `opacity: 0`), and never slide peer tabs (preserve spatial equality).
 - Document custom non-shared motion treatments (purpose, trigger, owner, interruption, reduced-motion result) beside the owning component.

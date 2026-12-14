@@ -5,7 +5,11 @@ components and the mobile WebP runtime for the desktop UI icon set.
 
 ## Public UI entry points
 
-Feature code supplies data, actions, and content. Choose the entry point that owns the presentation.
+Feature code supplies data, actions, ordered content and constraints measured by native hosts.
+Choose the entry point that owns the presentation. The package implements the variants, gesture
+arbitration, visual feedback and accessible fallbacks. Examples using native views, style props
+or material tuning below describe implementation inside the package. Product screens compose
+the exported controls and layouts. See [UI Development](../../docs/guides/ui-development.md).
 
 | Under `packages/ui/src/` | Import path | Responsibility |
 | --- | --- | --- |

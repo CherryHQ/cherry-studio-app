@@ -325,11 +325,15 @@ caller when multiple rows need to subscribe to the same action.
 
 `pnpm lint` checks UI, motion, and haptics in product code under `src/`.
 
-- Use `LegendList` from `@legendapp/list/react-native` for lists and `FlashList` from
-  `@shopify/flash-list` for grids. Product code cannot import either native `FlatList`.
-- Use Gesture Handler for drags. `PanResponder` is blocked in both product code and CherryUI.
-  Only `SidebarPressable` may import Gesture Handler’s `Pressable` in product code so the drawer
-  pan can cancel sidebar taps. Use CherryUI haptics on commit instead of importing `expo-haptics`.
+- `cherry-ui/no-presentation-props` checks JSX attributes and simple local spreads. Choose
+  `Typography` roles, `ContentStack`, `Inline`, layout metrics, named button touch targets and
+  controlled component variants. Move new style, motion or sizing decisions into CherryUI.
+  Pass measured host constraints through typed props. A native ref type, a line limit and
+  an input's valid range can remain with the caller.
+- Import native views, lists, WebView, gesture handlers and animation implementations in
+  CherryUI. Product code may refer to a host type such as `SharedValue` or `LegendListRef`
+  with `import type`. For drawer actions use `Drawer.Button` so a drag can cancel the tap.
+  Trigger CherryUI haptics on commit.
 - Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. ESLint blocks
   `Image` from `react-native` and `expo-image`, and both display types from `expo-image`. Only
   `src/backend/services/file/filePreviewStorage.ts` may import Expo's `Image` for bounded decoding
@@ -352,12 +356,11 @@ caller when multiple rows need to subscribe to the same action.
   Percentage and viewport bounds can use brackets. Fixed `px`, `rem`, and `em` lengths are
   rejected even inside calculations.
 - `cherry-ui/no-static-inline-style` checks product layout literals, continuous corners and
-  tabular numbers in style props and style sheets. Use `className` and `contentContainerClassName`.
-  Keep measured values, animated styles and shared layout calculations in JavaScript.
+  tabular numbers in style props and style sheets. Keep styling in the owning CherryUI component.
 - `cherry-ui/no-raw-black-white` checks product and CherryUI color utilities. Prefer semantic
   colors or `constant-black` and `constant-white` over uncontrolled backgrounds.
-- Use `useSafeAreaInsets()` from `react-native-safe-area-context` with layout classes or styles.
-  Product code cannot import `SafeAreaView` from either React Native or the safe-area package.
+- Give the owning CherryUI layout the host's safe area once. Product code cannot import
+  `SafeAreaView` from either React Native or the safe-area package.
 - `cherry-ui/no-numeric-border-radius` checks style literals and local numeric constants in `src/app`, `src/frontend`, and
   `packages/ui/src`. It covers `borderRadius`, all four physical corners (such as
   `borderTopLeftRadius`), and all four logical corners (such as `borderStartEndRadius`).

@@ -89,7 +89,6 @@ function RendererPageView({ html, onReset }: { html: string; onReset: () => void
       setSupportMultipleWindows={false}
       sharedCookiesEnabled={false}
       source={source}
-
       thirdPartyCookiesEnabled={false}
     />
   );

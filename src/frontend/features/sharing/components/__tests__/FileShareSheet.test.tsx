@@ -8,16 +8,10 @@ import { FileShareSheet } from '../FileShareSheet';
 
 let mockConvertFormat: string | undefined;
 
-jest.mock('../../../../../../packages/ui/src/components/card-stack', () => ({
-  get CardStack() {
-    return jest.requireMock('@cherrystudio/ui/components').CardStack;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/image', () => ({
-  get Image() {
-    return jest.requireMock('@cherrystudio/ui/components').Image;
-  },
-}));
+jest.mock('@test/cherry-ui/card-stack', () =>
+  jest.requireActual('@test/cherry-ui').forward('CardStack'),
+);
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => ({
   ExportPreview: {

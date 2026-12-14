@@ -45,23 +45,23 @@ let mockShellState = {
   shellMode: 'vertical-rail' as 'compact-dock' | 'vertical-rail' | 'wide-rail',
 };
 
-jest.mock('../../../../../packages/ui/src/components/surface', () => {
+jest.mock('@test/cherry-ui/surface', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
 });
-jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
   TactilePressable: 'TactilePressable',
 }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children: ReactNode }) => children,
 }));
-jest.mock('../../../../../packages/ui/src/components/bottom-tab-bar', () => ({
+jest.mock('@test/cherry-ui/bottom-tab-bar', () => ({
   BottomTabBar: () => null,
 }));
-jest.mock('../../../../../packages/ui/src/materials/edge-scrim', () => ({ EdgeScrim: () => null }));
+jest.mock('@test/cherry-ui/edge-scrim', () => ({ EdgeScrim: () => null }));
 
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {

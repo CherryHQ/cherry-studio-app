@@ -265,11 +265,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         <Inline gap="group">
           <PluginIcon glyph={TerminalIcon} size="large" />
           <ContentStack gap="tight" size="remaining">
-            <Typography.SectionTitle
-              accessibilityRole="header"
-
-              numberOfLines={1}
-            >
+            <Typography.SectionTitle accessibilityRole="header" numberOfLines={1}>
               {profile?.name ?? t('ssh.title')}
             </Typography.SectionTitle>
             <Typography.Description>

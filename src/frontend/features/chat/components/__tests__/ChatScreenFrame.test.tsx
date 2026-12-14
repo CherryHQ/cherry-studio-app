@@ -24,7 +24,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../../../../packages/ui/src/layout/reading-frame', () => ({
+jest.mock('@test/cherry-ui/reading-frame', () => ({
   ReadingFrame: ({ children }: { children?: ReactNode }) => children,
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({

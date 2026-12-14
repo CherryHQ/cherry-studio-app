@@ -172,16 +172,12 @@ jest.mock('@legendapp/list/keyboard', () => {
   };
 });
 
-jest.mock('../../../../../../packages/ui/src/components/scroll-interaction', () => ({
-  get ScrollInteractionBoundary() {
-    return jest.requireMock('@cherrystudio/ui/components').ScrollInteractionBoundary;
-  },
-}));
-jest.mock('../../../../../../packages/ui/src/components/scroll-to-bottom-button', () => ({
-  get ScrollToBottomButton() {
-    return jest.requireMock('@cherrystudio/ui/components').ScrollToBottomButton;
-  },
-}));
+jest.mock('@test/cherry-ui/scroll-interaction', () =>
+  jest.requireActual('@test/cherry-ui').forward('ScrollInteractionBoundary'),
+);
+jest.mock('@test/cherry-ui/scroll-to-bottom-button', () =>
+  jest.requireActual('@test/cherry-ui').forward('ScrollToBottomButton'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => ({
   WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,

@@ -27,11 +27,7 @@ jest.mock('@cherrystudio/ui/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 
-jest.mock('../../../../../../packages/ui/src/components/chip', () => ({
-  get Chip() {
-    return jest.requireMock('@cherrystudio/ui/components').Chip;
-  },
-}));
+jest.mock('@test/cherry-ui/chip', () => jest.requireActual('@test/cherry-ui').forward('Chip'));
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');

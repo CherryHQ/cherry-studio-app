@@ -58,9 +58,7 @@ export function DockRail<Id extends string>({
       />
       <NavDragStatusPill
         status={drag?.status}
-
         pillTestID="vertical-rail-status-pill"
-
         style={{ bottom: bottomPadding + 8, position: 'absolute', right: railWidth + 10 }}
       />
       <Animated.View
@@ -81,10 +79,8 @@ export function DockRail<Id extends string>({
           >
             <NavTabStrip
               {...tabs}
-
               foregroundColor={foregroundColor}
               mutedForegroundColor={mutedForegroundColor}
-
               orientation="vertical"
             />
           </View>

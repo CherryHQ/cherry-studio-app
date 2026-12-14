@@ -76,7 +76,6 @@ export function HtmlCaptureSurface({ request }: { request: HtmlCaptureRequest })
         nativeLayout.current = nativeEvent.layout;
         prepareLayout();
       }}
-
       ref={webView}
       allowFileAccess={false}
       allowFileAccessFromFileURLs={false}
@@ -139,7 +138,6 @@ export function HtmlCaptureSurface({ request }: { request: HtmlCaptureRequest })
       setSupportMultipleWindows={false}
       sharedCookiesEnabled={false}
       source={htmlSource}
-
       thirdPartyCookiesEnabled={false}
     />
   );
