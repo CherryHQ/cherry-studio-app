@@ -3,6 +3,7 @@ export {
   useChatHeaderHeight,
   useReportChatHeaderHeight,
 } from './ChatDockLayout';
+export { FormPage, type FormPageProps } from './FormPage';
 export {
   FormContentFrame,
   ReadingContentFrame,
