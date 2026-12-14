@@ -132,6 +132,14 @@ imports here remain available alongside the dedicated entry points below.
 | Edit pinned and overflow toolbar actions with a live preview and accessible reordering | `ActionEditor` |
 | Scroll focused fields into view, pin actions or reorder fields without losing the native scroll host | `FormPage` |
 | Scroll sheet sections, long descriptions, option rows or forms under the existing header | `SheetContent` |
+| Frame an embedded native document or an offscreen rendering surface | `WebSurface` |
+| Size and zoom image pages or hand a single oversized page to the host viewer | `ImagePages` |
+| Open a numbered web result, group site marks and fall back to initials | `Citation` |
+| Render a named text attachment in message copy | `InlineMention` |
+| Announce an inline or full-width activity boundary in a conversation | `TranscriptMarker` |
+| Present live task status, a saved result or wrapped progress heading | `TaskCard` |
+| Read formatted, plain or horizontally scrolling source files and bounded inline previews | `DocumentReader` |
+| Announce a read-only composer, size limit, failed run or retry | `ComposerNotice` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -203,6 +211,8 @@ for measurements and native styles.
 | Suspend off-screen streaming content and keep reading position across disclosures | `MessageListLiveTailProvider`, `useMessageListLiveTailVisible`, `useMessageListDisclosureToggle` |
 | Keep a mounted overlay hidden from touch and accessibility, or constrain absolute children to side safe areas | `OverlayLayer`, `SideSafeFrame` |
 | Share reserved space below the header with the active playback overlay | `PlaybackInsetProvider`, `usePlaybackInset` |
+| Balance an unpaged image beneath a native header or pane toolbar | `useImageBalanceInset` |
+| Track the composer keyboard, native field focus and picker handoff | `useComposerPresentation` |
 
 ## Motion
 

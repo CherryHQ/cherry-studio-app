@@ -35,10 +35,15 @@ export function BackgroundPressArea({
 }
 
 /** A control with its own taps, menus or scrolling is not a background target. */
-export function BackgroundPressExclusion(props: ViewProps) {
+export function BackgroundPressExclusion({
+  fullWidth,
+  className,
+  ...props
+}: ViewProps & { fullWidth?: boolean }) {
   return (
     <BackgroundPressAdapter
       {...props}
+      className={fullWidth ? cn('w-full', className) : className}
       accessible={false}
       enabled={false}
       mode="exclusion"

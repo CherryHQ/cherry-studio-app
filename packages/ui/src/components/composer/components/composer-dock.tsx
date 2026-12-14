@@ -19,6 +19,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import {
   composerHorizontalScreenInset,
   getComposerBottomPadding,
@@ -56,6 +57,7 @@ export type ComposerDockBackgroundClassName = keyof typeof DOCK_FADE_SURFACES;
 
 export type ComposerDockProps = PropsWithChildren<{
   /** Paints a solid floor below the compact composer with a short soft fade into its bottom edge. */
+  surface?: 'conversation' | 'page';
   backgroundClassName?: ComposerDockBackgroundClassName;
   containerRef?: RefObject<ViewInstance | null>;
   /** Expandable overlays publish contentInset instead of reserving parent flow space. */
@@ -73,7 +75,8 @@ export type ComposerDockProps = PropsWithChildren<{
 }>;
 
 export function ComposerDock({
-  backgroundClassName,
+  surface,
+  backgroundClassName: backgroundOverride,
   children,
   containerRef,
   extraBottomOffset = 0,
@@ -84,6 +87,13 @@ export function ComposerDock({
   onLayout,
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
+  const backgroundClassName =
+    backgroundOverride ??
+    (!surface || supportsLiquidGlass()
+      ? undefined
+      : surface === 'conversation'
+        ? 'bg-chat-background'
+        : 'bg-background');
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const keyboardOffset = getComposerKeyboardStickyOffset(bottom);
   const bottomPadding = getComposerBottomPadding(bottom);
@@ -356,5 +366,19 @@ export function ComposerClearance({
     <Animated.View className={clearanceClasses[layout]} style={style}>
       {children}
     </Animated.View>
+  );
+}
+
+/** Continue a sheet's dark surface behind the composer without obscuring its expansion. */
+export function ComposerSheetBackdrop() {
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View
+      className="absolute -inset-x-4 top-6 bg-background dark:bg-popover"
+      pointerEvents="none"
+      style={{ bottom: -getComposerBottomPadding(bottom) }}
+    >
+      <View className="absolute inset-0 dark:bg-secondary" />
+    </View>
   );
 }

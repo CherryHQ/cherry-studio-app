@@ -155,6 +155,7 @@
     "react-native-reanimated": "*",
     "react-native-safe-area-context": "*",
     "react-native-streamdown": "*",
+    "react-native-webview": "*",
     "react-native-worklets": "*",
     "uniwind": "*",
     "react-native-svg": "*"

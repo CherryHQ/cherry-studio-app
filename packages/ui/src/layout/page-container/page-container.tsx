@@ -11,7 +11,16 @@ export const PAGE_GUTTER_CLASSES = {
   wide: 'px-6',
 } as const satisfies Record<PageGutter, string>;
 
+const safeAreas = {
+  bottom: 'pb-safe',
+  sides: 'px-safe',
+  sidesAndBottom: 'px-safe pb-safe',
+  all: 'px-safe pt-safe pb-safe',
+};
+
 export function PageContainer({
+  clip,
+  safeArea,
   className,
   flex,
   gutter = 'default',
@@ -25,6 +34,8 @@ export function PageContainer({
       className={cn(
         PAGE_GUTTER_CLASSES[gutter],
         flex && 'flex-1',
+        clip && 'overflow-hidden',
+        safeArea && safeAreas[safeArea],
         surface === 'background' && 'bg-background',
         surface === 'card' && 'bg-card',
         maxWidth === 'full' ? 'w-full' : maxWidth && `mx-auto ${CONTENT_WIDTH_CLASSES[maxWidth]}`,

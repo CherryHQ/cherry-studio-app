@@ -3,6 +3,8 @@ import {
   AttachmentImage,
   Button,
   FilePlaceholder,
+  ImagePages,
+  WebSurface,
   GenerationFrame,
   ImageGenerationLoader,
   type ImageAnnotation,
@@ -93,5 +95,40 @@ export const External: Story = {
     <View className="h-96">
       <OverflowGuide title="Local preview unavailable" hint="Open in another application" />
     </View>
+  ),
+};
+
+export const Pages: Story = {
+  render: () => (
+    <ImagePages
+      images={[{ uri: image, width: 960, height: 640, label: 'Landscape' }]}
+      width={320}
+      onError={fn()}
+      renderLongImage={() => null}
+    />
+  ),
+};
+export const DiagramPreview: Story = {
+  render: () => (
+    <WebSurface.DiagramPreview
+      accessibilityLabel="Diagram"
+      accessibilityHint="Open in viewer"
+      title="Flow"
+      onPress={fn()}
+      loadingLabel="Rendering"
+      action={
+        <Button size="sm" onPress={fn()} variant="ghost">
+          Copy
+        </Button>
+      }
+    >
+      <WebSurface
+        surface="transparent"
+        javaScriptEnabled={false}
+        source={{
+          html: '<meta name="viewport" content="width=device-width"><p style="text-align:center;color:#777">Plan → Review → Done</p>',
+        }}
+      />
+    </WebSurface.DiagramPreview>
   ),
 };

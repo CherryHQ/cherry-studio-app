@@ -20,7 +20,7 @@ import {
 } from './composer-accessories';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
-import { ComposerClearance, ComposerDock } from './composer-dock';
+import { ComposerClearance, ComposerDock, ComposerSheetBackdrop } from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
@@ -164,6 +164,7 @@ export const Composer = Object.assign(ComposerRoot, {
   Collapsible: ComposerCollapsible,
   Dock: ComposerDock,
   Clearance: ComposerClearance,
+  SheetBackdrop: ComposerSheetBackdrop,
   Editor: ComposerEditor,
   EditorAccessories: ComposerEditorAccessories,
   EditorLeading: ComposerEditorLeading,
