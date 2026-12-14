@@ -1,4 +1,4 @@
-import { BlurView } from 'expo-blur';
+import { BlurBackdrop } from '@cherrystudio/ui/materials';
 import type { RefObject } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
 import { useUniwind } from 'uniwind';
@@ -14,10 +14,11 @@ export function ModelPickerBackdrop({ blurTarget, variant }: ModelPickerBackdrop
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <BlurView
+      <BlurBackdrop
         blurMethod="dimezisBlurViewSdk31Plus"
         blurTarget={blurTarget}
         intensity={variant === 'rail' ? 30 : 40}
+        pointerEvents="auto"
         style={StyleSheet.absoluteFill}
         tint={theme === 'dark' ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterialLight'}
       />

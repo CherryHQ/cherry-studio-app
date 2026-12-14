@@ -12,10 +12,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useComposerExpansion: () => null,
 }));
 
-jest.mock('expo-blur', () => ({
-  BlurTargetView: ({ children }: { children?: ReactNode }) => children,
-}));
-
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
   return {

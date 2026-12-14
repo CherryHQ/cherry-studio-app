@@ -790,7 +790,7 @@ function RatioStrip({
               className={
                 isSelected
                   ? 'items-center gap-1 rounded-xl border-2 border-border-selected bg-secondary px-2 py-2 active:opacity-70'
-                  : 'items-center gap-1 rounded-xl border border-border p-[9px] active:opacity-70'
+                  : 'items-center gap-1 rounded-xl border border-border p-2.5 active:opacity-70'
               }
               key={option}
               onPress={() => onSelect(option)}

@@ -9,7 +9,7 @@ import {
   Surface,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { duration, easing, spring } from '@cherrystudio/ui/motion';
+import { duration, easing, spring, useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { useIsFocused } from 'expo-router';
 import { use, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,7 +49,6 @@ import {
 } from '@/frontend/components/Message';
 import { queryKeys, useQuery } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
-import { useBreathingOpacity } from '@/frontend/hooks/useBreathingOpacity';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import type { ChatArtifactsHandleDock } from '@/shared/data/cache/cacheSchemas';
 import { desktopTaskPipTargetKey } from '@/shared/utils/desktopTaskPipModel';

@@ -6,8 +6,8 @@ import {
   type ComposerInputProps,
   useComposerExpansion,
 } from '@cherrystudio/ui/components';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import MaskedView from '@react-native-masked-view/masked-view';
-import { LinearGradient } from 'expo-linear-gradient';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -518,11 +518,12 @@ function FadingModelLabel({ label, naturalWidth }: { label: string; naturalWidth
       {shouldFade ? (
         <MaskedView
           maskElement={
-            <LinearGradient
+            <EdgeScrim
               colors={[foreground, foreground, 'transparent']}
               end={{ x: 1, y: 0.5 }}
               locations={[0, Math.max(0, 1 - 16 / width), 1]}
               start={{ x: 0, y: 0.5 }}
+              pointerEvents="auto"
               style={StyleSheet.absoluteFill}
             />
           }

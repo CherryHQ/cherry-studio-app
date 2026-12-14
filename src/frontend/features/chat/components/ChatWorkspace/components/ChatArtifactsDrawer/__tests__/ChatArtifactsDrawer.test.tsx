@@ -79,12 +79,6 @@ jest.mock('@/frontend/components/FileEntryPreview', () => {
     useResolvedFile: (id: string) => mockResolveFile(id),
   };
 });
-jest.mock('@/frontend/hooks/useBreathingOpacity', () => ({
-  useBreathingOpacity: (options: object) => {
-    mockBreathing(options);
-    return { get: () => 0.28 };
-  },
-}));
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: (back: () => void, enabled: boolean) => {
@@ -124,6 +118,10 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { base: 250, fast: 200 },
   easing: { inOut: 'inOut', settle: 'settle' },
   spring: { settle: {} },
+  useBreathingOpacity: (options: object) => {
+    mockBreathing(options);
+    return { get: () => 0.28 };
+  },
 }));
 jest.mock('@cherrystudio/app-icons/icons/box', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);

@@ -21,12 +21,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('expo-linear-gradient', () => {
-  const React = jest.requireActual('react');
-  return {
-    LinearGradient: (props: object) => React.createElement('LinearGradient', props),
-  };
-});
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
   useThemeColor: () => mockUseThemeColor(),
@@ -127,7 +122,7 @@ describe('ChatTranscriptEdgeScrims', () => {
       opacity: 1,
     });
 
-    const gradients = renderer!.root.findAllByType('LinearGradient' as never);
+    const gradients = renderer!.root.findAllByType('EdgeScrim' as never);
     expect(gradients).toHaveLength(2);
     expect(gradients[0].props.colors).toEqual([
       '#f9f9f9',
@@ -167,7 +162,7 @@ describe('ChatTranscriptEdgeScrims', () => {
       opacity: 0,
     });
 
-    const gradients = renderer!.root.findAllByType('LinearGradient' as never);
+    const gradients = renderer!.root.findAllByType('EdgeScrim' as never);
     expect(gradients[0].props.colors).toEqual([
       '#000000',
       '#000000',

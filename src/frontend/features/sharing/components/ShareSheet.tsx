@@ -1,7 +1,6 @@
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
 import { BottomSheet, Button, ProgressiveBlur } from '@cherrystudio/ui/components';
-import { BlurTargetView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
+import { BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materials';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
@@ -97,9 +96,10 @@ export function ShareSheet({
                 edge="bottom"
                 iosBands={SHARE_SHEET_IOS_BLUR_BANDS}
               />
-              <LinearGradient
+              <EdgeScrim
                 colors={[clearSurface ?? 'transparent', surface, surface]}
                 locations={[0, 0.72, 1]}
+                pointerEvents="auto"
                 style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
               />
             </View>

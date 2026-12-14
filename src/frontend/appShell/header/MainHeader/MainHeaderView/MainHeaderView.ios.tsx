@@ -1,6 +1,6 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { ProgressiveBlur } from '@cherrystudio/ui/components';
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { Stack, useIsPreview } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -134,7 +134,7 @@ function LegacyHeaderBackground() {
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <ProgressiveBlur edge="top" iosBands={LEGACY_HEADER_BLUR_BANDS} />
-      <LinearGradient
+      <EdgeScrim
         colors={[cardTint ?? 'transparent', cardTint ?? 'transparent', cardClear ?? 'transparent']}
         locations={[0, 0.62, 1]}
         pointerEvents="none"

@@ -4,7 +4,7 @@ import {
   Button,
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -69,7 +69,7 @@ function ActiveChatShareSelectionControls() {
       onLayout={({ nativeEvent }) => onHeightChange(nativeEvent.layout.height)}
       style={{ paddingBottom: Math.max(bottom, 12) }}
     >
-      <LinearGradient
+      <EdgeScrim
         colors={[clearBackground ?? 'transparent', background, background]}
         locations={[0, 0.38, 1]}
         pointerEvents="none"
@@ -158,7 +158,7 @@ function ActiveMessageSelection({
         {selected ? (
           <View
             pointerEvents="none"
-            className={`absolute inset-0 bg-secondary ${!previousSelected ? 'rounded-t-[22px]' : ''} ${!nextSelected ? 'rounded-b-[22px]' : ''}`}
+            className={`absolute inset-0 bg-secondary ${!previousSelected ? 'rounded-t-4xl' : ''} ${!nextSelected ? 'rounded-b-4xl' : ''}`}
           />
         ) : null}
         <BackgroundPressExclusion
@@ -213,13 +213,15 @@ function SelectionExcerptFade({ selected }: { selected: boolean }) {
   const { backgroundColor: clearSelection } = useResolveClassNames('bg-secondary/0');
   return (
     <View pointerEvents="none" className="absolute right-0 bottom-0 left-0 h-14">
-      <LinearGradient
+      <EdgeScrim
         colors={[clearBackground ?? 'transparent', background]}
+        pointerEvents="auto"
         style={StyleSheet.absoluteFill}
       />
       {selected ? (
-        <LinearGradient
+        <EdgeScrim
           colors={[clearSelection ?? 'transparent', selection]}
+          pointerEvents="auto"
           style={StyleSheet.absoluteFill}
         />
       ) : null}

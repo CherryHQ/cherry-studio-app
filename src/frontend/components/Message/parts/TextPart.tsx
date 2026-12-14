@@ -1,7 +1,7 @@
-import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/components';
+import { AnchoredInfoPopover, Image, type InfoPopoverAnchor } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Text, useWindowDimensions } from 'react-native';
+import { Text, useWindowDimensions } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import pluginInlineIcons from '@/assets/plugins/inline-icons.json';
@@ -103,12 +103,10 @@ function PlainTextWithMentions({
               <Image
                 accessible={false}
                 accessibilityIgnoresInvertColors
+                contentFit="cover"
                 source={{ uri: `data:image/png;base64,${icon.base64}` }}
-                style={{
-                  width: iconSize,
-                  height: iconSize,
-                  tintColor: icon.tint ? color : undefined,
-                }}
+                style={{ width: iconSize, height: iconSize }}
+                tintColor={icon.tint ? color : undefined}
               />
               {'\u2009'}
               {segment.text}

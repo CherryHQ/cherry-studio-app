@@ -89,12 +89,6 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('expo-image', () => {
-  const { View: MockView } = jest.requireActual('react-native');
-
-  return { Image: (props: Record<string, unknown>) => <MockView {...props} /> };
-});
-
 jest.mock('@/frontend/components/MarkdownText', () => {
   const { View: MockView } = jest.requireActual('react-native');
 
