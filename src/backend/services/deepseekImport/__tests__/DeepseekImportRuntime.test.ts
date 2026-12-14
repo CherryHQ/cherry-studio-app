@@ -600,3 +600,66 @@ test('counts mixed corrupt and assistant-only conversations accurately when impo
     warnSpy.mockRestore();
   }
 });
+
+test('keeps phase write when a message-bearing conversation fails second-pass read alongside an empty conversation', async () => {
+  const warnSpy = jest.spyOn(loggerService, 'warn');
+  mockConversations.set('chat_sessions/second.json', {
+    id: 'second',
+    title: 'Empty conversation',
+    current_message_id: null,
+    inserted_at: '2026-11-01T00:00:00Z',
+    messages: [],
+  });
+  let firstReadCount = 0;
+  const archiveModule = jest.requireMock('../deepseekArchive') as {
+    readDeepseekJson: (file: { uri: string }) => Promise<unknown>;
+  };
+  const originalRead = archiveModule.readDeepseekJson;
+  archiveModule.readDeepseekJson = async (file: { uri: string }) => {
+    if (file.uri.endsWith('chat_sessions/first.json')) {
+      firstReadCount += 1;
+      if (firstReadCount === 2) {
+        throw new DeepseekImportError('invalid', { reasonCode: 'missing-file' });
+      }
+    }
+    return originalRead(file);
+  };
+  try {
+    await expect(
+      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+    ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'missing-file' });
+    expect(warnSpy).toHaveBeenCalledWith(
+      'DeepSeek import failed',
+      expect.objectContaining({
+        phase: 'write',
+        code: 'invalid',
+        reasonCode: 'missing-file',
+      }),
+    );
+  } finally {
+    archiveModule.readDeepseekJson = originalRead;
+    warnSpy.mockRestore();
+  }
+});
+
+test('fails fast with expired-link when signed URL expires before HTTP 429 Retry-After completes', async () => {
+  const defaultImporter = new DeepseekImportRuntime(db.dbService, {
+    get: async () => null,
+  } as unknown as PreferenceService);
+  const expiresSoon = Math.floor(Date.now() / 1000) + 20;
+  const signedUrl = `https://cdn.deepseek.com/export.zip?Expires=${expiresSoon}`;
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValueOnce(new FileDownloadError('download', 429, undefined, 45_000));
+  try {
+    await expect(
+      defaultImporter.importFromUrl(signedUrl, {
+        signal: new AbortController().signal,
+        onProgress: () => {},
+      }),
+    ).rejects.toMatchObject({ code: 'expired-link' });
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+  } finally {
+    await defaultImporter.dispose();
+  }
+});

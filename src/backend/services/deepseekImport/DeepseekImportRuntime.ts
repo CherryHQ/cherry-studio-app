@@ -185,7 +185,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
       );
       phase = 'conversation';
       const slice = createTimeSlice(signal);
-      const readable: DeepseekArchiveConversation[] = [];
+      const readable: { item: DeepseekArchiveConversation; hadMessages: boolean }[] = [];
       let hasReadableConversation = false;
       let hasMessages = false;
       for (const item of conversations) {
@@ -205,7 +205,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
           }
           hasMessages = true;
         }
-        readable.push(item);
+        readable.push({ item, hadMessages: conversation.messages.length > 0 });
         for (const message of conversation.messages) {
           for (const fragment of message.fragments) {
             if (fragment.type !== 'FILE') continue;
@@ -265,20 +265,22 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         let sessions = 0;
         let messages = 0;
         let completed = 0;
-        let writeReadFailed = 0;
+        let writeReadFailedWithMessages = 0;
         const writeReadReasons = new Map<ConversationReadReason, number>();
-        for (const item of readable) {
+        for (const { item, hadMessages } of readable) {
           await slice();
           const readResult = await this.readConversation(
             files.get(`chat_sessions/${item.id}.json`),
           );
           progress({ phase: 'importing', completed: ++completed, total: readable.length });
           if (!readResult.ok) {
-            writeReadFailed += 1;
-            writeReadReasons.set(
-              readResult.reason,
-              (writeReadReasons.get(readResult.reason) ?? 0) + 1,
-            );
+            if (hadMessages) {
+              writeReadFailedWithMessages += 1;
+              writeReadReasons.set(
+                readResult.reason,
+                (writeReadReasons.get(readResult.reason) ?? 0) + 1,
+              );
+            }
             recordSkip(readResult.reason);
             continue;
           }
@@ -325,7 +327,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         }
         signal.throwIfAborted();
         if (messages === 0) {
-          if (writeReadFailed > 0 && sessions === 0) {
+          if (writeReadFailedWithMessages > 0) {
             const dominantWriteReason = dominantSkipReason(writeReadReasons);
             if (dominantWriteReason === 'too-large' && writeReadReasons.size === 1) {
               throw new DeepseekImportError('too-large', { reasonCode: 'too-large' });
@@ -426,8 +428,11 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
         if (delayMs === null) {
           throw error;
         }
+        // Fail fast with expired-link if the signed URL will expire before the retry runs.
+        parseDeepseekExportUrl(url, Date.now() + delayMs);
         progress({ phase: 'downloading', completed: 0, total: null });
         await sleepAbortable(delayMs, signal);
+        parseDeepseekExportUrl(url);
       }
     }
   }
