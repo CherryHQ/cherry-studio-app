@@ -64,10 +64,17 @@ export type MarkdownSelectionAction = {
   onPress: (selectedText: string) => void;
 };
 
-export type MarkdownBlockRenderer = (block: {
+export type MarkdownBlockRenderer = ((block: {
+  /** Stable per-language fence ordinal within this Markdown body. */
+  blockKey: string;
   source: string;
+  /** Only the active, unfinished fence streams. Earlier blocks are already settled. */
+  isStreaming: boolean;
   fallback: ReactElement;
-}) => ReactNode;
+}) => ReactNode) & {
+  /** Opt into receiving a growing fence with this safe fallback until the block closes. */
+  streamingFallback?: ReactElement;
+};
 
 export type MarkdownTextProps = {
   /**
@@ -491,13 +498,20 @@ function ThemedMarkdownContent({
   return (
     <View className="gap-3">
       {parts.map((part, index) => {
-        const content = renderMarkdown(part.markdown, part.key, index === parts.length - 1);
-        return part.kind === 'block' ? (
+        const isTail = index === parts.length - 1;
+        if (part.kind === 'markdown') return renderMarkdown(part.markdown, part.key, isTail);
+        const renderBlock = blockRenderers[part.language];
+        return (
           <Fragment key={part.key}>
-            {blockRenderers[part.language]({ source: part.source, fallback: content })}
+            {renderBlock({
+              blockKey: part.key,
+              source: part.source,
+              isStreaming: !!part.pending,
+              fallback: part.pending
+                ? (renderBlock.streamingFallback ?? <></>)
+                : renderMarkdown(part.markdown, part.key, isTail),
+            })}
           </Fragment>
-        ) : (
-          content
         );
       })}
     </View>

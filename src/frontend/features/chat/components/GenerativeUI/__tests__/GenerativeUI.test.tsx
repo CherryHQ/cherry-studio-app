@@ -1,12 +1,21 @@
+import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { generativeUI, generativeUIExample } from '@/shared/data/types/generativeUI';
 
 import { GenerativeUI } from '..';
+import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { components } from '../library';
 import { readProgram } from '../program';
 
+function MockCard({
+  children,
+}: React.PropsWithChildren<{ title?: string; busy?: boolean; loadingLabel?: string }>) {
+  return <>{children}</>;
+}
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  Button: 'Button',
   BarChart: 'BarChart',
   LineChart: 'LineChart',
   Input: 'Input',
@@ -18,7 +27,19 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Description: 'Description',
     SubsectionTitle: 'Result',
   },
-  InteractionCard: { Option: 'Option' },
+  InteractionCard: {
+    Option: 'Option',
+    Inline: ({
+      children,
+      footer,
+      ...props
+    }: React.PropsWithChildren<{ footer?: React.ReactNode }>) => (
+      <MockCard {...props}>
+        {children}
+        {footer}
+      </MockCard>
+    ),
+  },
   SelectField: Object.assign(() => null, {
     Label: 'Label',
     Value: 'Value',
@@ -27,11 +48,15 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Chip: { Tag: 'Tag', Label: 'Label' },
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({
-  CardContainer: 'Card',
   ContentStack: 'Stack',
   Inline: 'Inline',
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
+
+const send = jest.fn(async (_text: string) => {});
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, params?: { title: string }) => params?.title ?? key }),
+}));
 
 const coffee = `root = Card("Coffee stand", [price,cups,amount,plot])
 $price = 15
@@ -44,6 +69,19 @@ amount = Metric("Break-even", $price > 5 ? @Ceil(300 / ($price - 5)) : "N/A")
 plot = BarChart("Daily", ["Sales","Costs"], [sales,cost])`;
 
 let renderer: ReactTestRenderer;
+function withContinuation(card: React.ReactElement, busy = false) {
+  return <ChatContinuationContext value={{ busy, send }}>{card}</ChatContinuationContext>;
+}
+test('read-only surfaces still render the card without a submit action', () => {
+  const card = <GenerativeUI source={coffee} scope="hidden" fallback={<>Original</>} />;
+  act(() => {
+    renderer = create(card);
+  });
+  expect(renderer.root.findAllByType('Button')).toHaveLength(0);
+  expect(renderer.root.findByType('BarChart')).toBeDefined();
+  act(() => renderer.update(withContinuation(card)));
+  expect(renderer.root.findByType('Button')).toBeDefined();
+});
 function block(source: string) {
   return <GenerativeUI source={source} fallback={<>{'Original'}</>} />;
 }
@@ -55,6 +93,7 @@ function mount(source: string) {
 }
 afterEach(() => {
   if (renderer) act(() => renderer.unmount());
+  jest.clearAllMocks();
 });
 
 test('all registered signatures match the shared catalog in positional order', () => {
@@ -64,6 +103,19 @@ test('all registered signatures match the shared catalog in positional order', (
       generativeUI[definition.name as keyof typeof generativeUI],
     );
   }
+});
+
+test('state declarations before the root still drive interactive results', () => {
+  const root = mount(`$chapters = 200
+$enabled = false
+root = Card("Reading", [chapters,toggle,hours])
+chapters = Slider("Chapters", $chapters, 10, 1000)
+toggle = Switch("Extended", $enabled)
+hours = Metric("Hours", @Round($chapters * ($enabled ? 0.2 : 0.1)))`);
+  const hours = () => root.findByType('Result').props.children;
+  expect(hours()).toBe(20);
+  act(() => root.findByType('Switch').props.onValueChange(true));
+  expect(hours()).toBe(40);
 });
 
 test('direct bindings wait for the initial state before rendering', () => {
@@ -132,6 +184,8 @@ result = Metric("Total", $enabled ? 5 : 0)`);
 test.each([
   '',
   'x'.repeat(8193),
+  'card = Card("Missing root", [Text("x")])',
+  'root = Card("First", [Text("x")])\nroot = Card("Second", [Text("y")])',
   'root = Unknown("x")',
   'root = Card("Bad",[missing])',
   'root = Card("Bad",[root])',
@@ -156,4 +210,341 @@ test('the exact example offered to the model is executable', () => {
   const root = mount(generativeUIExample);
   act(() => root.findByType('Slider').props.onValueChange(7));
   expect(root.findByType('Result').props.children).toBe(630);
+});
+
+function stream(source: string, isStreaming = true) {
+  return withContinuation(
+    <GenerativeUI
+      scope="stream"
+      source={source}
+      isStreaming={isStreaming}
+      fallback={<>Original</>}
+    />,
+  );
+}
+
+test('the native renderer progressively fills a single card and only enables it after validation', () => {
+  const update = (text: string, streaming = true) =>
+    act(() => renderer.update(stream(text, streaming)));
+  act(() => {
+    renderer = create(stream('$days = 3\nroo'));
+  });
+  const { root } = renderer;
+  const card = () => root.findByType(MockCard).props;
+  expect(card().loadingLabel).toBe('chat.interactive.loading');
+  const header = '$days = 3\nroot = Card("Budget", [intro, days, total])\n';
+  update(header + 'intro = Tex');
+  expect(card().title).toBe('Budget');
+  expect(card().busy).toBe(true);
+  const runtime = root.findByType(Renderer);
+  expect(runtime.props.isStreaming).toBe(true);
+  const intro = header + 'intro = Text("Trip")\n';
+  update(intro);
+  const first = root.findByType('Body');
+  expect(first.props.children).toBe('Trip');
+  const choices = intro + 'days = Slider("Days", $days, 1, 10)\n';
+  update(choices + 'total = Metric("Total", $days * 1');
+  expect(root.findByType('Slider').props.value).toBe(3);
+  expect(root.findAllByType('Result')).toHaveLength(0);
+  const complete = choices + 'total = Metric("Total", $days * 100)\n';
+  update(complete);
+  expect(root.findByType('Result').props.children).toBe(300);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(runtime.props.onStateUpdate).toBeUndefined();
+  expect(root.findAllByType('Body')[0]).toBe(first);
+  update(complete, false);
+  expect(root.findByType(Renderer)).toBe(runtime);
+  expect(root.findAllByType('Body')[0]).toBe(first);
+  expect(runtime.props.isStreaming).toBe(false);
+  expect(card().busy).toBe(false);
+  expect(root.findByType('Button').props.disabled).toBe(false);
+  act(() => root.findByType('Slider').props.onValueChange(6));
+  expect(root.findByType('Result').props.children).toBe(600);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('keeps a safe preview while input defaults are pending and rejects invalid final programs', () => {
+  const intro = 'root = Card("Plan", [Text("Start"), toggle])\n';
+  act(() => {
+    renderer = create(stream(intro));
+  });
+  const root = renderer.root;
+  const first = root.findByType('Body');
+  const missing = intro + 'toggle = Switch("Include", $on)\n';
+  act(() => renderer.update(stream(missing)));
+  expect(root.findByType('Body')).toBe(first);
+  const ready = missing + '$on = true\n';
+  act(() => renderer.update(stream(ready)));
+  expect(root.findByType('Switch').props.value).toBe(true);
+  const unsafe = ready + 'extra = Query("outside")\n';
+  act(() => renderer.update(stream(unsafe)));
+  expect(root.findByType(Renderer).props.response).not.toContain('Query');
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  act(() => renderer.update(stream(unsafe, false)));
+  expect(renderer.toJSON()).toBe('Original');
+});
+
+test('a single chunk can introduce bindings, direct references and chart values together', () => {
+  const errors = jest.spyOn(console, 'error');
+  const source =
+    'root = Card("Stats", [days,tally,plot])\n$days = 4\ndays = Slider("Days", $days, 1, 9)\ntally = Metric("Value", $days)\nplot = LineChart("Days", ["A","B"], [$days,5])\n';
+  act(() => {
+    renderer = create(stream(source));
+  });
+  const { root } = renderer;
+  expect(root.findByType('Result').props.children).toBe(4);
+  expect(root.findByType('LineChart').props.points[0].value).toBe(4);
+  act(() => renderer.update(stream(source, false)));
+  act(() => root.findByType('Slider').props.onValueChange(8));
+  expect(root.findByType('Result').props.children).toBe(8);
+  expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
+});
+
+test('streaming keeps the same safety limits and never evaluates orphan declarations', () => {
+  const source = 'root = Card("Plan", [intro, next])\nintro = Text("OK")\n';
+  expect(readProgram(source)).toBeNull();
+  expect(readProgram(source + 'orphan = Mutation("x")\n', true)?.response).toBe(source);
+  for (const unsafe of [
+    'next = Query("x")',
+    'next = Stack([next,next])',
+    'next = Text(@OpenUrl("x"))',
+    'next = Row([Text(1),Text(2)])\n'.repeat(65),
+    'next = Switch("Flag", $flag)\n$flag = Mutation("x")',
+    'next = Text("' + 'A'.repeat(8192) + '")',
+  ]) {
+    expect(readProgram(source + unsafe + '\n', true)).toBeNull();
+  }
+});
+
+test('the closing chunk can add the first control without removing earlier content', () => {
+  const intro = 'root = Card("Plan", [Text("Start"), enabled])\n';
+  act(() => {
+    renderer = create(stream(intro));
+  });
+  const first = renderer.root.findByType('Body');
+  act(() =>
+    renderer.update(
+      stream(intro + '$enabled = true\nenabled = Switch("Enabled", $enabled)\n', false),
+    ),
+  );
+  expect(renderer.root.findAllByType('Body')[0]).toBe(first);
+  expect(renderer.root.findByType('Switch').props.value).toBe(true);
+});
+
+const host = {
+  usage: jest.fn((limit: number) => [10, 20, 30].slice(-limit)),
+  copy: jest.fn(async (_text: string) => {}),
+  share: jest.fn(),
+  open: jest.fn(),
+};
+async function interactive(source: string) {
+  await act(async () => {
+    renderer = create(
+      withContinuation(
+        <GenerativeUI scope={source} host={host} source={source} fallback={<>Original</>} />,
+      ),
+    );
+  });
+  const { root } = renderer;
+  const button = (label: string) =>
+    root.findAllByType('Button').find((b) => b.props.children === label)?.props;
+  return {
+    root,
+    button,
+    press: async (label: string) => {
+      await act(async () => button(label)!.onPress());
+    },
+  };
+}
+
+test('official steps switch between conditional questions, reset and submit one explicit intent', async () => {
+  const source = `root = Card("Trip", [question,next,reset,done])
+$page = 0
+$days = 4
+question = $page == 0 ? Slider("Days", $days, 1, 10) : Metric("Nights", $days - 1)
+next = $page == 0 ? Button("Next", @Set($page, 1)) : null
+reset = Button("Reset", Action([@Reset($days), @Set($page, 0)]))
+done = $page == 1 ? Button("Recommend", @ToAssistant("Recommend", {days: $days})) : null`;
+  expect(readProgram(source)).not.toBeNull();
+  const { root, press, button } = await interactive(source);
+  expect(button('chat.interactive.submit')).toBeUndefined();
+  act(() => root.findByType('Slider').props.onValueChange(8));
+  await press('Next');
+  expect(root.findByType('Result').props.children).toBe(7);
+  expect(send).not.toHaveBeenCalled();
+  await press('Reset');
+  expect(root.findByType('Slider').props.value).toBe(4);
+  await press('Next');
+  await press('Recommend');
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('Days = 4'));
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('{"days":4}'));
+});
+
+test('uses OpenUI validation on text before a continuation', async () => {
+  const { root, press, button } = await interactive(`root = Card("Trip", [destination, go])
+$city = ""
+destination = TextField("City", $city, {required:true, minLength:2, maxLength:24})
+go = Button("Plan", @ToAssistant("Plan"))`);
+  await press('Plan');
+  expect(send).not.toHaveBeenCalled();
+  expect(root.findByType('Input').props.invalid).toBe(true);
+  act(() => root.findByType('Input').props.onChangeText('London'));
+  expect(button('Plan')!.disabled).toBe(false);
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('City = London'));
+});
+
+test('official aggregation, filtering, iteration and custom functions use native components', async () => {
+  const { root } =
+    await interactive(`root = Card("Data", [Metric("Total", @Sum(nums)), Metric("Rate", @Percent(@Avg(nums), 10)), items])
+nums = [2,4,6]
+rows = [{score:2},{score:5},{score:8}]
+best = @Sort(@Filter(rows, "score", ">", 2), "score", "desc")
+items = Stack(@Each(best, "row", Text(row.score)))`);
+  expect(root.findAllByType('Result').map((n) => n.props.children)).toEqual([12, '40%']);
+  expect(root.findAllByType('Body').map((n) => n.props.children)).toEqual([8, 5]);
+});
+
+test('SDK dependencies refresh usage but writing needs an explicit press', async () => {
+  const source = `root = Card("Usage", [days, total, copy, refresh])
+$days = 2
+days = Slider("Days", $days, 1, 3)
+data = Query("usage", {limit:$days}, {totals:[]})
+total = Metric("Total", @Sum(data.totals))
+save = Mutation("copyText", {text:"Visible text"})
+copy = Button("Copy", @Run(save))
+refresh = Button("Refresh", @Run(data))`;
+  expect(readProgram(source)).not.toBeNull();
+  const { root, press } = await interactive(source);
+  expect(host.usage).toHaveBeenCalledWith(2);
+  expect(root.findByType('Result').props.children).toBe(50);
+  await act(async () => root.findByType('Slider').props.onValueChange(1));
+  expect(host.usage).toHaveBeenLastCalledWith(1);
+  expect(root.findByType('Result').props.children).toBe(30);
+  expect(host.copy).not.toHaveBeenCalled();
+  await press('common.copy');
+  expect(host.copy).toHaveBeenCalledWith('Visible text');
+  await press('Refresh');
+  expect(host.usage).toHaveBeenCalledTimes(3);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('routes allowed external intents to the local host only on a tap', async () => {
+  const { press, button } = await interactive(`root = Card("Links", [link,share,unsafe])
+link = Button("Docs", @OpenUrl("https://example.com/"))
+share = Button("Share", @ShareAnswer())
+unsafe = Button("Bad", @OpenUrl("file:///private"))`);
+  expect(host.open).not.toHaveBeenCalled();
+  expect(button('Bad')).toBeUndefined();
+  await press('Docs');
+  expect(host.open).toHaveBeenCalledWith('https://example.com/');
+  await press('common.share');
+  expect(host.share).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  'Query("copyText", {text:"hidden"}, {copied:false})',
+  'Mutation("usage", {limit:1})',
+  'Query("usage", {limit:1}, {totals:[]}, 1)',
+  'Query("usage" + "", {}, {totals:[]})',
+  'Mutation("unknown", {text:"x"})',
+])('denies mismatched tools before execution: %s', async (tool) => {
+  const { root } = await interactive(
+    'root = Card("Rejected", [Button("Run", @Run(tool))])\ntool = ' + tool,
+  );
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(host.copy).not.toHaveBeenCalled();
+  expect(host.usage).not.toHaveBeenCalled();
+});
+
+test('streaming does not run queries or enable writes', async () => {
+  const source =
+    'root = Card("Usage", [Text(@Sum(data.totals)),Button("Copy",@Run(save))])\ndata = Query("usage", {limit:1}, {totals:[]})\nsave = Mutation("copyText", {text:"Copy"})\n';
+  await act(async () => {
+    renderer = create(
+      withContinuation(
+        <GenerativeUI
+          scope="stream"
+          source={source}
+          host={host}
+          isStreaming
+          fallback={<>Original</>}
+        />,
+      ),
+    );
+  });
+  expect(renderer.root.findByType('Button').props.disabled).toBe(true);
+  expect(host.copy).not.toHaveBeenCalled();
+  expect(host.usage).not.toHaveBeenCalled();
+});
+
+test('a button with only a label uses the official default submit event', async () => {
+  const { press, button } = await interactive(
+    'root = Card("Trip", [Slider("Days", $days, 1, 5), Button("Submit")])\n$days = 3',
+  );
+  expect(button('chat.interactive.submit')).toBeUndefined();
+  await press('Submit');
+  expect(send).toHaveBeenCalledWith('Submit\n• Days = 3');
+});
+
+test('uses named actions, the documented secondary style and a live list reference', async () => {
+  const { press, button, root } = await interactive(
+    'root = Card("Usage", [Stack(rows), Button("Refresh", refresh, "secondary")])\nrefresh = Action([@Run(data)])\ndata = Query("usage", {limit:2}, {totals:[]})\nrows = @Each(data.totals, "n", Text(n))',
+  );
+  expect(root.findAllByType('Body').map((child) => child.props.children)).toEqual([20, 30]);
+  expect(button('Refresh')?.variant).toBe('secondary');
+  await press('Refresh');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+});
+
+test('uses the SDK validators for typed text and ignores unsafe patterns', async () => {
+  const source =
+    'root = Card("Contact",[TextField("Email",$mail,{email:true,required:true})])\n$mail = ""';
+  expect(readProgram(source.replace('email:true', 'pattern:"."'))).toBeNull();
+  const { root, press } = await interactive(source);
+  act(() => root.findByType('Input').props.onChangeText('invalid'));
+  await press('chat.interactive.submit');
+  expect(send).not.toHaveBeenCalled();
+  act(() => root.findByType('Input').props.onChangeText('person@example.com'));
+  await press('chat.interactive.submit');
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test('failed reads can retry without losing the inputs or re-running writes', async () => {
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  host.usage.mockImplementationOnce(() => {
+    throw new Error('unavailable');
+  });
+  const { root, press } = await interactive(
+    'root = Card("Total",[Slider("Days",$days,1,3),Metric("Value", @Sum(data.totals))])\n$days = 2\ndata = Query("usage",{limit:$days},{totals:[]})',
+  );
+  expect(errors.mock.calls[0][0]).toContain('usage');
+  errors.mockRestore();
+  await press('common.retry');
+  expect(root.findByType('Result').props.children).toBe(50);
+  expect(root.findByType('Slider').props.value).toBe(2);
+  expect(host.copy).not.toHaveBeenCalled();
+});
+
+test('a chart can start empty, refresh and shrink after the last bar was selected', async () => {
+  const { root } = await interactive(
+    'root = Card("Usage", [days,chart])\n$days = 3\ndays = Slider("Days",$days,1,3)\ndata = Query("usage",{limit:$days},{totals:[]})\nchart = BarChart("Totals",data.totals,data.totals)',
+  );
+  expect(root.findByType('BarChart').props.points).toHaveLength(3);
+  act(() => root.findByType('BarChart').props.onSelectIndex(2));
+  await act(async () => root.findByType('Slider').props.onValueChange(2));
+  expect(root.findByType('BarChart').props.points).toHaveLength(2);
+  await act(async () => root.findByType('Slider').props.onValueChange(1));
+  expect(root.findByType('Slider').props.value).toBe(1);
+});
+
+test('one tap cannot combine two external actions', async () => {
+  const { root } = await interactive(
+    'root = Card("Safety",[Button("Share",Action([@ShareAnswer(),@ToAssistant("Ask")]))])',
+  );
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+  expect(host.share).not.toHaveBeenCalled();
 });

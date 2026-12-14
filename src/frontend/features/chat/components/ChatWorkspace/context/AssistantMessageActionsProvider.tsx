@@ -79,7 +79,7 @@ type AssistantMessageActions = {
     messageId: string;
     text: string;
     notifySuccess?: boolean;
-  }) => void;
+  }) => Promise<boolean>;
   /** Copies the transcript up to this message into a new chat and opens it. */
   forkFromAssistantMessage?: (input: { messageId: string }) => void;
   deleteMessageTurn?: (input: { turnId: string; messageId: string }) => void;
@@ -529,26 +529,30 @@ export function ChatMessageActionsProvider({
   const { run: runCopy } = useAsyncAction({ mode: 'replace' });
 
   const copyAssistantMessage = useCallback(
-    ({
+    async ({
       messageId,
       text,
       notifySuccess,
     }: Parameters<AssistantMessageActions['copyAssistantMessage']>[0]) => {
-      void runCopy(async ({ isCurrent }) => {
+      const outcome = await runCopy(async ({ isCurrent }) => {
         try {
-          await Clipboard.setStringAsync(text);
-          if (!isCurrent()) return;
+          if ((await Clipboard.setStringAsync(text)) === false)
+            throw new Error('Clipboard write failed');
+          if (!isCurrent()) return false;
           copiedMessages.show(messageId);
           if (notifySuccess) {
             toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
           }
+          return true;
         } catch (error) {
           logger.error('Copy assistant message failed', error as Error);
           if (isCurrent()) {
             toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
           }
+          return false;
         }
       });
+      return outcome.status === 'completed' && outcome.value;
     },
     [copiedMessages, runCopy, t, toast],
   );

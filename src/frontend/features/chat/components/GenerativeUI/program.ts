@@ -1,12 +1,20 @@
-import { type ASTNode, autoClose, parseExpression, split, tokenize } from '@openuidev/lang-core';
+import {
+  ACTION_STEPS,
+  type ASTNode,
+  autoClose,
+  parseExpression,
+  split,
+  tokenize,
+  walkAST,
+} from '@openuidev/lang-core';
 
 import {
-  generativeUI,
-  arithmeticOperators,
-  comparisonOperators,
+  cardComponents,
+  cardExtensions,
+  type GenerativeComponent,
 } from '@/shared/data/types/generativeUI';
 
-export type FieldValue = number | boolean | number[];
+export type FieldValue = number | boolean | number[] | string;
 export type Field = {
   label: string;
   key: string;
@@ -38,6 +46,24 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
   const node = declarations.get(key);
   check(node);
   const base = { key, label: label(title) };
+  if (name === 'TextField') {
+    check(node.k === 'Str' && node.v.length <= 512);
+    if (lower) {
+      check(lower.k === 'Obj');
+      const rules = Object.fromEntries(
+        lower.entries.map(([key, arg]) => {
+          check(arg.k === 'Bool' || arg.k === 'Num');
+          return [key, arg.v];
+        }),
+      );
+      cardComponents.TextField.props.shape.rules.parse(rules);
+    }
+    return {
+      ...base,
+      initial: node.v,
+      accepts: (v): v is string => typeof v === 'string' && v.length <= 512,
+    };
+  }
   if (name === 'Switch') {
     check(node.k === 'Bool');
     return { ...base, initial: node.v, accepts: (v): v is boolean => typeof v === 'boolean' };
@@ -74,160 +100,240 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
   return { ...base, options, initial: number(node), accepts: index };
 }
 
-// The streaming parser skips unknown characters and accepts an expression prefix.
-// Check the original text for skipped operators and adjacent or trailing operands.
-function checkExpression(source: string) {
-  const tokens = source.match(
-    /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|@?[A-Z]\w*\s*\(|[$@]?[A-Za-z]\w*|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[=!<>]=|\S/g,
+const functions = new Set([
+  'Ceil',
+  'Round',
+  'Floor',
+  'Abs',
+  'Count',
+  'Sum',
+  'Avg',
+  'Min',
+  'Max',
+  'First',
+  'Last',
+  'Filter',
+  'Sort',
+  ...cardExtensions.functions.map((fn) => fn.name),
+]);
+const actions = new Set([
+  ...Object.keys(ACTION_STEPS),
+  'Action',
+  ...cardExtensions.actions.map((action) => action.name),
+]);
+
+// Validate edits against the same input limits as standalone programs before
+// the SDK merges statements or expands the component tree.
+export function programStatements(source: string) {
+  check(
+    source.length <= 8192 &&
+      source.trim() &&
+      !source.includes(']]>openui:') &&
+      !autoClose(source).wasIncomplete,
   );
-  check(tokens && tokens.shift() === '=');
-  const groups: string[] = [];
-  let needsValue = true;
-  for (const [index, token] of tokens.entries()) {
-    if (needsValue) {
-      if (token === '-') continue;
-      if (token === '[' || token.endsWith('(')) {
-        groups.push(token);
-        continue;
-      }
-      if (token === ']' && tokens[index - 1] === '[') groups.pop();
-      else check(/^["'$a-zA-Z0-9]/.test(token));
-      needsValue = false;
-    } else if (token === ')' || token === ']') {
-      const opener = groups.pop();
-      check(token === ']' ? opener === '[' : opener?.endsWith('('));
-    } else {
-      if (token === '?') groups.push('?');
-      else if (token === ':') check(groups.pop() === '?');
-      else if (token === ',')
-        check(groups.length && groups.at(-1) !== '(' && groups.at(-1) !== '?');
-      else check(arithmeticOperators.has(token) || comparisonOperators.has(token));
-      needsValue = true;
-    }
+  const tokens = tokenize(source);
+  check(tokens.length <= 768);
+  const statements = split(tokens);
+  check(statements.length && statements.length <= 64);
+  const ids = new Set<string>();
+  let end = 0;
+  for (const statement of statements) {
+    const { id, start } = statement;
+    check(
+      start !== undefined &&
+        !source.slice(end, start).trim() &&
+        !ids.has(id) &&
+        /^\$?[a-zA-Z]\w{0,39}$/.test(id) &&
+        !(id in Object.prototype),
+    );
+    ids.add(id);
+    end = statement.end ?? source.length;
   }
-  check(!needsValue && !groups.length);
+  check(!source.slice(end).trim());
+  return statements;
 }
 
-// Walk references before the renderer expands them. Count repeated references against the
-// same budget so a small cyclic or exponentially branching program cannot grow unbounded.
-export function readProgram(source: string) {
+// OpenUI owns syntax and evaluation. Restrict the graph to the native host's
+// capabilities before the renderer follows references or evaluates any tools.
+export function readProgram(source: string, streaming = false) {
   try {
-    if (
-      !source.trim() ||
-      source.length > 8192 ||
-      source.includes(']]>openui:') ||
-      autoClose(source).wasIncomplete
-    )
-      return null;
-    const tokens = tokenize(source);
-    check(tokens.length <= 768);
-    const statements = split(tokens);
-    check(statements.length <= 64 && statements[0]?.id === 'root');
+    const statements = programStatements(source);
     const declarations = new Map<string, ASTNode>();
-    let end = 0;
-    for (const statement of statements) {
-      const { id, start, tokens } = statement;
-      check(
-        start !== undefined &&
-          !source.slice(end, start).trim() &&
-          !declarations.has(id) &&
-          /^\$?[a-zA-Z]\w{0,39}$/.test(id) &&
-          !(id in Object.prototype),
-      );
-      end = statement.end ?? source.length;
-      checkExpression(source.slice(start + id.length, end));
-      declarations.set(id, parseExpression(tokens));
+    for (const { id, start, end, tokens } of statements) {
+      const node = parseExpression(tokens);
+      // The SDK tolerates trailing garbage after a numeric literal during streaming.
+      if (node.k === 'Num') {
+        const raw = source
+          .slice((start ?? 0) + id.length, end)
+          .trim()
+          .slice(1)
+          .trim()
+          .replace(/^\(+|\)+$/g, '');
+        check(Number(raw) === node.v);
+      }
+      declarations.set(id, node);
     }
-    check(!source.slice(end).trim());
     const root = declarations.get('root');
     check(root?.k === 'Comp' && root.name === 'Card');
     const fields = new Map<string, Field>();
     const used = new Set(['root']);
     let budget = 384;
     let components = 0;
+    let hasContinuation = false;
+    let tools = 0;
+
+    function reference(
+      id: string,
+      depth: number,
+      kind: 'component' | 'data' | 'action',
+      iterator?: string,
+    ) {
+      if (id === iterator) return;
+      const target = declarations.get(id);
+      if (streaming && !target && kind === 'component') {
+        check(/^[a-zA-Z]\w{0,39}$/.test(id) && !(id in Object.prototype));
+        return;
+      }
+      check(target);
+      used.add(id);
+      visit(target, depth + 1, kind, iterator);
+    }
     function visit(
       node: ASTNode,
       depth: number,
-      expected: 'component' | 'number' | 'value' | 'condition',
+      kind: 'component' | 'data' | 'action',
+      iterator?: string,
     ): void {
       check(--budget >= 0 && depth <= 18);
-      const next = (child: ASTNode, kind: typeof expected) => visit(child, depth + 1, kind);
-      if (node.k === 'Ref') {
-        const target = declarations.get(node.n);
-        check(target);
-        used.add(node.n);
-        return next(target, expected);
-      }
-      if (expected === 'component') {
-        check(node.k === 'Comp' && ++components <= 24 && Object.hasOwn(generativeUI, node.name));
+      if (node.k === 'Ref') return reference(node.n, depth, kind, iterator);
+      const data = (child: ASTNode) => visit(child, depth + 1, 'data', iterator);
+      if (kind === 'component') {
+        if (node.k === 'Null') return;
+        if (node.k === 'Ternary') {
+          data(node.cond);
+          visit(node.then, depth + 1, kind, iterator);
+          return visit(node.else, depth + 1, kind, iterator);
+        }
+        check(node.k === 'Comp');
         const { name, args } = node;
-        check(args.length === generativeUI[name as keyof typeof generativeUI].length);
-        if (name === 'Row' || name === 'Stack' || name === 'Card') {
+        if (name === 'Each') {
+          check(
+            !iterator && args.length === 3 && args[1].k === 'Str' && !declarations.has(args[1].v),
+          );
+          data(args[0]);
+          return visit(args[2], depth + 1, kind, label(args[1]));
+        }
+        check(++components <= 24 && Object.hasOwn(cardComponents, name));
+        const shape = cardComponents[name as GenerativeComponent].props.shape;
+        const props = Object.values(shape);
+        check(args.length <= props.length && props.slice(args.length).every((p) => p.isOptional()));
+        if (name === 'Card' || name === 'Row' || name === 'Stack') {
           if (name === 'Card') check(depth === 0 && label(args[0]));
           const children = args[args.length - 1];
-          check(children.k === 'Arr' && children.els.length > 0 && children.els.length <= 12);
-          for (const child of children.els) next(child, 'component');
-        } else if (name === 'Metric') {
-          label(args[0]);
-          next(args[1], 'value');
+          if (children.k === 'Ref' || (children.k === 'Comp' && children.name === 'Each'))
+            return visit(children, depth + 1, kind, iterator);
+          check(children.k === 'Arr' && children.els.length && children.els.length <= 12);
+          for (const child of children.els) visit(child, depth + 1, kind, iterator);
+        } else if (name === 'Button') {
+          data(args[0]);
+          if (!args[1]) hasContinuation = true;
+          else {
+            check(args[1].k === 'Comp' || args[1].k === 'Ref');
+            visit(args[1], depth + 1, 'action', iterator);
+          }
+          if (args[2]) cardComponents.Button.props.shape.variant.parse(label(args[2]));
         } else if (name === 'BarChart' || name === 'LineChart') {
-          label(args[0]);
           const [, labels, values] = args;
-          check(
-            labels.k === 'Arr' &&
-              values.k === 'Arr' &&
-              values.els.length === labels.els.length &&
+          if (labels.k === 'Arr' && values.k === 'Arr')
+            check(
               labels.els.length >= 2 &&
-              labels.els.length <= 8,
-          );
-          labels.els.forEach(label);
-          for (const item of values.els) next(item, 'number');
-        } else if (name === 'Text' || name === 'Badge') {
-          next(args[0], 'value');
-        } else {
+                labels.els.length <= 8 &&
+                labels.els.length === values.els.length,
+            );
+          args.forEach(data);
+        } else if (name === 'Metric' || name === 'Text' || name === 'Badge') args.forEach(data);
+        else {
+          check(!iterator);
           const input = field(name, args, declarations);
-          check(input.accepts(input.initial) && !fields.has(input.key));
+          check(
+            input.accepts(input.initial) &&
+              !fields.has(input.key) &&
+              !(input.label in Object.prototype),
+          );
           fields.set(input.key, input);
           used.add(input.key);
         }
         return;
       }
-      switch (node.k) {
-        case 'Num':
-          return check(Number.isFinite(node.v));
-        case 'Str':
-          return check(expected === 'value' && node.v.length <= 512);
-        case 'StateRef': {
-          const value = declarations.get(node.n);
-          return check(value?.k === 'Num' || (expected === 'condition' && value?.k === 'Bool'));
-        }
-        case 'Comp':
-          check(['Ceil', 'Round', 'Floor', 'Abs'].includes(node.name) && node.args.length === 1);
-          return next(node.args[0], 'number');
-        case 'Ternary':
-          next(node.cond, 'condition');
-          next(node.then, expected);
-          return next(node.else, expected);
-        case 'UnaryOp':
-          check(node.op === '-');
-          return next(node.operand, 'number');
-        case 'BinOp':
-          check(
-            arithmeticOperators.has(node.op) ||
-              (expected === 'condition' && comparisonOperators.has(node.op)),
-          );
-          next(node.left, 'number');
-          return next(node.right, 'number');
-        default:
-          check(false);
+      if (node.k === 'Comp' && (node.name === 'Query' || node.name === 'Mutation')) {
+        const [tool, params, defaults, interval] = node.args;
+        check(++tools <= 8 && tool.k === 'Str' && params.k === 'Obj');
+        if (node.name === 'Query') {
+          check(tool.v === 'usage' && defaults?.k === 'Obj' && node.args.length <= 4);
+          if (interval) check(number(interval) >= 30);
+          data(defaults);
+        } else check(tool.v === 'copyText' && node.args.length === 2);
+        data(params);
+        return;
       }
+      walkAST(node, (child) => {
+        check(--budget >= 0);
+        switch (child.k) {
+          case 'Ref':
+            return reference(child.n, depth, kind, iterator);
+          case 'StateRef': {
+            const initial = declarations.get(child.n);
+            check(initial);
+            walkAST(initial, (n) => {
+              check(--budget >= 0 && ['Num', 'Bool', 'Str', 'Arr', 'Obj', 'Null'].includes(n.k));
+              if (n.k === 'Arr') check(n.els.length <= 12);
+              if (n.k === 'Obj') check(n.entries.every(([k]) => !(k in Object.prototype)));
+            });
+            used.add(child.n);
+            return;
+          }
+          case 'Num':
+            return check(Number.isFinite(child.v));
+          case 'Str':
+            return check(child.v.length <= 512);
+          case 'Member':
+            return check(child.obj.k !== 'Num' && !(child.field in Object.prototype));
+          case 'Obj':
+            return check(child.entries.every(([key]) => !(key in Object.prototype)));
+          case 'Arr':
+            return check(child.els.length <= 12);
+          case 'BinOp':
+            return check(child.left.k !== 'Null' && child.right.k !== 'Null');
+          case 'Comp':
+            if (child.name === 'ToAssistant') hasContinuation = true;
+            return check(
+              functions.has(child.name) || (kind === 'action' && actions.has(child.name)),
+            );
+          case 'Assign':
+          case 'Ph':
+            return check(false);
+        }
+      });
     }
     visit(root, 0, 'component');
-    check(
-      used.size === declarations.size &&
-        new Set(Array.from(fields.values(), (f) => f.label)).size === fields.size,
-    );
-    return { title: label(root.args[0]), fields: [...fields.values()] };
+    check(new Set(Array.from(fields.values(), (f) => f.label)).size === fields.size);
+    // mergeStatements keeps $ declarations when an edit removes their last view.
+    // Never forward unused state to the renderer or to the next action payload.
+    if (!streaming) check(statements.every(({ id }) => used.has(id) || id.startsWith('$')));
+    const response =
+      used.size === declarations.size
+        ? source
+        : statements
+            .filter(({ id }) => used.has(id))
+            .map(({ start, end }) => source.slice(start, end).trimEnd() + '\n')
+            .join('');
+    return {
+      ids: used,
+      title: label(root.args[0]),
+      fields: [...fields.values()],
+      response,
+      hasContinuation,
+    };
   } catch {
     return null;
   }

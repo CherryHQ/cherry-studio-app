@@ -7,23 +7,73 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { defineComponent, reactive, useStateField } from '@openuidev/react-lang';
-import { useState } from 'react';
-import { z } from 'zod';
+import { parseStructuredRules, validate } from '@openuidev/lang-core';
+import { defineComponent, useFormValidation, useStateField } from '@openuidev/react-lang';
+import { useLayoutEffect, useState } from 'react';
+
+import { cardComponents } from '@/shared/data/types/generativeUI';
+
+function useValidation(label: string, value: string | number | undefined, constraints: unknown) {
+  const form = useFormValidation();
+  const { registerField, unregisterField, clearFieldError } = form ?? {};
+  const rules = parseStructuredRules(constraints);
+  useLayoutEffect(() => {
+    registerField?.(label, rules, () => value);
+  }, [label, registerField, rules, value]);
+  useLayoutEffect(
+    () => () => {
+      unregisterField?.(label);
+      clearFieldError?.(label);
+    },
+    [label, unregisterField, clearFieldError],
+  );
+  return {
+    invalid: !!form?.getFieldError(label),
+    accept(next: string | number | undefined) {
+      return form ? form.validateField(label, next, rules) : !validate(next, rules);
+    },
+  };
+}
+
+const textField = defineComponent({
+  name: 'TextField',
+  ...cardComponents.TextField,
+  component: function TextField({ props: { label, value, rules } }) {
+    const field = useStateField(label, value);
+    const validation = useValidation(label, field.value, rules);
+    if (field.value === undefined) return null;
+    return (
+      <ContentStack gap="compact">
+        <Typography.Body>{label}</Typography.Body>
+        <Input
+          accessibilityLabel={label}
+          value={field.value}
+          invalid={validation.invalid}
+          maxLength={rules?.maxLength ?? 512}
+          onChangeText={(text) => {
+            validation.accept(text);
+            field.setValue(text);
+          }}
+        />
+      </ContentStack>
+    );
+  },
+});
 
 function numberControl(name: 'Input' | 'Slider') {
   return defineComponent({
     name,
-    description: 'Bounded integer',
-    props: z.object({
-      label: z.string(),
-      value: reactive(z.number()),
-      min: z.number(),
-      max: z.number(),
-    }),
+    ...cardComponents[name],
     component: function NumberControl({ props: { label, value, min, max } }) {
       const field = useStateField(label, value);
       const [draft, setDraft] = useState<string>();
+      const validation = useValidation(label, draft === undefined ? field.value : undefined, {
+        required: true,
+        numeric: true,
+        min,
+        max,
+      });
+      if (field.value === undefined) return null;
       const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
       const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
       return (
@@ -54,12 +104,13 @@ function numberControl(name: 'Input' | 'Slider') {
               accessibilityLabel={label}
               keyboardType="number-pad"
               value={draft ?? String(field.value)}
-              invalid={draft !== undefined && !valid(parse(draft))}
+              invalid={validation.invalid}
               onChangeText={(text) => {
-                setDraft(text);
-                if (valid(parse(text))) field.setValue(parse(text));
+                const next = parse(text);
+                const accepted = validation.accept(Number.isInteger(next) ? next : undefined);
+                setDraft(accepted ? undefined : text);
+                if (accepted) field.setValue(next);
               }}
-              onEndEditing={() => setDraft(undefined)}
             />
           )}
         </ContentStack>
@@ -70,10 +121,10 @@ function numberControl(name: 'Input' | 'Slider') {
 
 const toggle = defineComponent({
   name: 'Switch',
-  description: 'Boolean toggle',
-  props: z.object({ label: z.string(), value: reactive(z.boolean()) }),
+  ...cardComponents.Switch,
   component: function Toggle({ props: { label, value } }) {
     const field = useStateField(label, value);
+    if (field.value === undefined) return null;
     return (
       <Inline align="center" justify="between" gap="compact">
         <Typography.Body fit="compress">{label}</Typography.Body>
@@ -86,15 +137,11 @@ const toggle = defineComponent({
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
   return defineComponent({
     name,
-    description: 'Zero-based option indices',
-    props: z.object({
-      label: z.string(),
-      value: reactive(z.union([z.number(), z.array(z.number())])),
-      options: z.array(z.string()),
-    }),
+    ...cardComponents[name],
     component: function Choice({ props: { label, value, options } }) {
       const field = useStateField(label, value);
       const [expanded, setExpanded] = useState(false);
+      if (field.value === undefined) return null;
       const selected = Array.isArray(field.value) ? field.value : [field.value];
       return (
         <ContentStack gap="tight">
@@ -144,6 +191,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
 }
 
 export const controls = {
+  TextField: textField,
   Input: numberControl('Input'),
   Slider: numberControl('Slider'),
   Switch: toggle,
