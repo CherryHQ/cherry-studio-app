@@ -65,6 +65,8 @@ export type MarkdownSelectionAction = {
 };
 
 export type MarkdownBlockRenderer = (block: {
+  /** Opening fence offset within this Markdown body. */
+  blockKey: string;
   source: string;
   fallback: ReactElement;
 }) => ReactNode;
@@ -494,7 +496,11 @@ function ThemedMarkdownContent({
         const content = renderMarkdown(part.markdown, part.key, index === parts.length - 1);
         return part.kind === 'block' ? (
           <Fragment key={part.key}>
-            {blockRenderers[part.language]({ source: part.source, fallback: content })}
+            {blockRenderers[part.language]({
+              blockKey: part.key,
+              source: part.source,
+              fallback: content,
+            })}
           </Fragment>
         ) : (
           content

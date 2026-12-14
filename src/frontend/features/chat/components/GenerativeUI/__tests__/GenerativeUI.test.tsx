@@ -128,3 +128,28 @@ test('the exact example offered to the model is executable', () => {
   act(() => root.findByType('Slider').props.onValueChange(7));
   expect(root.findByType('Result').props.children).toBe(630);
 });
+
+test('restores only the addressed card after list recycling and recalculates the chart', () => {
+  const card = (scope: string, source = coffee) => (
+    <GenerativeUI source={source} scope={scope} fallback={<>Original</>} />
+  );
+  act(() => {
+    renderer = create(card('session/message/answer:0/0'));
+  });
+  const slider = () => renderer.root.findByType('Slider').props;
+  act(() => slider().onValueChange(9));
+  for (const scope of [
+    'other/message/answer:0/0',
+    'session/branch/answer:0/0',
+    'session/message/answer:1/0',
+    'session/message/answer:0/2',
+  ]) {
+    act(() => renderer.update(card(scope)));
+    expect(slider().value).toBe(15);
+  }
+  act(() => renderer.update(card('session/message/answer:0/0', coffee.replace('15', '18'))));
+  expect(slider().value).toBe(18);
+  act(() => renderer.update(card('session/message/answer:0/0')));
+  expect(slider().value).toBe(9);
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(450);
+});
