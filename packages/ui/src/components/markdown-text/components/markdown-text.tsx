@@ -21,7 +21,7 @@ import { useCSSVariable, useUniwind } from 'uniwind';
 
 import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
-import { splitStreamingProse } from '../../../markdown/split-streaming-prose';
+import { createStreamingProseSplitter } from '../../../markdown/split-streaming-prose';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
 
@@ -430,11 +430,15 @@ function ThemedMarkdownContent({
     [isStreaming, markdown],
   );
 
+  const splitStreamingProse = useMemo(
+    () => (hasStreamed ? createStreamingProseSplitter() : undefined),
+    [hasStreamed],
+  );
   const parts = useMemo(() => {
     if (!renderMermaid) return undefined;
     const blocks = splitMermaidBlocks(normalizedMarkdown, isStreaming);
-    return hasStreamed ? splitStreamingProse(blocks) : blocks;
-  }, [hasStreamed, isStreaming, normalizedMarkdown, renderMermaid]);
+    return splitStreamingProse ? splitStreamingProse(blocks) : blocks;
+  }, [isStreaming, normalizedMarkdown, renderMermaid, splitStreamingProse]);
 
   // Remount native markdown views when the active theme changes so already-mounted
   // conversations never retain stale dark/light foreground colors in cached segments.

@@ -1,6 +1,7 @@
 import type { MermaidMarkdownPart } from '../split-mermaid-blocks';
-import { splitStreamingProse } from '../split-streaming-prose';
+import { createStreamingProseSplitter } from '../split-streaming-prose';
 
+const splitStreamingProse = createStreamingProseSplitter();
 const long = '清晰的长段落。'.repeat(600);
 const prose = (markdown: string, key = '0'): MermaidMarkdownPart => ({
   kind: 'markdown',
@@ -68,5 +69,44 @@ describe('splitStreamingProse', () => {
     expect(result.map((part) => part.markdown).join('')).toBe(
       parts.map((part) => part.markdown).join(''),
     );
+  });
+
+  test.each(['```', '~~~~'])(
+    'resumes after a verified %s fence without scanning its content as prose',
+    (fence) => {
+      const split = createStreamingProseSplitter();
+      const code = fence + 'ts\r\nconst x = ["$<"];\r\n\r\n' + long + '\r\n\r\n';
+      const closed = code + '   ' + fence + fence[0] + '  \r\n\r\n';
+      expect(split([prose(code + 'still code')])).toEqual([prose(code + 'still code')]);
+      expect(split([prose(closed)])).toEqual([prose(closed)]);
+      const first = split([prose(closed + 'A')]);
+      expect(first).toEqual([prose(closed), prose('A', '0:prose:' + closed.length)]);
+      expect(split([prose(closed + 'AB')])[0]).toBe(first[0]);
+    },
+  );
+
+  test.each([
+    ['nested', '> ```', '```'],
+    ['short closer', '````js', '```'],
+    ['mismatched', '```js', '~~~'],
+    ['trailing text', '```js', '``` x'],
+    ['invalid info', '```js`', '```'],
+  ])('preserves ambiguous fences (%s)', (_, opening, closing) => {
+    const parts = [prose(opening + '\n\n' + long + '\n\n' + closing + '\n\ntail')];
+    expect(splitStreamingProse(parts)).toEqual(parts);
+  });
+
+  test('invalidates a changed prefix or a removed boundary even with the same part ID', () => {
+    const split = createStreamingProseSplitter();
+    const prefix = long + '\n\n';
+    const original = split([prose(prefix + 'tail')]);
+    expect(split([prose(prefix + ' replacement')])).toEqual([prose(prefix + ' replacement')]);
+    expect(split([prose(prefix)])).toEqual([prose(prefix)]);
+    expect(split([prose(prefix + 'again')])).toEqual([
+      original[0],
+      prose('again', original[1].key),
+    ]);
+    const replacement = '[x]' + prefix.slice(3) + 'again';
+    expect(split([prose(replacement)])).toEqual([prose(replacement)]);
   });
 });

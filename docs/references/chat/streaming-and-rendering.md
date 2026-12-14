@@ -144,9 +144,14 @@ calls the client directly for the same operation.
   During an iOS text render only the latest waiting input is retained. Explicit clears, style
   changes and finalization supersede outstanding work. A failed parse keeps the last good view.
 - In a streamed chat reply, keep completed prose in stable native views. After 4,096 UTF-16
-  code units, wait for a plain paragraph break and the start of the next block. Leave possible
-  references, HTML, formulas and fences together with the remaining text. Only the tail stays
-  in streaming mode. Selection is local to each native view. Message actions and persistence
+  code units, wait for a blank line after plain prose or a closed top-level code fence and
+  the start of the next block. Skip the entire fence when looking for boundaries. Leave possible
+  references, HTML, formulas and ambiguous or open fences together with the remaining text.
+  Each mounted answer reuses completed pages only while the source text and the boundary still
+  match. An edit or truncation rebuilds from the first changed page. Only the tail stays
+  in streaming mode. The [streaming replay](../../../packages/ui/stories/README.md#streaming-replay)
+  measures repeated renderer input and visible stability.
+  Selection is local to each native view. Message actions and persistence
   still use the complete source. Repeated height notifications for the same list and size
   do not request another scroll to the bottom.
 - Text and reasoning remain Markdown-capable shared message parts.
