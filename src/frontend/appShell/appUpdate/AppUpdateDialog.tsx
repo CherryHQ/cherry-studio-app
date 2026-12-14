@@ -10,7 +10,11 @@ import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { usePreference } from '@/frontend/data/hooks';
 import { queryKeys } from '@/frontend/data/queryKeys';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import type { AppUpdateDownload, AppUpdateRelease } from '@/shared/contracts/appUpdate';
+import type {
+  ApkUpdateRelease,
+  AppUpdateDownload,
+  AppUpdateRelease,
+} from '@/shared/contracts/appUpdate';
 
 import { appUpdateReleaseNotesQueryOptions, useAppUpdateDownload } from './appUpdateQueries';
 
@@ -19,6 +23,7 @@ export type AppUpdateDialogActions = {
   close(): void;
   install(): Promise<void>;
   checkAndStart(): Promise<void>;
+  openBrowserDownload(release: ApkUpdateRelease): Promise<void>;
   start(release: AppUpdateRelease): void;
 };
 
@@ -26,6 +31,12 @@ const STORE_KEYS = {
   'app-store': 'appUpdate.openAppStore',
   'google-play': 'appUpdate.openGooglePlay',
   'domestic-stores': 'appUpdate.openStore',
+} as const;
+
+const FAILED_REASON_KEYS = {
+  download: 'appUpdate.downloadFailed',
+  verification: 'appUpdate.verificationFailed',
+  incompatiblePackage: 'appUpdate.incompatiblePackage',
 } as const;
 
 /**
@@ -284,22 +295,44 @@ function AppUpdateDialogActionsView({
           {later}
         </View>
       );
-    case 'failed':
+    case 'failed': {
+      const incompatible = transfer.reason === 'incompatiblePackage';
+      const retryButton = (
+        <Button
+          onPress={() => void actions.checkAndStart()}
+          testID="app-update-retry"
+          variant={incompatible ? 'secondary' : 'default'}
+        >
+          {t('appUpdate.retryDownload')}
+        </Button>
+      );
+      const browserDownloadButton = (
+        <Button
+          onPress={() => void actions.openBrowserDownload(transfer.release)}
+          testID="app-update-browser-download"
+          variant={incompatible ? 'default' : 'secondary'}
+        >
+          {t('appUpdate.downloadInBrowser')}
+        </Button>
+      );
       return (
         <View className="gap-3">
-          <Text className="text-sm text-error">
-            {t(
-              transfer.reason === 'verification'
-                ? 'appUpdate.verificationFailed'
-                : 'appUpdate.downloadFailed',
-            )}
-          </Text>
-          <Button onPress={() => void actions.checkAndStart()} testID="app-update-retry">
-            {t('appUpdate.retryDownload')}
-          </Button>
+          <Text className="text-sm text-error">{t(FAILED_REASON_KEYS[transfer.reason])}</Text>
+          {incompatible ? (
+            <>
+              {browserDownloadButton}
+              {retryButton}
+            </>
+          ) : (
+            <>
+              {retryButton}
+              {browserDownloadButton}
+            </>
+          )}
           {later}
         </View>
       );
+    }
     case 'idle':
       return (
         <View className="gap-3">

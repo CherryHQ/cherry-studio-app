@@ -1,7 +1,11 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
-import type { ApkUpdateRelease, AppUpdateDownload } from '@/shared/contracts/appUpdate';
+import type {
+  ApkUpdateRelease,
+  AppUpdateDownload,
+  AppUpdateFailureReason,
+} from '@/shared/contracts/appUpdate';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { readApkChecksum } from './apkRelease';
@@ -94,10 +98,10 @@ export function createApkDownload() {
         publish({ status: 'idle' });
       }
     },
-    invalidateReady() {
+    invalidateReady(reason: Exclude<AppUpdateFailureReason, 'download'> = 'verification') {
       if (state.status !== 'ready') return;
       reuseCached = false;
-      publish({ status: 'failed', release: state.release, reason: 'verification' });
+      publish({ status: 'failed', release: state.release, reason });
     },
     async dispose() {
       stopped = true;
