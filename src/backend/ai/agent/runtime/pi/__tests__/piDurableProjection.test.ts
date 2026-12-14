@@ -187,6 +187,95 @@ describe('Pi turn projection', () => {
     }
   });
 
+  test('reports output_length_limit instead of parse error when reasoning exhausts max output tokens', () => {
+    const message: AssistantMessage = {
+      ...call('', 2_000),
+      content: [{ type: 'thinking', thinking: '', thinkingSignature: 'encrypted-reasoning' }],
+      stopReason: 'length',
+      rawStopReason: 'incomplete.max_output_tokens',
+    };
+    const turn = projectTerminal(message);
+    expect(turn).toMatchObject({ status: 'failed', hasAssistant: true });
+    expect(toAgentErrorView(turn.error!)).toMatchObject({
+      code: 'EXECUTION_FAILED',
+      retryable: true,
+      failure: {
+        reasonCode: 'unknown',
+        source: { layer: 'provider', code: 'output_length_limit' },
+        context: {
+          providerId: 'provider',
+          modelId: 'model',
+          finishReason: 'incomplete.max_output_tokens',
+        },
+      },
+    });
+  });
+
+  test('fails with output_length_limit instead of completing blank when final step after tool calls hits length', () => {
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [
+        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [call('hello', 2_000)] },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.toolResult',
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: 'call',
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'saved' }],
+              isError: false,
+              timestamp: 2_100,
+            },
+          ],
+        },
+        {
+          id: 4,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_200),
+              content: [{ type: 'thinking', thinking: 'Summarizing results' }],
+              stopReason: 'length',
+              rawStopReason: 'max_tokens',
+            },
+          ],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    expect(turn).toMatchObject({
+      status: 'failed',
+      hasAssistant: true,
+      error: {
+        code: 'output_length_limit',
+        retryable: true,
+        origin: 'provider',
+        context: { providerId: 'provider', modelId: 'model', finishReason: 'max_tokens' },
+      },
+    });
+    expect(turn.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'tool', state: 'output-available' }),
+        expect.objectContaining({ type: 'reasoning', text: 'Summarizing results' }),
+      ]),
+    );
+  });
+
+  test('keeps a truncated reply completed when the final assistant message contains visible text', () => {
+    const turn = projectTerminal({
+      ...call('', 2_000),
+      content: [{ type: 'text', text: 'Partial answer before hitting the token limit' }],
+      stopReason: 'length',
+      rawStopReason: 'incomplete.max_output_tokens',
+    });
+    expect(turn).toMatchObject({ status: 'completed', error: null });
+  });
+
   test('keeps coalesced input placeholders without an answer entry completed', () => {
     const turn = projectPiTurn({
       lane: { sessionId: 'session', slot: 0 },

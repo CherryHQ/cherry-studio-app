@@ -496,6 +496,8 @@ export function projectPiTurn(options: {
   const toolIndexes = new Map<string, number>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
+  let lastCommittedAssistant: AssistantMessage | undefined;
+  let lastCommittedAssistantHasText = false;
   let updatedAt = stored.createdAt;
   let contextTokens: number | undefined;
   let startedAt: number | undefined;
@@ -596,6 +598,10 @@ export function projectPiTurn(options: {
     const terminalError = prepared ? prepared.terminalError : readPiTerminalError(message);
     const web = prepared ? prepared.web : readPiWebResult(message);
     if (prepared) {
+      lastCommittedAssistant = message;
+      lastCommittedAssistantHasText = prepared.blocks.some(
+        (block) => block.type === 'text' && /\S/u.test(block.text),
+      );
       const { measured, billed } = prepared;
       if ((measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
       for (const key of Object.keys(billed) as (keyof RuntimeUsage)[])
@@ -862,6 +868,28 @@ export function projectPiTurn(options: {
   const hasRetainedOutput =
     stored.hasRetainedOutput ?? hasLegacyRetainedParts(stored.metadata.retainedParts);
   if (
+    status === 'completed' &&
+    answerVisible &&
+    lastCommittedAssistant?.stopReason === 'length' &&
+    !lastCommittedAssistantHasText
+  ) {
+    status = 'failed';
+    error = {
+      code: 'output_length_limit',
+      message: 'The model reached its output token limit before producing a reply.',
+      retryable: true,
+      origin: 'provider',
+      context: {
+        ...(lastCommittedAssistant.provider ? { providerId: lastCommittedAssistant.provider } : {}),
+        ...(lastCommittedAssistant.model ? { modelId: lastCommittedAssistant.model } : {}),
+        finishReason:
+          typeof lastCommittedAssistant.rawStopReason === 'string' &&
+          lastCommittedAssistant.rawStopReason.trim().length > 0
+            ? lastCommittedAssistant.rawStopReason
+            : lastCommittedAssistant.stopReason,
+      },
+    };
+  } else if (
     status === 'completed' &&
     answerVisible &&
     !hasRetainedOutput &&
