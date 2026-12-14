@@ -432,13 +432,14 @@ surrogates before validation. Keys and request IDs reject empty and NUL-containi
 empty `key_value` is reserved as the internal singleton-document sentinel.
 
 Pi applies document and task format migrations separately during recovery. The active formats are
-`pi.live` v4, `pi.tool` v4 and `pi.generation` v3. Pi materializes an old `pi.live` v3 document as
+`pi.live` v4, `pi.tool` v5 and `pi.generation` v3. Pi materializes an old `pi.live` v3 document as
 v4 and persists v4 at the next write, setting `retry.from = retry.at` for earlier pending generation
 or compaction backoffs while new backoffs record their actual scheduling time. Mobile logs the
 generation retry delay from `retry.at - retry.from` and projects `retryAt` on the turn contract
 while a backoff is scheduled, clearing it when Pi starts the next request (retry countdown UI
-remains deferred). Recovery can migrate retained tool v3 inputs and checkpoints and generation v2
-tasks. An older Harness can block newer tasks as `task_too_old` or misinterpret a signal-only sleep
+remains deferred). Recovery migrates retained tool v3 and v4 inputs and checkpoints to v5,
+which adds an optional namespace and resolved tool name. Existing parked calls keep their
+checkpoints. Generation v2 tasks remain migratable. An older Harness can block newer tasks as `task_too_old` or misinterpret a signal-only sleep
 even if the SQLite schema was readable.
 
 Before a planned rollback, finish or explicitly stop active and queued work, settle Cherry receipts
@@ -452,6 +453,11 @@ A compatible Cherry backup excludes the Pi file. Keep unsettled or failed workin
 recovery under a compatible runtime. Upgrades never delete them automatically.
 
 ### Code Mode Replay
+
+Pi 1.10.0 adds pending namespaces to the native prelude arguments. Its changed driver
+fingerprint also prevents replay of an unfinished 1.9.1 script that recorded a fingerprint.
+Finish or explicitly stop scripts before upgrading, and check completed tool receipts before
+retrying interrupted scripts. Finish v5 tool tasks before downgrading to a v4 runtime.
 
 The native QuickJS bridge uses the Code Mode prelude and host protocol from `pi-codemode/native`.
 Mobile requests `inlineBudget: 0`; the upstream prompt lists namespaces and eligible tool names and
@@ -498,7 +504,7 @@ request. It uses `{ kind: "failure", failure, detail? }` alongside the upstream 
 `summary` tags, and blocking compaction and overflow recovery preserve structured provider failure
 detail (#2238).
 
-The [Pi Durable 1.9.1 patch](../../../patches/@earendil-works__pi-durable@1.9.1.patch) also retains
+The [Pi Durable 1.10.0 patch](../../../patches/@earendil-works__pi-durable@1.10.0.patch) also retains
 two-stage payload-overflow recovery. It selects how much prior history to keep by UTF-8 byte budget
 and protects the current run, including its input. If the rebuilt request still exceeds payload
 limits, a second pass can compact up to the protected boundary when eligible history remains.
