@@ -651,7 +651,7 @@ function AgentEditForm({
               >
                 {/* The underline marks the name as a field, as on a provider. */}
                 <Profile.Name
-                  prominent
+                  variant="prominent"
                   invalid={isNameInvalid}
                   accessibilityLabel={t('agent.form.name')}
                   onBlur={flush}

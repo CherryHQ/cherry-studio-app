@@ -3,6 +3,7 @@ import {
   AvatarRing,
   BrandAvatar,
   IdentityAvatar,
+  Profile,
 } from '@cherrystudio/ui/components';
 import { fitProviderIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
 import { avatarMetrics, ContentStack, Inline } from '@cherrystudio/ui/layout';
@@ -31,7 +32,13 @@ export const IdentityAndBrand: Story = {
         </Inline>
         <Inline gap="item" align="center">
           <IdentityAvatar accessibilityLabel="Profile" emoji="🍒" />
-          <IdentityAvatar accessibilityLabel="Edit" initial="A" size={60} editIcon="pencil" />
+          <Profile.EditableAvatar compact>
+            <IdentityAvatar
+              accessibilityLabel="Edit"
+              initial="A"
+              size={Profile.compactAvatarSize}
+            />
+          </Profile.EditableAvatar>
           <AvatarTrigger
             ratios={[0.72, 0.18]}
             ring={(props) => <AvatarRing {...props} artwork={artwork.light} />}

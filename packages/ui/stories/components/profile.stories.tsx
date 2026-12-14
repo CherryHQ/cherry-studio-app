@@ -17,7 +17,7 @@ function Editor() {
         </Profile.EditableAvatar>
         <Profile.Identity editing>
           <Profile.Name
-            prominent
+            variant="prominent"
             accessibilityLabel="Name"
             value={name}
             onChangeText={setName}
@@ -33,18 +33,24 @@ function Editor() {
 }
 
 export const InlineDraft: Story = { render: () => <Editor /> };
-export const Confirmation: Story = {
-  render: () => (
+function InlineRow() {
+  const [name, setName] = useState('Research');
+  return (
     <Profile.Header layout="editableRow">
       <Profile.EditableAvatar compact>
         <IdentityAvatar initial="R" size={Profile.compactAvatarSize} accessibilityLabel="Photo" />
       </Profile.EditableAvatar>
-      <Profile.Rename accessibilityHint="Open name editor" onPress={fn()}>
-        Research
-      </Profile.Rename>
+      <Profile.Name
+        accessibilityLabel="Name"
+        onChangeText={setName}
+        placeholder="Name"
+        value={name}
+        variant="row"
+      />
     </Profile.Header>
-  ),
-};
+  );
+}
+export const CompactDraft: Story = { render: () => <InlineRow /> };
 export const ReadOnly: Story = {
   render: () => (
     <Profile.Details>

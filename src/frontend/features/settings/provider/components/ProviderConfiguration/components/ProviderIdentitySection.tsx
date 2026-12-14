@@ -9,7 +9,6 @@ import { withPolicy } from '@/frontend/components/Policy';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
-import { ProviderValueSheet } from '../../ProviderValueSheet';
 import { ProviderBuiltInIconSheet } from './ProviderBuiltInIconSheet';
 
 const logger = loggerService.withContext('ProviderIdentitySection');
@@ -31,6 +30,37 @@ function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
   );
 }
 
+function ProviderName({ value }: { value: ProviderConfigurationValue }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState<string>();
+  const { rename, setNameDraft } = value.actions;
+  const name = draft ?? value.name;
+
+  async function finishEditing() {
+    if (setNameDraft) {
+      if (name !== name.trim()) await rename(name);
+      return;
+    }
+
+    const next = draft?.trim();
+    if (next && next !== value.name) await rename(next);
+    setDraft(undefined);
+  }
+
+  return (
+    <Profile.Name
+      accessibilityLabel={t('settings.provider.add.name')}
+      editable={!value.isBusy}
+      onBlur={finishEditing}
+      onChangeText={setNameDraft ?? setDraft}
+      placeholder={t('settings.provider.config.unnamed')}
+      testID="provider-rename"
+      value={name}
+      variant="row"
+    />
+  );
+}
+
 /**
  * The provider at a glance: its mark and name. Built-in presets and CherryAI Cloud stay
  * read-only to preserve canonical brand identity; custom providers can be renamed and given a
@@ -45,10 +75,8 @@ function IdentitySection({
 }) {
   const { t } = useTranslation();
   const [builtInIconSheet, setBuiltInIconSheet] = useState<{ open: boolean } | null>(null);
-  const [renameDraft, setRenameDraft] = useState<{ open: boolean; text: string } | null>(null);
   const isBuiltIn = Boolean(value.presetProviderId || value.providerId === CLOUD_PROVIDER_ID);
   const canEditIdentity = editable && !isBuiltIn;
-  const trimmedDraft = renameDraft?.text.trim() ?? '';
   const displayName = value.name || t('settings.provider.config.unnamed');
   const hasCustomAvatar = Boolean(value.avatarUri || value.logoKey);
 
@@ -71,17 +99,6 @@ function IdentitySection({
         ]
       : []),
   ];
-
-  const openRename = () => {
-    Keyboard.dismiss();
-    setRenameDraft({ open: true, text: value.name });
-  };
-  const closeRename = () => setRenameDraft((current) => current && { ...current, open: false });
-  const submitRename = () => {
-    if (!trimmedDraft) return;
-    void value.actions.rename(trimmedDraft);
-    closeRename();
-  };
 
   if (!canEditIdentity) {
     return (
@@ -112,31 +129,8 @@ function IdentitySection({
             <IdentityAvatar value={value} />
           </Profile.EditableAvatar>
         </AvatarImagePicker>
-        {/* The name itself is the rename control; the underline reads as a field to edit. */}
-        <Profile.Rename
-          accessibilityHint={t('common.rename')}
-          disabled={value.isBusy}
-          onPress={openRename}
-          testID="provider-rename"
-          placeholder={!value.name}
-        >
-          {displayName}
-        </Profile.Rename>
+        <ProviderName key={value.providerId} value={value} />
       </Profile.Header>
-      {renameDraft ? (
-        <ProviderValueSheet
-          label={t('settings.provider.add.name')}
-          onChangeText={(text) => setRenameDraft((current) => current && { ...current, text })}
-          onClose={closeRename}
-          onSubmit={submitRename}
-          open={renameDraft.open}
-          placeholder={t('settings.provider.add.name')}
-          submitDisabled={!trimmedDraft}
-          testID="provider-rename-sheet"
-          title={t('common.rename')}
-          value={renameDraft.text}
-        />
-      ) : null}
       {builtInIconSheet ? (
         <ProviderBuiltInIconSheet
           hasUploadedAvatar={Boolean(value.avatarUri)}
