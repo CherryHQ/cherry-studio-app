@@ -1,5 +1,5 @@
 import { MarkdownText } from '@cherrystudio/ui/components';
-import { Dialog } from '@cherrystudio/ui/shell';
+import { Button, Dialog } from '@cherrystudio/ui/shell';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { BackHandler, Platform } from 'react-native';
@@ -35,7 +35,16 @@ jest.mock('@cherrystudio/ui/shell', () => ({
     ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
     { Body: ({ children }: { children: ReactNode }) => children },
   ),
-  Button: ({ children }: { children: ReactNode }) => children,
+  Button: ({
+    children,
+  }: {
+    children: ReactNode;
+    disabled?: boolean;
+    loading?: boolean;
+    onPress?: () => void;
+    testID?: string;
+    variant?: string;
+  }) => children,
   Spinner: () => null,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -67,6 +76,7 @@ const actions = {
   close: jest.fn(),
   install: jest.fn(),
   checkAndStart: jest.fn(),
+  openBrowserDownload: jest.fn(async () => {}),
   start: jest.fn(),
 };
 let client: QueryClient;
@@ -191,4 +201,51 @@ test('a reopened transfer shows its own release notes', async () => {
   expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(apkRelease, 'en-us');
   expect(rendered()).toContain('APK release notes');
   expect(rendered()).toContain('appUpdate.downloadInBackground');
+});
+
+test.each([
+  ['download', 'appUpdate.downloadFailed'],
+  ['verification', 'appUpdate.verificationFailed'],
+] as const)(
+  '%s failure keeps retry primary and offers browser download as secondary',
+  async (reason, messageKey) => {
+    mockDownload = { status: 'failed', release: apkRelease, reason };
+    await act(async () => {
+      renderer = create(tree(apkRelease));
+    });
+    expect(rendered()).toContain(messageKey);
+    const buttons = renderer.root.findAllByType(Button);
+    expect(buttons.map((button) => button.props.testID)).toEqual([
+      'app-update-retry',
+      'app-update-browser-download',
+      'app-update-later',
+    ]);
+    expect(buttons[0]?.props.variant).toBe('default');
+    expect(buttons[1]?.props.variant).toBe('secondary');
+
+    await act(async () => buttons[1]?.props.onPress?.());
+    expect(actions.openBrowserDownload).toHaveBeenCalledWith(apkRelease);
+  },
+);
+
+test('incompatiblePackage failure promotes browser download to primary and shows Android exit without later when required', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockDownload = { status: 'failed', release: apkRelease, reason: 'incompatiblePackage' };
+  await act(async () => {
+    renderer = create(tree(apkRelease, '2.0.0'));
+  });
+  expect(rendered()).toContain('appUpdate.incompatiblePackage');
+  expect(rendered()).toContain('appUpdate.exit');
+  expect(rendered()).not.toContain('appUpdate.later');
+  const buttons = renderer.root.findAllByType(Button);
+  expect(buttons.slice(0, 2).map((button) => button.props.testID)).toEqual([
+    'app-update-browser-download',
+    'app-update-retry',
+  ]);
+  expect(buttons[0]?.props.variant).toBe('default');
+  expect(buttons[1]?.props.variant).toBe('secondary');
+  expect(buttons[2]?.props.variant).toBe('ghost');
+
+  await act(async () => buttons[0]?.props.onPress?.());
+  expect(actions.openBrowserDownload).toHaveBeenCalledWith(apkRelease);
 });
