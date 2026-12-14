@@ -19,7 +19,7 @@ export type BarChartPoint = {
 export type BarChartProps = {
   points: readonly BarChartPoint[];
   color?: keyof typeof barColors;
-  height: number;
+  height?: number;
   isEmpty?: boolean;
   selectedIndex?: number;
   onSelectIndex: (index: number | undefined) => void;
@@ -32,7 +32,7 @@ export type BarChartProps = {
 export function BarChart({
   points,
   color = 1,
-  height,
+  height = 128,
   isEmpty: empty = false,
   selectedIndex,
   onSelectIndex,

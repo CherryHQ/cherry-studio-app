@@ -83,6 +83,8 @@ allowBuilds:
   # Jest's watcher ships prebuilt binaries; its install script only builds from source on request.
   '@parcel/watcher': false
   '@google/genai': false
+  # OpenUI's postinstall only sends installation telemetry.
+  '@openuidev/lang-core': false
   protobufjs: false
   # EAS CLI optional tracing; local builds do not need its native addon.
   dtrace-provider: false
