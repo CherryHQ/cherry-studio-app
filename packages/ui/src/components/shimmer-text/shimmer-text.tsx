@@ -105,10 +105,7 @@ function ShimmerHighlight({
     return () => cancelAnimation(translateX);
   }, [bandWidth, textWidth, translateX]);
 
-  const bandStyle = useAnimatedStyle(
-    () => ({ transform: [{ translateX: translateX.get() }] }),
-    [translateX],
-  );
+  const bandStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.get() }] }));
 
   if (highlightColor == null || clearHighlightColor == null) return null;
 

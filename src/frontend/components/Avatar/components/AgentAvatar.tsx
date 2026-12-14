@@ -1,12 +1,8 @@
-import { Avatar } from '@cherrystudio/ui/components';
+import { IdentityAvatar } from '@cherrystudio/ui/components';
 
 import { AgentEmojiAvatarSchema, DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
-const AGENT_AVATAR_SIZE = 40;
-const EMOJI_FONT_SCALE = 0.58;
-const INITIAL_FONT_SCALE = 0.42;
-
 type AgentAvatarProps = {
   /** Defaults to `name`; pass one explicitly when the name may be blank. */
   accessibilityLabel?: string;
@@ -30,7 +26,7 @@ export function AgentAvatar({
   avatar,
   emoji,
   name,
-  size = AGENT_AVATAR_SIZE,
+  size,
   testID,
   uri,
 }: AgentAvatarProps) {
@@ -42,31 +38,19 @@ export function AgentAvatar({
       (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
 
   return (
-    <Avatar accessibilityLabel={accessibilityLabel ?? name} size={size} testID={testID}>
-      {source ? (
-        <Avatar.Image
-          accessibilityIgnoresInvertColors
-          cachePolicy={uri?.startsWith('data:') ? 'memory' : 'memory-disk'}
-          contentFit="cover"
-          recyclingKey={uri || avatar}
-          source={source}
-        />
-      ) : (
-        <Avatar.Fallback
-          textProps={{
-            style: {
-              fontSize: Math.round(size * (avatarEmoji ? EMOJI_FONT_SCALE : INITIAL_FONT_SCALE)),
-            },
-          }}
-        >
-          {avatarEmoji ?? getInitial(name)}
-        </Avatar.Fallback>
-      )}
-    </Avatar>
+    <IdentityAvatar
+      accessibilityLabel={accessibilityLabel ?? name}
+      size={size}
+      testID={testID}
+      source={source}
+      emoji={avatarEmoji}
+      initial={getInitial(name)}
+      recyclingKey={uri || avatar}
+      cachePolicy={uri?.startsWith('data:') ? 'memory' : 'memory-disk'}
+    />
   );
 }
-
-/** First grapheme-safe character of the name, uppercased where the script has case. */
+/** First code point of the name, uppercased where the script has case. */
 function getInitial(name: string) {
   for (const character of name.trim()) {
     return character.toLocaleUpperCase();

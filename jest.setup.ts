@@ -16,6 +16,10 @@ if (expoModules) {
 // jest-expo mocks the source entry. The built Expo runtime must also leave Node's FormData intact.
 jest.mock('expo/build/winter/FormData', () => ({ installFormDataPatch: jest.fn() }));
 
+// App suites render CherryUI's layout and text primitives even when other controls are
+// mocked. Keep the class merger available without initializing the native theme engine.
+jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
+
 // expo-crypto's jest-expo auto-mock is an empty stub (randomUUID() returns
 // undefined), so anything depending on a real id breaks under test.
 jest.mock('expo-crypto', () => ({ randomUUID: mockRandomUUID }));

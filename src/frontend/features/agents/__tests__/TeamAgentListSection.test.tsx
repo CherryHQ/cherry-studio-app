@@ -16,6 +16,7 @@ jest.mock('@legendapp/list/react-native', () => ({
 
 jest.mock('@cherrystudio/app-icons/icons/info', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  IdentityList: jest.requireActual('@cherrystudio/ui/components').IdentityList,
   ContentState: { Loading: () => null, Error: () => null, Empty: () => null },
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({

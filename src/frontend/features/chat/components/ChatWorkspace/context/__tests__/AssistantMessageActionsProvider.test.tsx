@@ -78,6 +78,7 @@ jest.mock('../../../../context/ChatEditingProvider', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   useAlert: () => mockAlert,
   useToast: () => mockToast,
 }));

@@ -3,31 +3,17 @@ import SparkPenIcon from '@cherrystudio/app-icons/icons/spark-pen';
 import {
   ContentState,
   type MenuItem,
-  ScrollInteractionBoundary,
-  SelectionIndicator,
-  Sortable,
   Tabs,
   useAlert,
-  useSortableScrollController,
   useToast,
+  IdentityList,
 } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
-import {
-  LegendList,
-  type LegendListRef,
-  type LegendListRenderItemProps,
-} from '@legendapp/list/react-native';
+import { PageContainer, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
+import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  type AccessibilityProps,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type ViewProps,
-} from 'react-native';
+import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -61,8 +47,6 @@ import type { Agent } from '@/shared/data/types/agent';
 import { TeamAgentListSection } from './TeamAgentListSection';
 
 const agentSelectionScope = 'agents';
-// A 40pt avatar, its 12pt vertical padding, and the hairline separator.
-const AGENT_ROW_ESTIMATED_HEIGHT = 65;
 
 type AgentListExtraData = {
   canReorder: boolean;
@@ -84,7 +68,7 @@ function AgentListScreenBody() {
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const scroll = useSortableScrollController<LegendListRef>();
+
   const { module: teamModule, state: teamState } = useTeamAgentState();
   useTeamDirectorySync(teamModule, teamState.context?.key);
   const { openTeam, source: chatSource } = useChatSource();
@@ -103,10 +87,6 @@ function AgentListScreenBody() {
   const { isDeletionPending, isEditing, selectedIds } = useSelectionState();
   const pendingDeletionIds = usePendingDeletionIds(agentSelectionScope);
   const bottomInset = useListBottomInset();
-  const listContentStyle = useMemo(
-    () => ({ paddingBottom: bottomInset, paddingHorizontal: 16, paddingTop: 8 }),
-    [bottomInset],
-  );
   const visibleAgents = useMemo(
     () => agents.filter((agent) => !pendingDeletionIds.has(agent.id)),
     [agents, pendingDeletionIds],
@@ -286,15 +266,15 @@ function AgentListScreenBody() {
     [],
   );
   const listEmpty = isFiltering ? (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Empty title={t('agent.list.noResults')} />
-    </View>
+    </StateRegion>
   ) : isLoading ? (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Loading title={t('agent.list.loading')} />
-    </View>
+    </StateRegion>
   ) : error ? (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Error
         primaryAction={{
           children: t('agent.actions.retry'),
@@ -302,9 +282,9 @@ function AgentListScreenBody() {
         }}
         title={t('agent.list.loadFailed')}
       />
-    </View>
+    </StateRegion>
   ) : (
-    <View className="px-8 py-16">
+    <StateRegion>
       <ContentState.Empty
         description={t('agent.list.emptyDescription')}
         primaryAction={{
@@ -315,7 +295,7 @@ function AgentListScreenBody() {
         prominence="prominent"
         title={t('agent.list.emptyTitle')}
       />
-    </View>
+    </StateRegion>
   );
 
   return (
@@ -329,14 +309,14 @@ function AgentListScreenBody() {
         }
         title={t('agent.list.title')}
       />
-      <View className="flex-1">
+      <ContentStack size="fill">
         {isEditing ? null : (
-          <View className="mx-auto w-full max-w-[720px]">
+          <PageContainer gutter="none" maxWidth="reading">
             <InlineSearch onChangeText={setQuery} value={query} />
-          </View>
+          </PageContainer>
         )}
         {hasTeam && !isEditing ? (
-          <View className="mx-auto w-full max-w-[720px] px-4 pt-2 pb-2">
+          <IdentityList.Controls>
             <Tabs
               accessibilityLabel={t('agent.list.title')}
               items={[
@@ -351,7 +331,7 @@ function AgentListScreenBody() {
               value={activeTab}
               variant="pill"
             />
-          </View>
+          </IdentityList.Controls>
         ) : null}
         {activeTab === 'team' ? (
           <TeamAgentListSection
@@ -362,49 +342,28 @@ function AgentListScreenBody() {
           />
         ) : (
           <>
-            <Sortable.Root scrollController={scroll.controller} testID="agent-list-sortable">
-              {({ isDragging }) => (
-                <ScrollInteractionBoundary>
-                  {(scrollHandlers) => (
-                    <>
-                      {canReorderAgents ? (
-                        <Sortable.Group
-                          estimatedItemHeight={AGENT_ROW_ESTIMATED_HEIGHT}
-                          groupId="agents"
-                          itemIds={agentIds}
-                          onReorder={({ fromIndex, toIndex }) =>
-                            handleReorderAgent(fromIndex, toIndex)
-                          }
-                        />
-                      ) : null}
-                      <LegendList
-                        {...scrollHandlers}
-                        alwaysBounceVertical={false}
-                        contentContainerStyle={listContentStyle}
-                        contentInsetAdjustmentBehavior="automatic"
-                        data={listedAgents}
-                        estimatedItemSize={AGENT_ROW_ESTIMATED_HEIGHT}
-                        extraData={listExtraData}
-                        keyExtractor={agentKeyExtractor}
-                        ListEmptyComponent={listEmpty}
-                        maintainVisibleContentPosition={false}
-                        onScroll={scroll.onScroll}
-                        recycleItems
-                        ref={scroll.setRef}
-                        renderItem={renderAgentItem}
-                        scrollEnabled={!isDragging}
-                        showsVerticalScrollIndicator={false}
-                        style={styles.list}
-                      />
-                    </>
-                  )}
-                </ScrollInteractionBoundary>
-              )}
-            </Sortable.Root>
+            <IdentityList.Ordered
+              testID="agent-list-sortable"
+              group={
+                canReorderAgents
+                  ? {
+                      groupId: 'agents',
+                      itemIds: agentIds,
+                      onReorder: ({ fromIndex, toIndex }) => handleReorderAgent(fromIndex, toIndex),
+                    }
+                  : undefined
+              }
+              bottomInset={bottomInset}
+              data={listedAgents}
+              extraData={listExtraData}
+              keyExtractor={agentKeyExtractor}
+              ListEmptyComponent={listEmpty}
+              renderItem={renderAgentItem}
+            />
             <SelectionControls scope={agentSelectionScope} />
           </>
         )}
-      </View>
+      </ContentStack>
     </>
   );
 }
@@ -488,44 +447,41 @@ const AgentSortableListItem = withResourcePolicy(
             ];
 
       return (
-        <View className="mx-auto w-full max-w-[720px]">
-          <Sortable.Item
-            accessibilityLabels={{
-              moveDown: t('common.moveDown', { name: item.name }),
-              moveToTop: t('common.moveToTop'),
-              moveUp: t('common.moveUp', { name: item.name }),
-            }}
-            disabled={isEditing || isDeletionPending}
-            estimatedHeight={AGENT_ROW_ESTIMATED_HEIGHT}
-            groupId="agents"
-            groupSize={groupSize}
-            id={item.id}
-            index={index}
-            menuItems={menuItems}
-            movable={canMove}
-            renderOverlay={() => (
-              <AgentListRow
-                agent={item}
-                isEditing={false}
-                isSelected={false}
-                onEdit={onEdit}
-                onOpenChat={onOpenChat}
-                onToggle={onToggle}
-              />
-            )}
-          >
-            <AgentSortableSlice
+        <IdentityList.Item
+          accessibilityLabels={{
+            moveDown: t('common.moveDown', { name: item.name }),
+            moveToTop: t('common.moveToTop'),
+            moveUp: t('common.moveUp', { name: item.name }),
+          }}
+          disabled={isEditing || isDeletionPending}
+          groupId="agents"
+          groupSize={groupSize}
+          id={item.id}
+          index={index}
+          menuItems={menuItems}
+          movable={canMove}
+          renderOverlay={() => (
+            <AgentListRow
               agent={item}
-              isEditing={isEditing}
-              isFirst={isFirst}
-              isLast={item.id === lastId}
-              isSelected={isSelected}
+              isEditing={false}
+              isSelected={false}
               onEdit={onEdit}
               onOpenChat={onOpenChat}
               onToggle={onToggle}
             />
-          </Sortable.Item>
-        </View>
+          )}
+        >
+          <AgentSortableSlice
+            agent={item}
+            isEditing={isEditing}
+            isFirst={isFirst}
+            isLast={item.id === lastId}
+            isSelected={isSelected}
+            onEdit={onEdit}
+            onOpenChat={onOpenChat}
+            onToggle={onToggle}
+          />
+        </IdentityList.Item>
       );
     },
     (policy) => ({ isSelectable: policy.canDelete }),
@@ -557,15 +513,7 @@ function AgentSortableSlice({
   onToggle: (agentId: string) => void;
 }) {
   return (
-    <View
-      className={cn(
-        'overflow-hidden bg-card',
-        isFirst && 'rounded-t-2xl',
-        isLast && 'rounded-b-2xl',
-      )}
-      style={styles.cardSlice}
-    >
-      {isFirst ? null : <View className="mx-4 h-px bg-border" />}
+    <IdentityList.Slice first={isFirst} last={isLast}>
       <AgentListRow
         accessibilityActions={accessibilityActions}
         agent={agent}
@@ -576,7 +524,7 @@ function AgentSortableSlice({
         onOpenChat={onOpenChat}
         onToggle={onToggle}
       />
-    </View>
+    </IdentityList.Slice>
   );
 }
 
@@ -608,61 +556,29 @@ const AgentListRowView = memo(function AgentListRow({
   const accessibilityLabel = useManagedLabel(agent.name);
 
   return (
-    <Pressable
-      accessibilityActions={isEditing ? undefined : accessibilityActions}
+    <IdentityList.Row
+      layout="sortable"
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole={isEditing ? 'checkbox' : 'button'}
-      accessibilityState={isEditing ? { checked: isSelected, disabled: !isSelectable } : undefined}
-      className="w-full active:bg-foreground/5"
-      disabled={isEditing && !isSelectable}
-      onAccessibilityAction={isEditing ? undefined : onAccessibilityAction}
-      onPress={() => {
-        if (isEditing) {
-          onToggle(agent.id);
-        } else {
-          onOpenChat(agent.id);
-        }
-      }}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       testID={`agent-list-${agent.id}`}
-    >
-      <View className="min-w-0 flex-row items-center gap-3 px-4 py-3">
-        <AgentAvatar avatar={agent.avatar} name={agent.name} uri={agent.avatarUri} />
-        <View className="min-w-0 flex-1 gap-0.5">
-          <View className="min-w-0 flex-row items-center gap-2">
-            <Text className="shrink text-base text-foreground" numberOfLines={1}>
-              {agent.name}
-            </Text>
-            <ManagedMark />
-          </View>
-          <Text className="text-muted-foreground text-sm" numberOfLines={1}>
-            {agent.modelName ?? t('agent.model.none')}
-          </Text>
-        </View>
-        {isEditing ? (
-          <SelectionIndicator
-            locked={!isSelectable}
-            recyclingKey={agent.id}
-            selected={isSelected}
-          />
-        ) : (
-          <Sortable.Exclusion>
-            <Pressable
-              accessibilityLabel={t('common.edit')}
-              accessibilityRole="button"
-              className="h-9 w-9 items-center justify-center rounded-full active:bg-foreground/10"
-              hitSlop={8}
-              onPress={(event) => {
-                event.stopPropagation();
-                onEdit(agent.id);
-              }}
-              testID={`agent-edit-${agent.id}`}
-            >
-              <SparkPenIcon className="text-muted-foreground" size={20} strokeWidth={1.8} />
-            </Pressable>
-          </Sortable.Exclusion>
-        )}
-      </View>
-    </Pressable>
+      avatar={<AgentAvatar avatar={agent.avatar} name={agent.name} uri={agent.avatarUri} />}
+      title={agent.name}
+      mark={<ManagedMark />}
+      description={agent.modelName ?? t('agent.model.none')}
+      onPress={() => (isEditing ? onToggle(agent.id) : onOpenChat(agent.id))}
+      selection={
+        isEditing
+          ? { locked: !isSelectable, recyclingKey: agent.id, selected: isSelected }
+          : undefined
+      }
+      action={{
+        icon: SparkPenIcon,
+        label: t('common.edit'),
+        onPress: () => onEdit(agent.id),
+        testID: `agent-edit-${agent.id}`,
+      }}
+    />
   );
 });
 
@@ -671,8 +587,3 @@ const AgentListRow = withResourcePolicy(
   withPolicy(AgentListRowView, (policy) => ({ isSelectable: policy.canDelete })),
   ({ agent }) => agentPolicy(agent),
 );
-
-const styles = StyleSheet.create({
-  cardSlice: { borderCurve: 'continuous' },
-  list: { flex: 1 },
-});

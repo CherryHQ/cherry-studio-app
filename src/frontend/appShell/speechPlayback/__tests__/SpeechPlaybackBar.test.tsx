@@ -1,5 +1,6 @@
 import { ActionMenu, Button, type MenuItem } from '@cherrystudio/ui/components';
-import { AccessibilityInfo, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Text } from 'react-native';
+import { cancelAnimation, withRepeat } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
@@ -24,9 +25,7 @@ jest.mock('react-i18next', () => {
   };
 });
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#006600',
-}));
+jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens.map(() => '#006600') }));
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/pause', () => () => null);
@@ -42,15 +41,26 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockVoice,
   usePreference: jest.requireActual('@/frontend/data/hooks/usePreference').usePreference,
 }));
-jest.mock('@/frontend/appShell/header', () => ({ mainHeaderRowHeight: 44 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({ useConversationTarget: () => ({}) }));
 jest.mock('expo-router', () => ({ usePathname: () => '/', useRouter: () => ({}) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 
+jest.mock('@test/cherry-ui/menu', () =>
+  jest.requireActual('@test/cherry-ui').forward('ActionMenu'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    PlaybackBar: jest.requireActual('@cherrystudio/ui/components').PlaybackBar,
     ActionMenu: ({ children, ...props }: { children?: unknown }) =>
       createElement('ActionMenu', props, children),
     Button: ({ children, ...props }: { children?: unknown }) =>
@@ -73,13 +83,18 @@ jest.mock('react-native-reanimated', () => {
     useReducedMotion: () => false,
     useSharedValue: (initial: number) => ({ get: () => initial, set: jest.fn() }),
     withDelay: (_d: number, value: number) => value,
-    withRepeat: (value: number) => value,
+    withRepeat: jest.fn((value: number) => value),
     withSequence: (value: number) => value,
     withTiming: (value: number) => value,
   };
 });
 
+const renderedBars: ReactTestRenderer[] = [];
+const initialAppState = AppState.currentState;
+
 beforeEach(() => {
+  jest.clearAllMocks();
+  AppState.currentState = 'active';
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(() => ({
     remove: jest.fn(),
@@ -87,6 +102,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => {
+    for (const renderer of renderedBars.splice(0)) renderer.unmount();
+  });
+  AppState.currentState = initialAppState;
   jest.restoreAllMocks();
 });
 
@@ -106,10 +125,11 @@ function renderBar(overrides: Partial<SpeechPlaybackBarProps> = {}) {
   act(() => {
     renderer = create(<SpeechPlaybackBar {...props} />);
   });
+  renderedBars.push(renderer);
   return { props, renderer };
 }
 
-test('keeps a single rate trigger between pause and stop and lets the title shrink first', () => {
+test('keeps a single accessible rate menu between pause and stop for long titles', () => {
   const { props, renderer } = renderBar({
     title: 'A very long conversation title that cannot fit on a narrow screen',
     playbackRate: 0.75,
@@ -120,34 +140,20 @@ test('keeps a single rate trigger between pause and stop and lets the title shri
     .findAllByType(Text)
     .find((node) => node.props.children === props.title)!;
   expect(title.props.numberOfLines).toBe(1);
-  expect(renderer.root.findByProps({ testID: 'speech-playback-return' }).props.className).toEqual(
-    expect.stringContaining('min-w-0 flex-1'),
-  );
-
   const menu = renderer.root.findByType(ActionMenu);
   expect(menu.props.actionTiming).toBe('onSelect');
-  const controls = renderer.root
-    .findAllByType(View)
-    .find((node) => node.props.className?.startsWith('shrink-0 flex-row'))!;
-  const buttons = controls.findAllByType(Button);
-  expect(buttons).toHaveLength(3);
-  const [pause, rate, stop] = buttons;
-  expect(pause?.props).toMatchObject({ testID: 'speech-playback-toggle-pause', variant: 'tonal' });
-  expect(rate).toBe(menu.findByType(Button));
-  expect(rate?.props).toMatchObject({
+  const controls = renderer.root.findAllByType(Button);
+  expect(controls.map((control) => control.props.testID)).toEqual([
+    'speech-playback-toggle-pause',
+    'speech-playback-rate',
+    'speech-playback-stop',
+  ]);
+  const rate = menu.findByType(Button);
+  expect(rate.props).toMatchObject({
     accessibilityLabel: 'Playback speed, 0.75 times normal speed',
-    hitSlop: 8,
-    shape: 'pill',
-    size: 'xs',
     testID: 'speech-playback-rate',
-    variant: 'ghost',
   });
-  expect(menu.findByType(View).props.className).toContain('min-h-12 min-w-12');
-  expect(rate?.findByType(Text).props).toMatchObject({
-    children: '0.75×',
-    className: expect.stringContaining('tabular-nums'),
-  });
-  expect(stop?.props).toMatchObject({ testID: 'speech-playback-stop', variant: 'ghost' });
+  expect(rate.findByType(Text).props.children).toBe('0.75×');
 
   const items: MenuItem[] = menu.props.items;
   expect(items.map(({ label, checked }) => [label, checked])).toEqual([
@@ -309,13 +315,20 @@ test('never reports 100% progress before final chunk completes and shows paused 
   );
 });
 
-test('syncs pre-mount Reduce Motion accessibility changes on mount', async () => {
-  const { cancelAnimation } =
-    jest.requireMock<typeof import('react-native-reanimated')>('react-native-reanimated');
-  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-  renderBar({ phase: 'playing' });
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(cancelAnimation).toHaveBeenCalled();
-});
+test.each([true, false])(
+  'keeps the waveform still until the native read reports Reduce Motion is %p',
+  async (enabled) => {
+    const read = Promise.withResolvers<boolean>();
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValueOnce(read.promise);
+    renderBar({ phase: 'playing' });
+    expect(withRepeat).not.toHaveBeenCalled();
+
+    await act(async () => read.resolve(enabled));
+    if (enabled) {
+      expect(cancelAnimation).toHaveBeenCalled();
+      expect(withRepeat).not.toHaveBeenCalled();
+    } else {
+      expect(withRepeat).toHaveBeenCalled();
+    }
+  },
+);

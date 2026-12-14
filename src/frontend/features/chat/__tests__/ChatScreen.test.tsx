@@ -111,19 +111,31 @@ const notifyTestStore = () => {
   testListeners.forEach((listener) => listener());
 };
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
   useNavigationDockClearance: () => mockDockClearance,
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  InteractionCard: {
+    ComposerSlot: ({ children }: { children?: React.ReactNode }) => children,
+    ComposerStack: ({ children }: { children?: React.ReactNode }) => children,
+    Overlay: ({ children }: { children?: React.ReactNode }) => children,
+  },
+  NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),
+  getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+    .getComposerExtraBottomOffset,
   composerContentGap: 24,
-  Composer: { Expansion: ({ children }: { children?: React.ReactNode }) => children },
+  Composer: {
+    Clearance: ({ children }: { children?: React.ReactNode }) => children,
+    Expansion: ({ children }: { children?: React.ReactNode }) => children,
+  },
   useComposerExpansion: () => null,
   ContentState: {
     Error: () => null,
@@ -161,9 +173,6 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Composer', () => ({
-  getComposerExtraBottomOffset: jest.requireActual(
-    '@/frontend/components/Composer/utils/composerDockOffset',
-  ).getComposerExtraBottomOffset,
   ComposerDismissArea: jest.requireActual(
     '@/frontend/components/Composer/components/ComposerDismissArea',
   ).ComposerDismissArea,
@@ -321,7 +330,6 @@ jest.mock('../components/ChatRouteResolver', () => ({
 
 jest.mock('../components/ChatWorkspace', () => ({
   AssistantMessageUsage: () => null,
-  ChatComposerClearance: ({ children }: { children?: React.ReactNode }) => children,
   ChatDraftState: () => null,
   ChatEmptyState: () => null,
   ChatWorkspace: (props: Record<string, unknown>) => {
@@ -818,7 +826,7 @@ describe('ChatScreen composer dock wiring', () => {
       });
 
       expect(dockProps).toBeDefined();
-      expect(dockProps?.backgroundClassName).toBeUndefined();
+      expect(dockProps?.surface).toBeUndefined();
     },
   );
 });

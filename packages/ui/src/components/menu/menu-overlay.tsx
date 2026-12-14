@@ -93,7 +93,7 @@ function MenuOverlayRoot({
   const requestClose = useCallback(() => {
     if (isActive.current) onClose();
   }, [onClose]);
-  useNavigationOverlay(isVisible || isPresented, requestClose);
+  useNavigationOverlay(isVisible || isPresented, requestClose, isOpen);
   const handleDismiss = useCallback(() => {
     if (!isOpen) setIsPresented(false);
     onClosed();

@@ -81,7 +81,7 @@ same menu. Share opens the unified `/share` panel through `appShell/sharing`. Sa
 uses the add-only permission flow shared with the painting viewer.
 
 Image, document and text viewers receive the existing `sourceChat` from the route or chat pane.
-When `useAddFileToChat.returnsToSourceChat` is true, a shared `FileViewerFooter` shows a text-only
+When `useAddFileToChat.returnsToSourceChat` is true, the shared `PageFooter` shows a text-only
 Add to current chat button, disabled while `isResolving` is true. It returns to the source chat
 and adds the whole file once through the existing attachment handoff, preserving draft text and
 existing attachments without sending. Missing, unavailable or unsupported source chats offer no

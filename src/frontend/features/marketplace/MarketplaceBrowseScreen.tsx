@@ -1,10 +1,15 @@
-import { Button, ContentState, Spinner } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Spinner,
+  EmptyIllustration,
+  Catalog,
+} from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -47,21 +52,21 @@ function SkillSourceList({ query, source }: { query: string; source: SkillDiscov
   return (
     <>
       <RouteHeader title={SKILL_SOURCE_TITLES[source]} />
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           empty={<SkillDiscoveryState discovery={discovery} />}
           entries={discovery.entries}
           footer={
             pages.isFetchingNextPage ? (
-              <View className="items-center py-6">
+              <Catalog.Pagination loading>
                 <Spinner accessibilityLabel={t('skills.loading')} size="sm" />
-              </View>
+              </Catalog.Pagination>
             ) : pages.isFetchNextPageError ? (
-              <View className="items-center py-4">
+              <Catalog.Pagination>
                 <Button onPress={() => void pages.fetchNextPage()} size="sm" variant="ghost">
                   {t('common.retry')}
                 </Button>
-              </View>
+              </Catalog.Pagination>
             ) : null
           }
           onEndReached={() => {
@@ -70,7 +75,7 @@ function SkillSourceList({ query, source }: { query: string; source: SkillDiscov
           }}
           testID="marketplace-browse"
         />
-      </View>
+      </PageContainer>
     </>
   );
 }
@@ -86,7 +91,7 @@ function TemplateCategoryList({ category }: { category: TemplateCollectionId }) 
   return (
     <>
       <RouteHeader title={t(TEMPLATE_COLLECTION_TITLE_KEYS[category])} />
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           empty={
             isLoading ? (
@@ -106,7 +111,7 @@ function TemplateCategoryList({ category }: { category: TemplateCollectionId }) 
           entries={templates.map(toEntry)}
           testID="marketplace-browse"
         />
-      </View>
+      </PageContainer>
     </>
   );
 }

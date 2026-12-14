@@ -1,10 +1,10 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import { FirstUse, Verification } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
+import { PairingSteps } from '@/frontend/components/DesktopPairing';
 import type { DesktopPairingProgress } from '@/shared/contracts';
 
-import { OnboardingButton, OnboardingMessage, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 
 export function OnboardingPairingScreen({
   complete,
@@ -29,7 +29,7 @@ export function OnboardingPairingScreen({
     <OnboardingPage
       description={name}
       footer={
-        <OnboardingButton onPress={complete ? onFinish : error || !name ? onScanAgain : onBack}>
+        <FirstUse.Button onPress={complete ? onFinish : error || !name ? onScanAgain : onBack}>
           {t(
             complete
               ? 'onboarding.continue'
@@ -37,7 +37,7 @@ export function OnboardingPairingScreen({
                 ? 'settings.deviceConnections.pairing.scanAgain'
                 : 'common.cancel',
           )}
-        </OnboardingButton>
+        </FirstUse.Button>
       }
       onBack={onBack}
       step={{ current: 1, total: 3, label: t('onboarding.step', { current: 1 }) }}
@@ -45,41 +45,21 @@ export function OnboardingPairingScreen({
       title={t('settings.deviceConnections.pairing.title')}
     >
       {error ? (
-        <OnboardingMessage>{error}</OnboardingMessage>
+        <FirstUse.Message>{error}</FirstUse.Message>
       ) : complete ? (
-        <OnboardingMessage>{t('settings.deviceConnections.pairing.complete')}</OnboardingMessage>
+        <FirstUse.Message>{t('settings.deviceConnections.pairing.complete')}</FirstUse.Message>
       ) : current?.stage === 'waiting' ? (
-        <View className="gap-4 rounded-2xl bg-card p-6">
-          <Text className="text-base text-foreground">
-            {t('settings.deviceConnections.scan.approveOnDesktop')}
-          </Text>
-          <Text
-            accessibilityLabel={`${t('settings.deviceConnections.scan.verificationCode')}: ${current.claim.verificationCode.split('').join(' ')}`}
-            className="font-mono text-3xl text-foreground"
-            selectable
-          >
-            {current.claim.verificationCode}
-          </Text>
-        </View>
+        <Verification.Code
+          value={current.claim.verificationCode}
+          label={t('settings.deviceConnections.scan.verificationCode')}
+          instruction={t('settings.deviceConnections.scan.approveOnDesktop')}
+        />
       ) : (
-        <OnboardingMessage loading>
+        <FirstUse.Message loading>
           {t('settings.deviceConnections.pairing.inProgress')}
-        </OnboardingMessage>
+        </FirstUse.Message>
       )}
-      <View className="gap-5">
-        {progress.map((event, index) => (
-          <View className="flex-row items-center gap-4" key={event.stage}>
-            {complete || index < progress.length - 1 ? (
-              <CheckIcon className="size-5 text-foreground" />
-            ) : (
-              <Text className="w-5 text-center text-sm text-muted-foreground">{index + 1}</Text>
-            )}
-            <Text className="flex-1 text-base text-foreground">
-              {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
-            </Text>
-          </View>
-        ))}
-      </View>
+      <PairingSteps progress={progress} complete={complete} />
     </OnboardingPage>
   );
 }

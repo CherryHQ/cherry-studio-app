@@ -1,8 +1,8 @@
 import { Spinner as HeroSpinner } from 'heroui-native/spinner';
 import { ActivityIndicator, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 
+import { useAmbientMotion } from '../../../../motion-preferences';
 import type { SpinnerControlProps } from './spinner-control.types';
 
 const dimensions = { default: 24, lg: 32, sm: 16 } as const;
@@ -14,7 +14,7 @@ export function SpinnerControl({
   style,
   ...props
 }: SpinnerControlProps) {
-  const reducedMotion = useReducedMotion();
+  const isAnimating = useAmbientMotion(true);
   const [primary, success, warning, danger] = useCSSVariable([
     '--color-primary',
     '--color-success',
@@ -25,7 +25,7 @@ export function SpinnerControl({
   const resolvedColor = colors[color] ?? color;
   const dimension = dimensions[size];
 
-  if (reducedMotion) {
+  if (!isAnimating) {
     return (
       <HeroSpinner
         {...props}

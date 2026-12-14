@@ -6,7 +6,6 @@ import type { ImageParamField } from '@/shared/utils/imageGenerationParams';
 import { imageParamOptionLabel, imageParamSummary } from '../imageGenerationLabels';
 import {
   formatCustomSizeValue,
-  isInlineStepperRange,
   isShortInlineTextKey,
   isVisualDimensionField,
   partitionPaintingSettingsFields,
@@ -74,7 +73,7 @@ describe('painting settings layout', () => {
     expect(keys(layout.visibleTopFields)).toEqual(expected);
   });
 
-  it('reserves visual cards for ratio choices and steppers for small, discrete ranges', () => {
+  it('keeps ratio choices separate from resolution tiers', () => {
     const dimensions: ImageParamField = {
       key: 'size',
       spec: { type: 'enum', render: 'chips', options: ['auto', '1:1', '1536x1024'] },
@@ -85,11 +84,6 @@ describe('painting settings layout', () => {
     };
     expect(isVisualDimensionField(dimensions)).toBe(true);
     expect(isVisualDimensionField(tiers)).toBe(false);
-    expect(isInlineStepperRange({ type: 'range', min: 1, max: 10 })).toBe(true);
-    expect(isInlineStepperRange({ type: 'range', min: 1, max: 11 })).toBe(false);
-    expect(isInlineStepperRange({ type: 'range', min: 0, max: 1, step: 0.1 })).toBe(false);
-    expect(isInlineStepperRange({ type: 'range', min: 0.5, max: 2, step: 1 })).toBe(false);
-    expect(isInlineStepperRange({ type: 'range', min: 1, max: 1 })).toBe(false);
     expect(isShortInlineTextKey('seed')).toBe(true);
     expect(isShortInlineTextKey('negativePrompt')).toBe(false);
     expect(formatCustomSizeValue('1536', 1024)).toBe('1536 × 1024 px');

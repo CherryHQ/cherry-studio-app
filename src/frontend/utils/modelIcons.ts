@@ -1,4 +1,6 @@
 import {
+  type BrandIconSource,
+  fitProviderIcon,
   type IconSource,
   resolveModelIcon,
   resolveModelToProviderIcon,
@@ -24,8 +26,9 @@ export function getCloudProviderIconSource(): IconSource | undefined {
   return cachedCloudProviderIconSource;
 }
 
-export function isCloudProviderIconSource(icon: IconSource): boolean {
-  return cachedCloudProviderIconSource !== undefined && icon === cachedCloudProviderIconSource;
+// The runtime app logo already fills its canvas. Only built-in provider artwork needs fitting.
+export function providerArtwork(icon: IconSource): BrandIconSource {
+  return icon === cachedCloudProviderIconSource ? icon : fitProviderIcon(icon);
 }
 
 /**

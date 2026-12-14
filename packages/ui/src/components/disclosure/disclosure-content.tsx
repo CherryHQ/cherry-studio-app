@@ -10,23 +10,27 @@ import {
 import { type LayoutChangeEvent, type StyleProp, type ViewStyle, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { duration, easing } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
+import { duration, easing } from '../../motion/tokens';
 
-const heightTiming = { duration: duration.base, easing: easing.settle };
-const openOpacityTiming = { duration: duration.fast - 40, easing: easing.settle };
-const closeOpacityTiming = { duration: duration.instant, easing: easing.settle };
+// The live preference gates both directions, including changes during a transition.
+const timing = { easing: easing.settle, reduceMotion: ReduceMotion.Never };
+const heightTiming = { ...timing, duration: duration.base };
+const openOpacityTiming = { ...timing, duration: duration.fast - 40 };
+const closeOpacityTiming = { ...timing, duration: duration.instant };
 
 export type DisclosureContentProps = {
   animateOnMount?: boolean;
   children?: ReactNode;
+  contentClassName?: string;
   onAnimatingChange?: (animating: boolean) => void;
   onClosed?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -45,6 +49,7 @@ const DisclosureBody = memo(
 export function DisclosureContent({
   animateOnMount = true,
   children,
+  contentClassName,
   onAnimatingChange,
   onClosed,
   style,
@@ -63,7 +68,7 @@ export function DisclosureContent({
   const height = useSharedValue(0);
   const opacity = useSharedValue(isSettledOpen ? 1 : 0);
   const isHeightControlled = useSharedValue(!isSettledOpen);
-  const reduced = useReducedMotion();
+  const reduced = useLiveReducedMotion();
   const hasStartedOpenRef = useRef(isSettledOpen);
   const measuredRef = useRef(0);
   const wasSettledOpenRef = useRef(isSettledOpen);
@@ -136,7 +141,7 @@ export function DisclosureContent({
         // A new measurement retargets the clip without restarting the fade.
         if (!hasStartedOpenRef.current) {
           cancelAnimation(opacity);
-          opacity.set(withDelay(50, withTiming(1, openOpacityTiming)));
+          opacity.set(withDelay(50, withTiming(1, openOpacityTiming), ReduceMotion.Never));
         }
         height.set(
           withTiming(targetHeight, heightTiming, (finished) => {
@@ -211,7 +216,11 @@ export function DisclosureContent({
     >
       {mounted ? (
         <View
-          className={isMeasuringOpen ? 'absolute top-0 right-0 left-0' : undefined}
+          className={
+            [contentClassName, isMeasuringOpen && 'absolute top-0 right-0 left-0']
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           onLayout={measure}
           style={style}
         >

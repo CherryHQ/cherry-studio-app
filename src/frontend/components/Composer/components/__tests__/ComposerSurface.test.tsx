@@ -49,6 +49,15 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
+  get DisclosureContent() {
+    return jest.requireMock('@cherrystudio/ui/components').Composer.Collapsible;
+  },
+}));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -63,6 +72,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
     Composer: Object.assign(MockComposer, { Collapsible: MockCollapsible }),
     Spinner: (props: Record<string, unknown>) => React.createElement('mock-spinner', props),
     useToast: () => ({ toast: mockToast }),

@@ -27,6 +27,7 @@ export type ChipSelectableProps = Omit<
   ChipChildren & {
     className?: string;
     disabled?: boolean;
+    targetSize?: 'default' | 'comfortable';
     onSelectedChange: (selected: boolean) => void;
     selected: boolean;
   };
@@ -82,6 +83,7 @@ function ChipSelectable({
   disabled = false,
   onPressIn,
   onPressOut,
+  targetSize,
   onSelectedChange,
   ref,
   selected,
@@ -116,6 +118,7 @@ function ChipSelectable({
       accessibilityState={{ ...accessibilityState, checked: selected, disabled }}
       className={cn(
         chipBaseClassName,
+        targetSize === 'comfortable' && 'min-h-11',
         selected && chipSelectedClassName,
         !disabled && 'active:bg-secondary-active',
         disabled && 'opacity-disabled',
@@ -186,7 +189,26 @@ function ChipRemovable({
 
 ChipRemovable.displayName = 'Chip.Removable';
 
+function Note({
+  children,
+  testID,
+  truncate,
+}: {
+  children: string;
+  testID?: string;
+  truncate?: boolean;
+}) {
+  return (
+    <ChipTag className={truncate ? 'shrink px-2 py-1' : 'px-2 py-0.5'} testID={testID}>
+      <ChipLabel className="text-xs" numberOfLines={truncate ? 1 : undefined}>
+        {children}
+      </ChipLabel>
+    </ChipTag>
+  );
+}
+
 export const Chip = {
+  Note,
   Label: ChipLabel,
   Removable: ChipRemovable,
   Selectable: ChipSelectable,

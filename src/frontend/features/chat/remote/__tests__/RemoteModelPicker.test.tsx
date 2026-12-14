@@ -55,8 +55,21 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
   ...jest.requireActual('@/frontend/components/ModelPicker/utils/modelPickerListItems'),
   ModelPickerList: jest.fn(() => null),
 }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  ComposerNotice: jest.requireActual('@cherrystudio/ui/components').ComposerNotice,
+
+  SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
+
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  EmptyIllustration: () => null,
+
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+    .useSearchablePickerSheet,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Composer: { ExpansionMeasure: ({ children }: { children: ReactNode }) => children },
   useToast: () => ({ toast: { show: jest.fn() } }),
   BottomSheet: ({

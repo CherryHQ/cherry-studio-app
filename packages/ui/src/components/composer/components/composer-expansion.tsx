@@ -165,6 +165,15 @@ export function useComposerExpansion() {
   return use(ComposerExpansionContext);
 }
 
+export function ComposerHeaderAccessory({ children }: PropsWithChildren) {
+  const isPresented = useComposerExpansion()?.state.isPresented ?? false;
+  return (
+    <ComposerExpansionMeasure>
+      {!isPresented && children ? <View className="pb-2">{children}</View> : null}
+    </ComposerExpansionMeasure>
+  );
+}
+
 /** Tracks accessory growth without asking the message list to resize during expansion. */
 export function ComposerExpansionMeasure({ children }: PropsWithChildren) {
   const expansion = useComposerExpansion();

@@ -39,17 +39,13 @@ export function ScrollToBottomButton({
     disabled: isAtBottom,
   });
 
-  const wrapStyle = useAnimatedStyle(
-    () => ({ transform: [{ translateY: -((bottomAccessoryHeight?.get() ?? 0) + gap) }] }),
-    [bottomAccessoryHeight, gap],
-  );
-  const containerStyle = useAnimatedStyle(
-    () => ({
-      opacity: withTiming(isAtBottom ? 0 : 1, visibilityMotion),
-      transform: [{ scale: withTiming(isAtBottom ? 0.9 : 1, visibilityMotion) }],
-    }),
-    [isAtBottom],
-  );
+  const wrapStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -((bottomAccessoryHeight?.get() ?? 0) + gap) }],
+  }));
+  const containerStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(isAtBottom ? 0 : 1, visibilityMotion),
+    transform: [{ scale: withTiming(isAtBottom ? 0.9 : 1, visibilityMotion) }],
+  }));
 
   return (
     <Animated.View pointerEvents="box-none" style={[styles.wrap, wrapStyle]}>

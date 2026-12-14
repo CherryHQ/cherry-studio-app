@@ -1,4 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { feedbackDuration } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -49,7 +50,6 @@ import {
   isRetryModelWithdrawn,
 } from './ChatMessageRowContext';
 
-const COPIED_FEEDBACK_DURATION_MS = 1_200;
 /** Matches the Session title column, which the fork input also caps at 255. */
 const SESSION_TITLE_MAX_LENGTH = 255;
 const logger = loggerService.withContext('AssistantMessageActions');
@@ -116,7 +116,7 @@ function createCopiedMessageStore() {
     if (nextId !== undefined) listenersById.get(nextId)?.forEach((listener) => listener());
   }
 
-  const expiry = createDebouncedAction(() => setCopiedId(undefined), COPIED_FEEDBACK_DURATION_MS);
+  const expiry = createDebouncedAction(() => setCopiedId(undefined), feedbackDuration.copied);
   return {
     isCopied: (messageId: string) => copiedId === messageId,
     show(messageId: string) {

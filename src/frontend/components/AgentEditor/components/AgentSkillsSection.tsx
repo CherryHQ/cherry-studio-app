@@ -1,11 +1,19 @@
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
-import { BottomSheet, Button, ContentState, Section } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Section,
+  Typography,
+  EmptyIllustration,
+  Picker,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { withPolicy } from '@/frontend/components/Policy';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -53,14 +61,16 @@ function SkillsSection({
           <Section.Item
             description={
               readOnly ? undefined : (
-                <View className="gap-0.5">
-                  <Text className="text-sm text-muted-foreground" numberOfLines={2}>
+                <ContentStack gap="detail">
+                  <Typography.Description numberOfLines={2}>
                     {skill.description}
-                  </Text>
+                  </Typography.Description>
                   {skill.isPackageMissing ? (
-                    <Text className="text-warning text-xs">{t('skills.packageMissing')}</Text>
+                    <Typography.Caption tone="warning">
+                      {t('skills.packageMissing')}
+                    </Typography.Caption>
                   ) : null}
-                </View>
+                </ContentStack>
               )
             }
             key={skill.id}
@@ -107,22 +117,15 @@ function SkillsSection({
         size="medium"
         title={t('agent.skills.add')}
       >
-        <ScrollView
-          contentContainerClassName={hasSkillOptions ? 'pt-2' : 'grow justify-center px-6 py-8'}
-          showsVerticalScrollIndicator={false}
-        >
+        <Picker.Options empty={!hasSkillOptions}>
           {hasSkillOptions ? (
             <Section variant="plain">
               {availableSkills.map((skill) => (
                 <Section.Item
                   description={
-                    <Text
-                      className="text-sm text-muted-foreground"
-                      ellipsizeMode="tail"
-                      numberOfLines={2}
-                    >
+                    <Typography.Description ellipsizeMode="tail" numberOfLines={2}>
                       {skill.description}
-                    </Text>
+                    </Typography.Description>
                   }
                   key={skill.id}
                   label={skill.name}
@@ -140,7 +143,7 @@ function SkillsSection({
               title={t('agent.skills.empty')}
             />
           )}
-        </ScrollView>
+        </Picker.Options>
       </BottomSheet>
     </>
   );

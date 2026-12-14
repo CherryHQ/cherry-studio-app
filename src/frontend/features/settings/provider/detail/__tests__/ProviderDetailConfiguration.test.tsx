@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider, queryKeys } from '@/frontend/data';
@@ -25,15 +26,19 @@ jest.mock('expo-clipboard', () => ({
   setStringAsync: jest.fn(),
 }));
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockHaptic() } }));
-jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => true }));
+jest.mock('@cherrystudio/ui/utils', () => ({
+  useCommittedCallback: jest.requireActual('@cherrystudio/ui/utils').useCommittedCallback,
+  cn: (...classes: string[]) => classes.join(' '),
+}));
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
   return {
     __esModule: true,
     default: { View: jest.requireActual('react-native').View },
     useAnimatedStyle: (getStyle: () => object) => getStyle(),
-    useReducedMotion: () => true,
+    Easing: jest.requireActual('react-native').Easing,
+    ReduceMotion: { Never: 'never' },
     useSharedValue: (initial: unknown) => {
       const [shared] = useState(() => {
         let value = initial;
@@ -49,6 +54,17 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (work: () => void) => work() }));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/sortable', () =>
+  jest.requireActual('@test/cherry-ui').forward('Sortable', 'useSortableScrollController'),
+);
+jest.mock('@test/cherry-ui/scroll-interaction', () =>
+  jest.requireActual('@test/cherry-ui').forward('ScrollInteractionBoundary'),
+);
+
+jest.mock('@test/cherry-ui/disclosure-title', () => ({
+  DisclosureTitle: () => null,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   function host(name: string) {
@@ -64,10 +80,20 @@ jest.mock('@cherrystudio/ui/components', () => {
     }) => createElement(name, props, children, footer, trailing);
   }
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    RecoveryNotice: ({ message }: { message: string }) =>
+      jest.requireActual('react').createElement('Text', {}, message),
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: host('Sheet'),
     Button: Object.assign(host('Button'), { Label: host('ButtonLabel') }),
+    DisclosurePanel: jest.requireActual('@cherrystudio/ui/components').DisclosurePanel,
     Input: host('Input'),
+    SheetContent: Object.assign(host('SheetContent'), { Fields: host('SheetFields') }),
     Section: Object.assign(host('Section'), {
+      Fields: host('SectionFields'),
+      Value: host('SectionValue'),
       Header: host('SectionHeader'),
       Item: host('SectionItem'),
     }),
@@ -278,6 +304,21 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
   });
 
+  test('releases configured editors on close and reopens with the latest credentials', () => {
+    const value = configValue({ account: undefined });
+    const panel = (isOpen: boolean) => renderPanel({ isConfigured: true, isOpen, value });
+    const key = () => findControl('KeySwitch', 'provider-api-key-enabled-key-1');
+    mount(panel(true));
+    expect(key().props.value).toBe(false);
+
+    act(() => renderer.update(wrap(panel(false))));
+    expect(key()).toBeUndefined();
+
+    value.apiKeys = [{ ...disabledKey, isEnabled: true }];
+    act(() => renderer.update(wrap(panel(true))));
+    expect(key().props.value).toBe(true);
+  });
+
   test('pastes and commits a first key in one tap', async () => {
     const token = 'sk-test-clipboard-key';
     mockReadClipboard.mockResolvedValue(token);
@@ -436,9 +477,9 @@ describe('Provider detail credential and tool surfaces', () => {
 
     expect(findControl('Input', 'provider-detail-first-api-key-input')).toBeDefined();
     expect(renderer.root.findAllByType('SortableRoot' as never)).toHaveLength(0);
-    const panel = renderer.root.findAll(
-      (node) => node.props?.testID === 'provider-detail-config-panel',
-    )[0];
+    const panel = renderer.root
+      .findAllByType(View)
+      .find((node) => node.props.testID === 'provider-detail-config-panel');
     expect(panel?.props.style).toMatchObject({ height: 'auto' });
   });
 

@@ -41,6 +41,7 @@ configuration, not in repository rules.
   [UI Development](docs/guides/ui-development.md) and [Design Spec](DESIGN.md). The project motion
   contract determines whether and how an interaction moves; generic skill guidance does not make
   animation mandatory.
+- Find public CherryUI exports, import paths, and enforcement rules in [UI Capabilities](docs/references/ui-capabilities.md).
 - Before preparing or running agent-driven application acceptance, read
   [Parallel Device Testing](docs/guides/parallel-device-testing.md) and the user-perspective
   [Feature Map](docs/features/README.md) for the self-test preparation standard, verified `testID`

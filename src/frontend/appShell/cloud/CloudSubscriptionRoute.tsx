@@ -1,3 +1,4 @@
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import {
   type ComponentProps,
@@ -6,7 +7,6 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import { View } from 'react-native';
 
 import { SubscriptionSheet } from './SubscriptionSheet';
 import {
@@ -88,6 +88,6 @@ export function CloudSubscriptionRoute() {
   return request && currentPage?.request === request ? (
     <SubscriptionSheet {...currentPage} onClose={goBack} />
   ) : (
-    <View className="flex-1 bg-background" />
+    <PageContainer flex gutter="none" surface="background" />
   );
 }

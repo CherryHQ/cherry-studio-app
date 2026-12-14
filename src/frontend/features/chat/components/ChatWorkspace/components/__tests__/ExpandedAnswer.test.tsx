@@ -1,21 +1,32 @@
+import type { AnswerFrame } from '@cherrystudio/ui/components';
+import {
+  FullScreenLayerProvider,
+  useIsFullScreenLayerCoveringChrome,
+  useIsFullScreenLayerPresented,
+} from '@cherrystudio/ui/layout';
 import type { ReactElement, ReactNode } from 'react';
 import { BackHandler, Platform, Pressable } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import {
-  FullScreenLayerProvider,
-  useIsFullScreenLayerCoveringChrome,
-  useIsFullScreenLayerPresented,
-} from '../../../FullScreenLayer';
-import { type AnswerFrame, useExpandAnswer } from '../../context/ExpandAnswerContext';
+import { useExpandAnswer } from '../../context/ExpandAnswerContext';
 import { ExpandedAnswerProvider } from '../ExpandedAnswer';
 
 const mockSelectBranch = jest.fn();
 let mockAnswers = new Map<string, MessageListItem>();
 let mockFocused = true;
 let mockComposerHeight = 116;
+
+jest.mock('@test/cherry-ui/answer-indicator', () => ({
+  AnswerStatus: () => null,
+  AnswerDots: () => null,
+  AnswerSkeleton: () => null,
+}));
+jest.mock('@test/cherry-ui/edge-guard', () => ({
+  EdgeGuard: { FoldedCard: () => null },
+}));
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ borderRadius: 14.4 }) }));
 
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void | (() => void)) => {
@@ -58,6 +69,10 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
 
+let mockReducedMotion = false;
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useEffect, useRef, useState } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -66,6 +81,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View },
     Extrapolation: { CLAMP: 'clamp' },
+    ReduceMotion: { Never: 'never' },
     interpolate: () => 0,
     useAnimatedReaction: (
       prepare: () => unknown,
@@ -93,7 +109,6 @@ jest.mock('react-native-reanimated', () => {
       }, []);
     },
     useAnimatedStyle: (style: () => object) => style(),
-    useReducedMotion: () => false,
     useSharedValue: (initial: unknown) => {
       const [cell] = useState(() => ({
         get() {
@@ -123,9 +138,27 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/context-menu-exclusion', () =>
+  jest.requireActual('@test/cherry-ui').forward('ContextMenuExclusion'),
+);
+jest.mock('@test/cherry-ui/composer-expansion', () =>
+  jest.requireActual('@test/cherry-ui').forward('useComposerExpansion'),
+);
+jest.mock('@test/cherry-ui/skeleton', () =>
+  jest.requireActual('@test/cherry-ui').forward('Skeleton'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    AnswerCarousel: jest.requireActual('@cherrystudio/ui/components').AnswerCarousel,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: (props: object) => createElement('Button', props),
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
@@ -134,7 +167,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@cherrystudio/ui/motion', () => ({
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
   duration: { base: 1, fast: 1, slow: 1 },
   easing: { settle: undefined },
   spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },
@@ -191,10 +224,9 @@ jest.mock('../AssistantMessageToolbar', () => {
 });
 
 jest.mock('../MessageAnswerCards', () => ({
-  AnswerDots: () => null,
-  AnswerStatus: () => null,
   useAnswerGroup: (row: MessageListItem) => ({
     models: [],
+    pageLabel: (index: number) => String(index + 1),
     names: (row.branch?.siblings ?? []).map((sibling) => `name:${sibling.id}`),
     siblings: row.branch?.siblings ?? [],
   }),
@@ -205,6 +237,7 @@ describe('ExpandedAnswerProvider', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReducedMotion = false;
     mockFocused = true;
     mockComposerHeight = 116;
     mockSelectBranch.mockResolvedValue(true);
@@ -234,6 +267,17 @@ describe('ExpandedAnswerProvider', () => {
 
     act(() => content().props.onLayout());
     expect(mockWithTiming).toHaveBeenCalledWith(1, expect.anything(), expect.any(Function));
+  });
+
+  test('shows and releases the answer without travel or fading under Reduce Motion', async () => {
+    mockReducedMotion = true;
+    await open('a1');
+    expect(title()).toBe('name:a1');
+    await act(async () => close().props.onPress());
+    await act(() => new Promise(requestAnimationFrame));
+    expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(mockWithSpring).not.toHaveBeenCalled();
   });
 
   test('opening another answer shows it at once, and returns if it could not be shown', async () => {
@@ -313,7 +357,8 @@ describe('ExpandedAnswerProvider', () => {
     await act(() => new Promise(requestAnimationFrame));
     expect(transcriptClip().props.className).toBe('flex-1');
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
   });
 
   test('closing and reopening preserves the measured workspace height and resets maxHeight', async () => {
@@ -327,7 +372,8 @@ describe('ExpandedAnswerProvider', () => {
     await act(() => new Promise(requestAnimationFrame));
     expect(transcriptClip().props.className).toBe('flex-1');
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
 
     // Reopening without losing baseline height clips at the same inset instead of compounding.
     act(() => renderer!.root.findByProps({ testID: 'open' }).props.onPress({ id: 'a1' }));
@@ -373,7 +419,8 @@ describe('ExpandedAnswerProvider', () => {
     await act(() => new Promise(requestAnimationFrame));
     expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
   });
 
   test('Android hides screen chrome immediately on open, releases it below half progress on close, and keeps the host elevated until the spring settles', async () => {
@@ -487,7 +534,8 @@ describe('ExpandedAnswerProvider', () => {
     expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
     expect(transcriptClip().props.className).toBe('flex-1');
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
   });
 
   async function open(

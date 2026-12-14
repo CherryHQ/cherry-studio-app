@@ -1,11 +1,13 @@
+import { Typography, FirstUse } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { useNotificationSystemSettings } from '@/frontend/data/hooks';
 import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
-import { OnboardingButton, OnboardingChoice, OnboardingPage } from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import { useNotificationOnboardingActions } from './useNotificationOnboardingActions';
 import type { OnboardingProgress } from './useOnboardingProgress';
 
@@ -38,21 +40,21 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
       description={t('onboarding.notifications.description')}
       footer={
         <>
-          <OnboardingButton
+          <FirstUse.Button
             loading={busy}
             onPress={() => void next()}
             testID="onboarding-notifications-continue"
           >
             {t('onboarding.continue')}
-          </OnboardingButton>
-          <OnboardingButton
+          </FirstUse.Button>
+          <FirstUse.Button
             disabled={progress.isSaving}
             onPress={() => void skip()}
             testID="onboarding-notifications-skip"
             variant="text"
           >
             {t('onboarding.skip')}
-          </OnboardingButton>
+          </FirstUse.Button>
         </>
       }
       onBack={busy ? undefined : () => void progress.advance('permissions')}
@@ -60,7 +62,7 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
       testID="onboarding-notifications"
       title={t('onboarding.notifications.title')}
     >
-      <OnboardingChoice
+      <FirstUse.Choice
         checked={notifications}
         description={t('settings.notifications.completion.description')}
         disabled={busy}
@@ -69,40 +71,40 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
         testID="onboarding-notifications-enabled"
       />
       {progress.saveFailed ? (
-        <Text className="text-sm text-destructive">{t('onboarding.saveFailed')}</Text>
+        <Typography.Compact tone="destructive">{t('onboarding.saveFailed')}</Typography.Compact>
       ) : null}
       {blocked ? (
-        <View className="items-start gap-2">
-          <Text className="text-sm text-muted-foreground">
+        <ContentStack align="start" gap="compact">
+          <Typography.Description>
             {t('settings.notifications.completion.permissionDenied')}
-          </Text>
-          <OnboardingButton
+          </Typography.Description>
+          <FirstUse.Button
             disabled={busy}
             onPress={() => void act(() => permissions.openSystemSettings())}
             variant="text"
           >
             {t('settings.notifications.completion.systemSettings')}
-          </OnboardingButton>
-        </View>
+          </FirstUse.Button>
+        </ContentStack>
       ) : null}
-      <View className="gap-4">
-        <Text className="font-medium text-base text-foreground">{t('backgroundRun.title')}</Text>
-        <Text className="text-sm text-muted-foreground">
+      <ContentStack gap="group">
+        <Typography.Body emphasis="medium">{t('backgroundRun.title')}</Typography.Body>
+        <Typography.Description>
           {t(Platform.OS === 'ios' ? 'backgroundRun.ios.guide' : 'backgroundRun.android.guide')}
-        </Text>
+        </Typography.Description>
         {settings?.lowPowerMode ? (
-          <Text className="text-sm text-muted-foreground">
+          <Typography.Description>
             {t('backgroundRun.ios.power')}: {t('backgroundRun.enabled')}
-          </Text>
+          </Typography.Description>
         ) : null}
-        <OnboardingButton
+        <FirstUse.Button
           disabled={busy}
           onPress={() => void act(() => execution.openSettings())}
           variant="secondary"
         >
           {t('backgroundRun.settings')}
-        </OnboardingButton>
-      </View>
+        </FirstUse.Button>
+      </ContentStack>
     </OnboardingPage>
   );
 }

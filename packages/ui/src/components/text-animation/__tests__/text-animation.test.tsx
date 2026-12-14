@@ -12,6 +12,11 @@ jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+  useAmbientMotion: (active: boolean) => active && !mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
@@ -45,7 +50,6 @@ jest.mock('react-native-reanimated', () => {
       linear: 'linear',
     },
     useAnimatedStyle: (factory: () => object) => factory(),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue,
     withDelay: (_delay: number, animation: number) => animation,
     withSpring: (value: number, config?: unknown) => mockWithSpring(value, config),

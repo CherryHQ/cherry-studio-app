@@ -1,6 +1,6 @@
-import { Button, useAlert, useToast } from '@cherrystudio/ui/components';
+import { useAlert, useToast, ComposerNotice } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   startTeamSessionAndSend,
@@ -93,26 +93,22 @@ export function TeamComposer({
       },
     });
   return (
-    <View>
+    <ContentStack>
       {state.unknown ? (
-        <View className="gap-2 px-4 py-2">
-          <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
-            {t('teamAgent.unknownTitle')}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{t('teamAgent.unknownDescription')}</Text>
-          <Button disabled={!ready || !draft.trim()} onPress={resend} size="sm" variant="secondary">
-            {t('teamAgent.sendAgain')}
-          </Button>
-        </View>
+        <ComposerNotice.Retry
+          title={t('teamAgent.unknownTitle')}
+          description={t('teamAgent.unknownDescription')}
+          label={t('teamAgent.sendAgain')}
+          disabled={!ready || !draft.trim()}
+          onPress={resend}
+        />
       ) : readOnlyReason ? (
-        <Text accessibilityLiveRegion="polite" className="px-4 py-2 text-sm text-muted-foreground">
-          {t(READ_ONLY_LABELS[readOnlyReason])}
-        </Text>
+        <ComposerNotice variant="readonly">{t(READ_ONLY_LABELS[readOnlyReason])}</ComposerNotice>
       ) : null}
       {tooLong ? (
-        <Text className="px-4 text-sm text-danger">
+        <ComposerNotice variant="limit">
           {t('teamAgent.textLimit', { count: agent!.maxInputLength })}
-        </Text>
+        </ComposerNotice>
       ) : null}
       <ComposerSurface
         sendPolicy="confirmed"
@@ -167,6 +163,6 @@ export function TeamComposer({
           streaming={Boolean(conversation && state.view?.canStop)}
         />
       </ComposerSurface>
-    </View>
+    </ContentStack>
   );
 }

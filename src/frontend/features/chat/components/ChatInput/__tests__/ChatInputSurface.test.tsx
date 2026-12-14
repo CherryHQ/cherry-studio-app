@@ -19,12 +19,15 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Composer: {
       Editor: component('Editor'),
       Send: component('Send'),
       Action: component('Action'),
       EditorLeading: component('Leading'),
       EditorSecondary: component('Secondary'),
+      EditorTrailing: component('Trailing'),
     },
   };
 });

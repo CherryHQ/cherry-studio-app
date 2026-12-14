@@ -1,5 +1,5 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import type { SkillLimitations } from '@/shared/data/types/skill';
 
@@ -10,14 +10,14 @@ export function SkillLimitationList({ limitations }: { limitations: SkillLimitat
   return (
     <>
       {scripts.length > 0 ? (
-        <Text className="text-sm text-muted-foreground">
+        <Typography.Description>
           {t('skills.limitation.scripts', { count: scripts.length })}
-        </Text>
+        </Typography.Description>
       ) : null}
       {unavailableTools.length > 0 ? (
-        <Text className="text-sm text-muted-foreground" selectable>
+        <Typography.Description selectable>
           {t('skills.limitation.tools', { tools: unavailableTools.join(', ') })}
-        </Text>
+        </Typography.Description>
       ) : null}
     </>
   );

@@ -8,7 +8,8 @@ Previously completed/skipped users and installations with saved models or Sessio
 
 ## Presentation
 
-`components/OnboardingPage` owns first-use headers, content insets and footer composition.
+`OnboardingPage` supplies the startup cover state and handles focused back navigation.
+CherryUI `FirstUse` owns headers, content insets and footer composition.
 Buttons, fields, selection marks and rows use CherryUI primitives. Privacy, permissions and the
 account entry retain their dedicated first-use presentation.
 Provider selection and connection mount the existing provider components inside this frame. The
@@ -65,7 +66,7 @@ support light/dark tokens, scrolling text and safe areas. Provider/model catalog
   credential notice and recoverable previews. Imported configuration still continues to model setup.
   Plugin connections and per-tool approvals retain their existing owners.
 
-`components/LogoDraw` owns the original welcome draw animation. The first welcome entry plays it;
+The first welcome entry plays the original draw animation through `FirstUse`.
 Start settles the drawing immediately and the page owns the existing measured dock transition.
 Reduced motion shows the complete artwork and docks without movement. Buttons remain available
 throughout. Settings and onboarding share `useDesktopProviderSync`; each entry owns its feedback
