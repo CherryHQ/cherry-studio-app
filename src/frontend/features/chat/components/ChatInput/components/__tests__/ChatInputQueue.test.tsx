@@ -150,6 +150,30 @@ jest.mock('@/frontend/components/FileEntryPreview/FileEntryImage', () => ({
   FileEntryImage: () => null,
 }));
 
+jest.mock('../../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  get TactilePressable() {
+    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/disclosure', () => ({
+  get DisclosureContent() {
+    return jest.requireMock('@cherrystudio/ui/components').DisclosureContent;
+  },
+  get DisclosureChevron() {
+    return jest.requireMock('@cherrystudio/ui/components').DisclosureChevron;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const host = (name: string) =>
@@ -157,6 +181,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    InputQueue: jest.requireActual('@cherrystudio/ui/components').InputQueue,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
@@ -177,6 +203,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Action: host('ComposerAction'),
       Send: host('ComposerSend'),
       EditorLeading: host('EditorLeading'),
+      EditorTrailing: host('EditorTrailing'),
       EditorSecondary: host('EditorSecondary'),
     }),
     FilePreview: host('FilePreview'),

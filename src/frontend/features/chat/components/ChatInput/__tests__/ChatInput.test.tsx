@@ -27,7 +27,26 @@ let mockDraft = '';
 let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  Composer: {
+    EditingBanner: jest.requireActual(
+      '../../../../../../../packages/ui/src/components/composer/components/composer-accessories',
+    ).ComposerEditingBanner,
+    StackedIcon: jest.requireActual(
+      '../../../../../../../packages/ui/src/components/composer/components/composer-accessories',
+    ).ComposerStackedIcon,
+  },
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

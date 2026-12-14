@@ -6,12 +6,11 @@ import {
   Section,
   Typography,
   Glyph,
+  FileTree,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { LegendList } from '@legendapp/list/react-native';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useQuery } from '@/frontend/data/hooks';
 
@@ -96,15 +95,14 @@ export function FileFolderPicker({
       testID="file-folder-picker"
       title={currentFolder?.name ?? t('library.root')}
     >
-      <LegendList
+      <FileTree.List
+        mode="destination"
         key={folderId ?? 'root'}
-        contentContainerStyle={{ paddingBottom: layoutSpacing.listBottomPadding }}
         data={query.error ? [] : children}
-        estimatedItemSize={64}
         extraData={{ isSaving, selectedFolderId }}
         keyExtractor={(folder) => folder.id}
         ListEmptyComponent={
-          <View className="px-6 py-8">
+          <FileTree.Feedback placement="destination">
             {query.isLoading ? (
               <ContentState.Loading title={t('library.loading')} />
             ) : query.error ? (
@@ -115,9 +113,8 @@ export function FileFolderPicker({
             ) : (
               <ContentState.Empty title={t('library.folders.noChildren')} />
             )}
-          </View>
+          </FileTree.Feedback>
         }
-        recycleItems
         renderItem={({ item }) => (
           <Section.Item
             accessibilityState={{ selected: selectedFolderId === item.id }}
@@ -137,7 +134,6 @@ export function FileFolderPicker({
             }
           />
         )}
-        style={{ flex: 1 }}
       />
     </BottomSheet>
   );

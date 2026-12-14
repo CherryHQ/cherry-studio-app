@@ -7,12 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { HistoryPosition, HistoryVersion } from '@/frontend/appShell/conversation/remote';
 
 import type { ChatTurnNavigator, ChatTurnPage } from '../chatTurns';
-import {
-  ChatTurnDirectory,
-  getFisheyeTickMetrics,
-  MAX_TRIGGER_TICKS,
-  resolveTurnDirectoryTickCount,
-} from '../components/ChatTurnDirectory';
+import { ChatTurnDirectory } from '../components/ChatTurnDirectory';
 
 jest.mock('uniwind', () => ({
   useResolveClassNames: (classes: string) =>
@@ -33,7 +28,7 @@ const mockTiming = jest.fn(
     return target;
   },
 );
-jest.mock('@cherrystudio/ui/motion', () => ({
+jest.mock('../../../../../../../packages/ui/src/motion/tokens', () => ({
   duration: { base: 250, slow: 350 },
   easing: { overshoot: 'overshoot', settle: 'settle' },
 }));
@@ -57,7 +52,7 @@ jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: () => undefined,
 }));
 
-jest.mock('@/frontend/hooks/useLayoutWidth', () => ({
+jest.mock('../../../../../../../packages/ui/src/layout/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
 
@@ -96,10 +91,33 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.mock('../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/button', () => ({
+  get Button() {
+    return jest.requireMock('@cherrystudio/ui/components').Button;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+jest.mock('../../../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, View } = jest.requireActual('react-native');
   return {
+    TurnDirectory: jest.requireActual('@cherrystudio/ui/components').TurnDirectory,
+    useTurnDirectory: jest.requireActual('@cherrystudio/ui/components').useTurnDirectory,
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -226,42 +244,6 @@ function findTurnRows(
       node.props.accessibilityRole === 'button',
   );
 }
-
-describe('getFisheyeTickMetrics', () => {
-  test('peaks at focused tick, tapers smoothly across neighbors, and clamps progress', () => {
-    const atBottom = Array.from({ length: 7 }, (_, i) => getFisheyeTickMetrics(1, i, 7));
-    expect(atBottom[6].width).toBeCloseTo(13);
-    expect(atBottom[5].width).toBeGreaterThan(atBottom[4].width);
-    expect(atBottom[5].opacity).toBeGreaterThan(atBottom[0].opacity);
-    expect(atBottom[6].scaleY).toBe(1);
-    expect(atBottom[0].width).toBeCloseTo(5.5);
-
-    const atMid = Array.from({ length: 7 }, (_, i) => getFisheyeTickMetrics(0.5, i, 7));
-    expect(atMid[3].width).toBeCloseTo(13);
-    expect(atMid[2].width).toBeCloseTo(atMid[4].width);
-    expect(atMid[0].width).toBeCloseTo(5.5);
-
-    expect(getFisheyeTickMetrics(-0.5, 0, 7).width).toBeCloseTo(13);
-    expect(getFisheyeTickMetrics(1.5, 6, 7).width).toBeCloseTo(13);
-  });
-});
-
-describe('resolveTurnDirectoryTickCount', () => {
-  test.each([
-    [undefined, MAX_TRIGGER_TICKS],
-    [Number.NaN, MAX_TRIGGER_TICKS],
-    [Number.POSITIVE_INFINITY, MAX_TRIGGER_TICKS],
-    [-1, 2],
-    [0, 2],
-    [1, 2],
-    [2, 2],
-    [4.9, 4],
-    [7, 7],
-    [10, 7],
-  ])('resolves %s turns to %s ticks', (turnCount, expected) => {
-    expect(resolveTurnDirectoryTickCount(turnCount)).toBe(expected);
-  });
-});
 
 describe('ChatTurnDirectory', () => {
   let queryClient: QueryClient;

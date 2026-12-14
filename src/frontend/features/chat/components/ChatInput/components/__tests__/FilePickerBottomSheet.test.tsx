@@ -21,9 +21,22 @@ jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder-open', () => () => null);
 
 jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
+jest.mock('../../../../../../../../packages/ui/src/components/selection-indicator', () => ({
+  get SelectionIndicator() {
+    return jest.requireMock('@cherrystudio/ui/components').SelectionIndicator;
+  },
+}));
+jest.mock('../../../../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  get TactilePressable() {
+    return jest.requireMock('@cherrystudio/ui/components').TactilePressable;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    FileTree: jest.requireActual('@cherrystudio/ui/components').FileTree,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
@@ -103,7 +116,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => ({
 }));
 
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
-  LoadedFileEntryPreview: () => null,
+  FileEntryIcon: () => null,
 }));
 
 jest.mock('@/frontend/data', () => ({

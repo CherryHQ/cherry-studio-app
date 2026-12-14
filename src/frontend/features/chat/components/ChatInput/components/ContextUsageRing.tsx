@@ -1,4 +1,3 @@
-import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import {
   AnchoredInfoPopover,
   Button,
@@ -63,7 +62,7 @@ export function ContextUsageRing({
     <View collapsable={false} ref={targetRef}>
       <Composer.Action
         accessibilityLabel={failure ? `${failure}\n${usageLabel}` : usageLabel}
-        className="bg-transparent"
+        transparent
         onPress={() => {
           const target = targetRef.current;
           target?.measureInWindow((pageX, pageY, width, height) => {
@@ -73,7 +72,7 @@ export function ContextUsageRing({
         testID={testID}
       >
         {failure ? (
-          <CircleAlertIcon accessible={false} size={18} className="text-error" />
+          <CapacityMeter.Failure />
         ) : (
           <CapacityMeter.Arc ratio={usage.arcRatio} severity={usage.severity} />
         )}

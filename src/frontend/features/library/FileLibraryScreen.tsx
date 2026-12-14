@@ -1,12 +1,9 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { Chip, ContentState, Tabs } from '@cherrystudio/ui/components';
-import { Inline } from '@cherrystudio/ui/layout';
+import { ContentState, Tabs, FileCollection } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -67,7 +64,7 @@ function FileLibraryScreenBody() {
       ]),
     );
   }, [folders.data]);
-  const { left, right } = useSafeAreaInsets();
+
   const [filter, setFilter] = useState<FileLibraryFilter>('all');
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
@@ -127,12 +124,9 @@ function FileLibraryScreenBody() {
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
         title={isBrowsingFolders ? (currentFolder?.name ?? t('library.title')) : t('library.title')}
       />
-      <View
-        className="flex-1"
-        style={{ paddingLeft: left, paddingRight: right, paddingTop: contentTopInset }}
-      >
+      <FileCollection topInset={contentTopInset}>
         {isEditing ? null : (
-          <View className="gap-4 px-4 pt-2 pb-4">
+          <FileCollection.Header>
             <Tabs
               accessibilityLabel={t('library.browse.label')}
               items={[
@@ -154,40 +148,19 @@ function FileLibraryScreenBody() {
               testID="file-library-browse"
               value={browseMode}
             />
-            <ScrollView
+            <FileCollection.Filters
               accessibilityLabel={t('library.filter.label')}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-            >
-              {/* A quiet single-choice filter under the browse tabs: only the selection gets a fill. */}
-              <Inline gap="tight">
-                {filterOrder.map((value) => {
-                  const selected = filter === value;
-                  return (
-                    <Chip.Selectable
-                      accessibilityRole="radio"
-                      className={
-                        selected ? 'border-transparent' : 'border-transparent bg-transparent'
-                      }
-                      hitSlop={6}
-                      key={value}
-                      onSelectedChange={() => {
-                        exitEditing();
-                        setFilter(value);
-                      }}
-                      selected={selected}
-                      testID={`file-library-filter-${value}`}
-                    >
-                      <Chip.Label
-                        className={selected ? 'text-foreground' : 'text-muted-foreground'}
-                      >
-                        {t(filterLabelKeys[value])}
-                      </Chip.Label>
-                    </Chip.Selectable>
-                  );
-                })}
-              </Inline>
-            </ScrollView>
+              value={filter}
+              items={filterOrder.map((value) => ({
+                value,
+                label: t(filterLabelKeys[value]),
+                testID: `file-library-filter-${value}`,
+              }))}
+              onValueChange={(value) => {
+                exitEditing();
+                setFilter(value);
+              }}
+            />
             {isBrowsingFolders && folderId ? (
               <FileFolderBreadcrumbs
                 folderId={folderId}
@@ -204,7 +177,7 @@ function FileLibraryScreenBody() {
                 }}
               />
             ) : null}
-          </View>
+          </FileCollection.Header>
         )}
         <FileLibraryList
           directory={directory}
@@ -213,7 +186,7 @@ function FileLibraryScreenBody() {
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
         />
-      </View>
+      </FileCollection>
       {transcription.state ? (
         <AudioTranscriptionSheet
           state={transcription.state}

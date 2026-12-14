@@ -24,9 +24,17 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/circle-slash', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
 jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
+jest.mock('../../../../../packages/ui/src/components/tactile-pressable', () => ({
+  TactilePressable: jest.requireActual('react-native').View,
+}));
+jest.mock('../../../../../packages/ui/src/components/selection-indicator', () => ({
+  SelectionIndicator: jest.requireActual('react-native').View,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text: RNText } = jest.requireActual('react-native');
   return {
+    FileTree: jest.requireActual('@cherrystudio/ui/components').FileTree,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
@@ -115,7 +123,7 @@ jest.mock('@legendapp/list/react-native', () => {
   };
 });
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
-  LoadedFileEntryPreview: () => null,
+  FileEntryIcon: () => null,
   useOpenFileEntry: () => ({ openFileEntry: mockOpenFileEntry }),
 }));
 jest.mock('@/frontend/hooks/file', () => ({

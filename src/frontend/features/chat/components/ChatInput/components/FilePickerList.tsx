@@ -1,35 +1,16 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
-import {
-  Button,
-  ContentState,
-  SelectionIndicator,
-  TactilePressable,
-  Typography,
-  FilePlaceholder,
-  Glyph,
-} from '@cherrystudio/ui/components';
-import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Button, ContentState, FileTree } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
+import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
-import { LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
+import { FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
 import { type ResolvedFileEntry, useFileEntryPages } from '@/frontend/hooks/file';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
-// Matches the library rows so both lists share one name column.
-const PREVIEW_SIZE = 40;
-// Folder status lines start where a child row's name would.
-const NAME_INSET = PREVIEW_SIZE + 16;
-const LEVEL_INDENT = 24;
-// Preserve room for filenames and selection controls in deeply nested folders.
-const MAX_VISUAL_DEPTH = 3;
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -118,7 +99,7 @@ export function FilePickerList({
 
   if (directory.items.length === 0) {
     return (
-      <View className="flex-1 justify-center px-5 pb-8">
+      <FileTree.Feedback placement="attachments">
         {error ? (
           <FilePickerError onRetry={refresh} />
         ) : isLoading ? (
@@ -126,38 +107,32 @@ export function FilePickerList({
         ) : (
           <ContentState.Empty title={t('library.empty')} />
         )}
-      </View>
+      </FileTree.Feedback>
     );
   }
 
   return (
-    <LegendList
-      contentContainerStyle={styles.listContent}
+    <FileTree.List
+      mode="attachments"
       data={directory.items}
-      estimatedItemSize={72}
       extraData={listData}
       getItemType={filePickerItemType}
       keyExtractor={filePickerItemKey}
       ListFooterComponent={
         error ? (
-          <View className="py-4">
+          <FileTree.Feedback placement="footer">
             <FilePickerError onRetry={refresh} />
-          </View>
+          </FileTree.Feedback>
         ) : isLoading || directory.isLoadingMore ? (
-          <View className="py-4">
+          <FileTree.Feedback placement="footer">
             <ContentState.Loading title={t('chat.filePicker.loading')} />
-          </View>
+          </FileTree.Feedback>
         ) : null
       }
-      maintainVisibleContentPosition={false}
-      nestedScrollEnabled
       onEndReached={() => {
         if (!error) void directory.loadNext();
       }}
-      onEndReachedThreshold={0.5}
-      recycleItems
       renderItem={renderFilePickerItem}
-      style={styles.list}
       testID="file-picker-list"
     />
   );
@@ -204,67 +179,40 @@ function FilePickerItem({
   item: FilePickerDirectoryItem;
 }) {
   const { t } = useTranslation();
-  const placement = { paddingLeft: Math.min(depth, MAX_VISUAL_DEPTH) * LEVEL_INDENT };
   if (item.kind === 'file') {
     return (
-      <View style={placement}>
-        <FilePickerFileRow
-          isAttached={data.attachedIds.has(item.file.entry.id)}
-          isSelected={data.selectedIds.has(item.file.entry.id)}
-          isSelectionLimitReached={Boolean(data.isSelectionLimitReached)}
-          item={item.file}
-          modifiedDate={data.dateFormatter.format(item.file.entry.updatedAt)}
-          onToggle={data.onToggle}
-        />
-      </View>
+      <FilePickerFileRow
+        depth={depth}
+        isAttached={data.attachedIds.has(item.file.entry.id)}
+        isSelected={data.selectedIds.has(item.file.entry.id)}
+        isSelectionLimitReached={Boolean(data.isSelectionLimitReached)}
+        item={item.file}
+        modifiedDate={data.dateFormatter.format(item.file.entry.updatedAt)}
+        onToggle={data.onToggle}
+      />
     );
   }
 
   const { folder } = item;
   const expanded = data.expandedIds.has(folder.id);
   return (
-    <View>
-      <View style={placement}>
-        <TactilePressable
-          accessibilityLabel={t(expanded ? 'workspace.collapse' : 'workspace.expand', {
-            name: folder.name,
-          })}
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          className="active:opacity-60"
-          contentClassName="min-h-18 flex-row items-center gap-4 py-3"
-          onPress={() => data.onToggleFolder(folder.id)}
-          testID={`file-picker-folder-${folder.id}`}
-        >
-          <View className="size-10 items-center justify-center">
-            {expanded ? (
-              <Glyph icon={FolderOpenIcon} size="preview" tone="muted" />
-            ) : (
-              <Glyph icon={FolderIcon} size="preview" tone="muted" />
-            )}
-          </View>
-          <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
-            {folder.name}
-          </Typography.Body>
-          {/* Same column as the file rows' selection indicator. */}
-          <View className="size-6 items-center justify-center">
-            {expanded ? (
-              <Glyph icon={ChevronDownIcon} size="control" tone="muted" />
-            ) : (
-              <Glyph icon={ChevronRightIcon} size="control" tone="muted" />
-            )}
-          </View>
-        </TactilePressable>
-      </View>
-      {expanded ? (
-        <FilePickerFolderContents
-          data={data}
-          depth={depth + 1}
-          folderId={folder.id}
-          key={folder.id}
-        />
-      ) : null}
-    </View>
+    <FileTree.Folder
+      depth={depth}
+      name={folder.name}
+      toggle={{
+        expanded,
+        label: t(expanded ? 'workspace.collapse' : 'workspace.expand', { name: folder.name }),
+        onPress: () => data.onToggleFolder(folder.id),
+        testID: `file-picker-folder-${folder.id}`,
+      }}
+    >
+      <FilePickerFolderContents
+        data={data}
+        depth={depth + 1}
+        folderId={folder.id}
+        key={folder.id}
+      />
+    </FileTree.Folder>
   );
 }
 
@@ -285,13 +233,13 @@ function FilePickerFolderContents({
       {directory.items.map((item) => (
         <FilePickerItem data={data} depth={depth} item={item} key={filePickerItemKey(item)} />
       ))}
-      <View style={{ paddingLeft: Math.min(depth, MAX_VISUAL_DEPTH) * LEVEL_INDENT + NAME_INSET }}>
+      <FileTree.FolderFooter depth={depth}>
         {directory.error ? (
           <FilePickerError onRetry={directory.refresh} />
         ) : directory.isLoading || directory.isLoadingMore ? (
-          <View className="py-2">
+          <FileTree.Feedback placement="inline">
             <ContentState.Loading layout="row" title={t('chat.filePicker.loading')} />
-          </View>
+          </FileTree.Feedback>
         ) : directory.hasNext ? (
           <ContentStack align="start">
             <Button onPress={() => void directory.loadNext()} size="sm" variant="ghost">
@@ -299,7 +247,7 @@ function FilePickerFolderContents({
             </Button>
           </ContentStack>
         ) : null}
-      </View>
+      </FileTree.FolderFooter>
     </View>
   );
 }
@@ -315,6 +263,7 @@ function FilePickerError({ onRetry }: { onRetry: () => Promise<unknown> }) {
 }
 
 function FilePickerFileRow({
+  depth,
   isAttached,
   isSelected,
   isSelectionLimitReached,
@@ -322,6 +271,7 @@ function FilePickerFileRow({
   modifiedDate,
   onToggle,
 }: {
+  depth: number;
   isAttached: boolean;
   isSelected: boolean;
   isSelectionLimitReached: boolean;
@@ -331,7 +281,7 @@ function FilePickerFileRow({
 }) {
   const { t } = useTranslation();
   const isLimitDisabled = !isAttached && !isSelected && isSelectionLimitReached;
-  const isDisabled = isAttached || !item.uri || isLimitDisabled;
+
   const description = !item.uri
     ? t('filePreview.unavailable')
     : isAttached
@@ -339,53 +289,16 @@ function FilePickerFileRow({
       : t('chat.filePicker.modifiedAt', { date: modifiedDate });
 
   return (
-    <TactilePressable
-      accessibilityLabel={`${item.libraryFile?.name ?? item.entry.filename}, ${description}`}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: isAttached || isSelected, disabled: isDisabled }}
-      className={isLimitDisabled ? 'opacity-50 active:opacity-60' : 'active:opacity-60'}
-      contentClassName="min-h-18 flex-row items-center gap-4 py-3"
-      disabled={isDisabled}
+    <FileTree.FileChoice
+      depth={depth}
+      availability={isLimitDisabled ? 'limit' : isAttached || !item.uri ? 'unavailable' : 'enabled'}
+      name={item.libraryFile?.name ?? item.entry.filename}
+      description={description}
+      selected={isAttached || isSelected}
+      preview={<FileEntryIcon item={item} />}
+      recyclingKey={item.entry.id}
       onPress={() => onToggle(item)}
-      testID={`file-picker-entry-${item.entry.id}`}
-    >
-      {/* Selection owns the entire row, including the existing preview. */}
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-      >
-        {item.isPreviewLoading ? (
-          <FilePlaceholder size={PREVIEW_SIZE} variant="icon" />
-        ) : (
-          <LoadedFileEntryPreview
-            entry={item.entry}
-            previewUri={item.previewUri}
-            size={PREVIEW_SIZE}
-            uri={item.uri}
-            variant="icon"
-          />
-        )}
-      </View>
-      <ContentStack gap="tight" size="remaining">
-        <Typography.Body ellipsizeMode="middle" numberOfLines={1}>
-          {item.libraryFile?.name ?? item.entry.filename}
-        </Typography.Body>
-        <Typography.Description numberOfLines={1}>{description}</Typography.Description>
-      </ContentStack>
-      <SelectionIndicator
-        disabled={isDisabled}
-        recyclingKey={item.entry.id}
-        selected={isAttached || isSelected}
-      />
-    </TactilePressable>
+      choiceTestID={`file-picker-entry-${item.entry.id}`}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  list: { flex: 1 },
-  listContent: {
-    paddingBottom: layoutSpacing.pageGutter,
-    paddingHorizontal: layoutSpacing.sheetGutter,
-  },
-});

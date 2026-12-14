@@ -1,14 +1,5 @@
-import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import {
-  ActionMenu,
-  Button,
-  ContextMenu,
-  FileBrowserRow,
-  type MenuItem,
-  Glyph,
-} from '@cherrystudio/ui/components';
-import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { type MenuItem, Glyph, FileCollection } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
@@ -29,34 +20,19 @@ export function FileLibraryFolderItem({
 }) {
   const { t } = useTranslation();
   return (
-    <Inline gap="compact">
-      <ContentStack size="remaining">
-        <ContextMenu items={menuItems}>
-          <FileBrowserRow
-            accessibilityLabel={folder.name}
-            accessibilityRole="button"
-            accessibilityState={{ disabled }}
-            description={t('library.modifiedAt', { date: modifiedDate })}
-            name={folder.name}
-            onPress={() => onOpen(folder.id)}
-            disabled={disabled}
-            testID={`file-library-folder-${folder.id}`}
-            preview={<Glyph icon={FolderIcon} size="preview" tone="muted" />}
-          />
-        </ContextMenu>
-      </ContentStack>
-      {menuItems.length > 0 ? (
-        <ActionMenu items={menuItems}>
-          <Button
-            accessibilityLabel={t('library.manage', { name: folder.name })}
-            hitSlop={6}
-            icon={<EllipsisIcon />}
-            size="sm"
-            testID={`file-library-manage-${folder.id}`}
-            variant="ghost"
-          />
-        </ActionMenu>
-      ) : null}
-    </Inline>
+    <FileCollection.Entry
+      menuItems={menuItems}
+      manageLabel={t('library.manage', { name: folder.name })}
+      manageTestID={`file-library-manage-${folder.id}`}
+      accessibilityLabel={folder.name}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      description={t('library.modifiedAt', { date: modifiedDate })}
+      name={folder.name}
+      onPress={() => onOpen(folder.id)}
+      disabled={disabled}
+      testID={`file-library-folder-${folder.id}`}
+      preview={<Glyph icon={FolderIcon} size="preview" tone="muted" />}
+    />
   );
 }

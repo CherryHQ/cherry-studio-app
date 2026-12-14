@@ -44,6 +44,18 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
 
+jest.mock('../../../../../packages/ui/src/components/chip', () => ({
+  get Chip() {
+    return jest.requireMock('@cherrystudio/ui/components').Chip;
+  },
+}));
+
+jest.mock('../../../../../packages/ui/src/components/menu', () => ({}));
+jest.mock('../../../../../packages/ui/src/components/button', () => ({}));
+jest.mock(
+  '../../../../../packages/ui/src/components/file-preview/components/file-placeholder',
+  () => ({}),
+);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Chip = Object.assign(() => null, {
@@ -52,6 +64,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       createElement('ChipSelectable', props, props.children),
   });
   return {
+    FileCollection: jest.requireActual('@cherrystudio/ui/components').FileCollection,
+
     Chip,
     ContentState: { Error: () => null },
     Tabs: (props: object) => createElement('Tabs', props),

@@ -7,10 +7,12 @@ import {
   AttachmentImage,
   FilePlaceholder,
 } from '@cherrystudio/ui/components';
+import { fileBrowserMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
+import type { ResolvedFileEntry } from '@/frontend/hooks/file';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
@@ -21,6 +23,28 @@ import { useResolvedFile } from './hooks/useResolvedFile';
 import { fileEntryPreviewKind, toFilePreviewFile } from './utils/fileEntryPresentation';
 
 const logger = loggerService.withContext('FileEntryPreview');
+
+/** Use the row's already-resolved entry so that loading a page never issues a second lookup. */
+export function FileEntryIcon({
+  item,
+  inline = false,
+}: {
+  item: ResolvedFileEntry;
+  inline?: boolean;
+}) {
+  const size = inline ? fileBrowserMetrics.inlinePreview : fileBrowserMetrics.preview;
+  return item.isPreviewLoading ? (
+    <FilePlaceholder size={size} variant="icon" />
+  ) : (
+    <LoadedFileEntryPreview
+      entry={item.entry}
+      previewUri={item.previewUri}
+      size={size}
+      uri={item.uri}
+      variant="icon"
+    />
+  );
+}
 
 /** Reads the entry by id, then its URI. */
 export function FileEntryPreview({

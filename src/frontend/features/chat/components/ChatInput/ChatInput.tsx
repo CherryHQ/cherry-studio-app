@@ -1,14 +1,11 @@
-import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   BackgroundPressExclusion,
   Button,
   Dialog,
-  Surface,
   Typography,
-  Glyph,
+  Composer,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -361,44 +358,18 @@ export const ChatInput = memo(function ChatInput({
             it stays visible and cancellable in either presentation. */}
         {editing ? (
           <BackgroundPressExclusion>
-            <View className="rounded-full shadow-sm">
-              <Surface shape="pill" testID="chat-input-editing-banner">
-                <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
-                  <Inline gap="snug" size="remaining">
-                    <Glyph icon={PencilIcon} size="caption" tone="muted" fixed />
-                    <Typography.Caption
-                      emphasis="medium"
-                      fit="compress"
-                      tone="default"
-                      numberOfLines={1}
-                    >
-                      {t('chat.input.editing.title')}
-                    </Typography.Caption>
-                    {(editing.attachmentCount ?? 0) > 0 ? (
-                      <>
-                        <Typography.Caption accessibilityElementsHidden fit="fixed">
-                          ·
-                        </Typography.Caption>
-                        <Typography.Caption fit="compress" numberOfLines={1}>
-                          {t('chat.input.editing.attachments', {
-                            number: editing.attachmentCount,
-                          })}
-                        </Typography.Caption>
-                      </>
-                    ) : null}
-                  </Inline>
-                  <Button
-                    accessibilityLabel={t('common.cancel')}
-                    icon={<Glyph icon={XIcon} tone="muted" />}
-                    onPress={cancelEdit}
-                    shape="pill"
-                    size="xs"
-                    testID="chat-input-editing-cancel"
-                    variant="ghost"
-                  />
-                </View>
-              </Surface>
-            </View>
+            <Composer.EditingBanner
+              title={t('chat.input.editing.title')}
+              detail={
+                (editing.attachmentCount ?? 0) > 0
+                  ? t('chat.input.editing.attachments', { number: editing.attachmentCount })
+                  : undefined
+              }
+              cancelLabel={t('common.cancel')}
+              onCancel={cancelEdit}
+              testID="chat-input-editing-banner"
+              cancelTestID="chat-input-editing-cancel"
+            />
           </BackgroundPressExclusion>
         ) : null}
         {isPaintingMode && selectedModelItem ? (

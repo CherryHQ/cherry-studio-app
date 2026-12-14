@@ -32,9 +32,30 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: { light: jest.fn() },
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock(
+  '../../../../../../packages/ui/src/components/composer/components/composer-action',
+  () => ({
+    get ComposerAction() {
+      return jest.requireMock('@cherrystudio/ui/components').Composer.Action;
+    },
+  }),
+);
+jest.mock('../../../../../../packages/ui/src/components/morph-slot', () => ({
+  get MorphSlot() {
+    return jest.requireMock('@cherrystudio/ui/components').MorphSlot;
+  },
+}));
+jest.mock('../../../../../../packages/ui/src/components/loading/spinner', () => ({
+  get Spinner() {
+    return jest.requireMock('@cherrystudio/ui/components').Spinner;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable } = jest.requireActual('react-native');
   return {
+    RecordingControl: jest.requireActual('@cherrystudio/ui/components').RecordingControl,
+
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Composer: {

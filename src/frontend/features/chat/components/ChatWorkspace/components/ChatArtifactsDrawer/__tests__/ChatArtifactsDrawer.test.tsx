@@ -93,13 +93,31 @@ jest.mock('react-i18next', () => ({
     i18n: { resolvedLanguage: 'en-US' },
   }),
 }));
+jest.mock('../../../../../../../../../packages/ui/src/components/background-press', () => ({
+  get BackgroundPressExclusion() {
+    return jest.requireMock('@cherrystudio/ui/components').BackgroundPressExclusion;
+  },
+}));
+jest.mock('../../../../../../../../../packages/ui/src/components/shimmer-text', () => ({
+  get ShimmerText() {
+    return jest.requireMock('@cherrystudio/ui/components').ShimmerText;
+  },
+}));
+jest.mock('../../../../../../../../../packages/ui/src/components/surface', () => ({
+  get Surface() {
+    return jest.requireMock('@cherrystudio/ui/components').Surface;
+  },
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    DockedPanel: jest.requireActual('@cherrystudio/ui/components').DockedPanel,
+    useDockedPanel: jest.requireActual('@cherrystudio/ui/components').useDockedPanel,
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
-    FilePlaceholder: (props: object) => React.createElement('FilePlaceholder', props),
+    FilePlaceholder: { Row: (props: object) => React.createElement('FilePlaceholder', props) },
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => React.createElement(View, props),
     FileBrowserRow: ({ description, name, preview, ...props }: Record<string, unknown>) =>
@@ -117,6 +135,12 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { light: () => mockHaptic() } }));
+jest.mock('../../../../../../../../../packages/ui/src/motion/tokens', () =>
+  jest.requireMock('@cherrystudio/ui/motion'),
+);
+jest.mock('../../../../../../../../../packages/ui/src/motion/use-breathing-opacity', () =>
+  jest.requireMock('@cherrystudio/ui/motion'),
+);
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { base: 250, fast: 200 },
   easing: { inOut: 'inOut', settle: 'settle' },

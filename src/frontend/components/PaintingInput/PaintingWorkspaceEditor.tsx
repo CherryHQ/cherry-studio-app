@@ -1,4 +1,4 @@
-import { Composer, Image, useComposerExpansion } from '@cherrystudio/ui/components';
+import { Composer, Image, useComposerExpansion, AttachmentTray } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -49,13 +49,13 @@ export function PaintingWorkspaceEditor({
     <>
       <ComposerEditorAccessories testID="painting-composer">
         {active && attachments.length > 0 ? (
-          <Composer.Collapsible contentClassName="pt-0.5 pb-2">
+          <AttachmentTray.Group collapsible>
             <ComposerAttachmentStrip
               attachments={attachments}
               onAttachmentRemove={onAttachmentRemove}
               onAttachmentReplace={onAttachmentReplace}
             />
-          </Composer.Collapsible>
+          </AttachmentTray.Group>
         ) : null}
       </ComposerEditorAccessories>
       <ComposerEditor

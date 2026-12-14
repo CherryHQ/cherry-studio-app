@@ -25,7 +25,7 @@ export function ComposerModelPill(props: ComposerModelPillProps) {
   const pill = (
     <ComposerModelPillButton {...props} disabled={isLocked || props.disabled}>
       {props.children}
-      {isLocked && props.label ? <LockedMark className="size-3.5" /> : null}
+      {isLocked && props.label ? <LockedMark compact /> : null}
     </ComposerModelPillButton>
   );
   return isLocked && !props.disabled && props.label ? (

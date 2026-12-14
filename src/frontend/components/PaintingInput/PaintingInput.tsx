@@ -9,6 +9,7 @@ import {
   ToolbarLabel,
   type LabelMeasurement,
   Glyph,
+  AttachmentTray,
 } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useState } from 'react';
@@ -313,7 +314,7 @@ function PaintingInputControls({
                       }
                     />
                   ) : isUpscale && !showSummary ? (
-                    <View className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-primary" />
+                    <Composer.ActionDot tone="active" />
                   ) : null}
                 </Pressable>
               ) : undefined,
@@ -332,7 +333,7 @@ function PaintingInputControls({
             <PaintingReferencePicker reference={reference} />
           ) : null}
           {attachmentsEnabled && visibleAttachments.length > 0 ? (
-            <View className="gap-2 pb-2">
+            <AttachmentTray.Group>
               {isReferenceVisible && input.referenceAttachment ? (
                 <Inline gap="compact" justify="between" wrap>
                   <Typography.Description>
@@ -350,7 +351,7 @@ function PaintingInputControls({
                 onAttachmentRemove={input.removeAttachment}
                 onAttachmentReplace={input.replaceAttachment}
               />
-            </View>
+            </AttachmentTray.Group>
           ) : null}
           <ComposerField
             onLinkPress={onLinkPress}
@@ -368,15 +369,9 @@ function PaintingInputControls({
               >
                 <Glyph icon={Settings2Icon} />
                 {!input.isParamDraftValid ? (
-                  <View
-                    className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive"
-                    testID="painting-input-settings-invalid"
-                  />
+                  <Composer.ActionDot tone="error" testID="painting-input-settings-invalid" />
                 ) : isUpscale ? (
-                  <View
-                    className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-primary"
-                    testID="painting-input-settings-active"
-                  />
+                  <Composer.ActionDot tone="active" testID="painting-input-settings-active" />
                 ) : null}
               </Composer.Action>
             ) : null}

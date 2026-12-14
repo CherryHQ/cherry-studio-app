@@ -1,15 +1,8 @@
-import UploadIcon from '@cherrystudio/app-icons/icons/upload';
-import {
-  BottomSheet,
-  Button,
-  TactilePressable,
-  Typography,
-  Glyph,
-} from '@cherrystudio/ui/components';
+import { BottomSheet, Button, FileTree } from '@cherrystudio/ui/components';
 import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type RefObject, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
+import type { ViewInstance } from 'react-native';
 
 import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import {
@@ -133,29 +126,15 @@ export function FilePickerBottomSheet({
       title={t('chat.filePicker.title')}
       titleAlign="center"
     >
-      <View className="px-5">
-        <TactilePressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: remainingSlots === 0 }}
-          className="active:opacity-60 disabled:opacity-40"
-          contentClassName="min-h-14 flex-row items-center gap-4 py-2"
-          disabled={remainingSlots === 0}
-          onPress={onUpload}
-          testID="file-picker-upload"
-        >
-          {/* Same width as list previews, so the label shares the filename column. */}
-          <View className="size-10 items-center justify-center">
-            <Glyph icon={UploadIcon} size="action" />
-          </View>
-          <Typography.Body fit="remaining">{t('chat.filePicker.upload')}</Typography.Body>
-        </TactilePressable>
-        <Text
-          accessibilityRole="header"
-          className="pt-4 pb-1 text-sm font-medium text-muted-foreground"
-        >
-          {t('chat.filePicker.recent')}
-        </Text>
-      </View>
+      <FileTree.Upload
+        action={{
+          label: t('chat.filePicker.upload'),
+          onPress: onUpload,
+          testID: 'file-picker-upload',
+        }}
+        disabled={remainingSlots === 0}
+        heading={t('chat.filePicker.recent')}
+      />
       <FilePickerList
         attachedIds={attachedIds}
         isSelectionLimitReached={isLimitReached}
