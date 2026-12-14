@@ -1770,6 +1770,66 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test.each(['failed', 'cancelled', 'interrupted'] as const)(
+    'immediately captures the current checkpoint when a %s turn settles without waiting for quiesce',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve('running');
+      const checkpoint = {
+        version: 1 as const,
+        anchorTurnId: turn.identity.turnId,
+        payload: { ok: true },
+      };
+      jest
+        .spyOn(f.conversations, 'exportTurn')
+        .mockImplementation(async (_lane, _req, options) => ({
+          contextCheckpoint: options?.currentContext ? checkpoint : null,
+        }));
+      await f.host.initialize();
+      try {
+        const observation = await f.host.observeSession(f.sessionId, () => {});
+        const terminal: RuntimeDurableTurn = { ...turn, status };
+        f.copies.get(f.sessionId)!.turns = [terminal];
+        f.emit(terminal);
+        await settle();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+        observation.unsubscribe();
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('immediately captures the checkpoint when an idle lane finishes background compaction', async () => {
+    const f = fixture();
+    const turn = await f.reserve('completed');
+    await f.host.initialize();
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: turn.identity.turnId,
+      payload: { bg: true },
+    };
+    jest.spyOn(f.conversations, 'exportTurn').mockImplementation(async (_lane, _req, options) => ({
+      contextCheckpoint: options?.currentContext ? checkpoint : null,
+    }));
+    try {
+      const observation = await f.host.observeSession(f.sessionId, () => {});
+      f.listeners.get(f.sessionId)?.({ type: 'context.updated', status: 'compacting' });
+      f.listeners.get(f.sessionId)?.({ type: 'context.updated', status: null });
+      await settle();
+      await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+        assistantMessageId: turn.assistantMessageId,
+        checkpoint,
+      });
+      observation.unsubscribe();
+    } finally {
+      await f.host.close();
+    }
+  });
+
   test('editing a completed answer invalidates an uneditable copy and publishes only committed text', async () => {
     const f = fixture();
     const turn = await f.reserve();

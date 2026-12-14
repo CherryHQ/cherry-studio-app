@@ -10,6 +10,8 @@ import {
 } from '@earendil-works/pi-durable';
 import { fitImages } from '@earendil-works/pi-durable/images/fit';
 
+import { loggerService } from '@/shared/core/logger/LoggerService';
+
 import type { RuntimeImageLimits, RuntimeImageProcessor } from '../durableTypes';
 import type { RuntimeContextCheckpoint, RuntimeJsonValue } from '../types';
 import {
@@ -172,8 +174,75 @@ function historyEntry(message: Message): EntryDraft {
   }
 }
 
+const logger = loggerService.withContext('piWorkingHistory');
 const CHECKPOINT_KIND = 'pi-durable-context-v1';
-const MAX_CHECKPOINT_BYTES = 256 * 1024;
+export const MAX_PI_CONTEXT_CHECKPOINT_BYTES = 1024 * 1024;
+const OMITTED_CHECKPOINT_IMAGE_NOTE = '[Image attachment omitted from saved context checkpoint.]';
+
+function serializeCheckpointMessages(messages: readonly Message[]): {
+  serialized: string;
+  byteLength: number;
+} {
+  const serialized = JSON.stringify({
+    kind: CHECKPOINT_KIND,
+    messages,
+  });
+  return {
+    serialized,
+    byteLength: new TextEncoder().encode(serialized).byteLength,
+  };
+}
+
+function stripNonWebDiagnostics(messages: readonly Message[]): Message[] {
+  let changed = false;
+  const result = messages.map((message) => {
+    if (message.role !== 'assistant' || !message.diagnostics?.length) return message;
+    const retained = message.diagnostics.filter((entry) => entry.type === 'cherry.web');
+    if (retained.length === message.diagnostics.length) return message;
+    changed = true;
+    if (retained.length === 0) {
+      const { diagnostics: _diagnostics, ...rest } = message;
+      return rest;
+    }
+    return { ...message, diagnostics: retained };
+  });
+  return changed ? result : (messages as Message[]);
+}
+
+function stripInlineImages(messages: readonly Message[]): Message[] {
+  let changed = false;
+  const result = messages.map((message) => {
+    if (
+      (message.role !== 'user' && message.role !== 'toolResult') ||
+      !Array.isArray(message.content) ||
+      !message.content.some((part) => part.type === 'image')
+    ) {
+      return message;
+    }
+    changed = true;
+    return {
+      ...message,
+      content: message.content.map((part) =>
+        part.type === 'image'
+          ? { type: 'text' as const, text: OMITTED_CHECKPOINT_IMAGE_NOTE }
+          : part,
+      ),
+    } as Message;
+  });
+  return changed ? result : (messages as Message[]);
+}
+
+function dropOldestPostSummaryTurn(messages: readonly Message[]): Message[] | null {
+  if (messages.length <= 1) return null;
+  let nextUserIndex = messages.length;
+  for (let index = 2; index < messages.length; index++) {
+    if (messages[index]?.role === 'user') {
+      nextUserIndex = index;
+      break;
+    }
+  }
+  return [messages[0]!, ...messages.slice(nextUserIndex)];
+}
 
 /**
  * Use the public, already edited ContextView instead of translating Pi entry IDs into Cherry IDs.
@@ -183,14 +252,39 @@ const MAX_CHECKPOINT_BYTES = 256 * 1024;
 export function createPiContextCheckpoint(
   anchorTurnId: string,
   messages: readonly Message[],
+  options: { compacted?: boolean } = {},
 ): RuntimeContextCheckpoint | null {
-  const serialized = JSON.stringify({
-    kind: CHECKPOINT_KIND,
-    messages: messages.filter((message) => message.role !== 'system'),
-  });
-  // Oversized contexts fall back to the complete Cherry transcript; never truncate a signed block.
-  if (new TextEncoder().encode(serialized).byteLength > MAX_CHECKPOINT_BYTES) return null;
-  return { version: 1, anchorTurnId, payload: JSON.parse(serialized) as RuntimeJsonValue };
+  let candidate: Message[] = messages.filter((message) => message.role !== 'system');
+  let encoded = serializeCheckpointMessages(candidate);
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    candidate = stripNonWebDiagnostics(candidate);
+    encoded = serializeCheckpointMessages(candidate);
+  }
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    candidate = stripInlineImages(candidate);
+    encoded = serializeCheckpointMessages(candidate);
+  }
+  if (options.compacted && encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    // Keep the compaction summary at index 0 and shed the oldest whole post-summary turns so
+    // rebuilding never discards the summary and falls back to full-transcript replay.
+    while (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+      const trimmed = dropOldestPostSummaryTurn(candidate);
+      if (!trimmed) break;
+      candidate = trimmed;
+      encoded = serializeCheckpointMessages(candidate);
+    }
+  }
+  // Never truncate a signed block or individual message; only skip when nothing safe fits.
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    logger.warn('Agent context checkpoint skipped', {
+      operation: 'ai.checkpoint',
+      reasonCode: 'checkpoint_too_large',
+      byteLength: encoded.byteLength,
+      messageCount: candidate.length,
+    });
+    return null;
+  }
+  return { version: 1, anchorTurnId, payload: JSON.parse(encoded.serialized) as RuntimeJsonValue };
 }
 
 function readPiContextCheckpoint(payload: unknown): Message[] | null {

@@ -1,7 +1,7 @@
 import { RuntimeContextCheckpointSchema, type RuntimeContextCheckpoint } from '../runtime';
 
-/** Opaque checkpoint payloads are bounded before they cross into SQLite. */
-export const MAX_RUNTIME_CONTEXT_CHECKPOINT_BYTES = 256 * 1024;
+/** Opaque checkpoint payloads are bounded safely below Android SQLite's 2 MiB CursorWindow ceiling. */
+export const MAX_RUNTIME_CONTEXT_CHECKPOINT_BYTES = 1024 * 1024;
 
 export type RuntimeContextCheckpointIssueCode =
   | 'CONTEXT_CHECKPOINT_INVALID'

@@ -846,7 +846,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       );
       const contextCheckpoint =
         view.head && (CompactionEntry.is(view.head) || ResetEntry.is(view.head))
-          ? createPiContextCheckpoint(stored.turnId, view.messages)
+          ? createPiContextCheckpoint(stored.turnId, view.messages, {
+              compacted: CompactionEntry.is(view.head),
+            })
           : null;
       return { contextCheckpoint };
     } catch (error) {
@@ -892,7 +894,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const updated = await conversation.context(BACKGROUND_CONTEXT);
     const checkpoint =
       updated.head && (CompactionEntry.is(updated.head) || ResetEntry.is(updated.head))
-        ? createPiContextCheckpoint(latest.identity.turnId, updated.messages)
+        ? createPiContextCheckpoint(latest.identity.turnId, updated.messages, {
+            compacted: CompactionEntry.is(updated.head),
+          })
         : null;
     return {
       contextCheckpoint: checkpoint

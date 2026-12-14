@@ -485,7 +485,7 @@ projection:
 - The latest settled assistant row with a non-null checkpoint on the selected branch is the replay
   candidate. Retry preparation excludes the answer being replaced, and retry reservation clears
   that row's own checkpoint. The Host validates
-  schema version, anchor membership, and the 256 KiB payload ceiling. Invalid, incompatible,
+  schema version, anchor membership, and the 1 MiB payload ceiling. Invalid, incompatible,
   oversized, or orphaned candidates are classified in logs and ignored; execution receives full
   history instead. The store resolves anchor membership and loads rows after the anchor directly;
   it also returns a lightweight full-transcript file-reference index, so the Host does

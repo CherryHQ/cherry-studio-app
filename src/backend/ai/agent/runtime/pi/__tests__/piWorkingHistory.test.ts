@@ -8,6 +8,7 @@ import {
   type EntryDraft,
 } from '@earendil-works/pi-durable';
 
+import { validateRuntimeContextCheckpointCandidate } from '../../../host/contextCheckpoints';
 import { formatMessageQuote } from '../../../host/turnRuntimeInput';
 import type { RuntimeExecutionRequest } from '../../types';
 import { PI_CONTEXT_CHECKPOINT_KIND } from '../piLegacyCheckpoint';
@@ -16,6 +17,7 @@ import {
   createPiContextCheckpoint,
   createWorkingPiEntries,
   fitWorkingPiEntries,
+  MAX_PI_CONTEXT_CHECKPOINT_BYTES,
 } from '../piWorkingHistory';
 
 const model: Model<Api> = {
@@ -131,7 +133,7 @@ describe('Cherry history working-copy import', () => {
     });
     expect(
       createPiContextCheckpoint('summarized', [
-        { role: 'user', content: 'x'.repeat(256 * 1024), timestamp: 0 },
+        { role: 'user', content: 'x'.repeat(MAX_PI_CONTEXT_CHECKPOINT_BYTES), timestamp: 0 },
       ]),
     ).toBeNull();
     input.contextCheckpoint = null;
@@ -139,6 +141,115 @@ describe('Cherry history working-copy import', () => {
     expect(createWorkingPiEntries(input, model)[0]?.model?.[0]).toMatchObject({
       content: 'x'.repeat(300_000),
     });
+  });
+
+  test('retains compacted contexts above 256 KiB and sheds oversized diagnostics, images, or oldest post-summary turns before giving up', () => {
+    // 1. A 400 KiB compacted context (formerly dropped at 256 KiB) persists verbatim and validates.
+    const largeTextCheckpoint = createPiContextCheckpoint(
+      'summarized',
+      [
+        {
+          role: 'user',
+          content: '<conversation-summary>Earlier turns</conversation-summary>',
+          timestamp: 0,
+        },
+        { role: 'user', content: 'x'.repeat(400 * 1024), timestamp: 1 },
+      ],
+      { compacted: true },
+    );
+    expect(largeTextCheckpoint).not.toBeNull();
+    expect(validateRuntimeContextCheckpointCandidate(largeTextCheckpoint)).toEqual({
+      checkpoint: largeTextCheckpoint,
+      issue: null,
+    });
+
+    // 2. Oversized inline image + non-web diagnostic bloat are stripped while keeping signed thinking and summary.
+    const withImageAndDiagnostics = createPiContextCheckpoint(
+      'summarized',
+      [
+        {
+          role: 'user',
+          content: '<conversation-summary>Earlier turns</conversation-summary>',
+          timestamp: 0,
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Look at this photo' },
+            { type: 'image', data: 'A'.repeat(1_200_000), mimeType: 'image/jpeg' },
+          ],
+          timestamp: 1,
+        },
+        {
+          ...emptyAssistantMessage(model),
+          content: [
+            { type: 'thinking', thinking: 'Retained thought', thinkingSignature: 'sig-1' },
+            { type: 'text', text: 'I see a mountain.' },
+          ],
+          diagnostics: [
+            {
+              type: 'provider_response_failure',
+              timestamp: 1,
+              details: { raw: 'd'.repeat(200_000) },
+            },
+            {
+              type: 'cherry.web',
+              timestamp: 1,
+              details: { version: 1, sources: [], texts: [], failed: false },
+            },
+          ],
+        },
+      ],
+      { compacted: true },
+    );
+    expect(withImageAndDiagnostics).not.toBeNull();
+    expect(validateRuntimeContextCheckpointCandidate(withImageAndDiagnostics).issue).toBeNull();
+    const serializedWithImage = JSON.stringify(withImageAndDiagnostics);
+    expect(serializedWithImage).toContain('Earlier turns');
+    expect(serializedWithImage).toContain('sig-1');
+    expect(serializedWithImage).toContain('cherry.web');
+    expect(serializedWithImage).not.toContain('provider_response_failure');
+    expect(serializedWithImage).not.toContain('A'.repeat(1_000));
+
+    // 3. When an older post-summary turn exceeds 1 MiB of text/tool output, drop that whole turn
+    //    while keeping the compaction summary and the newest turn intact.
+    const trimmedCompacted = createPiContextCheckpoint(
+      'summarized',
+      [
+        {
+          role: 'user',
+          content: '<conversation-summary>Summary of 8000 messages</conversation-summary>',
+          timestamp: 0,
+        },
+        { role: 'user', content: 'Old bulky turn', timestamp: 1 },
+        {
+          ...emptyAssistantMessage(model),
+          content: [{ type: 'toolCall', id: 'call-big', name: 'read_file', arguments: {} }],
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 'call-big',
+          toolName: 'read_file',
+          content: [{ type: 'text', text: 'z'.repeat(1_200_000) }],
+          isError: false,
+          timestamp: 2,
+        },
+        { role: 'user', content: 'Newest question', timestamp: 3 },
+        {
+          ...emptyAssistantMessage(model),
+          content: [{ type: 'text', text: 'Newest answer' }],
+        },
+      ],
+      { compacted: true },
+    );
+    expect(trimmedCompacted).not.toBeNull();
+    expect(validateRuntimeContextCheckpointCandidate(trimmedCompacted).issue).toBeNull();
+    const serializedTrimmed = JSON.stringify(trimmedCompacted);
+    expect(serializedTrimmed).toContain('Summary of 8000 messages');
+    expect(serializedTrimmed).toContain('Newest question');
+    expect(serializedTrimmed).toContain('Newest answer');
+    expect(serializedTrimmed).not.toContain('Old bulky turn');
+    expect(serializedTrimmed).not.toContain('call-big');
   });
 
   test('rejects malformed new context payloads instead of importing a truncated transcript', () => {

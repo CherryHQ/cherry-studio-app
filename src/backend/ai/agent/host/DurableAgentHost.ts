@@ -3325,6 +3325,50 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
 
+  private async captureSettledTurnCheckpoint(turn: RuntimeDurableTurn, signal?: AbortSignal) {
+    try {
+      if (!(await this.isCurrentConversation(turn.identity))) return;
+      signal?.throwIfAborted();
+      const latest = (await this.conversations.history(turn.identity, { limit: 1 })).turns[0];
+      signal?.throwIfAborted();
+      if (
+        !latest ||
+        latest.identity.turnId !== turn.identity.turnId ||
+        latest.assistantMessageId !== turn.assistantMessageId
+      ) {
+        return;
+      }
+      await this.captureCheckpoint(turn.identity, turn);
+    } catch (error) {
+      signal?.throwIfAborted();
+      logger.warn('Could not save the Agent checkpoint after settlement', error as Error, {
+        sessionId: turn.identity.sessionId,
+      });
+    }
+  }
+
+  private scheduleIdleCompactionCheckpoint(lane: RuntimeLane) {
+    const { sessionId } = lane;
+    const operation = (this.settlements.get(sessionId) ?? Promise.resolve())
+      .then(async () => {
+        if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
+        if (this.isBusy(lane) || !(await this.isCurrentConversation(lane))) return;
+        const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
+        if (!latest || !canAnchorCurrentContextCheckpoint(latest)) return;
+        await this.captureCheckpoint(lane, latest);
+      })
+      .catch((error: unknown) => {
+        if (this.controller.signal.aborted) return;
+        logger.warn('Could not save the background compacted Agent checkpoint', error as Error, {
+          sessionId,
+        });
+      })
+      .finally(() => {
+        this.pendingWrites.delete(operation);
+      });
+    this.pendingWrites.add(operation);
+  }
+
   private captureCheckpoint(lane: RuntimeLane, turn: RuntimeDurableTurn) {
     return this.traceOperation('ai.checkpoint', turn.identity, async () => {
       const { contextCheckpoint } = await this.conversations.exportTurn(
@@ -3412,6 +3456,9 @@ export class DurableAgentHost implements AgentProtocol {
           },
         });
         signal?.throwIfAborted();
+        if (status !== 'completed' && canAnchorCurrentContextCheckpoint(turn)) {
+          await this.captureSettledTurnCheckpoint(turn, signal);
+        }
         this.ports.durableStorage?.notifyTranscript(turn.identity.sessionId);
         if (hasTurnStateMutationTool(assistant.parts)) {
           const laneState = this.live.get(laneKey(turn.identity));
@@ -3657,9 +3704,18 @@ export class DurableAgentHost implements AgentProtocol {
       this.publishContextUsages(sessionId);
       if (state.active) this.present(state.active, state);
     } else if (event.type === 'context.updated') {
+      const previousStatus = state.contextStatus;
       state.contextStatus = event.status;
       this.publish(sessionId, event);
       this.publishContextUsages(sessionId);
+      if (
+        previousStatus === 'compacting' &&
+        event.status === null &&
+        !state.active &&
+        !state.queue.length
+      ) {
+        this.scheduleIdleCompactionCheckpoint(state.lane);
+      }
     } else if (event.type === 'context.usage.updated') {
       state.contextUsage = event.usage;
       this.publishContextUsages(sessionId);
