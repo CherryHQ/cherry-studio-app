@@ -1,10 +1,10 @@
-import type { MermaidMarkdownPart } from './split-mermaid-blocks';
+import type { MarkdownPart } from './split-markdown-blocks';
 
 const PAGE_SIZE = 4096;
 // Headings have distinct spacing. Quotes, tables and lists may continue across blank lines.
 const BLOCK_SYNTAX = /\||^(?:[ \t>#+*_=-]|\d+[.)](?:\s|$))/m;
 
-type Page = Extract<MermaidMarkdownPart, { kind: 'markdown' }>;
+type Page = Extract<MarkdownPart, { kind: 'markdown' }>;
 
 // Only accept a fence starting at column zero after a blank line (or at the
 // document start). Never interpret a blank line or reference inside it as prose.
@@ -29,16 +29,16 @@ function closedFenceEnd(text: string, start: number, marker: string): number {
 export function createStreamingProseSplitter() {
   let previous: Map<string, Page> | undefined;
 
-  return function splitStreamingProse(parts: MermaidMarkdownPart[]): MermaidMarkdownPart[] {
+  return function splitStreamingProse(parts: MarkdownPart[]): MarkdownPart[] {
     if (!parts.some((part) => part.kind === 'markdown' && part.markdown.length > PAGE_SIZE)) {
       previous = undefined;
       return parts;
     }
     const completed = new Map<string, Page>();
-    const result: MermaidMarkdownPart[] = [];
+    const result: MarkdownPart[] = [];
     for (const part of parts) {
       const text = part.markdown;
-      if (part.kind === 'mermaid' || text.length <= PAGE_SIZE) {
+      if (part.kind !== 'markdown' || text.length <= PAGE_SIZE) {
         result.push(part);
         continue;
       }

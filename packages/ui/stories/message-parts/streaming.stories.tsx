@@ -6,7 +6,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { streamingAppends, streamingSamples } from './streaming-replay';
 
 const ignoreLink = () => {};
-const renderMermaid = ({ fallback }: { fallback: ReactElement }) => fallback;
+const blockRenderers = { mermaid: ({ fallback }: { fallback: ReactElement }) => fallback };
 const cases = ['prose', 'mixed', 'prose', 'mixed', 'prose', 'mixed'] as const;
 
 function StreamingReplay() {
@@ -123,7 +123,7 @@ function StreamingReplay() {
               markdown={sample.markdown}
               isStreaming={live}
               onLinkPress={ignoreLink}
-              renderMermaid={renderMermaid}
+              blockRenderers={blockRenderers}
             />
           )}
         </MarkdownStyleProvider>

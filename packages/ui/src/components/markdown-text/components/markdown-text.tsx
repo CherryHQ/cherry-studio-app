@@ -20,7 +20,7 @@ import { StreamdownText } from 'react-native-streamdown';
 import { useCSSVariable, useResolveClassNames, useUniwind } from 'uniwind';
 
 import { normalizeLatexDelimiters } from '../../../markdown';
-import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
+import { splitMarkdownBlocks } from '../../../markdown/split-markdown-blocks';
 import { createStreamingProseSplitter } from '../../../markdown/split-streaming-prose';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
@@ -64,6 +64,11 @@ export type MarkdownSelectionAction = {
   onPress: (selectedText: string) => void;
 };
 
+export type MarkdownBlockRenderer = (block: {
+  source: string;
+  fallback: ReactElement;
+}) => ReactNode;
+
 export type MarkdownTextProps = {
   /**
    * URL prefix of inline citation markers. Citations annotate the answer rather
@@ -75,11 +80,8 @@ export type MarkdownTextProps = {
   isStreaming?: boolean;
   markdown: string;
   onLinkPress: (url: string) => void;
-  /**
-   * Presents a complete top-level Mermaid fence. `fallback` is the fence as an ordinary code
-   * block, for diagrams the caller cannot present. Without it, Mermaid stays a code block.
-   */
-  renderMermaid?: (diagram: { source: string; fallback: ReactElement }) => ReactNode;
+  /** Lowercase fence languages. Omit to keep native Markdown rendering for the whole document. */
+  blockRenderers?: Readonly<Record<string, MarkdownBlockRenderer>>;
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
   selectionMenuLabels?: MarkdownSelectionMenuLabels;
@@ -389,7 +391,7 @@ function ThemedMarkdownContent({
   isStreaming = false,
   markdown,
   onLinkPress,
-  renderMermaid,
+  blockRenderers,
   selectable = true,
   selectionAction,
   selectionMenuLabels,
@@ -450,10 +452,10 @@ function ThemedMarkdownContent({
     [hasStreamed],
   );
   const parts = useMemo(() => {
-    if (!renderMermaid) return undefined;
-    const blocks = splitMermaidBlocks(normalizedMarkdown, isStreaming);
+    if (!blockRenderers) return undefined;
+    const blocks = splitMarkdownBlocks(normalizedMarkdown, isStreaming, blockRenderers);
     return splitStreamingProse ? splitStreamingProse(blocks) : blocks;
-  }, [isStreaming, normalizedMarkdown, renderMermaid, splitStreamingProse]);
+  }, [isStreaming, normalizedMarkdown, blockRenderers, splitStreamingProse]);
 
   // Remount native markdown views when the active theme changes so already-mounted
   // conversations never retain stale dark/light foreground colors in cached segments.
@@ -482,7 +484,7 @@ function ThemedMarkdownContent({
     />
   );
 
-  if (!parts || !renderMermaid) return renderMarkdown(normalizedMarkdown, '0', true);
+  if (!parts || !blockRenderers) return renderMarkdown(normalizedMarkdown, '0', true);
 
   // The wrapper stays mounted while fences complete, so streamed segments keep their native views.
   // Each segment drops its trailing margin. Restore the 12-point paragraph or code block gap.
@@ -490,9 +492,9 @@ function ThemedMarkdownContent({
     <View className="gap-3">
       {parts.map((part, index) => {
         const content = renderMarkdown(part.markdown, part.key, index === parts.length - 1);
-        return part.kind === 'mermaid' ? (
+        return part.kind === 'block' ? (
           <Fragment key={part.key}>
-            {renderMermaid({ source: part.source, fallback: content })}
+            {blockRenderers[part.language]({ source: part.source, fallback: content })}
           </Fragment>
         ) : (
           content

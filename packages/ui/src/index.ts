@@ -186,6 +186,7 @@ export type {
   InputProps,
   InputReturnKeyType,
   LockedAppearance,
+  MarkdownBlockRenderer,
   MarkdownSelectionAction,
   MarkdownTextProps,
   MenuIcon,

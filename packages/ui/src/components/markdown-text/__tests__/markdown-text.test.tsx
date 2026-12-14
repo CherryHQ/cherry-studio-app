@@ -404,9 +404,32 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
+  test('passes the registered renderer its own native fallback and leaves unknown fences alone', () => {
+    const first = '```constructor\nexample\n```\n';
+    const second = '~~~OpenUI-Lang\nunknown()\n~~~';
+    const renderBlock = jest.fn(({ fallback }: { fallback: ReactElement }) => fallback);
+    const renderer = render(
+      <MarkdownText
+        fontSizeStep={0}
+        markdown={first + second}
+        onLinkPress={jest.fn()}
+        blockRenderers={{ 'openui-lang': renderBlock }}
+      />,
+    );
+    expect(renderBlock).toHaveBeenCalledWith(expect.objectContaining({ source: 'unknown()\n' }));
+    expect(
+      renderer.root.findAllByType('EnrichedMarkdownText').map((text) => text.props.markdown),
+    ).toEqual([first, second]);
+    act(() => renderer.unmount());
+  });
+
   test('reuses completed prose and only sends the growing tail to the streaming renderer', () => {
     const prefix = '清晰可读的段落。'.repeat(540) + '\n\n';
-    const props = { fontSizeStep: 0, onLinkPress: jest.fn(), renderMermaid: jest.fn() } as const;
+    const props = {
+      fontSizeStep: 0,
+      onLinkPress: jest.fn(),
+      blockRenderers: { mermaid: jest.fn() },
+    } as const;
     const view = (text: string, live = true) => (
       <MarkdownText {...props} isStreaming={live} markdown={text} />
     );
@@ -443,7 +466,11 @@ describe('MarkdownText', () => {
   test.each(Object.entries(streamingSamples))(
     'bounds repeated layout input for the %s device replay',
     (name, initial) => {
-      const props = { fontSizeStep: 0, onLinkPress: jest.fn(), renderMermaid: jest.fn() } as const;
+      const props = {
+        fontSizeStep: 0,
+        onLinkPress: jest.fn(),
+        blockRenderers: { mermaid: jest.fn() },
+      } as const;
       const view = (markdown: string, live = true) => (
         <MarkdownText {...props} isStreaming={live} markdown={markdown} />
       );
@@ -494,7 +521,7 @@ describe('MarkdownText', () => {
         isStreaming
         markdown={`${intro}${fence}`}
         onLinkPress={jest.fn()}
-        renderMermaid={renderMermaid}
+        blockRenderers={{ mermaid: renderMermaid }}
       />,
     );
     const [streamed] = renderer.root.findAllByType('StreamdownText');
@@ -507,7 +534,7 @@ describe('MarkdownText', () => {
           isStreaming
           markdown={`${intro}${fence}\nAfter`}
           onLinkPress={jest.fn()}
-          renderMermaid={renderMermaid}
+          blockRenderers={{ mermaid: renderMermaid }}
         />,
       );
     });

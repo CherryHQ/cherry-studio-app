@@ -1,9 +1,9 @@
-import type { MermaidMarkdownPart } from '../split-mermaid-blocks';
+import type { MarkdownPart } from '../split-markdown-blocks';
 import { createStreamingProseSplitter } from '../split-streaming-prose';
 
 const splitStreamingProse = createStreamingProseSplitter();
 const long = '清晰的长段落。'.repeat(600);
-const prose = (markdown: string, key = '0'): MermaidMarkdownPart => ({
+const prose = (markdown: string, key = '0'): MarkdownPart => ({
   kind: 'markdown',
   key,
   markdown,
@@ -55,21 +55,30 @@ describe('splitStreamingProse', () => {
     expect(splitStreamingProse(parts)).toEqual(parts);
   });
 
-  test('keeps diagrams and neighboring page identities independent', () => {
-    const diagram = {
-      kind: 'mermaid',
-      key: '5',
-      markdown: long + '\n\nB',
-      source: 'A-->B',
-    } as const;
-    const parts = [prose('开头'), diagram, prose(long + '\n\n结尾', '8')];
-    const result = splitStreamingProse(parts);
-    expect(result[1]).toBe(diagram);
-    expect(result.map((part) => part.key)).toEqual(['0', '5', '8', '8:prose:' + (long.length + 2)]);
-    expect(result.map((part) => part.markdown).join('')).toBe(
-      parts.map((part) => part.markdown).join(''),
-    );
-  });
+  test.each(['mermaid', 'openui-lang'])(
+    'keeps %s blocks and neighboring page identities independent',
+    (language) => {
+      const block = {
+        kind: 'block',
+        language,
+        key: '5',
+        markdown: long + '\n\nB',
+        source: 'A-->B',
+      } as const;
+      const parts = [prose('开头'), block, prose(long + '\n\n结尾', '8')];
+      const result = splitStreamingProse(parts);
+      expect(result[1]).toBe(block);
+      expect(result.map((part) => part.key)).toEqual([
+        '0',
+        '5',
+        '8',
+        '8:prose:' + (long.length + 2),
+      ]);
+      expect(result.map((part) => part.markdown).join('')).toBe(
+        parts.map((part) => part.markdown).join(''),
+      );
+    },
+  );
 
   test.each(['```', '~~~~'])(
     'resumes after a verified %s fence without scanning its content as prose',
