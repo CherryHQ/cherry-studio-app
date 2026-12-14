@@ -4483,6 +4483,7 @@ export class DurableAgentHost implements AgentProtocol {
           'ai.admission',
           { sessionId },
           async () => {
+            controller.signal.throwIfAborted();
             while (this.checkpointCaptures.has(sessionId)) {
               await this.checkpointCaptures.get(sessionId)?.catch(() => {});
               controller.signal.throwIfAborted();
