@@ -24,9 +24,7 @@ import {
   OnboardingChoice,
   OnboardingConsent,
   OnboardingField,
-  OnboardingLink,
   OnboardingMessage,
-  OnboardingOption,
   OnboardingQuietActions,
 } from './controls';
 import {
@@ -63,7 +61,6 @@ export type FirstUseProps = {
   children?: ReactNode;
   description?: string;
   footer?: ReactNode;
-  headerAction?: ReactNode;
   back?: { onPress: () => void; label: string; testID?: string };
   brandName: string;
   startupCoverVisible: boolean;
@@ -82,7 +79,6 @@ function Page({
   children,
   description,
   footer,
-  headerAction,
   back,
   brandName,
   startupCoverVisible,
@@ -203,9 +199,7 @@ function Page({
               </View>
               {!welcome ? <Typography.Heading>{brandName}</Typography.Heading> : null}
             </Inline>
-            {headerAction ? (
-              <ContentStack size="compress">{headerAction}</ContentStack>
-            ) : !welcome && back ? (
+            {!welcome && back ? (
               <ContentStack size="compress">
                 <Button onPress={back.onPress} size="sm" variant="ghost" testID={back.testID}>
                   {back.label}
@@ -312,8 +306,6 @@ export const FirstUse = Object.assign(Page, {
   Choice: OnboardingChoice,
   Consent: OnboardingConsent,
   Field: OnboardingField,
-  Link: OnboardingLink,
   Message: OnboardingMessage,
-  Option: OnboardingOption,
   QuietActions: OnboardingQuietActions,
 });

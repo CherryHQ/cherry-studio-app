@@ -59,38 +59,6 @@ export function OnboardingChoice({
   );
 }
 
-export function OnboardingOption({
-  children,
-  title,
-  ...props
-}: {
-  children?: ReactNode;
-  description?: string;
-  disabled?: boolean;
-  onPress: () => void;
-  title: string;
-  testID?: string;
-}) {
-  return (
-    <Section.Item
-      {...props}
-      density="comfortable"
-      inset="none"
-      label={title}
-      leading={children}
-      showChevron
-    />
-  );
-}
-
-export function OnboardingLink({ children, onPress }: { children: string; onPress: () => void }) {
-  return (
-    <Button accessibilityRole="link" onPress={onPress} variant="link">
-      {children}
-    </Button>
-  );
-}
-
 export function OnboardingField({
   label,
   editable,

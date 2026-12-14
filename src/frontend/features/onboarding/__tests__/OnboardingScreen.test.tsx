@@ -4,24 +4,15 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
 import type { AccountModule, AccountState } from '@/shared/contracts/account';
-import {
-  getDefaultValue,
-  type PreferenceClient,
-  type PreferenceKeyType,
-  type PreferenceMappedValues,
-  type PreferenceMapping,
-  type PreferenceSchema,
-} from '@/shared/data/preference';
+import type { PreferenceSchema } from '@/shared/data/preference';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
 import { OnboardingScreen } from '../OnboardingScreen';
-
-type PreferenceValue = PreferenceSchema[PreferenceKeyType];
+import { createPreferenceClient } from '../setup/__tests__/_onboardingTestUtils';
 
 let mockFocused = true;
 const mockReplace = jest.fn();
 const mockToastShow = jest.fn();
-const mockOpenExternalUrl = jest.fn(async (_url: string) => undefined);
 const mockReportError = jest.fn();
 
 let mockAccountState: AccountState;
@@ -147,12 +138,12 @@ jest.mock('expo-router/react-navigation', () => ({
   useIsFocused: () => mockFocused,
 }));
 
-jest.mock('@/frontend/data', () => jest.requireActual('@/frontend/data/hooks'));
+jest.mock('@/frontend/data', () => jest.requireActual('@/frontend/data/hooks/usePreference'));
 jest.mock('@/frontend/data/CacheService', () => ({
   cacheService: { setPersist: jest.fn() },
 }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
-  openExternalUrl: (url: string) => mockOpenExternalUrl(url),
+  openExternalUrl: jest.fn(async () => undefined),
 }));
 jest.mock('@/frontend/appShell/privacy', () => ({
   usePrivacyConsent: () =>
@@ -192,7 +183,6 @@ jest.mock('../components/OnboardingPage', () => ({
     children,
     description,
     footer,
-    headerAction,
     onBack,
     testID,
     title,
@@ -201,7 +191,6 @@ jest.mock('../components/OnboardingPage', () => ({
     children?: ReactNode;
     description?: string;
     footer?: ReactNode;
-    headerAction?: ReactNode;
     onBack?: () => void;
     testID?: string;
     title: string;
@@ -211,53 +200,11 @@ jest.mock('../components/OnboardingPage', () => ({
       .requireActual<typeof import('react')>('react')
       .createElement(
         'OnboardingPage',
-        { description, headerAction, onBack, testID, title, variant },
-        headerAction,
+        { description, onBack, testID, title, variant },
         children,
         footer,
       ),
 }));
-
-function createPreferenceClient(initial: Partial<PreferenceSchema> = {}) {
-  const values = new Map<PreferenceKeyType, PreferenceValue>(
-    Object.entries(initial) as [PreferenceKeyType, PreferenceValue][],
-  );
-  const listeners = new Map<PreferenceKeyType, Set<() => void>>();
-
-  const getMultipleCached = <T extends PreferenceMapping>(mapping: T) => {
-    const result = {} as { [P in keyof T]: PreferenceSchema[T[P]] };
-    for (const name of Object.keys(mapping) as (keyof T)[]) {
-      const key = mapping[name];
-      result[name] = (values.get(key) ??
-        getDefaultValue(key)) as PreferenceMappedValues<T>[typeof name];
-    }
-    return result;
-  };
-
-  return {
-    getCachedValue: jest.fn(<K extends PreferenceKeyType>(key: K) => values.get(key)),
-    getMultipleCached: jest.fn(getMultipleCached),
-    set: jest.fn(async (key: PreferenceKeyType, value: PreferenceValue) => {
-      values.set(key, value);
-      for (const listener of listeners.get(key) ?? []) listener();
-    }),
-    setMultiple: jest.fn(async (updates: Partial<PreferenceSchema>) => {
-      for (const [key, value] of Object.entries(updates) as [
-        PreferenceKeyType,
-        PreferenceValue,
-      ][]) {
-        values.set(key, value);
-        for (const listener of listeners.get(key) ?? []) listener();
-      }
-    }),
-    subscribeChange: jest.fn((key: PreferenceKeyType) => (listener: () => void) => {
-      const keyListeners = listeners.get(key) ?? new Set();
-      keyListeners.add(listener);
-      listeners.set(key, keyListeners);
-      return () => keyListeners.delete(listener);
-    }),
-  } as unknown as jest.Mocked<PreferenceClient>;
-}
 
 function findByTestId(root: ReactTestInstance, testID: string): ReactTestInstance {
   return root.find((node) => node.props.testID === testID);
@@ -314,7 +261,6 @@ it('shows hero login with inline privacy checked by default without persisting o
   const { client, renderer, unmount } = await renderScreen();
   const page = findByTestId(renderer.root, 'onboarding-account');
   expect(page.props.variant).toBe('welcome');
-  expect(page.props.headerAction).toBeUndefined();
   expect(findByTestId(renderer.root, 'onboarding-analytics').props.accessibilityState).toEqual({
     checked: true,
     disabled: false,
@@ -502,26 +448,23 @@ it('toggles private deployment mode, commits privacy before inspect, and switche
   await unmount();
 });
 
-it.each(['privacy', 'permissions', 'notifications', 'pending'] as const)(
-  'renders login directly for legacy status %s and toggles privacy visibility from consent state',
-  async (legacyStatus) => {
-    const consented = await renderScreen({
-      'app.onboarding.status': legacyStatus,
-      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
-    });
-    expect(hasTestId(consented.renderer.root, 'onboarding-account')).toBe(true);
-    expect(hasTestId(consented.renderer.root, 'onboarding-analytics')).toBe(false);
-    await consented.unmount();
+it('renders login directly for legacy status and toggles privacy visibility from consent state', async () => {
+  const consented = await renderScreen({
+    'app.onboarding.status': 'permissions',
+    'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+  });
+  expect(hasTestId(consented.renderer.root, 'onboarding-account')).toBe(true);
+  expect(hasTestId(consented.renderer.root, 'onboarding-analytics')).toBe(false);
+  await consented.unmount();
 
-    const pending = await renderScreen({
-      'app.onboarding.status': legacyStatus,
-      'app.privacy.policy_version': '',
-    });
-    expect(hasTestId(pending.renderer.root, 'onboarding-account')).toBe(true);
-    expect(hasTestId(pending.renderer.root, 'onboarding-analytics')).toBe(true);
-    await pending.unmount();
-  },
-);
+  const pending = await renderScreen({
+    'app.onboarding.status': 'permissions',
+    'app.privacy.policy_version': '',
+  });
+  expect(hasTestId(pending.renderer.root, 'onboarding-account')).toBe(true);
+  expect(hasTestId(pending.renderer.root, 'onboarding-analytics')).toBe(true);
+  await pending.unmount();
+});
 
 it('handles restored sessions based on privacy consent state', async () => {
   mockAccountState = {

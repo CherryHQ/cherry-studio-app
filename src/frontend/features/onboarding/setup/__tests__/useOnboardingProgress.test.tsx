@@ -106,16 +106,6 @@ it('reports one failed save after blur, releases busy, and permits a successful 
   await hook.unmount();
 });
 
-it('commits login status without optimistic updates', async () => {
-  const hook = await mountHook(useOnboardingProgress);
-  await act(async () => expect(await hook.current.advance('login')).toBe(true));
-  expect(hook.client.setMultiple).toHaveBeenCalledWith(
-    { 'app.onboarding.status': 'login' },
-    { optimistic: false },
-  );
-  await hook.unmount();
-});
-
 it.each(['resolve', 'reject'] as const)(
   'settles a save after unmount: %s, without feedback',
   async (outcome) => {

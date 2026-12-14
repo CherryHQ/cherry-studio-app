@@ -8,7 +8,7 @@ import { useMultiplePreferences } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { PreferenceSchema } from '@/shared/data/preference/preferenceSchema';
 
-export type OnboardingStatus = PreferenceSchema['app.onboarding.status'];
+type OnboardingStatus = PreferenceSchema['app.onboarding.status'];
 const PREFERENCES = {
   status: 'app.onboarding.status',
 } as const;
@@ -52,7 +52,5 @@ export function useOnboardingProgress() {
   const skip = async () => {
     if ((await advance('skipped')) && isActive() && focused.current) router.replace('/');
   };
-  return { advance, skip, isFocused, isSaving, saveFailed, status };
+  return { advance, skip, isSaving, saveFailed, status };
 }
-
-export type OnboardingProgress = ReturnType<typeof useOnboardingProgress>;
