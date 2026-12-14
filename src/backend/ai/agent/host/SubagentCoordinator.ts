@@ -87,7 +87,7 @@ export class SubagentCoordinator implements SubagentProtocol {
   private line: Promise<unknown> = Promise.resolve();
   private readonly admissions = new Map<
     string,
-    { parentId: string; originId: string; controller: AbortController }
+    { parentId: string; originId: string; answerId: string; controller: AbortController }
   >();
   private readonly stopping = new Set<{ parentId: string; originId?: string }>();
   private readonly listeners = new Set<(parentId: string) => void>();
@@ -183,8 +183,12 @@ export class SubagentCoordinator implements SubagentProtocol {
 
   private async save(task: SubagentTask) {
     await this.deps.tasks.save(task);
-    if (task.runs.some((run) => run.state === 'stopping'))
-      this.admissions.get(task.id)?.controller.abort();
+    const admission = this.admissions.get(task.id);
+    if (
+      admission &&
+      task.runs.some((run) => run.answerId === admission.answerId && run.state === 'stopping')
+    )
+      admission.controller.abort();
     for (const wake of [...(this.waiters.get(task.id) ?? [])]) wake();
     this.historyChanged(task.parentId);
   }
@@ -331,6 +335,21 @@ export class SubagentCoordinator implements SubagentProtocol {
     return changed;
   }
 
+  async stopTask(parentId: string, taskId: string, answerId: string) {
+    await this.serial(async () => {
+      const task = await this.get(taskId);
+      if (!task || task.parentId !== parentId) return;
+      const run = task.runs.find((item) => item.answerId === answerId);
+      if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
+      // The answer may have finished before the coordinator observed its final state.
+      const answer = await this.deps.store.getMessage(taskId, answerId);
+      if (answer && answer.status !== 'pending' && answer.status !== 'streaming') return;
+      run.state = 'stopping';
+      await this.save(task);
+    });
+    this.wake();
+  }
+
   async stopOwned(parentId: string, originId?: string) {
     // A cancellation must reach discovery/preflight immediately, even while the
     // serialized store is reading a batch of older queued calls.
@@ -354,7 +373,7 @@ export class SubagentCoordinator implements SubagentProtocol {
     const { parentId } = task;
     const { originId } = run;
     const controller = new AbortController();
-    this.admissions.set(task.id, { parentId, originId, controller });
+    this.admissions.set(task.id, { parentId, originId, answerId: run.answerId, controller });
     // A slow model preflight must not own the queue. Settlement reads the current
     // record again because stop or deletion may have occurred during submission.
     void this.deps

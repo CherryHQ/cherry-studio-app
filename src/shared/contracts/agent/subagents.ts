@@ -69,5 +69,7 @@ export type SubagentActivity = Pick<SubagentRun, 'originId' | 'callId' | 'answer
 };
 export interface SubagentProtocol {
   activity(parentId: string): Promise<SubagentActivity[]>;
+  /** Stop only the attempt open in the detail sheet, even if this task has since been retried. */
+  stopTask(parentId: string, taskId: string, answerId: string): Promise<void>;
   subscribe(listener: (parentId: string) => void): () => void;
 }

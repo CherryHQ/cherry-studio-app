@@ -164,6 +164,46 @@ test('parallel calls return independent results, respecting the cap and releasin
   await expect(results).resolves.toHaveLength(4);
 });
 
+test('stopping one task is scoped to the selected attempt and leaves siblings running', async () => {
+  const { start, drain, parentId, stop, settle, submit } = await fixture();
+  const results = Promise.all(['a', 'b', 'c', 'd'].map((call) => start(call)));
+  await drain();
+  const tasks = await coordinator.activity(parentId);
+  const running = tasks[0]!;
+  const queued = tasks[3]!;
+  await coordinator.stopTask(uuid(), running.id, running.answerId);
+  await coordinator.stopTask(parentId, running.id, queued.answerId);
+  await drain();
+  expect(stop).not.toHaveBeenCalled();
+
+  await coordinator.stopTask(parentId, queued.id, queued.answerId);
+  await Promise.all([
+    coordinator.stopTask(parentId, running.id, running.answerId),
+    coordinator.stopTask(parentId, running.id, running.answerId),
+  ]);
+  await drain();
+  await drain();
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(stop).toHaveBeenCalledWith(running.id, expect.any(String));
+  expect(submit).toHaveBeenCalledTimes(3);
+  expect((await coordinator.activity(parentId)).map((task) => task.state)).toEqual([
+    'stopped',
+    'running',
+    'running',
+    'stopped',
+  ]);
+  for (const task of tasks.slice(1, 3)) await settle(task.answerId);
+  // A tap racing a saved answer must not turn completed work into a cancellation.
+  await coordinator.stopTask(parentId, tasks[1]!.id, tasks[1]!.answerId);
+  await drain();
+  await expect(results).resolves.toMatchObject([
+    { runs: [{ state: 'stopped' }] },
+    { report: 'Found' },
+    { report: 'Found' },
+    { runs: [{ state: 'stopped' }] },
+  ]);
+});
+
 test('stopping an answer cancels admitted and queued work, never another answer', async () => {
   const { start, drain, parentId, originId, submit, stop, signal } = await fixture();
   const results = Promise.all(['a', 'b', 'c', 'd'].map((call) => start(call)));
@@ -232,6 +272,9 @@ test('retry replies and cancellation belong to the retrying answer', async () =>
     signal,
   );
   await drain();
+  await coordinator.stopTask(parentId, first!.id, first!.answerId);
+  await drain();
+  expect((await coordinator.activity(parentId)).at(-1)?.state).toBe('running');
   await coordinator.stopOwned(parentId, next);
   await drain();
   await drain();
