@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { cn } from '../utils';
 
-const gaps = {
+export const layoutGaps = {
   detail: 'gap-0.5',
   tight: 'gap-1',
   snug: 'gap-1.5',
@@ -38,7 +38,7 @@ const sizes = {
   shrink: 'shrink',
 };
 
-export type LayoutGap = keyof typeof gaps;
+export type LayoutGap = keyof typeof layoutGaps;
 
 export type ContentStackProps = Omit<ComponentPropsWithRef<typeof View>, 'style' | 'className'> & {
   align?: keyof typeof alignments;
@@ -58,7 +58,7 @@ function flow({ align, gap, justify, size, ...props }: ContentStackProps, direct
         align && alignments[align],
         justify && distributions[justify],
         size && sizes[size],
-        gap && gaps[gap],
+        gap && layoutGaps[gap],
       )}
     />
   );

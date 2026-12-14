@@ -59,6 +59,16 @@ type SectionItemCustomProps = {
 export type SectionItemProps = SectionItemBaseProps &
   (SectionItemSlotsProps | SectionItemCustomProps);
 
+export type SectionIdentityItemProps = Omit<SectionItemBaseProps, 'destructive'> & {
+  label: string;
+  labelAccessory?: ReactNode;
+  leading?: ReactNode;
+  description?: string;
+  prominence?: 'default' | 'strong';
+  showChevron?: boolean;
+  trailing?: ReactNode;
+};
+
 export type SectionRadioItemProps = Omit<
   SectionItemBaseProps,
   'accessibilityRole' | 'accessibilityState' | 'onPress'

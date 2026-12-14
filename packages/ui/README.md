@@ -14,6 +14,7 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
 | `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
+| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups for native color inputs, class merging, text and scale helpers |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
 Existing material and motion components remain available through `@cherrystudio/ui/components`.
@@ -50,6 +51,25 @@ Both overlays default to `pointerEvents="none"`. Use `pointerEvents="box-none"` 
 need to receive touches.
 
 ## Layout
+
+Use `ReadingFrame` as a stable screen layout. `useReadingWidthConstrained` compares the same
+limit with the window minus the two horizontal safe areas. `ScrollPage` consumes the bottom safe
+area and an optional `topClearance` for overlaid content. Set `fill` when an empty state with
+`layout="page"` should occupy the available space.
+
+`KeyboardForm` places its header above keyboard avoidance. Pass the measured `headerHeight`.
+Use `layout="column"` for an independent column or the default in a constrained parent. The
+bottom safe area belongs to its fixed footer when present and to the scrolling content otherwise.
+Use `PageAction` for a standalone fixed button outside such a footer. `ActionRow` places two
+buttons in equally wide columns.
+
+`Catalog.Browse` keeps the library, notices and previews together in one scroll view.
+`Catalog.Preview` and `Catalog.List` share a width breakpoint, stable item keys and an entry
+renderer. The latter recycles its rows. `Catalog.Library` groups the user’s existing items in a short
+row of `Catalog.LibraryItem` actions. Use `Catalog.Entry` and `Catalog.Mark` for title, detail,
+icon, emoji or initial. Supply translated text, domain keys, pagination and navigation from the host.
+`ShortcutGrid.Tile` keeps its press target directly under the drag gesture. The host supplies the
+gesture, drag state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
 
 Use `ContentStack` for vertical groups and `Inline` for horizontal rows. Each renders one native
 view. Both leave the gap unset unless requested. `Inline` centers its children on the cross axis
@@ -650,6 +670,45 @@ instant swaps. The slot also swaps instantly when system Reduce Motion is enable
   </MorphSlot>
 </TactilePressable>
 ```
+
+`Picker.Search` places a controlled `SearchField` in the page, a sheet or a toolbar.
+`Picker.Filters` preserves the platform placement of the search slot. `Picker.List` fits a
+sheet with regular body insets. `Picker.InsetList` takes ownership of the bottom safe area
+inside a sheet with `bodyInset="none"`. Choose `Picker.Option` for an overlay with first-row
+focus, `Picker.Choice` for a simple selection and `Picker.Group` with `Picker.Result` for
+indexed or multi-select data. `IdentityChoice` provides a separate edit target.
+
+Pass the props from `useOverlayPickerSheet` or `useSearchablePickerSheet` to `BottomSheet`.
+The former owns the focus reference shared with the first option and keeps the keyboard in
+place. The latter returns `null` while unmounted. A controlled close retains the sheet until
+settlement. Interactive dismissal and navigation unmount it immediately. An interrupted close
+resets size and search on reopening. The caller supplies the reset action and owns the query.
+
+`IndexRail` consumes keyed, labeled anchors, their active index, a shared blur target and an
+icon renderer. Reserve `IndexRail.width` alongside the list. A completed tap navigates, a held
+drag only previews, and scrolling cancels the pending action. Live reduced motion removes the
+preview fade. Map the returned index to the corresponding list item in the data owner.
+
+`ActionList.Tiles` groups large `ActionList.Tile` actions above `ActionList.Row` items inside
+`ActionList`. A row without an action exposes its value as static text. Route focus, uploads,
+permissions, attachment selection and cancellation stay in the host.
+
+Use `Section.IdentityItem` for a single-line title with an optional mark, one-line detail,
+leading image and trailing status or action. Include non-textual states in the row's translated
+`accessibilityLabel`. A grouped `Section` coordinates separator visibility during a press.
+A virtual list owns its item order, identity and boundaries. Render `Section.ListHeader`,
+`Section.Slice` and `Section.Separator` within recycled cells so they share the same surface.
+
+`Badge` and `Badge.Icon` are inert marks. The row announces their meaning once. `Badge.Status`
+provides readable status text, including outside a row. Use `Chip` for interactive selection.
+`ValueRow` takes formatted strings. Use `detail` for wrapping, selectable details, `overview` for
+aligned totals, or `compact` within `ValueRow.Summary` for a short confirmation.
+
+`TextField label={label}` places a standard label before its children. Keep the explicit
+`TextField.Label` slot for richer content. `NumericInput` uses the number pad and keeps draft
+text, including an empty string. The feature validates and commits it. `Stepper` receives a
+controlled value, valid bounds, a positive increment and translated action labels. It clamps
+intent to the supplied range and emits selection feedback only for a changed value.
 
 `Section.Header` owns its intrinsic row, typography, and minimum height. A header nested directly in
 `Section` receives the grouped title inset from the root; a standalone header receives placement
@@ -1253,6 +1312,21 @@ switch action and render a private decorative indicator. `width` is a floor boun
 Panel radius comes from `rounded-4xl`; padding and row gaps belong to the panel, including when its
 content scrolls. `useComposerMenu().close(afterClose)` can defer a composed action until dismissal.
 
+Use `ProgressBar` with a percent or `null` while the total is unknown. A panel has room for a
+moving pill and a preparation label. Inline progress preserves the action row below it.
+`ProgressTrack` fits a narrow secondary line. The caller determines when progress reaches 100%.
+For resource limits, `CapacityMeter` and `CapacityMeter.Arc` accept a ratio and severity. The
+drawing stops at the limit while the localized label can still say 110%.
+
+`ActivityDot` only pulses for active work. `ActivityDot.Recording` marks live capture.
+`PlaybackWaveform` distinguishes pause from active playback with different static heights.
+Animations stop offscreen when unmounted, in the background, and when Reduce Motion is on.
+Use `Spinner color="foreground" size="sm"` in place of a toolbar icon.
+
+`EmptyIllustration` selects a decorative scene sized for a page, section or panel. The feature owns
+the translated explanation and actions. Use `NoticeLine` for a selectable advisory, `RecoveryNotice`
+for a retry within a row or banner and its `error` variant for a failed field group. Supply a
+controlled retry state and keep the command, failure interpretation and navigation in product code.
 
 ## Motion
 
