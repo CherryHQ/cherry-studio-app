@@ -66,7 +66,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
 }));
 
-function mountPrimaryAction(streaming = false) {
+function mountPrimaryAction(streaming = false, occluded = false) {
   let renderer!: ReactTestRenderer;
   function Probe() {
     const level = useSharedValue(0);
@@ -80,6 +80,7 @@ function mountPrimaryAction(streaming = false) {
           stop: jest.fn(),
           cancel: jest.fn(),
         }}
+        occluded={occluded}
         send={<Text testID="send">send</Text>}
         streaming={streaming}
       />
@@ -91,8 +92,8 @@ function mountPrimaryAction(streaming = false) {
   return renderer;
 }
 
-function render(streaming = false) {
-  const renderer = mountPrimaryAction(streaming);
+function render(streaming = false, occluded = false) {
+  const renderer = mountPrimaryAction(streaming, occluded);
   const shows = (testID: string) => renderer.root.findAll((node) => node.props.testID === testID);
   const result = {
     dictation: shows('chat-composer-dictation').length > 0,
@@ -225,5 +226,11 @@ describe('live Reduce Motion during dictation', () => {
         reduceMotion: ReduceMotion.Never,
       });
     }
+  });
+
+  test('suppresses spinner and active glyph animation when occluded behind the voice modal', () => {
+    mockIsSubmitting = true;
+    mockDictationState = 'finishing';
+    expect(render(false, true)).toEqual({ dictation: true, send: false, transcribing: false });
   });
 });
