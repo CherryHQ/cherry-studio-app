@@ -25,7 +25,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withSequence,
@@ -36,7 +35,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { haptics } from '../../haptics';
-import { easing, pressMotion, spring } from '../../motion';
+import { duration, easing, pressMotion, spring } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { BottomTabBarLensFrame } from './bottom-tab-bar-lens-frame/bottom-tab-bar-lens-frame';
 import { getBottomTabBarLoupeEffect } from './bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
 import {
@@ -48,20 +48,19 @@ import {
 } from './bottom-tab-bar.types';
 
 const LOUPE_BLOOM_TIMING = {
-  duration: 85,
+  duration: duration.loupeBloom,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
-const LOUPE_HOLD_MS = 140;
 const LOUPE_SETTLE_TIMING = {
-  duration: 220,
+  duration: duration.loupeSettle,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
-const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.System } as const;
-const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.System } as const;
-const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.System } as const;
-const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.System } as const;
+const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
+const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
+const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.Never } as const;
+const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.Never } as const;
 const RAPID_TAP_WINDOW_MS = 260;
 const RAPID_TAP_COALESCE_MS = 96;
 
@@ -268,7 +267,7 @@ const BottomTabBarActiveIcons = memo(function BottomTabBarActiveIcons({
   items: readonly BottomTabBarItem[];
 }) {
   return items.map((item) => (
-    <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
+    <View key={item.value} className="h-12 flex-1 items-center justify-center">
       {item.isPreview ? null : item.renderIcon({ isActive: true })}
     </View>
   ));
@@ -284,6 +283,10 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
   renderItemWrapper,
 }: BottomTabBarSlotProps<TValue>) {
   const pressScale = useSharedValue(1);
+
+  useLayoutEffect(() => {
+    if (reducedMotion) pressScale.set(1);
+  }, [pressScale, reducedMotion]);
 
   const handlePressIn = useCallback(() => {
     if (!reducedMotion) {
@@ -345,7 +348,7 @@ export function BottomTabBar<TValue extends string>({
   testID,
   value,
 }: BottomTabBarProps<TValue>) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
   const { theme } = useUniwind();
   const isRTL = I18nManager.isRTL;
   const [rowWidth, setRowWidth] = useState(0);
@@ -475,21 +478,31 @@ export function BottomTabBar<TValue extends string>({
     (direction: number) => {
       lensProgress.set(
         withSequence(
+          ReduceMotion.Never,
           withTiming(1, LOUPE_BLOOM_TIMING),
-          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING)),
+          withDelay(duration.loupeHold, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
       velocityX.set(
         withSequence(
+          ReduceMotion.Never,
           withTiming(direction * 750, LOUPE_BLOOM_TIMING),
-          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING)),
+          withDelay(duration.loupeHold, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
     },
     [lensProgress, velocityX],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!reducedMotion) return;
+    scrubActive.set(false);
+    scrubLastSlot.set(-1);
+    navCoordinator.setScrubActive(false);
+    setScrubHoveredValue(null);
+  }, [navCoordinator, reducedMotion, scrubActive, scrubLastSlot]);
+
+  useLayoutEffect(() => {
     if (!showLoupeCanvas) {
       lensProgress.set(0);
       velocityStretch.set(0);
@@ -497,7 +510,7 @@ export function BottomTabBar<TValue extends string>({
     }
   }, [lensProgress, showLoupeCanvas, velocityStretch, velocityX]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = previousGeometry.current;
     const geometryChanged =
       previous.rowWidth !== rowWidth ||
@@ -515,11 +528,12 @@ export function BottomTabBar<TValue extends string>({
       return;
     }
 
-    if (!geometryChanged && navCoordinator.isStaleCommit()) {
+    if (!geometryChanged && !reducedMotion && navCoordinator.isStaleCommit()) {
       return;
     }
 
-    const effectiveTargetValue = geometryChanged ? navCoordinator.getEffectiveValue() : undefined;
+    const effectiveTargetValue =
+      geometryChanged || reducedMotion ? navCoordinator.getEffectiveValue() : undefined;
     const resolvedIndex =
       effectiveTargetValue !== undefined
         ? visibleItems.findIndex((item) => item.value === effectiveTargetValue)
@@ -614,9 +628,9 @@ export function BottomTabBar<TValue extends string>({
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
       navCoordinator.setScrubActive(false);
-      velocityStretch.set(withSpring(0, spring.tactile));
-      velocityX.set(withSpring(0, spring.tactile));
-      lensProgress.set(withTiming(0, LOUPE_SETTLE_TIMING));
+      velocityStretch.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+      velocityX.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+      lensProgress.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
 
       const committedValue = navCoordinator.getValue();
       const targetItem = commit && logicalIndex >= 0 ? visibleItems[logicalIndex] : undefined;
@@ -761,7 +775,7 @@ export function BottomTabBar<TValue extends string>({
       ref={containerRef}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="tablist"
-      className="h-[48px] w-full flex-row items-center px-6"
+      className="h-12 w-full flex-row items-center px-6"
       onLayout={onLayout}
       pointerEvents={interactive ? 'auto' : 'none'}
       style={style}
@@ -769,7 +783,7 @@ export function BottomTabBar<TValue extends string>({
     >
       <GestureDetector gesture={scrubGesture}>
         <View
-          className="relative h-[48px] flex-1 flex-row items-center"
+          className="relative h-12 flex-1 flex-row items-center"
           collapsable={false}
           onLayout={handleStripLayout}
           testID={testID ? `${testID}-strip` : undefined}
@@ -788,7 +802,7 @@ export function BottomTabBar<TValue extends string>({
             </View>
           ) : null}
 
-          <View className="h-[48px] flex-1 flex-row items-center" collapsable={false}>
+          <View className="h-12 flex-1 flex-row items-center" collapsable={false}>
             {items.map((item) => {
               if (item.detached) {
                 return (
@@ -815,7 +829,7 @@ export function BottomTabBar<TValue extends string>({
                 return (
                   <View
                     key={item.value}
-                    className="h-[48px] flex-1 items-center justify-center"
+                    className="h-12 flex-1 items-center justify-center"
                     testID={testID ? `${testID}-preview-${item.value}` : undefined}
                   >
                     <View
@@ -839,7 +853,7 @@ export function BottomTabBar<TValue extends string>({
 
               const isActive = effectiveValue === item.value;
               return (
-                <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
+                <View key={item.value} className="h-12 flex-1 items-center justify-center">
                   <BottomTabBarSlot
                     interactive={interactive}
                     isActive={isActive}

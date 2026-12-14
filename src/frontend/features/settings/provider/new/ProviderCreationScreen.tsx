@@ -1,8 +1,8 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, PageAction } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -12,7 +12,6 @@ import {
 import type { ProviderConfigurationIssue } from '@/shared/contracts';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
-import { ProviderBottomAction } from '../components/ProviderBottomAction';
 import {
   ProviderConfiguration,
   useNewProviderConfiguration,
@@ -82,7 +81,7 @@ function NewProviderScreen({ returnTo }: { returnTo: string }) {
       <RouteHeader onBack={requestClose} title={t('settings.provider.add.title')} />
       <ProviderConfiguration
         bottomAction={
-          <ProviderBottomAction
+          <PageAction
             disabled={!configuration.canContinue || configuration.isCreating}
             hint={configuration.continueHint}
             label={t('settings.provider.config.continue')}
@@ -126,16 +125,16 @@ function SavedProviderSetupScreen({
     <>
       <RouteHeader title={t('settings.provider.setup.title', { name: displayedProviderName })} />
       {configuration.isError ? (
-        <View className="flex-1 justify-center px-6 py-10">
+        <StateRegion placement="fill" spacing="sheet">
           <ContentState.Error
             primaryAction={{ children: t('common.back'), onPress: close }}
             title={t('settings.provider.setup.loadFailed')}
           />
-        </View>
+        </StateRegion>
       ) : (
         <ProviderConfiguration
           bottomAction={
-            <ProviderBottomAction
+            <PageAction
               disabled={!configuration.canContinue || isBusy}
               // A setup issue explains why the user landed here until they fix it.
               hint={

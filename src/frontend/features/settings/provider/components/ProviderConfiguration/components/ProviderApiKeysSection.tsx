@@ -1,15 +1,15 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import {
-  Button,
-  Input,
   type MenuItem,
   Section,
   Sortable,
   Switch,
+  Typography,
+  Glyph,
 } from '@cherrystudio/ui/components';
-import { useMemo, useRef, useState } from 'react';
+import { Inline } from '@cherrystudio/ui/layout';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
@@ -19,15 +19,13 @@ import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
 import {
   API_KEY_ERROR_LABELS,
-  createApiKeyEntry,
   getApiKeyValidationError,
   getProviderApiKeyLabel,
   maskProviderApiKey,
 } from '../../../apiService/utils/providerApiServiceApiKeys';
 import { useProviderApiKeySheet } from '../hooks/useProviderApiKeySheet';
+import { FirstApiKeyField } from './FirstApiKeyField';
 import { ProviderApiKeySheet } from './ProviderApiKeySheet';
-
-const API_KEY_ROW_ESTIMATED_HEIGHT = 68;
 
 /**
  * API keys as rows. Without any key the first one is typed straight into the card; after
@@ -57,7 +55,7 @@ function ApiKeysSection({
   return (
     <>
       <Sortable.Group
-        estimatedItemHeight={API_KEY_ROW_ESTIMATED_HEIGHT}
+        estimatedItemHeight={Section.estimatedDescriptionHeight}
         groupId="api-keys"
         itemIds={apiKeyIds}
         onReorder={({ fromIndex, toIndex }) => {
@@ -80,7 +78,12 @@ function ApiKeysSection({
           <Section.Header title={t('settings.provider.apiService.keys.title')} />
           {editable && apiKeys.length === 0 ? (
             <Section.Item>
-              <FirstApiKeyField disabled={value.isBusy} onAdd={value.actions.addApiKey} />
+              <FirstApiKeyField
+                disabled={value.isBusy}
+                onAdd={value.actions.addApiKey}
+                submitOn="endEditing"
+                testID="provider-first-api-key"
+              />
             </Section.Item>
           ) : null}
           {apiKeys.map((entry, index) => {
@@ -125,7 +128,7 @@ function ApiKeysSection({
                   moveUp: t('common.moveUp', { name: accessibleKeyName }),
                 }}
                 disabled={!editable || value.isBusy}
-                estimatedHeight={API_KEY_ROW_ESTIMATED_HEIGHT}
+                estimatedHeight={Section.estimatedDescriptionHeight}
                 groupId="api-keys"
                 groupSize={apiKeys.length}
                 id={entry.id}
@@ -137,21 +140,16 @@ function ApiKeysSection({
                 <Section.Item
                   accessibilityLabel={accessibleKeyName}
                   description={
-                    <Text
-                      className={
-                        error
-                          ? 'text-destructive text-sm'
-                          : revealsKeys
-                            ? 'font-mono text-muted-foreground text-sm'
-                            : 'text-muted-foreground text-sm'
-                      }
+                    <Typography.Description
+                      tone={error ? 'destructive' : undefined}
+                      format={!error && revealsKeys ? 'code' : undefined}
                     >
                       {error
                         ? t(API_KEY_ERROR_LABELS[error])
                         : revealsKeys
                           ? maskProviderApiKey(entry.key)
                           : t('enterprise.managed.hidden')}
-                    </Text>
+                    </Typography.Description>
                   }
                   disabled={value.isBusy}
                   label={name}
@@ -179,12 +177,10 @@ function ApiKeysSection({
               accessibilityLabel={t('settings.provider.apiService.keys.add')}
               disabled={value.isBusy}
               label={
-                <View className="flex-row items-center gap-2">
-                  <PlusIcon className="size-5 text-foreground" />
-                  <Text className="text-base text-foreground">
-                    {t('settings.provider.apiService.keys.add')}
-                  </Text>
-                </View>
+                <Inline gap="compact">
+                  <Glyph icon={PlusIcon} size="control" />
+                  <Typography.Body>{t('settings.provider.apiService.keys.add')}</Typography.Body>
+                </Inline>
               }
               onPress={sheet.startAdd}
               showChevron={false}
@@ -211,72 +207,6 @@ function ApiKeysSection({
         state={sheet.state}
       />
     </>
-  );
-}
-
-/** The first key goes straight in: paste it and add, without opening a sheet. */
-function FirstApiKeyField({
-  disabled,
-  onAdd,
-}: {
-  disabled: boolean;
-  onAdd: (entry: ApiKeyEntry) => Promise<boolean>;
-}) {
-  const { t } = useTranslation();
-  const [key, setKey] = useState('');
-  const trimmedKey = key.trim();
-  const candidate = { id: 'first-key', isEnabled: true, key: trimmedKey };
-  const error = trimmedKey ? getApiKeyValidationError(candidate, [candidate]) : undefined;
-
-  // Leaving the field adds the key too, so a pasted key is never lost to a missed tap.
-  // Tapping Add also ends editing; the latch keeps that from adding the key twice.
-  const adding = useRef(false);
-  const add = () => {
-    if (!trimmedKey || error || adding.current) return;
-    adding.current = true;
-    void onAdd({ ...createApiKeyEntry(), key: trimmedKey })
-      .then((added) => {
-        if (added) setKey('');
-      })
-      .finally(() => {
-        adding.current = false;
-      });
-  };
-
-  return (
-    <View className="gap-2">
-      <View className="flex-row items-center gap-2">
-        <View className="min-w-0 flex-1">
-          <Input
-            accessibilityLabel={t('settings.provider.apiService.apiKey')}
-            disabled={disabled}
-            invalid={Boolean(error)}
-            onChangeText={setKey}
-            onEndEditing={add}
-            placeholder={t('settings.provider.apiService.apiKeysPlaceholder')}
-            returnKeyType="done"
-            testID="provider-first-api-key-input"
-            type="password"
-            value={key}
-            visibilityAccessibilityLabels={{
-              hide: t('settings.provider.apiService.hideApiKeys'),
-              show: t('settings.provider.apiService.showApiKeys'),
-            }}
-          />
-        </View>
-        <Button
-          disabled={disabled || !trimmedKey || Boolean(error)}
-          onPress={add}
-          size="sm"
-          testID="provider-first-api-key-add"
-        >
-          {t('common.add')}
-        </Button>
-      </View>
-      {error ? (
-        <Text className="text-destructive text-sm">{t(API_KEY_ERROR_LABELS[error])}</Text>
-      ) : null}
-    </View>
   );
 }
 

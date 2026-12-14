@@ -1,6 +1,8 @@
 # Cherry Agent Runtime
 
-> Status: historical per-turn reference. The experimental branch uses Pi Durable 1.3.0.
+> Status: historical per-turn reference, superseded by the active Pi Durable integration pinned
+> in the root [`package.json`](../../../package.json) and specified in
+> [Pi Durable Migration](./pi-durable-migration.md).
 
 The experimental branch has replaced this per-turn production contract with upstream-owned durable
 history and recovery. [Pi Durable Migration](./pi-durable-migration.md) describes the active

@@ -1,4 +1,5 @@
 import { MessagePart } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,7 +9,6 @@ import { getMessageProcessDurationMs } from '@/frontend/utils/messageProcessDura
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
-import { useMessageListDisclosureToggle } from '../list/MessageListDisclosureContext';
 import type { MessageListItem } from '../types';
 import { MessagePartRenderer } from './MessagePartRenderer';
 import type { MessagePartRenderMode } from './MessageParts';

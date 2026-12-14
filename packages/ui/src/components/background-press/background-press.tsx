@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { ViewProps } from 'react-native';
 
+import { cn } from '../../utils/cn';
 import { BackgroundPressAdapter } from './background-press-adapter/background-press-adapter';
 import type { BackgroundPressAreaProps } from './background-press.types';
 
@@ -12,6 +13,8 @@ const ignorePress = () => {};
  */
 export function BackgroundPressArea({
   disabled = false,
+  fill,
+  className,
   onPress,
   ...props
 }: BackgroundPressAreaProps) {
@@ -23,6 +26,7 @@ export function BackgroundPressArea({
     <BackgroundPressAdapter
       {...props}
       accessible={false}
+      className={fill ? cn('flex-1', className) : className}
       enabled={!disabled}
       mode="background"
       onBackgroundPress={handlePress}
@@ -31,10 +35,15 @@ export function BackgroundPressArea({
 }
 
 /** A control with its own taps, menus or scrolling is not a background target. */
-export function BackgroundPressExclusion(props: ViewProps) {
+export function BackgroundPressExclusion({
+  fullWidth,
+  className,
+  ...props
+}: ViewProps & { fullWidth?: boolean }) {
   return (
     <BackgroundPressAdapter
       {...props}
+      className={fullWidth ? cn('w-full', className) : className}
       accessible={false}
       enabled={false}
       mode="exclusion"

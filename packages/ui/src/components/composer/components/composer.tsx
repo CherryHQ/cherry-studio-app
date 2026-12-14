@@ -11,9 +11,17 @@ import {
   ComposerValueContext,
 } from '../hooks/use-composer-context';
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
+import {
+  ComposerEditingBanner,
+  ComposerNote,
+  ComposerActionDot,
+  ComposerIconStack,
+  ComposerClear,
+  ComposerEditorTrailing,
+} from './composer-accessories';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
-import { ComposerDock } from './composer-dock';
+import { ComposerClearance, ComposerDock, ComposerSheetBackdrop } from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
@@ -24,6 +32,7 @@ import {
   ComposerExpansion,
   ComposerExpansionBackground,
   ComposerExpansionMeasure,
+  ComposerHeaderAccessory,
   useComposerExpansion,
 } from './composer-expansion';
 import { ComposerInput } from './composer-input';
@@ -148,14 +157,23 @@ ComposerRoot.displayName = 'Composer';
 
 export const Composer = Object.assign(ComposerRoot, {
   Action: ComposerAction,
+  EditingBanner: ComposerEditingBanner,
+  Note: ComposerNote,
+  ActionDot: ComposerActionDot,
+  IconStack: ComposerIconStack,
+  Clear: ComposerClear,
+  EditorTrailing: ComposerEditorTrailing,
   Collapsible: ComposerCollapsible,
   Dock: ComposerDock,
+  Clearance: ComposerClearance,
+  SheetBackdrop: ComposerSheetBackdrop,
   Editor: ComposerEditor,
   EditorAccessories: ComposerEditorAccessories,
   EditorLeading: ComposerEditorLeading,
   EditorSecondary: ComposerEditorSecondary,
   Expansion: ComposerExpansion,
   ExpansionMeasure: ComposerExpansionMeasure,
+  HeaderAccessory: ComposerHeaderAccessory,
   Input: ComposerInput,
   Menu: MorphMenu,
   Pill: ComposerPill,

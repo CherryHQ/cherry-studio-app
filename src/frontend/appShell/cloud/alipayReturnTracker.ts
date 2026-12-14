@@ -115,9 +115,9 @@ export function createAlipayReturnTracker() {
       if (!snapshot || snapshot.leftForeground) return;
       snapshot = { ...snapshot, leftForeground: true };
     },
-    hidePanel() {
+    hidePanel({ keepPending = false } = {}) {
       if (!snapshot) return;
-      if (snapshot.phase === 'checking') {
+      if (keepPending || snapshot.phase === 'checking') {
         if (snapshot.panelVisible) setSnapshot({ ...snapshot, panelVisible: false });
         return;
       }

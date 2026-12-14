@@ -3,6 +3,7 @@ import * as z from 'zod';
 
 import { createHttpClient, type HttpClient, isHttpError } from '@/backend/services/http';
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
+import type { AccountRegion } from '@/shared/contracts/account';
 import {
   CloudAccessError,
   CloudAccountSchema,
@@ -16,6 +17,7 @@ import {
   CloudGatewayRequestError,
   cloudRetryDeadline,
   decodeCloudControlPlaneError,
+  isTerminalCloudAccountCode,
 } from './cloudGatewayError';
 import {
   officialRelayCloudOrigin,
@@ -40,6 +42,7 @@ export interface CloudIdentity {
   key: string;
   profileId: string;
   apiOrigin?: string;
+  region?: AccountRegion;
   justSignedIn?: boolean;
 }
 export interface CloudIdentitySource {
@@ -117,7 +120,9 @@ export class CloudSession {
     if (this.entering?.refreshing) {
       // A rotation already on the wire must finish before device entry replaces its tokens.
       const promise = this.entering.promise
-        .catch(() => {})
+        .catch((error: unknown) => {
+          if (isHttpError(error) && isTerminalCloudAccountCode(error.code)) throw error;
+        })
         .then(() => {
           this.assertCurrent();
           this.tokens = undefined;
@@ -300,7 +305,7 @@ export class CloudSession {
         this.assertCurrent();
         // A lost refresh response may have rotated its token; fall back to device entry on 401.
         this.tokens = undefined;
-        if (!isHttpError(error) || error.status !== 401 || error.code === 'ACCOUNT_DISABLED')
+        if (!isHttpError(error) || error.status !== 401 || isTerminalCloudAccountCode(error.code))
           throw error;
       }
     }

@@ -1,5 +1,6 @@
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { ContentState } from '@cherrystudio/ui/shell';
-import { type LayoutChangeEvent, View } from 'react-native';
+import { type LayoutChangeEvent } from 'react-native';
 
 type RecoveryScreenProps = {
   description: string;
@@ -19,9 +20,10 @@ export function RecoveryScreen({
   title,
 }: RecoveryScreenProps) {
   return (
-    <View
+    <StateRegion
       accessibilityLiveRegion="polite"
-      className="flex-1 items-center justify-center bg-background px-8"
+      placement="centeredScreen"
+      spacing="wide"
       onLayout={onLayout}
     >
       <ContentState.Error
@@ -33,6 +35,6 @@ export function RecoveryScreen({
         prominence="prominent"
         title={title}
       />
-    </View>
+    </StateRegion>
   );
 }

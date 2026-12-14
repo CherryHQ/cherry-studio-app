@@ -1,14 +1,14 @@
-import { ActionMenu, type MenuItem } from '@cherrystudio/ui/components';
+import { ActionMenu, type MenuItem, AvatarTrigger } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactElement, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 
 type AvatarImagePickerProps = {
   accessibilityLabel: string;
   children: ReactElement;
+  extraMenuItems?: readonly MenuItem[];
   onBeforeOpen?: () => void;
   onError: (error: unknown) => void;
   onSelect: (sourceUri: string) => Promise<void> | void;
@@ -30,6 +30,7 @@ type PickerSource = 'camera' | 'photos';
 export function AvatarImagePicker({
   accessibilityLabel,
   children,
+  extraMenuItems,
   onBeforeOpen,
   onError,
   onSelect,
@@ -77,6 +78,7 @@ export function AvatarImagePicker({
   );
   const menuItems = useMemo<readonly MenuItem[]>(
     () => [
+      ...(extraMenuItems ?? []),
       {
         id: 'camera',
         label: t('chat.media.camera'),
@@ -88,22 +90,21 @@ export function AvatarImagePicker({
         onPress: () => void selectImage('photos'),
       },
     ],
-    [selectImage, t],
+    [extraMenuItems, selectImage, t],
   );
 
   return (
     <ActionMenu items={menuItems}>
-      <View
+      <AvatarTrigger.Target
         accessibilityLabel={accessibilityLabel}
-        accessibilityRole="button"
         onStartShouldSetResponderCapture={() => {
           onBeforeOpen?.();
           return false;
         }}
-        style={size === undefined ? undefined : { height: size, width: size }}
+        size={size}
       >
         {children}
-      </View>
+      </AvatarTrigger.Target>
     </ActionMenu>
   );
 }

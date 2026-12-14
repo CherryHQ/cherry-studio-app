@@ -7,8 +7,7 @@ domains.
 
 - `NavigationThemeProvider` supplies the app-wide navigation theme.
 - `ContextMenuLink` and `ContextMenuLinkItem` define the shared link-with-context-menu adapter.
-- `resolveHeaderContentInset` normalizes native and custom-overlay header insets for full-screen
-  content.
+- `useHeaderInset` in `@cherrystudio/ui/layout` consumes router measurements for screen content.
 - `providerSetupHref`, `readProviderSetupReturnTo`, and `useOpenProviderSetup` carry a requesting
   internal href through provider setup without introducing a global workflow coordinator.
   These entry points always open regular provider settings. First-use routes opt into their
@@ -28,11 +27,9 @@ domains.
   selection or a missing Agent loads the first available Agent in list order. Other lookup failures
   remain retryable errors. Remote-device Agents
   never overwrite this local selection. It never restores a previous Session.
-- `getRootHeaderStyle` and `getTransparentHeaderStyle` expose the platform policy consumed by root
-  stack configuration.
+- `useStackAppearance` in `@cherrystudio/ui/layout` supplies the native header and scene surfaces.
+  The host selects a preset and registers its routes.
 
 ## Organization
 
 - `components/` contains app-wide providers and shared link adapters.
-- `headerContentInset/` and `rootStackPlatform/` contain platform families kept private behind
-  `index.ts`.

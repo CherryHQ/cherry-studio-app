@@ -1,10 +1,16 @@
-import { MarkdownText, type MarkdownTextProps } from '@cherrystudio/ui/components';
+import {
+  MarkdownText,
+  type MarkdownTextProps,
+  Typography,
+  ProgressBar,
+} from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { Button, Dialog, Spinner } from '@cherrystudio/ui/shell';
 import { normalizeFontSizeStep, type TypographySizeStep } from '@cherrystudio/ui/utils';
 import { useIsFetching, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Platform, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { usePreference } from '@/frontend/data/hooks';
@@ -125,9 +131,9 @@ function AppUpdateDialogContent({
     >
       {current ? (
         <>
-          <Text className="text-sm text-muted-foreground">
+          <Typography.Description>
             {t('appUpdate.currentVersion', { version: current.currentVersion })}
-          </Text>
+          </Typography.Description>
           <ReleaseNotes
             markdown={
               current.channel === 'apk' ||
@@ -182,15 +188,15 @@ function ReleaseNotes({
 }) {
   if (loading) {
     return (
-      <View className="h-16 items-center justify-center">
+      <StateRegion placement="indicator" spacing="none">
         <Spinner size="sm" />
-      </View>
+      </StateRegion>
     );
   }
   if (!notes) return null;
   // Notes scroll inside a bounded region so the actions below stay in view.
   return (
-    <ScrollView className="max-h-80" nestedScrollEnabled showsVerticalScrollIndicator={false}>
+    <Dialog.Body size="short" nested>
       {/* GitCode and GitHub publish Markdown; store listings publish plain text with line breaks. */}
       {markdown ? (
         <MarkdownText
@@ -201,9 +207,9 @@ function ReleaseNotes({
           selectionMenuLabels={selectionMenuLabels}
         />
       ) : (
-        <Text className="text-base text-foreground">{notes}</Text>
+        <Typography.Body>{notes}</Typography.Body>
       )}
-    </ScrollView>
+    </Dialog.Body>
   );
 }
 
@@ -233,34 +239,14 @@ function AppUpdateDialogActionsView({
           ? Math.min(100, Math.floor((100 * transfer.receivedBytes) / transfer.totalBytes))
           : null;
       return (
-        <View className="gap-3">
-          {percent === null ? (
-            <View className="h-6 flex-row items-center gap-3">
-              <Spinner size="sm" />
-              <Text className="text-sm text-muted-foreground">
-                {t(
-                  transfer.status === 'verifying' ? 'appUpdate.verifying' : 'appUpdate.downloading',
-                )}
-              </Text>
-            </View>
-          ) : (
-            <View
-              accessibilityLabel={t('appUpdate.downloading')}
-              accessibilityRole="progressbar"
-              accessibilityValue={{ max: 100, min: 0, now: percent }}
-              className="h-6 flex-row items-center gap-3"
-            >
-              <View className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
-                <View
-                  className="h-full rounded-full bg-foreground"
-                  style={{ width: `${percent}%` }}
-                />
-              </View>
-              <Text className="w-10 text-right text-sm tabular-nums text-muted-foreground">
-                {percent}%
-              </Text>
-            </View>
-          )}
+        <ContentStack gap="item">
+          <ProgressBar
+            layout="dialog"
+            percent={percent}
+            label={t(
+              transfer.status === 'verifying' ? 'appUpdate.verifying' : 'appUpdate.downloading',
+            )}
+          />
           {!required && (
             <>
               <Button onPress={actions.close} testID="app-update-later" variant="secondary">
@@ -271,43 +257,43 @@ function AppUpdateDialogActionsView({
               </Button>
             </>
           )}
-        </View>
+        </ContentStack>
       );
     }
     case 'ready':
       return (
-        <View className="gap-3">
-          <Text className="text-sm text-muted-foreground">{t('appUpdate.installDescription')}</Text>
+        <ContentStack gap="item">
+          <Typography.Description>{t('appUpdate.installDescription')}</Typography.Description>
           <Button onPress={() => void actions.install()} testID="app-update-install">
             {t('appUpdate.install')}
           </Button>
           {later}
-        </View>
+        </ContentStack>
       );
     case 'failed':
       return (
-        <View className="gap-3">
-          <Text className="text-sm text-error">
+        <ContentStack gap="item">
+          <Typography.Compact tone="error">
             {t(
               transfer.reason === 'verification'
                 ? 'appUpdate.verificationFailed'
                 : 'appUpdate.downloadFailed',
             )}
-          </Text>
+          </Typography.Compact>
           <Button onPress={() => void actions.checkAndStart()} testID="app-update-retry">
             {t('appUpdate.retryDownload')}
           </Button>
           {later}
-        </View>
+        </ContentStack>
       );
     case 'idle':
       return (
-        <View className="gap-3">
+        <ContentStack gap="item">
           <Button onPress={() => actions.start(release)} testID="app-update-start">
             {t(release.channel === 'apk' ? 'appUpdate.download' : STORE_KEYS[release.channel])}
           </Button>
           {later}
-        </View>
+        </ContentStack>
       );
   }
 }

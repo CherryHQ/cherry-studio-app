@@ -1,11 +1,15 @@
 import { I18nManager, View } from 'react-native';
-import { withSpring } from 'react-native-reanimated';
+import { ReduceMotion, withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { spring } from '../../../motion';
 import { Switch } from '../switch';
 
 let mockReducedMotion = false;
+
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
@@ -14,9 +18,9 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View },
     Easing: { bezier: () => 'bezier' },
+    ReduceMotion: { Never: 'never' },
     cancelAnimation: jest.fn(),
     useAnimatedStyle: (read: () => object) => read(),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
       const value = React.useRef(initial);
       return { get: () => value.current, set: (next: number) => (value.current = next) };
@@ -127,10 +131,11 @@ describe('Switch', () => {
     expect(
       renderer!.root.findByProps({ accessibilityRole: 'switch' }).props.accessibilityState,
     ).toEqual({ checked: false, disabled: false });
-    expect(withSpring).toHaveBeenLastCalledWith(0, spring.tactile);
+    const config = { ...spring.tactile, reduceMotion: ReduceMotion.Never };
+    expect(withSpring).toHaveBeenLastCalledWith(0, config);
 
     act(() => renderer!.update(render(true)));
-    expect(withSpring).toHaveBeenLastCalledWith(distance, spring.tactile);
+    expect(withSpring).toHaveBeenLastCalledWith(distance, config);
   });
 
   test('snaps to the logical track end with reduced motion in RTL', () => {
@@ -140,11 +145,16 @@ describe('Switch', () => {
       renderer = create(<FallbackSwitchControl value={false} />);
     });
     act(() => renderer!.update(<FallbackSwitchControl value />));
-    // Sample the shared value after the effect writes the new position.
-    act(() => renderer!.update(<FallbackSwitchControl value />));
     const thumb = renderer!.root.find((node) => node.type === View && node.props.style?.transform);
     expect(thumb.props.style.transform).toEqual([{ translateX: -20 }]);
     expect(withSpring).not.toHaveBeenCalled();
+
+    mockReducedMotion = false;
+    act(() => renderer!.update(<FallbackSwitchControl value={false} />));
+    expect(withSpring).toHaveBeenCalledWith(0, {
+      ...spring.tactile,
+      reduceMotion: ReduceMotion.Never,
+    });
   });
 
   test('snaps without springing when recyclingKey changes in a recycled list', () => {

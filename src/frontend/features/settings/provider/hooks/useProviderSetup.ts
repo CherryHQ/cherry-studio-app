@@ -50,13 +50,11 @@ export function useProviderSetup() {
     returnTo: string,
     intent: ProviderSetupIntent = 'enable',
     replace = false,
-    beforeNavigate?: () => void,
   ): Promise<void> {
     const outcome = await run(async ({ isCurrent }) => {
       const status = await providers.getSetupStatus(providerId);
       if (!isCurrent()) return;
       const navigate = (href: Href) => {
-        beforeNavigate?.();
         if (replace) router.replace(href);
         else router.push(href);
       };
@@ -64,6 +62,16 @@ export function useProviderSetup() {
         intent === 'sync' && status.provider.modelListSource === 'registry' ? null : status.issue;
       if (issue === 'unsupported-auth') {
         alert.show({ title: t('settings.provider.setup.issues.unsupported-auth') });
+      } else if (issue && intent === 'enable') {
+        navigate({
+          pathname: '/settings/provider/[providerId]',
+          params: {
+            providerId,
+            providerName: status.provider.name,
+            autoEnable: 'true',
+            returnTo,
+          },
+        });
       } else if (issue) {
         navigate({
           pathname: '/settings/provider/new',
@@ -71,9 +79,19 @@ export function useProviderSetup() {
         });
       } else if (intent === 'enable' && status.hasModels) {
         if ((await completeSetup(providerId)) && isCurrent()) {
-          beforeNavigate?.();
           router.dismissTo(returnTo as Href);
         }
+      } else if (intent === 'enable' && returnTo === '/settings/provider') {
+        navigate({
+          pathname: '/settings/provider/[providerId]',
+          params: {
+            providerId,
+            providerName: status.provider.name,
+            autoEnable: 'true',
+            openSync: 'true',
+            returnTo,
+          },
+        });
       } else {
         navigate({
           pathname: '/settings/provider/[providerId]/model-add',

@@ -1,3 +1,5 @@
+import { routeOptions } from '@cherrystudio/ui/layout';
+
 import type { AppSearchOutcome, AppSearchRequest } from './types';
 
 type AppSearchSession<TItem, TFilters, TFilterContext> = {
@@ -15,8 +17,8 @@ let nextSessionNumber = 1;
 const sessions = new Map<string, StoredAppSearchSession>();
 const scheduledFinishes = new Map<string, ReturnType<typeof setTimeout>>();
 
-export const APP_SEARCH_TRANSITION_DURATION_MS = 250;
-export const APP_SEARCH_SETTLE_DELAY_MS = APP_SEARCH_TRANSITION_DURATION_MS + 16;
+export const APP_SEARCH_TRANSITION_DURATION_MS = routeOptions.searchDuration;
+export const APP_SEARCH_SETTLE_DELAY_MS = routeOptions.searchSettleDelay;
 
 export function createAppSearchSession<TItem, TFilters, TFilterContext>(
   request: AppSearchRequest<TItem, TFilters, TFilterContext>,

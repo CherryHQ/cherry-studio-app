@@ -13,6 +13,7 @@ import type {
   InteractionQuestion,
 } from '@/shared/contracts/interaction';
 import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
+import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -26,7 +27,10 @@ export type AgentRef = Opaque<'conversation-agent'>;
 export type WorkspaceRef = Opaque<'conversation-workspace'>;
 export type CatalogCursor = Opaque<'conversation-catalog-cursor'>;
 
-export type ConversationSourceRef = { kind: 'local' } | { kind: 'desktop'; connectionId: string };
+export type ConversationSourceRef =
+  | { kind: 'local' }
+  | { kind: 'desktop'; connectionId: string }
+  | { kind: 'team'; bindingId: string };
 export type ConversationRef = { source: ConversationSourceRef; sessionId: string };
 export type Readable<T> = { getSnapshot(): T; subscribe(listener: () => void): () => void };
 export type ConversationFailure = {
@@ -249,13 +253,16 @@ export type AgentSummary = {
   /** Stable source-local address for navigation; never a grant or capability. */
   id: string;
   ref: AgentRef;
+  source?: ConversationSourceRef;
   name: string;
+  groupName?: string;
   configuration: 'available' | 'unavailable' | 'unknown';
   modelName?: string | null;
   modelIdentity?: { providerId: string; modelId: string };
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
+  remoteAvatar?: RemoteAgentAvatar;
   /** Delivered by the enterprise server; only local Agents can be managed. */
   isManaged?: boolean;
 };
@@ -286,7 +293,9 @@ export type ConversationPreview = {
 export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
-  subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
+  subscribe?(listener: (kind: 'agents' | 'sessions', agent?: AgentRef) => void): () => void;
+  peekAgentAvatarUri?(digest: string): string | undefined;
+  readAgentAvatar?(digest: string, signal: AbortSignal): Promise<string | undefined>;
   /** Local-only full-history data export, independent of mounted chat windows. */
   readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(

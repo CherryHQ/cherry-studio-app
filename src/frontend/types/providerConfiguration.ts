@@ -27,12 +27,15 @@ export type ProviderConfigurationActions = {
   addApiKey: (entry: ApiKeyEntry) => Promise<boolean>;
   removeApiKey: (id: string) => Promise<boolean>;
   reorderApiKeys: (apiKeys: ApiKeyEntry[]) => Promise<boolean>;
+  /** A new provider needs each keystroke for form validation before the input blurs. */
+  setNameDraft?: (name: string) => void;
   rename: (name: string) => Promise<boolean>;
   setAvatar: (uri: string | null) => Promise<boolean>;
   setBaseUrl: (baseUrl: string) => Promise<boolean>;
   /** Makes `endpoint` the default, writing `baseUrl` as its address in the same change. */
   setDefaultEndpoint: (endpoint: EndpointType, baseUrl: string) => Promise<boolean>;
   setEndpointUrl: (endpoint: EndpointType, baseUrl: string) => Promise<boolean>;
+  setLogoKey: (logoKey: string | null) => Promise<boolean>;
   updateApiKey: (id: string, updates: Partial<Omit<ApiKeyEntry, 'id'>>) => Promise<boolean>;
 };
 
@@ -56,6 +59,7 @@ export type ProviderConfigurationValue = {
   apiKeyUrl?: string;
   avatarUri: string | null;
   isBusy: boolean;
+  logoKey: string | null;
   /** Text models the connection test can use; absent for providers that are not saved yet. */
   models?: readonly Model[];
   name: string;

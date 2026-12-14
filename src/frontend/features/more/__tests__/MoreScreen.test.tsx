@@ -27,6 +27,8 @@ jest.mock('react-native', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    ShortcutGrid: jest.requireActual('@cherrystudio/ui/components').ShortcutGrid,
+
     ScrollInteractionBoundary: ({
       children,
     }: {
@@ -47,6 +49,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
@@ -91,6 +94,8 @@ describe('MoreScreen tab customization', () => {
   test('renders draggable unpinned cards on iOS compact mode with dock clearance padding', () => {
     const screen = render();
     const [card] = screen.findAllByProps({ testID: 'more-module-card-plugins' });
+    const labels = card.findAll((node: ReactTestInstance) => node.props.numberOfLines === 2);
+    expect(labels.length).toBeGreaterThan(0);
     expect(mockUsePinDragGesture).toHaveBeenCalledWith('plugins', 'more', expect.any(Object));
     expect(screen.findAllByType('GestureDetector' as never).length).toBeGreaterThan(0);
 

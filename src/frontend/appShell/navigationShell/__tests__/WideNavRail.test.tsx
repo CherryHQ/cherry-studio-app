@@ -1,3 +1,4 @@
+import { TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -11,6 +12,18 @@ let mockShellState = {
   navigateToDestination: jest.fn(),
   shellMode: 'wide-rail' as 'compact-dock' | 'vertical-rail' | 'wide-rail',
 };
+
+const mockOpenSubscription = jest.fn();
+let mockAccount = { isEnterprise: false, isSignedIn: false };
+let mockSubscribed = false;
+let mockCanUpgrade = true;
+
+jest.mock('@/frontend/appShell/account', () => ({ useAccount: () => ({ state: mockAccount }) }));
+jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: {} }) }));
+jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
+  TactilePressable: 'TactilePressable',
+}));
 
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
@@ -35,11 +48,17 @@ jest.mock('@/frontend/appShell/cloud', () => {
   const { createElement } = jest.requireActual('react');
   return {
     AccountAvatarMenu: (props: object) => createElement('AccountAvatarMenu', props),
+    canShowCloudUpgradeEntries: () => mockCanUpgrade,
+    openSubscriptionSheet: (request: unknown) => mockOpenSubscription(request),
+    selectCloudSubscriptionSummary: () => ({
+      isSubscribed: mockSubscribed,
+      activePlan: { display_name: 'Plus' },
+    }),
   };
 });
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens,
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((name) => name.replace('--color-', '')),
 }));
 
 jest.mock('../NavIcon', () => {
@@ -58,6 +77,9 @@ describe('WideNavRail', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAccount = { isEnterprise: false, isSignedIn: false };
+    mockSubscribed = false;
+    mockCanUpgrade = true;
     mockShellState = {
       activeDestination: 'chat',
       isOnboardingBlocking: false,
@@ -79,11 +101,13 @@ describe('WideNavRail', () => {
     const scrollView = renderer!.root.findByType(ScrollView);
     const chatTab = scrollView.findByProps({ testID: 'wide-rail-tab-chat' });
     const agentsTab = scrollView.findByProps({ testID: 'wide-rail-tab-agents' });
-    const settingsButton = renderer!.root.findByProps({ testID: 'wide-rail-settings' });
+    const settingsButton = renderer!.root
+      .findByProps({ testID: 'wide-rail-settings' })
+      .findByType(TactilePressable);
     const avatarMenu = renderer!.root.findByProps({ testID: 'wide-rail-account-menu' });
 
-    expect(agentsTab.props.className).toContain('active:scale-[0.97]');
-    expect(settingsButton.props.className).toContain('active:scale-[0.97]');
+    expect(agentsTab.type).toBe(TactilePressable);
+    expect(settingsButton.type).toBe(TactilePressable);
     expect(avatarMenu.props).toMatchObject({
       preferredAlign: 'start',
       source: 'sidebar',
@@ -103,5 +127,46 @@ describe('WideNavRail', () => {
     expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(1, 'chat');
     expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(2, 'agents');
     expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(3, 'settings');
+  });
+
+  it('shows the subscription action above Settings and sends signed-out users to the upgrade flow', () => {
+    act(() => {
+      renderer = create(<WideNavRail />);
+    });
+    const actions = renderer!.root.findAll(
+      ({ props, type }) =>
+        type === TactilePressable &&
+        (props.testID === 'wide-rail-subscription' || props.testID === 'wide-rail-settings'),
+    );
+    expect([...new Set(actions.map(({ props }) => props.testID))]).toEqual([
+      'wide-rail-subscription',
+      'wide-rail-settings',
+    ]);
+    const [subscription] = actions;
+    expect(subscription.type).toBe(TactilePressable);
+    expect(subscription.props.className).not.toContain('active:scale-');
+    expect(subscription.props.accessibilityLabel).toBe('cloud.subscription');
+    act(() => subscription.props.onPress());
+    expect(mockOpenSubscription).toHaveBeenCalledWith({ source: 'sidebar' });
+  });
+
+  it('hides the subscription action when subscribed, Enterprise, or new purchases are unavailable', () => {
+    mockSubscribed = true;
+    mockCanUpgrade = true;
+    mockAccount = { isEnterprise: false, isSignedIn: true };
+    act(() => {
+      renderer = create(<WideNavRail />);
+    });
+    expect(renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })).toHaveLength(0);
+
+    mockSubscribed = false;
+    mockAccount.isEnterprise = true;
+    act(() => renderer!.update(<WideNavRail />));
+    expect(renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })).toHaveLength(0);
+
+    mockAccount.isEnterprise = false;
+    mockCanUpgrade = false;
+    act(() => renderer!.update(<WideNavRail />));
+    expect(renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })).toHaveLength(0);
   });
 });

@@ -1,8 +1,5 @@
 # SettingsScrollPage
 
-This settings-local component family owns the common page shell used by child pages in the settings
-tree.
-
-It composes the common route header with an optional fixed search surface and scrolling content.
-Navigation destinations, screen state, persistence, and translations remain in the consuming
-child page.
+The settings adapter supplies the route header, optional fixed search and speech overlay height to
+CherryUI `ScrollPage`. The shared layout owns scrolling, gutters, group spacing and the safe bottom
+edge. Child pages supply navigation intent, state, persistence and translated content.

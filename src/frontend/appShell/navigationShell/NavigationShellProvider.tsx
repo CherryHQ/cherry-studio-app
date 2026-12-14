@@ -1,3 +1,4 @@
+import { sameDockDragMetrics, useNavigationDockLayout } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useToast } from '@cherrystudio/ui/shell';
 import { type Href, usePathname, useRouter } from 'expo-router';
@@ -11,9 +12,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Platform, useWindowDimensions } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Keyboard } from 'react-native';
 
 import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
@@ -36,18 +35,9 @@ import {
   resolveNavDestination,
   unpinTab,
 } from './dockTabs';
-import { sameDragMetrics } from './dragMetrics';
 import {
-  DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
-  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
-  resolveFloatingDockClearance,
-  resolveNavigationShellMode,
-} from './shellMode';
-import {
-  type DockRect,
   type MainNavigatorHandler,
   type MiddleColumnSource,
-  type NavDragLayout,
   type NavDragMetrics,
   type NavDragState,
   NavigationShellDragContext,
@@ -70,28 +60,12 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const [rawPinnedTabs, setRawPinnedTabs] = usePreference('ui.navigation.pinned_tabs');
   const pathname = usePathname();
   const router = useRouter();
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const windowClass = useWindowClass();
   const fold = useFoldRegionLayout('window')?.fold ?? null;
   const { toast } = useToast();
   const { t } = useTranslation();
 
   const pinnedTabs = useMemo(() => normalizePinnedTabs(rawPinnedTabs), [rawPinnedTabs]);
-  const shellMode = useMemo(
-    () =>
-      resolveNavigationShellMode({
-        fold,
-        height,
-        insetLeft: insets.left,
-        insetRight: insets.right,
-        insetTop: insets.top,
-        width,
-        windowClass,
-      }),
-    [fold, height, insets.left, insets.right, insets.top, width, windowClass],
-  );
-
   const activeDestination = useMemo(() => resolveNavDestination(pathname), [pathname]);
   const isAtRoot = useMemo(() => isRootNavPathname(pathname), [pathname]);
   const activeDockTab = useMemo(
@@ -103,14 +77,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const [hasLocalEdgeBack, setHasLocalEdgeBack] = useState(false);
   const localBackHandlersRef = useRef<{ id: number; handler: () => void }[]>([]);
   const nextLocalBackIdRef = useRef(0);
-  const platform = Platform?.OS ?? 'ios';
-  const [restingDockHeight, setRestingDockHeight] = useState(
-    platform === 'ios' ? DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT : DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
-  );
-  const [columnWidths, setColumnWidths] = useState<{ files: number; sidebar: number }>({
-    files: 0,
-    sidebar: 0,
-  });
   const [isFileListCollapsed, setFileListCollapsed] = useState(false);
   const [storedPopover, setStoredPopover] = useState<{
     pinnedTabs: readonly NavigationPinTabId[];
@@ -118,28 +84,24 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   } | null>(null);
   const [dragState, setDragState] = useState<NavDragState | null>(null);
 
-  const dragPositionX = useSharedValue(0);
-  const dragPositionY = useSharedValue(0);
-  const dragPosition = useMemo(
-    () => ({ x: dragPositionX, y: dragPositionY }),
-    [dragPositionX, dragPositionY],
-  );
-
-  const dragOrientation = shellMode === 'vertical-rail' ? 'vertical' : 'horizontal';
-  const dragDockRect = useSharedValue<DockRect | null>(null);
-  const dragLayout = useSharedValue<NavDragLayout>({
-    pinnedCount: pinnedTabs.length,
-    orientation: dragOrientation,
-    removableTabs: [],
-  });
-
-  useLayoutEffect(() => {
-    dragLayout.set({
-      pinnedCount: pinnedTabs.length,
-      orientation: dragOrientation,
-      removableTabs: pinnedTabs.filter((id) => canUnpinTab(pinnedTabs, id)),
-    });
-  }, [dragLayout, dragOrientation, pinnedTabs]);
+  const columnKey: MiddleColumnSource | undefined =
+    activeDestination === 'files'
+      ? 'files'
+      : activeDestination === 'chat' || activeDestination === 'settings'
+        ? 'sidebar'
+        : undefined;
+  const {
+    shellMode,
+    dragDockRect,
+    dragLayout,
+    dragPosition,
+    registerDockRect,
+    middleColumnWidth,
+    reportMiddleColumnWidth,
+    restingDockClearance,
+    restingDockHeight,
+    reportDockHeight,
+  } = useNavigationDockLayout({ fold, windowClass, pinnedTabs, canUnpin: canUnpinTab, columnKey });
 
   const mainNavigatorRef = useRef<MainNavigatorHandler | null>(null);
   const dragStateRef = useRef<NavDragState | null>(null);
@@ -164,10 +126,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     !isOnboardingBlocking && shellMode === 'compact-dock' && isAtRoot && hideDockCount === 0;
   const isVerticalRailVisible =
     !isOnboardingBlocking && shellMode === 'vertical-rail' && isAtRoot && hideDockCount === 0;
-  const restingDockClearance =
-    shellMode === 'compact-dock'
-      ? resolveFloatingDockClearance(restingDockHeight, insets.bottom, platform)
-      : 0;
   const dockClearance = isAtRoot && !isOnboardingBlocking ? restingDockClearance : 0;
 
   useEffect(() => {
@@ -187,15 +145,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     });
     return () => subscription.remove();
   }, [dragState]);
-
-  const middleColumnWidth =
-    shellMode !== 'wide-rail'
-      ? 0
-      : activeDestination === 'files'
-        ? columnWidths.files
-        : activeDestination === 'chat' || activeDestination === 'settings'
-          ? columnWidths.sidebar
-          : 0;
 
   const registerHideDock = useCallback(() => {
     setHideDockCount((count) => count + 1);
@@ -222,27 +171,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     entry.handler();
     return true;
   }, []);
-  const reportDockHeight = useCallback((nextHeight: number) => {
-    if (nextHeight <= 0) return;
-    setRestingDockHeight((prev) =>
-      Math.abs(prev - nextHeight) < 1 ? prev : Math.round(nextHeight),
-    );
-  }, []);
-
-  const reportMiddleColumnWidth = useCallback((source: MiddleColumnSource, nextWidth: number) => {
-    const normalized = Math.max(0, Math.round(nextWidth));
-    setColumnWidths((prev) =>
-      prev[source] === normalized ? prev : { ...prev, [source]: normalized },
-    );
-  }, []);
-
-  const registerDockRect = useCallback(
-    (rect: DockRect | null) => {
-      dragDockRect.set(rect);
-    },
-    [dragDockRect],
-  );
-
   const registerMainNavigator = useCallback((handler: MainNavigatorHandler | null) => {
     mainNavigatorRef.current = handler;
   }, []);
@@ -317,7 +245,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
   const updateDragMetrics = useCallback((metrics: NavDragMetrics) => {
     const current = dragStateRef.current;
-    if (!current || sameDragMetrics(current, metrics)) return;
+    if (!current || sameDockDragMetrics(current, metrics)) return;
 
     if ((!current.overDock && metrics.overDock) || (!current.draggingOut && metrics.draggingOut)) {
       haptics.light();

@@ -49,6 +49,15 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
+  get DisclosureContent() {
+    return jest.requireMock('@cherrystudio/ui/components').Composer.Collapsible;
+  },
+}));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -63,6 +72,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
     Composer: Object.assign(MockComposer, { Collapsible: MockCollapsible }),
     Spinner: (props: Record<string, unknown>) => React.createElement('mock-spinner', props),
     useToast: () => ({ toast: mockToast }),
@@ -571,6 +582,56 @@ describe('ComposerSurface', () => {
     await act(async () => mockComposerProps?.onSend());
 
     expect(onSend).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'chat.input.sendFailed',
+      variant: 'danger',
+    });
+  });
+
+  it('retains the draft until confirmed admission and preserves newer edits or rejected drafts', async () => {
+    const pending = deferred<void>();
+    const onSend = jest.fn(() => pending.promise);
+    render(
+      <ComposerSurface sendPolicy="confirmed" onSend={onSend} onStop={jest.fn()} streaming={false}>
+        <StateProbe />
+      </ComposerSurface>,
+      'hello',
+    );
+
+    let sendPromise!: Promise<void>;
+    act(() => {
+      sendPromise = Promise.resolve(mockComposerProps?.onSend());
+    });
+    expect(mockComposerState?.draft).toBe('hello');
+
+    await act(async () => {
+      pending.resolve();
+      await sendPromise;
+    });
+    expect(mockComposerState?.draft).toBe('');
+
+    const rejected = deferred<void>();
+    const failingSend = jest.fn(() => rejected.promise);
+    render(
+      <ComposerSurface
+        sendPolicy="confirmed"
+        onSend={failingSend}
+        onStop={jest.fn()}
+        streaming={false}
+      >
+        <StateProbe />
+      </ComposerSurface>,
+      'keep me',
+    );
+    let failedPromise!: Promise<void>;
+    act(() => {
+      failedPromise = Promise.resolve(mockComposerProps?.onSend());
+    });
+    await act(async () => {
+      rejected.reject(new Error('network timeout'));
+      await failedPromise;
+    });
+    expect(mockComposerState?.draft).toBe('keep me');
     expect(mockToastShow).toHaveBeenCalledWith({
       label: 'chat.input.sendFailed',
       variant: 'danger',

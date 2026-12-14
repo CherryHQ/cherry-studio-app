@@ -1,20 +1,13 @@
+import { InteractionCard, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import {
   type UserQuestionFormProps,
   useUserQuestionForm,
 } from '../UserQuestionSheet/useUserQuestionForm';
-import {
-  DockActionPill,
-  DockCardSurface,
-  DockCompactPill,
-  DockHeader,
-  DockPreviewStrip,
-  InlineGuidanceRow,
-  NumberedOptionRow,
-} from './InteractionDockPrimitives';
+import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
 export type LocalQuestionDockProps = UserQuestionFormProps & {
   avoidKeyboard?: boolean;
@@ -71,13 +64,13 @@ export function LocalQuestionDock({
   );
 
   return (
-    <DockCardSurface
+    <InteractionCard
       avoidKeyboard={avoidKeyboard}
       footer={
         form.isReview ? (
-          <View className="gap-2.5">
+          <ContentStack gap="control">
             {form.question.options.map((option, index) => (
-              <DockActionPill
+              <InteractionCard.Action
                 key={option.id}
                 disabled={form.locked}
                 label={option.label}
@@ -87,9 +80,9 @@ export function LocalQuestionDock({
                 tone={index === 0 ? 'primary' : 'secondary'}
               />
             ))}
-          </View>
+          </ContentStack>
         ) : (
-          <InlineGuidanceRow
+          <InteractionCard.Guidance
             accessibilityLabel={form.question.input?.label ?? t('chat.question.custom')}
             disabled={form.locked}
             maxLength={form.question.input?.maxLength ?? 4000}
@@ -100,15 +93,16 @@ export function LocalQuestionDock({
             testID="user-question-custom"
             value={form.answer.text}
           >
-            <DockCompactPill
+            <InteractionCard.Action
+              compact
               disabled={form.locked || !form.canAct}
               label={actionLabel}
               loading={form.busy}
               onPress={advance}
               testID="user-question-action"
-              variant={form.action === 'skip' ? 'outline' : 'default'}
+              tone={form.action === 'skip' ? 'secondary' : 'primary'}
             />
-          </InlineGuidanceRow>
+          </InteractionCard.Guidance>
         )
       }
       footerBordered={!form.isReview}
@@ -130,22 +124,14 @@ export function LocalQuestionDock({
       testID="user-question-dock"
     >
       {hasBody ? (
-        <ScrollView
-          className="min-h-0 shrink"
-          contentContainerClassName="gap-3 px-5 pb-3"
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <InteractionCard.Body>
           {form.question.description ? (
-            <Text className="text-muted-foreground text-xs" selectable>
-              {form.question.description}
-            </Text>
+            <Typography.Caption selectable>{form.question.description}</Typography.Caption>
           ) : null}
           {hasOptions ? (
-            <View>
+            <ContentStack>
               {form.question.options.map((option, index) => (
-                <NumberedOptionRow
+                <InteractionCard.Option
                   key={option.id}
                   description={option.description}
                   disabled={form.locked}
@@ -156,7 +142,7 @@ export function LocalQuestionDock({
                   selected={form.answer.selectedOptionIds.includes(option.id)}
                 />
               ))}
-            </View>
+            </ContentStack>
           ) : null}
           {hasTextChanges ? (
             <DockPreviewStrip
@@ -176,15 +162,15 @@ export function LocalQuestionDock({
             />
           ) : null}
           {form.answer.skipped ? (
-            <Text className="text-muted-foreground text-xs">{t('chat.question.skipped')}</Text>
+            <Typography.Caption>{t('chat.question.skipped')}</Typography.Caption>
           ) : null}
           {form.failed ? (
-            <Text accessibilityRole="alert" className="text-error text-xs">
+            <Typography.Caption accessibilityRole="alert" tone="error">
               {t('chat.question.failed')}
-            </Text>
+            </Typography.Caption>
           ) : null}
-        </ScrollView>
+        </InteractionCard.Body>
       ) : null}
-    </DockCardSurface>
+    </InteractionCard>
   );
 }

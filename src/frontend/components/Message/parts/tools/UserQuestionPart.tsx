@@ -1,5 +1,6 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   AgentUserAnswersSchema,
@@ -38,7 +39,7 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
   );
 
   return (
-    <View className="w-full gap-3" testID="user-question-part">
+    <ContentStack gap="item" size="fullWidth" testID="user-question-part">
       {questions.map((question) => {
         const answer = answers.find((item) => item.questionId === question.id);
         const answerText =
@@ -53,22 +54,20 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
                 .join('\n')
             : undefined;
         return (
-          <View key={question.id} className="gap-1">
-            <Text className="text-foreground-tertiary text-sm" selectable>
+          <ContentStack key={question.id} gap="tight">
+            <Typography.Compact tone="subtle" selectable>
               {question.question}
-            </Text>
+            </Typography.Compact>
             {answerText ? (
-              <Text className="text-base text-foreground" selectable>
-                {answerText}
-              </Text>
+              <Typography.Body selectable>{answerText}</Typography.Body>
             ) : (
-              <Text className="text-foreground-tertiary text-base">
+              <Typography.Body tone="subtle">
                 {answer?.skipped ? t('chat.question.skipped') : statusText}
-              </Text>
+              </Typography.Body>
             )}
-          </View>
+          </ContentStack>
         );
       })}
-    </View>
+    </ContentStack>
   );
 }

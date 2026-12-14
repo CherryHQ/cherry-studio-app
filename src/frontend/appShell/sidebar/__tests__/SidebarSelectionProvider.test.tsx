@@ -18,6 +18,8 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
+  useSelectionProgress: jest.requireActual('@cherrystudio/ui/motion').useSelectionProgress,
+
   duration: { fast: 1 },
   easing: { settle: undefined },
 }));
@@ -43,6 +45,7 @@ jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
 jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual('react-native-reanimated/mock'),
   cancelAnimation: jest.fn(),
   ReduceMotion: { System: 'system' },
   useSharedValue: () => mockProgress,
@@ -414,4 +417,26 @@ test('leaves back to a route pushed beside a permanent sidebar while selecting',
   expect(navigatorBack).toHaveBeenCalledTimes(1);
   expect(selection.getSnapshot().isSelecting).toBe(false);
   addListener.mockRestore();
+});
+
+test('ignores non-local sessions registered alongside phone lists', () => {
+  const { source, sessions } = createCatalog();
+  const teamSessions: ConversationSummary[] = [
+    {
+      ref: { source: { kind: 'team', bindingId: 'binding-1' }, sessionId: 'team-1' },
+      agentId: 'team-agent',
+      title: 'Team chat',
+    },
+    ...sessions,
+  ];
+  act(() => {
+    selection.registerList('sessions', source, teamSessions);
+    selection.enter();
+    selection.toggleAll();
+  });
+
+  expect(selection.selectedEntries().map((entry) => entry.ref.sessionId)).toEqual([
+    'first',
+    'second',
+  ]);
 });

@@ -224,9 +224,11 @@ function withTransportCode(error: unknown, init: RequestInit | undefined, code: 
 function withRetryableBodyFailure(
   fetch: FetchFunction,
   reportFetchFailure: ((error: unknown) => void) | undefined,
-  gatewayTrace?: TraceSpan,
+  trace?: TraceSpan,
   maxPayloadBytes?: number,
+  isCloudGateway?: boolean,
 ): FetchFunction {
+  const gatewayTrace = isCloudGateway ? trace : undefined;
   return async (input, init) => {
     reportFetchFailure?.(undefined);
     let response: Response;
@@ -243,6 +245,7 @@ function withRetryableBodyFailure(
                 : body == null && input instanceof Request && input.body
                   ? (await input.clone().arrayBuffer()).byteLength
                   : 0;
+        trace?.setAttributes({ 'gen_ai.request.payload_bytes': bytes });
         if (bytes > maxPayloadBytes) {
           return new Response(
             JSON.stringify({
@@ -414,8 +417,9 @@ export async function bindPiStream(
       ? withRetryableBodyFailure(
           binding.fetch,
           reportFetchFailure,
-          binding.isCloudGateway ? trace : undefined,
+          trace,
           maxPayloadBytes,
+          binding.isCloudGateway,
         )
       : undefined;
     const fetch =

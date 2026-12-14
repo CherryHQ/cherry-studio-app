@@ -1,9 +1,16 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState, Section } from '@cherrystudio/ui/components';
-import { LegendList } from '@legendapp/list/react-native';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Section,
+  Typography,
+  Glyph,
+  FileTree,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useQuery } from '@/frontend/data/hooks';
 
@@ -52,14 +59,14 @@ export function FileFolderPicker({
       }
       dismissible={!isSaving}
       footer={
-        <View className="gap-3">
+        <ContentStack gap="item">
           {status ? (
-            <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+            <Typography.Description accessibilityLiveRegion="polite">
               {status}
-            </Text>
+            </Typography.Description>
           ) : null}
-          <View className="flex-row gap-3">
-            <View className="flex-1">
+          <Inline align="stretch" gap="item">
+            <ContentStack size="fill">
               <Button
                 disabled={isSaving || isCreating || isUnavailable}
                 onPress={requestCreate}
@@ -68,8 +75,8 @@ export function FileFolderPicker({
               >
                 {t('library.folders.create')}
               </Button>
-            </View>
-            <View className="flex-1">
+            </ContentStack>
+            <ContentStack size="fill">
               <Button
                 disabled={isSaving || isCreating || isUnavailable || isCurrentLocation}
                 loading={isSaving}
@@ -78,9 +85,9 @@ export function FileFolderPicker({
               >
                 {t(isCurrentLocation ? 'library.alreadyHere' : 'library.moveHere')}
               </Button>
-            </View>
-          </View>
-        </View>
+            </ContentStack>
+          </Inline>
+        </ContentStack>
       }
       onClose={onClose}
       open
@@ -88,15 +95,14 @@ export function FileFolderPicker({
       testID="file-folder-picker"
       title={currentFolder?.name ?? t('library.root')}
     >
-      <LegendList
+      <FileTree.List
+        mode="destination"
         key={folderId ?? 'root'}
-        contentContainerStyle={{ paddingBottom: 24 }}
         data={query.error ? [] : children}
-        estimatedItemSize={64}
         extraData={{ isSaving, selectedFolderId }}
         keyExtractor={(folder) => folder.id}
         ListEmptyComponent={
-          <View className="px-6 py-8">
+          <FileTree.Feedback placement="destination">
             {query.isLoading ? (
               <ContentState.Loading title={t('library.loading')} />
             ) : query.error ? (
@@ -107,29 +113,27 @@ export function FileFolderPicker({
             ) : (
               <ContentState.Empty title={t('library.folders.noChildren')} />
             )}
-          </View>
+          </FileTree.Feedback>
         }
-        recycleItems
         renderItem={({ item }) => (
           <Section.Item
             accessibilityState={{ selected: selectedFolderId === item.id }}
             density="comfortable"
             disabled={isSaving}
             label={item.name}
-            leading={<FolderIcon className="size-6 text-muted-foreground" />}
+            leading={<Glyph icon={FolderIcon} size="action" tone="muted" />}
             onPress={() => setFolderId(item.id)}
             showChevron
             testID={`file-folder-picker-${item.id}`}
             trailing={
               selectedFolderId === item.id ? (
-                <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                <Typography.Description numberOfLines={1}>
                   {t('library.currentLocation')}
-                </Text>
+                </Typography.Description>
               ) : undefined
             }
           />
         )}
-        style={{ flex: 1 }}
       />
     </BottomSheet>
   );

@@ -1,6 +1,7 @@
-import { Surface } from '@cherrystudio/ui/components';
+import { Drawer, Surface } from '@cherrystudio/ui/components';
+import { drawerMetrics } from '@cherrystudio/ui/layout';
 import { type ComponentProps, createContext, type ReactNode } from 'react';
-import { Pressable } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -8,7 +9,6 @@ import {
   useConversationAgents,
 } from '@/frontend/appShell/conversation';
 import { useAgentSession } from '@/frontend/hooks/agent';
-import { appSidebar } from '@/frontend/utils/constants';
 
 import type { SidebarPresence } from '../../hooks/useSidebarPresence';
 import { SidebarFooter } from '../SidebarFooter';
@@ -23,11 +23,22 @@ const mockPrepareAccountNavigation = jest.fn();
 const mockRouterPush = jest.fn();
 
 let mockShellLayout: { shellMode: 'compact-dock' | 'vertical-rail' | 'wide-rail' } | undefined;
-let mockChatSource = {
-  source: 'local' as 'local' | 'remote',
+let mockChatSource: {
+  source: 'local' | 'remote' | 'team';
   remoteTarget: {
-    connectionId: undefined as string | undefined,
-    agentId: undefined as string | undefined,
+    connectionId: string | undefined;
+    agentId: string | undefined;
+  };
+  teamTarget?: {
+    bindingId?: string;
+    agentId?: string;
+    sessionId?: string;
+  };
+} = {
+  source: 'local',
+  remoteTarget: {
+    connectionId: undefined,
+    agentId: undefined,
   },
 };
 let mockSelectionSnapshot = {
@@ -43,22 +54,29 @@ let lastProfileProps: { disabled?: boolean } | undefined;
 
 jest.mock('@cherrystudio/app-icons/icons/settings', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
-jest.mock('../../../icons/NewConversationIcon', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/new-conversation', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
+
   Surface: ({ children }: { children: ReactNode }) => children,
   Spinner: () => null,
 }));
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('react-native-gesture-handler', () => ({ Pressable: jest.fn(() => null) }));
+jest.mock('react-native-gesture-handler', () => ({ Pressable: 'GesturePressable' }));
 jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual('react-native-reanimated/mock'),
   __esModule: true,
-  default: { View: jest.requireActual('react-native').View },
+  default: {
+    ...jest.requireActual('react-native-reanimated/mock').default,
+    View: jest.requireActual('react-native').View,
+  },
   useAnimatedStyle: (style: () => object) => style(),
 }));
 jest.mock('uniwind', () => ({
+  withUniwind: (component: unknown) => component,
   useUniwind: () => ({ theme: 'dark' }),
+  useCSSVariable: (tokens: string[]) => tokens.map(() => 'black'),
   useResolveClassNames: () => ({}),
 }));
 jest.mock('@/frontend/appShell/conversation', () => ({
@@ -71,6 +89,10 @@ jest.mock('@/frontend/appShell/conversation', () => ({
   }),
   useConversationAgents: jest.fn(() => ({ items: mockAgents, ...mockAgentsState })),
 }));
+jest.mock('@/frontend/appShell/conversation/team', () => ({
+  teamSessionRef: jest.requireActual('@/frontend/appShell/conversation/team/teamReferences')
+    .teamSessionRef,
+}));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useChatSource: () => mockChatSource,
   useConversationTarget: () => ({ agentId: undefined, sessionId: 'session-1' }),
@@ -82,7 +104,6 @@ jest.mock('@/frontend/data', () => ({ usePersistCache: () => [mockLastAgentId] }
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentSession: jest.fn(() => ({ data: undefined })),
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('../../context', () => ({
   useSidebarActions: () => ({
     openSettings: mockOpenSettings,
@@ -90,8 +111,8 @@ jest.mock('../../context', () => ({
     startNewConversation: mockStartNewConversation,
   }),
 }));
-jest.mock('../../hooks/useDockMetrics', () => ({
-  useDockMetrics: () => ({ bottomPadding: 0, insetEnd: 0, insetStart: 0 }),
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, bottom: 0, right: 0 }),
 }));
 jest.mock('../../hooks/useSidebarDestination', () => ({
   useSidebarDestination: () =>
@@ -105,6 +126,15 @@ jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelection: () => mockSelection,
   useSidebarSelectionSnapshot: (select: (state: typeof mockSelectionSnapshot) => unknown) =>
     select(mockSelectionSnapshot),
+}));
+jest.mock('../SidebarSubscriptionButton', () => ({
+  SidebarSubscriptionButton: (props: { disabled: boolean }) =>
+    jest
+      .requireActual('react')
+      .createElement(jest.requireActual('@cherrystudio/ui/components').Drawer.Button, {
+        ...props,
+        testID: 'sidebar-subscription',
+      }),
 }));
 jest.mock('../SidebarProfileButton', () => ({
   SidebarProfileButton: (props: { disabled?: boolean }) => {
@@ -172,14 +202,36 @@ describe('SidebarFooter', () => {
 
     const settingsBtn = () => renderer.root.findByProps({ testID: 'sidebar-settings' });
     expect(settingsBtn().props.accessibilityState.selected).toBe(false);
-    jest.mocked(Pressable).mockClear();
 
     act(() => renderer.update(atDestination('settings')));
 
     expect(settingsBtn().props.accessibilityState.selected).toBe(true);
-    expect(renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' })).toHaveLength(1);
+    expect(
+      renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' }, { deep: false }),
+    ).toHaveLength(1);
     expect(renderer.root.findByType(SidebarProfileButton)).toBeTruthy();
   });
+
+  it.each([false, true])(
+    'places the subscription entry before Settings with selection mode %s',
+    (isSelecting) => {
+      mockSelectionSnapshot = { ...mockSelectionSnapshot, isSelecting };
+      act(() => {
+        renderer = create(atDestination());
+      });
+      const actions = renderer.root
+        .findAllByType(Drawer.Button)
+        .filter(
+          ({ props }) =>
+            props.testID === 'sidebar-subscription' || props.testID === 'sidebar-settings',
+        );
+      expect(actions.map(({ props }) => props.testID)).toEqual([
+        'sidebar-subscription',
+        'sidebar-settings',
+      ]);
+      expect(actions[0].props.disabled).toBe(isSelecting);
+    },
+  );
 
   it('starts a new local conversation from the circular new-chat button', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
@@ -210,10 +262,16 @@ describe('SidebarFooter', () => {
       const newChat = () => renderer.root.findByProps({ testID: 'sidebar-new-chat' });
       expect(newChat().props.disabled).toBe(true);
       expect(newChat().parent?.props).toMatchObject({ interactive: true, shape: 'circle' });
-      expect(newChat().props.style({ pressed: false })).toMatchObject({
-        height: appSidebar.dockHeight,
+      expect(
+        StyleSheet.flatten(
+          newChat()
+            .findByType('GesturePressable' as never)
+            .props.style({ pressed: false }),
+        ),
+      ).toMatchObject({
+        height: drawerMetrics.dockHeight,
         opacity: 0.4,
-        width: appSidebar.dockHeight,
+        width: drawerMetrics.dockHeight,
       });
 
       act(() => renderer.update(atDestination(undefined, presence, true)));
@@ -276,6 +334,7 @@ describe('SidebarFooter', () => {
 
     expect(renderer.root.findAllByType(SidebarProfileButton)).toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'sidebar-settings' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'sidebar-subscription' })).toHaveLength(0);
     expect(renderer.root.findByProps({ testID: 'sidebar-new-chat' })).toBeTruthy();
   });
 
@@ -328,6 +387,46 @@ describe('SidebarFooter', () => {
     expect(mockStartNewConversation).toHaveBeenCalledWith({
       agentId: 'agent-remote-active',
       source: { kind: 'desktop', connectionId: 'pc-1' },
+    });
+  });
+
+  it('starts a new team conversation with the resolved team session agent or fallback', () => {
+    mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+    mockChatSource = {
+      source: 'team',
+      remoteTarget: { connectionId: undefined, agentId: undefined },
+      teamTarget: {
+        bindingId: 'binding-1',
+        sessionId: JSON.stringify(['team-agent-2', 'session-9']),
+      },
+    };
+    mockAgents = [{ id: 'team-agent-1' }, { id: 'team-agent-2' }];
+    act(() => {
+      renderer = create(atDestination());
+    });
+
+    const boundary = renderer.root.findByType(ConversationSourceBoundary);
+    expect(boundary.props.source).toEqual({ kind: 'team', bindingId: 'binding-1' });
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockStartNewConversation).toHaveBeenCalledWith({
+      agentId: 'team-agent-2',
+      source: { kind: 'team', bindingId: 'binding-1' },
+    });
+
+    mockChatSource = {
+      source: 'team',
+      remoteTarget: { connectionId: undefined, agentId: undefined },
+      teamTarget: { bindingId: 'binding-1', agentId: 'deleted-team-agent' },
+    };
+    act(() =>
+      renderer.update(
+        <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />,
+      ),
+    );
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockStartNewConversation).toHaveBeenLastCalledWith({
+      agentId: 'team-agent-1',
+      source: { kind: 'team', bindingId: 'binding-1' },
     });
   });
 });

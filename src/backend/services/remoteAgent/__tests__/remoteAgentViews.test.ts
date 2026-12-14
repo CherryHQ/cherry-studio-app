@@ -1,6 +1,49 @@
-import type { AgentProjection } from '@cherrystudio/remote-protocol/agent';
+import { agentMethods, type AgentProjection } from '@cherrystudio/remote-protocol/agent';
 
-import { createMessageViewCache, projectMessage, projectSnapshot } from '../remoteAgentViews';
+import {
+  createMessageViewCache,
+  projectAgentPage,
+  projectMessage,
+  projectSnapshot,
+} from '../remoteAgentViews';
+
+it('preserves valid avatar descriptors through the installed protocol and ignores malformed optional descriptors', () => {
+  const avatar = {
+    mediaType: 'image/webp',
+    lightDigest: 'a'.repeat(64),
+    darkDigest: 'b'.repeat(64),
+  };
+  const lightOnly = { mediaType: 'image/png', lightDigest: 'c'.repeat(64) };
+  const descriptors = [
+    avatar,
+    lightOnly,
+    undefined,
+    { ...avatar, mediaType: 'image/jpeg' },
+    { ...avatar, darkDigest: 'A'.repeat(64) },
+    { ...avatar, lightDigest: 'abc' },
+    { ...avatar, extra: true },
+  ];
+  const page = agentMethods['agent.agents.list'].result.parse({
+    items: descriptors.map((avatar, index) => ({
+      agentId: String(index),
+      name: 'Agent',
+      emoji: '🧑🏽‍💻',
+      avatar,
+    })),
+    nextCursor: null,
+  });
+  const projected = projectAgentPage(page);
+  expect(projected.items.map((agent) => agent.avatar)).toEqual([
+    avatar,
+    lightOnly,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    avatar,
+  ]);
+  expect(projected.items.every((agent) => agent.emoji === '🧑🏽‍💻')).toBe(true);
+});
 
 const issueResource = () => 'opaque-resource';
 const message = {

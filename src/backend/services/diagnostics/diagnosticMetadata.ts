@@ -1,5 +1,9 @@
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
-import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
+import {
+  readPiCompactionDecision,
+  readTraceByteCount,
+  traceErrorAttributes,
+} from '@/backend/utils/diagnosticTrace';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
@@ -131,10 +135,13 @@ const TRACE_FIELDS = new Set([
   'gen_ai.request.message_roles',
   'gen_ai.request.estimate_source',
   'gen_ai.request.max_tokens_field',
+  'gen_ai.request.payload_bytes',
   'gen_ai.provider.id',
   'gen_ai.provider.api',
   'gen_ai.response.finish_reason',
   'gen_ai.response.raw_finish_reason',
+  'pi.compaction.decision',
+  'pi.compaction.keep_recent_bytes',
   'mcp.server.id',
   'mcp.connection.generation',
   'mcp.connection.temporary',
@@ -161,6 +168,9 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
   if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;
   if (key === 'gen_ai.response.raw_finish_reason') return readKnownAiFinishReason(value);
+  if (key === 'pi.compaction.decision') return readPiCompactionDecision(value);
+  if (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes')
+    return readTraceByteCount(value);
   if (TRACE_NUMBER_FIELDS.has(key))
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
   if (key === 'error.product_reason') {
@@ -298,7 +308,7 @@ export function projectDiagnosticTrace(value: unknown) {
   if (!parsed.success) return undefined;
   const record = parsed.data;
   if (
-    !/^(?:ai\.(?:turn|turn_state|queue|admission|recovery|suspend|prepare|observe|settlement|checkpoint)|pi\.(?:generate_content|execute_tool)|mcp\.(?:connect|list_tools|call_tool)|plugin\.[a-z_]+)$/.test(
+    !/^(?:ai\.(?:turn|turn_state|queue|admission|recovery|suspend|prepare|observe|settlement|checkpoint)|pi\.(?:generate_content|execute_tool|compaction_decision)|mcp\.(?:connect|list_tools|call_tool)|plugin\.[a-z_]+)$/.test(
       record.name,
     )
   )

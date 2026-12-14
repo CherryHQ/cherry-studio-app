@@ -19,7 +19,13 @@ export type ModelPickerOption = {
 export type ModelPickerListGroup = {
   key: string;
   title: string;
-  provider: { id: string; name: string; presetProviderId?: string; builtinOnly?: boolean };
+  provider: {
+    id: string;
+    logoKey?: string | null;
+    name: string;
+    presetProviderId?: string;
+    builtinOnly?: boolean;
+  };
   content?: ReactNode;
   items: readonly ModelPickerOption[];
 };

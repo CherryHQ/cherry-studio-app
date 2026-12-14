@@ -1,18 +1,14 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast, FirstUse } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
-import { getPrivacyPolicyUrl, usePrivacyConsent } from '@/frontend/appShell/privacy';
+import { usePrivacyConsent } from '@/frontend/appShell/privacy';
 import { usePreference } from '@/frontend/data';
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
-import {
-  OnboardingButton,
-  OnboardingChoice,
-  OnboardingLink,
-  OnboardingPage,
-} from '../components/OnboardingPage';
+import { OnboardingPage } from '../components/OnboardingPage';
 import type { OnboardingProgress } from './useOnboardingProgress';
 
 export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress }) {
@@ -33,13 +29,13 @@ export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress
     <OnboardingPage
       description={t(welcome ? 'onboarding.intro.description' : 'onboarding.privacy.description')}
       footer={
-        <OnboardingButton
+        <FirstUse.Button
           loading={busy}
           onPress={() => void (welcome ? progress.advance('privacy') : continueAfterConsent())}
           testID={welcome ? 'onboarding-start' : 'onboarding-privacy-continue'}
         >
           {t(welcome ? 'onboarding.intro.start' : 'onboarding.continue')}
-        </OnboardingButton>
+        </FirstUse.Button>
       }
       onBack={welcome || busy ? undefined : () => void progress.advance('welcome')}
       step={
@@ -52,8 +48,8 @@ export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress
       variant={welcome ? 'welcome' : 'step'}
     >
       {!welcome ? (
-        <View className="gap-8">
-          <OnboardingChoice
+        <ContentStack gap="page">
+          <FirstUse.Choice
             checked={shareAnalytics}
             description={t('onboarding.privacy.analyticsDescription')}
             disabled={busy}
@@ -61,16 +57,18 @@ export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress
             testID="onboarding-analytics"
             title={t('onboarding.privacy.analytics')}
           />
-          <OnboardingLink
+          <FirstUse.Link
             onPress={() =>
-              void openExternalUrl(getPrivacyPolicyUrl(i18n.language)).catch(() =>
-                toast.show({ label: t('onboarding.linkFailed'), variant: 'danger' }),
-              )
+              void openExternalUrl(
+                getLegalLinkUrl('privacyPolicy', {
+                  language: i18n.resolvedLanguage ?? i18n.language,
+                }),
+              ).catch(() => toast.show({ label: t('onboarding.linkFailed'), variant: 'danger' }))
             }
           >
             {t('privacyConsent.readPolicy')}
-          </OnboardingLink>
-        </View>
+          </FirstUse.Link>
+        </ContentStack>
       ) : null}
     </OnboardingPage>
   );

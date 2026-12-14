@@ -7,17 +7,17 @@ import type { ActionMenuProps } from '../menu.types';
 import { useMenuState } from '../use-menu-state';
 
 /** Tap menus share the add menu's panel while keeping their own trigger artwork. */
-export function ActionMenu({ children, items }: ActionMenuProps) {
-  if (items.length === 0) {
-    return children;
+export function ActionMenu(props: ActionMenuProps) {
+  if (props.items.length === 0) {
+    return props.children;
   }
 
-  return <ActionMenuTrigger items={items}>{children}</ActionMenuTrigger>;
+  return <ActionMenuTrigger {...props} />;
 }
 
-function ActionMenuTrigger({ children, items }: ActionMenuProps) {
+function ActionMenuTrigger({ actionTiming, children, items }: ActionMenuProps) {
   const triggerRef = useRef<ViewInstance>(null);
-  const { anchor, close, finishClose, isOpen, open } = useMenuState(triggerRef);
+  const { anchor, close, finishClose, isOpen, open } = useMenuState(triggerRef, actionTiming);
   const child = children as ReactElement<ViewProps & { disabled?: boolean }>;
   const isDisabled = Boolean(
     child.props.disabled ||

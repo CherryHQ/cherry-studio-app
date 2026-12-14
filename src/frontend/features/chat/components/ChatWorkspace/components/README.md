@@ -3,7 +3,7 @@
 ## Session Switch Behavior
 
 When the active Session changes, `ChatWorkspace` gives the shared `MessageList` a new dataset key
-and shows `ChatInitialRenderCover` with a centered loading indicator over the message list area. The
+and asks `Transcript` to show a centered loading indicator over the message list area. The
 cover does not block touches and does not cover the floating input. A newly created Session whose
 first active turn is supplied by the observation snapshot skips this cover and renders that
 exchange immediately.

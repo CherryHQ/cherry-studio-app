@@ -1,8 +1,8 @@
+import { useMessageListLiveTailVisible } from '@cherrystudio/ui/layout';
 import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 
-import { useMessageListLiveTailVisible } from '../list/MessageListLiveTailContext';
 import { useMessageSelectionAction } from './MessageSelectionActionContext';
 
 type PartMarkdownProps = {

@@ -459,6 +459,26 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
   ).toEqual({});
 });
 
+test('exports byte counts and closed compaction decisions without accepting text', () => {
+  const request = { ...trace, name: 'pi.generate_content' };
+  const decision = { ...trace, name: 'pi.compaction_decision' };
+  const payload = { 'gen_ai.request.payload_bytes': 4_200_000 };
+  const plan = {
+    'pi.compaction.decision': 'payload_too_large',
+    'pi.compaction.keep_recent_bytes': 1_048_576,
+  };
+  expect(projectDiagnosticTrace({ ...request, attributes: payload })?.attributes).toEqual(payload);
+  expect(projectDiagnosticTrace({ ...decision, attributes: plan })?.attributes).toEqual(plan);
+
+  const invalid = {
+    'gen_ai.request.payload_bytes': 'private-prompt',
+    'pi.compaction.decision': 'private-prompt',
+    'pi.compaction.keep_recent_bytes': -1,
+  };
+  expect(sanitizeTraceAttributes(invalid)).toEqual({});
+  expect(projectDiagnosticTrace({ ...decision, attributes: invalid })?.attributes).toEqual({});
+});
+
 test('projects safe final Responses request facts through capture and archive export', () => {
   const attributes = sanitizeTraceAttributes({
     'gen_ai.request.message_roles': 'user',

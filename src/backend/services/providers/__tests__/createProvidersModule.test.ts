@@ -95,6 +95,46 @@ describe('explicit provider activation', () => {
     },
   );
 
+  it('projects uninstalled presets synchronously with the endpoint configuration used for import', async () => {
+    const { backend, dependencies } = subject();
+    dependencies.catalog.list = () => new MobileRegistryLoader().loadProviders();
+
+    const copilot = backend.getPresetPreview('copilot');
+    expect(copilot).toMatchObject({
+      apiKeys: [],
+      authMethods: ['oauth'],
+      isEnabled: false,
+      endpointConfigs: {
+        'anthropic-messages': {
+          adapterFamily: 'anthropic',
+          baseUrl: 'https://api.githubcopilot.com',
+        },
+        'openai-responses': { adapterFamily: 'openai', baseUrl: 'https://api.githubcopilot.com' },
+      },
+    });
+    const openrouter = backend.getPresetPreview('openrouter');
+    expect(openrouter?.endpointConfigs?.['openai-chat-completions']).toMatchObject({
+      modelsApiUrls: {
+        embedding: 'https://openrouter.ai/api/v1/embeddings/models',
+        image: 'https://openrouter.ai/api/v1/images/models',
+      },
+      reasoningFormatType: 'openai-chat',
+    });
+    expect(backend.getPresetPreview('vertexai')?.authType).toBe('iam-gcp');
+    expect(backend.getPresetPreview('ollama')?.authOptional).toBe(true);
+    expect(backend.getPresetPreview('unknown-preset')).toBeNull();
+    expect(dependencies.getRegion).not.toHaveBeenCalled();
+    expect(dependencies.providers.find).not.toHaveBeenCalled();
+    expect(dependencies.providers.create).not.toHaveBeenCalled();
+
+    await backend.importPreset('copilot');
+    expect(dependencies.providers.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpointConfigs: copilot?.endpointConfigs,
+      }),
+    );
+  });
+
   it('keeps overseas discovery and imports available when detection leaves the region unknown', async () => {
     mockDeviceRegion = 'US';
     const { dependencies } = subject();
@@ -175,13 +215,14 @@ describe('explicit provider activation', () => {
     },
   );
 
-  it('marks only enabled providers as enabled in the catalog', async () => {
+  it('marks only enabled providers as enabled in the catalog and preserves presetProviderId aliases', async () => {
     const { dependencies } = subject();
     dependencies.catalog.list = () =>
       [
         { id: 'deepseek', name: 'DeepSeek' },
         { id: 'openai', name: 'OpenAI' },
         { id: 'gemini', name: 'Gemini' },
+        { id: 'zhipu-global', name: 'Zhipu', presetProviderId: 'zhipu' },
       ] as ReturnType<ProvidersModuleDependencies['catalog']['list']>;
     jest
       .mocked(dependencies.providers.list)
@@ -195,6 +236,12 @@ describe('explicit provider activation', () => {
       expect.objectContaining({ id: 'deepseek', isEnabled: true, isInstalled: true }),
       expect.objectContaining({ id: 'openai', isEnabled: false, isInstalled: true }),
       expect.objectContaining({ id: 'gemini', isEnabled: false, isInstalled: false }),
+      expect.objectContaining({
+        id: 'zhipu-global',
+        isEnabled: false,
+        isInstalled: false,
+        presetProviderId: 'zhipu',
+      }),
     ]);
   });
 

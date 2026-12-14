@@ -24,7 +24,6 @@ const mockUpdate = {
 jest.mock('@/frontend/data/BackendProvider', () => ({ useBackendModule: () => mockUpdate }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({ openExternalUrl: jest.fn() }));
-jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: () => 0 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => (key.startsWith('common.copy') ? `translated ${key}` : key),
@@ -32,11 +31,16 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 jest.mock('@cherrystudio/ui/shell', () => ({
-  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
+  Dialog: Object.assign(
+    ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
+    { Body: ({ children }: { children: ReactNode }) => children },
+  ),
   Button: ({ children }: { children: ReactNode }) => children,
   Spinner: () => null,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  ProgressBar: jest.requireActual('@cherrystudio/ui/components').ProgressBar,
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   MarkdownText: ({ markdown }: { markdown: string }) => markdown,
 }));
 const release: AppUpdateRelease = {

@@ -9,8 +9,8 @@ import { MessagePartTextBody } from '../components/message-part-text-body';
 let mockReducedMotion = false;
 const mockScrollToEnd = jest.fn(() => Promise.resolve());
 
-jest.mock('react-native-reanimated', () => ({
-  useReducedMotion: () => mockReducedMotion,
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
 }));
 
 jest.mock(

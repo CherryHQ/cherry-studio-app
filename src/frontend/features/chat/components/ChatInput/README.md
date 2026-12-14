@@ -74,7 +74,9 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   existing Session, a parallel answer, and an image request each capture an explicit model. Session
   model writes run in selection order across composer mounts.
 - The reasoning gauge derives its stops from the selected model's `selectableEfforts`, retaining
-  `xhigh` and `max` as distinct values. The frontend's persistent `chat.reasoning_efforts` cache
+  `xhigh` and `max` as distinct values. CherryUI `EffortPicker` owns the gauge, keyboard backdrop,
+  gesture preview and snap. The route handles back only while focused.
+  The frontend's persistent `chat.reasoning_efforts` cache
   remembers the last user selection per Agent across new conversations and app restarts. Model
   capabilities adjust the effort locally. A saved Session remembers its adjusted stop, while a
   draft keeps the shared preference available for compatible models and other conversations.

@@ -35,7 +35,7 @@ lands on that image.
   a note selects it. Long press drops a positional note (or removes the one under the finger),
   pinch and double tap zoom, and a horizontal swipe moves between the images of one generation.
   Annotation pins remain visible when zoomed (inversely scaled on screen, with hit coordinates
-  mapped via `screenPointToCanvasPoint`), and note chips indicate authored text with a dot cue. The
+  mapped to image coordinates by CherryUI’s `AnnotatedImage`), and note chips indicate authored text with a dot cue. The
   header carries back (to wherever the board was opened from), the board pill (to the canvas), and
   one ungrouped menu with save (omitted for `image/svg+xml`), share, quick upscale (when supported
   by the active model), generation info, and delete-this-version. Generation info shows persisted
@@ -110,6 +110,8 @@ are not masks.
 - `components/` holds the workspace, the focus canvas and chrome, the overview and its chrome, the
   lineage strip, and the generation info sheet.
 - `hooks/` holds board data, generation control, the focus reference, and annotation drafts.
+- `PaintingBoardOverview` supplies localized cards and lineage to CherryUI’s `MediaBoard`, which owns
+  card geometry, branch placement, and pan and pinch arbitration.
 - `utils/` holds the board graph, annotation prompts, and output attachments. Change-ratio options
   live with the shared composer in `src/frontend/components/PaintingInput`.
 

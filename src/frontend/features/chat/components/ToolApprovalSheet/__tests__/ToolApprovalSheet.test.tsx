@@ -30,6 +30,8 @@ jest.mock('@/frontend/components/MarkdownText', () => {
   return { MarkdownText: ({ markdown }: { markdown: string }) => <MockText>{markdown}</MockText> };
 });
 
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
 
@@ -96,6 +98,9 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: MockBottomSheet,
     Button: MockButton,
     Section: MockSection,

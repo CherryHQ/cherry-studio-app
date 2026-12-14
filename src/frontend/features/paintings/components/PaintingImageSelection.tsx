@@ -1,19 +1,14 @@
-import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
-import { LinearGradient } from 'expo-linear-gradient';
+import { ImageSelectionGrid } from '@cherrystudio/ui/components';
+import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { memo, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useResolveClassNames } from 'uniwind';
 
-import { mainHeaderRowHeight, RouteHeader } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { RouteHeader } from '@/frontend/appShell/header';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { orderedSelection, toggleSelection } from '@/frontend/components/Selection';
-import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export function PaintingImageSelection({
   fileIds,
@@ -27,132 +22,43 @@ export function PaintingImageSelection({
   onShare(ids: readonly string[]): void;
 }) {
   const { t } = useTranslation();
-  const { bottom, left, right, top } = useSafeAreaInsets();
-  const background = useThemeColor('background');
-  const { backgroundColor: clearBackground } = useResolveClassNames('bg-background/0');
   const [ids] = useState(() => [...new Set(fileIds)]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set(initialId && ids.includes(initialId) ? [initialId] : []),
   );
-  const [footerHeight, setFooterHeight] = useState(0);
-  const { width, onLayout } = useLayoutWidth();
-  const fallbackHeaderHeight = top + mainHeaderRowHeight;
-  const topInset = Math.max(
-    resolveHeaderContentInset(useHeaderHeight(), fallbackHeaderHeight),
-    fallbackHeaderHeight,
-  );
-  const size = Math.max(1, (width - 44) / 2);
+  const topInset = useHeaderInset(useHeaderHeight(), 'selection');
   const toggle = useCallback(
     (id: string) => setSelected((current) => toggleSelection(current, id)),
     [],
   );
   useFocusedBackPress(onClose);
   usePreventRemove(true, onClose);
+  const allSelected = selected.size === ids.length;
   return (
-    <View className="absolute inset-0 z-50 bg-background">
-      <RouteHeader
-        title={t('sharing.selectImages')}
-        selection={{ onExit: onClose, selectedCount: selected.size }}
-      />
-      <View className="flex-1" style={{ marginLeft: left, marginRight: right }} onLayout={onLayout}>
-        <FlatList
-          data={width > 0 ? ids : []}
-          extraData={selected}
-          keyExtractor={(id) => id}
-          numColumns={2}
-          initialNumToRender={8}
-          maxToRenderPerBatch={8}
-          windowSize={5}
-          contentInsetAdjustmentBehavior="never"
-          contentContainerStyle={{
-            paddingTop: topInset + 12,
-            paddingHorizontal: 16,
-            paddingBottom: Math.max(footerHeight + 16, 112),
-          }}
-          columnWrapperStyle={{ gap: 12 }}
-          renderItem={({ item, index }) => (
-            <SelectableImage
-              id={item}
-              selected={selected.has(item)}
-              size={size}
-              onToggle={toggle}
-              label={t('sharing.selectImage', { index: index + 1 })}
-            />
-          )}
+    <ImageSelectionGrid
+      ids={ids}
+      selected={selected}
+      onToggle={toggle}
+      topInset={topInset}
+      header={
+        <RouteHeader
+          title={t('sharing.selectImages')}
+          selection={{ onExit: onClose, selectedCount: selected.size }}
         />
-      </View>
-      <View
-        className="absolute right-0 bottom-0 left-0 pt-7"
-        onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)}
-        style={{
-          paddingLeft: left + 16,
-          paddingRight: right + 16,
-          paddingBottom: Math.max(bottom, 12),
-        }}
-      >
-        <LinearGradient
-          colors={[clearBackground ?? 'transparent', background, background]}
-          locations={[0, 0.38, 1]}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-        <View className="flex-row items-center gap-3">
-          <Button
-            onPress={() => setSelected(selected.size === ids.length ? new Set() : new Set(ids))}
-            shape="pill"
-            size="footer"
-            variant="tonal"
-          >
-            {t(
-              selected.size === ids.length
-                ? 'common.selection.deselectAll'
-                : 'common.selection.selectAll',
-            )}
-          </Button>
-          <View className="flex-1">
-            <Button
-              disabled={!selected.size}
-              onPress={() => onShare(orderedSelection(selected, ids))}
-              shape="pill"
-              size="footer"
-            >
-              {t('common.share')}
-            </Button>
-          </View>
-        </View>
-      </View>
-    </View>
+      }
+      getLabel={(index) => t('sharing.selectImage', { index: index + 1 })}
+      renderImage={renderImage}
+      actions={{
+        toggleLabel: t(allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll'),
+        confirmLabel: t('common.share'),
+        disabled: !selected.size,
+        onToggleAll: () => setSelected(allSelected ? new Set() : new Set(ids)),
+        onConfirm: () => onShare(orderedSelection(selected, ids)),
+      }}
+    />
   );
 }
 
-const SelectableImage = memo(function SelectableImage({
-  id,
-  selected,
-  size,
-  onToggle,
-  label,
-}: {
-  id: string;
-  selected: boolean;
-  size: number;
-  onToggle(id: string): void;
-  label: string;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected }}
-      className="relative mb-3 overflow-hidden rounded-2xl"
-      onPress={() => onToggle(id)}
-      style={{ width: size, height: size }}
-    >
-      <View pointerEvents="none">
-        <FileEntryPreview entryId={id} size={size} />
-      </View>
-      <View className="absolute top-3 right-3">
-        <SelectionIndicator selected={selected} variant="overlay" />
-      </View>
-    </Pressable>
-  );
-});
+function renderImage(id: string, size: number) {
+  return <FileEntryPreview entryId={id} size={size} />;
+}

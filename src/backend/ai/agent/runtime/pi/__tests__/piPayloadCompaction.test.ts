@@ -7,6 +7,7 @@ import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 
+import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
 import { toAgentErrorView } from '../../../host/runtimeProjection';
 import {
   runtimeLane,
@@ -61,6 +62,7 @@ async function fixture(
   maxRequestPayloadBytes?: number,
 ) {
   const sent: string[] = [];
+  const { traces, records } = createTraceRecorder();
   const streamFn = await bindPiStream(
     {
       ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS),
@@ -79,13 +81,25 @@ async function fixture(
       maxTokens: wire.maxTokens,
     },
   );
-  return { runtime: await startRuntime(wire, streamFn, maxRequestPayloadBytes), sent };
+  const runtime = await startRuntime(
+    wire,
+    streamFn,
+    maxRequestPayloadBytes,
+    async ({ sessionId, turnId, requestId }, operation) =>
+      traces.startTrace(operation ?? 'pi.generate_content', {
+        sessionId,
+        turnId: turnId ?? undefined,
+        requestId: requestId ?? undefined,
+      }),
+  );
+  return { runtime, sent, records };
 }
 
 async function startRuntime(
   model: Model<Api>,
   streamFn: PiStreamFn,
   maxRequestPayloadBytes?: number,
+  traceModel?: RuntimeExecutionPorts['traceModel'],
 ) {
   const runtime = new PiDurableAgentRuntime(
     {
@@ -123,6 +137,7 @@ async function startRuntime(
     requestApproval: jest.fn(),
     admitArtifacts: jest.fn(),
     recordUsage: jest.fn(),
+    traceModel,
   };
   await runtime.initialize({ close: async () => {} } as never, ports);
   await runtime.ensureConversation({ lane, revision: 0, configuration });
@@ -352,23 +367,70 @@ describe('planPiOverflowCompaction', () => {
 
 describe('Pi request payload compaction', () => {
   test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
-    const { runtime, sent } = await fixture();
+    const { runtime, sent, records } = await fixture();
     try {
       expect((await submitAndWait(runtime, 'First image', lane, [image('A', 3.09)])).status).toBe(
         'completed',
       );
       expect(
-        (await submitAndWait(runtime, 'Current question', lane, [image('B', 0.95)])).status,
+        (
+          await submitAndWait(runtime, 'current-question', lane, [
+            { type: 'text', text: '私密问题' },
+            image('B', 0.95),
+          ])
+        ).status,
       ).toBe('completed');
 
       expect(summaryRequests(sent)).toHaveLength(1);
       expect(Buffer.byteLength(sent[0]!, 'utf8')).toBeGreaterThan(3 * 1024 * 1024);
       expect(Buffer.byteLength(sent.at(-1)!, 'utf8')).toBeLessThan(limit);
       expect(sent.at(-1)).toContain('Retained history');
-      expect(sent.at(-1)).toContain('Current question');
+      expect(sent.at(-1)).toContain('私密问题');
       expect(sent.at(-1)).toContain('data:image/png;base64,BBBB');
       expect(sent.at(-1)).not.toContain('data:image/png;base64,AAAA');
       expect(sent).toHaveLength(3);
+
+      const turnTraces = records.filter(
+        (record) => record.context.requestId === 'current-question',
+      );
+      const rejected = turnTraces.find(
+        (record) => record.name === 'pi.generate_content' && record.status === 'error',
+      );
+      expect(rejected?.attributes['gen_ai.request.payload_bytes']).toBeGreaterThan(limit);
+      const firstPlan = turnTraces.find(
+        (record) => record.name === 'pi.compaction_decision' && record.status === 'ok',
+      );
+      expect(firstPlan?.attributes).toEqual({
+        'pi.compaction.decision': 'payload_too_large',
+        'pi.compaction.keep_recent_bytes': limit / 4,
+      });
+      const sentRequest = turnTraces.find(
+        (record) => record.name === 'pi.generate_content' && record.status === 'ok',
+      );
+      expect(sentRequest?.attributes['gen_ai.request.payload_bytes']).toBe(
+        Buffer.byteLength(sent.at(-1)!, 'utf8'),
+      );
+      expect(JSON.stringify(turnTraces)).not.toContain('私密问题');
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('traces a generic invalid request as delegated and sends no summary', async () => {
+    const { runtime, sent, records } = await fixture((body) =>
+      body.includes('rejected-question')
+        ? rejected(400, 'invalid_request_error', 'Invalid provider parameter')
+        : chatReply('Answer'),
+    );
+    try {
+      await submitAndWait(runtime, 'Older history');
+      expect((await submitAndWait(runtime, 'rejected-question')).status).toBe('failed');
+      expect(sent).toHaveLength(2);
+      const decision = records.find(
+        (record) => record.name === 'pi.compaction_decision' && record.status === 'ok',
+      );
+      expect(decision?.context.requestId).toBe('rejected-question');
+      expect(decision?.attributes).toEqual({ 'pi.compaction.decision': 'delegate' });
     } finally {
       await runtime.close();
     }

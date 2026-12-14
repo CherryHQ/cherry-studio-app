@@ -12,6 +12,10 @@ jest.mock('../ReasoningPart', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  AttachmentImage: () => null,
+  FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   MessagePart: {
     Pending: (props: object) => jest.requireActual('react').createElement('Pending', props),
     Status: (props: object) => jest.requireActual('react').createElement('Status', props),

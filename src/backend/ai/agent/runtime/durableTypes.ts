@@ -191,7 +191,10 @@ export type RuntimeExecutionPorts = {
   shouldRestoreLane?(lane: RuntimeLane): boolean;
   /** Preserve an unreadable working copy while the Host isolates its Session before resume. */
   onRecoveryFailure?(lane: RuntimeLane, error: unknown): Promise<void>;
-  traceModel?(owner: RuntimeUsageOwner): Promise<TraceSpan | undefined>;
+  traceModel?(
+    owner: RuntimeUsageOwner,
+    operation?: 'pi.compaction_decision',
+  ): Promise<TraceSpan | undefined>;
   assertExecutionAllowed(owner: RuntimeUsageOwner, signal: AbortSignal): Promise<void>;
   resolveTool(
     identity: RuntimeExecutionIdentity,
@@ -329,6 +332,8 @@ export type RuntimeDurableTurn = {
   hasAssistant: boolean;
   /** A provider attempt failed and the engine is retrying it automatically. */
   isRetrying?: boolean;
+  /** Scheduled retry deadline in epoch milliseconds. */
+  retryAt?: number;
   /** Repeated process interruptions paused execution; the input is still durable. */
   isPaused?: boolean;
 };
