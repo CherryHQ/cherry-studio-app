@@ -9,13 +9,16 @@ import {
 const swapTiming = {
   duration: duration.fast,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 };
-const swapSpring = { ...spring.morph, reduceMotion: ReduceMotion.System };
+const swapSpring = { ...spring.morph, reduceMotion: ReduceMotion.Never };
 
-// Motion: a composer slot's actions cross-fade with a slight scale when dictation or the draft
-// changes their role, so the swap reads as one control changing. Reduced motion swaps instantly.
-export const slotEnter: EntryExitAnimationFunction = () => {
+// The cancel action fades and scales on mount and unmount only when the live preference allows it.
+export function getSlotMotion(reducedMotion: boolean) {
+  return reducedMotion ? {} : { entering: slotEnter, exiting: slotExit };
+}
+
+const slotEnter: EntryExitAnimationFunction = () => {
   'worklet';
   return {
     initialValues: { opacity: 0, transform: [{ scale: 0.9 }] },
@@ -26,7 +29,7 @@ export const slotEnter: EntryExitAnimationFunction = () => {
   };
 };
 
-export const slotExit: EntryExitAnimationFunction = () => {
+const slotExit: EntryExitAnimationFunction = () => {
   'worklet';
   return {
     initialValues: { opacity: 1, transform: [{ scale: 1 }] },

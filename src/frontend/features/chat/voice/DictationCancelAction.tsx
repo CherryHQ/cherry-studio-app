@@ -1,17 +1,18 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Composer } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useTranslation } from 'react-i18next';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
-import { slotEnter, slotExit } from './slotMotion';
+import { getSlotMotion } from './slotMotion';
 
 /** Takes the leading slot while dictating: discards the dictation and restores the draft. */
 export function DictationCancelAction({ onCancel }: { onCancel: () => void }) {
   const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   return (
-    <Animated.View {...(reducedMotion ? {} : { entering: slotEnter, exiting: slotExit })}>
+    <Animated.View {...getSlotMotion(reducedMotion)}>
       <Composer.Action
         accessibilityLabel={t('voice.dictation.cancel')}
         onPress={() => {
