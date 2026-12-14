@@ -191,7 +191,7 @@ export type RuntimeSubagentCall = {
 export type RuntimeExecutionPorts = {
   subagent?(
     identity: RuntimeExecutionIdentity,
-    callId: string,
+    call: RuntimeSubagentCall,
     command: SubagentCommand,
     signal: AbortSignal,
   ): Promise<SubagentSummary | SubagentSummary[]>;
@@ -283,6 +283,7 @@ export type RuntimeConversationConfiguration = {
 };
 
 export type RuntimeConversationSeed = {
+  ownerTaskId?: number;
   lane: RuntimeLane;
   /** Cherry-owned history revision. A different revision must never resume this working copy. */
   revision: number;

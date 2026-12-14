@@ -146,21 +146,26 @@ A fresh child sees the task prompt. A fork imports the origin branch through the
 and uses the origin model. A live native continuation or a restored checkpoint already owns
 that history.
 
-The first call reserves a private Session and writes the request on its owning answer
-before admission. Each subsequent call records its own parent answer and child message IDs.
-The child transcript supplies the execution status. Independent calls run concurrently.
-Mobile sets no child concurrency cap or tool-round limit. The coordinator recovers a run
-by its reserved answer ID. It waits outside the queue lock
-and returns each result to Pi in the original tool round, so the main model sees all
-results before it answers. Follow-ups and retries keep their own answer identities.
-Stopping an answer cancels its running and queued work. Recovery checks the owning
-answer before admitting more work. Only the parent owns background presentation.
-Questions and approvals still resolve against the requesting private session.
+Pi owns each new private conversation through the task that created it. A task memo
+keeps the Cherry Session ID and the two message IDs stable across a restart. On replay
+the Host reattaches to the child answer if it exists. If the call was interrupted
+before reservation, the Host can admit it while the parent answer is still open.
+The normal Pi replay policy applies to tools run by the child.
+
+Live controls track active attempts in memory. Independent children run concurrently,
+with no mobile limit on child count or tool rounds. Each follow-up or retry has its own
+answer ID. When Pi requests a continuation after a restart, the Host checks the owner
+and the original call on the current branch. Rebuilding model history from Cherry omits
+delegation calls and their results. There is no startup scan to resubmit past calls.
+
+Stopping an answer cancels its running and queued work, including preflight. Only the
+parent owns background presentation. Questions and approvals still resolve against
+the requesting private session.
 
 The task summary reads the child transcript and its ordinary usage projection. It returns
 the report and managed outputs without copying intermediate tools or billing the parent
-again. Session search and history hide child sessions. Deleting the owning answer removes
-the task and its private transcript.
+again. Session search and history hide child sessions. Private transcripts survive answer deletion
+and are removed when the parent Session is deleted.
 
 ## Deferred Pi Durable APIs
 

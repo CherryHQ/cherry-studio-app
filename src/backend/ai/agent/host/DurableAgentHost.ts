@@ -497,13 +497,13 @@ export class DurableAgentHost implements AgentProtocol {
       if (reason === 'invalid_observation') this.recoveryFailures.delete(sessionId);
     const execution: RuntimeExecutionPorts = {
       subagent: this.subagents
-        ? async (identity, callId, command, signal) => {
+        ? async (identity, call, command, signal) => {
             const turn = await this.loadOwningTurn(identity);
             return this.subagents!.invoke(
               {
                 parentId: identity.sessionId,
                 originId: turn.assistantMessageId,
-                callId,
+                ...call,
                 workspaceFolderId:
                   DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null,
               },
@@ -562,11 +562,13 @@ export class DurableAgentHost implements AgentProtocol {
         if (identity.requestId) {
           await this.waitForOwner(identity, identity.requestId, signal);
           const state = this.live.get(laneKey(identity));
-          if (state?.parentSessionId && this.subagents) {
-            const child = await this.subagents.get(identity.sessionId);
-            if (!child || !(await this.subagents.canExecute(child, identity.requestId)))
-              fail('EXECUTION_UNAVAILABLE', 'The owning answer stopped.');
-          }
+          if (
+            state?.parentSessionId &&
+            (this.deleting.has(state.parentSessionId) ||
+              this.recoveryFailures.has(state.parentSessionId) ||
+              this.subagents?.isStopping(identity.sessionId, identity.requestId))
+          )
+            fail('EXECUTION_UNAVAILABLE', 'The owning answer stopped.');
         }
         const prepared = identity.requestId
           ? this.prepared.get(executionKey(identity, identity.requestId))
@@ -751,7 +753,6 @@ export class DurableAgentHost implements AgentProtocol {
       this.accepting = true;
       initialized = true;
       this.conversations.resume();
-      this.subagents?.resume(this.controller.signal);
       this.reconcileScreenAwake();
       recovery?.end('ok');
       this.publishAccepting();
@@ -783,7 +784,7 @@ export class DurableAgentHost implements AgentProtocol {
   private async closeGeneration() {
     this.accepting = false;
     this.controller.abort(new Error('The Agent Host generation is closing.'));
-    void this.subagents?.suspend();
+    this.subagents?.suspend();
     this.publishAccepting();
     if (this.autoReopen) this.autoReopen.cancelled = true;
     this.reconcileScreenAwake();
@@ -1081,7 +1082,7 @@ export class DurableAgentHost implements AgentProtocol {
     return (this.suspension ??= this.traceOperation('ai.suspend', {}, async () => {
       this.accepting = false;
       this.suspended = true;
-      void this.subagents?.suspend();
+      this.subagents?.suspend();
       this.publishAccepting();
       this.reconcileScreenAwake();
       for (const admission of this.admissions.values()) admission.controller.abort(reason);
@@ -1752,7 +1753,7 @@ export class DurableAgentHost implements AgentProtocol {
     reserve?: () => Promise<ReserveSubmissionResult>,
   ) {
     const { sessionId } = input;
-    const child = await this.subagents?.get(sessionId);
+    const child = await this.store.subagents?.parentId(sessionId);
     if (child) {
       for (const { plan } of targets) {
         plan.subagents = false;
@@ -2022,6 +2023,7 @@ export class DurableAgentHost implements AgentProtocol {
       return this.conversations.ensureConversation(
         {
           lane: target.lane,
+          ownerTaskId: this.subagents?.ownerTaskId(sessionId),
           revision,
           configuration,
           ...(plan.history.length > 0 || plan.runtimeContextCheckpoint
@@ -2044,6 +2046,7 @@ export class DurableAgentHost implements AgentProtocol {
       await this.conversations.forkConversation(
         {
           lane: target.lane,
+          ownerTaskId: this.subagents?.ownerTaskId(sessionId),
           revision,
           configuration,
           from: target.from,
@@ -2433,7 +2436,6 @@ export class DurableAgentHost implements AgentProtocol {
     return this.admit(parsed.sessionId, 'command', async () => {
       await this.syncSession(parsed.sessionId, true, { retireObsolete: false });
       const removed = await this.store.listTurnMessages(parsed.sessionId, parsed.turnId);
-      const owned = (await this.store.subagents?.list(parsed.sessionId)) ?? [];
       const affectedParents = new Set(removed.map((row) => row.parentId ?? null));
       this.attachmentGenerations.set(parsed.sessionId, null);
       const result = await this.store.deleteTurn(parsed).finally(() => {
@@ -2444,19 +2446,7 @@ export class DurableAgentHost implements AgentProtocol {
       if (result.status === 'turn-not-found')
         fail('MESSAGE_NOT_FOUND', 'The turn no longer exists.');
       if (result.status === 'turn-unsettled') fail('SESSION_BUSY', 'The turn has not settled.');
-      const removedIds = new Set(result.deletedMessageIds);
-      for (const task of owned) {
-        if (task.runs.some((run) => removedIds.has(run.originId))) {
-          for (const lane of await this.sessionLanes(task.id)) {
-            if (await this.conversations.hasConversation(lane))
-              await this.conversations.abort(lane);
-          }
-          await this.detachConversation(task.id);
-          this.background.clearSession(task.id);
-          this.setStatus(task.id, null);
-        }
-      }
-      if (owned.length) this.subagents?.historyChanged(parsed.sessionId);
+      this.subagents?.forget(parsed.sessionId, new Set(result.deletedMessageIds));
       for (const parentId of affectedParents)
         await this.refreshBranchSiblings(parsed.sessionId, parentId);
       // The Cherry transaction invalidated the old revision. Retire the copies when reused.
@@ -2529,6 +2519,7 @@ export class DurableAgentHost implements AgentProtocol {
       await this.conversations.drainUsage();
       if (!(await this.store.deleteSession(sessionId)))
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
+      this.subagents?.forget(sessionId);
       this.attachmentGenerations.delete(sessionId);
       this.recoveryFailures.delete(sessionId);
       this.forksToName.delete(sessionId);
@@ -3011,6 +3002,7 @@ export class DurableAgentHost implements AgentProtocol {
       runtime: this.conversations,
       runtimeTools: this.ports.runtimeTools,
       store: this.store,
+      inheritedTask: (id) => this.subagents?.get(id),
       systemCapabilities: this.ports.tools,
       webTools: this.ports.webTools ? () => this.ports.webTools!() : undefined,
       ...(this.ports.skills ? { skills: this.ports.skills } : {}),
@@ -3720,7 +3712,7 @@ export class DurableAgentHost implements AgentProtocol {
       async () => {
         const state: LiveSession = {
           lane,
-          parentSessionId: (await this.subagents?.get(lane.sessionId))?.parentId,
+          parentSessionId: (await this.store.subagents?.parentId(lane.sessionId)) ?? undefined,
           waiters: new Set(),
           users: new Set(),
           queuedAssistants: new Set(),
@@ -4516,7 +4508,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.recordTurnState({ sessionId, turnId: status.turnId }, status.status);
     if (status) this.statuses.set(sessionId, Object.freeze(status));
     else this.statuses.delete(sessionId);
-    this.subagents?.wake();
+    this.subagents?.wake(sessionId);
     for (const listener of [
       ...(this.statusListeners.get(sessionId) ?? []),
       ...this.allStatusListeners,
@@ -4611,7 +4603,7 @@ export class DurableAgentHost implements AgentProtocol {
           async () => {
             controller.signal.throwIfAborted();
             if (kind === 'turn' || kind === 'compaction') {
-              const child = this.subagents && (await this.subagents.get(sessionId));
+              const child = await this.store.subagents?.parentId(sessionId);
               controller.signal.throwIfAborted();
               this.startSessionExecution(sessionId, child ? 'subagent' : kind);
             }

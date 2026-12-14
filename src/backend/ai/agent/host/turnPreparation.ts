@@ -119,7 +119,8 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'subagents' | 'getMessage'>>;
+    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>>;
+  inheritedTask?(id: string): { fork: boolean; parentId: string; originId: string } | undefined;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
 };
@@ -231,12 +232,12 @@ export type TurnScope = {
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
 async function withInheritedHistory(
-  store: TurnPreparationDependencies['store'],
+  { store, inheritedTask }: TurnPreparationDependencies,
   sessionId: string,
   own: StoredRuntimeTurnContext,
   signal: AbortSignal,
 ): Promise<StoredRuntimeTurnContext> {
-  const task = await store.subagents?.get(sessionId);
+  const task = inheritedTask?.(sessionId);
   if (!task?.fork) return own;
   const origin = await store.getMessage?.(task.parentId, task.originId);
   if (!origin?.parentId) fail('MESSAGE_NOT_FOUND', 'Missing delegation question.');
@@ -282,7 +283,7 @@ export async function prepareTurn(
     configuredAgent,
     runtimeContextCheckpoint
       ? storedTurnContext
-      : await withInheritedHistory(dependencies.store, sessionId, storedTurnContext, signal),
+      : await withInheritedHistory(dependencies, sessionId, storedTurnContext, signal),
     runtimeContextCheckpoint,
     documentParserMode,
     signal,
@@ -422,7 +423,7 @@ export async function prepareInitialTurn(
     parsed,
     session,
     configuredAgent,
-    await withInheritedHistory(dependencies.store, parsed.sessionId, emptyContext, signal),
+    await withInheritedHistory(dependencies, parsed.sessionId, emptyContext, signal),
     null,
     documentParserMode,
     signal,

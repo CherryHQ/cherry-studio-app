@@ -1313,6 +1313,24 @@ describe('Subagent tools', () => {
     };
   }
 
+  async function reopenChild(host: DurableAgentHost, sessionId: string, answerId: string) {
+    await host.suspend();
+    expect(await host.subagents!.activity(sessionId)).toEqual([]);
+    const attached = deferred<void>();
+    const unsubscribe = host.subagents!.subscribe(() => {
+      void host.subagents!.activity(sessionId).then((tasks) => {
+        if (tasks.some((item) => item.answerId === answerId && item.state === 'running'))
+          attached.resolve();
+      });
+    });
+    try {
+      await host.resumeSuspended();
+      await attached.promise;
+    } finally {
+      unsubscribe();
+    }
+  }
+
   test('new and continued child work uses the workspace captured by each parent answer', async () => {
     const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
     const chat = delegatedChat(steps);
@@ -1349,44 +1367,124 @@ describe('Subagent tools', () => {
         { state: 'completed' },
         { state: 'completed' },
       ]);
+      await host.quiesce();
       await host.deleteTurn({ sessionId, turnId: followUp.turnId });
-      expect(await host.subagents!.activity(sessionId)).toMatchObject([{ state: 'completed' }]);
+      expect(await harness.store.listMessages(child!.id)).toHaveLength(4);
+      expect(await chat.runtime.hasConversation({ sessionId: child!.id, slot: 0 })).toBe(true);
+      await host.deleteSession({ sessionId });
+      expect(await harness.store.getSession(child!.id)).toBeNull();
       expect(await chat.runtime.hasConversation({ sessionId: child!.id, slot: 0 })).toBe(false);
     } finally {
       await chat.close();
     }
   });
 
-  test('stopping a parent cancels a child still discovering tools', async () => {
-    const chat = delegatedChat([[delegate]]);
-    const { host, sessionId, ports } = chat;
-    const discovery = deferred<AbortSignal>();
-    const unblock = deferred<void>();
-    let count = 0;
-    ports.runtimeTools = {
-      resolve: async (_id, _warn, signal) => {
-        if (++count === 2) {
-          discovery.resolve(signal!);
-          await unblock.promise;
-        }
-        return { tools: [], pluginGuides: [] };
-      },
-    };
+  test('a continued child recovers its own pending question and stops with its new parent turn', async () => {
+    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const chat = delegatedChat(steps);
+    const { host, sessionId, harness, ports, background } = chat;
+    ports.tools = { getTools: async ({ askUser }) => [createAskUserQuestionTool(askUser)] };
+    const waiting = deferred<void>();
+    const stop = host.subscribeSessionStatuses(() => {
+      if (
+        background.startTurn.mock.results.some(
+          (entry) => entry.value?.awaitApproval.mock.calls.length,
+        )
+      )
+        waiting.resolve();
+    });
     try {
       await host.initialize();
+      const first = chat.completed();
       await chat.start();
-      const signal = await discovery.promise;
-      await host.cancelTurn({ sessionId, turnId: host.getSessionStatus(sessionId)!.turnId });
-      expect(signal.aborted).toBe(true);
-      expect(chat.state.requests).toHaveLength(1);
+      await first;
+      await host.quiesce();
+      const [child] = await host.subagents!.activity(sessionId);
+      steps.push(
+        [{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }],
+        [
+          {
+            name: 'ask_user_question',
+            arguments: {
+              questions: [
+                {
+                  id: 'format',
+                  question: 'Which format?',
+                  selection: 'single',
+                  options: [{ id: 'text', label: 'Text' }],
+                },
+              ],
+            },
+          },
+        ],
+      );
+      const followUp = await host.submitMessage(chat.input());
+      await waiting.promise;
+      const follow = (await host.subagents!.activity(sessionId)).at(-1)!;
+      expect(follow.state).toBe('running');
+      await reopenChild(host, sessionId, follow.answerId);
+      expect(await harness.store.listMessages(child!.id)).toHaveLength(4);
+      const done = chat.completed();
+      await host.cancelTurn({ sessionId, turnId: followUp.turnId });
+      await done;
+      await host.quiesce();
+      expect(await harness.store.getMessage(child!.id, follow.answerId)).toMatchObject({
+        status: 'cancelled',
+      });
     } finally {
-      unblock.resolve();
+      stop();
       await chat.close();
     }
   });
 
+  test.each(['cancel', 'reopen'])(
+    '%s a parent while the child is still discovering tools',
+    async (action) => {
+      const chat = delegatedChat([[delegate]]);
+      const { host, sessionId, ports } = chat;
+      const discovery = deferred<AbortSignal>();
+      const unblock = deferred<void>();
+      let count = 0;
+      ports.runtimeTools = {
+        resolve: async (_id, _warn, signal) => {
+          if (++count === 2) {
+            discovery.resolve(signal!);
+            signal!.addEventListener('abort', () => unblock.resolve(), { once: true });
+            await unblock.promise;
+          }
+          return { tools: [], pluginGuides: [] };
+        },
+      };
+      try {
+        await host.initialize();
+        await chat.start();
+        const signal = await discovery.promise;
+        if (action === 'reopen') {
+          const [child] = await host.subagents!.activity(sessionId);
+          expect(child).toMatchObject({ state: 'queued', hasAnswer: false });
+          await host.suspend();
+          const done = chat.completed();
+          await host.resumeSuspended();
+          await done;
+          expect(await chat.harness.store.subagents.list(sessionId)).toHaveLength(1);
+          expect(await chat.harness.store.getMessage(child!.id, child!.answerId)).toMatchObject({
+            status: 'success',
+          });
+          return;
+        }
+        await host.cancelTurn({ sessionId, turnId: host.getSessionStatus(sessionId)!.turnId });
+        expect(signal.aborted).toBe(true);
+        expect(chat.state.requests).toHaveLength(1);
+      } finally {
+        unblock.resolve();
+        await chat.close();
+      }
+    },
+  );
+
   test.each([
     ['awaiting-input', 'respond'],
+    ['awaiting-input', 'reopen'],
     ['awaiting-approval', 'respond'],
     ['awaiting-input', 'stop'],
     ['awaiting-approval', 'stop'],
@@ -1451,6 +1549,22 @@ describe('Subagent tools', () => {
         expect(host.getSessionStatus(sessionId)?.status).toBe(status);
         expect(leases).toBe(0);
         const [child] = await host.subagents!.activity(sessionId);
+        if (action === 'reopen') {
+          const sessions = await chat.state.storage.scanConversations(
+            {},
+            10,
+            undefined,
+            BACKGROUND_CONTEXT,
+          );
+          expect(sessions.items).toHaveLength(2);
+          expect(sessions.items[1]!.owner).toMatchObject({
+            conversationId: sessions.items[0]!.id,
+            taskId: expect.any(Number),
+          });
+          await reopenChild(host, sessionId, child!.answerId);
+          expect(await chat.harness.store.listMessages(child!.id)).toHaveLength(2);
+          expect(await chat.harness.store.subagents.list(sessionId)).toHaveLength(1);
+        }
         if (action === 'stop') {
           await host.subagents!.stopTask(sessionId, child!.id, child!.answerId);
           await done;
@@ -1524,12 +1638,11 @@ describe('Subagent tools', () => {
         { name: 'subagent', arguments: { description: 'Check dates', prompt: 'Review dates' } },
       ],
     ]);
-    state.ports.subagent = jest.fn(async (_identity, callId: string) => ({
+    state.ports.subagent = jest.fn(async (_identity, { callId }: { callId: string }) => ({
       id: callId,
       parentId: lane.sessionId,
       originId: 'answer-delegate',
       callId,
-      createdAt: 1,
       description: 'Compare notes',
       modelId: 'mock::mock' as const,
       fork: false,
@@ -1542,7 +1655,6 @@ describe('Subagent tools', () => {
           answerId: 'a',
           prompt: 'Private prompt',
           state: 'completed' as const,
-          createdAt: 1,
         },
       ],
       report: callId === 'call-1-0' ? 'Found notes' : 'Checked dates',
@@ -1561,7 +1673,7 @@ describe('Subagent tools', () => {
       await submitAndWait(runtime, input('delegate'));
       expect(state.ports.subagent).toHaveBeenCalledWith(
         expect.objectContaining({ turnId: 'turn-delegate' }),
-        'call-1-0',
+        expect.objectContaining({ callId: 'call-1-0', taskId: expect.any(Number) }),
         expect.objectContaining({ action: 'start', fork: false }),
         expect.anything(),
       );

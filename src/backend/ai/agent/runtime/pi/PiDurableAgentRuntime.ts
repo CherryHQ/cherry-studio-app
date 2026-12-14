@@ -28,6 +28,7 @@ import {
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { createFitImagesExtension } from '@earendil-works/pi-durable/images/fit';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
 import type { AgentUserAnswers } from '@/shared/contracts/agent';
@@ -625,6 +626,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       runtime.ensureConversation({
         sessionId: key,
         revision: seed.revision,
+        ownerTaskId: seed.ownerTaskId as TaskId | undefined,
         agent,
         options: configuration.options,
         configuration: serializePiConfiguration(configuration),
@@ -659,6 +661,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       runtime.forkConversation(fromKey, {
         sessionId: laneKey(seed.lane),
         revision: seed.revision,
+        ownerTaskId: seed.ownerTaskId as TaskId | undefined,
         agent: { ...agent, compaction: agent.compaction ?? null },
         options: configuration.options,
         configuration: serializePiConfiguration(configuration),
@@ -1316,7 +1319,23 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           const identity = await this.taskIdentity(lane, api, context);
           const ports = this.requirePorts();
           await ports.assertExecutionAllowed(identity, signal);
-          const result = await ports.subagent!(identity, api.callId, command, signal);
+          // A replay can land on either side of the Cherry message reservation.
+          // The memo belongs to this Pi task, even if a provider reuses a tool call ID.
+          const ids = await api.memo(
+            'cherry.subagent',
+            {
+              sessionId: 'id' in command ? command.id : uuid(),
+              userId: uuid(),
+              answerId: uuid(),
+            },
+            context,
+          );
+          const result = await ports.subagent!(
+            identity,
+            { ...ids, taskId: api.taskId, callId: api.callId },
+            command,
+            signal,
+          );
           const artifacts =
             !Array.isArray(result) &&
             command.action !== 'stop' &&
