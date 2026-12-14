@@ -44,8 +44,6 @@ const legacyUiAllowlist = {
       'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx',
       'src/frontend/features/chat/components/ConversationInteractionDock/InteractionDockPrimitives.tsx',
       'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx',
-      // Clip to measured height until the panel settles open or finishes closing and unmounts.
-      'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
     ],
     'no-native-deps-array': [],
     'no-numeric-border-radius': [
@@ -197,6 +195,13 @@ const symbolImportRestrictions = [
 ];
 
 const productSymbolImportRestrictions = [
+  {
+    packageName: 'react-native-reanimated',
+    importName: 'useReducedMotion',
+    exemptFiles: [],
+    message:
+      "Use useLiveReducedMotion or useAmbientMotion from '@cherrystudio/ui/motion-preferences'.",
+  },
   {
     packageName: 'expo-image',
     importName: 'Image',

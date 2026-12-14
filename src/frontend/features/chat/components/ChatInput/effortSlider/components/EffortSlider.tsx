@@ -1,8 +1,8 @@
 import { haptics } from '@cherrystudio/ui/haptics';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { memo, useCallback, useState } from 'react';
 import { type AccessibilityActionEvent, type LayoutChangeEvent, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { useReducedMotion } from 'react-native-reanimated';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
@@ -49,7 +49,7 @@ export const EffortSlider = memo(function EffortSlider({
   accessibilityLabel,
   testID,
 }: EffortSliderProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   // 0 until the first onLayout lands: with travelDistance 0 the thumb/fill
   // would paint at the left edge, then teleport once measured — hide the
   // track for those frames (the panel's fade-in covers the gap).

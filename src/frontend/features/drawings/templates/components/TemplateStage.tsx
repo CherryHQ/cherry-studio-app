@@ -1,6 +1,7 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Button, Image } from '@cherrystudio/ui/components';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -14,7 +15,6 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -80,7 +80,7 @@ export function TemplateStage({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { height: screenHeight, width: screenWidth } = useWindowDimensions();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const { clearAttachments } = useComposerActions();
   const [category, setCategory] = useState<Category>('all');
   const [listStart] = useState(() =>

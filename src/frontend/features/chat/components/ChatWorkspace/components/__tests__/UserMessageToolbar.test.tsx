@@ -8,7 +8,7 @@ import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
-jest.mock('../ActionIconMorph', () => ({ ActionIconMorph: () => null }));
+jest.mock('@cherrystudio/ui/motion', () => ({ MorphSlot: () => null }));
 
 jest.mock('../../translation/MessageTranslationProvider', () => ({
   useMessageTranslationStore: () => null,
@@ -112,7 +112,7 @@ describe('UserMessageToolbar', () => {
     const updatedCopy = renderer!.root.findByProps({ testID: 'user-message-copy' });
     expect(updatedCopy.props.accessibilityLabel).toBe('chat.messageActions.copied');
     expect(updatedCopy.props.icon.props).toMatchObject({
-      iconKey: 'copied',
+      slotKey: 'copied',
       children: { props: { className: 'text-success' } },
     });
   });

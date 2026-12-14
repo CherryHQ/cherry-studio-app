@@ -101,6 +101,7 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Timing curves for progress, arrivals, morphs, and sheets | `easing` |
 | Springs for presses, morphs, snap targets, and gentle entrances | `spring` |
 | Timing presets for micro-state swaps, fades, and transitions | `duration` |
+| Standard and fast entrances, fast exits, and row reflow with system Reduce Motion | `fadeEnter`, `fadeFastEnter`, `fadeExit`, `rowLayoutTransition` |
 | Press-in scale, timing, and spring recovery | `pressMotion` |
 | Pulse and shimmer timing for active progress | `ambientMotion` |
 | Timing and easing for continuous glyph highlights | `shimmerTextMotion` |
@@ -138,6 +139,8 @@ and success, warning, or error for a confirmed outcome.
   Canvas code can still use `useImage` and `ImageRef`.
 - Use `BlurBackdrop`, `ProgressiveBlur`, or `EdgeScrim` from `@cherrystudio/ui/materials` for blur
   and gradients. ESLint flags direct imports from `expo-blur` and `expo-linear-gradient`.
+- Read live motion preferences through `@cherrystudio/ui/motion-preferences`. ESLint blocks
+  direct imports of Reanimated's startup snapshot `useReducedMotion` in product code.
 - `cherry-ui/no-arbitrary-spacing-radius` checks literal classes and static template text in
   `className` and `cn(...)`. Use the [spacing and radius scales](../../DESIGN.md#shape-and-spacing)
   (for example, `p-2.5` and `rounded-3xl`) and [Layout](#layout) for page gutters and card padding.

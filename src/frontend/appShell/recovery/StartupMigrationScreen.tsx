@@ -1,11 +1,12 @@
 import { Image } from '@cherrystudio/ui/components';
 import { ambientMotion, duration, easing } from '@cherrystudio/ui/motion';
+import { useAmbientMotion, useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { use, useEffect } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
@@ -114,13 +115,13 @@ function MigrationProgressIndicator({
 }
 
 function IndeterminateProgressBar({ label }: { label: string }) {
-  const reducedMotion = Boolean(useReducedMotion());
+  const canAnimate = useAmbientMotion(true);
   const offset = useSharedValue(
-    reducedMotion ? REDUCED_MOTION_PILL_OFFSET : -INDETERMINATE_PILL_WIDTH,
+    canAnimate ? -INDETERMINATE_PILL_WIDTH : REDUCED_MOTION_PILL_OFFSET,
   );
 
   useEffect(() => {
-    if (reducedMotion) {
+    if (!canAnimate) {
       cancelAnimation(offset);
       offset.value = REDUCED_MOTION_PILL_OFFSET;
       return;
@@ -134,12 +135,14 @@ function IndeterminateProgressBar({ label }: { label: string }) {
       }),
       -1,
       false,
+      undefined,
+      ReduceMotion.Never,
     );
     return () => cancelAnimation(offset);
-  }, [offset, reducedMotion]);
+  }, [canAnimate, offset]);
 
   const pillStyle = useAnimatedStyle(() => ({
-    opacity: reducedMotion ? 0.72 : 1,
+    opacity: canAnimate ? 1 : 0.72,
     transform: [{ translateX: offset.value }],
   }));
 
@@ -159,7 +162,7 @@ function IndeterminateProgressBar({ label }: { label: string }) {
 }
 
 function DeterminateProgressBar({ percent, title }: { percent: number; title: string }) {
-  const reducedMotion = Boolean(useReducedMotion());
+  const reducedMotion = useLiveReducedMotion();
   const offset = useSharedValue(-PROGRESS_TRACK_WIDTH * (1 - percent / 100));
 
   useEffect(() => {
@@ -172,6 +175,7 @@ function DeterminateProgressBar({ percent, title }: { percent: number; title: st
     offset.value = withTiming(targetOffset, {
       duration: duration.instant,
       easing: easing.linear,
+      reduceMotion: ReduceMotion.Never,
     });
   }, [offset, percent, reducedMotion]);
 

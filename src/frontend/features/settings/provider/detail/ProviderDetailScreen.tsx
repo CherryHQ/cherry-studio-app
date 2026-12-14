@@ -1,13 +1,13 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState } from '@cherrystudio/ui/components';
-import { duration } from '@cherrystudio/ui/motion';
+import { fadeFastEnter } from '@cherrystudio/ui/motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { readProviderSetupReturnTo } from '@/frontend/appShell/navigation';
@@ -45,8 +45,6 @@ import { useProviderAutoSync } from './hooks/useProviderAutoSync';
 import { useProviderDetailConfiguration } from './hooks/useProviderDetailConfiguration';
 import { useProviderDetailSettings } from './hooks/useProviderDetailSettings';
 import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
-
-const modelListEntering = FadeIn.duration(duration.fast).reduceMotion(ReduceMotion.System);
 
 export default function ProviderDetailSettingsScreen() {
   const { autoEnable, openSync, presetId, providerId, providerName, returnTo } =
@@ -381,7 +379,7 @@ function ProviderDetailSettings({
       <ModelRegistryGate>
         <Animated.View
           className="flex-1"
-          entering={modelListEntering}
+          entering={fadeFastEnter}
           key={isSyncMode ? 'sync' : 'models'}
         >
           {isSyncMode ? (

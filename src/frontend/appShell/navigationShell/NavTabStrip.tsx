@@ -1,6 +1,12 @@
 import { Surface } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { duration, easing } from '@cherrystudio/ui/motion';
+import {
+  duration,
+  easing,
+  fadeFastEnter,
+  fadeExit,
+  rowLayoutTransition,
+} from '@cherrystudio/ui/motion';
 import { type RefObject, useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,9 +21,6 @@ import {
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   type EntryExitAnimationFunction,
-  FadeIn,
-  FadeOut,
-  LinearTransition,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -42,9 +45,6 @@ export const navChromeTimingConfig = {
   reduceMotion: ReduceMotion.System,
 } as const;
 
-export const navTabLayout = LinearTransition.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
 // Motion: drop preview enters from subtle scale (0.94 -> 1) + fade rather than scale(0).
 export const navPreviewEnter: EntryExitAnimationFunction = () => {
   'worklet';
@@ -56,12 +56,6 @@ export const navPreviewEnter: EntryExitAnimationFunction = () => {
     },
   };
 };
-const navPillEnter = FadeIn.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
-const navPillExit = FadeOut.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
 
 const HORIZONTAL_PRESS_IN_TIMING = {
   duration: 100,
@@ -151,8 +145,8 @@ export function NavDragStatusPill({
   return (
     <Animated.View
       className={containerClassName}
-      entering={navPillEnter}
-      exiting={navPillExit}
+      entering={fadeFastEnter}
+      exiting={fadeExit}
       pointerEvents="none"
       style={style}
     >
@@ -503,7 +497,7 @@ export function NavTabStrip({
         const isActive = !detached && activeDockTab === tabId;
         const label = t(getNavTitleKey(tabId));
         const handlePress = () => onSelectDestination(tabId);
-        const slotLayoutTransition = dragState && !detached ? navTabLayout : undefined;
+        const slotLayoutTransition = dragState && !detached ? rowLayoutTransition : undefined;
 
         if (!detached && tabId === preview.previewTabId && dragState?.source === 'more') {
           return (
@@ -511,7 +505,7 @@ export function NavTabStrip({
               key={tabId}
               className={itemWrapperClassName}
               entering={navPreviewEnter}
-              layout={navTabLayout}
+              layout={rowLayoutTransition}
               testID={`${testIDPrefix}-preview-${tabId}`}
             >
               {isHorizontal ? (

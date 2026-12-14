@@ -2,8 +2,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useLogoDrawProgress } from '../useLogoDrawProgress';
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 jest.mock('react-native-reanimated', () => ({
-  useReducedMotion: () => false,
   cancelAnimation: jest.fn(),
   Easing: { bezier: () => 'bezier' },
   useAnimatedReaction: jest.fn(),
