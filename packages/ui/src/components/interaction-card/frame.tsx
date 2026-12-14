@@ -2,13 +2,74 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CardContainer } from '../../layout/card-container';
 import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { BackgroundPressExclusion } from '../background-press';
+import { Skeleton } from '../skeleton';
+import { Typography } from '../typography';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const MIN_SHEET_HEIGHT = 240;
+
+// Keep the title and action reachable while a long form scrolls inside the chat.
+export function InlineCard({
+  busy = false,
+  children,
+  title,
+  footer,
+  loadingLabel,
+}: PropsWithChildren<{
+  busy?: boolean;
+  title?: string;
+  footer?: ReactNode;
+  loadingLabel?: string;
+}>) {
+  const { height } = useWindowDimensions();
+  const { top, bottom } = useSafeAreaInsets();
+  const maxHeight = Math.max(120, Math.min(560, Math.round((height - top - bottom) / 2)));
+  return (
+    <CardContainer bordered className="gap-3">
+      {loadingLabel ? (
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={loadingLabel}
+          accessibilityState={{ busy: true }}
+          className="justify-between gap-3"
+          style={{ minHeight: Math.min(maxHeight, 180) }}
+        >
+          <Typography.Description>{loadingLabel}</Typography.Description>
+          <Skeleton className="h-4 w-2/3 rounded-md" />
+          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-4 w-1/2 rounded-md" />
+        </View>
+      ) : (
+        <>
+          <Typography.Heading>{title}</Typography.Heading>
+          <ScrollView
+            nestedScrollEnabled
+            alwaysBounceVertical={false}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            style={{ maxHeight }}
+          >
+            <View
+              pointerEvents={busy ? 'none' : 'auto'}
+              accessibilityElementsHidden={busy}
+              importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
+            >
+              {children}
+            </View>
+          </ScrollView>
+          {busy ? <Skeleton className="h-4 w-2/3 rounded-md" /> : null}
+          {footer}
+        </>
+      )}
+    </CardContainer>
+  );
+}
 
 export function InteractionCardRoot({
   avoidKeyboard = true,

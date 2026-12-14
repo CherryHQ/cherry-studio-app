@@ -404,6 +404,43 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
+  test('keeps streaming source out of native Markdown until the card is ready', () => {
+    const renderBlock = Object.assign(
+      jest.fn(({ fallback, isStreaming }) => (isStreaming ? fallback : <>Card</>)),
+      { streamingFallback: <>Preparing</> },
+    );
+    const make = (markdown: string) => (
+      <MarkdownText
+        fontSizeStep={0}
+        markdown={markdown}
+        isStreaming
+        onLinkPress={jest.fn()}
+        blockRenderers={{ 'openui-lang': renderBlock }}
+      />
+    );
+    const renderer = render(make('Intro\n~~~openui-lang\n$days = 2'));
+    expect(renderer.root.findAllByType('StreamdownText').map((n) => n.props.markdown)).toEqual([
+      'Intro\n',
+    ]);
+    expect(JSON.stringify(renderer.toJSON())).toContain('Preparing');
+    expect(renderBlock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blockKey: 'block:openui-lang:0',
+        source: '$days = 2',
+        isStreaming: true,
+      }),
+    );
+    act(() => renderer.update(make('Intro\n~~~openui-lang\n$days = 2\n~~~\nAfter')));
+    expect(renderBlock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: '$days = 2\n', isStreaming: false }),
+    );
+    expect(renderer.root.findAllByType('StreamdownText').map((n) => n.props.markdown)).toEqual([
+      'Intro\n',
+      'After',
+    ]);
+    act(() => renderer.unmount());
+  });
+
   test('passes the registered renderer its own native fallback and leaves unknown fences alone', () => {
     const first = '```constructor\nexample\n```\n';
     const second = '~~~OpenUI-Lang\nunknown()\n~~~';
@@ -416,7 +453,9 @@ describe('MarkdownText', () => {
         blockRenderers={{ 'openui-lang': renderBlock }}
       />,
     );
-    expect(renderBlock).toHaveBeenCalledWith(expect.objectContaining({ source: 'unknown()\n' }));
+    expect(renderBlock).toHaveBeenCalledWith(
+      expect.objectContaining({ blockKey: 'block:openui-lang:0', source: 'unknown()\n' }),
+    );
     expect(
       renderer.root.findAllByType('EnrichedMarkdownText').map((text) => text.props.markdown),
     ).toEqual([first, second]);
