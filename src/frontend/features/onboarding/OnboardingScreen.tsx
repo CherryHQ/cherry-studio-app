@@ -1,4 +1,4 @@
-import { Button, FirstUse, Typography, useToast } from '@cherrystudio/ui/components';
+import { FirstUse, useToast } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
@@ -15,20 +15,11 @@ import { usePreference } from '@/frontend/data';
 
 import { OnboardingPage } from './components/OnboardingPage';
 import { OnboardingPrivacyRow } from './setup/OnboardingPrivacyRow';
-import { type OnboardingStatus, useOnboardingProgress } from './setup/useOnboardingProgress';
+import { useOnboardingProgress } from './setup/useOnboardingProgress';
 
-type OnboardingStep = 'welcome' | 'login';
 type PendingAction = 'sign-in' | 'sso' | 'inspect' | 'byok' | 'skip' | 'continue';
 
-const LOGIN_RESUMABLE_STATUSES = new Set<OnboardingStatus>([
-  'privacy',
-  'login',
-  'permissions',
-  'notifications',
-  'pending',
-]);
-
-/** Two-step first-use setup: welcome + inline privacy, then account sign-in or BYOK provider. */
+/** Single-screen first-use setup: hero login with inline privacy consent, BYOK provider, private deployment, or skip. */
 export function OnboardingScreen() {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -50,27 +41,16 @@ export function OnboardingScreen() {
   const done = progress.status === 'completed' || progress.status === 'skipped';
   const busy = progress.isSaving || privacy.isSaving || formBusy || pendingAction !== null;
 
-  const [step, setStep] = useState<OnboardingStep>(() =>
-    !privacyPending && LOGIN_RESUMABLE_STATUSES.has(progress.status) ? 'login' : 'welcome',
-  );
-  const [seenPrivacyPending, setSeenPrivacyPending] = useState(privacyPending);
-  if (seenPrivacyPending !== privacyPending) {
-    setSeenPrivacyPending(privacyPending);
-    if (!seenPrivacyPending && privacyPending && step !== 'welcome') setStep('welcome');
-  }
-
   const { advance, saveFailed, status } = progress;
   useFocusEffect(
     useCallback(() => {
-      if (!done && step === 'login' && !privacyPending && restored && !busy && !saveFailed) {
+      if (!done && !privacyPending && restored && !busy && !saveFailed) {
         void advance('completed');
       }
-    }, [advance, busy, done, privacyPending, restored, saveFailed, step]),
+    }, [advance, busy, done, privacyPending, restored, saveFailed]),
   );
 
   if (done) return <Redirect href="/" />;
-
-  const isWelcome = step === 'welcome';
 
   const commitPrivacyChoice = async () => {
     if (!privacyPending) return true;
@@ -147,14 +127,23 @@ export function OnboardingScreen() {
     </FirstUse.Button>
   );
 
-  const switchMethodButton = (
-    <FirstUse.QuietAction
-      disabled={busy || restored}
-      onPress={form.switchMethod}
-      testID="onboarding-private-login"
-    >
-      {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
-    </FirstUse.QuietAction>
+  const quietActions = (
+    <FirstUse.QuietActions
+      actions={[
+        {
+          disabled: busy || restored,
+          label: t(isPrivate ? 'account.login.cloud' : 'account.login.private'),
+          onPress: form.switchMethod,
+          testID: 'onboarding-private-login',
+        },
+        {
+          disabled: busy,
+          label: t('onboarding.skipSetup'),
+          onPress: () => void handleSkip(),
+          testID: 'onboarding-skip',
+        },
+      ]}
+    />
   );
 
   const loginFooter = restored ? (
@@ -182,7 +171,7 @@ export function OnboardingScreen() {
       ) : (
         signInButton('primary')
       )}
-      {switchMethodButton}
+      {quietActions}
     </>
   ) : isPrivate ? (
     <>
@@ -194,7 +183,7 @@ export function OnboardingScreen() {
       >
         {t('account.login.continue')}
       </FirstUse.Button>
-      {switchMethodButton}
+      {quietActions}
     </>
   ) : (
     <>
@@ -208,81 +197,42 @@ export function OnboardingScreen() {
       >
         {t('onboarding.account.useOwnProvider')}
       </FirstUse.Button>
-      {switchMethodButton}
+      {quietActions}
     </>
   );
-
-  const handleBack =
-    isWelcome || busy || restored
-      ? undefined
-      : isPrivate
-        ? form.switchMethod
-        : privacyPending
-          ? () => setStep('welcome')
-          : undefined;
 
   return (
     <OnboardingPage
       description={
-        isWelcome
-          ? t('onboarding.intro.description')
-          : !isPrivate
-            ? t('account.login.description')
-            : server
-              ? undefined
-              : t('account.login.privateDescription')
+        isPrivate
+          ? server
+            ? undefined
+            : t('account.login.privateDescription')
+          : t('onboarding.intro.description')
       }
       footer={
-        isWelcome ? (
-          <>
+        <>
+          {privacyPending ? (
             <OnboardingPrivacyRow
               checked={privacyAccepted}
               disabled={busy}
               onToggle={() => setPrivacyAccepted((value) => !value)}
             />
-            <FirstUse.Button
-              loading={busy}
-              onPress={() => setStep('login')}
-              testID="onboarding-start"
-            >
-              {t('onboarding.intro.start')}
-            </FirstUse.Button>
-          </>
-        ) : (
-          loginFooter
-        )
+          ) : null}
+          {loginFooter}
+        </>
       }
-      headerAction={
-        !isWelcome && !restored ? (
-          <Button
-            disabled={busy}
-            loading={pendingAction === 'skip'}
-            onPress={() => void handleSkip()}
-            size="sm"
-            testID="onboarding-skip"
-            variant="ghost"
-          >
-            {t('onboarding.skipSetup')}
-          </Button>
-        ) : undefined
-      }
-      onBack={handleBack}
-      testID={isWelcome ? 'onboarding-welcome' : 'onboarding-account'}
-      title={
-        isWelcome
-          ? t('onboarding.welcome.title')
-          : t(isPrivate ? 'account.login.private' : 'onboarding.account.title')
-      }
-      variant={isWelcome ? 'welcome' : 'step'}
+      onBack={!busy && !restored && isPrivate ? form.switchMethod : undefined}
+      testID="onboarding-account"
+      title={isPrivate ? t('account.login.private') : t('onboarding.welcome.title')}
+      variant={isPrivate ? 'step' : 'welcome'}
     >
-      {isWelcome ? null : isPrivate ? (
+      {isPrivate ? (
         <ContentStack gap="group">
           <PrivateServerChip form={form} />
           <AccountSignInFields form={form} onSubmit={() => void signIn()} />
         </ContentStack>
-      ) : (
-        <Typography.Description>{t('onboarding.account.sdkHint')}</Typography.Description>
-      )}
+      ) : null}
     </OnboardingPage>
   );
 }

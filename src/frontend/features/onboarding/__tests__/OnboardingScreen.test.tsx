@@ -79,47 +79,37 @@ jest.mock('@cherrystudio/ui/components', () => {
         },
         children,
       ),
-    QuietAction: ({
-      children,
-      disabled,
-      onPress,
-      testID,
+    QuietActions: ({
+      actions,
     }: {
-      children?: ReactNode;
-      disabled?: boolean;
-      onPress?: () => void;
-      testID?: string;
+      actions: readonly {
+        disabled?: boolean;
+        label: string;
+        onPress: () => void;
+        testID?: string;
+      }[];
     }) =>
       createElement(
-        'OnboardingQuietAction',
-        { disabled: Boolean(disabled), onPress, testID },
-        children,
+        'OnboardingQuietActions',
+        null,
+        actions.map((action) =>
+          createElement(
+            'OnboardingQuietAction',
+            {
+              disabled: Boolean(action.disabled),
+              key: action.testID ?? action.label,
+              onPress: action.onPress,
+              testID: action.testID,
+            },
+            action.label,
+          ),
+        ),
       ),
   };
 
   return {
-    Button: ({
-      children,
-      disabled,
-      loading,
-      onPress,
-      testID,
-    }: {
-      children?: ReactNode;
-      disabled?: boolean;
-      loading?: boolean;
-      onPress?: () => void;
-      testID?: string;
-    }) =>
-      createElement(
-        'Button',
-        { disabled: Boolean(disabled || loading), onPress, testID },
-        children,
-      ),
     FirstUse,
     Typography: {
-      Description: ({ children }: { children?: ReactNode }) =>
-        createElement('TypographyDescription', null, children),
       Span: ({ children, ...props }: { children?: ReactNode }) =>
         createElement('TypographySpan', props, children),
     },
@@ -221,7 +211,7 @@ jest.mock('../components/OnboardingPage', () => ({
       .requireActual<typeof import('react')>('react')
       .createElement(
         'OnboardingPage',
-        { description, onBack, testID, title, variant },
+        { description, headerAction, onBack, testID, title, variant },
         headerAction,
         children,
         footer,
@@ -320,20 +310,19 @@ beforeEach(() => {
   });
 });
 
-it('shows inline privacy checked by default on welcome and does not persist on Start', async () => {
+it('shows hero login with inline privacy checked by default without persisting on mount', async () => {
   const { client, renderer, unmount } = await renderScreen();
-  const page = findByTestId(renderer.root, 'onboarding-welcome');
+  const page = findByTestId(renderer.root, 'onboarding-account');
   expect(page.props.variant).toBe('welcome');
+  expect(page.props.headerAction).toBeUndefined();
   expect(findByTestId(renderer.root, 'onboarding-analytics').props.accessibilityState).toEqual({
     checked: true,
     disabled: false,
   });
-
-  await act(async () => {
-    findByTestId(renderer.root, 'onboarding-start').props.onPress();
-  });
-
-  expect(hasTestId(renderer.root, 'onboarding-account')).toBe(true);
+  expect(hasTestId(renderer.root, 'onboarding-sign-in')).toBe(true);
+  expect(hasTestId(renderer.root, 'onboarding-use-own-provider')).toBe(true);
+  expect(hasTestId(renderer.root, 'onboarding-private-login')).toBe(true);
+  expect(hasTestId(renderer.root, 'onboarding-skip')).toBe(true);
   expect(client.setMultiple).not.toHaveBeenCalled();
   expect(client.getCachedValue('app.privacy.policy_version')).toBeUndefined();
   await unmount();
@@ -350,10 +339,6 @@ it.each(['sign-in', 'byok', 'skip'] as const)(
     expect(findByTestId(renderer.root, 'onboarding-analytics').props.accessibilityState).toEqual({
       checked: false,
       disabled: false,
-    });
-
-    await act(async () => {
-      findByTestId(renderer.root, 'onboarding-start').props.onPress();
     });
 
     await act(async () => {
@@ -388,9 +373,6 @@ it('commits privacy and login status before signIn, then marks completed on succ
   });
 
   await act(async () => {
-    findByTestId(renderer.root, 'onboarding-start').props.onPress();
-  });
-  await act(async () => {
     findByTestId(renderer.root, 'onboarding-sign-in').props.onPress();
   });
 
@@ -410,9 +392,6 @@ it('commits privacy and login status before signIn, then marks completed on succ
 it('commits privacy, dismisses prompt, saves pending, and opens provider setup on BYOK', async () => {
   const { client, renderer, unmount } = await renderScreen();
 
-  await act(async () => {
-    findByTestId(renderer.root, 'onboarding-start').props.onPress();
-  });
   await act(async () => {
     findByTestId(renderer.root, 'onboarding-use-own-provider').props.onPress();
   });
@@ -438,9 +417,6 @@ it('commits privacy, dismisses prompt, saves pending, and opens provider setup o
 it('commits privacy, dismisses prompt, and skips to root on Set up later', async () => {
   const { client, renderer, unmount } = await renderScreen();
 
-  await act(async () => {
-    findByTestId(renderer.root, 'onboarding-start').props.onPress();
-  });
   await act(async () => {
     findByTestId(renderer.root, 'onboarding-skip').props.onPress();
   });
@@ -470,9 +446,6 @@ it.each(['sign-in', 'byok', 'skip'] as const)(
     client.setMultiple.mockRejectedValueOnce(new Error('disk full'));
 
     await act(async () => {
-      findByTestId(renderer.root, 'onboarding-start').props.onPress();
-    });
-    await act(async () => {
       if (action === 'sign-in') findByTestId(renderer.root, 'onboarding-sign-in').props.onPress();
       else if (action === 'byok')
         findByTestId(renderer.root, 'onboarding-use-own-provider').props.onPress();
@@ -495,12 +468,11 @@ it('toggles private deployment mode, commits privacy before inspect, and switche
   const { client, renderer, unmount } = await renderScreen();
 
   await act(async () => {
-    findByTestId(renderer.root, 'onboarding-start').props.onPress();
-  });
-  await act(async () => {
     findByTestId(renderer.root, 'onboarding-private-login').props.onPress();
   });
 
+  expect(findByTestId(renderer.root, 'onboarding-account').props.variant).toBe('step');
+  expect(hasTestId(renderer.root, 'onboarding-analytics')).toBe(true);
   expect(hasTestId(renderer.root, 'onboarding-private-continue')).toBe(true);
   expect(client.setMultiple).not.toHaveBeenCalled();
 
@@ -525,25 +497,68 @@ it('toggles private deployment mode, commits privacy before inspect, and switche
   await act(async () => {
     findByTestId(renderer.root, 'onboarding-private-login').props.onPress();
   });
+  expect(findByTestId(renderer.root, 'onboarding-account').props.variant).toBe('welcome');
   expect(hasTestId(renderer.root, 'onboarding-use-own-provider')).toBe(true);
   await unmount();
 });
 
 it.each(['privacy', 'permissions', 'notifications', 'pending'] as const)(
-  'routes legacy status %s to login when consented and welcome when privacy is pending',
+  'renders login directly for legacy status %s and toggles privacy visibility from consent state',
   async (legacyStatus) => {
     const consented = await renderScreen({
       'app.onboarding.status': legacyStatus,
       'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
     });
     expect(hasTestId(consented.renderer.root, 'onboarding-account')).toBe(true);
+    expect(hasTestId(consented.renderer.root, 'onboarding-analytics')).toBe(false);
     await consented.unmount();
 
     const pending = await renderScreen({
       'app.onboarding.status': legacyStatus,
       'app.privacy.policy_version': '',
     });
-    expect(hasTestId(pending.renderer.root, 'onboarding-welcome')).toBe(true);
+    expect(hasTestId(pending.renderer.root, 'onboarding-account')).toBe(true);
+    expect(hasTestId(pending.renderer.root, 'onboarding-analytics')).toBe(true);
     await pending.unmount();
   },
 );
+
+it('handles restored sessions based on privacy consent state', async () => {
+  mockAccountState = {
+    ...mockAccountState,
+    isSignedIn: true,
+  };
+
+  const pending = await renderScreen({ 'app.privacy.policy_version': '' });
+  expect(hasTestId(pending.renderer.root, 'onboarding-analytics')).toBe(true);
+  expect(hasTestId(pending.renderer.root, 'onboarding-continue')).toBe(true);
+  expect(pending.client.setMultiple).not.toHaveBeenCalled();
+
+  await act(async () => {
+    findByTestId(pending.renderer.root, 'onboarding-continue').props.onPress();
+  });
+
+  expect(pending.client.setMultiple).toHaveBeenNthCalledWith(
+    1,
+    {
+      'app.privacy.data_collection.enabled': true,
+      'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+    },
+    { optimistic: false },
+  );
+  expect(pending.client.setMultiple).toHaveBeenNthCalledWith(
+    2,
+    { 'app.onboarding.status': 'completed' },
+    { optimistic: false },
+  );
+  await pending.unmount();
+
+  const consented = await renderScreen({
+    'app.privacy.policy_version': LATEST_PRIVACY_POLICY_VERSION,
+  });
+  expect(consented.client.setMultiple).toHaveBeenCalledWith(
+    { 'app.onboarding.status': 'completed' },
+    { optimistic: false },
+  );
+  await consented.unmount();
+});

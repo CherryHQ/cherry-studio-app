@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Pressable, View, type TextInputProps } from 'react-native';
 
+import { cn } from '../../utils/cn';
 import { Button } from '../button';
 import { ContentState } from '../content-state';
 import { Input } from '../input';
@@ -123,9 +124,9 @@ export function OnboardingConsent({
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="checkbox"
         accessibilityState={{ checked, disabled }}
-        className="min-h-11 items-center justify-center px-1 active:opacity-60"
+        className="items-center justify-center px-1 py-0.5 active:opacity-60"
         disabled={disabled}
-        hitSlop={6}
+        hitSlop={12}
         onPress={onPress}
         testID={controlTestID}
       >
@@ -143,29 +144,38 @@ export function OnboardingConsent({
   );
 }
 
-export function OnboardingQuietAction({
-  children,
-  disabled,
-  onPress,
-  testID,
-}: {
-  children: string;
+export type OnboardingQuietActionItem = {
   disabled?: boolean;
+  label: string;
   onPress: () => void;
   testID?: string;
+};
+
+export function OnboardingQuietActions({
+  actions,
+}: {
+  actions: readonly OnboardingQuietActionItem[];
 }) {
   return (
-    <View className="items-center">
-      <Button
-        disabled={disabled}
-        hitSlop={10}
-        onPress={onPress}
-        size="inline"
-        testID={testID}
-        variant="ghost"
-      >
-        <Typography.Caption className="text-[11px]">{children}</Typography.Caption>
-      </Button>
+    <View className="flex-row flex-wrap items-center justify-center gap-x-3 gap-y-1">
+      {actions.map((action, index) => (
+        <Fragment key={action.testID ?? action.label}>
+          {index > 0 ? <View aria-hidden className="h-3 w-px bg-border" /> : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: Boolean(action.disabled) }}
+            className={cn('py-0.5', action.disabled ? 'opacity-40' : 'active:opacity-60')}
+            disabled={action.disabled}
+            hitSlop={12}
+            onPress={action.onPress}
+            testID={action.testID}
+          >
+            <Typography.Caption className="text-[12px] leading-4">
+              {action.label}
+            </Typography.Caption>
+          </Pressable>
+        </Fragment>
+      ))}
     </View>
   );
 }

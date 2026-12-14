@@ -3,10 +3,8 @@ name: Shared helper - advance fresh onboarding to chat
 ---
 - extendedWaitUntil:
     visible:
-      id: onboarding-welcome
+      id: onboarding-account
     timeout: 90000
-- tapOn:
-    id: onboarding-start
 - extendedWaitUntil:
     visible:
       id: onboarding-skip
