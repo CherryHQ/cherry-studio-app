@@ -827,3 +827,41 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
     /openapi|secret123|secret-purchase-id|alipay_launch_link/,
   );
 });
+
+test('retains WeChat Pay checkout diagnostic facts through persistence and export while dropping payment secrets', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'WeChat Pay checkout failed', 'WechatCheckout', {}, [
+      {
+        serviceName: 'WechatCheckout',
+        operation: 'wechat.launch',
+        phase: 'invoke_sdk',
+        reasonCode: 'sdk_failed',
+        code: 'WECHAT_LAUNCH_FAILED',
+        outcome: 'err_neg_1',
+        status: 200,
+        requestId: 'req-wechat-1',
+        wechat_pay_params: { prepay_id: 'secret-prepay', sign: 'secret-sign' },
+        prepay_id: 'secret-prepay',
+        sign: 'secret-sign',
+        purchase_id: 'secret-wechat-purchase',
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    serviceName: 'WechatCheckout',
+    operation: 'wechat.launch',
+    phase: 'invoke_sdk',
+    reasonCode: 'sdk_failed',
+    code: 'WECHAT_LAUNCH_FAILED',
+    'error.code': 'WECHAT_LAUNCH_FAILED',
+    outcome: 'err_neg_1',
+    status: 200,
+    'http.status_code': 200,
+    requestId: 'req-wechat-1',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(
+    /secret-prepay|secret-sign|secret-wechat-purchase|wechat_pay_params|prepay_id|purchase_id/,
+  );
+});

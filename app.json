@@ -283,6 +283,7 @@
       "expo-web-browser",
       "./scripts/withUuRemote.js",
       "./scripts/withAlipayQueries.js",
+      "./scripts/withWechatPay.js",
       [
         "expo-build-properties",
         {

@@ -1,4 +1,9 @@
-import { type CloudState, getActiveCloudEntitlements } from '../cloud';
+import {
+  type CloudState,
+  CloudWechatPurchaseSchema,
+  CloudWechatQuoteSchema,
+  getActiveCloudEntitlements,
+} from '../cloud';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
 const active: CloudState = {
@@ -71,5 +76,63 @@ describe('active cloud subscriptions', () => {
         now,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('WeChat Pay schemas', () => {
+  test('parses valid WeChat quote and purchase payloads with numeric timestamps and default package_value', () => {
+    const quote = CloudWechatQuoteSchema.parse({
+      plan_id: 'plus',
+      first_cycle_amount_fen: 4990,
+      recurring_amount_fen: 7900,
+      quote_version: 'v1',
+      offer_type: 'introductory',
+      agreement_documents: {
+        service_terms_url: 'https://example.test/service',
+        renewal_terms_url: 'https://example.test/renewal',
+      },
+      flow_id: 'flow-1',
+    });
+    expect(quote.first_cycle_amount_fen).toBe(4990);
+
+    const purchase = CloudWechatPurchaseSchema.parse({
+      purchase_id: 'wx-order-1',
+      plan_id: 'plus',
+      status: 'awaiting_payment',
+      offer_type: 'regular',
+      first_cycle_amount_fen: 7900,
+      recurring_amount_fen: 7900,
+      params_status: 'available',
+      wechat_pay_params: {
+        app_id: 'wx123',
+        partner_id: 'mch456',
+        prepay_id: 'prepay789',
+        nonce_str: 'nonce',
+        timestamp: 1734150000,
+        sign: 'sig',
+      },
+    });
+    expect(purchase.wechat_pay_params).toEqual({
+      app_id: 'wx123',
+      partner_id: 'mch456',
+      prepay_id: 'prepay789',
+      package_value: 'Sign=WXPay',
+      nonce_str: 'nonce',
+      timestamp: '1734150000',
+      sign: 'sig',
+    });
+  });
+
+  test('catches malformed wechat_pay_params to undefined without discarding purchase status', () => {
+    const purchase = CloudWechatPurchaseSchema.parse({
+      purchase_id: 'wx-order-2',
+      status: 'awaiting_payment',
+      wechat_pay_params: {
+        app_id: '',
+        partner_id: 'mch',
+      },
+    });
+    expect(purchase.purchase_id).toBe('wx-order-2');
+    expect(purchase.wechat_pay_params).toBeUndefined();
   });
 });

@@ -50,7 +50,11 @@ export {
   selectCloudSubscriptionSummary,
 } from './cloudSubscriptionSummary';
 export { CloudSubscriptionSheetHost } from './CloudSubscriptionSheetHost';
-export { getImplementedBillingMethods, isNativeStoreBillingAvailable } from './storeBillingClient';
+export {
+  getImplementedBillingMethods,
+  isNativeStoreBillingAvailable,
+  isNativeWechatPayAvailable,
+} from './storeBillingClient';
 export { SubscriptionSheet, type SubscriptionSheetActionProps } from './SubscriptionSheet';
 export type {
   SubscriptionSheetRequest,
@@ -67,3 +71,10 @@ export {
 } from './subscriptionSheetStore';
 export { useCloudModelBrowser } from './useCloudModelBrowser';
 export { useReturnedCloudModel } from './useReturnedCloudModel';
+export { WechatCheckoutPanel } from './WechatCheckoutPanel';
+export {
+  createWechatCheckoutController,
+  hasValidWechatAgreements,
+  readWechatHttpError,
+  type WechatLaunchResult,
+} from './wechatCheckoutController';

@@ -6,6 +6,7 @@ import type {
 } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling, type NativeStoreBilling } from '../../../../modules/store-billing';
+import { getNativeWechatPay } from '../../../../modules/wechat-pay';
 import type { CloudBillingMethod } from './billingChannel';
 
 export const LAYER4_IMPLEMENTED_BILLING_METHODS: readonly CloudBillingMethod[] = [
@@ -35,12 +36,17 @@ export function isNativeStoreBillingAvailable(platform: string): boolean {
   return (platform === 'ios' || platform === 'android') && getNativeStoreBilling() !== null;
 }
 
+export function isNativeWechatPayAvailable(platform: string): boolean {
+  return platform === 'android' && getNativeWechatPay() !== null;
+}
+
 export function getImplementedBillingMethods(platform: string): readonly CloudBillingMethod[] {
   const nativeStore = isNativeStoreBillingAvailable(platform);
   if (platform === 'android') {
-    return nativeStore
-      ? [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'alipay_app', 'google_play']
-      : [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'alipay_app'];
+    const methods: CloudBillingMethod[] = [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'alipay_app'];
+    if (isNativeWechatPayAvailable(platform)) methods.push('wechat_app');
+    if (nativeStore) methods.push('google_play');
+    return methods;
   }
   return nativeStore
     ? [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'app_store']

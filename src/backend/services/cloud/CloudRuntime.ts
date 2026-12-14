@@ -35,6 +35,11 @@ import {
   CloudStoreAccountSchema,
   CloudStorePurchaseSchema,
   CloudWebCheckoutSessionSchema,
+  type CloudWechatCreatePurchaseInput,
+  type CloudWechatPurchase,
+  CloudWechatPurchaseEnvelopeSchema,
+  type CloudWechatQuote,
+  CloudWechatQuoteSchema,
   cloudModelUnavailable,
   isCloudAmdModel,
   isCloudModelListed,
@@ -82,6 +87,8 @@ const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
 const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
 const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
+const WECHAT_QUOTE_PATH = '/api/v1/account/billing/wechat/quote';
+const WECHAT_PURCHASES_PATH = '/api/v1/account/billing/wechat/purchases';
 const BILLING_METHODS_STALE_MS = 30_000;
 
 const EMPTY: CloudState = {
@@ -494,6 +501,133 @@ export class CloudRuntime extends BaseService implements CloudModule {
         ) {
           void this.refreshBillingMethods('manual').catch(() => {});
         } else if (status === 404 && code === 'ALIPAY_PLAN_NOT_PURCHASABLE') {
+          void this.refresh('manual').catch(() => {});
+        }
+      }
+      throw error;
+    }
+  }
+
+  async getWechatQuote(planId: string, flowId?: string): Promise<CloudWechatQuote> {
+    const query = new URLSearchParams({ plan_id: planId });
+    if (flowId) query.set('flow_id', flowId.toLowerCase());
+    return this.requestWechat(async (session) => {
+      const response = await session.get(`${WECHAT_QUOTE_PATH}?${query}`, {
+        logPath: WECHAT_QUOTE_PATH,
+      });
+      try {
+        return { value: CloudWechatQuoteSchema.parse(response) };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          cloudRuntimeLogger.warn('WeChat Pay checkout failed', {
+            serviceName: 'CloudRuntime',
+            operation: 'wechat.quote',
+            phase: 'parse_response',
+            reasonCode: 'invalid_response_schema',
+          });
+        }
+        throw error;
+      }
+    });
+  }
+
+  async createWechatPurchase({
+    planId,
+    quoteVersion,
+    offerType,
+    flowId,
+  }: CloudWechatCreatePurchaseInput): Promise<CloudWechatPurchase> {
+    return this.requestWechatPurchase((session) =>
+      session.postJson(
+        WECHAT_PURCHASES_PATH,
+        {
+          plan_id: planId,
+          quote_version: quoteVersion,
+          offer_type: offerType,
+          ...(flowId && { flow_id: flowId.toLowerCase() }),
+        },
+        { logPath: WECHAT_PURCHASES_PATH },
+      ),
+    );
+  }
+
+  async getWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.wechatPurchaseRequest(purchaseId);
+  }
+
+  async checkWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.wechatPurchaseRequest(purchaseId, 'check');
+  }
+
+  async refreshWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.wechatPurchaseRequest(purchaseId, 'refresh');
+  }
+
+  async cancelWechatPurchase(purchaseId: string): Promise<CloudWechatPurchase> {
+    return this.wechatPurchaseRequest(purchaseId, 'cancel');
+  }
+
+  private wechatPurchaseRequest(
+    purchaseId: string,
+    action?: 'check' | 'refresh' | 'cancel',
+  ): Promise<CloudWechatPurchase> {
+    const path = `${WECHAT_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
+    const logPath = `${WECHAT_PURCHASES_PATH}/[purchase-id]`;
+    return this.requestWechatPurchase((session) =>
+      action
+        ? session.postEmpty(`${path}/${action}`, { logPath: `${logPath}/${action}` })
+        : session.get(path, { logPath }),
+    );
+  }
+
+  private requestWechatPurchase(
+    request: (session: CloudSession) => Promise<unknown>,
+  ): Promise<CloudWechatPurchase> {
+    return this.requestWechat(async (session) => {
+      const response = await request(session);
+      try {
+        const { purchase } = CloudWechatPurchaseEnvelopeSchema.parse(response);
+        return { value: purchase, purchase };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          cloudRuntimeLogger.warn('WeChat Pay checkout failed', {
+            serviceName: 'CloudRuntime',
+            operation: 'wechat.purchase',
+            phase: 'parse_response',
+            reasonCode: 'invalid_response_schema',
+          });
+        }
+        throw error;
+      }
+    });
+  }
+
+  private async requestWechat<T>(
+    request: (session: CloudSession) => Promise<{ value: T; purchase?: CloudWechatPurchase }>,
+  ): Promise<T> {
+    const signal = this.lifetime.signal;
+    try {
+      const session = await this.getBillingSession(signal);
+      const { value, purchase } = await request(session);
+      signal.throwIfAborted();
+      if (purchase?.status === 'paid') {
+        await this.refreshProvider().catch(() => {});
+        signal.throwIfAborted();
+      }
+      return value;
+    } catch (error) {
+      if (!signal.aborted) {
+        const httpError = isHttpError(error) ? error : undefined;
+        const failure = error instanceof CloudGatewayRequestError ? error : undefined;
+        const status = httpError?.status ?? failure?.statusCode;
+        const code = httpError?.code ?? failure?.code;
+        if (status === 401) this.reportBillingError(error);
+        else if (
+          status === 404 &&
+          (code === 'WECHAT_CHECKOUT_UNAVAILABLE' || code === 'PAYMENT_METHOD_UNAVAILABLE')
+        ) {
+          void this.refreshBillingMethods('manual').catch(() => {});
+        } else if (status === 404 && code === 'WECHAT_PLAN_NOT_PURCHASABLE') {
           void this.refresh('manual').catch(() => {});
         }
       }

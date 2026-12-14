@@ -258,6 +258,89 @@ export type CloudAlipayCreatePurchaseInput = Readonly<{
   flowId?: string;
 }>;
 
+export const CloudWechatOfferTypeSchema = z.enum(['regular', 'introductory']);
+export const WECHAT_ACTIVE_CONFLICT_REASONS = ALIPAY_ACTIVE_CONFLICT_REASONS;
+
+export function isWechatActiveConflictReason(
+  reason: string | undefined,
+): reason is (typeof WECHAT_ACTIVE_CONFLICT_REASONS)[number] {
+  return WECHAT_ACTIVE_CONFLICT_REASONS.some((activeReason) => activeReason === reason);
+}
+
+const WechatNonBlankStringSchema = z.string().trim().min(1);
+export const CloudWechatPayParamsSchema = z.object({
+  app_id: WechatNonBlankStringSchema,
+  partner_id: WechatNonBlankStringSchema,
+  prepay_id: WechatNonBlankStringSchema,
+  package_value: WechatNonBlankStringSchema.default('Sign=WXPay'),
+  nonce_str: WechatNonBlankStringSchema,
+  timestamp: z.union([
+    WechatNonBlankStringSchema,
+    z
+      .number()
+      .int()
+      .positive()
+      .transform((value) => String(value)),
+  ]),
+  sign: WechatNonBlankStringSchema,
+});
+
+const CloudWechatAgreementDocumentsSchema = z.object({
+  service_terms_url: AlipayOptionalStringSchema,
+  renewal_terms_url: AlipayOptionalStringSchema,
+});
+
+const CloudWechatPurchaseStatusSchema = CloudAlipayPurchaseStatusSchema;
+const WechatOptionalOfferTypeSchema = CloudWechatOfferTypeSchema.nullish()
+  .catch(undefined)
+  .transform((value) => value ?? undefined);
+
+export const CloudWechatPurchaseSchema = z.object({
+  purchase_id: z.string().min(1),
+  plan_id: AlipayOptionalIdSchema,
+  status: CloudWechatPurchaseStatusSchema,
+  offer_type: WechatOptionalOfferTypeSchema,
+  first_cycle_amount_fen: AlipayOptionalAmountSchema,
+  recurring_amount_fen: AlipayOptionalAmountSchema,
+  wechat_pay_params: CloudWechatPayParamsSchema.nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+  params_status: z
+    .enum(['available', 'expired', 'unavailable'])
+    .or(z.string().min(1))
+    .nullish()
+    .transform((value) => value ?? undefined),
+  can_refresh: z.boolean().optional(),
+  can_cancel: z.boolean().optional(),
+  support_required: z.boolean().optional(),
+  replacement_id: AlipayOptionalDetailSchema,
+  reason: AlipayOptionalDetailSchema,
+  recovery_pending: z.boolean().optional(),
+});
+export const CloudWechatPurchaseEnvelopeSchema = z.object({ purchase: CloudWechatPurchaseSchema });
+export const CloudWechatQuoteSchema = z.object({
+  plan_id: z.string().min(1).optional(),
+  first_cycle_amount_fen: UnitsSchema,
+  recurring_amount_fen: UnitsSchema,
+  quote_version: z.string().min(1),
+  offer_type: CloudWechatOfferTypeSchema,
+  agreement_documents: CloudWechatAgreementDocumentsSchema.nullish().transform(
+    (value) => value ?? undefined,
+  ),
+  flow_id: AlipayOptionalStringSchema,
+});
+
+export type CloudWechatOfferType = z.infer<typeof CloudWechatOfferTypeSchema>;
+export type CloudWechatPayParams = z.infer<typeof CloudWechatPayParamsSchema>;
+export type CloudWechatPurchase = z.infer<typeof CloudWechatPurchaseSchema>;
+export type CloudWechatQuote = z.infer<typeof CloudWechatQuoteSchema>;
+export type CloudWechatCreatePurchaseInput = Readonly<{
+  planId: string;
+  quoteVersion: string;
+  offerType: CloudWechatOfferType;
+  flowId?: string;
+}>;
+
 export type CloudBillingMethods = z.infer<typeof CloudBillingMethodsSchema>;
 export type CloudBillingMethodsState =
   | Readonly<{ phase: 'idle' | 'loading' }>
@@ -375,6 +458,12 @@ export interface CloudModule {
   checkAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   refreshAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   cancelAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
+  getWechatQuote?(planId: string, flowId?: string): Promise<CloudWechatQuote>;
+  createWechatPurchase?(input: CloudWechatCreatePurchaseInput): Promise<CloudWechatPurchase>;
+  getWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
+  checkWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
+  refreshWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
+  cancelWechatPurchase?(purchaseId: string): Promise<CloudWechatPurchase>;
   reenterSession?(): Promise<void>;
 }
 

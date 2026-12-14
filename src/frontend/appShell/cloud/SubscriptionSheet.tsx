@@ -23,10 +23,18 @@ import {
 } from './cloudSubscriptionSummary';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
+export type SubscriptionPaymentMethodOption = Readonly<{
+  id: 'alipay_app' | 'wechat_app';
+  label: string;
+}>;
+
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
   checkoutPanel?: { body: ReactNode; footer?: ReactNode };
   storeChannel?: CloudStoreProvider;
+  paymentMethods?: readonly SubscriptionPaymentMethodOption[];
+  selectedPaymentMethod?: 'alipay_app' | 'wechat_app';
+  onSelectPaymentMethod?: (method: 'alipay_app' | 'wechat_app') => void;
   isBillingLoading?: boolean;
   legalFootnote?: string;
   isPrimaryDisabled?: boolean;
@@ -307,6 +315,42 @@ export function SubscriptionSheet({
                 </View>
               </>
             ) : null}
+          </View>
+        ) : null}
+        {!checkout &&
+        !isSubscribed &&
+        actionProps?.paymentMethods &&
+        actionProps.paymentMethods.length > 1 ? (
+          <View className="gap-1.5">
+            <Text className="px-1 text-xs font-medium text-muted-foreground">
+              {t('cloud.billing.paymentMethodLabel')}
+            </Text>
+            <View
+              accessibilityRole="radiogroup"
+              className="flex-row gap-1 rounded-full bg-secondary p-1"
+              testID="subscription-payment-method-selector"
+            >
+              {actionProps.paymentMethods.map((method) => {
+                const isSelected = method.id === actionProps.selectedPaymentMethod;
+                return (
+                  <Pressable
+                    accessibilityLabel={method.label}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected }}
+                    className={`min-h-11 min-w-0 flex-1 items-center justify-center rounded-full px-3 py-1.5 active:opacity-60 ${isSelected ? 'bg-card' : ''}`}
+                    key={method.id}
+                    onPress={() => actionProps.onSelectPaymentMethod?.(method.id)}
+                    testID={`subscription-payment-method-${method.id}`}
+                  >
+                    <Text
+                      className={`text-center text-sm font-medium ${isSelected ? 'text-foreground' : 'text-muted-foreground'}`}
+                    >
+                      {method.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         ) : null}
       </View>
