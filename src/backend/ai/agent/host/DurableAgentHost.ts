@@ -152,6 +152,7 @@ type Admission = {
   kind: 'turn' | 'compaction' | 'command';
   controller: AbortController;
   promise: Promise<unknown>;
+  started: boolean;
 };
 type SessionExecution = {
   lease?: KeepAliveLease;
@@ -186,6 +187,7 @@ type LiveSession = {
   admittingNonQueued: Map<string, boolean>;
   contextStatus: 'compacting' | 'compaction-failed' | null;
   contextUsage: RuntimeContextUsage | null;
+  pendingCompactionCheckpoint: boolean;
   unsubscribe: () => Promise<void>;
   background: BackgroundReplyTurn | null;
   backgroundRequestId: string | null;
@@ -303,6 +305,7 @@ export class DurableAgentHost implements AgentProtocol {
   private readonly backgroundSessionReads = new Map<string, Promise<AgentSessionView | null>>();
   private readonly parentWrites = new Map<string, Promise<void>>();
   private readonly settlements = new Map<string, Promise<void>>();
+  private readonly checkpointCaptures = new Map<string, Promise<void>>();
   private readonly controller = new AbortController();
   private readonly naming: MobileAgentHostNaming;
   readonly subagents?: SubagentCoordinator;
@@ -1680,18 +1683,23 @@ export class DurableAgentHost implements AgentProtocol {
         this.storedContextUsages.set(session.id, cached.usage);
         return true;
       }
-      const { storedTurnContext, runtimeContextCheckpoint } = await loadTurnContext(
-        this.preparation,
-        session.id,
-        effectiveSignal,
-        undefined,
-        input.answer.id,
-        { includeReferencedFiles: false },
-      );
+      const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
+        await loadTurnContext(
+          this.preparation,
+          session.id,
+          effectiveSignal,
+          undefined,
+          input.answer.id,
+          { includeReferencedFiles: false },
+        );
       if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
       const tokens = this.conversations.estimateStoredContextUsage({
         model: input.model,
-        history: toRuntimeHistory(storedTurnContext.history, new Map(), input.model.uniqueModelId),
+        history: toRuntimeHistory(
+          storedTurnContext.history,
+          new Map(),
+          contextTokensStale ? undefined : input.model.uniqueModelId,
+        ),
         contextCheckpoint: runtimeContextCheckpoint,
         instructions: buildAgentSystemPrompt({
           agentInstructions: input.agent.instructions,
@@ -2035,7 +2043,9 @@ export class DurableAgentHost implements AgentProtocol {
                   history: toRuntimeHistory(
                     plan.history,
                     attachments,
-                    plan.inferenceSnapshot.model.uniqueModelId,
+                    plan.contextTokensStale
+                      ? undefined
+                      : plan.inferenceSnapshot.model.uniqueModelId,
                   ),
                   contextCheckpoint: plan.runtimeContextCheckpoint,
                   referencedFileEntryIds: [...plan.resources.fileEntryIds],
@@ -3534,6 +3544,80 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
 
+  private scheduleIdleCompactionCheckpoint(lane: RuntimeLane) {
+    const { sessionId } = lane;
+    const previous = Promise.allSettled([
+      this.settlements.get(sessionId) ?? Promise.resolve(),
+      this.checkpointCaptures.get(sessionId) ?? Promise.resolve(),
+    ]);
+    const operation = previous
+      .then(async () => {
+        if (
+          this.controller.signal.aborted ||
+          this.recoveryFailures.has(sessionId) ||
+          this.deleting.has(sessionId) ||
+          this.admissions.get(sessionId)?.started === true ||
+          this.isBusy(lane)
+        )
+          return;
+        if (!(await this.isCurrentConversation(lane))) return;
+        const revisionBefore = await this.store.getRuntimeRevision(sessionId);
+        if (revisionBefore === null) return;
+        const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
+        if (!latest || !canAnchorCurrentContextCheckpoint(latest)) return;
+        await this.traceOperation('ai.checkpoint', latest.identity, async () => {
+          const { contextCheckpoint } = await this.conversations.exportTurn(
+            lane,
+            latest.identity.requestId,
+            { currentContext: true },
+          );
+          if (!contextCheckpoint) return;
+          // Re-verify session stability before persisting so concurrent submissions or edits
+          // can never race with an idle compaction capture.
+          if (
+            this.controller.signal.aborted ||
+            this.recoveryFailures.has(sessionId) ||
+            this.deleting.has(sessionId) ||
+            this.admissions.get(sessionId)?.started === true ||
+            this.isBusy(lane) ||
+            !(await this.isCurrentConversation(lane))
+          )
+            return;
+          const revisionAfter = await this.store.getRuntimeRevision(sessionId);
+          if (revisionAfter !== revisionBefore) return;
+          const currentLatest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
+          if (
+            !currentLatest ||
+            currentLatest.identity.turnId !== latest.identity.turnId ||
+            currentLatest.assistantMessageId !== latest.assistantMessageId
+          )
+            return;
+          await this.store.saveContextCheckpoint(
+            latest.assistantMessageId,
+            latest.identity.turnId,
+            contextCheckpoint,
+          );
+          this.cancelStoredContextUsageRefresh(sessionId);
+          this.storedContextUsages.delete(sessionId);
+          this.storedContextUsageCache.delete(sessionId);
+        });
+      })
+      .catch((error: unknown) => {
+        if (this.controller.signal.aborted) return;
+        logger.warn('Could not save the background compacted Agent checkpoint', error as Error, {
+          sessionId,
+        });
+      })
+      .finally(() => {
+        this.pendingWrites.delete(operation);
+        if (this.checkpointCaptures.get(sessionId) === operation) {
+          this.checkpointCaptures.delete(sessionId);
+        }
+      });
+    this.checkpointCaptures.set(sessionId, operation);
+    this.pendingWrites.add(operation);
+  }
+
   private captureCheckpoint(lane: RuntimeLane, turn: RuntimeDurableTurn) {
     return this.traceOperation('ai.checkpoint', turn.identity, async () => {
       const { contextCheckpoint } = await this.conversations.exportTurn(
@@ -3597,10 +3681,16 @@ export class DurableAgentHost implements AgentProtocol {
       'ai.settlement',
       { ...turn.identity, messageId: assistant.id },
       async () => {
-        const artifacts = await this.conversations.exportTurn(
-          turn.identity,
-          turn.identity.requestId,
-        );
+        const persistNonSuccessCheckpoint =
+          status !== 'completed' && canAnchorCurrentContextCheckpoint(turn);
+        const artifacts =
+          status === 'completed'
+            ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId)
+            : persistNonSuccessCheckpoint
+              ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId, {
+                  includeUnanswered: true,
+                })
+              : { contextCheckpoint: null };
         signal?.throwIfAborted();
         this.assertSessionRecovered(turn.identity.sessionId);
         const timing = durableRuntimeTiming(turn) ?? { startedAt: turn.createdAt, spans: [] };
@@ -3612,6 +3702,7 @@ export class DurableAgentHost implements AgentProtocol {
           usage: turn.usage,
           error: view.error,
           ...artifacts,
+          ...(persistNonSuccessCheckpoint ? { persistNonSuccessCheckpoint: true } : {}),
           runtimeStats: {
             ...(turn.contextTokens !== undefined ? { contextTokens: turn.contextTokens } : {}),
             runtimeTiming: {
@@ -3729,6 +3820,7 @@ export class DurableAgentHost implements AgentProtocol {
           admittingNonQueued: new Map(),
           contextStatus: null,
           contextUsage: null,
+          pendingCompactionCheckpoint: false,
           unsubscribe: async () => {},
           background: null,
           backgroundRequestId: null,
@@ -3892,6 +3984,8 @@ export class DurableAgentHost implements AgentProtocol {
         state.contextStatus = event.status;
         this.publish(sessionId, event);
         this.publishContextUsages(sessionId);
+      } else if (event.type === 'compaction.committed') {
+        state.pendingCompactionCheckpoint = true;
       } else if (event.type === 'context.usage.updated') {
         state.contextUsage = event.usage;
         this.publishContextUsages(sessionId);
@@ -3950,6 +4044,10 @@ export class DurableAgentHost implements AgentProtocol {
     }
     if (this.live.get(laneKey(state.lane)) !== state || this.recoveryFailures.has(sessionId))
       return;
+    if (state.pendingCompactionCheckpoint && !state.active && !state.queue.length) {
+      state.pendingCompactionCheckpoint = false;
+      this.scheduleIdleCompactionCheckpoint(state.lane);
+    }
     if (previousRequestId && state.active && state.active.identity.requestId !== previousRequestId)
       this.screenSuppressedRequests.delete(previousRequestId);
     for (const waiter of state.waiters)
@@ -4667,6 +4765,7 @@ export class DurableAgentHost implements AgentProtocol {
     if (this.deleting.has(sessionId) || this.admissions.has(sessionId))
       fail('SESSION_BUSY', 'This session is already admitting input.');
     const controller = new AbortController();
+    const admission: Admission = { kind, controller, promise: Promise.resolve(), started: false };
     const cancel = () => controller.abort(ownerSignal?.reason);
     ownerSignal?.addEventListener('abort', cancel, { once: true });
     const promise = Promise.resolve()
@@ -4676,6 +4775,11 @@ export class DurableAgentHost implements AgentProtocol {
           { sessionId },
           async () => {
             controller.signal.throwIfAborted();
+            while (this.checkpointCaptures.has(sessionId)) {
+              await this.checkpointCaptures.get(sessionId)?.catch(() => {});
+              controller.signal.throwIfAborted();
+            }
+            admission.started = true;
             if (kind === 'turn' || kind === 'compaction') {
               const child = await this.store.subagents?.parentId(sessionId);
               controller.signal.throwIfAborted();
@@ -4705,7 +4809,8 @@ export class DurableAgentHost implements AgentProtocol {
         this.updateSessionExecution(sessionId);
         this.retireIdleSubagent(sessionId);
       });
-    this.admissions.set(sessionId, { kind, controller, promise });
+    admission.promise = promise;
+    this.admissions.set(sessionId, admission);
     return promise;
   }
 

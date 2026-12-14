@@ -216,17 +216,21 @@ results. File access is rebuilt from managed-file references in the Cherry trans
 even oversized history only appends entries: the next actual Pi turn owns compaction.
 
 The new `pi-durable-context-v1` checkpoint stores the public Pi `ContextView`'s retained messages,
-excluding system text supplied by current configuration. Its anchor is the completed Cherry turn,
+excluding system text supplied by current configuration. Its anchor is the settled Cherry turn,
 not an upstream entry id. This preserves partial-turn compaction and reset without translating Pi
-entry boundaries. Payloads above 256 KiB produce no checkpoint; the complete transcript remains
-available. Old `pi-context-compaction` summaries remain importable; a split offset they recorded
+entry boundaries. Oversized candidates strip non-web diagnostics and inline base64 images before
+giving up; payloads still above 1 MiB produce no checkpoint so unsummarized turns are never
+silently dropped and the complete transcript remains available. Old `pi-context-compaction` summaries remain importable; a split offset they recorded
 against a native replay retains the whole turn instead. Malformed checkpoint payloads are never
 silently treated as empty history. Retained messages may include image pixels when the checkpoint
 fits the limit; visible transcript file parts retain references only, so reconstruction without
 a usable checkpoint requires another `read_file` call when those pixels are needed.
 
-Settlement reads context at the completed answer. Before backup, the Host also captures current
-context to include background compaction that completed after the answer. There is no stored model
+Settlement exports context at the settled turn boundary (and commits it atomically with the
+terminal assistant status for both completed and non-completed turns that entered model context).
+When background compaction commits later on an idle lane, the Host captures the updated checkpoint
+under session serialization rather than waiting for backup. Before backup, the Host also captures
+current context to include any remaining background compaction. There is no stored model
 replay: the Pi working copy itself keeps signed content between launches, and Cherry keeps only the
 transcript. The pre-Pi MMKV replay cache is cleared once when the Host dependencies become ready.
 

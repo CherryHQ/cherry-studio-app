@@ -1164,6 +1164,34 @@ describe('SqliteAgentSessionStore conformance', () => {
     const transcript = await store.listMessages(session.id);
     expect(transcript[1]).toEqual(finalized);
     expect(await store.getLatestContextCheckpoint(session.id)).toBeNull();
+
+    // Explicit opt-in persists a bounded checkpoint atomically alongside a non-success status.
+    const cancelled = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'input-1', type: 'text', text: 'Follow-up', state: 'done' }],
+    });
+    const atomicCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: cancelled.turnId,
+      payload: { compacted: true },
+    };
+    await store.finalizeAssistantMessage({
+      assistantMessageId: cancelled.assistantMessage.id,
+      turnId: cancelled.turnId,
+      status: 'cancelled',
+      parts: [],
+      usage: null,
+      error: null,
+      contextCheckpoint: atomicCheckpoint,
+      persistNonSuccessCheckpoint: true,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    expect(await store.getLatestContextCheckpoint(session.id)).toEqual({
+      assistantMessageId: cancelled.assistantMessage.id,
+      checkpoint: atomicCheckpoint,
+    });
     await expect(
       store.finalizeAssistantMessage({
         assistantMessageId: 'missing',

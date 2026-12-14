@@ -301,20 +301,23 @@ export class PiDurableObserver {
       }
       const gap =
         view.before !== undefined && (this.newest === undefined || view.before > this.newest);
+      let committedCompactionEntryId: number | undefined;
       for (const entry of view.entries === this.view?.entries ? [] : view.entries) {
         if (
           !initial &&
           (this.newest === undefined || entry.id > this.newest) &&
           CompactionEntry.is(entry)
-        )
+        ) {
+          committedCompactionEntryId = Number(entry.id);
           logger.info('Pi durable context compaction', {
             sessionId: this.lane.sessionId,
             slot: this.lane.slot,
             operation: 'pi.compaction',
-            entryId: Number(entry.id),
+            entryId: committedCompactionEntryId,
             reasonCode: entry.data?.reason,
             outcome: 'committed',
           });
+        }
         this.rememberEntry(entry);
       }
       for (const input of this.inputs.values()) {
@@ -411,6 +414,8 @@ export class PiDurableObserver {
         this.listener({ type: 'question.updated', question: this.pendingQuestion });
       if (this.contextStatus() !== previousContext)
         this.listener({ type: 'context.updated', status: this.contextStatus() });
+      if (committedCompactionEntryId !== undefined)
+        this.listener({ type: 'compaction.committed', entryId: committedCompactionEntryId });
       if (
         this.contextUsage?.messageId !== previousUsage?.messageId ||
         this.contextUsage?.tokens !== previousUsage?.tokens ||

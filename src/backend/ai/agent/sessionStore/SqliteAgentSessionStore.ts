@@ -1669,7 +1669,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           data,
           stats: finalizeMessageStats(existing.stats, input),
           error: input.error,
-          contextCheckpoint: input.status === 'success' ? input.contextCheckpoint : null,
+          contextCheckpoint:
+            input.status === 'success' || input.persistNonSuccessCheckpoint === true
+              ? input.contextCheckpoint
+              : null,
         })
         .where(eq(agentSessionMessageTable.id, input.assistantMessageId))
         .returning(agentMessageViewColumns);

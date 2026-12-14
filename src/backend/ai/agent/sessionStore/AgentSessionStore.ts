@@ -167,8 +167,10 @@ export type FinalizeAssistantMessageInput = {
    * data-error part. Not exposed by the transcript view.
    */
   error: AgentErrorView | null;
-  /** Saved only on a successfully completed assistant row. */
+  /** Saved on a completed assistant row, or atomically on a settled non-success row when opted in. */
   contextCheckpoint: RuntimeContextCheckpoint | null;
+  /** Explicitly opt in to persisting `contextCheckpoint` alongside a non-success terminal status. */
+  persistNonSuccessCheckpoint?: boolean;
   /** Runtime-owned message statistics; terminal timing is required at this persistence boundary. */
   runtimeStats: MessageRuntimeStatsInput & {
     runtimeTiming: MessageRuntimeTiming & { completedAt: number };
