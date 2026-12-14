@@ -85,7 +85,7 @@ import {
 import { hasRunnablePiTasks, PiDurableRuntime } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
-import type { PiRuntimeDependencies } from './piModelTypes';
+import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
 import {
   hasLiveTool,
   PiPendingApprovalsDoc,
@@ -149,6 +149,29 @@ function readBudgetFailureGroups(
         ? [WEB_FAILURE_GROUP]
         : []),
   ];
+}
+
+async function hasCompactablePayloadHistory(api: HookApi, context: Context): Promise<boolean> {
+  const live = await api.snapshot(LiveDoc, api.conversationId, context);
+  const protectFrom = live?.run?.first;
+  if (protectFrom === undefined) return false;
+  let head: EntryId | undefined;
+  let cursor: Cursor | undefined;
+  do {
+    const page = await api.entries({ order: 'descending' }, 64, cursor, context);
+    for (const entry of page.items) {
+      if (head !== undefined && entry.id < head) return false;
+      if (entry.head !== undefined) {
+        // The compaction marker itself is not compactable history; stop once past its kept start.
+        head ??= entry.head;
+        continue;
+      }
+      if (entry.id >= protectFrom) continue;
+      if (entry.model?.some((message) => message.role !== 'system')) return true;
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return false;
 }
 
 async function omitRejectedInlinePdfs(
@@ -257,6 +280,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
   /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
+  /** Per-lane active generation task payload budget tightening across 413 retries. */
+  private readonly taskPayloadLimits = new Map<
+    string,
+    {
+      taskId: number;
+      ceilingBytes: number;
+      lastSentBytes?: number;
+      lastRejectedBytes?: number;
+      hasCompactableHistory?: boolean;
+      payloadRetries?: number;
+    }
+  >();
+  private readonly requestPayloadBudgets = new WeakMap<AbortSignal, PiStreamPayloadBudget>();
   private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
   private delivery: Promise<void> = Promise.resolve();
@@ -306,6 +342,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         Promise.resolve(this.requirePorts().traceModel?.(this.executionOwner(providerId, signal))),
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
       this.maxRequestPayloadBytes,
+      (signal) => (signal ? this.requestPayloadBudgets.get(signal) : undefined),
     );
   }
 
@@ -475,6 +512,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       this.configurations.clear();
       this.providerOwners.clear();
       this.slots.clear();
+      this.taskPayloadLimits.clear();
       this.observers.clear();
       for (const extension of this.registry.snapshot().installed())
         this.registry.uninstall(extension);
@@ -1005,6 +1043,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         operation: 'pi.usage_delivery',
       });
     });
+    this.taskPayloadLimits.delete(key);
     await this.rebinding(lane, () => runtime.retireSession(key));
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
@@ -1388,9 +1427,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           beforeCompact: async ({ messages, instructions }, api, context) => {
             const signal = requireSignal(context);
             const failure = 'The conversation could not be summarized.';
+            const failCompaction = (
+              message: string,
+              detail?: ReturnType<typeof serializePiCompactionFailure>,
+            ) => {
+              this.taskPayloadLimits.delete(key);
+              return {
+                kind: 'failure' as const,
+                failure: message,
+                ...(detail !== undefined ? { detail } : {}),
+              };
+            };
             try {
               const providerSessionId = await this.requireRuntime().providerSessionId(key, context);
-              if (!providerSessionId) return { kind: 'failure', failure };
+              if (!providerSessionId) return failCompaction(failure);
               const configuration = this.requireConfiguration(key);
               const summary = await summarizePiCompaction(
                 messages,
@@ -1404,7 +1454,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                   maxPayloadBytes: this.maxRequestPayloadBytes,
                 },
               );
-              return summary ? { kind: 'summary', summary } : { kind: 'failure', failure };
+              return summary ? { kind: 'summary', summary } : failCompaction(failure);
             } catch (error) {
               signal.throwIfAborted();
               logger.warn('Pi compaction summarization failed', {
@@ -1412,13 +1462,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 operation: 'pi.compaction',
               });
               if (error instanceof PiCompactionError) {
-                return {
-                  kind: 'failure',
-                  failure: formatPiCompactionFailureMessage(error.runtimeError),
-                  detail: serializePiCompactionFailure(error.runtimeError),
-                };
+                return failCompaction(
+                  formatPiCompactionFailureMessage(error.runtimeError),
+                  serializePiCompactionFailure(error.runtimeError),
+                );
               }
-              return { kind: 'failure', failure };
+              return failCompaction(failure);
             }
           },
         }),
@@ -1434,10 +1483,76 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
             )
               this.webRequests.set(signal, routes);
+            const hasCompactableHistory = await hasCompactablePayloadHistory(api, context);
+            const taskId = api.taskId;
+            const existingLimit = this.taskPayloadLimits.get(key);
+            if (existingLimit && existingLimit.taskId !== taskId) {
+              this.taskPayloadLimits.delete(key);
+            }
+            const taskLimit = existingLimit?.taskId === taskId ? existingLimit : undefined;
+            const targetPayloadBytes = taskLimit
+              ? Math.min(this.maxRequestPayloadBytes, taskLimit.ceilingBytes)
+              : this.maxRequestPayloadBytes;
+            this.requestPayloadBudgets.set(signal, {
+              processor: this.ports?.imageProcessor,
+              targetPayloadBytes,
+              lastRejectedBytes: taskLimit?.lastRejectedBytes,
+              hasCompactableHistory,
+              onRequestPayloadBytes: (bytes) => {
+                const current = this.taskPayloadLimits.get(key);
+                const active = current?.taskId === taskId ? current : undefined;
+                this.taskPayloadLimits.set(key, {
+                  taskId,
+                  ceilingBytes: active?.ceilingBytes ?? this.maxRequestPayloadBytes,
+                  lastRejectedBytes: active?.lastRejectedBytes,
+                  lastSentBytes: bytes,
+                  hasCompactableHistory,
+                  payloadRetries: active?.payloadRetries ?? 0,
+                });
+              },
+            });
             return omitRejectedInlinePdfs(request.messages, api, context);
+          },
+          afterResponse: (message, api) => {
+            if (
+              message.stopReason !== 'error' &&
+              this.taskPayloadLimits.get(key)?.taskId === api.taskId
+            ) {
+              this.taskPayloadLimits.delete(key);
+            }
           },
           planOverflowCompaction: async (message, api, context) => {
             const plan = planPiOverflowCompaction(message, this.maxRequestPayloadBytes);
+            const existing = this.taskPayloadLimits.get(key);
+            const taskLimit = existing?.taskId === api.taskId ? existing : undefined;
+            const nextRetries = (taskLimit?.payloadRetries ?? 0) + 1;
+            const willRetryPayloadCompaction = Boolean(
+              plan &&
+              typeof plan === 'object' &&
+              plan.keepRecentBytes !== undefined &&
+              taskLimit?.hasCompactableHistory &&
+              nextRetries <= 2,
+            );
+            if (willRetryPayloadCompaction) {
+              const nextRejectedBytes =
+                taskLimit?.lastRejectedBytes !== undefined && taskLimit?.lastSentBytes !== undefined
+                  ? Math.min(taskLimit.lastRejectedBytes, taskLimit.lastSentBytes)
+                  : (taskLimit?.lastRejectedBytes ?? taskLimit?.lastSentBytes);
+              const referenceBytes = Math.min(
+                taskLimit?.ceilingBytes ?? this.maxRequestPayloadBytes,
+                nextRejectedBytes ?? this.maxRequestPayloadBytes,
+              );
+              this.taskPayloadLimits.set(key, {
+                taskId: api.taskId,
+                ceilingBytes: Math.max(1, Math.floor(referenceBytes * 0.75)),
+                lastRejectedBytes: nextRejectedBytes,
+                lastSentBytes: undefined,
+                hasCompactableHistory: taskLimit?.hasCompactableHistory,
+                payloadRetries: nextRetries,
+              });
+            } else if (existing?.taskId === api.taskId) {
+              this.taskPayloadLimits.delete(key);
+            }
             const ports = this.ports;
             if (ports?.traceModel) {
               try {
