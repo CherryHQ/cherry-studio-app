@@ -4521,6 +4521,50 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('isolates a corrupt pending approval snapshot during startup without failing Host initialization', async () => {
+    const state = fixture();
+    const initial = await state.reserve('running');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    const observe = state.conversations.observe;
+    jest.spyOn(state.conversations, 'observe').mockImplementationOnce(async (lane, listener) => {
+      const observed = await observe(lane, listener);
+      return {
+        ...observed,
+        snapshot: {
+          ...observed.snapshot,
+          pendingApprovals: [
+            {
+              id: 'approval-bad',
+              turnId: initial.identity.turnId,
+              requestId: initial.identity.requestId,
+              toolCallId: 123 as unknown as string,
+              toolRef: { source: 'builtin', capabilityId: 'files' },
+              providerName: 'write_file',
+              displayName: 'write_file',
+              input: {},
+              requestedAt: Date.now(),
+            },
+          ],
+        },
+      };
+    });
+    try {
+      await expect(state.host.initialize()).resolves.toBeUndefined();
+      await expect(
+        Promise.resolve().then(() =>
+          state.host.submitMessage({
+            sessionId: state.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Next' }],
+          }),
+        ),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('keeps storage failures fatal while reconciling startup reservations', async () => {
     const state = fixture();
     await state.reserve();

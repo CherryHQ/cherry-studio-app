@@ -493,7 +493,7 @@ export function projectPiTurn(options: {
   const { record } = options;
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];
-  const toolIndexes = new Map<string, number>();
+  const toolIndexes = new Map<unknown, number>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
   let updatedAt = stored.createdAt;
@@ -535,9 +535,15 @@ export function projectPiTurn(options: {
     }
   }
 
+  function normalizeToolCallId(value: unknown): string {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    return '';
+  }
+
   function appendToolCall(id: string, call: ToolCall, streaming: boolean) {
     const rawName = typeof call.name === 'string' ? call.name : '';
-    const rawCallId = typeof call.id === 'string' ? call.id : '';
+    const rawCallId = normalizeToolCallId(call.id);
     const fallbackName = rawName.trim().length > 0 ? rawName : 'unknown_tool';
     const rawArgs =
       call.arguments !== null &&
@@ -562,7 +568,9 @@ export function projectPiTurn(options: {
     const inputPreview =
       streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
     const approvalId =
-      !streaming && options.active ? options.approvalIds?.get(rawCallId) : undefined;
+      !streaming && options.active
+        ? (options.approvalIds?.get(call.id) ?? options.approvalIds?.get(rawCallId))
+        : undefined;
     const part: ToolPart = {
       id,
       type: 'tool',
@@ -576,15 +584,21 @@ export function projectPiTurn(options: {
         ? 'input-streaming'
         : approvalId
           ? 'awaiting-approval'
-          : (options.toolStates?.get(rawCallId) ?? 'input-available'),
+          : (options.toolStates?.get(call.id) ??
+            options.toolStates?.get(rawCallId) ??
+            'input-available'),
       ...(approvalId ? { approvalId } : {}),
       ...(inputPreview
         ? { inputPreview }
         : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
     };
-    toolIndexes.set(rawCallId, parts.length);
+    const partIndex = parts.length;
+    toolIndexes.set(call.id, partIndex);
+    if (rawCallId !== call.id && rawCallId.length > 0) toolIndexes.set(rawCallId, partIndex);
     parts.push(part);
-    const nested = options.active ? options.nestedToolsByParent?.get(rawCallId) : undefined;
+    const nested = options.active
+      ? (options.nestedToolsByParent?.get(call.id) ?? options.nestedToolsByParent?.get(rawCallId))
+      : undefined;
     if (nested?.length)
       part.progress = {
         calls: nested.map((child) => {
@@ -700,18 +714,17 @@ export function projectPiTurn(options: {
   }
 
   function toolResult(entry: EntryRecord, message: ToolResultMessage) {
-    const index = toolIndexes.get(message.toolCallId);
+    const normalizedCallId = normalizeToolCallId(message.toolCallId);
+    const index =
+      toolIndexes.get(message.toolCallId) ??
+      (normalizedCallId.length > 0 ? toolIndexes.get(normalizedCallId) : undefined);
     const previous = index === undefined ? undefined : parts[index];
     if (previous?.type !== 'tool' || index === undefined) return;
     updatedAt = Math.max(updatedAt, message.timestamp);
     endedAt = Math.max(endedAt ?? 0, message.timestamp);
-    if (
-      message.durationMs !== undefined &&
-      typeof message.toolCallId === 'string' &&
-      message.toolCallId.trim().length > 0
-    )
+    if (message.durationMs !== undefined && normalizedCallId.trim().length > 0)
       toolTimes.push({
-        toolCallId: message.toolCallId,
+        toolCallId: normalizedCallId,
         toolName: previous.providerName,
         startedAt: message.timestamp - message.durationMs,
         completedAt: message.timestamp,

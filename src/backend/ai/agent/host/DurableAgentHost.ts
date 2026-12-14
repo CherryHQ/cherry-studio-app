@@ -1,6 +1,6 @@
 import { ReasoningEffortOptionSchema } from '@cherrystudio/universal/types/aiSdk';
 import { v7 as uuidv7 } from 'uuid';
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type {
@@ -3572,8 +3572,19 @@ export class DurableAgentHost implements AgentProtocol {
       },
       this.controller.signal,
     ).catch(async (error: unknown) => {
-      if (error instanceof RuntimeCorruptLaneError || isStorageOutOfMemoryError(error)) {
-        await this.isolateInvalidSession(lane, error, 'ai.observe');
+      if (
+        error instanceof RuntimeCorruptLaneError ||
+        error instanceof ZodError ||
+        isStorageOutOfMemoryError(error)
+      ) {
+        const isolationError =
+          error instanceof ZodError
+            ? new RuntimeCorruptLaneError('The durable session snapshot is invalid.', {
+                lane,
+                cause: error,
+              })
+            : error;
+        await this.isolateInvalidSession(lane, isolationError, 'ai.observe');
         this.assertSessionRecovered(lane.sessionId);
       }
       throw error;
@@ -3705,12 +3716,25 @@ export class DurableAgentHost implements AgentProtocol {
           state.active = null;
       }
     } catch (error) {
-      if (error instanceof RuntimeCorruptLaneError || isStorageOutOfMemoryError(error)) {
-        void this.isolateInvalidSession(state.lane, error, 'ai.observe').catch((detachError) => {
-          logger.warn('Could not detach the failed Agent observation', detachError as Error, {
-            sessionId,
-          });
-        });
+      if (
+        error instanceof RuntimeCorruptLaneError ||
+        error instanceof ZodError ||
+        isStorageOutOfMemoryError(error)
+      ) {
+        const isolationError =
+          error instanceof ZodError
+            ? new RuntimeCorruptLaneError('The durable session snapshot is invalid.', {
+                lane: state.lane,
+                cause: error,
+              })
+            : error;
+        void this.isolateInvalidSession(state.lane, isolationError, 'ai.observe').catch(
+          (detachError) => {
+            logger.warn('Could not detach the failed Agent observation', detachError as Error, {
+              sessionId,
+            });
+          },
+        );
         return;
       }
       throw error;
