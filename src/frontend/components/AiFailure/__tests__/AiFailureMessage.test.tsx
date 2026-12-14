@@ -130,6 +130,46 @@ describe('AiFailureMessage', () => {
     },
   );
 
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'shows the localized output-limit copy inline for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                reasonCode: 'unknown',
+                retryable: true,
+                message: 'English diagnostic detail',
+                source: { layer: 'provider', code: 'output_truncated' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const { title, message } = renderer.root.findByType('MessagePartError').props;
+      expect(title).toBe(catalog['chat.errorPart.reason.outputTruncated']);
+      expect(message).toBe(catalog['chat.errorPart.message.outputTruncated']);
+      expect(typeof message).toBe('string');
+      expect(message).not.toBe('English diagnostic detail');
+      expect(renderer.root.findAllByType('MessagePartError')).toHaveLength(1);
+      expect(renderer.root.findAllByType('Button' as never)).toHaveLength(0);
+      if (language === 'en-US') {
+        expect(title).toBe('Reply was cut off');
+        expect(message).toBe(
+          'The model reached its output limit before finishing. Retry the reply.',
+        );
+      } else {
+        expect(message).not.toBe(englishCatalog['chat.errorPart.message.outputTruncated']);
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
   describe.each([
     {
       code: 'amd_access_denied',

@@ -423,6 +423,178 @@ describe('Pi turn projection', () => {
     expect(turn.error?.code).not.toBe('invalid_response');
   });
 
+  const hostView = (turn: ReturnType<typeof projectTerminal>) =>
+    projectDurableHostTurn({
+      ...turn,
+      metadata: {
+        userParts: [],
+        referencedFileEntryIds: [],
+        hasHistoryBeforeActiveTurn: false,
+        inferenceSnapshot: {
+          version: 1,
+          model: {
+            uniqueModelId: 'provider::model',
+            providerId: 'provider',
+            modelId: 'model',
+            name: 'Model',
+          },
+          tools: [],
+          parameters: {},
+        },
+      },
+    }).assistant!;
+
+  function projectAfterTool(
+    final: AssistantMessage,
+    overrides: Partial<Parameters<typeof projectPiTurn>[0]> = {},
+  ) {
+    return projectTerminal(final, {
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [
+        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [call('body', 2_000)] },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.tool-result',
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: 'call',
+              toolName: 'write_file',
+              content: [],
+              isError: false,
+              timestamp: 3_000,
+              details: {
+                kind: 'cherry.tool-result',
+                ref: writeFile.ref,
+                providerName: writeFile.providerName,
+                displayName: writeFile.displayName,
+                output: { value: 'saved', artifacts: [] },
+              },
+            },
+          ],
+        },
+        { id: 4, conversationId: 1, kind: 'pi.assistant', model: [final] },
+      ] as unknown as EntryRecord[],
+      ...overrides,
+    });
+  }
+
+  test('fails a tool-only reply the model truncated at its output limit', () => {
+    const turn = projectAfterTool({ ...call('', 4_000), content: [], stopReason: 'length' });
+    expect(turn.status).toBe('failed');
+    expect(turn.error).toMatchObject({
+      code: 'output_truncated',
+      retryable: true,
+      origin: 'provider',
+      context: { finishReason: 'length' },
+    });
+    expect(toAgentErrorView(turn.error!)).toMatchObject({
+      code: 'EXECUTION_FAILED',
+      retryable: true,
+      failure: {
+        reasonCode: 'unknown',
+        source: { layer: 'provider', code: 'output_truncated' },
+        context: { finishReason: 'length' },
+      },
+    });
+    expect(turn.parts).toEqual([
+      expect.objectContaining({ type: 'tool', state: 'output-available' }),
+    ]);
+    const assistant = hostView(turn);
+    expect(assistant.status).toBe('error');
+    expect(assistant.parts.at(-1)).toMatchObject({
+      type: 'data-error',
+      data: { failure: { source: { code: 'output_truncated' } } },
+    });
+  });
+
+  test('keeps the truncated text beside the output-limit failure', () => {
+    const turn = projectAfterTool({
+      ...call('', 4_000),
+      content: [{ type: 'text', text: 'Partial report…' }],
+      stopReason: 'length',
+    });
+    expect(turn.status).toBe('failed');
+    expect(turn.error?.code).toBe('output_truncated');
+    expect(turn.parts).toEqual([
+      expect.objectContaining({ type: 'tool', state: 'output-available' }),
+      expect.objectContaining({ type: 'text', text: 'Partial report…', state: 'done' }),
+    ]);
+    const assistant = hostView(turn);
+    expect(assistant.status).toBe('error');
+    expect(assistant.parts.map((part) => part.type)).toEqual([
+      'dynamic-tool',
+      'text',
+      'data-error',
+    ]);
+    expect(assistant.parts[1]).toMatchObject({ type: 'text', text: 'Partial report…' });
+  });
+
+  test('an empty reply without tools still fails as invalid when truncated', () => {
+    const turn = projectTerminal({ ...call('', 2_000), content: [], stopReason: 'length' });
+    expect(turn.status).toBe('failed');
+    expect(turn.error?.code).toBe('invalid_response');
+    expect(toAgentErrorView(turn.error!)).toMatchObject({
+      failure: { reasonCode: 'parse', source: { code: 'invalid_response' } },
+    });
+  });
+
+  test('a completed reply is unchanged', () => {
+    const turn = projectTerminal({
+      ...call('', 2_000),
+      content: [{ type: 'text', text: 'Answer' }],
+      stopReason: 'stop',
+    });
+    expect(turn.status).toBe('completed');
+    expect(turn.error).toBeNull();
+  });
+
+  test.each(['stop', 'toolUse', 'aborted'] as const)(
+    'a tool-only empty reply keeps its %s outcome',
+    (stopReason) => {
+      const turn = projectAfterTool(
+        { ...call('', 4_000), content: [], stopReason },
+        stopReason === 'aborted'
+          ? {
+              record: {
+                id: 1,
+                type: 'input',
+                status: 'unanswered',
+                entry: 1,
+                reason: 'aborted',
+              } as SubmissionRecord,
+            }
+          : {},
+      );
+      if (stopReason === 'aborted') {
+        expect(turn.status).toBe('cancelled');
+        expect(turn.error?.code).not.toBe('invalid_response');
+        expect(turn.error?.code).not.toBe('output_truncated');
+      } else {
+        expect(turn).toMatchObject({ status: 'completed', error: null });
+      }
+    },
+  );
+
+  test('a truncated stop without a visible answer is not marked as output_truncated', () => {
+    const turn = projectAfterTool(
+      { ...call('', 4_000), content: [], stopReason: 'length' },
+      {
+        record: {
+          id: 1,
+          type: 'input',
+          status: 'unanswered',
+          entry: 1,
+          reason: 'aborted',
+        } as SubmissionRecord,
+      },
+    );
+    expect(turn.status).toBe('cancelled');
+    expect(turn.error?.code).not.toBe('output_truncated');
+  });
+
   test('keeps empty live replies running until they settle', () => {
     expect(projectTerminal({ ...call('', 2_000), content: [] }, { active: true }).status).toBe(
       'running',
