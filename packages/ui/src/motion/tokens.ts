@@ -56,6 +56,8 @@ export const spring = {
 } as const;
 
 export const duration = {
+  selectionEnter: 180,
+  selectionExit: 140,
   /** Finish the composer shape change early in the keyboard transition. */
   micro: 90,
   /** Tab highlight and magnifying lens phases. */

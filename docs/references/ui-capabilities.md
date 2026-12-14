@@ -85,6 +85,12 @@ imports here remain available alongside the dedicated entry points below.
 | Framed brand marks, plain round logos and uploaded artwork | `BrandAvatar` |
 | Photo, emoji or initial with optional edit badge | `IdentityAvatar` |
 | Decorative rim transitioning to fractional usage | `AvatarRing` |
+| Controlled system, light and dark samples | `ThemeChoices` |
+| Measured toolbar text with a masked tail | `ToolbarLabel` |
+| Clip a selected or unselected transcript excerpt | `SelectionExcerpt` |
+| Scrolling trees, selection, search and drawer actions | `Drawer`, `useDrawerBranchLayoutRefresh`, `useDrawerBranchTransition` |
+| Native and inline toolbar actions, titles and batch controls | `Toolbar`, `HeaderIconButton` |
+| Bottom, trailing and permanent navigation with drag previews, status, module badges, pin actions and gesture cancellation | `NavigationDock`, `useDockDragGesture`, `sameDockDragMetrics` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -113,6 +119,9 @@ custom gradients. CherryUI owns glass availability, material rendering, and fall
 | Backdrop blur and the Android target that wraps the sampled content | `BlurBackdrop`, `BlurTargetView` |
 | Check both system support and effect API availability | `supportsLiquidGlass` |
 | Query system glass support alone | `isLiquidGlassAvailable` |
+| Material guards for a toolbar, preview controls, drawer, media and folded cards | `EdgeGuard` |
+| Color role and transparent endpoint of a drawer | `getSidebarSurface` |
+| Inset and keyboard-aware conversation guards with a native glass handoff | `TranscriptEdges` |
 
 ## Layout
 
@@ -141,6 +150,10 @@ for measurements and native styles.
 | In-flow space above a moving keyboard, accounting for the host’s existing bottom inset | `KeyboardSpacer` |
 | Keyboard lift and default clearance for sheets and docks | `computeKeyboardLift`, `KEYBOARD_CLEARANCE_GAP` |
 | Opaque reading-width actions that consume the bottom inset once | `PageFooter` |
+| Floating selection actions that report occupied height | `SelectionFooter` |
+| Shared rail and drawer action geometry | `drawerMetrics` |
+| Toolbar clearance, identity constraints and stable selection insets | `toolbarMetrics`, `useToolbarIdentityWidth`, `getSelectionListInset` |
+| Navigation rail widths, bottom padding and overlay clearance | `dockMetrics`, `resolveFloatingDockBottomPadding`, `resolveFloatingDockClearance` |
 
 ## Motion
 
@@ -163,6 +176,7 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Press feedback on a wrapped or custom target | `TactilePressable`, `useTactilePress` |
 | Keyed content swaps and anchored inline reveals | `MorphSlot`, `AnchoredDrawer` |
 | Directional digit changes and drag confirmation | `RollingNumber`, `SlideToConfirm` |
+| Synchronized selection controls | `useSelectionProgress` |
 
 Use `duration.micro` for early editor transitions, `duration.washIn` and `duration.washOut` for
 tab feedback, and `duration.loupeBloom`, `duration.loupeHold`, and `duration.loupeSettle` for the

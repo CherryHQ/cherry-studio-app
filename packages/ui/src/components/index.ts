@@ -397,3 +397,36 @@ export { IdentityAvatar } from './avatar/identity-avatar';
 export type { IdentityAvatarProps } from './avatar/identity-avatar';
 export { AvatarRing } from './avatar/avatar-ring';
 export type { AvatarRingProps } from './avatar/avatar-ring';
+export { SelectionExcerpt } from './selection-excerpt';
+export { ThemeChoices } from './theme-choices';
+export type { ThemeChoicesProps } from './theme-choices';
+export { ToolbarLabel } from './typography/toolbar-label';
+export type { LabelMeasurement } from './typography/toolbar-label';
+export { Drawer, useDrawerBranchLayoutRefresh, useDrawerBranchTransition } from './drawer';
+export type {
+  RenderDrawerViewport,
+  DrawerBranchAction,
+  DrawerBranchPosition,
+  DrawerBranchAncestor,
+} from './drawer';
+export { Toolbar, HeaderIconButton } from './toolbar';
+export type {
+  BatchAction,
+  HeaderActionTone,
+  HeaderNativeIcon,
+  HeaderToolbarAction,
+  InlineToolbarProps,
+} from './toolbar';
+export { sameDragMetrics as sameDockDragMetrics } from './navigation-dock/drag-metrics';
+export { NavigationDock } from './navigation-dock';
+export { useDockDragGesture } from './navigation-dock/use-dock-drag-gesture';
+export type {
+  DockDragController,
+  DockFeedback,
+  DockRect,
+  NavDragLayout,
+  NavDragMetrics,
+  NavDragPosition,
+  NavigationDockItem,
+  NavigationDockProps,
+} from './navigation-dock/types';

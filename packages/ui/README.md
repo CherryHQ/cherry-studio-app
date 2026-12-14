@@ -50,6 +50,12 @@ The Android blur target wraps the sampled content. Keep the backdrop outside tha
 Both overlays default to `pointerEvents="none"`. Use `pointerEvents="box-none"` when children
 need to receive touches.
 
+`EdgeGuard.Toolbar` covers a translucent header on systems without shared toolbar glass.
+`EdgeGuard.Sidebar` pairs moving edges with `getSidebarSurface`. Use `EdgeGuard.Media`
+for immersive media, `EdgeGuard.Controls` over a preview blur target, and
+`EdgeGuard.FoldedCard` at a clipped card edge. `TranscriptEdges` tracks measured
+header and accessory heights. It yields to the native iOS scroll edge when available.
+
 ## Layout
 
 Use `ReadingFrame` as a stable screen layout. `useReadingWidthConstrained` compares the same
@@ -133,6 +139,18 @@ and exceptions.
 `PageFooter` takes bottom actions as children. Use it outside the scrolling viewport only when
 the host has not already reserved the bottom safe area. `PageAction` provides a single button and
 an optional disabled hint for a narrower use case.
+
+`SelectionFooter` consumes the supplied bottom inset and optional side insets once.
+The caller uses the measured height to reserve space in the underlying list.
+
+Use `drawerMetrics` for a drawer’s initial dock height, aligned leading icon size and swipe threshold. The app owns the number of recent items.
+
+Use `toolbarMetrics` for native rows and spacers. `useToolbarIdentityWidth` budgets for adjacent
+actions. Keep list padding stable during selection with `getSelectionListInset` and the host dock clearance.
+
+`dockMetrics` shares initial bar heights and rail widths. Use `resolveFloatingDockBottomPadding`
+when placing the bar. `resolveFloatingDockClearance` returns additional space above the existing
+safe-area inset. Pass the measured row height once it is available.
 
 ## Components
 
@@ -1359,6 +1377,47 @@ imports stay independent of the generated icon registries.
 `AvatarRing` takes a decorative image and an optional fraction. A visible rim glints once,
 then follows the fraction. Reduced motion switches immediately. Identity lookup, active
 entitlements, and the choice of artwork remain with the caller.
+
+`ThemeChoices` previews scoped themes. The caller owns the saved preference and labels.
+Pair `ToolbarLabel.Measure` with `ToolbarLabel.Title` or `ToolbarLabel.Detail` so both
+copies use the same text attributes. `SelectionExcerpt` fades only overflowing content,
+including its selected background.
+
+### Drawer
+
+Use `Drawer.Body` with a header and optional virtual list. It provides one scroll owner and measures
+visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
+`Drawer.Body`. Omit body dock height only when the dock is absent. `Drawer.Footer` aligns its
+controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
+
+Project an ordered tree into `Drawer.Branch` positions and pass selection and accessible toggle
+labels independently. Wrap anchors in the provided canvas so only content moves horizontally.
+Notify `useDrawerBranchTransition` during group disclosure and `useDrawerBranchLayoutRefresh`
+when a group moves. `Drawer.Panel` keeps the list mounted as search fades, even during a rapid
+reopen. The host owns data, actions, route selection, matches and connection status.
+
+`useSelectionProgress` drives a group of selection controls with one shared value and cancels on teardown. Pass the same value to the drawer navigation row and dock.
+
+### Toolbar
+
+Supply actions, identity and selection labels. `Toolbar.Inline` centers titles between even sides.
+`Toolbar.Overlay` owns safe-area padding and keeps the same action clearance during selection.
+Use `Toolbar.Item` inside a native toolbar view. The routing adapter still provides native items,
+platform availability, action order and template images. `Toolbar.Group` uses non-overlapping
+48-point targets. `HeaderIconButton` adds reach only when rendered outside a group.
+`Toolbar.Batch` accepts separately enabled actions when a native bottom toolbar is unavailable.
+For connection errors with several valid remedies, pass them as `RecoveryNotice` actions with
+page or drawer placement; which remedies are available belongs to the caller.
+
+### NavigationDock
+
+`NavigationDock.Bottom` and `.Rail` measure visible, root-level destinations. Render one keyed item
+per destination, including a detached source until release. `.Wide` holds a permanent column with
+`.Action` slots. Supply localized labels, the order, allowed actions and a controlled selection.
+`.Badge`, `.Drag` and `.Menu` render shortcuts, a finger-following label and anchored actions.
+`useDockDragGesture` handles arming, movement thresholds and cancellation. Keep the live coordinates
+in shared values. Check `sameDockDragMetrics` before publishing changes to the drop target.
+The caller persists confirmed changes.
 
 ## Motion
 

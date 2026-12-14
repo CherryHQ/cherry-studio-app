@@ -1,4 +1,5 @@
 import {
+  Button,
   ActivityDot,
   CapacityMeter,
   EmptyIllustration,
@@ -67,6 +68,16 @@ export const Recovery: Story = {
         variant="banner"
         message="History unavailable"
         retry={{ label: 'Retry', loading: true, onPress: fn() }}
+      />
+      <RecoveryNotice
+        variant="actions"
+        placement="drawer"
+        message="Offline"
+        actions={
+          <Button size="sm" variant="ghost" onPress={fn()}>
+            Reconnect
+          </Button>
+        }
       />
       <RecoveryNotice variant="error" message="Check the address and try again." />
     </ContentStack>
