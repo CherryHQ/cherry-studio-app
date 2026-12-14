@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import type { BrandIconSource } from '../../icons/types';
-import { Image } from '../image';
+import { Image, type ImageProps } from '../image';
 import { Typography } from '../typography';
 import { getBrandAvatarFallback } from './brand-fallback';
 import { Avatar } from './components/avatar';
@@ -139,7 +139,22 @@ function BrandMark({
   );
 }
 
+function Logo({ source }: Pick<ImageProps, 'source'>) {
+  return <Image accessibilityIgnoresInvertColors className="size-20 rounded-2xl" source={source} />;
+}
+
+function Signature({ source, children }: Pick<ImageProps, 'source'> & { children: ReactNode }) {
+  return (
+    <View className="items-center gap-4 py-6">
+      <Logo source={source} />
+      {children}
+    </View>
+  );
+}
+
 export const BrandAvatar = Object.assign(BrandFrame, {
+  Logo,
+  Signature,
   Icon: BrandAvatarIcon,
   Photo: BrandAvatarPhoto,
   Mark: BrandMark,

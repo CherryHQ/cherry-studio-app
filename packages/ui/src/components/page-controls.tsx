@@ -1,5 +1,6 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { View } from 'react-native';
 
 import { Inline } from '../layout/content-stack';
 import { Button } from './button';
@@ -7,6 +8,7 @@ import { Typography } from './typography';
 import { Glyph } from './typography/glyph';
 
 export type PageControlsProps = {
+  placement?: 'inline' | 'footer';
   pageLabel: string;
   countLabel: string;
   previousLabel: string;
@@ -14,8 +16,11 @@ export type PageControlsProps = {
   onPrevious?: () => void;
   onNext?: () => void;
   testID?: string;
+  previousTestID?: string;
+  nextTestID?: string;
 };
 export function PageControls({
+  placement = 'inline',
   pageLabel,
   countLabel,
   previousLabel,
@@ -23,34 +28,47 @@ export function PageControls({
   onPrevious,
   onNext,
   testID,
+  previousTestID,
+  nextTestID,
 }: PageControlsProps) {
-  return (
-    <Inline testID={testID ? `${testID}-navigation` : undefined}>
+  const inFooter = placement === 'footer';
+  const navigationID = testID ? `${testID}-navigation` : undefined;
+  const Position = inFooter ? Typography.Compact : Typography.Caption;
+  const controls = (
+    <>
       <Button
         accessibilityLabel={previousLabel}
         disabled={!onPrevious}
-        icon={<Glyph icon={ChevronLeftIcon} tone="muted" />}
+        icon={inFooter ? <ChevronLeftIcon /> : <Glyph icon={ChevronLeftIcon} tone="muted" />}
         onPress={onPrevious}
-        size="xs"
-        testID={testID ? `${testID}-previous` : undefined}
+        size={inFooter ? 'sm' : 'xs'}
+        testID={previousTestID ?? (testID ? `${testID}-previous` : undefined)}
         variant="ghost"
       />
-      <Typography.Caption
+      <Position
+        emphasis={inFooter ? 'medium' : undefined}
         accessibilityLabel={pageLabel}
         accessibilityLiveRegion="polite"
         format="numeric"
       >
         {countLabel}
-      </Typography.Caption>
+      </Position>
       <Button
         accessibilityLabel={nextLabel}
         disabled={!onNext}
-        icon={<Glyph icon={ChevronRightIcon} tone="muted" />}
+        icon={inFooter ? <ChevronRightIcon /> : <Glyph icon={ChevronRightIcon} tone="muted" />}
         onPress={onNext}
-        size="xs"
-        testID={testID ? `${testID}-next` : undefined}
+        size={inFooter ? 'sm' : 'xs'}
+        testID={nextTestID ?? (testID ? `${testID}-next` : undefined)}
         variant="ghost"
       />
-    </Inline>
+    </>
+  );
+  return inFooter ? (
+    <View testID={navigationID} className="min-h-11 flex-row items-center rounded-xl bg-secondary">
+      {controls}
+    </View>
+  ) : (
+    <Inline testID={navigationID}>{controls}</Inline>
   );
 }

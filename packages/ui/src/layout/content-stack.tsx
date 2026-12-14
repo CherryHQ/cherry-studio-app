@@ -10,6 +10,7 @@ export const layoutGaps = {
   compact: 'gap-2',
   control: 'gap-2.5',
   item: 'gap-3',
+  wrapped: 'gap-x-3 gap-y-1',
   group: 'gap-4',
   panel: 'gap-5',
   section: 'gap-6',
@@ -41,6 +42,8 @@ const sizes = {
   fullWidth: 'w-full',
   full: 'size-full',
   contained: 'max-w-full',
+  narrow: 'w-full max-w-xs',
+  accessory: 'max-w-[45%] shrink',
 };
 
 export type LayoutGap = keyof typeof layoutGaps;

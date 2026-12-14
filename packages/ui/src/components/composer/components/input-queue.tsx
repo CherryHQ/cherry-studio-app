@@ -1,7 +1,7 @@
 import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import type { PropsWithChildren } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button } from '../../button';
 import { DisclosureChevron, DisclosureContent } from '../../disclosure';
@@ -118,4 +118,42 @@ function Item({
   );
 }
 
-export const InputQueue = Object.assign(Queue, { Item });
+function Preview({ children }: PropsWithChildren) {
+  return (
+    <ScrollView contentContainerClassName="gap-4 p-5" keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollView>
+  );
+}
+
+function Attachment({
+  accessibilityLabel,
+  children,
+  disabled,
+  onPress,
+  testID,
+}: PropsWithChildren<{
+  accessibilityLabel: string;
+  disabled: boolean;
+  onPress: () => void;
+  testID?: string;
+}>) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      disabled={disabled}
+      onPress={onPress}
+      testID={testID}
+    >
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        pointerEvents="none"
+      >
+        {children}
+      </View>
+    </Pressable>
+  );
+}
+export const InputQueue = Object.assign(Queue, { Item, Preview, Attachment });

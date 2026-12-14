@@ -44,7 +44,7 @@ imports here remain available alongside the dedicated entry points below.
 | Tool tiles, disclosure actions and read-only metadata in a sheet | `ActionList` |
 | Option selection in a sheet | `OptionPickerBottomSheet` |
 | Icon selection in a sheet | `IconPickerBottomSheet` |
-| Declarative blocking dialog | `Dialog` |
+| Blocking dialog with bounded reading or form content and separate actions | `Dialog` |
 | Imperative alerts, confirmation, and prompts | `Alert`, `useAlert` |
 | Anchored information with measured trigger or supplied anchor | `InfoPopover`, `AnchoredInfoPopover` |
 | Action, popover, and long-press menus | `ActionMenu`, `PopoverMenu`, `ContextMenu`, `ContextMenuExclusion` |
@@ -74,7 +74,7 @@ imports here remain available alongside the dedicated entry points below.
 | Inline attachment and file preview, plugins, and native open | `FileAttachmentPreview`, `FilePreview`, `FilePreviewPluginProvider`, `openFilePreview` |
 | Small ordered preview stack | `CardStack` |
 | Locked control marking, grouping, and appearance | `LockedMark`, `LockedTrigger`, `LockedGroup`, `LockedGroupSlice`, `LockedAppearanceProvider`, `useIsInLockedGroup` |
-| Progress with a known value or indeterminate phase, and a compact completed-work track | `ProgressBar`, `ProgressTrack` |
+| Inline, dialog and panel progress with a known value or indeterminate phase, and a compact completed-work track | `ProgressBar`, `ProgressTrack` |
 | Resource use with a bounded arc and an independently formatted value | `CapacityMeter` |
 | Active, paused and recording indicators | `PlaybackWaveform`, `ActivityDot` |
 | Decorative scenes, advisory text and recoverable errors | `EmptyIllustration`, `NoticeLine`, `RecoveryNotice` |
@@ -124,6 +124,14 @@ imports here remain available alongside the dedicated entry points below.
 | Display an offer with optional consent, an order summary and comparative usage | `Offer`, `Order`, `Usage` |
 | Render nonnegative series, including stacks, gaps and controlled selection | `BarChart` |
 | Present coordinated trends, composition, ranked shares, sample metrics and selectable measurements | `Analytics` |
+| Docked query and paginated search results | `SearchPanel` |
+| Identity rows with a separate secondary action, reordering or locked selection | `IdentityList` |
+| Profile photo, title, editable or protected name and detail sheet | `Profile` |
+| Preview text in a section and edit a full-height draft | `LongText` |
+| Virtualized choices with a group index, selection restoration and compact rows | `IndexedPicker` |
+| Edit pinned and overflow toolbar actions with a live preview and accessible reordering | `ActionEditor` |
+| Scroll focused fields into view, pin actions or reorder fields without losing the native scroll host | `FormPage` |
+| Scroll sheet sections, long descriptions, option rows or forms under the existing header | `SheetContent` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
