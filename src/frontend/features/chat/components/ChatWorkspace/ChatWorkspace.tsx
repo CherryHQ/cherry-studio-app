@@ -33,6 +33,7 @@ import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
 import { ExpandedAnswerProvider } from './components/ExpandedAnswer';
 import { AssistantMessageActionsProvider } from './context/AssistantMessageActionsProvider';
+import { ChatMessageBlocks } from './context/ChatMessageBlocks';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
@@ -398,50 +399,52 @@ export function ChatWorkspace({
           >
             <ChatSessionProvider value={sessionId}>
               <MessageFailureReportProvider onReport={reportMessage}>
-                <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
-                  <ChatTranscript
-                    artifactsMessages={artifactsMessages}
-                    artifactsSessionId={
-                      executionSource === 'local' &&
-                      surface === 'default' &&
-                      isArtifactsDrawerEnabled
-                        ? sessionId
-                        : undefined
-                    }
-                    onTargetRestored={onQuoteTargetRestored}
-                    onReady={onQuoteWindowReady}
-                    surface={surface}
-                    turnNavigator={editing ? undefined : turnNavigator}
-                    requiresInitialLayout={requiresInitialHistoryLayout}
-                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
-                    isLoadingMore={isLoadingOlder || isLoadingNewer}
-                    isRetryingHistory={isRefreshing}
-                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
-                    contentBottomInset={contentBottomInset}
-                    contentTopInset={contentTopInset}
-                    // A draft window has no Session yet and reports an empty key. Keying the
-                    // first send by its pending Session keeps the list on one dataset across
-                    // the draft-to-Session handoff instead of starting as a keyless list.
-                    dataKey={dataKey || listKey}
-                    enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
-                    extraData={messageListExtraData}
-                    initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
-                    initialScrollTarget={initialScrollTarget}
-                    hasNewerMessages={hasNewerMessages}
-                    hasOlderMessages={
-                      messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
-                    }
-                    hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
-                    keyboardOffset={keyboardOffset}
-                    // ChatScreen owns background presses so blur also ends composer editing.
-                    keyboardShouldPersistTaps="always"
-                    messages={listMessages}
-                    onLoadOlder={loadOlder}
-                    onLoadNewer={loadNewer}
-                    onReturnToLatest={returnToLatest}
-                    renderMessage={renderChatMessage}
-                  />
-                </ExpandedAnswerProvider>
+                <ChatMessageBlocks sessionId={executionSource === 'local' ? listKey : undefined}>
+                  <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
+                    <ChatTranscript
+                      artifactsMessages={artifactsMessages}
+                      artifactsSessionId={
+                        executionSource === 'local' &&
+                        surface === 'default' &&
+                        isArtifactsDrawerEnabled
+                          ? sessionId
+                          : undefined
+                      }
+                      onTargetRestored={onQuoteTargetRestored}
+                      onReady={onQuoteWindowReady}
+                      surface={surface}
+                      turnNavigator={editing ? undefined : turnNavigator}
+                      requiresInitialLayout={requiresInitialHistoryLayout}
+                      historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
+                      isLoadingMore={isLoadingOlder || isLoadingNewer}
+                      isRetryingHistory={isRefreshing}
+                      onRetryHistory={canRetryHistory ? () => void retry() : undefined}
+                      contentBottomInset={contentBottomInset}
+                      contentTopInset={contentTopInset}
+                      // A draft window has no Session yet and reports an empty key. Keying the
+                      // first send by its pending Session keeps the list on one dataset across
+                      // the draft-to-Session handoff instead of starting as a keyless list.
+                      dataKey={dataKey || listKey}
+                      enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
+                      extraData={messageListExtraData}
+                      initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
+                      initialScrollTarget={initialScrollTarget}
+                      hasNewerMessages={hasNewerMessages}
+                      hasOlderMessages={
+                        messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
+                      }
+                      hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
+                      keyboardOffset={keyboardOffset}
+                      // ChatScreen owns background presses so blur also ends composer editing.
+                      keyboardShouldPersistTaps="always"
+                      messages={listMessages}
+                      onLoadOlder={loadOlder}
+                      onLoadNewer={loadNewer}
+                      onReturnToLatest={returnToLatest}
+                      renderMessage={renderChatMessage}
+                    />
+                  </ExpandedAnswerProvider>
+                </ChatMessageBlocks>
               </MessageFailureReportProvider>
             </ChatSessionProvider>
           </ChatMessageRowProvider>
