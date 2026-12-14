@@ -34,9 +34,6 @@ type Dependencies = {
   stop(id: string, turnId: string): Promise<void>;
 };
 
-const MAX_PARALLEL_TASKS = 3;
-const MAX_CHILD_TURNS = 24;
-
 function newRun({ originId, callId, workspaceFolderId }: Context, prompt: string): SubagentRun {
   return {
     originId,
@@ -244,7 +241,6 @@ export class SubagentCoordinator implements SubagentProtocol {
         createdAt: Date.now(),
         description: command.description,
         modelId: command.model ? await this.deps.resolveModel(command.model) : origin.modelId,
-        maxTurns: MAX_CHILD_TURNS,
         fork: command.fork,
         runs: [newRun(context, command.prompt)],
       };
@@ -480,39 +476,26 @@ export class SubagentCoordinator implements SubagentProtocol {
     const signal = this.generation;
     if (!signal || signal.aborted) return;
     const tasks = await this.deps.tasks.pending();
-    const occupied = new Map<string, number>();
     const openAnswers = new Map<string, boolean>();
-    const deferred = new Set<string>();
     for (const task of tasks) {
+      if (this.admissions.has(task.id)) continue;
       try {
-        if (!this.admissions.has(task.id)) await this.reconcileTask(task, signal, openAnswers);
+        await this.reconcileTask(task, signal, openAnswers);
       } catch (error) {
         // Retry transient failures for this child without blocking unrelated chats.
-        deferred.add(task.id);
         logger.warn('Could not reconcile a subagent', { error, sessionId: task.id });
+        continue;
       }
-      if (
-        this.admissions.has(task.id) ||
-        task.runs.some((run) => run.state === 'running' || run.state === 'stopping')
-      )
-        occupied.set(task.parentId, (occupied.get(task.parentId) ?? 0) + 1);
-    }
-    for (const task of tasks) {
       if (signal.aborted || signal !== this.generation) return;
-      const used = occupied.get(task.parentId) ?? 0;
-      const active = task.runs.some((run) => run.state === 'running');
       const next = task.runs.find((run) => run.state === 'queued');
       if (
         !next ||
-        this.admissions.has(task.id) ||
-        deferred.has(task.id) ||
-        (!active && used >= MAX_PARALLEL_TASKS) ||
         task.runs.some((run) => run.state === 'stopping') ||
         this.isStopping(task.parentId, next.originId)
       )
         continue;
+      const active = task.runs.some((run) => run.state === 'running');
       this.start(task, next, active, signal);
-      if (!active) occupied.set(task.parentId, used + 1);
     }
     if (tasks.some((task) => task.runs.some(isActiveSubagentRun))) this.wake(2500);
   }

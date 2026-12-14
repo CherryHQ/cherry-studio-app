@@ -150,31 +150,55 @@ test('replays an interrupted wait without resubmitting or adding a parent turn',
   expect(await store.getSession(first!.id)).toBeNull();
 });
 
-test('parallel calls return independent results, respecting the cap and releasing a slot', async () => {
+test('all independent calls start before any sibling finishes', async () => {
   const { start, drain, parentId, submit, settle } = await fixture();
   const results = Promise.all(['a', 'b', 'c', 'd'].map((call) => start(call)));
   await drain();
   const tasks = await coordinator.activity(parentId);
-  expect(tasks.map((task) => task.state)).toEqual(['running', 'running', 'running', 'queued']);
-  await settle(tasks[1]!.answerId);
-  await drain();
+  expect(tasks.map((task) => task.state)).toEqual(['running', 'running', 'running', 'running']);
   expect(submit).toHaveBeenCalledTimes(4);
-  for (const task of tasks.filter((item) => item !== tasks[1])) await settle(task.answerId);
+  for (const task of tasks) await settle(task.answerId);
   await drain();
   await expect(results).resolves.toHaveLength(4);
 });
 
-test('stopping one task is scoped to the selected attempt and leaves siblings running', async () => {
-  const { start, drain, parentId, stop, settle, submit } = await fixture();
-  const results = Promise.all(['a', 'b', 'c', 'd'].map((call) => start(call)));
+test('a child cannot delegate even if a recursive call reaches the coordinator', async () => {
+  const { start, drain, parentId, settle, signal } = await fixture();
+  const result = start('a');
   await drain();
-  const tasks = await coordinator.activity(parentId);
+  const [child] = await coordinator.activity(parentId);
+  await expect(
+    coordinator.invoke(
+      { parentId: child!.id, originId: child!.answerId, callId: 'nested' },
+      { action: 'start', description: 'Nested', prompt: 'Delegate again', fork: false },
+      signal,
+    ),
+  ).rejects.toThrow('Recursive delegation is disabled');
+  expect(await coordinator.activity(child!.id)).toEqual([]);
+  await settle(child!.answerId);
+  await drain();
+  await result;
+});
+
+async function withQueuedSibling() {
+  const context = await fixture();
+  const running = ['a', 'b', 'c'].map((call) => context.start(call));
+  await context.drain();
+  // Persist the last call while the coordinator is suspended, before it can be submitted.
+  const results = Promise.all([...running, context.start('d')]);
+  await jest.advanceTimersByTimeAsync(1);
+  const tasks = await coordinator.activity(context.parentId);
+  expect(tasks.map((task) => task.state)).toEqual(['running', 'running', 'running', 'queued']);
+  return { ...context, tasks, results };
+}
+
+test('stopping one task is scoped to the selected attempt and leaves siblings running', async () => {
+  const { drain, parentId, stop, settle, submit, tasks, results } = await withQueuedSibling();
   const running = tasks[0]!;
   const queued = tasks[3]!;
   await coordinator.stopTask(uuid(), running.id, running.answerId);
   await coordinator.stopTask(parentId, running.id, queued.answerId);
-  await drain();
-  expect(stop).not.toHaveBeenCalled();
+  expect((await coordinator.get(running.id))!.runs[0]!.state).toBe('running');
 
   await coordinator.stopTask(parentId, queued.id, queued.answerId);
   await Promise.all([
@@ -205,10 +229,9 @@ test('stopping one task is scoped to the selected attempt and leaves siblings ru
 });
 
 test('stopping an answer cancels admitted and queued work, never another answer', async () => {
-  const { start, drain, parentId, originId, submit, stop, signal } = await fixture();
-  const results = Promise.all(['a', 'b', 'c', 'd'].map((call) => start(call)));
-  await drain();
-  const [first] = await coordinator.activity(parentId);
+  const { drain, parentId, originId, submit, stop, signal, tasks, results } =
+    await withQueuedSibling();
+  const [first] = tasks;
   await expect(
     coordinator.invoke(
       { parentId: uuid(), originId, callId: 'foreign' },
@@ -217,8 +240,7 @@ test('stopping an answer cancels admitted and queued work, never another answer'
     ),
   ).rejects.toThrow('Unknown task');
   await coordinator.stopOwned(parentId, uuid());
-  await drain();
-  expect(stop).not.toHaveBeenCalled();
+  expect(await coordinator.activity(parentId)).toEqual(tasks);
   const persisted = (await coordinator.get(first!.id))!;
   expect(await coordinator.canExecute(persisted, first!.answerId)).toBe(true);
   await coordinator.stopOwned(parentId, originId);
@@ -285,7 +307,7 @@ test('retry replies and cancellation belong to the retrying answer', async () =>
   ]);
 });
 
-test('stop interrupts admission and prevents a queued call from starting', async () => {
+test('stop interrupts a slow admission without holding back siblings', async () => {
   const { start, parentId, originId, submit, signal, drain } = await fixture();
   let release!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -303,6 +325,7 @@ test('stop interrupts admission and prevents a queued call from starting', async
   const results = Promise.all(['a', 'b', 'c', 'd'].map((id) => start(id)));
   coordinator.resume(signal);
   await jest.advanceTimersByTimeAsync(5);
+  expect(submit).toHaveBeenCalledTimes(4);
   const stopping = coordinator.stopOwned(parentId, originId);
   const abortedAtStop = cancelled;
   release();
@@ -311,7 +334,6 @@ test('stop interrupts admission and prevents a queued call from starting', async
   await drain();
   await results;
   expect(abortedAtStop).toBe(true);
-  expect(submit.mock.calls.map(([task]) => task.callId)).not.toContain('d');
 });
 
 test('an isolated session cannot block another task when cancellation fails', async () => {

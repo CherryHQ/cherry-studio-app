@@ -49,7 +49,6 @@ export const SubagentTaskSchema = z.object({
   description: z.string(),
   fork: z.boolean(),
   modelId: UniqueModelIdSchema,
-  maxTurns: z.number().int().positive(),
   runs: z.array(SubagentRunSchema).min(1),
 });
 export type SubagentTask = z.infer<typeof SubagentTaskSchema>;

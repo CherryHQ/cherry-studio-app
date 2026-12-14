@@ -3,7 +3,7 @@ import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqli
 import { agentSessionTable } from './agentSession';
 import { agentSessionMessageTable } from './agentSessionMessage';
 
-// The task allocates its private session ID before a queue slot is available.
+// The task reserves its private session ID before the session exists.
 export const agentSubagentTable = sqliteTable(
   'agent_subagent',
   {
