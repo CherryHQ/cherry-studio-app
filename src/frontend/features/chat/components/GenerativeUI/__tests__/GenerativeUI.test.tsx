@@ -66,6 +66,35 @@ test('all registered signatures match the shared catalog in positional order', (
   }
 });
 
+test('direct bindings wait for the initial state before rendering', () => {
+  const root = mount(`root = Card("Budget", [days,total,plot])
+$days = 3
+days = Slider("Days", $days, 1, 14)
+total = Metric("Current", $days)
+plot = LineChart("Period", ["A","B"], [$days,5])`);
+  expect(root.findByType('Result').props.children).toBe(3);
+  act(() => root.findByType('Slider').props.onValueChange(7));
+  expect(root.findByType('LineChart').props.points[0].value).toBe(7);
+});
+
+test('the entire numeric input reaches validation even one digit above the limit', () => {
+  const root = mount(coffee.replace('1, 100)', '1, 1000000)'));
+  const input = () => root.findByType('Input').props;
+  act(() => input().onChangeText('10000000'.slice(0, input().maxLength)));
+  expect(input().invalid).toBe(true);
+  expect(root.findByType('BarChart').props.points[0].value).toBe(750);
+});
+
+test.each(['2 ^ 3', '1,500', '(1,500)', '2 : 3', '2 3', '2^', '1 +', '1.2.3'])(
+  'rejects partially parsed expressions %s',
+  (formula) => {
+    expect(
+      readProgram(`root = Card("Growth", [Metric("Result", total)])
+total = ${formula}`),
+    ).toBeNull();
+  },
+);
+
 test('native controls recalculate through the real OpenUI runtime', () => {
   expect(readProgram(coffee)).toBeTruthy();
   const root = mount(coffee);

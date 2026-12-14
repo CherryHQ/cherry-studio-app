@@ -18,6 +18,9 @@ export const generativeUI = {
 
 export type GenerativeComponent = keyof typeof generativeUI;
 
+export const arithmeticOperators = new Set(['+', '-', '*', '/', '%']);
+export const comparisonOperators = new Set(['==', '!=', '<', '>', '<=', '>=']);
+
 export const generativeUIExample = `root = Card("Travel budget", [days, total])
 $days = 3
 days = Slider("Days", $days, 1, 14)

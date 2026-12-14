@@ -1,6 +1,10 @@
 import { type ASTNode, autoClose, parseExpression, split, tokenize } from '@openuidev/lang-core';
 
-import { generativeUI } from '@/shared/data/types/generativeUI';
+import {
+  generativeUI,
+  arithmeticOperators,
+  comparisonOperators,
+} from '@/shared/data/types/generativeUI';
 
 export type FieldValue = number | boolean | number[];
 export type Field = {
@@ -70,6 +74,40 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
   return { ...base, options, initial: number(node), accepts: index };
 }
 
+// The streaming parser skips unknown characters and accepts an expression prefix.
+// Check the original text for skipped operators and adjacent or trailing operands.
+function checkExpression(source: string) {
+  const tokens = source.match(
+    /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|@?[A-Z]\w*\s*\(|[$@]?[A-Za-z]\w*|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[=!<>]=|\S/g,
+  );
+  check(tokens && tokens.shift() === '=');
+  const groups: string[] = [];
+  let needsValue = true;
+  for (const [index, token] of tokens.entries()) {
+    if (needsValue) {
+      if (token === '-') continue;
+      if (token === '[' || token.endsWith('(')) {
+        groups.push(token);
+        continue;
+      }
+      if (token === ']' && tokens[index - 1] === '[') groups.pop();
+      else check(/^["'$a-zA-Z0-9]/.test(token));
+      needsValue = false;
+    } else if (token === ')' || token === ']') {
+      const opener = groups.pop();
+      check(token === ']' ? opener === '[' : opener?.endsWith('('));
+    } else {
+      if (token === '?') groups.push('?');
+      else if (token === ':') check(groups.pop() === '?');
+      else if (token === ',')
+        check(groups.length && groups.at(-1) !== '(' && groups.at(-1) !== '?');
+      else check(arithmeticOperators.has(token) || comparisonOperators.has(token));
+      needsValue = true;
+    }
+  }
+  check(!needsValue && !groups.length);
+}
+
 // Walk references before the renderer expands them. Count repeated references against the
 // same budget so a small cyclic or exponentially branching program cannot grow unbounded.
 export function readProgram(source: string) {
@@ -96,6 +134,7 @@ export function readProgram(source: string) {
           !(id in Object.prototype),
       );
       end = statement.end ?? source.length;
+      checkExpression(source.slice(start + id.length, end));
       declarations.set(id, parseExpression(tokens));
     }
     check(!source.slice(end).trim());
@@ -173,8 +212,8 @@ export function readProgram(source: string) {
           return next(node.operand, 'number');
         case 'BinOp':
           check(
-            ['+', '-', '*', '/', '%'].includes(node.op) ||
-              (expected === 'condition' && ['==', '!=', '<', '>', '<=', '>='].includes(node.op)),
+            arithmeticOperators.has(node.op) ||
+              (expected === 'condition' && comparisonOperators.has(node.op)),
           );
           next(node.left, 'number');
           return next(node.right, 'number');

@@ -408,6 +408,9 @@ test('local standard language replies advertise the native catalog even without 
   expect(prompt).toContain('```openui-lang');
   expect(prompt).toContain('CheckboxGroup(label, value, options)');
   expect(prompt).toContain('Prefer ordinary Markdown');
+  expect(prompt).toContain('Compare numbers only');
+  expect(prompt).toContain('single argument');
+  expect(prompt).toContain('Keep CheckboxGroup arrays out of formulas');
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
