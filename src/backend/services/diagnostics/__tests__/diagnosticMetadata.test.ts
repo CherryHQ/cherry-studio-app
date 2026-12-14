@@ -827,3 +827,20 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
     /openapi|secret123|secret-purchase-id|alipay_launch_link/,
   );
 });
+
+test.each([
+  ['APK installation package validation failed', 'apk.install', 'incompatiblePackage'],
+  ['APK update transfer failed', 'apk.download', 'verification'],
+] as const)(
+  'preserves %s diagnostic log message and reasonCode through projection',
+  (message, operation, reasonCode) => {
+    const persisted = projectDiagnosticLog(
+      createLogRecord('warn', message, 'AppUpdate', {}, [{ operation, reasonCode }]),
+    );
+    expect(persisted?.message).toBe(message);
+    expect(DiagnosticLogsSchema.element.shape.facts.parse(persisted?.facts)).toEqual({
+      operation,
+      reasonCode,
+    });
+  },
+);

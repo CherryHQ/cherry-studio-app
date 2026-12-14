@@ -449,8 +449,8 @@ test.each([
     await expect(create().install()).resolves.toBe('invalidPackage');
     expect(mockDownload.invalidateReady).toHaveBeenCalledWith(failureReason);
     expect(mockLogger.warn).toHaveBeenCalledWith('APK installation package validation failed', {
-      result: nativeResult,
-      latestVersion: apk.latestVersion,
+      operation: 'apk.install',
+      reasonCode: nativeResult,
     });
   },
 );

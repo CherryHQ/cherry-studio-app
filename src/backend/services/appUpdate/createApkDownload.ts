@@ -50,14 +50,19 @@ export function createApkDownload() {
       if (signal.aborted && signal.reason?.name === 'AbortError') {
         return { status: 'idle' };
       } else {
-        logger.warn('APK update transfer failed', { error });
+        const reason =
+          error instanceof FileDownloadError && error.code === 'verification'
+            ? 'verification'
+            : 'download';
+        logger.warn('APK update transfer failed', {
+          operation: 'apk.download',
+          reasonCode: reason,
+          error,
+        });
         return {
           status: 'failed',
           release,
-          reason:
-            error instanceof FileDownloadError && error.code === 'verification'
-              ? 'verification'
-              : 'download',
+          reason,
         };
       }
     }

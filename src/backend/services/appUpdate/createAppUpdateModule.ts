@@ -282,8 +282,8 @@ export function createAppUpdateModule(dependencies: {
         .then((result) => {
           if (result === 'opened' || result === 'permissionRequired') return result;
           logger.warn('APK installation package validation failed', {
-            result,
-            latestVersion: currentDownload.release.latestVersion,
+            operation: 'apk.install',
+            reasonCode: result,
           });
           download.invalidateReady(
             result === 'missingPackage' ? 'verification' : 'incompatiblePackage',

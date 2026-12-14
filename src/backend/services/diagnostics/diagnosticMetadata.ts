@@ -26,6 +26,8 @@ const LOG_MESSAGES = new Set([
   'HTTP transport failed unexpectedly.',
   'Failed to save image to Photos',
   'Alipay checkout failed',
+  'APK update transfer failed',
+  'APK installation package validation failed',
   'DeepSeek import failed',
   'DeepSeek import skipped archive entries',
   'DeepSeek import completed with skips',

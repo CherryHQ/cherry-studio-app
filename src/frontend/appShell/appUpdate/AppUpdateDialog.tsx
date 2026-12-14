@@ -151,6 +151,7 @@ function AppUpdateDialogContent({
           />
           <AppUpdateDialogActionsView
             actions={actions}
+            checking={checking}
             release={current}
             transfer={transfer}
             required={!!requiredVersion}
@@ -220,11 +221,13 @@ function ReleaseNotes({
 
 function AppUpdateDialogActionsView({
   actions,
+  checking,
   release,
   required,
   transfer,
 }: {
   actions: AppUpdateDialogActions;
+  checking: boolean;
   release: AppUpdateRelease;
   required: boolean;
   transfer: AppUpdateDownload;
@@ -299,6 +302,8 @@ function AppUpdateDialogActionsView({
       const incompatible = transfer.reason === 'incompatiblePackage';
       const retryButton = (
         <Button
+          disabled={checking}
+          loading={checking}
           onPress={() => void actions.checkAndStart()}
           testID="app-update-retry"
           variant={incompatible ? 'secondary' : 'default'}
@@ -308,6 +313,7 @@ function AppUpdateDialogActionsView({
       );
       const browserDownloadButton = (
         <Button
+          disabled={checking}
           onPress={() => void actions.openBrowserDownload(transfer.release)}
           testID="app-update-browser-download"
           variant={incompatible ? 'default' : 'secondary'}

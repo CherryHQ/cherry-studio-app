@@ -87,11 +87,16 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
           confirmLabel: t('appUpdate.openSettings'),
           onConfirm: async () => {
             try {
-              if (
-                !(await appUpdate.requestInstallPermission()) ||
-                (await appUpdate.install()) === 'permissionRequired'
-              ) {
+              if (!(await appUpdate.requestInstallPermission())) {
                 toast.show({ label: t('appUpdate.installPermissionDenied'), variant: 'warning' });
+                return;
+              }
+              const retryResult = await appUpdate.install();
+              if (retryResult === 'permissionRequired') {
+                toast.show({ label: t('appUpdate.installPermissionDenied'), variant: 'warning' });
+              } else if (retryResult === 'invalidPackage') {
+                const current = appUpdate.getDownload();
+                if (current.status === 'failed') setRelease(current.release);
               }
             } catch {
               toast.show({ label: t('appUpdate.installFailed'), variant: 'danger' });

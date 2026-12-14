@@ -291,6 +291,35 @@ test('installation asks for permission outside the dialog and keeps it open for 
   );
 });
 
+test('reopens the dialog with the failed release when post-permission install fails validation', async () => {
+  await launch();
+  recordAvailable(oldRelease);
+  await act(async () => actions.check());
+
+  mockUpdate.install.mockResolvedValueOnce('permissionRequired');
+  await act(async () => mockDialog.actions.install());
+  expect(mockDialog.release).toBeNull();
+
+  const onConfirm = mockAlert.confirm.mock.calls[0]?.[0]?.onConfirm;
+  expect(onConfirm).toBeDefined();
+
+  mockToast.show.mockClear();
+  mockUpdate.requestInstallPermission.mockResolvedValueOnce(true);
+  mockUpdate.install.mockResolvedValueOnce('invalidPackage');
+  mockUpdate.getDownload.mockReturnValue({
+    status: 'failed',
+    release: oldRelease,
+    reason: 'incompatiblePackage',
+  });
+
+  await act(async () => {
+    await onConfirm?.();
+  });
+
+  expect(mockDialog.release).toMatchObject(oldRelease);
+  expect(mockToast.show).not.toHaveBeenCalled();
+});
+
 test('concurrent manual checks share one request and one dialog even across provider rerenders', async () => {
   await launch();
   const response = Promise.withResolvers<AppUpdateResult>();

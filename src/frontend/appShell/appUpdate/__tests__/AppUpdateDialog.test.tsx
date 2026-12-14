@@ -37,6 +37,8 @@ jest.mock('@cherrystudio/ui/shell', () => ({
     children,
   }: {
     children: ReactNode;
+    disabled?: boolean;
+    loading?: boolean;
     onPress?: () => void;
     testID?: string;
     variant?: string;
@@ -222,20 +224,23 @@ test.each([
   },
 );
 
-test('incompatiblePackage failure promotes browser download to primary and shows no later button when required', async () => {
-  jest.replaceProperty(Platform, 'OS', 'ios');
+test('incompatiblePackage failure promotes browser download to primary and shows Android exit without later when required', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   mockDownload = { status: 'failed', release: apkRelease, reason: 'incompatiblePackage' };
   await act(async () => {
     renderer = create(tree(apkRelease, '2.0.0'));
   });
   expect(rendered()).toContain('appUpdate.incompatiblePackage');
+  expect(rendered()).toContain('appUpdate.exit');
+  expect(rendered()).not.toContain('appUpdate.later');
   const buttons = renderer.root.findAllByType(Button);
-  expect(buttons.map((button) => button.props.testID)).toEqual([
+  expect(buttons.slice(0, 2).map((button) => button.props.testID)).toEqual([
     'app-update-browser-download',
     'app-update-retry',
   ]);
   expect(buttons[0]?.props.variant).toBe('default');
   expect(buttons[1]?.props.variant).toBe('secondary');
+  expect(buttons[2]?.props.variant).toBe('ghost');
 
   await act(async () => buttons[0]?.props.onPress?.());
   expect(actions.openBrowserDownload).toHaveBeenCalledWith(apkRelease);
