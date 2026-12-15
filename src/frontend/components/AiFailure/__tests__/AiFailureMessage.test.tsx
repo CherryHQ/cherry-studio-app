@@ -390,4 +390,64 @@ describe('AiFailureMessage', () => {
     ).toEqual(['View usage']);
     act(() => renderer.unmount());
   });
+
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'describes tool web_lookup_failed errors without implying the reply failed for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                reasonCode: 'unknown',
+                retryable: false,
+                message: 'The provider could not complete a web lookup.',
+                source: { layer: 'tool', code: 'web_lookup_failed' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const { title, message } = renderer.root.findByType('MessagePartError').props;
+      expect(title).toBe(catalog['chat.errorPart.reason.webLookupFailed']);
+      expect(message).toBe(catalog['chat.errorPart.message.webLookupFailed']);
+      expect(title).not.toBe(catalog['chat.errorPart.reason.unknown']);
+      expect(message).not.toBe(catalog['chat.errorPart.message']);
+      if (language === 'en-US') {
+        expect(title).toBe('Web lookup issue');
+        expect(message).toBe('A web search or page lookup could not be completed.');
+      } else {
+        expect(message).not.toBe(englishCatalog['chat.errorPart.message.webLookupFailed']);
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
+  test('keeps execution-failed copy for non-tool unknown failures', async () => {
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              code: 'EXECUTION_FAILED',
+              reasonCode: 'unknown',
+              retryable: false,
+              message: 'Unexpected provider error.',
+              source: { layer: 'provider', code: 'web_lookup_failed' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    const { title, message } = renderer.root.findByType('MessagePartError').props;
+    expect(title).toBe(englishCatalog['chat.errorPart.reason.unknown']);
+    expect(message).toBe(englishCatalog['chat.errorPart.message']);
+    act(() => renderer.unmount());
+  });
 });
