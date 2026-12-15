@@ -1,6 +1,6 @@
-import { createContext, use } from 'react';
+import { createContext, type RefObject, use } from 'react';
 
-import type { ComposerLabels } from '../composer.types';
+import type { ComposerInputHandle, ComposerLabels } from '../composer.types';
 
 export type ComposerStateContextValue = {
   canSend: boolean;
@@ -14,12 +14,31 @@ export type ComposerActionsContextValue = {
   stop?: () => void;
 };
 
-// Three contexts rather than one object: `value` changes on every keystroke, so
+export type ComposerFieldFocusRect = {
+  height: number;
+  left: number;
+  right: number;
+  top: number;
+};
+
+export type ComposerFocusContextValue = {
+  clearFieldFocusRect: (owner: object) => void;
+  focusInput: () => void;
+  registerInput: (
+    input: RefObject<ComposerInputHandle | null>,
+    isFocused: RefObject<boolean>,
+  ) => () => void;
+  setFieldFocusRect: (owner: object, rect: ComposerFieldFocusRect) => void;
+};
+
+// Separate contexts rather than one object: `value` changes on every keystroke, so
 // only the input subscribes to it; send-button chrome reads `canSend`/`streaming`
-// without re-rendering per character; and toolbar tools read only the actions half.
+// without re-rendering per character; toolbar tools read only the actions half;
+// and focus coordination stays stable across edits and state changes.
 export const ComposerValueContext = createContext<string | null>(null);
 export const ComposerStateContext = createContext<ComposerStateContextValue | null>(null);
 export const ComposerActionsContext = createContext<ComposerActionsContextValue | null>(null);
+export const ComposerFocusContext = createContext<ComposerFocusContextValue | null>(null);
 
 export function useComposerValue(part: string): string {
   const value = use(ComposerValueContext);
