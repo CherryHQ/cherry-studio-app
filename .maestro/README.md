@@ -1,18 +1,17 @@
 # Maestro End-to-End Flows
 
-These flows are the first deterministic end-to-end checks for Cherry Studio Mobile. They use
-stable accessibility identifiers where available and run independently from a fresh app state.
+These end-to-end checks for Cherry Studio Mobile use stable accessibility identifiers where available.
 The native iOS toolbar action is selected by its English or Simplified Chinese accessibility label.
 
 ## Prerequisites
 
 - Install a compatible development build on the target simulator or emulator.
 - Start the workspace's Metro session and copy the exact development-client URL it prints.
-- Install the Maestro CLI and select the intended device explicitly when more than one is running.
+- Install the Maestro CLI and select the intended device explicitly.
 
-Follow [Parallel Device Testing](../docs/guides/parallel-device-testing.md) when running flows from a
-Conductor workspace. Use the resident test device only when no other session is active on it;
-otherwise use this workspace's temporary device.
+Follow [Parallel Device Testing](../docs/guides/parallel-device-testing.md) for device ownership.
+The two flows in `flows/config.yaml` and the offline chat flow clear application data. Run them
+only on a disposable workspace installation. Keep primary and shared resident data intact.
 
 ## Run
 
@@ -22,32 +21,30 @@ characters. On a fresh Expo SDK 58 development client, append
 `&__expo_disable_onboarding=1&__expo_disable_fab=1&__expo_disable_auto_launch=1` to the printed URL
 so the development client opens the app without its own onboarding or dev menu.
 
-Use the platform's application identifier:
+Set `PLATFORM` to `ios` or `android`. The device verification CLI supplies the development app ID.
+Initialize a receipt for the selected target.
 
 ```bash
-# iOS
-maestro --device "$DEVICE_ID" test \
-  -e APP_ID=com.cherryai.cherrystudio-app.dev \
-  -e DEV_CLIENT_URL="$DEV_CLIENT_URL" \
-  .maestro/flows
-
-# Android
-maestro --device "$DEVICE_ID" test \
-  -e APP_ID=com.cherryai.cherrystudio_app.dev \
-  -e DEV_CLIENT_URL="$DEV_CLIENT_URL" \
-  .maestro/flows
+pnpm verify:device evidence init --scenario "Fresh installation" --baseline first-run \
+  --platform "$PLATFORM" --device "$DEVICE_ID"
 ```
 
-The directory runs the two flows listed in `flows/config.yaml`. Run one flow by passing its file
-path instead of the directory. Both suite flows clear application state, then reconnect the
-development client through `DEV_CLIENT_URL`. They delete data in the
-selected test installation and must never target a primary user installation. On the resident
-device they also discard configuration other tasks reuse; prefer a temporary device for them.
+Set `EVIDENCE_DIR` to the printed directory. Run the flow and inspect the scenario summary.
+
+```bash
+pnpm verify:device run --flow .maestro/flows/onboarding-skip.yaml \
+  --platform "$PLATFORM" --device "$DEVICE_ID" --dev-client-url "$DEV_CLIENT_URL" \
+  --evidence-dir "$EVIDENCE_DIR"
+pnpm verify:device evidence summary --dir "$EVIDENCE_DIR"
+```
+
+Repeat `run` with `.maestro/flows/appearance-persistence.yaml` in the same directory for
+[separate results and retry logs](../docs/guides/parallel-device-testing.md#recording-maestro-results).
+Use `--flow .maestro/flows` to record the configured suite as a single result.
 
 ## Scope
 
-- `_skip-onboarding.yaml` is the shared helper subflow advancing fresh multi-step onboarding to the
-  chat composer.
+- `_skip-onboarding.yaml` skips the initial sign-in screen and waits for the chat composer.
 - `onboarding-skip.yaml` verifies the fresh-install path from onboarding to the chat composer.
 - `appearance-persistence.yaml` verifies selecting the dark theme and retaining that preference
   after a full app restart.
@@ -55,3 +52,5 @@ device they also discard configuration other tasks reuse; prefer a temporary dev
   `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`. This development-only flow uses a fresh temporary installation,
   declines the privacy dialog shown for its seeded model, then sends a prompt and verifies the
   deterministic offline reply.
+- `sidebar-search-round-trip.yaml` starts from an open local chat in a compact Android window.
+  It checks that closing search repeatedly returns to the drawer.
