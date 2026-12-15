@@ -553,7 +553,9 @@ function AgentEditForm({
         if (typeof replying === 'boolean') {
           handle(replying);
         } else {
-          void replying.then(handle);
+          void replying.then(handle, () => {
+            toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
+          });
         }
       };
       runWithGuard(() => {

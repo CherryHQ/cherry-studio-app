@@ -2544,7 +2544,8 @@ export class DurableAgentHost implements AgentProtocol {
         await this.teardownSessionExecution(sessionId);
         if (!(await this.store.deleteSession(sessionId)))
           fail('SESSION_NOT_FOUND', 'The session no longer exists.');
-        await this.finalizeDeletedSessionState(sessionId);
+        this.clearDeletedSessionMemory(sessionId);
+        await this.retireDeletedSessionCopy(sessionId);
         return;
       }
 
@@ -2573,9 +2574,13 @@ export class DurableAgentHost implements AgentProtocol {
         if (!(await this.store.trashSession(sessionId)))
           fail('SESSION_NOT_FOUND', 'The session no longer exists.');
         for (const childId of lockedChildren) {
-          await this.finalizeDeletedSessionState(childId);
+          this.clearDeletedSessionMemory(childId);
         }
-        await this.finalizeDeletedSessionState(sessionId);
+        this.clearDeletedSessionMemory(sessionId);
+        for (const childId of lockedChildren) {
+          await this.retireDeletedSessionCopy(childId);
+        }
+        await this.retireDeletedSessionCopy(sessionId);
       } finally {
         for (const childId of lockedChildren) this.deleting.delete(childId);
       }
@@ -2593,37 +2598,40 @@ export class DurableAgentHost implements AgentProtocol {
     operation: () => Promise<{ result: T; trashedSessionIds: readonly string[] }>,
   ): Promise<T> {
     storageMutationGate.assertWritable();
+    if (!this.accepting) fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not ready.');
     if (this.deletingAgents.has(agentId)) fail('SESSION_BUSY', 'This agent is being deleted.');
     this.deletingAgents.add(agentId);
     const lockedSessions = new Set<string>();
     try {
-      if (this.accepting) {
-        for (;;) {
-          const candidates = new Set([
-            ...(this.startingAgentSessions.get(agentId) ?? []),
-            ...(await this.store.listActiveSessionIdsByAgent(agentId)),
-          ]);
-          const next = [...candidates].filter((sessionId) => !lockedSessions.has(sessionId));
-          if (!next.length) break;
-          for (const sessionId of next) {
-            if (this.deleting.has(sessionId))
-              fail('SESSION_BUSY', 'A session of this agent is being deleted.');
-          }
-          for (const sessionId of next) {
-            this.deleting.add(sessionId);
-            lockedSessions.add(sessionId);
-          }
-          for (const sessionId of next) {
-            await this.subagents?.stopOwned(sessionId);
-          }
-          for (const sessionId of next) {
-            await this.teardownSessionExecution(sessionId);
-          }
+      for (;;) {
+        const candidates = new Set([
+          ...(this.startingAgentSessions.get(agentId) ?? []),
+          ...(await this.store.listActiveSessionIdsByAgent(agentId)),
+        ]);
+        const next = [...candidates].filter((sessionId) => !lockedSessions.has(sessionId));
+        if (!next.length) break;
+        for (const sessionId of next) {
+          if (this.deleting.has(sessionId))
+            fail('SESSION_BUSY', 'A session of this agent is being deleted.');
+        }
+        for (const sessionId of next) {
+          this.deleting.add(sessionId);
+          lockedSessions.add(sessionId);
+        }
+        for (const sessionId of next) {
+          await this.subagents?.stopOwned(sessionId);
+        }
+        for (const sessionId of next) {
+          await this.teardownSessionExecution(sessionId);
         }
       }
       const { result, trashedSessionIds } = await operation();
-      for (const sessionId of new Set(trashedSessionIds)) {
-        await this.finalizeDeletedSessionState(sessionId);
+      const uniqueSessionIds = [...new Set(trashedSessionIds)];
+      for (const sessionId of uniqueSessionIds) {
+        this.clearDeletedSessionMemory(sessionId);
+      }
+      for (const sessionId of uniqueSessionIds) {
+        await this.retireDeletedSessionCopy(sessionId);
       }
       return result;
     } finally {
@@ -2667,22 +2675,25 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
 
-  private async finalizeDeletedSessionState(sessionId: string) {
+  private clearDeletedSessionMemory(sessionId: string) {
     this.subagents?.forget(sessionId);
     this.attachmentGenerations.delete(sessionId);
     this.recoveryFailures.delete(sessionId);
     this.forksToName.delete(sessionId);
     this.storedContextUsageCache.delete(sessionId);
     this.storedContextUsageEpochs.delete(sessionId);
+    this.background.clearSession(sessionId);
+    this.listeners.delete(sessionId);
+    this.setStatus(sessionId, null);
+  }
+
+  private async retireDeletedSessionCopy(sessionId: string) {
     if (this.accepting) {
       // Missing Cherry ownership is a durable invalidation: no startup path recreates this session.
       await this.detachConversation(sessionId).catch((error: unknown) =>
         logger.warn('Deferred deleted working-copy cleanup', error as Error),
       );
     }
-    this.background.clearSession(sessionId);
-    this.listeners.delete(sessionId);
-    this.setStatus(sessionId, null);
     try {
       await this.ports.onSessionDeleted?.(sessionId);
     } catch (error) {
@@ -3908,6 +3919,13 @@ export class DurableAgentHost implements AgentProtocol {
         ) {
           await this.isolateInvalidSession(turn.identity, error, 'ai.settlement');
           return;
+        }
+        if (state.turn?.id === turn.identity.turnId) state.turn = null;
+        if (
+          !this.liveStates(sessionId).some((candidate) => candidate.active) &&
+          this.statuses.get(sessionId)?.turnId === turn.identity.turnId
+        ) {
+          this.setStatus(sessionId, null);
         }
         logger.warn(
           'Agent result remains in Pi until Cherry settlement can be retried',

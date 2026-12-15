@@ -1,3 +1,5 @@
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
+
 import {
   hasReplyingSessionForAgents,
   isReplyingListStatus,
@@ -44,7 +46,7 @@ describe('activeReplyGuard', () => {
       if (path === '/agent-sessions/s2') {
         return { id: 's2', agentId: 'agent-2' };
       }
-      throw new Error('not found');
+      throw DataApiErrorFactory.notFound('AgentSession', path);
     });
     const agent = {
       getSessionStatusIds: () => ['s1', 's2'],
@@ -60,5 +62,26 @@ describe('activeReplyGuard', () => {
     await expect(hasReplyingSessionForAgents(agent, { get } as never, ['agent-2'])).resolves.toBe(
       false,
     );
+  });
+
+  test('ignores 404 session lookups (such as private subagents) and rejects on unexpected errors', async () => {
+    const agent = {
+      getSessionStatusIds: () => ['subagent-1'],
+      getSessionStatus: () => ({ turnId: 't1', status: 'running' as const }),
+    };
+
+    const notFoundGet = jest.fn(async () => {
+      throw DataApiErrorFactory.notFound('AgentSession', 'subagent-1');
+    });
+    await expect(
+      hasReplyingSessionForAgents(agent, { get: notFoundGet } as never, ['agent-1']),
+    ).resolves.toBe(false);
+
+    const dbErrorGet = jest.fn(async () => {
+      throw new Error('database is locked');
+    });
+    await expect(
+      hasReplyingSessionForAgents(agent, { get: dbErrorGet } as never, ['agent-1']),
+    ).rejects.toThrow('database is locked');
   });
 });

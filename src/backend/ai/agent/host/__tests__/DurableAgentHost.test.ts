@@ -9956,6 +9956,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
         'pending',
       );
+      expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
 
       await state.host.deleteSession({ sessionId: state.sessionId });
       expect(
@@ -10026,6 +10027,56 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     } finally {
       internals.deleting.delete(secondSessionId);
       observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent rejects while the host is not accepting and does not run the operation', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    const operation = jest.fn(async () => ({ result: { deleted: true }, trashedSessionIds: [] }));
+    await expect(state.host.withQuiescedAgent(state.agentId, operation)).rejects.toMatchObject({
+      view: { code: 'EXECUTION_UNAVAILABLE' },
+    });
+    expect(operation).not.toHaveBeenCalled();
+  });
+
+  test('deleteSession clears old listeners before async detach so a restored observer survives', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    await state.host.initialize();
+    const oldListener = jest.fn();
+    const oldObservation = await state.host.observeSession(state.sessionId, oldListener);
+    let releaseDetach!: () => void;
+    const detachBlocked = new Promise<void>((resolve) => {
+      releaseDetach = resolve;
+    });
+    const discard = state.conversations.discardConversation as jest.Mock;
+    discard.mockImplementationOnce(async () => {
+      await detachBlocked;
+    });
+    try {
+      const deleting = state.host.deleteSession({ sessionId: state.sessionId });
+      await settle();
+
+      // Simulate restoring the trashed session and re-observing while detach is still in flight.
+      state.raw
+        .prepare('UPDATE agent_session SET deleted_at = NULL WHERE id = ?')
+        .run(state.sessionId);
+      const newListener = jest.fn();
+      const newObservation = await state.host.observeSession(state.sessionId, newListener);
+
+      releaseDetach();
+      await deleting;
+
+      const internals = state.host as unknown as {
+        listeners: Map<string, Set<unknown>>;
+      };
+      expect(internals.listeners.get(state.sessionId)?.has(newListener)).toBe(true);
+      expect(internals.listeners.get(state.sessionId)?.has(oldListener)).toBe(false);
+      newObservation.unsubscribe();
+    } finally {
+      oldObservation.unsubscribe();
       await state.host.close();
     }
   });

@@ -45,9 +45,14 @@ export function SelectionControls({
         proceed();
         return;
       }
-      void allowed.then((ok) => {
-        if (ok) proceed();
-      });
+      void allowed.then(
+        (ok) => {
+          if (ok) proceed();
+        },
+        () => {
+          toast.show({ label: t(source.copy.deleteFailed), variant: 'danger' });
+        },
+      );
     };
 
     runWithGuard(() => {

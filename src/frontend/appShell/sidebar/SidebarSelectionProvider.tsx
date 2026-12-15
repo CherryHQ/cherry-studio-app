@@ -107,9 +107,20 @@ export function SidebarSelectionProvider({
         store.beginDeletion();
         void (async () => {
           const failed = new Map<string, SelectionEntry>();
+          let blockedCount = 0;
           // Local session deletion cancels active turns and writes SQLite; keep admissions serial.
           for (const entry of entries) {
             try {
+              if (
+                entry.ref.source.kind === 'local' &&
+                isReplyingListStatus(
+                  entry.source.catalog.previewSession?.(entry.ref).status?.getSnapshot(),
+                )
+              ) {
+                blockedCount += 1;
+                failed.set(entry.key, entry);
+                continue;
+              }
               const remove = entry.source.catalog.previewSession?.(entry.ref).remove;
               if (
                 entry.source.state.getSnapshot().availability.state !== 'enabled' ||
@@ -134,7 +145,12 @@ export function SidebarSelectionProvider({
           store.finishDeletion(selection, failed);
           toast.show(
             failed.size
-              ? { label: t('session.selection.deleteFailed'), variant: 'danger' }
+              ? blockedCount > 0 && blockedCount === failed.size
+                ? {
+                    label: t('session.selection.deleteBlockedWhileRunning'),
+                    variant: 'warning',
+                  }
+                : { label: t('session.selection.deleteFailed'), variant: 'danger' }
               : {
                   label: t('session.selection.deleted', { count: entries.length }),
                   variant: 'success',

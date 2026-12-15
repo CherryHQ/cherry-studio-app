@@ -106,7 +106,7 @@ export class TrashRuntime extends BaseService {
 
   /** Quiesce live sessions, then move an Agent and its active Sessions to trash together. */
   trashAgent(id: string): Promise<DeleteAgentResult> {
-    return this.trackTrashWrite(async () => {
+    return this.mutate(async () => {
       const agent = await this.agents.getById(id, { includeDeleted: true });
       if (!agentPolicy(agent).canDelete) {
         await this.agents.delete(id);

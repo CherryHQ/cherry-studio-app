@@ -89,13 +89,18 @@ function AgentListScreenBody() {
   const { deleteAgents } = useAgentMutations();
   const hasReplyingAgentSessions = useHasReplyingAgentSessions();
   const checkAgentDeleteAllowed = useCallback(
-    (ids: readonly string[], blockedKey: string): boolean | Promise<boolean> => {
+    (ids: readonly string[], blockedKey: string, failedKey: string): boolean | Promise<boolean> => {
       const replying = hasReplyingAgentSessions(ids);
       const report = (blocked: boolean) => {
         if (blocked) toast.show({ label: t(blockedKey), variant: 'warning' });
         return !blocked;
       };
-      return typeof replying === 'boolean' ? report(replying) : replying.then(report);
+      return typeof replying === 'boolean'
+        ? report(replying)
+        : replying.then(report, () => {
+            toast.show({ label: t(failedKey), variant: 'danger' });
+            return false;
+          });
     },
     [hasReplyingAgentSessions, t, toast],
   );
@@ -144,7 +149,11 @@ function AgentListScreenBody() {
   const selectionSource = useMemo<SelectionSource>(
     () => ({
       canDeleteSelected: (ids) =>
-        checkAgentDeleteAllowed(ids, 'agent.selection.deleteBlockedWhileRunning'),
+        checkAgentDeleteAllowed(
+          ids,
+          'agent.selection.deleteBlockedWhileRunning',
+          'agent.selection.deleteFailed',
+        ),
       copy: {
         deleteFailed: 'agent.selection.deleteFailed',
         deleteMessage: 'agent.selection.deleteMessage',
@@ -178,7 +187,11 @@ function AgentListScreenBody() {
         return;
       }
       const runWithGuard = (proceed: () => void) => {
-        const allowed = checkAgentDeleteAllowed([agent.id], 'agent.deleteBlockedWhileRunning');
+        const allowed = checkAgentDeleteAllowed(
+          [agent.id],
+          'agent.deleteBlockedWhileRunning',
+          'agent.toast.deleteFailed',
+        );
         if (allowed === false) return;
         if (allowed === true) {
           proceed();

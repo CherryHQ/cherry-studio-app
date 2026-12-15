@@ -829,3 +829,41 @@ test('private subagent sessions follow their owner through trash, restore, and p
     sqlite.prepare('SELECT id FROM agent_session WHERE id IN (?, ?)').all(parentId, subagentId),
   ).toEqual([]);
 });
+
+test('trashAgent serializes ahead of restore so cleanup finishes before the Agent is restored', async () => {
+  sqlite.exec(`
+    INSERT INTO agent (id, name, order_key, created_at, updated_at)
+    VALUES ('slow-agent', 'Slow cleanup', 'a8', 1, 1);
+  `);
+  const order: string[] = [];
+  let releaseCleanup!: () => void;
+  const cleanupGate = new Promise<void>((resolve) => {
+    releaseCleanup = resolve;
+  });
+  let operationCommitted!: () => void;
+  const committed = new Promise<void>((resolve) => {
+    operationCommitted = resolve;
+  });
+  runtime.configure({
+    quiesceAgent: async (_agentId, operation) => {
+      const { result } = await operation();
+      order.push('trashed');
+      operationCommitted();
+      await cleanupGate;
+      order.push('cleanup-done');
+      return result;
+    },
+  });
+
+  const trashing = runtime.trashAgent('slow-agent');
+  await committed;
+  const restoring = runtime.restore('agent', 'slow-agent').then(() => {
+    order.push('restored');
+  });
+  await Promise.resolve();
+  expect(order).toEqual(['trashed']);
+
+  releaseCleanup();
+  await Promise.all([trashing, restoring]);
+  expect(order).toEqual(['trashed', 'cleanup-done', 'restored']);
+});

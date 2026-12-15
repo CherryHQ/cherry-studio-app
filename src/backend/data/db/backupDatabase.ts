@@ -332,7 +332,9 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
             const isTrashColumn =
               (name === 'agent' && (column.name === 'deleted_at' || column.name === 'purged_at')) ||
               (name === 'agent_session' &&
-                (column.name === 'deleted_at' || column.name === 'trashed_with'));
+                (column.name === 'deleted_at' ||
+                  column.name === 'trashed_with' ||
+                  column.name === 'owner_session_id'));
             return (
               (column.notnull && column.dflt_value === null) || isTranscriptColumn || isTrashColumn
             );

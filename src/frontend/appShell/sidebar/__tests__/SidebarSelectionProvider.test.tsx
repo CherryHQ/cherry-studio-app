@@ -486,3 +486,49 @@ test('blocks bulk deletion with a warning toast when a selected local conversati
     variant: 'warning',
   });
 });
+
+test('skips a local conversation that starts replying while an earlier bulk deletion is in flight', async () => {
+  const { source, sessions } = createCatalog();
+  let secondStatus: 'running' | undefined;
+  let resolveFirst!: (value: { state: 'applied'; value: undefined }) => void;
+  const remove = jest.fn((id: string) => {
+    if (id === 'first') {
+      return new Promise<{ state: 'applied'; value: undefined }>((resolve) => {
+        resolveFirst = resolve;
+      });
+    }
+    return Promise.resolve({ state: 'applied' as const, value: undefined });
+  });
+  source.catalog.previewSession = (ref) => ({
+    status: {
+      getSnapshot: () => (ref.sessionId === 'second' ? secondStatus : undefined),
+      subscribe: () => () => {},
+    },
+    remove: {
+      availability: { state: 'enabled' },
+      execute: () => remove(ref.sessionId),
+    },
+  });
+
+  act(() => {
+    selection.registerList('sessions', source, sessions);
+    selection.enter();
+    selection.toggleAll();
+    selection.requestDelete();
+  });
+  act(() => {
+    mockConfirm.mock.calls.at(-1)![0].onConfirm();
+  });
+
+  secondStatus = 'running';
+  await act(async () => {
+    resolveFirst({ state: 'applied', value: undefined });
+  });
+
+  expect(remove.mock.calls).toEqual([['first']]);
+  expect(selection.selectedEntries().map((entry) => entry.ref.sessionId)).toEqual(['second']);
+  expect(mockToast).toHaveBeenCalledWith({
+    label: 'session.selection.deleteBlockedWhileRunning',
+    variant: 'warning',
+  });
+});
