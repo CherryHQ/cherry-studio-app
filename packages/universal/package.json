@@ -5,12 +5,6 @@
   "private": true,
   "sideEffects": false,
   "exports": {
-    "./data/types": {
-      "types": "./src/data/types/index.ts",
-      "react-native": "./src/data/types/index.ts",
-      "import": "./src/data/types/index.ts",
-      "default": "./src/data/types/index.ts"
-    },
     "./*": {
       "types": "./src/*.ts",
       "react-native": "./src/*.ts",

@@ -95,11 +95,6 @@ export const isDeepSeekModel = (model?: Model): boolean => {
   return model.name ? VENDOR_PATTERNS.deepseek.test(model.name.toLowerCase()) : false;
 };
 
-export const isClaude47SeriesModel = (model: Model): boolean => {
-  const id = getLowerBaseModelName(getRawModelId(model), '/');
-  return /(?:anthropic\.)?claude-opus-4[.-]7(?:[@\-:][\w\-:]+)?$/i.test(id);
-};
-
 /** Drop the trailing Claude context marker before matching the model family. */
 export function stripClaudeContextMarker(apiModelId: string): string {
   return apiModelId.trimEnd().replace(/\s*\[[^\]]+\]$/, '');
