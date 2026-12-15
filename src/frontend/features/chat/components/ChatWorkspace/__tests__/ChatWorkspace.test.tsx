@@ -227,6 +227,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
+    useProgressiveBlurRescan: () => jest.fn(),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };
