@@ -5,6 +5,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Composer } from '../components/composer';
 import { surfaceRadius } from '../utils/composer-layout';
 
+jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
+  BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
+    jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
+}));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
