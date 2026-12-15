@@ -1,7 +1,8 @@
-import { type PropsWithChildren, type ReactNode } from 'react';
+import { type PropsWithChildren, type ReactNode, use } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { ConversationPhotoContext } from '../../materials/conversation-photo';
 import { fadeExit } from '../../motion/presets';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { Spinner } from '../loading/spinner';
@@ -25,10 +26,13 @@ function TranscriptView({
   loadingLabel,
   error,
 }: TranscriptProps) {
+  const hasPhoto = use(ConversationPhotoContext);
   return (
     <View
       className={
-        surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
+        surface === 'sheet' || hasPhoto
+          ? 'min-h-0 flex-1 bg-transparent'
+          : 'min-h-0 flex-1 bg-chat-background'
       }
     >
       {isLoadingMore ? (
@@ -52,18 +56,21 @@ function TranscriptView({
         </View>
       ) : null}
 
-      {children}
-      {isCoverVisible ? <InitialCover label={loadingLabel} /> : null}
+      {/* Keep the crop visible while the list measures, including on wide screens. */}
+      <View className={hasPhoto && isCoverVisible ? 'min-h-0 flex-1 opacity-0' : 'min-h-0 flex-1'}>
+        {children}
+      </View>
+      {isCoverVisible ? <InitialCover label={loadingLabel} transparent={hasPhoto} /> : null}
     </View>
   );
 }
 
-function InitialCover({ label }: { label: string }) {
+function InitialCover({ label, transparent }: { label: string; transparent: boolean }) {
   const indicatorColor = useThemeColor('muted-foreground');
   // Hide list layout shifts without covering the floating input or blocking gestures.
   return (
     <Animated.View
-      className="absolute inset-0 z-5 items-center justify-center bg-chat-background"
+      className={`absolute inset-0 z-5 items-center justify-center ${transparent ? 'bg-transparent' : 'bg-chat-background'}`}
       exiting={fadeExit}
       pointerEvents="none"
     >

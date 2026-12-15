@@ -24,6 +24,7 @@ const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
   notifyTestStore();
 });
 const mockQueryClient = { getQueryData: jest.fn(), setQueryData: jest.fn() };
+jest.mock('@/frontend/hooks/useChatBackground', () => ({ useChatBackground: () => ({}) }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQuery: () => ({ data: undefined }),

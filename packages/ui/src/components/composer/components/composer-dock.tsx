@@ -2,13 +2,20 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   type PropsWithChildren,
   type RefObject,
+  use,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Pressable, View, type ViewInstance } from 'react-native';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   type SharedValue,
@@ -19,7 +26,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { ConversationEdgeContext } from '../../../materials/conversation-edge';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { ProgressiveBlur } from '../../progressive-blur';
 import {
   composerHorizontalScreenInset,
   previewBottomInset,
@@ -86,8 +95,9 @@ export function ComposerDock({
   onLayout,
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
+  const edge = use(ConversationEdgeContext);
   const backgroundClassName =
-    !surface || supportsLiquidGlass()
+    !surface || edge || supportsLiquidGlass()
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
@@ -228,6 +238,15 @@ export function ComposerDock({
     >
       {isExpandable ? (
         <Animated.View pointerEvents="box-none" style={dockStyle}>
+          {edge === 'system' ? (
+            <ProgressiveBlur.EdgeContainer
+              edge="bottom"
+              effectStyle="soft"
+              enabled={!isPresented}
+              style={StyleSheet.absoluteFill}
+              testID="conversation-system-edge"
+            />
+          ) : null}
           {backgroundClassName ? (
             <ComposerDockFade
               backgroundClassName={backgroundClassName}

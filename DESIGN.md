@@ -185,6 +185,14 @@ Do not wrap every section in a card or nest cards. The four border tiers (`borde
 
 In dark mode, temporary drawers use `sidebar` above `background`, and bottom sheets use `popover` with a `secondary` overlay and matching sheet footer fill. Scroll fades match their host surface. A full-screen single-image stage (such as the painting template stage) may blur that image behind a `background` scrim so `foreground` text stays readable; do not put it behind lists, forms, or other screens.
 
+A personal photo is optional on the chat canvas. Keep the default plain. In a new chat,
+protect the greeting and controls with the current light or dark surface. When the first message
+appears, keep the same photo and crop faintly visible throughout the conversation, including
+behind long replies. Preserve the local fills of bubbles and code blocks. Sheets, forms, shared
+transcripts and exports keep their own backgrounds. Use a single native sampling target for the
+scrolling content, with header and composer outside it. Keep a solid fallback and respect reduced
+transparency without changing the saved photo.
+
 #### Optical Material Constitution
 
 Scope animated optical material strictly to four bounded focal slots (`Composer` during interaction, `Voice` during capture/playback, `Active Thinking` while pending/reasoning, `Attention Frame` on the active perimeter). Light uses multiply blending and restrained refraction to avoid white clipping; Dark uses controlled emission preserving reading contrast. **Zero-Cost Default & Reduce Motion:** mount zero Skia canvases on settled rows, in default rendering, or under Reduce Motion. **Active Energy Signal:** `Composer → Voice → Thinking → Settled quiet prose` — each stage yields as the next takes over.

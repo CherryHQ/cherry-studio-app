@@ -1,3 +1,7 @@
+import { Directory } from 'expo-file-system';
+
+import * as storagePaths from '@/backend/data/storage/storagePaths';
+
 import { createUserContentImageStorage } from '../userContentImageStorage';
 
 jest.mock('expo-file-system', () => {
@@ -141,6 +145,46 @@ describe('userContentImageStorage', () => {
     await expect(storage.remove(storedName)).resolves.toBe(true);
     await expect(storage.resolve(storedName)).resolves.toBeUndefined();
     await expect(storage.remove(storedName)).resolves.toBe(false);
+  });
+
+  it('keeps the full background in the profile when a restore switches database directories', async () => {
+    fileSystemState.files.set(sourceUri, 12 * 1024 * 1024);
+    fileSystemState.files.set(normalizedUri, 3 * 1024 * 1024);
+    const image = {
+      height: 2160,
+      width: 1440,
+      release: jest.fn(),
+      saveAsync: jest.fn(async () => ({ uri: normalizedUri })),
+    };
+    ImageManipulator.manipulate.mockReturnValueOnce({
+      renderAsync: async () => image,
+      release: jest.fn(),
+    });
+    const storage = createUserContentImageStorage({
+      directoryName: 'chat-backgrounds',
+      purpose: 'chat-background',
+      storedNamePattern: STORED_NAME_PATTERN,
+    });
+
+    const name = await storage.create(sourceUri);
+    expect(ImageManipulator.manipulate).toHaveBeenCalledWith(sourceUri, {
+      maxHeight: 2160,
+      maxWidth: 2160,
+    });
+    expect(image.saveAsync).toHaveBeenCalledWith({ compress: 0.82, format: 'webp' });
+    expect(fileSystemState.files.has(normalizedUri)).toBe(false);
+
+    const directory = jest
+      .spyOn(storagePaths, 'storageDirectory')
+      .mockReturnValue(new Directory('file:///documents/stores/restored'));
+    try {
+      await expect(storage.resolve(name)).resolves.toBe(
+        `file:///documents/chat-backgrounds/${name}`,
+      );
+      await expect(storage.remove(name)).resolves.toBe(true);
+    } finally {
+      directory.mockRestore();
+    }
   });
 
   it('rejects oversized picker files before decoding them', async () => {

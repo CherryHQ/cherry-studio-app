@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { ConversationFrame } from '../../../layout/conversation-frame';
 import { ComposerDock } from '../components/composer-dock';
 import type { useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
@@ -34,6 +35,21 @@ jest.mock('heroui-native/portal', () => {
     Portal: ({ children }: { children?: unknown }) => React.createElement(MockView, null, children),
   };
 });
+
+let mockNativeEdge: 'system' | 'glass' | undefined;
+jest.mock('../../../../../../modules/liquid-material', () => ({
+  LiquidBackdropHostView: 'LiquidBackdropHostView',
+  LiquidGlassSurfaceView: 'LiquidGlassSurfaceView',
+  LiquidScrollEdgeEffectView: 'LiquidScrollEdgeEffectView',
+  liquidMaterialCapabilities: {
+    get supportsNativeScrollEdgeEffects() {
+      return mockNativeEdge === 'system';
+    },
+    get supportsAndroidGpuMaterial() {
+      return mockNativeEdge === 'glass';
+    },
+  },
+}));
 
 let mockGlassAvailable = false;
 jest.mock('expo-glass-effect', () => {
@@ -131,6 +147,37 @@ const cell = <T,>(value: T) =>
     },
   }) as SharedValue<T>;
 
+function compactExpansion(progress = cell(0)): NonNullable<typeof mockExpansion> {
+  return {
+    actions: { collapse: jest.fn(), expand: jest.fn(), resizeContent: jest.fn() },
+    meta: {
+      compactDockHeight: cell(0),
+      contentInset: cell(0),
+      dockLift: cell(0),
+      editorMorphing: cell(false),
+      extraHeight: cell(0),
+      keyboardTrackingEnabled: cell(true),
+      progress,
+    },
+    state: { isExpanded: false, isPresented: false },
+  };
+}
+
+function conversationDock(surface: 'default' | 'sheet', hidden = false, floor?: 'conversation') {
+  return (
+    <ConversationFrame renderHeader={() => null} surface={surface}>
+      <ConversationFrame.Content>
+        <View />
+      </ConversationFrame.Content>
+      <ConversationFrame.Controls composerHidden={hidden}>
+        <ComposerDock layoutMode="expandable-overlay" surface={floor}>
+          <View />
+        </ComposerDock>
+      </ConversationFrame.Controls>
+    </ConversationFrame>
+  );
+}
+
 let dockLayout: DockLayout | undefined;
 
 function DockLayoutProbe() {
@@ -147,6 +194,7 @@ describe('Composer.Dock', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    mockNativeEdge = undefined;
     mockGlassAvailable = false;
     mockReactions.length = 0;
     mockBottomInset = 34;
@@ -172,6 +220,36 @@ describe('Composer.Dock', () => {
       );
     });
     expect(renderer!.root.findAllByProps({ testID: 'composer-dock-fade' })).toHaveLength(0);
+  });
+
+  it('uses the native bottom edge only for the visible full-screen composer', () => {
+    mockExpansion = compactExpansion();
+    mockNativeEdge = 'system';
+    act(() => {
+      renderer = create(conversationDock('default'));
+    });
+    const edges = () =>
+      renderer!.root.findAllByProps({ testID: 'conversation-system-edge' }, { deep: false });
+    expect(edges()).toHaveLength(1);
+    expect(renderer!.root.findAllByProps({ testID: 'composer-dock-fade' })).toHaveLength(0);
+    act(() => renderer!.update(conversationDock('default', true)));
+    expect(edges()).toHaveLength(0);
+    act(() => renderer!.update(conversationDock('sheet')));
+    expect(edges()).toHaveLength(0);
+  });
+
+  it('restores the requested conversation floor when the GPU backdrop is unavailable', () => {
+    mockExpansion = compactExpansion();
+    mockNativeEdge = 'glass';
+    act(() => {
+      renderer = create(conversationDock('default', false, 'conversation'));
+    });
+    const floors = () =>
+      renderer!.root.findAllByProps({ testID: 'composer-dock-floor' }, { deep: false });
+    expect(floors()).toHaveLength(0);
+    mockNativeEdge = undefined;
+    act(() => renderer!.update(conversationDock('default', false, 'conversation')));
+    expect(floors()).toHaveLength(1);
   });
 
   it('applies safe-area geometry, keyboard offset, and measured height', () => {
@@ -373,19 +451,7 @@ describe('Composer.Dock', () => {
 
   it('keeps the solid floor aligned to bottom padding across extraBottomOffset, expansion, and unresolved gradient fallback', () => {
     const progress = cell(0);
-    mockExpansion = {
-      actions: { collapse: jest.fn(), expand: jest.fn(), resizeContent: jest.fn() },
-      meta: {
-        compactDockHeight: cell(0),
-        contentInset: cell(0),
-        dockLift: cell(0),
-        editorMorphing: cell(false),
-        extraHeight: cell(0),
-        keyboardTrackingEnabled: cell(true),
-        progress,
-      },
-      state: { isExpanded: false, isPresented: false },
-    };
+    mockExpansion = compactExpansion(progress);
 
     const renderDock = () => (
       <ComposerDock surface="conversation" extraBottomOffset={64} layoutMode="expandable-overlay">

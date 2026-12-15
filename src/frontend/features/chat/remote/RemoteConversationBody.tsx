@@ -367,7 +367,11 @@ export function RemoteConversationBody({
           <ComposerDropArea enabled={hasComposer && supportsAttachments}>
             <FullScreenLayerHost>
               {/* Native background taps yield to scrolling and excluded message content. */}
-              <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
+              <ComposerDismissArea
+                disabled={!hasComposer}
+                reading={existing || Boolean(pendingSend)}
+                testID="chat-background"
+              >
                 {opened.error ? (
                   <Composer.Clearance>
                     <StateRegion placement="fill">

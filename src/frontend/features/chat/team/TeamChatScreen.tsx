@@ -390,7 +390,10 @@ function TeamChatContent({
             key={observationKey}
             initialDraft={() => module.readDraft(effectiveDraftKey)}
           >
-            <ComposerDismissArea disabled={!hasComposer}>
+            <ComposerDismissArea
+              disabled={!hasComposer}
+              reading={Boolean(effectiveSession || pendingSend)}
+            >
               {unavailable ? (
                 <StateRegion spacing="announcement">
                   <ContentState.Error

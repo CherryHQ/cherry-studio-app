@@ -4,6 +4,7 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ConversationFrame } from '@cherrystudio/ui/layout';
 import {
   type ComponentProps,
   memo,
@@ -229,7 +230,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   }, []);
 
   return (
-    <>
+    <ConversationFrame.Controls composerHidden={showExpandedDock}>
       <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
@@ -260,7 +261,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
           snapshot={snapshot}
         />
       ) : null}
-    </>
+    </ConversationFrame.Controls>
   );
 });
 

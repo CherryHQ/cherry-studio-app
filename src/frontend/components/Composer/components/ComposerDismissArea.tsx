@@ -1,5 +1,8 @@
 import { BackgroundPressArea, useComposerExpansion } from '@cherrystudio/ui/components';
+import { ConversationFrame } from '@cherrystudio/ui/layout';
 import type { PropsWithChildren } from 'react';
+
+import { useChatBackground } from '@/frontend/hooks/useChatBackground';
 
 import {
   useComposerPresentationActions,
@@ -10,8 +13,10 @@ import {
 export function ComposerDismissArea({
   children,
   disabled,
+  reading,
   testID,
-}: PropsWithChildren<{ disabled?: boolean; testID?: string }>) {
+}: PropsWithChildren<{ disabled?: boolean; reading: boolean; testID?: string }>) {
+  const { photo } = useChatBackground();
   const { dismissInput } = useComposerPresentationActions();
   const { isEditing } = useComposerPresentationState();
   const isExpanded = useComposerExpansion()?.state.isPresented ?? false;
@@ -25,7 +30,9 @@ export function ComposerDismissArea({
       onPress={dismissInput}
       testID={testID}
     >
-      {children}
+      <ConversationFrame.Content photo={photo} reading={reading}>
+        {children}
+      </ConversationFrame.Content>
     </BackgroundPressArea>
   );
 }

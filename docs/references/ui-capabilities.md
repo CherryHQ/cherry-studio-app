@@ -86,6 +86,8 @@ imports here remain available alongside the dedicated entry points below.
 | Photo, emoji or initial, with a camera badge supplied by Profile when editable | `IdentityAvatar` |
 | Decorative rim transitioning to fractional usage | `AvatarRing` |
 | Controlled system, light and dark samples | `ThemeChoices` |
+| Paired new-chat and reading previews with full-size photo positioning | `ConversationPreview` |
+| Light and dark sidebar previews with photo positioning at drawer width | `SidebarPreview` |
 | Measured toolbar text with a masked tail | `ToolbarLabel` |
 | Clip a selected or unselected transcript excerpt | `SelectionExcerpt` |
 | Scrolling trees, selection, search and drawer actions | `Drawer`, `useDrawerBranchLayoutRefresh`, `useDrawerBranchTransition` |

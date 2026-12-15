@@ -31,6 +31,8 @@ export default function AppearanceSettingsScreen() {
   const { toast } = useToast();
   const router = useRouter();
   const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState(false);
+  const [chatBackground] = usePreference('ui.chat.background');
+  const [sidebarBackground] = usePreference('ui.sidebar.background');
   const [fontSizeStep] = usePreference('ui.font_size_step');
   const [isKeepScreenOnEnabled, setIsKeepScreenOnEnabled] = usePreference(
     'app.keep_screen_on.enabled',
@@ -69,6 +71,34 @@ export default function AppearanceSettingsScreen() {
               value={settingPreferences.theme.value}
             />
           </Section.Item>
+          <Section.Item
+            label={t('settings.chatBackground.title')}
+            onPress={() => router.push('/settings/chat-background')}
+            showChevron
+            testID="settings-chat-background"
+            trailing={
+              <Typography.Description>
+                {chatBackground
+                  ? t('settings.chatBackground.custom')
+                  : t('settings.chatBackground.default')}
+              </Typography.Description>
+            }
+          />
+          <Section.Item
+            label={t('settings.sidebarBackground.title')}
+            onPress={() => router.push('/settings/sidebar-background')}
+            showChevron
+            testID="settings-sidebar-background"
+            trailing={
+              <Typography.Description>
+                {sidebarBackground?.followsChat
+                  ? t('settings.sidebarBackground.follow')
+                  : sidebarBackground?.photo
+                    ? t('settings.chatBackground.custom')
+                    : t('settings.chatBackground.default')}
+              </Typography.Description>
+            }
+          />
         </Section>
 
         <Section>

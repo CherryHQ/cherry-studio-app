@@ -1,9 +1,13 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { drawerMetrics, resolveSidebarHeaderTop } from '../../layout/drawer-metrics';
+import {
+  ConversationPhoto,
+  type ConversationPhotoSource,
+} from '../../materials/conversation-photo';
 import { EdgeGuard } from '../../materials/edge-guard';
 import { ProgressiveBlur } from '../progressive-blur';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
@@ -72,35 +76,40 @@ export function DrawerHeader({
 export function DrawerBody({
   headerHeight,
   dockHeight,
+  photo,
   onEndReached,
   children,
 }: {
   headerHeight: number;
   dockHeight?: number;
+  photo?: ConversationPhotoSource;
   onEndReached(): void;
   children: (render: RenderDrawerViewport) => ReactElement;
 }) {
   const insets = useSafeAreaInsets();
   const { headerInset } = useHeader(headerHeight);
   const { bottomPadding: dockBottomPadding } = useDockMetrics();
-  const bodyBottomPadding =
-    dockHeight === undefined
-      ? insets.bottom + 12
-      : dockBottomPadding + dockHeight + drawerMetrics.headerGapY;
+  // Keep the photo behind the floating controls, but clip moving titles before they reach them.
+  const dockInset = dockHeight === undefined ? 0 : dockBottomPadding + dockHeight;
+  const topInset = photo ? drawerMetrics.headerGapY : headerInset;
+  const bottomGap = dockHeight === undefined ? insets.bottom + 12 : drawerMetrics.headerGapY;
   return (
     <ProgressiveBlur.Target className="bg-background dark:bg-sidebar">
+      {photo ? <ConversationPhoto photo={photo} scene="sidebar" /> : null}
       <ScrollInteractionBoundary>
         {(scrollHandlers) =>
           children((header, list) => (
             <DrawerBranchScrollView
               {...scrollHandlers}
-              topInset={headerInset}
+              style={
+                photo ? { marginTop: headerInset - topInset, marginBottom: dockInset } : undefined
+              }
+              topInset={topInset}
               onEndReached={onEndReached}
               contentContainerStyle={{
-                // Clears the floating dock when visible, or keeps breathing room in wide-rail.
-                paddingBottom: bodyBottomPadding,
+                paddingBottom: photo ? bottomGap : dockInset + bottomGap,
                 paddingLeft: insets.left,
-                paddingTop: headerInset,
+                paddingTop: topInset,
               }}
               contentInsetAdjustmentBehavior="never"
               showsVerticalScrollIndicator={false}
@@ -117,6 +126,7 @@ export function DrawerBody({
 
 export function DrawerFooter({
   dockHeight,
+  overPhoto,
   onDockHeightChange,
   isSelecting,
   progress,
@@ -126,6 +136,7 @@ export function DrawerFooter({
   selection,
 }: {
   dockHeight: number;
+  overPhoto?: boolean;
   onDockHeightChange: (height: number) => void;
   isSelecting: boolean;
   progress: SharedValue<number>;
@@ -155,8 +166,23 @@ export function DrawerFooter({
         paddingStart: insetStart,
       }}
     >
-      {/* Tint the dock row through the bottom safe area, with a soft leading edge above it. */}
-      <EdgeGuard.Sidebar edge="bottom" height={backgroundHeight} fadeHeight={fadeHeight} />
+      {overPhoto ? (
+        <View
+          className="absolute inset-x-0 bottom-0"
+          pointerEvents="none"
+          style={{ height: backgroundHeight }}
+        >
+          <ProgressiveBlur edge="bottom" surface="sidebar" tintStrength="subtle" />
+          <ProgressiveBlur.EdgeContainer
+            edge="bottom"
+            effectStyle="soft"
+            style={StyleSheet.absoluteFill}
+            testID="sidebar-footer-edge-container"
+          />
+        </View>
+      ) : (
+        <EdgeGuard.Sidebar edge="bottom" height={backgroundHeight} fadeHeight={fadeHeight} />
+      )}
       <View onLayout={(event) => onDockHeightChange(event.nativeEvent.layout.height)}>
         <Animated.View
           accessibilityElementsHidden={isSelecting}

@@ -126,6 +126,9 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 let mockUseShellActions = false;
 
 jest.mock('@/frontend/appShell/layout', () => ({ useCanDockSidebar: () => mockCanDock }));
+jest.mock('@/frontend/hooks/useChatBackground', () => ({
+  useSidebarBackground: () => ({ photo: undefined }),
+}));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useOptionalNavigationShellActions: () =>
     mockUseShellActions ? { navigateToDestination: mockNavigateToDestination } : undefined,

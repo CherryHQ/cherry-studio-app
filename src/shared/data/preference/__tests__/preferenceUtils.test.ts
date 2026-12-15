@@ -158,3 +158,12 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
 });
+
+test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
+  '%s stays local to its device and profile',
+  (key) => {
+    expect(getDefaultValue(key)).toBeNull();
+    expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+    expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+  },
+);
