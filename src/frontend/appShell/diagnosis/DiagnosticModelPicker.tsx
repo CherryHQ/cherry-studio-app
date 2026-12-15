@@ -1,9 +1,10 @@
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
-import { SearchField, Typography, Picker } from '@cherrystudio/ui/components';
+import { Picker, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import {
   buildLocalModelPickerList,
   ModelPickerList,
@@ -63,11 +64,8 @@ function DiagnosticModelList({
     <Picker.Panel>
       <ContentStack gap="item">
         <Typography.Description>{t('diagnosis.modelPurpose')}</Typography.Description>
-        <SearchField
-          accessibilityLabel={t('modelPicker.searchPlaceholder')}
-          clearAccessibilityLabel={t('common.clear')}
+        <SearchRow
           onChangeText={setSearch}
-          onClear={() => setSearch('')}
           placeholder={t('modelPicker.searchPlaceholder')}
           value={search}
         />

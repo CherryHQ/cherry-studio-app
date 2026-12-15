@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import { type ReactNode, use, useMemo } from 'react';
-import { type AccessibilityState, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { type AccessibilityState, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
@@ -14,46 +14,32 @@ import { AudioOptions } from './audio-options';
 import { PickerInset } from './picker-inset';
 import { OverlayList, useOptionFocus } from './use-overlay-picker-sheet';
 
-export type PickerSearchProps = { children: ReactNode } & (
-  | { placement: 'toolbar'; trailing?: ReactNode }
-  | { placement: 'screen' | 'embedded' | 'sheet'; trailing?: never }
-);
+const searchPlacementClassNames = {
+  embedded: undefined,
+  screen: 'px-4 pb-2',
+  sheet: 'px-4 pt-1 pb-2',
+  toolbar: 'px-5 pb-2',
+} as const;
+
+export type PickerSearchPlacement = keyof typeof searchPlacementClassNames;
+
+export type PickerSearchProps = {
+  children: ReactNode;
+  placement: PickerSearchPlacement;
+  trailing?: ReactNode;
+};
 
 function Search({ children, placement, trailing }: PickerSearchProps) {
-  if (placement === 'toolbar') {
+  const paddingClassName = searchPlacementClassNames[placement];
+  if (placement === 'toolbar' || trailing !== undefined) {
     return (
-      <View className="flex-row items-center gap-2 px-5 pb-2">
+      <View className={cn('flex-row items-center gap-2', paddingClassName)}>
         <ContentStack size="remaining">{children}</ContentStack>
         {trailing}
       </View>
     );
   }
-  return (
-    <View
-      className={
-        placement === 'screen' ? 'px-4 pb-2' : placement === 'sheet' ? 'px-4 pt-1 pb-2' : undefined
-      }
-    >
-      {children}
-    </View>
-  );
-}
-
-function Filters({ children, search }: { children: ReactNode; search: ReactNode }) {
-  if (Platform.OS === 'ios') {
-    return (
-      <>
-        {search}
-        <View className="gap-3 px-4 pb-3">{children}</View>
-      </>
-    );
-  }
-  return (
-    <View className="gap-3 px-4 py-3">
-      {search}
-      {children}
-    </View>
-  );
+  return <View className={paddingClassName}>{children}</View>;
 }
 
 function List({ children, description }: { children: ReactNode; description?: string }) {
@@ -389,7 +375,6 @@ export const Picker = {
   Panel,
   Artwork,
   Choice,
-  Filters,
   Group,
   InsetList,
   List,

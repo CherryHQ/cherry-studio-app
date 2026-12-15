@@ -1,7 +1,11 @@
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SearchField } from '../search-field';
+
+function MockIcon() {
+  return <View testID="custom-leading-icon" />;
+}
 
 jest.mock('heroui-native/search-field', () => {
   const React = require('react');
@@ -142,6 +146,45 @@ describe('SearchField', () => {
     expect(clearButton.props.accessibilityLabel).toBe('Clear');
 
     act(() => clearButton.props.onPress());
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders custom leadingIcon, enforces maxLength, and avoids duplicate clear emissions', () => {
+    const onChangeText = jest.fn();
+    const onClear = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <SearchField
+          accessibilityLabel="Search models"
+          clearAccessibilityLabel="Clear"
+          leadingIcon={<MockIcon />}
+          maxLength={4}
+          onChangeText={onChangeText}
+          onClear={onClear}
+          value="abc"
+        />,
+      );
+    });
+
+    const root = renderer!.root.findByProps({ mockComponent: 'hero-search-field' });
+    const icon = renderer!.root.findByProps({ testID: 'icon' });
+    const input = renderer!.root.findByProps({ mockComponent: 'hero-search-input' });
+    const clearButton = renderer!.root.findByProps({ mockComponent: 'hero-clear-button' });
+
+    expect(icon.findByProps({ testID: 'custom-leading-icon' })).toBeDefined();
+    expect(input.props.maxLength).toBe(4);
+
+    act(() => root.props.onChange('abcdef'));
+    expect(onChangeText).toHaveBeenLastCalledWith('abcd');
+
+    onChangeText.mockClear();
+    act(() => {
+      clearButton.props.onPress();
+      root.props.onChange('');
+    });
+    expect(onChangeText).toHaveBeenCalledTimes(1);
+    expect(onChangeText).toHaveBeenCalledWith('');
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 

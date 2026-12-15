@@ -174,6 +174,11 @@ jest.mock('@/frontend/appShell/header', () => {
   return { RouteHeader: () => <MockView testID="route-header" /> };
 });
 
+jest.mock('@/frontend/components/InlineSearch', () => {
+  const { View: MockView } = jest.requireActual('react-native');
+  return { InlineSearch: (props: object) => <MockView {...props} testID="inline-search" /> };
+});
+
 jest.mock('../../../hooks/useProviderSetup', () => ({
   useProviderSetup: () => ({ completeSetup: mockCompleteSetup }),
 }));

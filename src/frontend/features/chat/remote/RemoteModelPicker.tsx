@@ -2,13 +2,14 @@ import { Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/compon
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Keyboard } from 'react-native';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
 import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import {
   buildModelPickerListItems,
   ModelPickerList,
-  ModelPickerSearch,
   ModelPickerSheet,
 } from '@/frontend/components/ModelPicker';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
@@ -135,10 +136,16 @@ export function RemoteModelPicker({
     >
       {({ bottomInset, expand }) => (
         <ContentStack size="viewport">
-          <ModelPickerSearch
-            value={search}
-            onChange={(value) => setSearch(value.slice(0, 256))}
+          <SearchRow
+            maxLength={256}
+            onChangeText={setSearch}
             onFocus={expand}
+            onSubmit={Keyboard.dismiss}
+            placeholder={t('modelPicker.searchPlaceholder')}
+            placement="toolbar"
+            testID="model-picker-search"
+            value={search}
+            variant="subtle"
           />
           {error && !rows.length ? (
             <StateRegion placement="fill" spacing="picker">

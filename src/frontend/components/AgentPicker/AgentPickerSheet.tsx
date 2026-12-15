@@ -3,7 +3,6 @@ import {
   BottomSheet,
   Button,
   ContentState,
-  SearchField,
   Picker,
   IdentityChoice,
   Glyph,
@@ -15,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import type { AgentSummary, ConversationSourceRef } from '@/frontend/appShell/conversation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
@@ -154,17 +154,12 @@ export function AgentPickerSheet({
       title={title ?? t('agent.list.title')}
     >
       {searchable ? (
-        <Picker.Search placement="sheet">
-          <SearchField
-            accessibilityLabel={t('navigation.search')}
-            clearAccessibilityLabel={t('common.clear')}
-            onChangeText={setQuery}
-            onClear={() => setQuery('')}
-            placeholder={t('navigation.search')}
-            testID={`${testID}-search`}
-            value={query}
-          />
-        </Picker.Search>
+        <SearchRow
+          onChangeText={setQuery}
+          placement="sheet"
+          testID={`${testID}-search`}
+          value={query}
+        />
       ) : null}
       <Picker.List description={description}>
         {isLoading ? (

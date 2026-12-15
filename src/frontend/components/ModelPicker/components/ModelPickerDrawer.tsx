@@ -10,9 +10,11 @@ import {
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Keyboard } from 'react-native';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
 import { selectCloudPaidModelPlanNames } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
@@ -39,7 +41,7 @@ import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
 import { ModelPickerList } from './ModelPickerList';
-import { ModelPickerSearch, ModelPickerSheet } from './ModelPickerSheet';
+import { ModelPickerSheet } from './ModelPickerSheet';
 
 export type ModelPickerDrawerVariant = 'default' | 'chat' | 'usage';
 
@@ -425,39 +427,49 @@ function ModelPickerDrawerContent({
 
   return (
     <ContentStack size="viewport">
-      <ModelPickerSearch value={searchText} onChange={onSearchTextChange} onFocus={onSearchFocus}>
-        {showBadges ? (
-          <ActionMenu
-            items={[
-              {
-                checked: selectedBadge === null,
-                id: 'all',
-                label: t('settings.provider.models.purpose.all'),
-                onPress: () => setSelectedBadge(null),
-              },
-              ...MODEL_PICKER_BADGES.filter(
-                (badge) => !cloudSubscriptionOnly || badge !== 'free',
-              ).map((badge) => ({
-                checked: selectedBadge === badge,
-                id: badge,
-                label: t(modelPickerBadgeLabelKeys[badge]),
-                onPress: () => setSelectedBadge(badge),
-              })),
-            ]}
-          >
-            <Button
-              accessibilityLabel={t('common.filter')}
-              accessibilityState={{ selected: hasActiveFilters }}
-              accessibilityValue={
-                selectedBadge ? { text: t(modelPickerBadgeLabelKeys[selectedBadge]) } : undefined
-              }
-              icon={filterIcon}
-              testID="model-picker-filter"
-              variant="ghost"
-            />
-          </ActionMenu>
-        ) : null}
-      </ModelPickerSearch>
+      <SearchRow
+        onChangeText={onSearchTextChange}
+        onFocus={onSearchFocus}
+        onSubmit={Keyboard.dismiss}
+        placeholder={t('modelPicker.searchPlaceholder')}
+        placement="toolbar"
+        testID="model-picker-search"
+        trailing={
+          showBadges ? (
+            <ActionMenu
+              items={[
+                {
+                  checked: selectedBadge === null,
+                  id: 'all',
+                  label: t('settings.provider.models.purpose.all'),
+                  onPress: () => setSelectedBadge(null),
+                },
+                ...MODEL_PICKER_BADGES.filter(
+                  (badge) => !cloudSubscriptionOnly || badge !== 'free',
+                ).map((badge) => ({
+                  checked: selectedBadge === badge,
+                  id: badge,
+                  label: t(modelPickerBadgeLabelKeys[badge]),
+                  onPress: () => setSelectedBadge(badge),
+                })),
+              ]}
+            >
+              <Button
+                accessibilityLabel={t('common.filter')}
+                accessibilityState={{ selected: hasActiveFilters }}
+                accessibilityValue={
+                  selectedBadge ? { text: t(modelPickerBadgeLabelKeys[selectedBadge]) } : undefined
+                }
+                icon={filterIcon}
+                testID="model-picker-filter"
+                variant="ghost"
+              />
+            </ActionMenu>
+          ) : undefined
+        }
+        value={searchText}
+        variant="subtle"
+      />
       <ContentStack size="viewport">
         {!waitingForCatalog && error && picker.listItems.length === 0 ? (
           <StateRegion placement="fill" spacing="picker">
