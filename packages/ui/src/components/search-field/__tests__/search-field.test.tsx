@@ -221,8 +221,9 @@ describe('SearchField', () => {
 
     onChangeText.mockClear();
     act(() => {
-      clearButton.props.onPress();
+      // Matches heroui-native ClearButton order: searchField.onChange('') runs before onPress.
       root.props.onChange('');
+      clearButton.props.onPress();
     });
     expect(onChangeText).toHaveBeenCalledTimes(1);
     expect(onChangeText).toHaveBeenCalledWith('');

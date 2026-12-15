@@ -29,6 +29,11 @@ import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
 import { Spinner, type SpinnerSize } from '../loading/spinner';
 import { MenuInteraction } from '../menu/menu-interaction';
+import {
+  type ButtonHitSlopSize,
+  type ButtonTouchTarget,
+  resolveButtonHitSlop,
+} from './button-hit-slop';
 import { useTactilePress } from './use-tactile-press';
 
 export type ButtonVariant =
@@ -42,7 +47,7 @@ export type ButtonVariant =
   | 'text'
   | 'tonal';
 export type ButtonShape = 'pill' | 'rounded';
-export type ButtonSize = 'default' | 'field' | 'footer' | 'inline' | 'lg' | 'sm' | 'xs';
+export type ButtonSize = ButtonHitSlopSize;
 
 export type ButtonProps = Omit<PressableProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;
@@ -54,7 +59,7 @@ export type ButtonProps = Omit<PressableProps, 'children' | 'className' | 'style
   shape?: ButtonShape;
   size?: ButtonSize;
   /** Extend the touch area to 44 points for a control or an inline text role. */
-  touchTarget?: 'control' | 'body' | 'compact' | 'caption';
+  touchTarget?: ButtonTouchTarget;
   variant?: ButtonVariant;
 };
 
@@ -204,18 +209,6 @@ function toGestureHandler<Event>(
     : undefined;
 }
 
-// Match the text line height plus the inline button's vertical padding at default scale.
-// The control sizes already include their padding. Never change the visible box.
-const inlineTouchInsets = { body: 6, compact: 8, caption: 9 } as const;
-function buttonHitSlop(size: ButtonSize, iconOnly: boolean, target: ButtonProps['touchTarget']) {
-  if (target && target !== 'control') return inlineTouchInsets[target];
-  if (size === 'xs') return 8;
-  if (!target) return undefined;
-  if (size === 'sm') return iconOnly ? 6 : 4;
-  if (size === 'default' && iconOnly) return 2;
-  return undefined;
-}
-
 function ButtonRoot({
   accessibilityRole = 'button',
   accessibilityState,
@@ -248,7 +241,13 @@ function ButtonRoot({
     scaleTo: resolveButtonPressScale(variant),
   });
   const isIconOnly = icon !== undefined && children == null;
-  const resolvedHitSlop = hitSlop ?? buttonHitSlop(resolvedSize, isIconOnly, touchTarget);
+  const resolvedHitSlop = resolveButtonHitSlop({
+    children,
+    hitSlop,
+    icon,
+    size: resolvedSize,
+    touchTarget,
+  });
   const labelStyle = useResolveClassNames(variantStyles[variant].label);
   const spinnerColor = typeof labelStyle.color === 'string' ? labelStyle.color : undefined;
   const iconElement = icon

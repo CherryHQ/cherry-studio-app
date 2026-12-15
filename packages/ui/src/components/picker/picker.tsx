@@ -34,9 +34,9 @@ function Search({ children, placement, trailing }: PickerSearchProps) {
   const paddingClassName = searchPlacementClassNames[placement];
   if (placement === 'toolbar' || trailing !== undefined) {
     return (
-      <View className={cn('flex-row items-center gap-2.5', paddingClassName)}>
-        <ContentStack size="remaining">{children}</ContentStack>
-        {trailing}
+      <View className={cn('flex-row flex-wrap items-center gap-2.5', paddingClassName)}>
+        <View className="min-w-48 flex-1">{children}</View>
+        {trailing ? <View className="max-w-full shrink-0">{trailing}</View> : null}
       </View>
     );
   }
@@ -379,7 +379,13 @@ function Empty({
       className="min-h-28 items-center justify-center gap-3 rounded-2xl border border-dashed border-border-strong/60 px-6 py-5"
       testID={testID}
     >
-      <EmptyTrayArtwork />
+      {action ? (
+        <View accessibilityLabel={accessibilityLabel} accessible>
+          <EmptyTrayArtwork />
+        </View>
+      ) : (
+        <EmptyTrayArtwork />
+      )}
       {action}
     </View>
   );

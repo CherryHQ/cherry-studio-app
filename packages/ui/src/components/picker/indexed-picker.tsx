@@ -67,11 +67,14 @@ function List<T, A extends Target>({
       return;
     }
 
-    if (hasScrolledToSelectedRef.current || selectedIndex <= 2) {
+    if (hasScrolledToSelectedRef.current || selectedIndex < 0) {
       return;
     }
 
     hasScrolledToSelectedRef.current = true;
+    if (selectedIndex <= 2) {
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       listRef.current?.scrollToIndex({
         animated: false,
