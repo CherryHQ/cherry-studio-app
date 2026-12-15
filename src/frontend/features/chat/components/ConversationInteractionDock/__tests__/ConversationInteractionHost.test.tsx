@@ -1,6 +1,6 @@
 import { RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { PropsWithChildren } from 'react';
+import { type PropsWithChildren, useEffect } from 'react';
 import { StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -198,7 +198,6 @@ let queryClient: QueryClient;
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function ComposerMarker() {
-  const { useEffect } = jest.requireActual<typeof import('react')>('react');
   useEffect(() => {
     composerMountCount += 1;
   }, []);
