@@ -29,8 +29,6 @@ background and still allows replacing or resetting the choice.
 When the first outgoing message appears, the same crop remains faintly visible behind messages
 and between turns. Open an existing chat and scroll a long answer to check that the photo stays
 anchored. Code blocks keep their own surface, and reducing the photo intensity also dims it in chat.
-Compare the [chat previews](../../.github/images/chat-appearance/ios-chat-settings.jpg) with
-[an open conversation](../../.github/images/chat-appearance/ios-chat-reading.jpg).
 
 ### Sidebar background
 
@@ -43,8 +41,6 @@ and `testID:sidebar-background-zoom`. Back discards changes. Save with `testID:s
 Check that the photo stays fixed under scrolling sessions on compact and wide layouts.
 Turning off follow restores the last saved independent crop, including after a restart.
 Applying `testID:sidebar-background-reset` restores the plain sidebar without changing the chat.
-See the [dark phone drawer](../../.github/images/chat-appearance/ios-sidebar-dark.jpg) and
-[independent photos on a tablet](../../.github/images/chat-appearance/android-tablet.jpg).
 
 ## Verification Driver
 
