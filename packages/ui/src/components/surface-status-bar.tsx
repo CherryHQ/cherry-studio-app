@@ -1,4 +1,3 @@
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
 import { StatusBar } from 'expo-status-bar';
 import { useUniwind } from 'uniwind';
 

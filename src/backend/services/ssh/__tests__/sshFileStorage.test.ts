@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- Jest's isolated native mock uses Node's real filesystem for byte and cleanup regressions. */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';

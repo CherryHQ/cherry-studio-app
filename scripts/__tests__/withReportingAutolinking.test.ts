@@ -21,7 +21,6 @@ jest.mock('expo/config-plugins', () => ({
   },
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- match Expo's plugin loader
 const plugin = require('../withReportingAutolinking') as (config: NativeConfig) => NativeConfig;
 
 function nativeConfig(environment = 'production'): NativeConfig {
