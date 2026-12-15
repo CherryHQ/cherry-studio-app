@@ -32,7 +32,7 @@ function BadgeRoot({ icon: Icon, label, testID, tone = 'neutral' }: BadgeProps) 
       return (
         <View
           {...silent}
-          className="max-w-[45%] shrink-0 flex-row items-center justify-center gap-1 rounded-xl border-continuous bg-tag-amber px-2 py-0.5"
+          className="max-w-full shrink-0 flex-row items-center justify-center gap-1 rounded-xl border-continuous bg-tag-amber px-2 py-0.5"
           testID={testID}
         >
           {Icon ? <Icon className="size-3 shrink-0 text-tag-amber-foreground" /> : null}

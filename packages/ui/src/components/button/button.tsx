@@ -83,10 +83,10 @@ const sizeStyles: Record<
     spinner: 'sm',
   },
   field: {
-    icon: 'size-5',
-    iconOnly: 'p-2.5',
-    label: 'text-base',
-    root: 'min-h-10 gap-2 px-4 py-2',
+    icon: 'size-4',
+    iconOnly: 'min-w-11 p-2.5',
+    label: 'text-sm',
+    root: 'min-h-11 gap-1.5 px-3.5 py-2',
     spinner: 'sm',
   },
   footer: {
@@ -212,7 +212,7 @@ function buttonHitSlop(size: ButtonSize, iconOnly: boolean, target: ButtonProps[
   if (size === 'xs') return 8;
   if (!target) return undefined;
   if (size === 'sm') return iconOnly ? 6 : 4;
-  if (size === 'field' || (size === 'default' && iconOnly)) return 2;
+  if (size === 'default' && iconOnly) return 2;
   return undefined;
 }
 

@@ -16,6 +16,7 @@ export type SearchFieldProps = {
   placeholder?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  trailing?: ReactNode;
   value: string;
   variant?: 'default' | 'filled' | 'subtle';
 };
