@@ -7,7 +7,7 @@ import {
   PageContainer,
   StateRegion,
 } from '@cherrystudio/ui/layout';
-import { type ReactElement, type ReactNode, useMemo, useState } from 'react';
+import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
@@ -20,6 +20,7 @@ import {
 
 import {
   LibraryMasterDetailContext,
+  type LibraryMasterDetailSelectOptions,
   type LibraryMasterDetailState,
 } from './LibraryMasterDetailContext';
 
@@ -42,7 +43,20 @@ export function LibraryMasterDetailHost({
   const fold = useFoldRegion();
   const { isFileListCollapsed, shellMode } = useNavigationShellLayout();
   const { toggleFileListCollapsed } = useNavigationShellActions();
-  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{
+    allowOutsideList: boolean;
+    fileId: string | null;
+  }>({ allowOutsideList: false, fileId: null });
+  const selectFile = useCallback(
+    (fileEntryId: string | null, options?: LibraryMasterDetailSelectOptions) => {
+      setSelection({
+        allowOutsideList: Boolean(fileEntryId && options?.allowOutsideList),
+        fileId: fileEntryId,
+      });
+    },
+    [],
+  );
+  const selectedFileId = selection.fileId;
 
   const isMasterDetail = shellMode === 'wide-rail';
   const masterWidth = isMasterDetail && !isFileListCollapsed ? resolveMasterColumnWidth(fold) : 0;
@@ -52,11 +66,19 @@ export function LibraryMasterDetailHost({
     () => ({
       isListCollapsed: isFileListCollapsed,
       isMasterDetail,
-      selectFile: setSelectedFileId,
+      isOutsideListSelection: selection.allowOutsideList,
+      selectFile,
       selectedFileId,
       toggleListCollapsed: toggleFileListCollapsed,
     }),
-    [isFileListCollapsed, isMasterDetail, selectedFileId, toggleFileListCollapsed],
+    [
+      isFileListCollapsed,
+      isMasterDetail,
+      selectFile,
+      selectedFileId,
+      selection.allowOutsideList,
+      toggleFileListCollapsed,
+    ],
   );
 
   const toggleAction = useMemo<HeaderToolbarAction>(

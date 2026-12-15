@@ -8,7 +8,9 @@ import { FileLibraryScreen } from '../FileLibraryScreen';
 const mockUseFocusedBackPress = jest.fn();
 const mockUseLocalEdgeBack = jest.fn();
 const mockExitEditing = jest.fn();
+const mockOpenLibraryFile = jest.fn();
 const mockOpenLibrarySearch = jest.fn();
+const mockUseFileLibrarySearch = jest.fn((..._args: unknown[]) => mockOpenLibrarySearch);
 let mockIsEditing = false;
 const mockFolders: FileFolder[] = [
   {
@@ -134,8 +136,12 @@ jest.mock('../hooks/useFileLibraryItemActions', () => ({
   }),
 }));
 
+jest.mock('../hooks/useOpenLibraryFile', () => ({
+  useOpenLibraryFile: () => mockOpenLibraryFile,
+}));
+
 jest.mock('../hooks/useFileLibrarySearch', () => ({
-  useFileLibrarySearch: () => mockOpenLibrarySearch,
+  useFileLibrarySearch: (...args: unknown[]) => mockUseFileLibrarySearch(...args),
 }));
 
 describe('FileLibraryScreen', () => {
@@ -208,5 +214,25 @@ describe('FileLibraryScreen', () => {
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('library.title');
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
+  });
+
+  it('shares one file opener across the library list and full-library search action', () => {
+    act(() => {
+      renderer = create(<FileLibraryScreen />);
+    });
+
+    const rightActions = renderer!.root.findByType('RouteHeader' as never).props.rightActions as {
+      key: string;
+      onPress?: () => void;
+    }[];
+    const searchAction = rightActions.find((action) => action.key === 'library-search');
+    expect(searchAction).toBeDefined();
+    expect(mockUseFileLibrarySearch).toHaveBeenLastCalledWith(expect.any(Map), mockOpenLibraryFile);
+    expect(renderer!.root.findByType('FileLibraryList' as never).props.openLibraryFile).toBe(
+      mockOpenLibraryFile,
+    );
+
+    act(() => searchAction?.onPress?.());
+    expect(mockOpenLibrarySearch).toHaveBeenCalledTimes(1);
   });
 });

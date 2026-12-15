@@ -169,6 +169,35 @@ describe('InlineSearch.ios', () => {
     expect(onChangeText).toHaveBeenLastCalledWith('');
   });
 
+  it('avoids duplicate empty emissions when native cancel emits onCancelButtonPress before onChangeText', () => {
+    const onChangeText = jest.fn();
+    const onClear = jest.fn();
+    const onCancel = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <InlineSearch
+          onCancel={onCancel}
+          onChangeText={onChangeText}
+          onClear={onClear}
+          value="abc"
+        />,
+      );
+    });
+
+    const searchBar = renderer!.root.findByProps({ testID: 'search-bar' });
+    act(() => {
+      // Matches RNSSearchBar.mm searchBarCancelButtonClicked event order.
+      searchBar.props.onCancelButtonPress();
+      searchBar.props.onChangeText({ nativeEvent: { text: '' } });
+    });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onChangeText).toHaveBeenCalledTimes(1);
+    expect(onChangeText).toHaveBeenCalledWith('');
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
   it('reports native edits without sending the same value back as a command', () => {
     const onChangeText = jest.fn();
 

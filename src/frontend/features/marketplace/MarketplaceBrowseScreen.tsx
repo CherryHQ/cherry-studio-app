@@ -17,7 +17,11 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { MarketplaceList } from './components/MarketplaceList';
 import { SKILL_SOURCE_TITLES, SkillDiscoveryState } from './skills/MarketplaceSkills';
-import { type SkillDiscoverySource, useSkillDiscovery } from './skills/useSkillDiscovery';
+import {
+  type SkillDiscoverySource,
+  useSettledQuery,
+  useSkillDiscovery,
+} from './skills/useSkillDiscovery';
 import {
   TEMPLATE_COLLECTION_TITLE_KEYS,
   type TemplateCollectionId,
@@ -59,7 +63,9 @@ function SkillSourceList({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState(initialQuery);
-  const discovery = useSkillDiscovery(source, query);
+  const search = useSettledQuery(query);
+  const isSettling = query.trim() !== search;
+  const discovery = useSkillDiscovery(source, search);
   const { query: pages } = discovery;
   return (
     <>
@@ -67,10 +73,10 @@ function SkillSourceList({
       <InlineSearch onChangeText={setQuery} value={query} />
       <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
-          empty={<SkillDiscoveryState discovery={discovery} />}
-          entries={discovery.entries}
+          empty={<SkillDiscoveryState discovery={discovery} isSettling={isSettling} />}
+          entries={isSettling ? [] : discovery.entries}
           footer={
-            pages.isFetchingNextPage ? (
+            isSettling ? null : pages.isFetchingNextPage ? (
               <Catalog.Pagination loading>
                 <Spinner accessibilityLabel={t('skills.loading')} size="sm" />
               </Catalog.Pagination>
@@ -83,7 +89,12 @@ function SkillSourceList({
             ) : null
           }
           onEndReached={() => {
-            if (pages.hasNextPage && !pages.isFetching && !pages.isFetchNextPageError)
+            if (
+              !isSettling &&
+              pages.hasNextPage &&
+              !pages.isFetching &&
+              !pages.isFetchNextPageError
+            )
               void pages.fetchNextPage();
           }}
           testID="marketplace-browse"

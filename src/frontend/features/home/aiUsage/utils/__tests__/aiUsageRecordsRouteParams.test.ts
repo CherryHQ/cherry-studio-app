@@ -47,4 +47,16 @@ describe('aiUsageRecordsRouteParams', () => {
     expect(parsed.range).toEqual({ from: 0, period: 'all', to: 1000 });
     expect(parsed.filters).toEqual({});
   });
+
+  test('falls back to 30d when timestamps exceed the valid ECMAScript Date range', () => {
+    const parsed = parseAiUsageRecordsRouteParams({
+      from: '0',
+      period: 'custom',
+      to: String(Number.MAX_SAFE_INTEGER),
+    });
+
+    expect(parsed.range.period).toBe('30d');
+    expect(Number.isFinite(new Date(parsed.range.from).getTime())).toBe(true);
+    expect(Number.isFinite(new Date(parsed.range.to).getTime())).toBe(true);
+  });
 });

@@ -12,14 +12,16 @@ import {
   LIBRARY_RECENT_LIMIT,
   LIBRARY_SEARCH_LIMIT,
 } from './fileLibrarySearch';
-import { useOpenLibraryFile } from './useOpenLibraryFile';
+import type { OpenLibraryFileOptions, OpenLibraryFileTarget } from './useOpenLibraryFile';
 
-export function useFileLibrarySearch(folderPaths: ReadonlyMap<string, string>) {
+export function useFileLibrarySearch(
+  folderPaths: ReadonlyMap<string, string>,
+  openLibraryFile: (file: OpenLibraryFileTarget, options?: OpenLibraryFileOptions) => Promise<void>,
+) {
   const { i18n, t } = useTranslation();
   const { open: openSearch } = useAppSearch();
   const apiClient = useApiClient();
   const fileModule = useBackendModule('file');
-  const openLibraryFile = useOpenLibraryFile();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const dateFormatter = useMemo(
     () =>
@@ -32,12 +34,10 @@ export function useFileLibrarySearch(folderPaths: ReadonlyMap<string, string>) {
   );
 
   const openSelectedFile = useCallback(
-    async (item: FileLibrarySearchItem) => {
-      const uri = item.uri ?? (await fileModule.resolveUris([item.file.entry]))[0]?.uri;
-      if (!uri) return;
-      await openLibraryFile({ entry: item.file.entry, uri });
+    (item: FileLibrarySearchItem) => {
+      void openLibraryFile({ entry: item.file.entry, uri: item.uri }, { allowOutsideList: true });
     },
-    [fileModule, openLibraryFile],
+    [openLibraryFile],
   );
 
   return useCallback(() => {
@@ -50,6 +50,7 @@ export function useFileLibrarySearch(folderPaths: ReadonlyMap<string, string>) {
         const description = formatSearchItemDescription(item, folderPaths, dateFormatter, t);
         return `${name}, ${description}`;
       },
+      isItemDisabled: (item) => !item.uri,
       keyExtractor: (item) => item.file.id,
       loadRecent: async ({ signal }) => {
         const { items } = await fetchLibrarySearchPage(apiClient, fileModule.resolveUris, {
@@ -83,7 +84,7 @@ export function useFileLibrarySearch(folderPaths: ReadonlyMap<string, string>) {
       },
     }).then((outcome) => {
       if (outcome.type === 'selected') {
-        void openSelectedFile(outcome.item);
+        openSelectedFile(outcome.item);
       }
     });
   }, [

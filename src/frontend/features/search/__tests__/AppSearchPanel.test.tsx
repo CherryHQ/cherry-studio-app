@@ -226,4 +226,49 @@ describe('AppSearchPanel', () => {
     expect(mockScrollToOffset).toHaveBeenCalledTimes(1);
     expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
   });
+
+  test('disables selection and syncs accessibility state for unavailable results', () => {
+    jest.mocked(useAppSearchResults).mockReturnValue({
+      changeFilters: jest.fn(),
+      changeQuery: jest.fn(),
+      filters: undefined,
+      groups: [{ key: 'results', items: ['Unavailable.pdf', 'Ready.pdf'] }],
+      loadingGroupKey: undefined,
+      loadMore: jest.fn(),
+      matchedQuery: 'pdf',
+      phase: 'ready',
+      query: 'pdf',
+      resultVersion: 1,
+      retry: jest.fn(),
+    });
+    const disabledRequest: AppSearchRequest<string> = {
+      ...request,
+      isItemDisabled: (item) => item === 'Unavailable.pdf',
+    };
+    act(() => {
+      renderer = create(
+        <AppSearchPanel onClose={onClose} onSelect={onSelect} request={disabledRequest} />,
+      );
+    });
+
+    const unavailableRow = renderer!.root.find(
+      (node) =>
+        node.props.accessibilityLabel === 'Unavailable.pdf' &&
+        node.props.accessibilityRole === 'button',
+    );
+    const readyRow = renderer!.root.find(
+      (node) =>
+        node.props.accessibilityLabel === 'Ready.pdf' && node.props.accessibilityRole === 'button',
+    );
+
+    expect(unavailableRow.props.disabled).toBe(true);
+    expect(unavailableRow.props.accessibilityState).toEqual({ disabled: true, selected: false });
+    act(() => unavailableRow.props.onPress());
+    expect(onSelect).not.toHaveBeenCalled();
+
+    expect(readyRow.props.disabled).toBeFalsy();
+    expect(readyRow.props.accessibilityState).toEqual({ disabled: false, selected: false });
+    act(() => readyRow.props.onPress());
+    expect(onSelect).toHaveBeenCalledWith('Ready.pdf');
+  });
 });

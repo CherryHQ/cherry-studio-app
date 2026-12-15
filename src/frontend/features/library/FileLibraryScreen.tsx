@@ -28,6 +28,7 @@ import { useAudioTranscription } from './hooks/useAudioTranscription';
 import type { FileLibraryFilter } from './hooks/useFileEntries';
 import { useFileLibraryItemActions } from './hooks/useFileLibraryItemActions';
 import { useFileLibrarySearch } from './hooks/useFileLibrarySearch';
+import { useOpenLibraryFile } from './hooks/useOpenLibraryFile';
 import type { FileLibraryBrowseMode } from './utils/constants';
 
 const filterOrder: readonly FileLibraryFilter[] = ['all', 'image', 'document', 'sharing'];
@@ -71,7 +72,9 @@ function FileLibraryScreenBody() {
   const [filter, setFilter] = useState<FileLibraryFilter>('all');
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
-  const openLibrarySearch = useFileLibrarySearch(folderPaths);
+  // Share one request-token owner between the list and full-library search so stale opens cannot win.
+  const openLibraryFile = useOpenLibraryFile();
+  const openLibrarySearch = useFileLibrarySearch(folderPaths, openLibraryFile);
 
   const openFolder = useCallback(
     (id: string | null) => {
@@ -198,6 +201,7 @@ function FileLibraryScreenBody() {
           folderPaths={isBrowsingFolders ? undefined : folderPaths}
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
+          openLibraryFile={openLibraryFile}
         />
       </FileCollection>
       {transcription.state ? (

@@ -90,4 +90,27 @@ describe('fetchLibrarySearchPage', () => {
     expect(get).not.toHaveBeenCalled();
     expect(abortedPage).toEqual({ items: [] });
   });
+
+  test('aborts with the signal reason when cancelled while URI resolution is in flight', async () => {
+    const fileA = makeLibraryFile('f1', 'Q4 Report.pdf');
+    const get = jest.fn().mockResolvedValue({
+      items: [fileA],
+      nextCursor: 'cursor-2',
+    });
+    const apiClient = { get } as unknown as ApiClient;
+    const uriLookup = Promise.withResolvers<Array<{ previewUri?: string; uri?: string }>>();
+    const resolveUris = jest.fn().mockReturnValue(uriLookup.promise);
+    const controller = new AbortController();
+
+    const pagePromise = fetchLibrarySearchPage(apiClient, resolveUris, {
+      limit: 30,
+      query: 'report',
+      signal: controller.signal,
+    });
+    await Promise.resolve();
+    controller.abort();
+    uriLookup.resolve([{ uri: 'file:///a.pdf' }]);
+
+    await expect(pagePromise).rejects.toBe(controller.signal.reason);
+  });
 });

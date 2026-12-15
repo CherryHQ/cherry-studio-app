@@ -457,7 +457,7 @@ function ModelPickerDrawerContent({
               testID="model-picker-multi-select"
               variant={multiSelect.enabled ? 'default' : 'tonal'}
             >
-              <Button.Label>
+              <Button.Label numberOfLines={1}>
                 {multiSelect.enabled
                   ? `${multiSelect.selectedModelIds.length}/${multiSelect.maxCount}`
                   : t('modelPicker.multiSelect.label')}

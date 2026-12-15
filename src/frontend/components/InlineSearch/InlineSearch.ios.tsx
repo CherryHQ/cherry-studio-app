@@ -97,8 +97,11 @@ function NativeInlineSearch({
       {...appearance}
       hideNavigationBar={hideNavigationBar}
       onCancelButtonPress={() => {
+        const previousValue = nativeValueRef.current ?? clampedValue;
         nativeValueRef.current = '';
-        onChangeText('');
+        if (previousValue !== '') {
+          onChangeText('');
+        }
         onCancel?.();
       }}
       onChangeText={(event) => {
@@ -109,6 +112,9 @@ function NativeInlineSearch({
         nativeValueRef.current = nextValue;
         if (rawText !== nextValue) {
           searchBarRef.current?.setText(nextValue);
+        }
+        if (nextValue === previousValue) {
+          return;
         }
         onChangeText(nextValue);
         if (previousValue !== '' && nextValue === '') {

@@ -29,7 +29,7 @@ import {
   useFileEntries,
 } from '../hooks/useFileEntries';
 import type { LibrarySelection } from '../hooks/useFileLibraryItemActions';
-import { useOpenLibraryFile } from '../hooks/useOpenLibraryFile';
+import type { OpenLibraryFileOptions, OpenLibraryFileTarget } from '../hooks/useOpenLibraryFile';
 import { fileLibrarySelectionScope } from '../utils/constants';
 import { FileLibraryFolderItem } from './FileLibraryFolderItem';
 import { FileLibraryRow } from './FileLibraryRow';
@@ -44,6 +44,7 @@ type FileLibraryListProps = {
   folderPaths?: ReadonlyMap<string, string>;
   getMenuItems: (selection: LibrarySelection) => MenuItem[];
   filter: FileLibraryFilter;
+  openLibraryFile: (file: OpenLibraryFileTarget, options?: OpenLibraryFileOptions) => Promise<void>;
 };
 
 type FileLibraryListItem =
@@ -69,14 +70,13 @@ export function FileLibraryList({
   folderPaths,
   getMenuItems,
   filter,
+  openLibraryFile,
 }: FileLibraryListProps) {
   const { t, i18n } = useTranslation();
   const listRef = useResetScrollOnChange<LegendListRef>(
     JSON.stringify([Boolean(directory), folderId]),
   );
   const file = useBackendModule('file');
-  // Keep the edit request above recycled rows so refreshing the library cannot cancel it.
-  const openLibraryFile = useOpenLibraryFile();
   const bottomInset = useListBottomInset();
   const pendingDeletionIds = usePendingDeletionIds(fileLibrarySelectionScope);
   const { toggleId } = useSelectionActions();
@@ -141,7 +141,8 @@ export function FileLibraryList({
     () => visibleEntries.map((item) => item.entry.id),
     [visibleEntries],
   );
-  useAutoSelectMasterFile(visibleFileIds, isLoading);
+  const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter]);
+  useAutoSelectMasterFile(visibleFileIds, isLoading, listScopeKey);
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
   const listExtraData = useMemo<FileLibraryListExtraData>(

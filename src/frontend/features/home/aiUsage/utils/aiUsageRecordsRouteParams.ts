@@ -90,5 +90,7 @@ export function parseAiUsageRecordsRouteParams(
 function parseNonNegativeInt(value: string | undefined): number | undefined {
   if (!value || !/^\d+$/.test(value)) return undefined;
   const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : undefined;
+  return Number.isSafeInteger(parsed) && Number.isFinite(new Date(parsed).getTime())
+    ? parsed
+    : undefined;
 }

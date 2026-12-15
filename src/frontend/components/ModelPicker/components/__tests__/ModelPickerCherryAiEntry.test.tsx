@@ -111,8 +111,12 @@ describe('ModelPickerCherryAiEntry', () => {
     });
 
     const container = renderer!.root
-      .findByProps({ testID: 'model-picker-cherryai-error' })
-      .findByType(View);
+      .findAllByProps({ testID: 'model-picker-cherryai-error' })
+      .find((node) => node.type === View)!;
+    expect(container.props.accessible).toBe(false);
+    expect(
+      container.findByProps({ accessibilityLabel: 'cloud.sessionExpired', accessible: true }),
+    ).toBeDefined();
     expect(container.findByProps({ testID: 'picker-empty-tray' })).toBeDefined();
     expect(container.findAllByType(Text).map((node) => node.props.children)).toEqual([
       'account.login.reSignIn',
