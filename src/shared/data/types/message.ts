@@ -26,26 +26,6 @@ export type {
   UITools,
 };
 
-export const ModelSnapshotSchema = z.strictObject({
-  group: z.string().optional(),
-  id: z.string(),
-  name: z.string(),
-  provider: z.string(),
-});
-export type ModelSnapshot = z.infer<typeof ModelSnapshotSchema>;
-
-/** Model/source snapshot retained on Agent Session messages for future writes. */
-export const MessageSnapshotSchema = z.strictObject({
-  emoji: z.string().optional(),
-  id: z.string(),
-  model: ModelSnapshotSchema,
-  name: z.string(),
-});
-export type MessageSnapshot = z.infer<typeof MessageSnapshotSchema>;
-
-export const ContentMessageRoleSchema = z.enum(['user', 'assistant', 'system']);
-export type ContentMessageRole = z.infer<typeof ContentMessageRoleSchema>;
-
 export function coerceSearchRole<TRole extends string>(
   role: string,
   allowedRoles: readonly TRole[],

@@ -380,13 +380,12 @@ and attachments, and captures these settings in the ordinary assistant inference
 results are assistant artifact file parts in the same Session; they do not enter painting history.
 
 Every accepted assistant placeholder carries the selected `modelId` and a versioned inference
-snapshot committed in the same reservation transaction. The snapshot is Agent-owned and does not
-reuse the Chat `MessageSnapshot`: it records only request model facts, explicit inference options,
-and the frozen tool identity/policy catalog. It never records credentials, endpoints, headers,
-tool schemas, callbacks, Data URLs, or device paths. A missing value is a pre-snapshot message and
-stays `null`; an unknown or invalid persisted version is projected as `unsupported` with its raw
-JSON preserved rather than making the message unreadable or reconstructing it from current Agent
-configuration.
+snapshot committed in the same reservation transaction. `AgentInferenceSnapshotV1` records
+request model facts, explicit inference options and the frozen tool identity and policy catalog.
+It excludes credentials, endpoints, headers, tool schemas, callbacks, Data URLs and device paths.
+Messages created before snapshots keep `null`. For unknown or invalid versions, reads return
+`unsupported` and preserve the raw JSON. The message remains readable even if the current Agent
+configuration has changed.
 
 ### Input and approval
 
