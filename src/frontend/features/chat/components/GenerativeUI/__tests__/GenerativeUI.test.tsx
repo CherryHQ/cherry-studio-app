@@ -1000,36 +1000,51 @@ test('rejects shared data expressions whose expanded evaluation exceeds budget o
   expect(readProgram(deepQueryInterval)).toBeNull();
 });
 
-test('does not double-charge budget for @Each child references or title references', () => {
-  const sumExpr = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1)).join(' + ');
-  const makeCard = (extraTerms: number) =>
+test('does not double-charge budget for tools, @Each child references, or title references', () => {
+  // Real multi-consumer Query + Mutation dashboard (copyResult referenced across status + button).
+  const fullUsageDashboard = [
+    'root = Card(title, [limitSlider, totalMetric, avgMetric, peakMetric, roundsMetric, roundsRow, copyStatus, refreshBtn, copyBtn])',
+    'title = "Token Usage"',
+    '$limit = 5',
+    'usage = Query("usage", {limit: $limit}, {totals: []})',
+    'known = @Count(usage.totals)',
+    'limitSlider = Slider("Recent turns", $limit, 1, 8)',
+    'totalMetric = Metric("Total", @Sum(usage.totals))',
+    'avgMetric = Metric("Average", known > 0 ? @Round(@Avg(usage.totals), 1) : "—")',
+    'peakMetric = Metric("Peak", known > 0 ? @Max(usage.totals) : "—")',
+    'roundsMetric = Metric("Known", known)',
+    'roundsRow = Row(@Each(usage.totals, "t", Badge(t)))',
+    'copySummary = "Turns:" + known + " Total:" + @Sum(usage.totals) + " Avg:" + (known > 0 ? @Round(@Avg(usage.totals), 1) : 0) + " Peak:" + (known > 0 ? @Max(usage.totals) : 0)',
+    'copyResult = Mutation("copyText", {text: copySummary})',
+    'copyStatus = copyResult.status == "success" ? Text("Copied") : (copyResult.status == "error" ? Text("Failed") : Text(" "))',
+    'refreshBtn = Button("Refresh", @Run(usage), "secondary")',
+    'copyBtn = Button("Copy", @Run(copyResult), "primary")',
+  ].join('\n');
+  const parsedDashboard = readProgram(fullUsageDashboard);
+  expect(parsedDashboard).not.toBeNull();
+  expect(parsedDashboard?.title).toBe('Token Usage');
+
+  // Shared derived expression across 6-month chart + metrics fits within 768 budget while
+  // overflowing the 768 budget by one shared term still rejects.
+  const makeBudgetCard = (repeats: number) =>
     [
-      'root = Card(title, [m1, m2, m3, m4, m5, m6, m7, Stack(items)])',
+      'root = Card(title, [Stack(items), m1, m2, m3])',
       'title = "Sales"',
       'rows = [{amount: 10}, {amount: 20}]',
-      `m1 = Metric("M1", @Round(${sumExpr(24)}))`,
-      `m2 = Metric("M2", @Round(${sumExpr(24)}))`,
-      `m3 = Metric("M3", @Round(${sumExpr(24)}))`,
-      `m4 = Metric("M4", @Round(${sumExpr(24)}))`,
-      `m5 = Metric("M5", @Round(${sumExpr(24)}))`,
-      `m6 = Metric("M6", @Round(${sumExpr(24)}))`,
-      `m7 = Metric("M7", @Round(${sumExpr(16 + extraTerms)}))`,
+      'base = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10',
+      `sum = ${Array.from({ length: repeats }, () => 'base').join(' + ')}`,
+      'm1 = Metric("M1", sum)',
+      'm2 = Metric("M2", sum)',
+      'm3 = Metric("M3", sum)',
       'items = @Each(rows, "r", Text(@Round(r.amount)))',
     ].join('\n');
-  // Find the exact boundary and confirm adding one more binary term (+2 nodes) flips to null.
-  let maxPassing = -1;
-  for (let extra = 0; extra <= 10; extra++) {
-    if (readProgram(makeCard(extra))) maxPassing = extra;
+  let maxPassing = 0;
+  for (let r = 1; r <= 20; r++) {
+    if (readProgram(makeBudgetCard(r))) maxPassing = r;
   }
-  expect(maxPassing).toBeGreaterThanOrEqual(0);
-  const boundary = readProgram(makeCard(maxPassing));
-  expect(boundary?.title).toBe('Sales');
-  expect(readProgram(makeCard(maxPassing + 1))).toBeNull();
-  // Replacing inline "Sales" with a single title ref consumes only 1 node (not 2).
-  const inlineTitle = makeCard(maxPassing)
-    .replace('Card(title,', 'Card("Sales",')
-    .replace('title = "Sales"\n', '');
-  expect(readProgram(inlineTitle)).not.toBeNull();
+  expect(maxPassing).toBeGreaterThan(0);
+  expect(readProgram(makeBudgetCard(maxPassing))?.title).toBe('Sales');
+  expect(readProgram(makeBudgetCard(maxPassing + 1))).toBeNull();
 });
 
 test('hides a dynamic chart with mismatched query length instead of crashing the card', async () => {

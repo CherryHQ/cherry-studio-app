@@ -212,7 +212,7 @@ export function readProgram(source: string, streaming = false) {
     const validatedActions = new Map<string, CachedValidation>();
     const validatedState = new Set<string>();
     const seenTools = new Set<ASTNode>();
-    let budget = 384;
+    let budget = 768;
     let oneTimeBudget = 0;
     let components = 0;
     let hasContinuation = false;
@@ -384,10 +384,13 @@ export function readProgram(source: string, streaming = false) {
         return depth;
       }
       if (node.k === 'Comp' && (node.name === 'Query' || node.name === 'Mutation')) {
+        const firstVisit = !seenTools.has(node);
         seenTools.add(node);
         const [tool, params, defaults, interval] = node.args;
         check(seenTools.size <= 8 && tool.k === 'Str' && params.k === 'Obj');
         let maxDepth = depth;
+        const beforeTool = budget;
+        const beforeToolOneTime = oneTimeBudget;
         if (node.name === 'Query') {
           check(tool.v === 'usage' && defaults?.k === 'Obj' && node.args.length <= 4);
           if (interval) {
@@ -397,7 +400,14 @@ export function readProgram(source: string, streaming = false) {
           }
           maxDepth = Math.max(maxDepth, data(defaults));
         } else check(tool.v === 'copyText' && node.args.length === 2);
-        return Math.max(maxDepth, data(params));
+        maxDepth = Math.max(maxDepth, data(params));
+        // Query and Mutation compile to O(1) RuntimeRef handles in @openuidev/lang-core;
+        // their params/defaults are evaluated once by the tool store rather than re-expanded
+        // on every consumer reference.
+        if (firstVisit && !iterator) {
+          oneTimeBudget += beforeTool - budget - (oneTimeBudget - beforeToolOneTime);
+        }
+        return maxDepth;
       }
       let maxDepth = depth;
       walkAST(node, (child) => {
