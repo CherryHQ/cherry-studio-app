@@ -13,10 +13,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
-import type {
-  ConversationRef,
-  ConversationSource,
-  ConversationSummary,
+import {
+  type ConversationRef,
+  type ConversationSource,
+  type ConversationSummary,
+  isReplyingListStatus,
 } from '@/frontend/appShell/conversation';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { areAllSelected, toggleSelection } from '@/frontend/components/Selection';
@@ -70,6 +71,21 @@ export function SidebarSelectionProvider({
     const state = store.getSnapshot();
     const entries = store.selectedEntries();
     if (!state.isSelecting || state.isDeleting || !entries.length) return;
+    const hasReplyingLocal = () =>
+      entries.some(
+        (entry) =>
+          entry.ref.source.kind === 'local' &&
+          isReplyingListStatus(
+            entry.source.catalog.previewSession?.(entry.ref).status?.getSnapshot(),
+          ),
+      );
+    if (hasReplyingLocal()) {
+      toast.show({
+        label: t('session.selection.deleteBlockedWhileRunning'),
+        variant: 'warning',
+      });
+      return;
+    }
     const selection = store.generation();
     const isLocalOnly = entries.every((entry) => entry.ref.source.kind === 'local');
     alert.confirm({
@@ -81,6 +97,13 @@ export function SidebarSelectionProvider({
       role: 'destructive',
       onConfirm: () => {
         if (selection !== store.generation() || store.getSnapshot().isDeleting) return;
+        if (hasReplyingLocal()) {
+          toast.show({
+            label: t('session.selection.deleteBlockedWhileRunning'),
+            variant: 'warning',
+          });
+          return;
+        }
         store.beginDeletion();
         void (async () => {
           const failed = new Map<string, SelectionEntry>();
@@ -174,13 +197,18 @@ function createSelectionStore() {
       if (!liveIds.has(id)) entries.delete(id);
     }
     const selectedIds = new Set([...state.selectedIds].filter((id) => liveIds.has(id)));
+    // Once the refreshed catalog no longer carries a deleted ID, release its hidden mask so
+    // restoring the same session from trash in a persistent sidebar renders it again.
+    const deletedIds = state.isDeleting
+      ? state.deletedIds
+      : new Set([...state.deletedIds].filter((id) => liveIds.has(id)));
     for (const id of promotedRetryIds) {
       if (liveIds.has(id) && !entries.get(id)?.parentKey) {
         selectedIds.add(id);
         promotedRetryIds.delete(id);
       }
     }
-    update({ ...state, lists, selectedIds });
+    update({ ...state, lists, selectedIds, deletedIds });
   };
 
   return {
@@ -279,11 +307,14 @@ function createSelectionStore() {
             promotedRetryIds.add(entry.key);
         }
       }
+      const liveIds = new Set([...state.lists.values()].flat());
+      const deletedIds = new Set([...state.deletedIds].filter((id) => liveIds.has(id)));
       const selectedIds = new Set(
         shownIds().filter((id) => failed.has(id) || state.selectedIds.has(id)),
       );
       update({
         ...state,
+        deletedIds,
         isDeleting: false,
         ...(generation === selection
           ? { selectedIds, isSelecting: selectedIds.size > 0 || promotedRetryIds.size > 0 }

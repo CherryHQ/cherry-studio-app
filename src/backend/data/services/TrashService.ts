@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
@@ -8,6 +8,7 @@ import {
   agentSessionTable,
   agentTable,
   appStateTable,
+  INITIAL_AGENT_RETIRED_KEY,
   LOCAL_AGENT_SEEDED_KEY,
   monotonicUpdateTimestamp,
 } from '@/backend/data/db/schemas';
@@ -104,35 +105,51 @@ function filterCondition(filter?: TrashFilter) {
   return sql`kind = ${filter}`;
 }
 
-async function markLocalAgentSeededTx(tx: Database): Promise<void> {
+const SQLITE_IN_CHUNK_SIZE = 500;
+
+async function recordPurgedLocalAgentStateTx(tx: Database, agentId: string): Promise<void> {
   const now = Date.now();
+  const [earliest] = await tx
+    .select({ id: agentTable.id })
+    .from(agentTable)
+    .where(isNull(agentTable.managedRemoteId))
+    .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
+    .limit(1);
+  const keys =
+    earliest?.id === agentId
+      ? [LOCAL_AGENT_SEEDED_KEY, INITIAL_AGENT_RETIRED_KEY]
+      : [LOCAL_AGENT_SEEDED_KEY];
   await tx
     .insert(appStateTable)
-    .values({
-      key: LOCAL_AGENT_SEEDED_KEY,
-      value: true,
-      createdAt: now,
-      updatedAt: now,
-    })
+    .values(
+      keys.map((key) => ({
+        key,
+        value: true,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    )
     .onConflictDoNothing({ target: appStateTable.key });
 }
 
 async function hardDeleteSessionsTx(tx: Database, sessionIds: readonly string[]): Promise<void> {
-  if (!sessionIds.length) return;
-  await tx
-    .update(agentSessionTable)
-    .set({
-      forkBoundaryMessageId: null,
-      forkedFromSessionId: null,
-      updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
-    })
-    .where(inArray(agentSessionTable.forkedFromSessionId, [...sessionIds]));
-  // Break the message tree first so deep transcripts cannot exceed SQLite's recursive trigger limit.
-  await tx
-    .update(agentSessionMessageTable)
-    .set({ parentId: null })
-    .where(inArray(agentSessionMessageTable.sessionId, [...sessionIds]));
-  await tx.delete(agentSessionTable).where(inArray(agentSessionTable.id, [...sessionIds]));
+  for (let offset = 0; offset < sessionIds.length; offset += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = sessionIds.slice(offset, offset + SQLITE_IN_CHUNK_SIZE);
+    await tx
+      .update(agentSessionTable)
+      .set({
+        forkBoundaryMessageId: null,
+        forkedFromSessionId: null,
+        updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+      })
+      .where(inArray(agentSessionTable.forkedFromSessionId, chunk));
+    // Break the message tree first so deep transcripts cannot exceed SQLite's recursive trigger limit.
+    await tx
+      .update(agentSessionMessageTable)
+      .set({ parentId: null })
+      .where(inArray(agentSessionMessageTable.sessionId, chunk));
+    await tx.delete(agentSessionTable).where(inArray(agentSessionTable.id, chunk));
+  }
 }
 
 /** Projects recoverable files, folders, sessions, and agents into one cursor stream. */
@@ -445,7 +462,7 @@ export class TrashService {
           .where(eq(agentSessionTable.agentId, owner.id))
           .limit(1);
         if (!remaining) {
-          if (owner.managedRemoteId === null) await markLocalAgentSeededTx(tx);
+          if (owner.managedRemoteId === null) await recordPurgedLocalAgentStateTx(tx, owner.id);
           await tx.delete(agentTable).where(eq(agentTable.id, owner.id));
           removedAvatar = owner.avatar;
           removedAvatarAgentId = owner.id;
@@ -481,27 +498,30 @@ export class TrashService {
         .limit(1);
       if (!agent) return { purged: false, removedAvatar: null };
 
-      const trashedSessions = await tx
+      const groupedSessions = await tx
         .select({ id: agentSessionTable.id })
         .from(agentSessionTable)
         .where(
           and(
             eq(agentSessionTable.agentId, agent.id),
-            sql`${agentSessionTable.deletedAt} IS NOT NULL`,
+            eq(agentSessionTable.trashedWith, agent.id),
+            eq(agentSessionTable.deletedAt, item.deletedAt),
           ),
         );
       await hardDeleteSessionsTx(
         tx,
-        trashedSessions.map((session) => session.id),
+        groupedSessions.map((session) => session.id),
       );
 
-      // Defensive: if an active Session still references this Agent, retire as a hidden tombstone.
-      const [activeSession] = await tx
+      // Retain a hidden tombstone while any other Session (e.g. an independently trashed
+      // Session with its own retention window, or a historical active Session) still references
+      // this Agent; purgeSession() removes the tombstone and avatar once the last one is gone.
+      const [remainingSession] = await tx
         .select({ id: agentSessionTable.id })
         .from(agentSessionTable)
-        .where(and(eq(agentSessionTable.agentId, agent.id), isNull(agentSessionTable.deletedAt)))
+        .where(eq(agentSessionTable.agentId, agent.id))
         .limit(1);
-      if (activeSession) {
+      if (remainingSession) {
         await tx
           .update(agentTable)
           .set({
@@ -512,7 +532,7 @@ export class TrashService {
         return { purged: true, removedAvatar: null };
       }
 
-      if (agent.managedRemoteId === null) await markLocalAgentSeededTx(tx);
+      if (agent.managedRemoteId === null) await recordPurgedLocalAgentStateTx(tx, agent.id);
       await tx.delete(agentTable).where(eq(agentTable.id, agent.id));
       return { purged: true, removedAvatar: agent.avatar, removedAvatarAgentId: agent.id };
     });

@@ -216,10 +216,26 @@ async function validateDatabaseContents(db: SQLiteDatabase): Promise<void> {
 async function validateAgentTrashDatabase(db: SQLiteDatabase): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(agent_session)');
   if (!columns.some((column) => column.name === 'trashed_with')) return;
-  const invalidAgent = await db.getFirstAsync(
-    'SELECT 1 FROM agent WHERE purged_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
-  );
+  const invalidAgent = await db.getFirstAsync(`
+    SELECT 1
+    FROM agent
+    WHERE (purged_at IS NOT NULL AND deleted_at IS NULL)
+       OR (managed_remote_id IS NOT NULL AND deleted_at IS NOT NULL AND purged_at IS NULL)
+    LIMIT 1
+  `);
   if (invalidAgent) throw new BackupError('invalid', 'Invalid Agent trash state.');
+  const activeSessionOfTrashedAgent = await db.getFirstAsync(`
+    SELECT 1
+    FROM agent_session AS s
+    JOIN agent AS a ON a.id = s.agent_id
+    WHERE s.deleted_at IS NULL
+      AND a.deleted_at IS NOT NULL
+      AND a.purged_at IS NULL
+    LIMIT 1
+  `);
+  if (activeSessionOfTrashedAgent) {
+    throw new BackupError('invalid', 'Active Session belongs to a trashed Agent.');
+  }
   const invalidSession = await db.getFirstAsync(`
     SELECT 1
     FROM agent_session AS s
@@ -302,7 +318,13 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
                   column.name === 'siblings_group_id' ||
                   column.name === 'pos' ||
                   column.name === 'reply_id'));
-            return (column.notnull && column.dflt_value === null) || isTranscriptColumn;
+            const isTrashColumn =
+              (name === 'agent' && (column.name === 'deleted_at' || column.name === 'purged_at')) ||
+              (name === 'agent_session' &&
+                (column.name === 'deleted_at' || column.name === 'trashed_with'));
+            return (
+              (column.notnull && column.dflt_value === null) || isTranscriptColumn || isTrashColumn
+            );
           })
         )
           throw new BackupError('invalid', `Missing required backup column in ${name}.`);

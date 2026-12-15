@@ -1176,38 +1176,44 @@ export class DurableAgentHost implements AgentProtocol {
       this.startingAgentSessions.set(parsed.agentId, starting);
     }
     starting.add(parsed.sessionId);
-    return this.admit(parsed.sessionId, 'turn', async (signal) => {
-      if (this.deletingAgents.has(parsed.agentId))
-        fail('AGENT_NOT_FOUND', 'This agent is being deleted.');
-      if (await this.store.getSession(parsed.sessionId))
-        fail('SESSION_BUSY', 'This session already exists.');
-      const answers = replyTargets(parsed);
-      const targets = await eachAnswer(
-        answers,
-        signal,
-        async (answer, index, signal): Promise<ReplyTarget> => {
-          const input = { ...parsed, ...answer };
-          return {
-            lane: runtimeLane(parsed.sessionId, index),
-            mode: 'rebuild',
-            plan: await prepareInitialTurn(this.preparation, input, signal, {
-              readOnlyTools: answers.length > 1,
-            }),
-            input,
-          };
-        },
-      );
-      await this.submitTargets(parsed, null, targets, signal, {
-        agentId: parsed.agentId,
-        sessionModelId: parsed.sessionModelId,
-        workspaceFolderId: parsed.workspaceFolderId,
-      });
-      return this.requireSession(parsed.sessionId);
-    }).finally(() => {
+    const releaseStarting = () => {
       const current = this.startingAgentSessions.get(parsed.agentId);
       current?.delete(parsed.sessionId);
       if (current && !current.size) this.startingAgentSessions.delete(parsed.agentId);
-    });
+    };
+    try {
+      return this.admit(parsed.sessionId, 'turn', async (signal) => {
+        if (this.deletingAgents.has(parsed.agentId))
+          fail('AGENT_NOT_FOUND', 'This agent is being deleted.');
+        if (await this.store.getSession(parsed.sessionId))
+          fail('SESSION_BUSY', 'This session already exists.');
+        const answers = replyTargets(parsed);
+        const targets = await eachAnswer(
+          answers,
+          signal,
+          async (answer, index, signal): Promise<ReplyTarget> => {
+            const input = { ...parsed, ...answer };
+            return {
+              lane: runtimeLane(parsed.sessionId, index),
+              mode: 'rebuild',
+              plan: await prepareInitialTurn(this.preparation, input, signal, {
+                readOnlyTools: answers.length > 1,
+              }),
+              input,
+            };
+          },
+        );
+        await this.submitTargets(parsed, null, targets, signal, {
+          agentId: parsed.agentId,
+          sessionModelId: parsed.sessionModelId,
+          workspaceFolderId: parsed.workspaceFolderId,
+        });
+        return this.requireSession(parsed.sessionId);
+      }).finally(releaseStarting);
+    } catch (error) {
+      releaseStarting();
+      throw error;
+    }
   }
 
   submitMessage(input: AgentSubmitMessageInput) {
@@ -2407,8 +2413,12 @@ export class DurableAgentHost implements AgentProtocol {
           for (const sessionId of next) {
             if (this.deleting.has(sessionId))
               fail('SESSION_BUSY', 'A session of this agent is being deleted.');
+          }
+          for (const sessionId of next) {
             this.deleting.add(sessionId);
             lockedSessions.add(sessionId);
+          }
+          for (const sessionId of next) {
             await this.teardownSessionExecution(sessionId);
           }
         }
@@ -2434,7 +2444,15 @@ export class DurableAgentHost implements AgentProtocol {
     const lanes = await this.sessionLanes(sessionId);
     for (const lane of lanes)
       if (await this.conversations.hasConversation(lane)) await this.conversations.abort(lane);
-    for (const lane of lanes) await this.live.get(laneKey(lane))?.unsubscribe();
+    for (const lane of lanes) {
+      const key = laneKey(lane);
+      const state = this.live.get(key);
+      if (!state) continue;
+      this.live.delete(key);
+      await state.unsubscribe();
+      state.background?.retire();
+    }
+    this.reconcileScreenAwake();
     await this.settlements.get(sessionId);
     const lanePrefixes = sessionExecutionPrefixes(sessionId);
     const sessionPartWrites: Promise<void>[] = [];
@@ -2445,6 +2463,9 @@ export class DurableAgentHost implements AgentProtocol {
     }
     if (sessionPartWrites.length) await Promise.allSettled(sessionPartWrites);
     await this.conversations.drainUsage();
+    if (!this.recoveryFailures.has(sessionId)) {
+      await this.reconcileUnsettled(sessionId);
+    }
   }
 
   private async finalizeDeletedSessionState(sessionId: string) {

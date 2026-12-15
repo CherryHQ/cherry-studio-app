@@ -234,6 +234,19 @@ test('restore validates agent and session trash invariants', async () => {
 
     raw.exec("UPDATE agent_session SET deleted_at = 101 WHERE id = 'grouped-session'");
     await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
+    raw.exec("UPDATE agent_session SET deleted_at = 100 WHERE id = 'grouped-session'");
+
+    // A recoverable trashed Agent cannot still own an active Session.
+    raw.exec(`
+      INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at, deleted_at, trashed_with)
+      VALUES ('dangling-active', 'trashed-agent', 1, 1, 1, NULL, NULL);
+    `);
+    await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
+    raw.exec("DELETE FROM agent_session WHERE id = 'dangling-active'");
+
+    // An enterprise-managed Agent cannot enter user-recoverable Agent trash.
+    raw.exec("UPDATE agent SET managed_remote_id = 'org-agent-1' WHERE id = 'trashed-agent'");
+    await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
   } finally {
     raw.close();
   }

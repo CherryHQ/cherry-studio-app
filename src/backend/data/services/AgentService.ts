@@ -444,6 +444,10 @@ export class AgentService {
         .where(and(eq(agentSessionTable.agentId, id), isNull(agentSessionTable.deletedAt)));
       const sessionIds = activeSessions.map((session) => session.id);
       if (sessionIds.length) {
+        const activeSessionSubquery = tx
+          .select({ id: agentSessionTable.id })
+          .from(agentSessionTable)
+          .where(and(eq(agentSessionTable.agentId, id), isNull(agentSessionTable.deletedAt)));
         // Promote any active forks belonging to a different Agent before hiding their source.
         await tx
           .update(agentSessionTable)
@@ -454,7 +458,7 @@ export class AgentService {
           })
           .where(
             and(
-              inArray(agentSessionTable.forkedFromSessionId, sessionIds),
+              inArray(agentSessionTable.forkedFromSessionId, activeSessionSubquery),
               ne(agentSessionTable.agentId, id),
               isNull(agentSessionTable.deletedAt),
             ),
@@ -464,7 +468,7 @@ export class AgentService {
           .set({ status: 'interrupted' })
           .where(
             and(
-              inArray(agentSessionMessageTable.sessionId, sessionIds),
+              inArray(agentSessionMessageTable.sessionId, activeSessionSubquery),
               eq(agentSessionMessageTable.role, 'assistant'),
               inArray(agentSessionMessageTable.status, ['pending', 'streaming']),
             ),
@@ -477,7 +481,7 @@ export class AgentService {
             runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
             updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
           })
-          .where(inArray(agentSessionTable.id, sessionIds));
+          .where(and(eq(agentSessionTable.agentId, id), isNull(agentSessionTable.deletedAt)));
       }
       return sessionIds;
     });

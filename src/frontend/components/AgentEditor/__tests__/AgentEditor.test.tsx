@@ -263,6 +263,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
       : undefined,
   }),
   useAgentMutations: () => ({ updateAgent: mockUpdateAgent }),
+  useHasReplyingAgentSessions: () => () => false,
   useAgentToolBindingMutations: () => ({}),
   useAgentToolBindingsApi: () => ({ bindings: [] }),
 }));

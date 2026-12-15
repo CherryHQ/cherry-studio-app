@@ -284,6 +284,10 @@ export type ConversationListStatus =
   | 'awaiting-input'
   | 'failed'
   | 'unread';
+
+export function isReplyingListStatus(status: ConversationListStatus | null | undefined): boolean {
+  return status === 'running' || status === 'awaiting-approval' || status === 'awaiting-input';
+}
 /** Lightweight list metadata/actions. Does not open a transcript observation. */
 export type ConversationPreview = {
   status?: Readable<ConversationListStatus | undefined>;

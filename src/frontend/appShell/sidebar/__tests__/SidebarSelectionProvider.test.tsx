@@ -440,3 +440,49 @@ test('ignores non-local sessions registered alongside phone lists', () => {
     'second',
   ]);
 });
+
+test('releases deletedIds once the refreshed catalog removes them so restored sessions reappear', async () => {
+  const { source, sessions, confirm } = register();
+  await act(async () => confirm());
+
+  expect(selection.shownIds()).toEqual([]);
+
+  // Refreshed catalog no longer contains the trashed sessions.
+  act(() => {
+    selection.registerList('sessions', source, []);
+  });
+  expect(selection.getSnapshot().deletedIds.size).toBe(0);
+
+  // Restoring the same session ID from trash makes it immediately visible again.
+  act(() => {
+    selection.registerList('sessions', source, [sessions[0]!]);
+  });
+  expect(selection.shownIds()).toEqual([JSON.stringify([source.scope, 'first'])]);
+});
+
+test('blocks bulk deletion with a warning toast when a selected local conversation is replying', () => {
+  const { source, sessions, remove } = createCatalog();
+  source.catalog.previewSession = (ref) => ({
+    status: {
+      getSnapshot: () => (ref.sessionId === 'first' ? 'running' : undefined),
+      subscribe: () => () => {},
+    },
+    remove: {
+      availability: { state: 'enabled' },
+      execute: () => remove(ref.sessionId),
+    },
+  });
+  act(() => {
+    selection.registerList('sessions', source, sessions);
+    selection.enter();
+    selection.toggleAll();
+    selection.requestDelete();
+  });
+
+  expect(mockConfirm).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(mockToast).toHaveBeenCalledWith({
+    label: 'session.selection.deleteBlockedWhileRunning',
+    variant: 'warning',
+  });
+});

@@ -292,18 +292,36 @@ test('agent trash moves active sessions together, preserves independent trash it
     (await runtime.entries.list({ filter: 'session' })).items.map((item) => item.id).sort(),
   ).toEqual([sessionA, sessionB].sort());
 
-  // Re-trash the agent and permanently delete it: remaining trashed sessions and avatar are removed.
+  // Re-trash the agent and permanently delete it: only grouped sessions are purged, while
+  // earlier independently trashed sessions survive and retain the Agent as a hidden tombstone
+  // until the last independent session is permanently deleted.
   await runtime.trashAgent(agentId);
   await runtime.delete('agent', agentId);
+  expect((await runtime.entries.list({ filter: 'agent' })).items).toEqual([]);
+  expect(
+    (await runtime.entries.list({ filter: 'session' })).items.map((item) => item.id).sort(),
+  ).toEqual([sessionA, sessionB].sort());
+  expect(removeAvatar).not.toHaveBeenCalled();
+
+  await runtime.delete('session', sessionA);
+  expect(removeAvatar).not.toHaveBeenCalled();
+  await runtime.delete('session', sessionB);
   expect((await runtime.entries.list()).items).toEqual([]);
   expect(removeAvatar).toHaveBeenCalledWith(`${agentId}.00000000-0000-4000-8000-0000000000bb.webp`);
 
-  // Removing the final local agent records local_seeded so startup does not recreate a default agent.
+  // Removing the final (and earliest) local agent records both local_seeded and initial_retired.
   await runtime.trashAgent('agent');
   await runtime.delete('agent', 'agent');
   const agents = new AgentService(db.dbService);
   await expect(agents.hasLocalAgent()).resolves.toBe(true);
   await expect(agents.createInitialAgent({ name: 'Cherry Agent' })).resolves.toBeNull();
+  expect(
+    sqlite
+      .prepare(
+        "SELECT key FROM app_state WHERE key IN ('agent.local_seeded', 'agent.initial_retired') ORDER BY key",
+      )
+      .all(),
+  ).toEqual([{ key: 'agent.initial_retired' }, { key: 'agent.local_seeded' }]);
 });
 
 test('emptying trash removes mixed files, sessions, and agents and cleans retired tombstones', async () => {

@@ -1,5 +1,6 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
@@ -9553,6 +9554,123 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(onSessionDeleted).toHaveBeenCalledWith(state.sessionId);
       expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('deleteSession reconciles a completed Pi turn whose earlier settlement failed before trashing', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const finalize = jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockRejectedValueOnce(new Error('transient sqlite busy'))
+      .mockRejectedValueOnce(new Error('transient sqlite busy'));
+    try {
+      state.emit({
+        ...turn,
+        status: 'completed',
+        parts: [{ id: 'done-1', type: 'text', text: 'Complete recovered answer', state: 'done' }],
+      });
+      await settle();
+      expect(finalize).toHaveBeenCalledTimes(2);
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'pending',
+      );
+
+      await state.host.deleteSession({ sessionId: state.sessionId });
+      expect(
+        state.raw
+          .prepare('SELECT status FROM agent_session_message WHERE id = ?')
+          .get(turn.assistantMessageId),
+      ).toEqual({ status: 'success' });
+    } finally {
+      finalize.mockRestore();
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent removes torn-down live observers so a failed delete can re-subscribe', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    try {
+      await expect(
+        state.host.withQuiescedAgent(state.agentId, async () => {
+          throw new Error('simulated db rollback');
+        }),
+      ).rejects.toThrow('simulated db rollback');
+
+      const internals = state.host as unknown as { live: Map<string, unknown> };
+      expect(internals.live.size).toBe(0);
+
+      const submitted = await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue after rollback' }],
+      });
+      expect(submitted.turnId).toBeTruthy();
+      expect(internals.live.size).toBe(1);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent checks all session locks before tearing down any session', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    const secondSessionId = uuid();
+    state.raw
+      .prepare(
+        'INSERT INTO agent_session (id, agent_id, name, is_name_manually_edited, last_activity_at, created_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, 1)',
+      )
+      .run(secondSessionId, state.agentId, 'Second');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    const internals = state.host as unknown as {
+      deleting: Set<string>;
+      live: Map<string, unknown>;
+    };
+    internals.deleting.add(secondSessionId);
+    try {
+      await expect(
+        state.host.withQuiescedAgent(state.agentId, async () => ({
+          result: undefined,
+          trashedSessionIds: [],
+        })),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+      expect(internals.live.size).toBe(1);
+      expect(state.conversations.abort).not.toHaveBeenCalled();
+    } finally {
+      internals.deleting.delete(secondSessionId);
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('startSession cleans up startingAgentSessions when admit throws synchronously', async () => {
+    const state = fixture();
+    await state.host.initialize();
+    const thaw = storageMutationGate.freeze();
+    try {
+      expect(() =>
+        state.host.startSession({
+          agentId: state.agentId,
+          sessionId: uuid(),
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Blocked during backup' }],
+        }),
+      ).toThrow();
+      const internals = state.host as unknown as {
+        startingAgentSessions: Map<string, Set<string>>;
+      };
+      expect(internals.startingAgentSessions.size).toBe(0);
+    } finally {
+      thaw();
       await state.host.close();
     }
   });

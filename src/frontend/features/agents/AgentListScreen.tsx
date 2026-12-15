@@ -40,7 +40,11 @@ import {
 import { useReorder } from '@/frontend/data';
 import { dataApiCollectionFilters } from '@/frontend/data/utils/optimisticQueryUpdate';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
-import { useAgentMutations, useAgentsApi } from '@/frontend/hooks/agent';
+import {
+  useAgentMutations,
+  useAgentsApi,
+  useHasReplyingAgentSessions,
+} from '@/frontend/hooks/agent';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent } from '@/shared/data/types/agent';
 
@@ -83,6 +87,18 @@ function AgentListScreenBody() {
   const activeTab = hasTeam ? selectedTab : 'local';
   const { agents, error, isLoading, refetch } = useAgentsApi();
   const { deleteAgents } = useAgentMutations();
+  const hasReplyingAgentSessions = useHasReplyingAgentSessions();
+  const checkAgentDeleteAllowed = useCallback(
+    (ids: readonly string[], blockedKey: string): boolean | Promise<boolean> => {
+      const replying = hasReplyingAgentSessions(ids);
+      const report = (blocked: boolean) => {
+        if (blocked) toast.show({ label: t(blockedKey), variant: 'warning' });
+        return !blocked;
+      };
+      return typeof replying === 'boolean' ? report(replying) : replying.then(report);
+    },
+    [hasReplyingAgentSessions, t, toast],
+  );
   const { enterEditing, exitEditing, toggleId } = useSelectionActions();
   const { isDeletionPending, isEditing, selectedIds } = useSelectionState();
   const pendingDeletionIds = usePendingDeletionIds(agentSelectionScope);
@@ -127,6 +143,8 @@ function AgentListScreenBody() {
 
   const selectionSource = useMemo<SelectionSource>(
     () => ({
+      canDeleteSelected: (ids) =>
+        checkAgentDeleteAllowed(ids, 'agent.selection.deleteBlockedWhileRunning'),
       copy: {
         deleteFailed: 'agent.selection.deleteFailed',
         deleteMessage: 'agent.selection.deleteMessage',
@@ -139,7 +157,7 @@ function AgentListScreenBody() {
       getAllIds: () =>
         listedAgents.flatMap((agent) => (agentPolicy(agent).canDelete ? [agent.id] : [])),
     }),
-    [deleteAgents, listedAgents],
+    [checkAgentDeleteAllowed, deleteAgents, listedAgents],
   );
   useRegisterSelectionSource(agentSelectionScope, selectionSource);
 
@@ -159,19 +177,34 @@ function AgentListScreenBody() {
       if (isEditing || isDeletionPending || !agentPolicy(agent).canDelete) {
         return;
       }
-      alert.confirm({
-        confirmLabel: t('common.delete'),
-        description: t('agent.delete.message', { name: agent.name }),
-        onConfirm: () => {
-          void deleteAgents([agent.id]).catch(() => {
-            toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
-          });
-        },
-        role: 'destructive',
-        title: t('agent.delete.title'),
+      const runWithGuard = (proceed: () => void) => {
+        const allowed = checkAgentDeleteAllowed([agent.id], 'agent.deleteBlockedWhileRunning');
+        if (allowed === false) return;
+        if (allowed === true) {
+          proceed();
+          return;
+        }
+        void allowed.then((ok) => {
+          if (ok) proceed();
+        });
+      };
+      runWithGuard(() => {
+        alert.confirm({
+          confirmLabel: t('common.delete'),
+          description: t('agent.delete.message', { name: agent.name }),
+          onConfirm: () => {
+            runWithGuard(() => {
+              void deleteAgents([agent.id]).catch(() => {
+                toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
+              });
+            });
+          },
+          role: 'destructive',
+          title: t('agent.delete.title'),
+        });
       });
     },
-    [alert, deleteAgents, isDeletionPending, isEditing, t, toast],
+    [alert, checkAgentDeleteAllowed, deleteAgents, isDeletionPending, isEditing, t, toast],
   );
 
   const openCreateAgent = useCallback(() => {
