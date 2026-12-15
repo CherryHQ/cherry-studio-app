@@ -269,7 +269,8 @@ Sentry credentials are only needed for production monitoring.
 ## Validation And Contributions
 
 Follow [Testing And CI](./testing-and-ci.md) for local validation and remote CI. The complete
-repository type check, `pnpm typecheck`, also builds the required workspace packages.
+repository type check, `pnpm typecheck`, runs TypeScript with `--noEmit` in the workspace packages
+and app. It leaves generated WebView assets unchanged.
 
 Read [Git Workflow](./git-workflow.md#pull-request-lifecycle) before preparing a pull request. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and

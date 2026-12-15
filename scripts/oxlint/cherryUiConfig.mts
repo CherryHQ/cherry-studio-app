@@ -116,6 +116,8 @@ const productUiReplacements: Record<string, string> = {
   Pressable:
     "Use Button, TactilePressable or a gesture-aware action from '@cherrystudio/ui/components'.",
   ScrollView: 'Use a CherryUI page, list or scroll container.',
+  FlatList: "Use Catalog, DirectoryList or Gallery from '@cherrystudio/ui/components'.",
+  SectionList: "Use DirectoryList from '@cherrystudio/ui/components' for grouped data.",
   StyleSheet: 'Define presentation in packages/ui and pass semantic options to the component.',
   KeyboardAvoidingView:
     "Use KeyboardForm or a keyboard-aware layout from '@cherrystudio/ui/layout'.",
@@ -200,28 +202,11 @@ const productUiImportRestrictions: RestrictedImportPath[] = [
     name: 'expo-linear-gradient',
     message: "Use EdgeScrim from '@cherrystudio/ui/materials'.",
   },
-  {
+  ...['Switch', 'TextInput', 'FlatList', 'SectionList'].map((name) => ({
     name: 'react-native-gesture-handler',
-    importNames: ['Switch'],
-    message: productUiReplacements.Switch,
-  },
-  {
-    name: 'react-native-gesture-handler',
-    importNames: ['TextInput'],
-    message: productUiReplacements.TextInput,
-  },
-  {
-    name: 'react-native-gesture-handler',
-    importNames: ['FlatList'],
-    message:
-      "Use LegendList from '@legendapp/list/react-native' for paginated lists or FlashList from '@shopify/flash-list' for grids in CherryUI layouts.",
-  },
-  {
-    name: 'react-native-gesture-handler',
-    importNames: ['SectionList'],
-    message:
-      "Use SectionList from '@legendapp/list/section-list' for grouped data in CherryUI layouts.",
-  },
+    importNames: [name],
+    message: productUiReplacements[name],
+  })),
 ];
 
 type SymbolImportRestriction = {
@@ -275,18 +260,6 @@ const productSymbolImportRestrictions: SymbolImportRestriction[] = [
     // The preview decoder uses Image.loadAsync to validate image bytes without rendering.
     exemptFiles: ['src/backend/services/file/filePreviewStorage.ts'],
     message: productUiReplacements.Image,
-  },
-  {
-    packageName: 'react-native',
-    importName: 'FlatList',
-    exemptFiles: [],
-    message: 'Use a CherryUI collection such as Catalog, DirectoryList or Gallery.',
-  },
-  {
-    packageName: 'react-native',
-    importName: 'SectionList',
-    exemptFiles: [],
-    message: 'Use DirectoryList or a grouped CherryUI collection.',
   },
 ];
 

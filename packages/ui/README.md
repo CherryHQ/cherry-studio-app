@@ -758,7 +758,9 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 8-point hit slop by default so its effective touch target remains usable.
 
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
-React Native's `Pressable` outermost for `hitSlop` and accessibility. Keep placement, `active:`,
+the [product caller](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx) responsible
+for the action, accessibility and content. Inside CherryUI, the outer React Native `Pressable`
+owns `hitSlop`. Keep placement, `active:`,
 and `disabled:` classes on `className`. Put row direction, child alignment, gaps, and the surface
 that scales in `contentClassName` or `contentStyle`. Override the pressed scale with `scaleTo`.
 Disabled controls and Reduce Motion skip scaling. Plain children get Button's `active:opacity-80`
@@ -2080,7 +2082,7 @@ After syncing or changing icons, run:
 ```sh
 pnpm ui:icons:generate
 pnpm typecheck
-pnpm test packages/ui/src/icons/__tests__/registry.test.ts packages/ui/src/icons-webp/__tests__/providers.test.ts --runInBand
+pnpm test:app --runInBand --runTestsByPath packages/ui/src/icons/__tests__/registry.test.ts packages/ui/src/icons-webp/__tests__/providers.test.ts
 pnpm exec oxlint packages/ui
 pnpm exec oxfmt --check packages/ui
 git diff --check

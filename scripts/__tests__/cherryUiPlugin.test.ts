@@ -760,8 +760,10 @@ const productFiles = [
   'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
   'src/frontend/utils/openExternalUrl.ts',
 ];
-const flatListReplacement = 'Use a CherryUI collection such as Catalog, DirectoryList or Gallery.';
-const sectionListReplacement = 'Use DirectoryList or a grouped CherryUI collection.';
+const flatListReplacement =
+  "Use Catalog, DirectoryList or Gallery from '@cherrystudio/ui/components'.";
+const sectionListReplacement =
+  "Use DirectoryList from '@cherrystudio/ui/components' for grouped data.";
 const rnReplacements = {
   TouchableWithoutFeedback:
     "Use Button or TactilePressable from '@cherrystudio/ui/components'. Implement animations and gestures inside CherryUI.",
@@ -792,6 +794,7 @@ const blockedProductPackages = [
   ['expo-blur', 'BlurView', '@cherrystudio/ui/materials'],
   ['expo-linear-gradient', 'LinearGradient', '@cherrystudio/ui/materials'],
 ] as const;
+const productLists = ['Catalog', 'DirectoryList', 'Gallery'];
 const listFiles = [
   'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx',
   'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
@@ -920,6 +923,7 @@ beforeAll(() => {
   }
   for (const filePath of listFiles) {
     registerConfigCase(filePath, importSnippet(['FlatList']));
+    registerConfigCase(filePath, importSnippet(productLists, '@cherrystudio/ui/components'));
   }
   registerConfigCase(
     'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
@@ -1158,6 +1162,10 @@ describe('React Native UI imports', () => {
     expect(lintImports(`packages/ui/src/${file}`, [name], source)).toEqual([]);
   });
 
+  it.each(listFiles)('allows the suggested CherryUI collections in %s', (filePath) => {
+    expect(lintImports(filePath, productLists, '@cherrystudio/ui/components')).toEqual([]);
+  });
+
   it.each(listFiles)('blocks native FlatList in %s', (filePath) => {
     expect(lintImports(filePath, ['FlatList'])).toMatchObject([
       { ruleId: 'no-restricted-imports', message: expect.stringContaining(flatListReplacement) },
@@ -1197,8 +1205,8 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
-    ['FlatList', "FlashList from '@shopify/flash-list'"],
-    ['SectionList', "SectionList from '@legendapp/list/section-list'"],
+    ['FlatList', flatListReplacement],
+    ['SectionList', sectionListReplacement],
   ])('blocks Gesture Handler %s in product code', (name, replacement) => {
     for (const filePath of [productFiles[0], ...listFiles]) {
       const messages = lintImports(filePath, [name], gestureHandler);
