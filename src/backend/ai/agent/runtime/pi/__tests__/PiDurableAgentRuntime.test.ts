@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { constants, createContext, runInContext } from 'node:vm';
 
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
@@ -19,6 +18,7 @@ import {
   AgentDoc,
   createRegistry,
   defineDocFamily,
+  defineTask,
   GenerationTask,
   InboxDoc,
   LiveDoc,
@@ -83,8 +83,6 @@ import type {
   RuntimePendingApproval,
   RuntimePendingQuestion,
   RuntimeSqlDatabase,
-  RuntimeSqlExecutor,
-  RuntimeSqlValue,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
 import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
@@ -101,6 +99,7 @@ import { PiToolBudget } from '../piToolBudget';
 import { ToolInstructions } from '../piToolInstructions';
 import { resolvePiWebToolRoutes } from '../piWebTools';
 import type { PiNativeWebTools } from '../piWebTools';
+import { openCompactionFixture, openSqlite } from './_piSqlite';
 
 jest.mock('@/backend/services/webSearch/http/downloadWebPage', () => ({
   downloadWebPage: jest.fn(),
@@ -351,43 +350,234 @@ async function submitAndWait(
   }
 }
 
-function openSqlite(path: string): RuntimeSqlDatabase {
-  const raw = new DatabaseSync(path);
-  const executor: RuntimeSqlExecutor = {
-    async exec(sql) {
-      raw.exec(sql);
-    },
-    async run(sql, ...params) {
-      raw.prepare(sql).run(...params);
-    },
-    async runCounted(sql, ...params) {
-      return Number(raw.prepare(sql).run(...params).changes);
-    },
-    async get<Row extends object>(sql: string, ...params: RuntimeSqlValue[]) {
-      return raw.prepare(sql).get(...params) as Row | undefined;
-    },
-    async all<Row extends object>(sql: string, ...params: RuntimeSqlValue[]) {
-      return raw.prepare(sql).all(...params) as Row[];
-    },
-  };
-  return {
-    ...executor,
-    async transaction(callback) {
-      raw.exec('BEGIN IMMEDIATE');
+describe('SQLite unfinished work recovery', () => {
+  const parallel = runtimeLane(lane.sessionId, 2);
+  // Earlier versions could retire this document while a background write was still queued.
+  const binding = defineDocFamily<
+    { conversationId: ConversationId | null; revision: number },
+    number
+  >({
+    kind: 'cherry.session',
+    version: 1,
+    scope: 'session',
+    family: true,
+    checkpointWhen: () => true,
+    initial: (revision) => ({ conversationId: null, revision }),
+  });
+  let directory: string;
+  const database = () => openSqlite(join(directory, 'pi.sqlite'));
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'cherry-pi-recovery-'));
+  });
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  async function reopen(state = fixture()) {
+    const db = database();
+    const storage = await SqliteStorage.open(db);
+    const runtime = new PiDurableAgentRuntime(state.dependencies, async () => storage);
+    await runtime.initialize(db, state.ports);
+    return { runtime, storage };
+  }
+
+  async function strandParallelSummary(options: { retired: boolean; reset?: boolean }) {
+    const key = laneKey(parallel);
+    const first = await openCompactionFixture(await SqliteStorage.open(database()));
+    try {
+      const { conversation, writeId } = await first.queueSummary(key);
+      if (options.reset) await conversation.reset('Private handoff', BACKGROUND_CONTEXT);
+      // Use native abort directly to reproduce the earlier app's stop and retirement path.
+      await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+      if (options.retired)
+        await conversation.commit((tx) => tx.retireDoc(binding, key), BACKGROUND_CONTEXT);
+      const { tasks, submissions } = await first.runtime.inspect();
+      expect(tasks).toEqual([]);
+      expect(submissions).toHaveLength(options.reset ? 2 : 1);
+      expect(submissions[0]).toMatchObject({ id: writeId, type: 'write', status: 'queued' });
+      return writeId;
+    } finally {
+      await first.runtime.close();
+    }
+  }
+
+  test.each([false, true])(
+    'withdraws a stranded parallel summary before restoring lanes (binding retired: %s)',
+    async (retired) => {
+      const writeId = await strandParallelSummary({ retired });
+      const state = fixture();
+      state.ports.shouldRestoreLane = jest.fn(() => false);
+      const { runtime, storage } = await reopen(state);
       try {
-        const result = await callback(executor);
-        raw.exec('COMMIT');
-        return result;
-      } catch (error) {
-        raw.exec('ROLLBACK');
-        throw error;
+        expect(await runtime.hasConversation(parallel)).toBe(!retired);
+        expect(await runtime.hasUnfinishedWork()).toBe(false);
+        expect(await runtime.unfinishedLanes()).toEqual([]);
+        expect(state.ports.shouldRestoreLane).not.toHaveBeenCalled();
+        expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+          status: 'unanswered',
+          reason: 'aborted',
+        });
+        expect(state.requests).toEqual([]);
+      } finally {
+        await runtime.close();
       }
     },
-    async close() {
-      raw.close();
+  );
+
+  test.each([false, true])(
+    'a queued reset keeps storage busy after its summary is withdrawn (binding retired: %s)',
+    async (retired) => {
+      const writeId = await strandParallelSummary({ retired, reset: true });
+      const state = fixture();
+      state.ports.shouldRestoreLane = () => false;
+      const { runtime, storage } = await reopen(state);
+      try {
+        if (!retired) {
+          await expect(runtime.discardConversation(parallel)).rejects.toThrow(/unfinished/);
+          expect(await runtime.hasConversation(parallel)).toBe(true);
+        }
+        expect(await runtime.unfinishedLanes()).toEqual(retired ? [] : [parallel]);
+        expect(await runtime.hasUnfinishedWork()).toBe(true);
+        expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+          status: 'unanswered',
+        });
+        expect(await runtime.describeUnfinishedWork()).toEqual({
+          boundLanes: retired ? 0 : 1,
+          unboundConversations: retired ? 1 : 0,
+          tasks: { total: 0, blocked: 0, sleeping: 0, blockedReasons: [] },
+          submissions: { queuedInputs: 0, queuedWrites: 1, placedInputs: 0 },
+        });
+      } finally {
+        await runtime.close();
+      }
     },
-  };
-}
+  );
+
+  test('keeps a task-owned child summary while its bound parent task is blocked', async () => {
+    const first = await openCompactionFixture(await SqliteStorage.open(database()));
+    const parent = await first.runtime.ensureConversation({
+      sessionId: laneKey(lane),
+      revision: 0,
+      configuration: { ...seed.configuration, version: 2 },
+      agent: {},
+    });
+    const missing = defineTask({ ...GenerationTask.definition, name: 'test.missing-owner' });
+    const newer = defineTask({
+      ...GenerationTask.definition,
+      version: GenerationTask.definition.version + 1,
+    });
+    const owner = await parent.commit(async (tx) => {
+      const options = { ownership: { kind: 'conversation' as const }, conversationId: parent.id };
+      await tx.createTask(missing, {}, options);
+      await tx.createTask(newer, {}, options);
+      return tx.createTask(missing, {}, { ...options, abandonOnRestart: true });
+    }, BACKGROUND_CONTEXT);
+    const { conversation, writeId } = await first.queueSummary('private-child', owner);
+    try {
+      await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+      await conversation.commit((tx) => tx.retireDoc(binding, 'private-child'), BACKGROUND_CONTEXT);
+      const { tasks } = await first.runtime.inspect();
+      expect(tasks.every(({ record }) => record.conversationId === parent.id)).toBe(true);
+    } finally {
+      await first.runtime.close();
+    }
+
+    const { runtime, storage } = await reopen();
+    try {
+      expect(await runtime.hasUnfinishedWork()).toBe(true);
+      expect(await runtime.unfinishedLanes()).toEqual([lane]);
+      expect(await runtime.describeUnfinishedWork()).toEqual({
+        boundLanes: 1,
+        unboundConversations: 1,
+        tasks: {
+          total: 3,
+          blocked: 3,
+          sleeping: 0,
+          blockedReasons: ['missing_task', 'task_too_old'],
+        },
+        submissions: { queuedInputs: 0, queuedWrites: 1, placedInputs: 0 },
+      });
+      expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+        conversationId: conversation.id,
+        status: 'queued',
+      });
+      // On resume Pi asks the missing owner to abort, but it cannot run its abort handler.
+      const marked = deferred<boolean>();
+      const work = await runtime.watchWork((active) => marked.resolve(active));
+      try {
+        expect(work.active).toBe(false);
+        runtime.resume();
+        expect(await marked.promise).toBe(false);
+        expect(await storage.task(owner, BACKGROUND_CONTEXT)).toMatchObject({
+          abortRequested: true,
+          abortReason: 'restart',
+        });
+        expect(await runtime.reconcileStrandedWork()).toBe(0);
+        expect(await runtime.hasUnfinishedWork()).toBe(true);
+      } finally {
+        await work.unsubscribe();
+      }
+      await runtime.abort(lane);
+      expect((await storage.task(owner, BACKGROUND_CONTEXT))?.state.status).toBe('terminal');
+      expect(await runtime.reconcileStrandedWork()).toBe(1);
+      expect(await runtime.hasUnfinishedWork()).toBe(false);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('retiring a parent preserves a parallel fork’s placed and queued inputs and inherited answer', async () => {
+    const state = fixture();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => {
+      const resolved = await resolveModel(...args);
+      return state.requests.length === 0
+        ? resolved
+        : {
+            ...resolved,
+            streamFn: withPiStreamIdleTimeout(() => new AssistantMessageEventStream()),
+          };
+    };
+    const first = new PiDurableAgentRuntime(state.dependencies);
+    await first.initialize(database(), state.ports);
+    try {
+      await first.ensureConversation(seed);
+      await submitAndWait(first, input('parent'));
+      const parent = (await first.message(lane, 'answer-parent'))!.turn;
+      await first.forkConversation({
+        ...seed,
+        lane: parallel,
+        from: { lane, boundary: parent.answerBoundary! },
+        referencedFileEntryIds: [],
+      });
+      await first.submit(parallel, input('running'));
+      await first.submit(parallel, input('waiting'));
+      await first.discardConversation(lane);
+    } finally {
+      await first.close();
+    }
+
+    const { runtime } = await reopen(state);
+    try {
+      expect(await runtime.hasConversation(lane)).toBe(false);
+      expect(await runtime.hasUnfinishedWork()).toBe(true);
+      expect(await runtime.unfinishedLanes()).toEqual([parallel]);
+      expect(await runtime.describeUnfinishedWork()).toMatchObject({
+        boundLanes: 1,
+        unboundConversations: 0,
+        tasks: { total: 1 },
+        submissions: { queuedInputs: 1, queuedWrites: 0, placedInputs: 1 },
+      });
+      expect((await runtime.message(parallel, 'answer-parent'))?.turn).toMatchObject({
+        userMessageId: 'user-parent',
+        assistantMessageId: 'answer-parent',
+        status: 'completed',
+      });
+    } finally {
+      await runtime.close();
+    }
+  });
+});
 
 describe('durable human interactions', () => {
   let directory: string;
@@ -541,6 +731,12 @@ describe('durable human interactions', () => {
           .getStorage()
           .task(Number(approval.id.split(':')[1]) as TaskId, BACKGROUND_CONTEXT))!;
         expect(task.state).toMatchObject({ status: 'sleeping', checkpoint: { phase: 'call' } });
+        expect(await runtime.hasUnfinishedWork()).toBe(true);
+        expect(await runtime.describeUnfinishedWork()).toMatchObject({
+          boundLanes: 1,
+          tasks: { sleeping: 1, blocked: 0 },
+          submissions: { placedInputs: 1 },
+        });
         const pending = await runtime.observe(lane, () => {});
         await pending.unsubscribe();
         expect(pending.snapshot.activeTurn?.parts).toContainEqual(

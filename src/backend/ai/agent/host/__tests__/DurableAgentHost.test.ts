@@ -3,7 +3,10 @@ import { v4 as uuidv4, v7 as uuid } from 'uuid';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
-import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
+import {
+  projectDiagnosticLog,
+  projectDiagnosticTrace,
+} from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import {
@@ -15,6 +18,7 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import { BackupError } from '@/shared/contracts/backup';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
@@ -97,6 +101,9 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
   const sessionId = uuid();
   const steps: string[] = [];
   const copies = new Map<string, { revision: number; turns: RuntimeDurableTurn[] }>();
+  const unboundWork = new Set<'stranded' | 'blocked'>();
+  const hasUnfinishedTurn = (copy: { turns: RuntimeDurableTurn[] }) =>
+    copy.turns.some((turn) => turn.status === 'running' || turn.status === 'queued');
   const listeners = new Map<string, (event: RuntimeConversationEvent) => void>();
   let execution: RuntimeExecutionPorts | undefined;
   const emit = (turn: RuntimeDurableTurn) => {
@@ -153,12 +160,10 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
     revision: async (lane) => copies.get(laneKey(lane))?.revision,
     hasConversation: async (lane) => copies.has(laneKey(lane)),
     unfinishedLanes: async () =>
-      [...copies]
-        .filter(([, copy]) =>
-          copy.turns.some((turn) => ['running', 'queued'].includes(turn.status)),
-        )
-        .map(([key]) => parseLaneKey(key)),
-    hasUnfinishedWork: async () => (await conversations.unfinishedLanes()).length > 0,
+      [...copies].filter(([, copy]) => hasUnfinishedTurn(copy)).map(([key]) => parseLaneKey(key)),
+    hasUnfinishedWork: async () =>
+      unboundWork.size > 0 || [...copies.values()].some(hasUnfinishedTurn),
+    reconcileStrandedWork: jest.fn(async () => Number(unboundWork.delete('stranded'))),
     watchWork: async () => ({ active: false, unsubscribe: async () => {} }),
     configuration: async () => configuration,
     compactContext: jest.fn(async () => 'unchanged' as const),
@@ -364,6 +369,7 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
     agentId,
     steps,
     copies,
+    unboundWork,
     listeners,
     emit,
     emitContextUsage: (tokens: number, messageId: string) =>
@@ -5322,13 +5328,123 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test('background native work prevents backup even without an active answer', async () => {
+  test('quiescence reconciles stranded native writes before testing global idleness', async () => {
     const state = fixture();
-    jest.spyOn(state.conversations, 'hasUnfinishedWork').mockResolvedValue(true);
     await state.host.initialize();
     try {
-      await expect(state.host.quiesce()).rejects.toMatchObject({ code: 'busy' });
+      state.unboundWork.add('stranded');
+      expect(await state.conversations.unfinishedLanes()).toEqual([]);
+      expect(await state.conversations.hasUnfinishedWork()).toBe(true);
+      state.steps.length = 0;
+      await state.host.quiesce();
+      expect(state.conversations.reconcileStrandedWork).toHaveBeenCalledTimes(1);
+      expect(await state.conversations.hasUnfinishedWork()).toBe(false);
+      expect(state.steps).toContain('usage');
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('unbound work blocks backup and exports only recovery counts and reason codes', async () => {
+    const { traces, records } = createTraceRecorder();
+    const state = fixture({ traces });
+    state.unboundWork.add('blocked');
+    state.conversations.describeUnfinishedWork = async () => ({
+      boundLanes: 0,
+      unboundConversations: 2,
+      tasks: {
+        total: 3,
+        blocked: 2,
+        sleeping: 1,
+        blockedReasons: ['migration_failed', 'missing_task', 'private message', 'sk-private'],
+        args: 'private arguments',
+      },
+      submissions: {
+        queuedInputs: 4,
+        queuedWrites: 5,
+        placedInputs: 6,
+        summary: 'private summary',
+      },
+      message: 'private message',
+    });
+    const writer = jest.fn(projectDiagnosticLog);
+    const detach = installLogWriter(writer);
+    try {
+      await state.host.initialize();
+      const recovery = records.findLast((record) => record.name === 'ai.recovery');
+      expect(projectDiagnosticTrace(recovery)).toMatchObject({
+        status: 'ok',
+        attributes: {
+          'agent.recovery.unfinished_count': 0,
+          'agent.recovery.unbound_conversation_count': 2,
+          'agent.recovery.task_count': 3,
+          'agent.recovery.blocked_task_count': 2,
+          'agent.recovery.sleeping_task_count': 1,
+          'agent.recovery.blocked_reasons': 'migration_failed|missing_task',
+          'agent.recovery.queued_input_count': 4,
+          'agent.recovery.queued_write_count': 5,
+          'agent.recovery.placed_input_count': 6,
+        },
+      });
+      state.unboundWork.add('stranded');
+      state.steps.length = 0;
+      const quiescence = state.host.quiesce();
+      await expect(quiescence).rejects.toBeInstanceOf(BackupError);
+      await expect(quiescence).rejects.toMatchObject({ code: 'busy' });
+      expect([...state.unboundWork]).toEqual(['blocked']);
+      expect(state.steps).not.toContain('usage');
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          module: 'DurableAgentHost',
+          message: 'Agent storage busy',
+          facts: expect.objectContaining({
+            operation: 'ai.quiesce',
+            reasonCode: 'busy',
+            accepting: true,
+            recoveryFailures: 0,
+            admissions: 0,
+            pendingWrites: 0,
+            activeLive: 0,
+            boundLanes: 0,
+            unboundConversations: 2,
+            unfinishedTasks: 3,
+            blockedTasks: 2,
+            sleepingTasks: 1,
+            blockedReasons: 'migration_failed|missing_task',
+            queuedInputs: 4,
+            queuedWrites: 5,
+            placedInputs: 6,
+          }),
+        }),
+      );
+      expect(JSON.stringify([records, writer.mock.calls])).not.toContain('private');
+    } finally {
+      detach();
+      await state.host.close();
+    }
+  });
+
+  test('a diagnostic failure cannot hide an active answer or change the busy error', async () => {
+    const { traces } = createTraceRecorder();
+    const state = fixture({ traces });
+    await state.reserve('running');
+    state.conversations.describeUnfinishedWork = async () => {
+      throw new Error('private storage path');
+    };
+    const writer = jest.fn(projectDiagnosticLog);
+    const detach = installLogWriter(writer);
+    try {
+      await state.host.initialize();
+      await expect(state.host.quiesce()).rejects.toMatchObject({ code: 'busy' });
+      expect(state.conversations.reconcileStrandedWork).not.toHaveBeenCalled();
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          facts: expect.objectContaining({ operation: 'ai.quiesce', activeLive: 1 }),
+        }),
+      );
+      expect(JSON.stringify(writer.mock.calls)).not.toContain('private');
+    } finally {
+      detach();
       await state.host.close();
     }
   });
