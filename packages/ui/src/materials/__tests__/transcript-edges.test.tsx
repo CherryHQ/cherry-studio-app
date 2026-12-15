@@ -88,7 +88,7 @@ describe('TranscriptEdges', () => {
     expect(mockUseAnimatedStyle).not.toHaveBeenCalled();
   });
 
-  test('renders non-interactive top and bottom gradient scrims on iOS below Liquid Glass', () => {
+  test('renders non-interactive top and bottom scrims when both insets are provided on iOS below Liquid Glass', () => {
     Platform.OS = 'ios';
     mockIsLiquidGlassAvailable = false;
     act(() => {
@@ -137,7 +137,7 @@ describe('TranscriptEdges', () => {
     expect(gradients[1].props.colors).toEqual(['rgba(249, 249, 249, 0)', '#f9f9f9']);
   });
 
-  test('renders scrims on Android and hides bottom scrim when height is zero', () => {
+  test('omits the top scrim when contentTopInset is omitted and hides when both edges are absent', () => {
     Platform.OS = 'android';
     mockBackground = '#000000';
     mockMidBackground = 'rgba(0, 0, 0, 0.75)';
@@ -147,11 +147,8 @@ describe('TranscriptEdges', () => {
     act(() => {
       renderer = create(
         <TranscriptEdges
-          topTestID="chat-transcript-top-scrim"
           bottomTestID="chat-transcript-bottom-scrim"
           bottomAccessoryHeight={sharedHeight(0)}
-          contentTopInset={96}
-          statusBarInset={44}
         />,
       );
     });
@@ -161,13 +158,9 @@ describe('TranscriptEdges', () => {
       transform: [{ translateY: 0 }],
       opacity: 0,
     });
+    expect(renderer!.root.findAllByType('EdgeScrim' as never)).toHaveLength(1);
 
-    const gradients = renderer!.root.findAllByType('EdgeScrim' as never);
-    expect(gradients[0].props.colors).toEqual([
-      '#000000',
-      '#000000',
-      'rgba(0, 0, 0, 0.75)',
-      'rgba(0, 0, 0, 0)',
-    ]);
+    act(() => renderer!.update(<TranscriptEdges />));
+    expect(renderer!.toJSON()).toBeNull();
   });
 });
