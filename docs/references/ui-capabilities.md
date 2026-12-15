@@ -124,6 +124,7 @@ imports here remain available alongside the dedicated entry points below.
 | Frame a scanner, display a selectable verification code and summarize step progress | `Verification` |
 | Display an offer with optional consent, an order summary and comparative usage | `Offer`, `Order`, `Usage` |
 | Render nonnegative series, including stacks, gaps and controlled selection | `BarChart` |
+| Show the trend of one ordered series with accessible values | `LineChart` |
 | Present coordinated trends, composition, ranked shares, sample metrics and selectable measurements | `Analytics` |
 | Docked query and paginated search results | `SearchPanel` |
 | Identity rows with a separate secondary action, reordering or locked selection | `IdentityList` |
