@@ -7,6 +7,7 @@ import {
 import { use, useCallback, useEffect, useRef } from 'react';
 import { type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, Text } from 'react-native';
 
+import { INLINE_SCROLL_INSETS } from '../../../layout/spacing';
 import { useLiveReducedMotion } from '../../../motion-preferences';
 import { splitTextBlocks } from '../../../utils/text-blocks';
 import { MessagePartSectionBody } from './message-part-sections';
@@ -95,6 +96,7 @@ export function MessagePartTextBody({
       ) : (
         <LegendList
           ref={listRef}
+          contentContainerStyle={INLINE_SCROLL_INSETS.content}
           data={blocks}
           estimatedItemSize={480}
           extraData={variant}
@@ -139,4 +141,6 @@ function blockKeyExtractor(_block: string, index: number) {
   return String(index);
 }
 
-const styles = StyleSheet.create({ viewport: { height: 192 } });
+const styles = StyleSheet.create({
+  viewport: { ...INLINE_SCROLL_INSETS.viewport, height: 192 },
+});

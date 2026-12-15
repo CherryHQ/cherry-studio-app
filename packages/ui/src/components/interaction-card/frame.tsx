@@ -6,6 +6,7 @@ import { CardContainer } from '../../layout/card-container';
 import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
+import { INLINE_SCROLL_INSETS } from '../../layout/spacing';
 import { BackgroundPressExclusion } from '../background-press';
 import { Skeleton } from '../skeleton';
 import { Typography } from '../typography';
@@ -49,11 +50,13 @@ export function InlineCard({
         <>
           <Typography.Heading>{title}</Typography.Heading>
           <ScrollView
+            contentContainerStyle={INLINE_SCROLL_INSETS.content}
             nestedScrollEnabled
             alwaysBounceVertical={false}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            style={{ maxHeight }}
+            showsVerticalScrollIndicator
+            style={{ ...INLINE_SCROLL_INSETS.viewport, maxHeight }}
           >
             <View
               pointerEvents={busy ? 'none' : 'auto'}
