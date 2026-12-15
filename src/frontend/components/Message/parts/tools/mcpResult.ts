@@ -1,8 +1,4 @@
-/**
- * MCP tool-result normalization, ported from desktop
- * `src/main/ai/tools/adapters/aiSdk/mcp/utils.ts` and kept tolerant of protocol
- * additions that the installed SDK may not know yet.
- */
+import { isRecord } from './toolPartState';
 
 export type NormalizedMcpContent =
   | { data?: string; kind: 'audio'; mimeType: string }
@@ -18,6 +14,7 @@ export type NormalizedMcpResult = {
   isMissing: boolean;
 };
 
+/** Keep unknown MCP content visible as JSON when rendering saved tool results. */
 export function normalizeMcpResult(result: unknown): NormalizedMcpResult {
   if (result === undefined || result === null) {
     return { content: [], isError: false, isMissing: true };
@@ -112,8 +109,4 @@ function normalizeContentItem(value: unknown): NormalizedMcpContent {
   }
 
   return { kind: 'json', value };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

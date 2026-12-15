@@ -33,7 +33,7 @@ synchronized with desktop; change them like any other mobile code.
 |---|---|
 | `src/ai` | Remaining portable AI vocabulary with current package consumers |
 | `src/types` | AI SDK value types (`aiSdk`) |
-| `src/utils` | Portable pure helpers (`conversationTitle`, `keywordSearch`, `model`, `text`, `url`, plus `fnv1a` used by the MCP runtime adapter and Pi Code Mode) |
+| `src/utils` | Model and URL helpers shared with the AI runtime, plus `fnv1a` used by the backend |
 
 `src/data` is described in `packages/universal/src/data/README.md`.
 
