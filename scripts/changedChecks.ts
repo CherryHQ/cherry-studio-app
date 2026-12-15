@@ -1214,13 +1214,6 @@ export function buildExecutionCommands(
     }
   }
 
-  function localCheck(label: string, script: 'typecheck:app' | 'i18n:check'): SubprocessCommand {
-    const args = options.cache
-      ? ['dlx', '--package=vite-plus@1.10.0', 'vp', 'run', `cached:${script}`]
-      : [script];
-    return { label, command: 'pnpm', args };
-  }
-
   // Typecheck
   const { typecheck } = plan;
   if (
@@ -1258,7 +1251,11 @@ export function buildExecutionCommands(
       });
     }
     if (typecheck.app) {
-      typecheckCommands.push(localCheck('Typecheck app', 'typecheck:app'));
+      typecheckCommands.push({
+        label: 'Typecheck app',
+        command: 'pnpm',
+        args: ['typecheck:app'],
+      });
     }
   }
 
@@ -1300,7 +1297,7 @@ export function buildExecutionCommands(
 
   const { specialized } = plan;
   if (specialized.i18n) {
-    lintCommands.push(localCheck('Translation check', 'i18n:check'));
+    lintCommands.push({ label: 'Translation check', command: 'pnpm', args: ['i18n:check'] });
   }
   if (specialized.uiBoundaries) {
     lintCommands.push({
@@ -1357,6 +1354,15 @@ export function buildExecutionCommands(
   }
   if (specialized.skills) {
     lintCommands.push({ label: 'Skill check', command: 'pnpm', args: ['skills:check'] });
+  }
+
+  if (options.cache) {
+    for (const step of [...typecheckCommands, ...lintCommands]) {
+      const [script, ...args] = step.args;
+      if (step.command !== 'pnpm' || (script !== 'typecheck:app' && script !== 'i18n:check'))
+        continue;
+      step.args = ['dlx', '--package=vite-plus@1.10.0', 'vp', 'run', `cached:${script}`, ...args];
+    }
   }
 
   return {
