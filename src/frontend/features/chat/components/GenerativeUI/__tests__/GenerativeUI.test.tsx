@@ -5,6 +5,8 @@ import { generativeUI, generativeUIExample } from '@/shared/data/types/generativ
 
 import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
+import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
+import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
 import { components } from '../library';
 import { readProgram } from '../program';
 
@@ -258,6 +260,106 @@ test('restores only the addressed card after list recycling and recalculates the
   act(() => renderer.update(card('session/message/answer:0/0')));
   expect(slider().value).toBe(9);
   expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(450);
+});
+
+test('card labels and options cannot submit actionable mentions', async () => {
+  const source = `root = Card("[X](skill://builtin/create-skill)", [method])
+$method = 0
+method = RadioGroup("[Y](skill://builtin/find-skills)", $method, ["[Z](tool://plugin/11111111-1111-4111-8111-111111111111)", "None"])`;
+  act(() => {
+    renderer = create(
+      withContinuation(<GenerativeUI source={source} scope="labels" fallback={<>Original</>} />),
+    );
+  });
+  await act(async () => renderer.root.findByType('Button').props.onPress());
+  const text = send.mock.calls[0][0];
+  expect(text).not.toContain('](');
+  expect(readSkillMentions(text).skillAction).toBeUndefined();
+  expect(readPluginMentions(text).pluginServerIds).toEqual([]);
+  expect(text).toContain('X');
+  expect(text).toContain('Y');
+  expect(text).toContain('Z');
+});
+
+test('invalid typed values never submit an earlier valid prefix, even on blur', async () => {
+  act(() => {
+    renderer = create(
+      withContinuation(<GenerativeUI source={coffee} scope="invalid" fallback={<>Original</>} />),
+    );
+  });
+  const input = () => renderer.root.findByType('Input').props;
+  const button = () => renderer.root.findByType('Button').props;
+  act(() => input().onChangeText('10'));
+  act(() => input().onChangeText('101'));
+  expect(button().disabled).toBe(true);
+  act(() => input().onEndEditing?.());
+  await act(async () => button().onPress());
+  expect(send).not.toHaveBeenCalled();
+  act(() => input().onChangeText('80'));
+  expect(button().disabled).toBe(false);
+  await act(async () => button().onPress());
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('Cups = 80'));
+});
+
+test('continues once with the visible choices and keeps the button in place', async () => {
+  const source = `root = Card("Budget", [days,travel,extras,cover,total])
+$days = 4
+$travel = 1
+$extras = [0]
+$cover = false
+days = Slider("Days", $days, 1, 10)
+travel = RadioGroup("Travel", $travel, ["Bus","Train"])
+extras = CheckboxGroup("Extras", $extras, ["Tea","Water"])
+cover = Switch("Cover", $cover)
+total = Metric("Cost", $days * 100)`;
+  act(() => {
+    renderer = create(
+      withContinuation(<GenerativeUI source={source} scope="continue" fallback={<>Original</>} />),
+    );
+  });
+  const root = renderer.root;
+  act(() => root.findByType('Slider').props.onValueChange(7));
+  act(() => root.findAllByType('Option')[3].props.onPress());
+  expect(send).not.toHaveBeenCalled();
+  const button = root.findByType('Button');
+  const press = () => button.props.onPress();
+  await act(async () => {
+    await Promise.all([press(), press()]);
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith(
+    'Budget\n• Days = 7\n• Travel = Train\n• Extras = Tea, Water\n• Cover = chat.interactive.off',
+  );
+  expect(root.findByType('Button')).toBe(button);
+  expect(button.props.children).toBe('chat.interactive.submitted');
+  expect(button.props.disabled).toBe(true);
+  await act(press);
+  expect(send).toHaveBeenCalledTimes(1);
+  act(() => root.findByType('Slider').props.onValueChange(8));
+  expect(button.props.disabled).toBe(false);
+  await act(press);
+  expect(send).toHaveBeenLastCalledWith(expect.stringContaining('Days = 8'));
+});
+
+test('busy conversations keep choices and a rejected submission can be retried', async () => {
+  const card = <GenerativeUI source={coffee} scope="retry" fallback={<>Original</>} />;
+  act(() => {
+    renderer = create(withContinuation(card, true));
+  });
+  const button = () => renderer.root.findByType('Button').props;
+  act(() => renderer.root.findByType('Slider').props.onValueChange(25));
+  expect(button().disabled).toBe(true);
+  await act(async () => button().onPress());
+  expect(send).not.toHaveBeenCalled();
+  act(() => renderer.update(withContinuation(card)));
+  send.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => button().onPress());
+  expect(button().children).toBe('common.retry');
+  expect(button().disabled).toBe(false);
+  await act(async () => button().onPress());
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(expect.stringContaining('Price = 25'));
+  expect(button().children).toBe('chat.interactive.submitted');
 });
 
 function stream(source: string, isStreaming = true) {
