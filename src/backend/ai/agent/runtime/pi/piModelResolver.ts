@@ -18,6 +18,11 @@ import {
 } from '@cherrystudio/provider-registry';
 import { getLowerBaseModelName, isDeepSeekModel } from '@cherrystudio/universal/utils/model';
 import type { FetchFunction, Model as PiModel, ModelThinkingLevel } from '@earendil-works/pi-ai';
+import { ANTHROPIC_MODELS } from '@earendil-works/pi-ai/providers/anthropic.models';
+import { DEEPSEEK_MODELS } from '@earendil-works/pi-ai/providers/deepseek.models';
+import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
+import { OPENAI_MODELS } from '@earendil-works/pi-ai/providers/openai.models';
+import { XAI_MODELS } from '@earendil-works/pi-ai/providers/xai.models';
 import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 
@@ -247,7 +252,9 @@ export function createPiModelResolver(
           }
         : oauth
           ? { value: oauth.auth.apiKey ?? '', apiKeySelection: { attribution: 'unknown' as const } }
-          : await providerService.resolveApiKey(provider.id, apiKeyOverride);
+          : await providerService.resolveApiKey(provider.id, apiKeyOverride, {
+              affinityKey: sessionId,
+            });
       if (!vertex && !oauth && !provider.authOptional && !selectedApiKey.value.trim()) {
         throw new PiModelResolutionError(
           'invalid_api_key',
@@ -331,6 +338,10 @@ export function createPiModelResolver(
         modelId === 'claude-fable-5-2' &&
         adapter.api === 'anthropic-messages' &&
         usesAdaptiveAnthropicWire(reasoningProfile.wire);
+      const catalogCompat =
+        !vertex && !oauth
+          ? officialModelCompat(connection.baseUrl, modelId, adapter.api)
+          : undefined;
       const configuredPiModel: PiModel<SupportedPiApi> = {
         api: adapter.api,
         baseUrl: adapter.formatBaseUrl(
@@ -340,11 +351,22 @@ export function createPiModelResolver(
         ...(adapter.api === 'openai-completions' || adapter.api === 'openai-responses'
           ? {
               compat: {
-                supportsDeveloperRole: false,
+                ...(adapter.api === 'openai-completions'
+                  ? {
+                      maxTokensField:
+                        connection.adapterFamily === 'openai' || isOpenAIReasoningModelId(modelId)
+                          ? ('max_completion_tokens' as const)
+                          : ('max_tokens' as const),
+                      supportsStore: connection.adapterFamily === 'openai',
+                      supportsStrictMode: connection.adapterFamily === 'openai',
+                    }
+                  : {}),
+                ...catalogCompat,
                 ...(isProviderHost(connection.baseUrl, 'api.deepseek.com') &&
                 (modelId === 'deepseek-flash' || modelId === 'deepseek-v4-flash')
                   ? { supportsMidConvoSystemMessages: true }
                   : {}),
+                supportsDeveloperRole: false,
                 ...(adapter.api === 'openai-completions'
                   ? {
                       ...(!isOpenRouter &&
@@ -360,12 +382,6 @@ export function createPiModelResolver(
                             sessionAffinityFormat: 'openrouter' as const,
                           }
                         : {}),
-                      maxTokensField:
-                        connection.adapterFamily === 'openai' || isOpenAIReasoningModelId(modelId)
-                          ? 'max_completion_tokens'
-                          : 'max_tokens',
-                      supportsStore: connection.adapterFamily === 'openai',
-                      supportsStrictMode: connection.adapterFamily === 'openai',
                       supportsUsageInStreaming: resolveEndpointDialect(
                         provider,
                         connection.endpointType,
@@ -374,8 +390,14 @@ export function createPiModelResolver(
                   : {}),
               },
             }
-          : {}),
-        ...(forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
+          : catalogCompat || forceAdaptiveThinking
+            ? {
+                compat: {
+                  ...catalogCompat,
+                  ...(forceAdaptiveThinking ? { forceAdaptiveThinking: true } : {}),
+                },
+              }
+            : {}),
         contextWindow: preflight.contextWindow,
         cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
         headers,
@@ -947,6 +969,46 @@ function collectRedactionValues(apiKey: string, headers: Record<string, string>)
 /** Desktop Agent token-field rules, allowing gateway namespace prefixes. */
 function isOpenAIReasoningModelId(modelId: string): boolean {
   return /^(?:[^:]+:)*(?:o1|o3|o4-mini|gpt-6|gpt-5(?!-chat))/.test(getLowerBaseModelName(modelId));
+}
+
+const officialCatalogs = new Map<string, Record<string, PiModel<SupportedPiApi>>>([
+  ['api.anthropic.com', ANTHROPIC_MODELS],
+  ['api.deepseek.com', DEEPSEEK_MODELS],
+  ['api.kimi.com', KIMI_CODING_MODELS],
+  ['api.openai.com', OPENAI_MODELS],
+  ['api.x.ai', XAI_MODELS],
+]);
+
+const OFFICIAL_CACHE_AND_TOOL_COMPAT_KEYS = [
+  'supportsMidConvoSystemMessages',
+  'supportsMidConvoToolChanges',
+  'supportsMidConvoToolAdditions',
+  'supportsAdditionalTools',
+  'supportsToolSearch',
+  'supportsOpenAIGrammarTools',
+  'supportsLongCacheRetention',
+  'supportsExplicitPromptCacheMode',
+  'promptCacheKeyMode',
+] as const;
+
+function officialModelCompat(baseUrl: string, modelId: string, api: SupportedPiApi) {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' || url.port) return undefined;
+  const entry = officialCatalogs.get(url.hostname)?.[modelId];
+  if (!entry || entry.id !== modelId || entry.api !== api || !entry.compat) return undefined;
+  // Inherit only verified cache and mid-conversation tool/grammar transport flags;
+  // Cherry's provider registry and request parameter layer own reasoning, sampling, and fallbacks.
+  const source = entry.compat as Record<string, unknown>;
+  const picked: Record<string, unknown> = {};
+  for (const key of OFFICIAL_CACHE_AND_TOOL_COMPAT_KEYS) {
+    if (source[key] !== undefined) picked[key] = source[key];
+  }
+  return Object.keys(picked).length > 0 ? picked : undefined;
 }
 
 function isProviderHost(baseUrl: string, hostname: string): boolean {

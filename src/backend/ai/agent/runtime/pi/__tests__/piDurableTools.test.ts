@@ -796,7 +796,15 @@ describe('durable capability boundary', () => {
     const sandbox = createTestSandbox();
     let now = 1000;
     let createResolveCalls = 0;
-    const createTool = capability({ approval: 'auto', execute });
+    let policyChecks = 0;
+    const createTool = capability({
+      approval: 'auto',
+      execute,
+      requiresApproval: () => {
+        if (++policyChecks === 2) now = 1200;
+        return false;
+      },
+    });
     let harness!: Harness;
     const extension = createPiDurableToolExtension({
       name: 'cherry',
@@ -805,7 +813,6 @@ describe('durable capability boundary', () => {
       resolve: async (tool) => {
         if (tool.providerName === 'create_file') {
           createResolveCalls += 1;
-          if (createResolveCalls === 2) now = 1200;
         }
         return { tool, turnId: 'turn' };
       },
@@ -843,7 +850,8 @@ describe('durable capability boundary', () => {
       harness.resume();
       const settled = await harness.waitForTask(parent, BACKGROUND_CONTEXT);
       expect(settled.state.outcome?.status).toBe('completed');
-      expect(createResolveCalls).toBe(2);
+      expect(createResolveCalls).toBe(1);
+      expect(policyChecks).toBe(2);
       expect(execute).not.toHaveBeenCalled();
       const message = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
       expect(message).toMatchObject({ role: 'toolResult', isError: true });
@@ -863,9 +871,13 @@ describe('durable capability boundary', () => {
     });
     const sandbox = createTestSandbox();
     let now = 1000;
-    let createResolveCalls = 0;
+    let policyChecks = 0;
     const createTool = capability({
       approval: 'auto',
+      requiresApproval: () => {
+        if (++policyChecks === 2) now = 5975;
+        return false;
+      },
       execute: async () => {
         await lateGate;
         return { value: 'Late write completed', artifacts: [] };
@@ -877,10 +889,6 @@ describe('durable capability boundary', () => {
       tools: [scriptCapability(), createTool],
       codemode: createCodemodeExtension({ sandbox, models: false }),
       resolve: async (tool) => {
-        if (tool.providerName === 'create_file') {
-          createResolveCalls += 1;
-          if (createResolveCalls === 2) now = 5975;
-        }
         return { tool, turnId: 'turn' };
       },
       durableInteractions: {

@@ -470,7 +470,12 @@ export async function* measuredStream(
   let thinkingMs = 0;
   for await (const event of source) {
     const now = Date.now();
-    if (event.type === 'text_delta' || event.type === 'thinking_delta') firstTokenAt ??= now;
+    if (
+      event.type === 'text_delta' ||
+      event.type === 'thinking_delta' ||
+      event.type === 'toolcall_delta'
+    )
+      firstTokenAt ??= now;
     if (event.type === 'thinking_start') thinkingAt ??= now;
     if (event.type === 'thinking_end' && thinkingAt !== undefined) {
       thinkingMs += now - thinkingAt;
