@@ -1,17 +1,10 @@
 import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/components';
-import {
-  type PropsWithChildren,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { type PropsWithChildren, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v7 as uuidv7 } from 'uuid';
 
 import { useComposerEvents, useComposerMeta } from '@/frontend/components/Composer';
-import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
+import type { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { MessageSelectionActionProvider } from '@/frontend/components/Message';
 import { useNextFrame } from '@/frontend/hooks/useNextFrame';
 import { stripInternalCitationTokens } from '@/frontend/utils/messageCitations';
@@ -24,30 +17,21 @@ import {
   createQuoteHighlightStore,
   type QuoteAttempt,
   type QuoteState,
-  State,
 } from './ChatQuoteContext';
 import { createQuoteMentionLabel, readQuoteMentions } from './quoteMentions';
-
-function ChatQuoteStateProvider({
-  children,
-  store,
-}: PropsWithChildren<{ store: ReturnType<typeof createComposerValue<QuoteState>> }>) {
-  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
-  return <State value={state}>{children}</State>;
-}
 
 /** Quotes text selected in an answer into this composer session's next message. */
 export function ChatQuoteProvider({
   children,
   sessionId,
-  store,
+  store: quoteState,
   enabled,
   authorName,
   openQuote,
   highlight,
 }: PropsWithChildren<{
   sessionId?: string;
-  store?: ReturnType<typeof createComposerValue<QuoteState>>;
+  store: Pick<ReturnType<typeof createComposerValue<QuoteState>>, 'get' | 'set'>;
   enabled: boolean;
   authorName?: string;
   openQuote: ChatQuoteActions['openQuote'];
@@ -55,9 +39,6 @@ export function ChatQuoteProvider({
 }>) {
   const { t } = useTranslation();
   const { inputRef } = useComposerMeta();
-  const [quoteState] = useState(
-    () => store ?? createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
-  );
   const [highlightStore] = useState(() => createQuoteHighlightStore(highlight));
   useLayoutEffect(() => {
     highlightStore.set(highlight);
@@ -156,20 +137,18 @@ export function ChatQuoteProvider({
   );
   return (
     <Actions value={actions}>
-      <ChatQuoteStateProvider store={quoteState}>
-        <Highlight value={highlightStore}>
-          <MessageSelectionActionProvider action={selectionAction}>
-            {children}
-            <AnchoredInfoPopover
-              anchor={preview?.anchor}
-              caption={preview?.caption}
-              text={preview?.text ?? ''}
-              onClose={() => setPreview(undefined)}
-              testID="chat-quote-preview"
-            />
-          </MessageSelectionActionProvider>
-        </Highlight>
-      </ChatQuoteStateProvider>
+      <Highlight value={highlightStore}>
+        <MessageSelectionActionProvider action={selectionAction}>
+          {children}
+          <AnchoredInfoPopover
+            anchor={preview?.anchor}
+            caption={preview?.caption}
+            text={preview?.text ?? ''}
+            onClose={() => setPreview(undefined)}
+            testID="chat-quote-preview"
+          />
+        </MessageSelectionActionProvider>
+      </Highlight>
     </Actions>
   );
 }
