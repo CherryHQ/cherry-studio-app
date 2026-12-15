@@ -44,6 +44,7 @@ export type ChangedChecksPlan = {
   };
   specialized: {
     actionlint: boolean;
+    migrations: boolean;
     i18n: boolean;
     uiBoundaries: boolean;
     aiRuntimeBoundaries: boolean;
@@ -442,10 +443,10 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   },
   {
     description: 'database migrations',
-    matches: (filePath) => filePath.startsWith('migrations/'),
+    matches: isMigrationInput,
     tests: [
       'src/backend/data/db/__tests__/migrations.test.ts',
-      'src/backend/data/db/__tests__/releasedMigrationDigest.test.ts',
+      'src/backend/data/db/__tests__/backupMigrationLineage.test.ts',
       'src/backend/data/db/__tests__/customSql.test.ts',
       'src/backend/data/db/__tests__/backupDatabase.test.ts',
       'src/backend/data/db/__tests__/aiUsageRecordMigration.test.ts',
@@ -761,6 +762,13 @@ function isAppJestRelatedTarget(filePath: string): boolean {
   return false;
 }
 
+function isMigrationInput(filePath: string): boolean {
+  return (
+    filePath.startsWith('migrations/sqlite-drizzle/') ||
+    filePath === 'src/backend/data/db/migrations.ts'
+  );
+}
+
 function isI18nSourceFile(filePath: string): boolean {
   if (filePath.startsWith('src/frontend/i18n/')) return true;
   if (filePath === 'src/shared/utils/languages.ts') return true;
@@ -1012,6 +1020,8 @@ export function planChangedChecks(
     actionlint:
       forcedFull ||
       paths.some((p) => p.startsWith('.github/workflows/') || p === '.github/actionlint.yaml'),
+    migrations:
+      forcedFull || paths.some((p) => isMigrationInput(p) || p === 'scripts/checkMigrations.ts'),
     i18n: forcedFull || paths.some((p) => isI18nSourceFile(p)),
     uiBoundaries:
       forcedFull ||
@@ -1090,6 +1100,7 @@ export function planChangedChecks(
   const runNodeLint =
     lintPlan.mode !== 'skip' ||
     formatPlan.mode !== 'skip' ||
+    specialized.migrations ||
     specialized.i18n ||
     specialized.uiBoundaries ||
     specialized.aiRuntimeBoundaries ||
@@ -1293,6 +1304,13 @@ export function buildExecutionCommands(
   }
 
   const { specialized } = plan;
+  if (specialized.migrations) {
+    lintCommands.push({
+      label: 'Migration integrity check',
+      command: 'node',
+      args: ['scripts/checkMigrations.ts'],
+    });
+  }
   if (specialized.i18n) {
     lintCommands.push({ label: 'Translation check', command: 'pnpm', args: ['i18n:check'] });
   }

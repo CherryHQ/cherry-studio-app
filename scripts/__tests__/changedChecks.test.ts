@@ -140,6 +140,7 @@ describe('planChangedChecks', () => {
     expect(plan.format.mode).toBe('skip');
     expect(plan.specialized).toEqual({
       actionlint: false,
+      migrations: false,
       i18n: false,
       uiBoundaries: false,
       aiRuntimeBoundaries: false,
@@ -224,6 +225,7 @@ describe('planChangedChecks', () => {
     });
     expect(plan.specialized).toEqual({
       actionlint: false,
+      migrations: false,
       i18n: true,
       uiBoundaries: true,
       aiRuntimeBoundaries: false,
@@ -427,6 +429,20 @@ describe('planChangedChecks', () => {
     expect(unmappedPatchPlan.typecheck.app).toBe(true);
   });
 
+  it.each([
+    'migrations/sqlite-drizzle/0000_initial.sql',
+    'migrations/sqlite-drizzle/meta/_journal.json',
+    'src/backend/data/db/migrations.ts',
+    'scripts/checkMigrations.ts',
+  ])('protects migration lineage in PRs without tests for %s', (file) => {
+    const plan = planChangedChecks([{ path: file, exists: true }], { noTests: true });
+    expect(plan.outputs.run_node_lint).toBe(true);
+    expect(plan.outputs.run_test).toBe(false);
+    expect(buildExecutionCommands(plan).lint).toContainEqual(
+      expect.objectContaining({ command: 'node', args: ['scripts/checkMigrations.ts'] }),
+    );
+  });
+
   it('maps database migrations to migration suites', () => {
     const plan = planChangedChecks([
       { path: 'migrations/sqlite-drizzle/0012_test.sql', exists: true },
@@ -439,7 +455,7 @@ describe('planChangedChecks', () => {
       'src/backend/data/db/__tests__/migrations.test.ts',
     );
     expect(plan.tests.app.explicitTests).toContain(
-      'src/backend/data/db/__tests__/releasedMigrationDigest.test.ts',
+      'src/backend/data/db/__tests__/backupMigrationLineage.test.ts',
     );
   });
 
@@ -557,31 +573,23 @@ describe('planChangedChecks', () => {
     expect(plan.lint.mode).toBe('full');
     expect(plan.format.mode).toBe('full');
     expect(Object.values(plan.specialized).every(Boolean)).toBe(true);
-    expect(buildExecutionCommands(plan)).toEqual({
-      test: [{ label: 'Full test suite (ai-runtime + app)', command: 'pnpm', args: ['test'] }],
-      typecheck: [
-        { label: 'Full typecheck (packages + app)', command: 'pnpm', args: ['typecheck'] },
-      ],
-      lint: [
-        {
-          label: 'Full lint (oxlint)',
-          command: 'pnpm',
-          args: ['lint'],
-        },
-        { label: 'Full format check', command: 'pnpm', args: ['format:check'] },
-        { label: 'Translation check', command: 'pnpm', args: ['i18n:check'] },
-        { label: 'UI boundary check', command: 'pnpm', args: ['ui:check-boundaries'] },
-        {
-          label: 'AI runtime boundary check',
-          command: 'pnpm',
-          args: ['--filter', '@cherrystudio/ai-runtime', 'check:boundaries'],
-        },
-        { label: 'Full design contract check', command: 'pnpm', args: ['design:check'] },
-        { label: 'Documentation link check', command: 'pnpm', args: ['docs:check-links'] },
-        { label: 'Feature map check', command: 'pnpm', args: ['verify:features'] },
-        { label: 'Skill check', command: 'pnpm', args: ['skills:check'] },
-      ],
-    });
+    const { test, typecheck, lint } = buildExecutionCommands(plan);
+    expect(test.map(({ command, args }) => [command, ...args])).toEqual([['pnpm', 'test']]);
+    expect(typecheck.map(({ command, args }) => [command, ...args])).toEqual([
+      ['pnpm', 'typecheck'],
+    ]);
+    expect(lint.map(({ command, args }) => [command, ...args])).toEqual([
+      ['pnpm', 'lint'],
+      ['pnpm', 'format:check'],
+      ['node', 'scripts/checkMigrations.ts'],
+      ['pnpm', 'i18n:check'],
+      ['pnpm', 'ui:check-boundaries'],
+      ['pnpm', '--filter', '@cherrystudio/ai-runtime', 'check:boundaries'],
+      ['pnpm', 'design:check'],
+      ['pnpm', 'docs:check-links'],
+      ['pnpm', 'verify:features'],
+      ['pnpm', 'skills:check'],
+    ]);
   });
 
   it('formats GitHub outputs and step summaries accurately', () => {
