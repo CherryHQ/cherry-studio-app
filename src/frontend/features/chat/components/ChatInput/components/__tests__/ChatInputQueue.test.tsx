@@ -118,9 +118,6 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('../../../../voice/ChatInputPrimaryAction', () => ({
   ChatInputPrimaryAction: () => null,
 }));
-jest.mock('../../../../voice/DictationCancelAction', () => ({
-  DictationCancelAction: () => null,
-}));
 jest.mock('../../../../voice/DictationStatus', () => ({ DictationStatus: () => null }));
 jest.mock('../../../../voice/useDictation', () => ({ useDictation: jest.fn() }));
 jest.mock('../../../../voice/useDictationAvailability', () => ({
