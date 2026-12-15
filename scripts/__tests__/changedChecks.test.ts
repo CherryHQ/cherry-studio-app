@@ -35,6 +35,24 @@ afterAll(() => {
 });
 
 describe('changedChecks path guardrail', () => {
+  it('selects each tracked test as a target when edited on its own', () => {
+    const files = execFileSync('git', ['ls-files', '-z', '*.test.*'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((file) => /\.test\.[cm]?[jt]sx?$/.test(file));
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.filter((file) => {
+        const { app, aiRuntime } = planChangedChecks([{ path: file, exists: true }]).tests;
+        return file.startsWith('packages/ai-runtime/')
+          ? !aiRuntime.targets.includes(file)
+          : !app.relatedTargets.includes(file);
+      }),
+    ).toEqual([]);
+  });
+
   it('references only existing explicit test files', () => {
     expect(EXPLICIT_NON_IMPORT_TEST_PATHS.length).toBeGreaterThan(0);
     const missing = EXPLICIT_NON_IMPORT_TEST_PATHS.filter(
@@ -45,6 +63,65 @@ describe('changedChecks path guardrail', () => {
 });
 
 describe('planChangedChecks', () => {
+  it.each([
+    ['index.ts', 'entry.test.ts'],
+    ['metro.config.js', 'entry.test.ts'],
+    ['.rnstorybook/main.ts', 'entry.test.ts'],
+    ['.rnstorybook/storybook.requires.ts', 'entry.test.ts'],
+    ['packages/ui/stories/foundations/colors.stories.tsx', 'tokens.test.ts'],
+    ['packages/design-tokens/src/styles/native.css', 'composer.test.tsx'],
+    ['packages/design-tokens/src/styles/native.css', 'tokens.test.ts'],
+    ['src/frontend/styles/global.css', 'typographyVariables.test.ts'],
+    ['src/frontend/styles/global.css', 'tokens.test.ts'],
+    ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
+    ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
+    ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
+    [
+      'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
+      'speechPlaybackNativeContract.test.ts',
+    ],
+  ])('selects the file reader for %s (%s)', (file, suite) => {
+    const { tests } = planChangedChecks([{ path: file, exists: true }]);
+    expect(tests.app.explicitTests.map((target) => path.basename(target))).toContain(suite);
+  });
+
+  it('selects both billing contracts even when the native source is deleted', () => {
+    const file =
+      'modules/store-billing/android/src/main/java/expo/modules/storebilling/StoreBillingModule.kt';
+    const plan = planChangedChecks([{ path: file, exists: false }]);
+    expect(buildExecutionCommands(plan).test[0]?.args).toEqual([
+      'exec',
+      'jest',
+      '--runTestsByPath',
+      'modules/store-billing/__tests__/playLifecycleSafety.test.ts',
+      'modules/store-billing/__tests__/playOfferSelection.test.ts',
+    ]);
+  });
+
+  it('targets the Storybook fixture and skips unrelated native files', () => {
+    const file = '.rnstorybook/stories/messages/messageFixtures.ts';
+    expect(planChangedChecks([{ path: file, exists: true }]).tests.app.relatedTargets).toEqual([
+      file,
+    ]);
+    expect(
+      planChangedChecks([{ path: 'modules/voice-input/ios/Other.swift', exists: true }]).tests.app
+        .mode,
+    ).toBe('skip');
+  });
+
+  it('selects suites that use the private CherryUI test aliases when their map changes', () => {
+    const change = { path: 'packages/ui/jest-adapters.cjs', exists: true };
+    const suites = planChangedChecks([change]).tests.app.explicitTests;
+    expect(suites).toContain(
+      'src/frontend/appShell/speechPlayback/__tests__/SpeechPlaybackBar.test.tsx',
+    );
+    expect(suites).toContain(
+      'src/frontend/appShell/navigationShell/__tests__/WideNavRail.test.tsx',
+    );
+    expect(suites).not.toContain('scripts/__tests__/changedChecks.test.ts');
+    expect(planChangedChecks([change], { noTests: true }).tests.app.mode).toBe('skip');
+  });
+
   it('runs only docsLinks for documentation-only changes', () => {
     const plan = planChangedChecks([{ path: 'docs/guides/foo.md', exists: true }]);
 
