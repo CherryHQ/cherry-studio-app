@@ -17,6 +17,25 @@ session and can delete its temporary device after a successful close, and `check
 feature map consistency. When supplying `run --evidence-dir`, initialize the receipt first. The CLI
 checks its target against the requested run and fills in any unassigned device fields.
 
+### Recording Maestro Results
+
+Use one evidence directory per scenario and target. Follow the
+[Maestro workflow](../../.maestro/README.md) to record each flow separately. The exit code and
+`--json` field `status` describe the current invocation. Read `evidenceStatus` or the status in
+`receipt.json` for the whole scenario.
+
+Each invocation records its workspace-relative flow path, result, duration, blocker and numbered
+log in `attempts`. Log paths are relative to the evidence directory. The latest attempt for each
+path counts. A failure takes precedence over an inconclusive result. All recorded paths must pass
+for the scenario to pass. For example, a successful appearance check cannot clear a failed
+onboarding check. Retry onboarding with the same path to update its result and keep both logs.
+Passing a directory records the suite as one invocation. Unrun flows are outside the result.
+
+Keep runs serial. A pending attempt is inconclusive until Maestro returns. If the runner was
+interrupted, preserve its directory and start a new one with `evidence init`. Older receipts
+without attempt history can still be read with `evidence summary` but cannot accept new runs.
+Use `--dry-run` as a standalone flag on `run` or `cleanup`. It leaves evidence untouched.
+
 ## Self-Test Preparation
 
 > Status: design

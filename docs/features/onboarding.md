@@ -21,16 +21,16 @@ directly into the main chat composer.
 
 ## Verification Driver
 
-- Deterministic Maestro flow (fresh install path, using shared `.maestro/flows/_skip-onboarding.yaml`):
-  - `.maestro/flows/onboarding-skip.yaml`
-  - Run via `pnpm verify:device run --flow .maestro/flows/onboarding-skip.yaml --platform ios --device <UDID> --dev-client-url "<DEV_CLIENT_URL>"`
+- Follow the [Maestro workflow](../../.maestro/README.md#run) to record
+  `.maestro/flows/onboarding-skip.yaml` on a fresh installation. It uses the shared
+  `.maestro/flows/_skip-onboarding.yaml` helper.
 - Interactive fallback: `agent-device` on a temporary device only when diagnosing a new screen
   (prefer Maestro flows for repeated verification to minimize agent token usage).
 
 ## Observable Acceptance
 
-- Hero login screen renders `testID:onboarding-account` without Expo dev-client launcher blocking
-  it (pass `disableOnboarding=1` on fresh dev-client URLs).
+- Hero login screen renders `testID:onboarding-account` without the Expo dev-client launcher
+  blocking it.
 - Completing or skipping onboarding lands on chat with `testID:chat-composer` and
   `testID:chat-composer-send` visible and interactive.
 - Completing sign-in or skipping onboarding advances cleanly without looping back, and full app
