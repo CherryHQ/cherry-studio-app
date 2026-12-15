@@ -6699,6 +6699,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
               ...(explicitParent ? { parentToolCallId: parent.toolCallId } : {}),
             },
           ]);
+          expect(request.retryInstructions).toContain('Reuse successful results');
           expect(request.metadata.retainedParts).toEqual(retried?.parts);
           expect(request.resume).toMatchObject([
             { type: 'tool-call', toolCallId: parent.toolCallId, providerName: 'run_js' },
@@ -6706,6 +6707,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           ]);
         } else {
           expect(retried?.parts).toEqual([]);
+          expect(request.retryInstructions).toContain('inspect the current state');
           expect(request.metadata.retainedParts).toBeUndefined();
           expect(request.resume).toBeUndefined();
         }
@@ -6841,7 +6843,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         await state.store.getMessage(state.sessionId, original.assistantMessageId),
       ).toMatchObject({ status: 'success' });
       // The sibling runs on its own working copy; the original copy keeps its history.
-      const [lane] = (state.conversations.submit as jest.Mock).mock.calls.at(-1)!;
+      const [lane, submission] = (state.conversations.submit as jest.Mock).mock.calls.at(-1)!;
+      expect(submission.retryInstructions).toContain('inspect the current state');
       expect(lane).toEqual(runtimeLane(state.sessionId, 1));
       expect(state.copies.get(state.sessionId)?.turns).toHaveLength(1);
     } finally {

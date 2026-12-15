@@ -307,14 +307,12 @@ new session creates an independent Pi conversation on its first submission.
 The Host remembers newly created forks in memory and triggers the existing title policy on their
 first admitted user message. This does not override a manual rename or persist workflow state.
 
-Regenerating any settled answer reserves a sibling answer to the same question in the same Session
-and submits the original input on its own working copy. Retrying a failed leaf answer retains its message
-ids, issues a new turn id, and rebuilds a fresh copy. A recorded completed-tool prefix is imported as
-history and a continuation input asks for the remaining answer; historical tools are not executed
-by import.
+[Manual answer retry](agent-protocol.md#manual-answer-retry) defines when to fork the answer,
+rebuild the working copy and import completed tool results.
 
-Deleting a session aborts native work, drains settlement/usage, hard-deletes Cherry rows with their
-messages, then retires the Pi binding through public APIs. Fork copies survive independently.
+Ordinary session deletion follows the [Trash lifecycle](../data/trash.md). Directly deleting
+an owned subagent removes it permanently. Both paths stop execution and retire affected Pi
+bindings. Independent forks survive.
 Deleting a settled turn removes both Cherry rows, clears checkpoints that may include it, and
 increments `runtimeRevision` in the same transaction. Retry increments this revision too. A stale
 copy is rejected after a crash even if retirement failed. A missing Cherry session never reappears.
@@ -323,7 +321,7 @@ For a question with alternative answers, the message-scoped delete removes only 
 subtree and selects a surviving continuation. The shared question and sibling answers remain.
 
 `retireDoc` detaches application bindings; the unreachable upstream entries stay in the Pi file.
-Deletion removes Cherry data immediately, while retired Pi bytes remain inside the app sandbox. The
+Retired Pi bytes remain inside the app sandbox. The
 file is never part of a backup, and switching or resetting storage deletes it with `cherry.db`.
 There is no raw SQL erasure, archive tombstone, hidden-turn document or descendant-reclamation chain.
 

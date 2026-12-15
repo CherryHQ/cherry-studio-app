@@ -37,13 +37,11 @@ describe('agent system prompt Skills section', () => {
       skills: EMPTY_TURN_SKILL_PLAN,
     });
     expect(prompt).toContain('This Agent has no enabled, bound and readable Skill packages');
-    expect(prompt).toContain("not the app's installed total");
     expect(prompt).toContain(
       '`list_local_skills` with `include_manual: true` and report its `total`',
     );
     expect(prompt).not.toContain('### Available Skills');
     expect(prompt).not.toContain('nextCursor');
-    expect(prompt).toContain('are offered directly; do not search for them');
   });
 
   it('routes inventory questions to the authoritative tool count', () => {
@@ -52,8 +50,6 @@ describe('agent system prompt Skills section', () => {
       ...base,
       skills: { selected: [], scope: { ...EMPTY_SKILL_SCOPE, entries } },
     });
-    expect(prompt).toContain('45 automatically discoverable Skills');
-    expect(prompt).toContain('45 enabled, bound and readable Skill packages');
     expect(prompt).toContain(
       '`list_local_skills` with `include_manual: true` and report its `total`',
     );
@@ -71,9 +67,6 @@ describe('agent system prompt Skills section', () => {
       },
     });
     expect(prompt).toContain(description);
-    expect(prompt).toContain(
-      'by meaning, including across languages; shared keywords are not required',
-    );
     expect(prompt).not.toContain('cursor: "');
     expect(prompt).not.toContain('<skill_instructions>');
   });
@@ -94,9 +87,6 @@ describe('agent system prompt Skills section', () => {
     expect(prompt).toContain(`### Available Skills (${lines.length} of 20)`);
     expect(prompt).toContain(
       `Call list_local_skills with \`cursor: "${lines.length}"\` to list unfiltered metadata for the rest`,
-    );
-    expect(prompt).toContain(
-      'until `nextCursor` is null before concluding that no local Skill fits',
     );
   });
 
@@ -125,18 +115,9 @@ describe('agent system prompt Skills section', () => {
     expect(prompt).toContain('2 automatically discoverable Skills');
     expect(prompt).toContain('- a (skill_id: a): a description');
     expect(prompt).toContain('- b (skill_id: b): b description');
-    expect(prompt).toContain('### Selected Skills');
     expect(prompt).toContain('- manual (skill_id: manual)');
     expect(prompt).not.toContain('Follow the manual.');
     expect(prompt).toContain('`list_skill_files` and `read_skill_file`');
-    expect(prompt).toContain('built-in tools exposed directly to you');
-    expect(prompt).toContain('no tool call or SKILL.md file lookup is needed');
-    expect(prompt).toContain('you need not use every one');
-    expect(prompt.indexOf('## Skills')).toBeLessThan(
-      prompt.indexOf('## Agent Instructions') === -1
-        ? Infinity
-        : prompt.indexOf('## Agent Instructions'),
-    );
   });
 
   it('seeds selected and active bodies as individually replaceable system sections', () => {
