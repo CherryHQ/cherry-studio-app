@@ -19,6 +19,11 @@ import { healthPermissionScope } from '@/shared/contracts/permissions';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { AgentToolApproval } from './agentToolBinding';
+import {
+  GENERATE_IMAGE_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from './builtInToolNames';
 
 export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'agent_set_avatar',
@@ -54,7 +59,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'library_trash_item',
   'library_list_trash',
   'library_restore_item',
-  'generate_image',
+  GENERATE_IMAGE_TOOL_NAME,
   'download_file',
   'health_get_summary',
   'health_list_workouts',
@@ -87,8 +92,8 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'desktop_list_workspaces',
   'desktop_dispatch_task',
   'desktop_read_session',
-  'web_fetch',
-  'web_search',
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
   'write_file',
   'mcp_list_servers',
   'mcp_get_server',
@@ -246,17 +251,17 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     permissionScopes: ['location.read'],
     effect: 'read',
   }),
-  describe('web_search', 'auto', {
+  describe(WEB_SEARCH_TOOL_NAME, 'auto', {
     requiresWebSearchCapability: 'searchKeywords',
     effect: 'read',
   }),
-  describe('web_fetch', 'auto', {
+  describe(WEB_FETCH_TOOL_NAME, 'auto', {
     requiresWebSearchCapability: 'fetchUrls',
     effect: 'read',
   }),
   describe('http_request', 'ask'),
   describe('download_file', 'auto'),
-  describe('generate_image', 'ask', {
+  describe(GENERATE_IMAGE_TOOL_NAME, 'ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,
   }),

@@ -38,8 +38,6 @@ const jestAliasExemptions = new Set([
 
 // Remove entries as modules leave universal so retired paths cannot be reintroduced.
 const frozenUniversalFiles = new Set([
-  'ai/builtinTools.ts',
-  'ai/generateImageTool.ts',
   'ai/paintingGenerateError.ts',
   'ai/reasoning.ts',
   'ai/tools/mcpResult.ts',
