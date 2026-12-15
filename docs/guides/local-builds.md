@@ -352,8 +352,37 @@ to Android `GRADLE_OPTS` when not already specified).
   `anydoc` (Android and iOS archives; Android also extracts only requested `reactNativeArchitectures` ABIs),
   `quick-crypto` (static OpenSSL 3.6.2 archive), and `enriched-markdown` (RaTeX and Tree-sitter tarballs) reuse verified local archives across clean EAS working directories.
 - **Android-only AnyDoc skip**: `scripts/buildLocal.ts`, `scripts/releaseLocalBuild.ts`, and Android workflow steps set `ANYDOC_SKIP_IOS_CORE=1` so macOS Android builds skip downloading `AnydocCore.xcframework`.
-- **Adaptive `ccache`**: for iOS native builds, when the first `ccache` executable on `PATH` is absolute and space-free, `scripts/buildLocal.ts` and `scripts/releaseLocalBuild.ts` automatically configure `CCACHE_DIR`, `CCACHE_MAXSIZE=30G`, `CCACHE_BASEDIR` (for release working directories), and `USE_CCACHE=1` without editing `app.json` (note that modifying `patches/` or `modules/ssh/prepareLibssh2.cjs` still produces a new Expo OTA runtime fingerprint). Opt out with `CHERRY_DISABLE_CCACHE=1`.
+- **iOS compiler cache** — On Xcode 27 or newer, both wrappers use a temporary `GYM_XCCONFIG`
+  outside the EAS working directory. It maps the canonical project path to `/^cherry`, disables
+  indexing, sets `USE_CCACHE=0` and leaves EAS DerivedData at `./build`. The default content-addressed
+  store (CAS) lives under `xcode-cas/v1/<Xcode-build>/<tier>` in the XDG cache above. Only the
+  `production` profile uses `release`. All others, including `production-test`, use `development`.
+  Override the absolute path with `CHERRY_XCODE_CAS_PATH` or the `30G` limit with
+  `CHERRY_XCODE_CAS_LIMIT_SIZE` (`0` or an integer followed by K, M, G, T or P).
+  Set `CHERRY_XCODE_CAS_DIAGNOSTICS=1` for diagnostic remarks.
+- **iOS fallback** — `CHERRY_DISABLE_XCODE_CAS=1`, `USE_CCACHE=1`, an existing `GYM_XCCONFIG` or
+  `XCODE_XCCONFIG_FILE`, an unsupported toolchain, a symlink workdir or unsafe settings select
+  `ccache` when available (`ccache/`, `30G`). Setting both `CHERRY_ENABLE_XCODE_CAS=1` and
+  `USE_CCACHE=1` fails before EAS starts. Set `CHERRY_DISABLE_XCODE_CAS=1` and `USE_CCACHE=0`
+  together for an uncached iOS build.
+- **Android NDK** — With `ccache` on `PATH` and no existing C or C++ CMake launcher, both wrappers
+  set both launchers, use `ccache-android/` (`20G`), and default to compiler content checks,
+  `CCACHE_NOHASHDIR=1` and a per-build `CCACHE_BASEDIR`. Local builds also disable the Gradle
+  daemon unless explicitly configured. Set `CHERRY_DISABLE_ANDROID_CCACHE=1` to opt out.
+  `CHERRY_DISABLE_CCACHE=1` disables both platforms' `ccache` integration and leaves CAS independent.
+- **Expo Doctor** — `pnpm build:local` keeps Doctor enabled by default. Set
+  `CHERRY_SKIP_EXPO_DOCTOR=1` to skip it or `CHERRY_ENABLE_EXPO_DOCTOR=1` to force it on.
+  For `EAS_BUILD_DISABLE_EXPO_DOCTOR_STEP`, an empty value enables Doctor and any nonempty
+  value (including `0`) skips it.
 - **Skip duplicate EAS eager JS bundling**: `scripts/buildLocal.ts` and `scripts/releaseLocalBuild.ts` default `EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP=1` so Gradle/Xcode owns the single canonical JS bundle; set `CHERRY_EAGER_BUNDLE=1` to re-enable EAS eager bundling locally.
+
+Use an explicit `--platform ios` or `--platform android` for the platform-specific caches.
+The wrapper creates a temporary parent and leaves `work/` empty or absent for EAS. With a custom
+`EAS_LOCAL_BUILD_WORKINGDIR`, the wrapper never deletes that directory itself (EAS keeps its own
+`EAS_LOCAL_BUILD_SKIP_CLEANUP` semantics) and cleans only its own temporary iOS configuration
+directory. Choose a fresh or empty directory for each build.
+Set `EAS_LOCAL_BUILD_SKIP_CLEANUP=1` to retain wrapper-owned paths too.
+
 After changing native dependencies or packaging options, verify that a Release build starts and
 completes desktop QR pairing. Compare APK sizes using the same profile and architecture.
 

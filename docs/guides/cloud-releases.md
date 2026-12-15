@@ -39,6 +39,31 @@ Android builds the public APK followed by the stable-only Play AAB, while iOS bu
 moves embedded OTA bundle uploads out of the build critical path (`EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`),
 and preserves each Android build's raw Gradle HTML profile (`gradle-profile.html`) and stage timings (`timings.json`).
 
+### Compiler caches and Expo Doctor
+
+Production, retry rebuilds and release dry-runs use the [local compiler cache policy](./local-builds.md#build-caching--speed-controls)
+and default to skipping the EAS Expo Doctor step. The wrappers supply environment variables and
+a temporary iOS build settings file outside the source tree. They leave native fingerprint inputs
+and the simulator build output location unchanged. The iOS job checks free space on the CAS volume
+as well as the release archive volume.
+
+Set these GitHub Actions repository variables to `1` before starting a new run. Clear them to
+restore the defaults. Completed archives reused on retry keep their original build settings.
+
+| Repository variable | Effect on new builds |
+| --- | --- |
+| `CHERRY_DISABLE_XCODE_CAS` | Fall back to iOS `ccache` when available, otherwise run uncached |
+| `CHERRY_DISABLE_ANDROID_CCACHE` | Omit the Android NDK CMake launchers |
+| `CHERRY_ENABLE_EXPO_DOCTOR` | Run the EAS Expo Doctor step on release builds |
+
+Branch Build and Test Build also honor both cache switches. Their local wrapper already runs Doctor
+by default. Check the job summary, `timings.json` or `build-manifest.json` for the selected cache,
+reason, Xcode build and Doctor setting. For CAS, `cacheHitRate` is a fraction of cacheable tasks.
+If the bounded Xcode log tails contain no summary, `cacheMetricsAvailable` is false and hit counts
+are omitted.
+
+### Delivery
+
 After `build-native`, Mac Studio uploads each verified store binary directly to Google Play
 (Android Publisher v3 resumable upload) and App Store Connect (`xcrun altool --upload-package`),
 bypassing Expo Submit cloud queues, then stages the public APK on GitHub and GitCode and registers
@@ -385,7 +410,7 @@ build cache changes.
 | --- | --- | --- |
 | `preflight` (default) | Mac runner toolchain (`xcrun altool` included), load average & disk baseline, lightweight `--ignore-scripts` install, read-only Expo/GitHub/GitCode/Sentry credential checks, read-only `verify-store-credentials` checks against Google Play API v3 & App Store Connect, and optional 25 MiB HTTP/2 upload probe | Creates and immediately deletes a temporary uncommitted Google Play edit (avoid running concurrently with another Google Play upload using the same service account; never builds, increments native version numbers, or commits store edits) |
 | `android-public` | `preflight` + isolated dry-run public APK build (`--dry-run`), Gradle HTML profile capture, and dry-run embedded bundle extraction check (`upload-embedded --dry-run`) | Remote Android `versionCode` increments by 1 (same as `Branch Build`); no store, GitHub/GitCode Release, or Sentry writes |
-| `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), local Xcode archive dSYM check, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
+| `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), offline IPA, archive and dSYM checks for all three targets, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
 | `full` | `preflight` + full 3-target parallel dry-run (`android-public` + `android-google-play` + `ios-production`) | Remote native build numbers increment; no store submissions, GitHub/GitCode Releases, or Sentry writes |
 
 Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts`:
@@ -405,9 +430,20 @@ Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts
 - `findCompleteBuild`, `findLatestPendingBuild`, `submitStoreArtifactDirect`, `verifyArchivedApk`
   (GitCode staging), and non-dry-run `uploadEmbeddedBundleFromArchive` structurally validate
   `build-manifest.json` and refuse any archive marked `dryRun: true`.
-- Sentry symbol uploads are disabled by default during dry-runs (iOS dry-runs still verify main-app
-  Mach-O `.dSYM` UUID alignment against `CherryStudio.xcarchive`); only enable `test_sentry_upload`
-  when intentionally measuring real Sentry upload throughput.
+- With `test_sentry_upload=false` (default), the iOS check unpacks the exported IPA and compares
+  each app, widget and share extension UUID/architecture set with its archived executable. Each
+  matching archive dSYM slice must contain `debug` information and positive `sourceLineBytes`.
+  The check thins multi-architecture files before inspection and records per-slice results in
+  `build-manifest.json` under `offlineIosSymbols`. The production Sentry verification gate still
+  requires remote evidence. Enable `test_sentry_upload` only for intentional real uploads.
+
+Before tagging, run `ios-production` or `full` on the trusted candidate with `ios_compiler_cache=auto`
+and `test_sentry_upload=false`. Check for `cache=xcode-cas` in the summary and all three identifiers
+in `offlineIosSymbols`. A successful fallback build validates only the cache mode it used. For a
+comparison, choose `ccache` (falls back to off when unavailable) or `off`. Android NDK caching
+defaults on via `android_ndk_ccache` and stays independent in `full` mode. Repository cache
+disables take precedence. Enable `xcode_cas_diagnostics` for compiler remarks when investigating
+cache misses. Each build consumes remote build numbers as shown above.
 
 ## Release Status
 
