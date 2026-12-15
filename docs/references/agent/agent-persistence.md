@@ -336,9 +336,9 @@ backups indexed by an older trigger.
 
 `reserveSubmission` writes the selected `modelId` and `AgentInferenceSnapshotV1` on the assistant
 placeholder in the same transaction as the user/assistant pair. The existing nullable columns from
-the Agent Session schema are reused, so this contract requires no table rebuild. The column does
-not store the Chat `MessageSnapshot` shape. Reads validate known versions with the Agent-specific
-schema, return `null` for old rows, and retain unknown raw JSON behind an `unsupported` projection.
+the Agent Session schema are reused, so this contract requires no table rebuild. Reads validate
+known versions with the Agent-specific schema, return `null` for old rows, and retain unknown
+raw JSON behind an `unsupported` projection.
 Model deletion may null the foreign key but never rewrites the historical snapshot.
 
 ### `agent_session_message_part`

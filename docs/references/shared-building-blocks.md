@@ -34,7 +34,7 @@ it already exists.
 | OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/McpOAuthRuntime.ts` |
 | Google Cloud service-account signing and token exchange | `VertexAuthClient` in `src/backend/services/providers/vertex`, shared by model discovery and the pi-durable model resolver |
 | Vertex service-account field validation | `VertexAuthFieldsSchema` in `src/shared/utils/vertexAuth.ts`, shared by provider settings and backend configuration checks |
-| Non-cryptographic identifiers, journal versions and cache keys | [`fnv1a32` and `fnv1a32HexOfJson`](../../src/shared/utils/fnv1a.ts) preserve existing UTF-16 and JSON fingerprints |
+| Non-cryptographic identifiers, journal versions and cache keys | [`fnv1a32` and `fnv1a32HexOfJson`](../../src/shared/utils/fnv1a.ts) preserve existing UTF-16 and JSON fingerprints, including [watermark settings for file exports](../../src/frontend/appShell/fileExport/shareFile.ts) |
 | SHA-256 of bytes or text | `sha256Hex`, `sha256HexOfText` in `src/shared/utils/sha256.ts`; `sha256HexChunks` incrementally hashes package bytes while yielding to the runtime |
 | Model and request failure reasons | `classifyAiFailureReason` in `src/shared/utils/aiFailure.ts` |
 | Provider failure facts | `normalizeAiError` in `src/backend/ai/normalizeAiError.ts`; `piModelError.ts` adapts Pi terminal messages for turn projection and diagnostics |
@@ -66,6 +66,9 @@ it already exists.
 | Joining dictated utterances without spaces in Chinese or Japanese | `appendUtterance` in `src/shared/utils/dictationText.ts` |
 | Quoted answer snapshots and inline positions on a user message | `src/shared/contracts/agent/messageQuote.ts`; the model's blockquotes in `runtimeUserText` and `formatMessageQuote`, `src/backend/ai/agent/host/turnRuntimeInput.ts` |
 | Message translation source text | `messageTranslationText` in `src/shared/utils/messageTranslation.ts` |
+| Initial conversation title from the first user message | [`buildFirstUserMessageTitle`](../../src/backend/ai/agent/host/conversationTitle.ts) normalizes whitespace and truncates without splitting a surrogate pair |
+| Search terms for [full-text queries](../../src/backend/data/services/utils/ftsSearch.ts) and [highlighting](../../src/frontend/utils/searchHighlight.ts) | [`splitKeywordsToTerms`](../../src/shared/utils/keywordSearch.ts) keeps quoted phrases together |
+| Session message search roles | [`ContentSearchService`](../../src/backend/data/services/ContentSearchService.ts) matches only user and assistant text. [`SESSION_MESSAGE_SEARCH_ROLES`](../../src/shared/data/api/schemas/search.ts) defines valid roles for the returned field. |
 | Editable assistant reply prose | `editableReplyParts` and `applyReplyEdits` in `src/shared/utils/assistantReply.ts`; every non-empty text part is editable, reasoning and tool receipts are not |
 | Safe Markdown code fences | `createCodeBlockMarkdown` from `@cherrystudio/ui/markdown` |
 | Markdown prose to plain text, code kept literal | `stripMarkdownFormatting` in `src/shared/utils/markdownFormatting.ts`, shared by search indexing and quote excerpts |
