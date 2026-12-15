@@ -1,12 +1,11 @@
 import {
   ActionMenu,
+  Analytics,
   Button,
   ContentState,
   Section,
-  SearchField,
   Typography,
   ValueRow,
-  Analytics,
 } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
@@ -47,18 +46,12 @@ export function AiUsageRecords({
   costCurrency,
   locale,
   scopeLabel,
-  searchDraft,
-  onSearchDraftChange,
-  onSearch,
 }: {
   range: UsageRange;
   filters: AiUsageRecordFilters;
   costCurrency?: Currency;
   locale: string;
   scopeLabel?: string;
-  searchDraft: string;
-  onSearchDraftChange: (value: string) => void;
-  onSearch: (value: string) => void;
 }) {
   const { t } = useTranslation();
 
@@ -126,15 +119,6 @@ export function AiUsageRecords({
               {scopeLabel ? ` · ${scopeLabel}` : null}
               {costCurrency ? ` · ${costCurrency}` : null}
             </Typography.Caption>
-            <SearchField
-              accessibilityLabel={t('aiUsage.search')}
-              placeholder={t('aiUsage.search')}
-              clearAccessibilityLabel={t('common.clear')}
-              value={searchDraft}
-              onChangeText={(value) => onSearchDraftChange(value.slice(0, 200))}
-              onSubmitEditing={() => onSearch(searchDraft)}
-              onClear={() => onSearch('')}
-            />
             <Section.Header
               title={t('aiUsage.recordCount', {
                 value: formatUsageNumber(query.pages[0]?.total ?? 0, locale),

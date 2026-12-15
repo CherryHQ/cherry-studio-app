@@ -1360,6 +1360,7 @@
   "library.read": "讀取檔案庫檔案",
   "library.root": "檔案庫",
   "library.search": "搜尋檔案庫",
+  "library.searchEmpty": "找不到符合條件的檔案",
   "library.selection.deleteFailed": "所選檔案未能全部刪除，請重試。",
   "library.selection.deleteMessage": "選取的 {{count}} 個檔案將移至資源回收筒，保留 30 天。還原前，引用這些檔案的內容暫時無法使用。",
   "library.selection.deleteTitle": "刪除所選檔案？",

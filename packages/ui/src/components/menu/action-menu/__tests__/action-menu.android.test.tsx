@@ -167,4 +167,33 @@ describe('ActionMenu.android', () => {
       0,
     );
   });
+
+  it('forwards accessibilityValue and control touch target hitSlop from compact button triggers', () => {
+    const MockButton = (_props: {
+      accessibilityLabel?: string;
+      accessibilityValue?: { text: string };
+      icon?: React.ReactElement;
+      size?: 'sm';
+      touchTarget?: 'control';
+    }) => <View />;
+
+    act(() => {
+      renderer = create(
+        <ActionMenu items={items}>
+          <MockButton
+            accessibilityLabel="Filter"
+            accessibilityValue={{ text: 'Vision' }}
+            icon={<View />}
+            size="sm"
+            touchTarget="control"
+          />
+        </ActionMenu>,
+      );
+    });
+
+    const trigger = findTrigger();
+    expect(trigger.props.accessibilityLabel).toBe('Filter');
+    expect(trigger.props.accessibilityValue).toEqual({ text: 'Vision' });
+    expect(trigger.props.hitSlop).toBe(6);
+  });
 });

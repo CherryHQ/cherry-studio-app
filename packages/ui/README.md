@@ -784,8 +784,8 @@ instant swaps. The slot also swaps instantly when system Reduce Motion is enable
 </TactilePressable>
 ```
 
-`Picker.Search` places a controlled `SearchField` in the page, a sheet or a toolbar.
-`Picker.Filters` preserves the platform placement of the search slot. `Picker.List` fits a
+`Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
+toolbar (with an optional trailing action). `Picker.List` fits a
 sheet with regular body insets. `Picker.InsetList` takes ownership of the bottom safe area
 inside a sheet with `bodyInset="none"`. Choose `Picker.Option` for an overlay with first-row
 focus, `Picker.Choice` for a simple selection and `Picker.Group` with `Picker.Result` for

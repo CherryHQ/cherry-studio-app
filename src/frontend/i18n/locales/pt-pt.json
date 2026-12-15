@@ -1398,6 +1398,7 @@
   "library.read": "Ler ficheiro da biblioteca",
   "library.root": "Biblioteca de ficheiros",
   "library.search": "Pesquisar na biblioteca de ficheiros",
+  "library.searchEmpty": "Não foram encontrados ficheiros correspondentes",
   "library.selection.deleteFailed": "Os ficheiros selecionados não foram todos eliminados. Tente novamente.",
   "library.selection.deleteMessage": "{{count}} ficheiros selecionados serão movidos para o lixo durante 30 dias. As referências ficam indisponíveis até serem restaurados.",
   "library.selection.deleteTitle": "Apagar ficheiros selecionados?",

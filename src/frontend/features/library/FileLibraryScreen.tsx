@@ -1,4 +1,5 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import { ContentState, Tabs, FileCollection } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
@@ -26,6 +27,8 @@ import { FileLibraryList } from './components/FileLibraryList';
 import { useAudioTranscription } from './hooks/useAudioTranscription';
 import type { FileLibraryFilter } from './hooks/useFileEntries';
 import { useFileLibraryItemActions } from './hooks/useFileLibraryItemActions';
+import { useFileLibrarySearch } from './hooks/useFileLibrarySearch';
+import { useOpenLibraryFile } from './hooks/useOpenLibraryFile';
 import type { FileLibraryBrowseMode } from './utils/constants';
 
 const filterOrder: readonly FileLibraryFilter[] = ['all', 'image', 'document', 'sharing'];
@@ -69,6 +72,9 @@ function FileLibraryScreenBody() {
   const [filter, setFilter] = useState<FileLibraryFilter>('all');
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
+  // Share one request-token owner between the list and full-library search so stale opens cannot win.
+  const openLibraryFile = useOpenLibraryFile();
+  const openLibrarySearch = useFileLibrarySearch(folderPaths, openLibraryFile);
 
   const openFolder = useCallback(
     (id: string | null) => {
@@ -89,6 +95,15 @@ function FileLibraryScreenBody() {
 
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
+      {
+        accessibilityLabel: t('library.search'),
+        icon: SearchIcon,
+        key: 'library-search',
+        nativeIcon: require('@/assets/header-toolbar/search.png'),
+        onPress: openLibrarySearch,
+        testID: 'file-library-search',
+        type: 'icon',
+      },
       {
         accessibilityLabel: t('common.more'),
         icon: EllipsisIcon,
@@ -115,7 +130,7 @@ function FileLibraryScreenBody() {
         type: 'menu',
       },
     ],
-    [enterEditing, isBrowsingFolders, isCreating, requestCreate, router, t],
+    [enterEditing, isBrowsingFolders, isCreating, openLibrarySearch, requestCreate, router, t],
   );
   return (
     <>
@@ -186,6 +201,7 @@ function FileLibraryScreenBody() {
           folderPaths={isBrowsingFolders ? undefined : folderPaths}
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
+          openLibraryFile={openLibraryFile}
         />
       </FileCollection>
       {transcription.state ? (

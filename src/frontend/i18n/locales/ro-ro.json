@@ -1398,6 +1398,7 @@
   "library.read": "Citiți fișierul din bibliotecă",
   "library.root": "Bibliotecă de fișiere",
   "library.search": "Căutați în biblioteca de fișiere",
+  "library.searchEmpty": "Nu s-au găsit fișiere corespunzătoare",
   "library.selection.deleteFailed": "Fișierele selectate nu au fost toate șterse. Încearcă din nou.",
   "library.selection.deleteMessage": "{{count}} fișiere selectate vor fi mutate în coș pentru 30 de zile. Referințele rămân indisponibile până la restaurare.",
   "library.selection.deleteTitle": "Ștergeți fișierele selectate?",

@@ -12,7 +12,7 @@ import {
   Analytics,
 } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
-import { usePreventRemove } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,6 @@ import type {
   AiUsageRecordGroupBy,
   AiUsageRecordMetric,
 } from '@/shared/data/api/schemas/aiUsageRecords';
-import type { Currency } from '@/shared/data/types/model';
 
 import {
   AiUsageBreakdown,
@@ -33,7 +32,6 @@ import {
 } from './components/AiUsageBreakdown';
 import { AiUsageFilters, type UsageFilterScopes } from './components/AiUsageFilters';
 import { AiUsagePerformance } from './components/AiUsagePerformance';
-import { AiUsageRecords } from './components/AiUsageRecords';
 import { AiUsageTrend } from './components/AiUsageTrend';
 import {
   customUsageRange,
@@ -42,6 +40,10 @@ import {
   type UsageRange,
 } from './utils/aiUsageAnalytics';
 import { addCalendarDays, toLocalDateKey } from './utils/aiUsageCalendar';
+import {
+  type AiUsageRecordsRouteInput,
+  buildAiUsageRecordsRouteParams,
+} from './utils/aiUsageRecordsRouteParams';
 
 type UsageTab = 'overview' | 'composition' | 'performance';
 const PERIOD_LABELS = {
@@ -55,23 +57,16 @@ const PERIOD_LABELS = {
 export function AiUsageScreen() {
   const { i18n, t } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
+  const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const [range, setRange] = useState(() => usageRange('30d'));
   const [todayEnd, setTodayEnd] = useState(() => usageRange('today').to);
   const [tab, setTab] = useState<UsageTab>('overview');
-  const [records, setRecords] = useState<{
-    range: UsageRange;
-    filters: AiUsageRecordFilters;
-    costCurrency?: Currency;
-    scopeLabel?: string;
-  }>();
   const [metric, setMetric] = useState<AiUsageRecordMetric>('tokens');
   const [rankingMetric, setRankingMetric] = useState<AiUsageRecordMetric>('tokens');
   const [groupBy, setGroupBy] = useState<AiUsageRecordGroupBy>('model');
   const [scopes, setScopes] = useState<UsageFilterScopes>({});
-  const [recordSearch, setRecordSearch] = useState('');
-  const [recordSearchDraft, setRecordSearchDraft] = useState('');
   const [dateOpen, setDateOpen] = useState(false);
   const filters: AiUsageRecordFilters = Object.assign(
     {},
@@ -97,10 +92,11 @@ export function AiUsageScreen() {
     if (range.period !== 'custom' && range.to === todayEnd) setRange(usageRange(range.period));
     void query.refetch();
   };
-  const openRecords = (next: NonNullable<typeof records>) => {
-    setRecordSearch('');
-    setRecordSearchDraft('');
-    setRecords(next);
+  const openRecords = (next: AiUsageRecordsRouteInput) => {
+    router.push({
+      pathname: '/home/ai-usage-records',
+      params: buildAiUsageRecordsRouteParams(next),
+    });
   };
   const span =
     range.period === 'today' ? 1 : range.period === '7d' ? 7 : range.period === '30d' ? 30 : 0;
@@ -119,172 +115,148 @@ export function AiUsageScreen() {
       ? { year: '2-digit' as const }
       : {}),
   });
-  const closeRecords = () => setRecords(undefined);
-  usePreventRemove(!!records, closeRecords);
-
   return (
     <>
       <Analytics.Page topInset={contentTopInset} testID="ai-usage-content">
-        {!records ? (
-          <Analytics.Controls>
-            <Tabs
-              accessibilityLabel={t('aiUsage.title')}
-              variant="underline"
-              layout="hug"
-              testID="ai-usage-views"
-              value={tab}
-              onValueChange={setTab}
-              items={[
-                {
-                  value: 'overview',
-                  label: t('aiUsage.overview'),
-                  testID: 'ai-usage-tab-overview',
-                },
-                {
-                  value: 'composition',
-                  label: t('aiUsage.composition'),
-                  testID: 'ai-usage-tab-composition',
-                },
-                {
-                  value: 'performance',
-                  label: t('aiUsage.performance'),
-                  testID: 'ai-usage-tab-performance',
-                },
-              ]}
-            />
-            <Analytics.Period
-              accessibilityLabel={`${t('aiUsage.timeRange')}, ${t(PERIOD_LABELS[range.period])}, ${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
-              label={t(PERIOD_LABELS[range.period])}
-              range={`${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
-              onPress={() => setDateOpen(true)}
-              testID="ai-usage-periods"
-              shift={
-                span > 0
-                  ? {
-                      previous: {
-                        label: t('aiUsage.previousPeriod'),
-                        disabled: addCalendarDays(new Date(range.from), -span).getTime() < 0,
-                        onPress: () => shiftRange(-1),
-                      },
-                      next: {
-                        label: t('aiUsage.nextPeriod'),
-                        disabled: range.to >= todayEnd,
-                        onPress: () => shiftRange(1),
-                      },
-                    }
-                  : undefined
-              }
-            />
-            <AiUsageFilters range={range} scopes={scopes} onChange={setScopes} />
-          </Analytics.Controls>
-        ) : null}
-        {records ? (
-          <AiUsageRecords
-            range={records.range}
-            filters={{ ...records.filters, search: recordSearch || undefined }}
-            costCurrency={records.costCurrency}
-            scopeLabel={records.scopeLabel}
-            locale={locale}
-            searchDraft={recordSearchDraft}
-            onSearchDraftChange={setRecordSearchDraft}
-            onSearch={(value) => {
-              setRecordSearch(value.trim());
-              setRecordSearchDraft(value);
-            }}
+        <Analytics.Controls>
+          <Tabs
+            accessibilityLabel={t('aiUsage.title')}
+            variant="underline"
+            layout="hug"
+            testID="ai-usage-views"
+            value={tab}
+            onValueChange={setTab}
+            items={[
+              {
+                value: 'overview',
+                label: t('aiUsage.overview'),
+                testID: 'ai-usage-tab-overview',
+              },
+              {
+                value: 'composition',
+                label: t('aiUsage.composition'),
+                testID: 'ai-usage-tab-composition',
+              },
+              {
+                value: 'performance',
+                label: t('aiUsage.performance'),
+                testID: 'ai-usage-tab-performance',
+              },
+            ]}
           />
-        ) : (
-          <Analytics.Content refreshing={query.isRefreshing} onRefresh={refresh}>
-            {query.isError ? (
-              <ContentState.Error
-                title={t('aiUsage.loadError')}
-                primaryAction={{ children: t('aiUsage.retry'), onPress: refresh }}
-              />
-            ) : null}
-            {query.isLoading ? (
-              <ContentState.Loading title={t('aiUsage.loading')} />
-            ) : !data ? null : (
-              <>
-                {tab === 'performance' ? (
-                  data.performance ? (
-                    <AiUsagePerformance
-                      performance={data.performance}
-                      models={data.performanceByModel ?? []}
+          <Analytics.Period
+            accessibilityLabel={`${t('aiUsage.timeRange')}, ${t(PERIOD_LABELS[range.period])}, ${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
+            label={t(PERIOD_LABELS[range.period])}
+            range={`${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
+            onPress={() => setDateOpen(true)}
+            testID="ai-usage-periods"
+            shift={
+              span > 0
+                ? {
+                    previous: {
+                      label: t('aiUsage.previousPeriod'),
+                      disabled: addCalendarDays(new Date(range.from), -span).getTime() < 0,
+                      onPress: () => shiftRange(-1),
+                    },
+                    next: {
+                      label: t('aiUsage.nextPeriod'),
+                      disabled: range.to >= todayEnd,
+                      onPress: () => shiftRange(1),
+                    },
+                  }
+                : undefined
+            }
+          />
+          <AiUsageFilters range={range} scopes={scopes} onChange={setScopes} />
+        </Analytics.Controls>
+        <Analytics.Content refreshing={query.isRefreshing} onRefresh={refresh}>
+          {query.isError ? (
+            <ContentState.Error
+              title={t('aiUsage.loadError')}
+              primaryAction={{ children: t('aiUsage.retry'), onPress: refresh }}
+            />
+          ) : null}
+          {query.isLoading ? (
+            <ContentState.Loading title={t('aiUsage.loading')} />
+          ) : !data ? null : (
+            <>
+              {tab === 'performance' ? (
+                data.performance ? (
+                  <AiUsagePerformance
+                    performance={data.performance}
+                    models={data.performanceByModel ?? []}
+                    locale={locale}
+                    onSelect={(model) =>
+                      openRecords({
+                        range,
+                        filters: {
+                          ...filters,
+                          providerId: model.providerId,
+                          modelId: model.modelId,
+                        },
+                        scopeLabel: model.modelId ?? t('aiUsage.unknownModel'),
+                      })
+                    }
+                  />
+                ) : null
+              ) : (
+                <>
+                  {tab === 'overview' ? (
+                    <AiUsageTrend
+                      key={JSON.stringify([range, filters, metric])}
+                      data={data}
+                      range={range}
+                      onMetricChange={setMetric}
+                      metric={metric}
                       locale={locale}
-                      onSelect={(model) =>
+                      onOpenRecords={(point) =>
                         openRecords({
-                          range,
-                          filters: {
-                            ...filters,
-                            providerId: model.providerId,
-                            modelId: model.modelId,
-                          },
-                          scopeLabel: model.modelId ?? t('aiUsage.unknownModel'),
+                          range: point
+                            ? { from: point.from, to: point.to, period: 'custom' }
+                            : range,
+                          filters,
                         })
                       }
                     />
-                  ) : null
-                ) : (
-                  <>
-                    {tab === 'overview' ? (
-                      <AiUsageTrend
-                        key={JSON.stringify([range, filters, metric])}
+                  ) : (
+                    <>
+                      <AiUsageComposition data={data} locale={locale} />
+                      <AiUsageBreakdown
                         data={data}
+                        groupBy={groupBy}
+                        metric={rankingMetric}
                         range={range}
-                        onMetricChange={setMetric}
-                        metric={metric}
+                        filters={filters}
                         locale={locale}
-                        onOpenRecords={(point) =>
+                        onGroupChange={setGroupBy}
+                        onMetricChange={setRankingMetric}
+                        onSelect={(bucket) =>
                           openRecords({
-                            range: point
-                              ? { from: point.from, to: point.to, period: 'custom' }
-                              : range,
-                            filters,
+                            range,
+                            filters: { ...filters, ...usageGroupFilters(bucket) },
+                            costCurrency:
+                              rankingMetric === 'cost'
+                                ? (bucket.costCurrency ?? undefined)
+                                : undefined,
+                            scopeLabel: usageGroupLabel(bucket, t),
                           })
                         }
                       />
-                    ) : (
-                      <>
-                        <AiUsageComposition data={data} locale={locale} />
-                        <AiUsageBreakdown
-                          data={data}
-                          groupBy={groupBy}
-                          metric={rankingMetric}
-                          range={range}
-                          filters={filters}
-                          locale={locale}
-                          onGroupChange={setGroupBy}
-                          onMetricChange={setRankingMetric}
-                          onSelect={(bucket) =>
-                            openRecords({
-                              range,
-                              filters: { ...filters, ...usageGroupFilters(bucket) },
-                              costCurrency:
-                                rankingMetric === 'cost'
-                                  ? (bucket.costCurrency ?? undefined)
-                                  : undefined,
-                              scopeLabel: usageGroupLabel(bucket, t),
-                            })
-                          }
+                      {data.composition.imageCount !== null ? (
+                        <Analytics.FooterValue
+                          label={t('aiUsage.images')}
+                          value={data.composition.imageCount.toLocaleString(locale)}
                         />
-                        {data.composition.imageCount !== null ? (
-                          <Analytics.FooterValue
-                            label={t('aiUsage.images')}
-                            value={data.composition.imageCount.toLocaleString(locale)}
-                          />
-                        ) : null}
-                      </>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-          </Analytics.Content>
-        )}
+                      ) : null}
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </Analytics.Content>
       </Analytics.Page>
-      <RouteHeader
-        title={t(records ? 'aiUsage.callDetails' : 'aiUsage.title')}
-        onBack={records ? closeRecords : undefined}
-      />
+      <RouteHeader title={t('aiUsage.title')} />
       {dateOpen ? (
         <AiUsageDateRange
           range={range}

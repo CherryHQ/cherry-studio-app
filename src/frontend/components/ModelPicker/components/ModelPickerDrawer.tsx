@@ -1,4 +1,5 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
+import ListChecksIcon from '@cherrystudio/app-icons/icons/list-checks';
 import SlidersHorizontalTwoIcon from '@cherrystudio/app-icons/icons/sliders-horizontal-two';
 import {
   ActionMenu,
@@ -10,9 +11,11 @@ import {
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Keyboard } from 'react-native';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
 import { selectCloudPaidModelPlanNames } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
@@ -39,7 +42,7 @@ import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
 import { ModelPickerList } from './ModelPickerList';
-import { ModelPickerSearch, ModelPickerSheet } from './ModelPickerSheet';
+import { ModelPickerSheet } from './ModelPickerSheet';
 
 export type ModelPickerDrawerVariant = 'default' | 'chat' | 'usage';
 
@@ -59,7 +62,7 @@ type ModelPickerDrawerProps = {
   providerId?: string;
   selectedModelId: string | null;
   /**
-   * Offers a multi-select mode behind a header button. While enabled, a row tap
+   * Offers a multi-select toggle beside the search capsule. While enabled, a row tap
    * toggles the model through `onSelect`; the choice applies as it changes, so the sheet
    * needs no confirm step.
    */
@@ -95,7 +98,6 @@ export function ModelPickerDrawer({
   title,
   variant = 'default',
 }: ModelPickerDrawerProps) {
-  const { t } = useTranslation();
   const [searchText, setSearchText] = useState('');
   const [selectedBadge, setSelectedBadge] = useState<ModelPickerBadge | null>(null);
   const deferredSearchText = useDeferredValue(searchText);
@@ -108,38 +110,7 @@ export function ModelPickerDrawer({
   }, []);
 
   return (
-    <ModelPickerSheet
-      headerAction={
-        // A mode entered and left like selecting photos, not a setting the sheet keeps.
-        multiSelect ? (
-          <Button
-            onPress={() => multiSelect.onEnabledChange(!multiSelect.enabled)}
-            size="sm"
-            testID="model-picker-multi-select"
-            variant="ghost"
-          >
-            <Button.Label>
-              {t(
-                multiSelect.enabled
-                  ? 'modelPicker.multiSelect.exit'
-                  : 'modelPicker.multiSelect.label',
-              )}
-            </Button.Label>
-          </Button>
-        ) : undefined
-      }
-      onClose={onClose}
-      onReset={reset}
-      open={open}
-      title={
-        multiSelect?.enabled
-          ? t('modelPicker.multiSelect.title', {
-              max: multiSelect.maxCount,
-              selected: multiSelect.selectedModelIds.length,
-            })
-          : (title ?? t('modelPicker.title'))
-      }
-    >
+    <ModelPickerSheet onClose={onClose} onReset={reset} open={open} title={title}>
       {({ bottomInset, closeForNavigation, expand }) => (
         <ModelRegistryGate>
           <ModelPickerDrawerContent
@@ -160,7 +131,7 @@ export function ModelPickerDrawer({
             open={open}
             providerId={providerId}
             searchText={searchText}
-            multiSelect={multiSelect?.enabled ? multiSelect : undefined}
+            multiSelect={multiSelect}
             selectedModelId={selectedModelId}
             selectedBadge={selectedBadge}
             setSelectedBadge={setSelectedBadge}
@@ -289,7 +260,6 @@ function ModelPickerDrawerContent({
     accountState,
     offers,
     press,
-    refresh: refreshCloud,
     signInAgain,
   } = useCloudModelBrowser(canOfferCherryAi && open, cloudUse);
   const returnTo = loginReturnTo ?? '/';
@@ -327,41 +297,37 @@ function ModelPickerDrawerContent({
       };
     },
   });
+  const hasCloudGroup = displayGroups.some((group) => group.provider.id === CLOUD_PROVIDER_ID);
+  const hasOtherGroups = displayGroups.some((group) => group.provider.id !== CLOUD_PROVIDER_ID);
+  const hasCloudError = cloudState.phase === 'error' || cloudState.guestCatalog === 'error';
+  const hasCloudAccountIssue =
+    cloudState.accountIssue === 'reauth_required' || cloudState.accountIssue === 'account_disabled';
+  const matchesCherryAi = matchesSearchKeywords(keywords, [CLOUD_PROVIDER_NAME, amdName]);
+  const isSearchingCherryAi = keywords.length > 0 && matchesCherryAi;
+  // Hide an empty unavailable cloud group when other providers are already usable, unless
+  // the user explicitly searches for CherryAI or has a signed-in account issue to resolve.
   const showCherryAiEntry =
     variant === 'chat' &&
     canOfferCherryAi &&
     hasLoadedCatalog &&
     !hasActiveFilters &&
-    !displayGroups.some((group) => group.provider.id === CLOUD_PROVIDER_ID) &&
-    matchesSearchKeywords(keywords, [CLOUD_PROVIDER_NAME, amdName]);
-  const showCloudEntry =
-    showCherryAiEntry ||
-    (canOfferCherryAi && (cloudState.phase === 'error' || cloudState.guestCatalog === 'error'));
+    !hasCloudGroup &&
+    matchesCherryAi &&
+    (!hasOtherGroups || hasCloudAccountIssue || isSearchingCherryAi);
+  const showCloudEntry = showCherryAiEntry || (canOfferCherryAi && hasCloudGroup && hasCloudError);
   const cherryAiEntry = useMemo(
     () =>
       showCloudEntry ? (
         <ModelPickerCherryAiEntry
           state={cloudState}
           restoring={accountState.isRestoringSession}
-          onRetry={
-            cloudState.accountIssue === 'reauth_required'
-              ? () => {
-                  onClose();
-                  signInAgain(returnTo);
-                }
-              : refreshCloud
-          }
+          onSignInAgain={() => {
+            onClose();
+            signInAgain(returnTo);
+          }}
         />
       ) : undefined,
-    [
-      accountState.isRestoringSession,
-      cloudState,
-      refreshCloud,
-      showCloudEntry,
-      onClose,
-      returnTo,
-      signInAgain,
-    ],
+    [accountState.isRestoringSession, cloudState, onClose, returnTo, showCloudEntry, signInAgain],
   );
   const cloudPlanNames = useMemo(
     () => (!isEnterpriseProfile() ? selectCloudPaidModelPlanNames(catalogState) : undefined),
@@ -425,39 +391,83 @@ function ModelPickerDrawerContent({
 
   return (
     <ContentStack size="viewport">
-      <ModelPickerSearch value={searchText} onChange={onSearchTextChange} onFocus={onSearchFocus}>
-        {showBadges ? (
-          <ActionMenu
-            items={[
-              {
-                checked: selectedBadge === null,
-                id: 'all',
-                label: t('settings.provider.models.purpose.all'),
-                onPress: () => setSelectedBadge(null),
-              },
-              ...MODEL_PICKER_BADGES.filter(
-                (badge) => !cloudSubscriptionOnly || badge !== 'free',
-              ).map((badge) => ({
-                checked: selectedBadge === badge,
-                id: badge,
-                label: t(modelPickerBadgeLabelKeys[badge]),
-                onPress: () => setSelectedBadge(badge),
-              })),
-            ]}
-          >
+      <SearchRow
+        fieldTrailing={
+          showBadges ? (
+            <ActionMenu
+              items={[
+                {
+                  checked: selectedBadge === null,
+                  id: 'all',
+                  label: t('settings.provider.models.purpose.all'),
+                  onPress: () => setSelectedBadge(null),
+                },
+                ...MODEL_PICKER_BADGES.filter(
+                  (badge) => !cloudSubscriptionOnly || badge !== 'free',
+                ).map((badge) => ({
+                  checked: selectedBadge === badge,
+                  id: badge,
+                  label: t(modelPickerBadgeLabelKeys[badge]),
+                  onPress: () => setSelectedBadge(badge),
+                })),
+              ]}
+            >
+              <Button
+                accessibilityLabel={t('common.filter')}
+                accessibilityState={{ selected: hasActiveFilters }}
+                accessibilityValue={
+                  selectedBadge ? { text: t(modelPickerBadgeLabelKeys[selectedBadge]) } : undefined
+                }
+                icon={filterIcon}
+                shape="pill"
+                size="sm"
+                testID="model-picker-filter"
+                touchTarget="control"
+                variant="ghost"
+              />
+            </ActionMenu>
+          ) : undefined
+        }
+        onChangeText={onSearchTextChange}
+        onFocus={onSearchFocus}
+        onSubmit={Keyboard.dismiss}
+        placeholder={t('modelPicker.searchPlaceholder')}
+        placement="toolbar"
+        testID="model-picker-search"
+        trailing={
+          multiSelect ? (
+            // A mode entered and left like selecting photos, not a setting the sheet keeps.
             <Button
-              accessibilityLabel={t('common.filter')}
-              accessibilityState={{ selected: hasActiveFilters }}
-              accessibilityValue={
-                selectedBadge ? { text: t(modelPickerBadgeLabelKeys[selectedBadge]) } : undefined
+              accessibilityHint={
+                multiSelect.enabled ? t('modelPicker.multiSelect.exit') : undefined
               }
-              icon={filterIcon}
-              testID="model-picker-filter"
-              variant="ghost"
-            />
-          </ActionMenu>
-        ) : null}
-      </ModelPickerSearch>
+              accessibilityLabel={
+                multiSelect.enabled
+                  ? t('modelPicker.multiSelect.title', {
+                      max: multiSelect.maxCount,
+                      selected: multiSelect.selectedModelIds.length,
+                    })
+                  : t('modelPicker.multiSelect.label')
+              }
+              accessibilityState={{ selected: multiSelect.enabled }}
+              icon={<ListChecksIcon />}
+              onPress={() => multiSelect.onEnabledChange(!multiSelect.enabled)}
+              shape="pill"
+              size="field"
+              testID="model-picker-multi-select"
+              variant={multiSelect.enabled ? 'default' : 'tonal'}
+            >
+              <Button.Label numberOfLines={1}>
+                {multiSelect.enabled
+                  ? `${multiSelect.selectedModelIds.length}/${multiSelect.maxCount}`
+                  : t('modelPicker.multiSelect.label')}
+              </Button.Label>
+            </Button>
+          ) : undefined
+        }
+        value={searchText}
+        variant="subtle"
+      />
       <ContentStack size="viewport">
         {!waitingForCatalog && error && picker.listItems.length === 0 ? (
           <StateRegion placement="fill" spacing="picker">
@@ -487,8 +497,8 @@ function ModelPickerDrawerContent({
             isOpen={open}
             {...picker}
             loadingText={t('settings.provider.models.loading')}
-            maxSelectedCount={multiSelect?.maxCount}
-            selectedModelIds={multiSelect?.selectedModelIds}
+            maxSelectedCount={multiSelect?.enabled ? multiSelect.maxCount : undefined}
+            selectedModelIds={multiSelect?.enabled ? multiSelect.selectedModelIds : undefined}
             selectedModelId={selectedModelId}
           />
         )}

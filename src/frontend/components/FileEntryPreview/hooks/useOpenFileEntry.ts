@@ -70,6 +70,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
   const openFileEntry = (
     file: ResolvedFile,
     replaceImage?: ReplacePreviewImage,
+    openOptions?: { allowOutsideList?: boolean },
   ): FileEntryOpenTarget => {
     const kind = fileEntryPreviewKind(file.entry);
     if (kind === 'audio' || (kind === 'document' && !canPreviewDocument(file.entry))) {
@@ -83,7 +84,11 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
     // In wide Files Master-Detail, tapping an entry updates the live right preview pane.
     // Chat attachments and compact libraries always push the standalone file viewer route.
     if (masterDetail?.isMasterDetail) {
-      masterDetail.selectFile(file.entry.id);
+      if (openOptions?.allowOutsideList) {
+        masterDetail.selectFile(file.entry.id, { allowOutsideList: true });
+      } else {
+        masterDetail.selectFile(file.entry.id);
+      }
       return 'pane';
     }
     const sourceChat = resolveSourceChat(pathname, params);

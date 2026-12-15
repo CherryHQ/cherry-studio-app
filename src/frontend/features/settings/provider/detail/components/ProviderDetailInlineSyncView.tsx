@@ -41,10 +41,10 @@ export function ProviderDetailInlineSyncView({
   if (preview) {
     return (
       <ProviderModelPullPreviewContent
-        externalSearchText={searchText}
         isApplying={isApplying}
         preview={preview}
         provider={provider}
+        searchText={searchText}
         selectedIds={selectedIds}
         toggleAll={toggleAll}
         toggleModel={toggleModel}

@@ -41,7 +41,7 @@ scrolling text and safe areas. Provider/model catalogs keep virtualized lists.
 - A successful sign-in saves `completed` before opening the main app. Skipping onboarding saves
   `skipped` before opening the main app. Provider and model configuration remains available in
   settings.
-- `OnboardingModelList` uses the existing `ModelPickerList` and CherryUI `SearchField` to present
+- `OnboardingModelList` uses the existing `ModelPickerList` and shared `SearchRow` to present
   model candidates with provider groups, model avatars, chat badges, and selection marks.
   Discovery candidates may be unsaved or disabled, so onboarding retains its own model data source
   instead of using the picker's enabled-model query. Saving disables the shared list and search.
