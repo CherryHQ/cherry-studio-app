@@ -140,8 +140,6 @@ describe('planChangedChecks', () => {
     expect(plan.lint).toEqual({
       mode: 'incremental',
       oxlintFiles: ['src/frontend/features/chat/Foo.tsx'],
-      expoLintFiles: ['src/frontend/features/chat/Foo.tsx'],
-      todoLintFiles: [],
     });
     expect(plan.format).toEqual({
       mode: 'incremental',
@@ -159,6 +157,18 @@ describe('planChangedChecks', () => {
       features: true,
       skills: false,
     });
+    expect(buildExecutionCommands(plan).lint.slice(0, 2)).toEqual([
+      {
+        label: 'Incremental oxlint (1 file(s))',
+        command: 'pnpm',
+        args: ['exec', 'oxlint', 'src/frontend/features/chat/Foo.tsx'],
+      },
+      {
+        label: 'Incremental mandatory comment check (1 file(s))',
+        command: 'node',
+        args: ['scripts/oxlint/checkMandatoryComments.mts', 'src/frontend/features/chat/Foo.tsx'],
+      },
+    ]);
   });
 
   it('handles packages/ai-runtime/src changes across Vitest, Jest, typecheck, and boundaries', () => {
@@ -185,8 +195,6 @@ describe('planChangedChecks', () => {
     expect(plan.lint).toEqual({
       mode: 'incremental',
       oxlintFiles: ['packages/ai-runtime/src/provider/endpoint.ts'],
-      expoLintFiles: [],
-      todoLintFiles: ['packages/ai-runtime/src/provider/endpoint.ts'],
     });
     expect(plan.specialized.aiRuntimeBoundaries).toBe(true);
     expect(plan.specialized.uiBoundaries).toBe(false);
@@ -242,8 +250,7 @@ describe('planChangedChecks', () => {
       mermaidWebview: false,
       app: true,
     });
-    expect(plan.lint.expoLintFiles).toEqual(['packages/universal/src/ai/reasoning.ts']);
-    expect(plan.lint.todoLintFiles).toEqual(['packages/universal/src/ai/reasoning.ts']);
+    expect(plan.lint.oxlintFiles).toEqual(['packages/universal/src/ai/reasoning.ts']);
 
     expect(buildExecutionCommands(plan).test[0]).toEqual({
       label: 'Incremental @cherrystudio/ai-runtime Vitest (1 target(s))',
@@ -261,16 +268,20 @@ describe('planChangedChecks', () => {
     });
   });
 
-  it('includes packages/ui/src source files in expoLintFiles while skipping ignored generated icons', () => {
+  it('includes packages/ui/src hand-written files in oxlintFiles while skipping ignored generated icons', () => {
     const plan = planChangedChecks([
       { path: 'packages/ui/src/components/button/button.tsx', exists: true },
+      { path: 'packages/ui/src/icons-webp/provider-aliases.ts', exists: true },
+      { path: 'packages/design-tokens/scripts/theme-contract.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
     ]);
 
     expect(plan.lint.mode).toBe('incremental');
-    expect(plan.lint.oxlintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
-    expect(plan.lint.expoLintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
-    expect(plan.lint.todoLintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
+    expect(plan.lint.oxlintFiles).toEqual([
+      'packages/design-tokens/scripts/theme-contract.ts',
+      'packages/ui/src/components/button/button.tsx',
+      'packages/ui/src/icons-webp/provider-aliases.ts',
+    ]);
   });
 
   it('maps specific patches to their guard suites without triggering full tests', () => {
@@ -367,11 +378,13 @@ describe('planChangedChecks', () => {
   );
 
   it('falls back to full lint or format only when their respective configs change', () => {
-    const lintPlan = planChangedChecks([{ path: 'eslint.config.js', exists: true }]);
+    const lintPlan = planChangedChecks([{ path: 'oxlint.config.mts', exists: true }]);
     expect(lintPlan.lint.mode).toBe('full');
     expect(lintPlan.format.mode).toBe('incremental');
     expect(lintPlan.tests.app.explicitTests).toEqual([
       'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ]);
 
     const formatPlan = planChangedChecks([{ path: '.oxfmtrc.json', exists: true }]);
@@ -390,12 +403,17 @@ describe('planChangedChecks', () => {
     });
   });
 
-  it('runs the full lint command for an ESLint rule change', () => {
-    const plan = planChangedChecks([{ path: 'scripts/eslint/cherryUiPlugin.cjs', exists: true }]);
+  it('runs the full lint command for an Oxlint rule change', () => {
+    const plan = planChangedChecks([{ path: 'scripts/oxlint/cherryUiPlugin.cjs', exists: true }]);
 
     expect(plan.lint.mode).toBe('full');
+    expect(plan.tests.app.explicitTests).toEqual([
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ]);
     expect(buildExecutionCommands(plan).lint).toContainEqual({
-      label: 'Full lint (oxlint + expo lint + todo eslint)',
+      label: 'Full lint (oxlint)',
       command: 'pnpm',
       args: ['lint'],
     });
@@ -410,8 +428,6 @@ describe('planChangedChecks', () => {
     ]);
 
     expect(plan.lint.oxlintFiles).toEqual(['packages/remote-protocol/foo.ts']);
-    expect(plan.lint.expoLintFiles).toEqual([]);
-    expect(plan.lint.todoLintFiles).toEqual(['packages/remote-protocol/foo.ts']);
     expect(plan.format.files).toEqual([]);
     expect(plan.specialized.docsLinks).toBe(true);
     expect(plan.typecheck.app).toBe(true);
@@ -447,7 +463,7 @@ describe('planChangedChecks', () => {
       ],
       lint: [
         {
-          label: 'Full lint (oxlint + expo lint + todo eslint)',
+          label: 'Full lint (oxlint)',
           command: 'pnpm',
           args: ['lint'],
         },

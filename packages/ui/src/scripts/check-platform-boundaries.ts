@@ -1,7 +1,15 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import ts from '@typescript/typescript6';
+import {
+  type Expression,
+  parseSync,
+  type Program,
+  type Statement,
+  type TSModuleDeclaration,
+  type TSTypeName,
+  Visitor,
+} from 'oxc-parser';
 
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
@@ -86,95 +94,137 @@ function normalizeModuleStem(modulePath: string): string {
     .replace(/\.types$/, '');
 }
 
-function getStringArgument(node: ts.CallExpression): ts.StringLiteralLike | undefined {
-  const [argument] = node.arguments;
-  if (!argument || !ts.isStringLiteralLike(argument)) return undefined;
+const LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
 
-  const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-  const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-  return isDynamicImport || isRequire ? argument : undefined;
+function lineOf(source: string, offset: number): number {
+  return source.slice(0, offset).split(LINE_BREAK_RE).length;
 }
 
-function createSourceFile(file: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+function parseStrict(file: string, source: string): Program {
+  const result = parseSync(file, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`[ui-boundaries] failed to parse ${file}: ${details}`);
+  }
+  return result.program;
 }
 
-function getModuleReferences(file: string, source: string): ModuleReference[] {
-  const sourceFile = createSourceFile(file, source);
+function outermostModuleName(id: TSModuleDeclaration['id']): string | undefined {
+  if (id.type === 'Identifier') return id.name;
+  if (id.type === 'TSQualifiedName') {
+    let current: TSTypeName = id;
+    while (current.type === 'TSQualifiedName') current = current.left;
+    return current.type === 'Identifier' ? current.name : undefined;
+  }
+  return undefined;
+}
+
+function hasRuntimeNamespaceValue(statements: readonly Statement[]): boolean {
+  for (const statement of statements) {
+    const inner =
+      statement.type === 'ExportNamedDeclaration' && statement.exportKind !== 'type'
+        ? statement.declaration
+        : statement;
+    if (!inner) continue;
+    if (
+      inner.type === 'TSInterfaceDeclaration' ||
+      inner.type === 'TSTypeAliasDeclaration' ||
+      (inner.type === 'ImportDeclaration' && inner.importKind === 'type') ||
+      (inner.type === 'ExportNamedDeclaration' && inner.exportKind === 'type')
+    ) {
+      continue;
+    }
+    if (inner.type === 'TSModuleDeclaration') {
+      if (
+        !inner.declare &&
+        inner.body?.type === 'TSModuleBlock' &&
+        hasRuntimeNamespaceValue(inner.body.body)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if ('declare' in inner && inner.declare) continue;
+    return true;
+  }
+  return false;
+}
+
+function staticStringLiteral(
+  node: Expression | null | undefined,
+): { start: number; value: string } | undefined {
+  if (!node) return undefined;
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return { start: node.start, value: node.value };
+  }
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    const value = node.quasis[0]?.value.cooked;
+    if (typeof value === 'string') return { start: node.start, value };
+  }
+  return undefined;
+}
+
+function getModuleReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
-  function addReference(moduleSpecifier: ts.StringLiteralLike) {
-    const { line } = sourceFile.getLineAndCharacterOfPosition(moduleSpecifier.getStart(sourceFile));
-    references.push({ line: line + 1, specifier: moduleSpecifier.text });
+  function addReference(start: number, specifier: string) {
+    references.push({ line: lineOf(source, start), specifier });
   }
 
-  function visit(node: ts.Node) {
-    if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      addReference(node.moduleSpecifier);
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      node.moduleReference.expression &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      addReference(node.moduleReference.expression);
-    } else if (ts.isCallExpression(node)) {
-      const argument = getStringArgument(node);
-      if (argument) addReference(argument);
-    }
+  new Visitor({
+    ImportDeclaration(node) {
+      addReference(node.source.start, node.source.value);
+    },
+    ExportNamedDeclaration(node) {
+      if (node.source) addReference(node.source.start, node.source.value);
+    },
+    ExportAllDeclaration(node) {
+      addReference(node.source.start, node.source.value);
+    },
+    TSImportEqualsDeclaration(node) {
+      if (node.moduleReference.type === 'TSExternalModuleReference') {
+        addReference(node.moduleReference.expression.start, node.moduleReference.expression.value);
+      }
+    },
+    ImportExpression(node) {
+      const literal = staticStringLiteral(node.source);
+      if (literal) addReference(literal.start, literal.value);
+    },
+    CallExpression(node) {
+      if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
+      const [argument] = node.arguments;
+      if (!argument || argument.type === 'SpreadElement') return;
+      const literal = staticStringLiteral(argument);
+      if (literal) addReference(literal.start, literal.value);
+    },
+  }).visit(program);
 
-    ts.forEachChild(node, visit);
-  }
-
-  visit(sourceFile);
   return references;
 }
 
-function getReexportReferences(file: string, source: string): ModuleReference[] {
-  const sourceFile = createSourceFile(file, source);
+function getReexportReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
-  sourceFile.forEachChild((node) => {
+  for (const node of program.body) {
     if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
+      (node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') &&
+      node.source
     ) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(
-        node.moduleSpecifier.getStart(sourceFile),
-      );
-      references.push({ line: line + 1, specifier: node.moduleSpecifier.text });
+      references.push({ line: lineOf(source, node.source.start), specifier: node.source.value });
     }
-  });
+  }
 
   return references;
 }
 
-function getWildcardReexportLines(file: string, source: string): number[] {
-  const sourceFile = createSourceFile(file, source);
+function getWildcardReexportLines(program: Program, source: string): number[] {
   const lines: number[] = [];
 
-  sourceFile.forEachChild((node) => {
-    if (
-      ts.isExportDeclaration(node) &&
-      !node.exportClause &&
-      !node.isTypeOnly &&
-      node.moduleSpecifier
-    ) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-      lines.push(line + 1);
+  for (const node of program.body) {
+    if (node.type === 'ExportAllDeclaration' && !node.exported && node.exportKind !== 'type') {
+      lines.push(lineOf(source, node.start));
     }
-  });
+  }
 
   return lines;
 }
@@ -201,7 +251,8 @@ async function checkAppImports() {
     if (isTestFile(relativePath)) continue;
 
     const source = await readFile(file, 'utf8');
-    for (const { line, specifier } of getModuleReferences(file, source)) {
+    const program = parseStrict(file, source);
+    for (const { line, specifier } of getModuleReferences(program, source)) {
       const exemptionReason = platformImportExemptions[relativePath]?.[specifier];
       if (exemptionReason) {
         usedExemptions.add(`${relativePath}:${specifier}`);
@@ -267,8 +318,9 @@ async function checkPrivateAdapters() {
   for (const file of productionFiles) {
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
     const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
-    for (const { line, specifier } of getModuleReferences(file, source)) {
+    for (const { line, specifier } of getModuleReferences(program, source)) {
       if (specifier === 'heroui-native') {
         violations.push(
           `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
@@ -280,7 +332,7 @@ async function checkPrivateAdapters() {
         );
       }
     }
-    for (const line of getWildcardReexportLines(file, source)) {
+    for (const line of getWildcardReexportLines(program, source)) {
       violations.push(
         `${relativePath}:${line} uses export *; list explicit named re-exports so Metro inlineRequires stays lazy`,
       );
@@ -319,8 +371,9 @@ async function checkPrivateAdapters() {
 
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
 
-    for (const { line, specifier } of getReexportReferences(file, source)) {
+    for (const { line, specifier } of getReexportReferences(program, source)) {
       if (!specifier.startsWith('.')) continue;
 
       const reexportStem = normalizeModuleStem(path.resolve(path.dirname(file), specifier));
@@ -353,31 +406,48 @@ async function checkUiCapabilities() {
     ['Haptics', 'haptics.ts'],
   ]) {
     const file = path.join(uiSourceRoot, entryPoint);
-    const sourceFile = createSourceFile(file, await readFile(file, 'utf8'));
+    const program = parseStrict(file, await readFile(file, 'utf8'));
     const exported = new Set<string>();
 
-    for (const node of sourceFile.statements) {
-      if (ts.isExportDeclaration(node)) {
-        const clause = node.exportClause;
-        if (node.isTypeOnly || !clause || !ts.isNamedExports(clause)) continue;
-        for (const specifier of clause.elements) {
-          if (!specifier.isTypeOnly) exported.add(specifier.name.text);
+    for (const node of program.body) {
+      if (node.type !== 'ExportNamedDeclaration' || node.exportKind === 'type') continue;
+      for (const specifier of node.specifiers) {
+        if (specifier.exportKind === 'type') continue;
+        if (specifier.exported.type === 'Identifier') {
+          exported.add(specifier.exported.name);
+        } else if (specifier.exported.type === 'Literal') {
+          exported.add(String(specifier.exported.value));
         }
-        continue;
       }
 
-      const declarations = ts.isVariableStatement(node)
-        ? node.declarationList.declarations
-        : [node];
-      for (const declaration of declarations) {
-        if (!ts.isVariableDeclaration(declaration) && !ts.isDeclarationStatement(declaration))
-          continue;
-        const flags = ts.getCombinedModifierFlags(declaration);
-        if (!(flags & ts.ModifierFlags.Export) || flags & ts.ModifierFlags.Ambient) continue;
-        if (ts.isInterfaceDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration))
-          continue;
-        if (declaration.name && ts.isIdentifier(declaration.name))
-          exported.add(declaration.name.text);
+      const declaration = node.declaration;
+      if (!declaration) continue;
+      if (declaration.type === 'VariableDeclaration') {
+        if (declaration.declare) continue;
+        for (const declarator of declaration.declarations) {
+          if (declarator.id.type === 'Identifier') exported.add(declarator.id.name);
+        }
+      } else if (
+        (declaration.type === 'FunctionDeclaration' ||
+          declaration.type === 'ClassDeclaration' ||
+          declaration.type === 'TSEnumDeclaration') &&
+        !declaration.declare &&
+        declaration.id
+      ) {
+        exported.add(declaration.id.name);
+      } else if (
+        declaration.type === 'TSModuleDeclaration' &&
+        !declaration.declare &&
+        declaration.body?.type === 'TSModuleBlock' &&
+        hasRuntimeNamespaceValue(declaration.body.body)
+      ) {
+        const name = outermostModuleName(declaration.id);
+        if (name) exported.add(name);
+      } else if (
+        declaration.type === 'TSImportEqualsDeclaration' &&
+        declaration.importKind !== 'type'
+      ) {
+        exported.add(declaration.id.name);
       }
     }
 

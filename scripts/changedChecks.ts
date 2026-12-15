@@ -37,8 +37,6 @@ export type ChangedChecksPlan = {
   lint: {
     mode: SuiteMode;
     oxlintFiles: string[];
-    expoLintFiles: string[];
-    todoLintFiles: string[];
   };
   format: {
     mode: SuiteMode;
@@ -116,29 +114,33 @@ const OXLINT_IGNORED_PREFIXES = [
   'packages/ai-sdk-provider/',
   'packages/lucide-uniwind/src/icons/',
   'packages/design-tokens/src/styles/',
-  'packages/ui/src/icons-webp/',
+  'packages/ui/src/icons-webp/general/',
+  'packages/ui/src/icons-webp/models/',
+  'packages/ui/src/icons-webp/providers/',
 ] as const;
 
 const OXLINT_IGNORED_EXACT = new Set([
   '.rnstorybook/storybook.requires.ts',
   'packages/lucide-uniwind/src/index.ts',
-  'packages/design-tokens/scripts/theme-contract.ts',
   'packages/ui/src/icons/desktop-routing.ts',
   'src/types/uniwind-types.d.ts',
 ]);
 
 const OXFMT_IGNORED_PREFIXES = [
   ...OXLINT_IGNORED_PREFIXES,
+  'packages/ui/src/icons-webp/',
   'packages/remote-protocol/',
   'packages/remote-transport/',
 ] as const;
 
-const OXFMT_IGNORED_EXACT = OXLINT_IGNORED_EXACT;
+const OXFMT_IGNORED_EXACT = new Set([
+  ...OXLINT_IGNORED_EXACT,
+  'packages/design-tokens/scripts/theme-contract.ts',
+]);
 
 const JS_TS_FILE_RE = /\.(js|jsx|ts|tsx|cjs|mjs|cts|mts)$/;
-const EXPO_LINT_FILE_RE = /\.(js|jsx|ts|tsx|mjs|cjs)$/;
 const FORMATTABLE_FILE_RE = /\.(js|jsx|ts|tsx|cjs|mjs|cts|mts|json|jsonc|css)$/;
-const JEST_SOURCE_OR_CONFIG_RE = /\.(ts|tsx|js|jsx|mjs|cjs|json)$/;
+const JEST_SOURCE_OR_CONFIG_RE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json)$/;
 const TS_SOURCE_RE = /\.(ts|tsx|mts|cts)$/;
 const TSX_OR_TS_RE = /\.tsx?$/;
 
@@ -162,7 +164,7 @@ const AI_RUNTIME_VITEST_FULL_FILES = new Set([
   'packages/universal/package.json',
 ]);
 
-const LINT_FULL_FILES = new Set(['eslint.config.js', 'eslint.todo.config.js', '.oxlintrc.json']);
+const LINT_FULL_FILES = new Set(['oxlint.config.mts']);
 const FORMAT_FULL_FILES = new Set(['.oxfmtrc.json']);
 
 const ROOT_JEST_RELATED_FILES = new Set([
@@ -170,8 +172,7 @@ const ROOT_JEST_RELATED_FILES = new Set([
   'app.json',
   'metro.config.js',
   'fingerprint.config.js',
-  'eslint.config.js',
-  'eslint.todo.config.js',
+  'oxlint.config.mts',
   'index.ts',
 ]);
 
@@ -381,9 +382,15 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
-    description: 'ESLint boundary config',
-    matches: (filePath) => filePath === 'eslint.config.js' || filePath === 'eslint.todo.config.js',
-    tests: ['scripts/__tests__/architectureBoundaries.test.ts'],
+    description: 'Oxlint boundary and CherryUI config',
+    matches: (filePath) =>
+      filePath === 'oxlint.config.mts' ||
+      (filePath.startsWith('scripts/oxlint/') && !isTestPath(filePath)),
+    tests: [
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ],
   },
   {
     description: 'Metro config',
@@ -754,7 +761,7 @@ export function planChangedChecks(
   }
 
   const lintTriggers = paths.filter(
-    (p) => LINT_FULL_FILES.has(p) || p.startsWith('scripts/eslint/'),
+    (p) => LINT_FULL_FILES.has(p) || (p.startsWith('scripts/oxlint/') && !isTestPath(p)),
   );
   for (const trigger of lintTriggers) {
     fullReasons.push(`lint config changed: ${trigger}`);
@@ -856,7 +863,7 @@ export function planChangedChecks(
   const lintFull = forcedFull || lintTriggers.length > 0;
   let lintPlan: ChangedChecksPlan['lint'];
   if (lintFull) {
-    lintPlan = { mode: 'full', oxlintFiles: [], expoLintFiles: [], todoLintFiles: [] };
+    lintPlan = { mode: 'full', oxlintFiles: [] };
   } else {
     const nonIgnoredJsTs = changedFiles
       .filter(
@@ -866,18 +873,8 @@ export function planChangedChecks(
           !isIgnoredByList(file.path, OXLINT_IGNORED_PREFIXES, OXLINT_IGNORED_EXACT),
       )
       .map((file) => file.path);
-    const expoLintFiles = nonIgnoredJsTs.filter(
-      (filePath) =>
-        EXPO_LINT_FILE_RE.test(filePath) &&
-        (filePath.startsWith('src/') ||
-          filePath.startsWith('packages/universal/src/') ||
-          filePath.startsWith('packages/ui/src/')),
-    );
-    const todoLintFiles = nonIgnoredJsTs.filter(
-      (filePath) => filePath.startsWith('packages/') || filePath.startsWith('scripts/'),
-    );
     const mode: SuiteMode = nonIgnoredJsTs.length > 0 ? 'incremental' : 'skip';
-    lintPlan = { mode, oxlintFiles: nonIgnoredJsTs, expoLintFiles, todoLintFiles };
+    lintPlan = { mode, oxlintFiles: nonIgnoredJsTs };
   }
 
   // Format
@@ -1149,41 +1146,23 @@ export function buildExecutionCommands(
   // Lint, format & specialized checks
   if (plan.lint.mode === 'full') {
     lintCommands.push({
-      label: 'Full lint (oxlint + expo lint + todo eslint)',
+      label: 'Full lint (oxlint)',
       command: 'pnpm',
       args: ['lint'],
     });
-  } else if (plan.lint.mode === 'incremental') {
-    if (plan.lint.oxlintFiles.length > 0) {
-      lintCommands.push({
+  } else if (plan.lint.mode === 'incremental' && plan.lint.oxlintFiles.length > 0) {
+    lintCommands.push(
+      {
         label: `Incremental oxlint (${plan.lint.oxlintFiles.length} file(s))`,
         command: 'pnpm',
         args: ['exec', 'oxlint', ...plan.lint.oxlintFiles],
-      });
-    }
-    if (plan.lint.expoLintFiles.length > 0) {
-      lintCommands.push({
-        label: `Incremental expo lint (${plan.lint.expoLintFiles.length} file(s))`,
-        command: 'pnpm',
-        args: ['exec', 'expo', 'lint', ...plan.lint.expoLintFiles],
-      });
-    }
-    if (plan.lint.todoLintFiles.length > 0) {
-      lintCommands.push({
-        label: `Incremental TODO eslint (${plan.lint.todoLintFiles.length} file(s))`,
-        command: 'pnpm',
-        args: [
-          'exec',
-          'eslint',
-          '--no-inline-config',
-          '--quiet',
-          '--no-warn-ignored',
-          '--config',
-          'eslint.todo.config.js',
-          ...plan.lint.todoLintFiles,
-        ],
-      });
-    }
+      },
+      {
+        label: `Incremental mandatory comment check (${plan.lint.oxlintFiles.length} file(s))`,
+        command: 'node',
+        args: ['scripts/oxlint/checkMandatoryComments.mts', ...plan.lint.oxlintFiles],
+      },
+    );
   }
 
   if (plan.format.mode === 'full') {
