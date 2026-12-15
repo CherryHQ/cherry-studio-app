@@ -8,4 +8,3 @@ export const menuCloseMotion = { duration: duration.base, easing: easing.settle 
 export const menuFadeMotion = { duration: duration.fast, easing: easing.settle } as const;
 export const menuSlideDistance = 40;
 export const menuRestingScale = 0.97;
-export const menuBlurRadius = 2;

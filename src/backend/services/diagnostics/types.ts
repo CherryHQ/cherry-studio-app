@@ -24,7 +24,6 @@ export type SourceCandidate = {
   readonly malformedLineCount: number;
   readonly sourcePath: string;
 };
-export type SourceStats = { bytes: number; fileCount: number; malformedLineCount: number };
 export type StagedSource = {
   readonly archiveName: string;
   readonly bytes: number;

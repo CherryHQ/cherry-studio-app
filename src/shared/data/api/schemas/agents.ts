@@ -60,7 +60,6 @@ export const ListAgentsQuerySchema = z.strictObject({
   sortOrder: z.enum(['asc', 'desc']).optional(),
 });
 export type ListAgentsQueryParams = z.input<typeof ListAgentsQuerySchema>;
-export type ListAgentsQuery = z.output<typeof ListAgentsQuerySchema>;
 
 /** Soft delete: the row is tombstoned and its Sessions stay readable. */
 export interface DeleteAgentResult {
