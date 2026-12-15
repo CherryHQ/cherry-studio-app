@@ -40,8 +40,11 @@ current local chat, so its previews can add files to that chat.
 The floating dock insets from the sidebar's leading safe area only: the column sits at the window's
 leading edge, so a trailing safe area such as an iPhone Duo's status bar never reaches it. A
 theme-colored translucent layer covers the full width behind the profile row through the bottom
-safe area, with a soft fade above the row. It keeps scrolling rows subdued on Android and layers
-over the existing progressive blur on iOS.
+safe area, with a soft fade above the row. `Drawer.Panel` wraps `Drawer.Body`, `Drawer.Header`,
+and `Drawer.Footer` in a `ProgressiveBlur.Scope`: on iOS 26+, `Drawer.Header` attaches official
+UIKit `UIScrollEdgeElementContainerInteraction` via `ProgressiveBlur.EdgeContainer` to
+`Drawer.Body`'s `UIScrollView`; on Android API 31+, `Drawer.Header`'s `ProgressiveBlur` and
+floating `Surface` buttons sample `Drawer.Body`'s single GPU `RenderNode`.
 `Drawer.Header` places the title row below the top safe area, except where the chat header
 fills that inset (an upright iPhone Duo inner display) or keeps its own margin below a zero inset
 (the same display on its side); there the row centers on the header's controls.

@@ -1,8 +1,13 @@
-export { ProgressiveBlur } from '../components/progressive-blur';
+export { ProgressiveBlur, useProgressiveBlurRescan } from '../components/progressive-blur';
 export type {
-  ProgressiveBlurBand,
   ProgressiveBlurEdge,
+  ProgressiveBlurEdgeContainerProps,
+  ProgressiveBlurEffectStyle,
   ProgressiveBlurProps,
+  ProgressiveBlurScopeProps,
+  ProgressiveBlurSurface,
+  ProgressiveBlurTargetProps,
+  ProgressiveBlurTintStrength,
 } from '../components/progressive-blur';
 export { ScrollShadow } from '../components/scroll-shadow';
 export type { ScrollShadowProps } from '../components/scroll-shadow';

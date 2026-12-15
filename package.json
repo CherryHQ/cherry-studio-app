@@ -32,6 +32,7 @@
           "@cherrystudio/health-access",
           "@cherrystudio/image-drop-target",
           "@cherrystudio/js-sandbox",
+          "@cherrystudio/liquid-material",
           "@cherrystudio/local-network-access",
           "@cherrystudio/mcp-app-webview",
           "@cherrystudio/mermaid-webview",
