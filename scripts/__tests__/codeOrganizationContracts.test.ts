@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 
 const root = path.resolve(__dirname, '../..');
 const srcRoot = path.join(root, 'src');
