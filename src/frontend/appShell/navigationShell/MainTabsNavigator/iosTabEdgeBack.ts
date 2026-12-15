@@ -110,26 +110,3 @@ export function resolveIosTabEdgeBack({
 
   return { kind: 'disabled' };
 }
-
-/**
- * Orders visited routes hosted inside the `more` tab's ScreenContainer so `more` is always first
- * (beneath unpinned module screens in UIKit subview order) without reordering mounted children.
- */
-export function orderMoreContainerRoutes<TRoute extends { key: string; name: string }>(
-  routes: readonly TRoute[],
-  moreStackRoute: string,
-  dockStackRoutes: ReadonlySet<string>,
-  visitedKeys: ReadonlySet<string>,
-): TRoute[] {
-  const moreRoutes: TRoute[] = [];
-  const unpinnedRoutes: TRoute[] = [];
-  for (const route of routes) {
-    if (!visitedKeys.has(route.key)) continue;
-    if (route.name === moreStackRoute) {
-      moreRoutes.push(route);
-    } else if (!dockStackRoutes.has(route.name)) {
-      unpinnedRoutes.push(route);
-    }
-  }
-  return [...moreRoutes, ...unpinnedRoutes];
-}

@@ -1,4 +1,4 @@
-import { orderMoreContainerRoutes, resolveIosTabEdgeBack } from '../iosTabEdgeBack';
+import { resolveIosTabEdgeBack } from '../iosTabEdgeBack';
 
 const dockStackRoutes = new Set(['(chat)', 'agents', 'more']);
 
@@ -208,13 +208,5 @@ describe('resolveIosTabEdgeBack', () => {
       visitedKeys: new Set(['chat-key', 'plugins-key']),
     });
     expect(wideRailUnpinned).toEqual({ kind: 'disabled' });
-  });
-});
-
-describe('orderMoreContainerRoutes', () => {
-  it('places More before visited unpinned routes so More paints beneath sliding modules', () => {
-    const visitedKeys = new Set(['chat-key', 'plugins-key', 'skills-key', 'more-key']);
-    const ordered = orderMoreContainerRoutes(baseRoutes, 'more', dockStackRoutes, visitedKeys);
-    expect(ordered.map((r) => r.name)).toEqual(['more', 'plugins', 'skills']);
   });
 });
