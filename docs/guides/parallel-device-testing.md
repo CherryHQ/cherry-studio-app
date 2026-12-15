@@ -117,9 +117,9 @@ omission; scenarios testing those images require the actual assets.
 
 | Excluded data | Baseline behavior |
 | --- | --- |
-| `agent_session`, `agent_session_message` | No inherited conversations/messages |
-| `file_entry`, library files, and attachments | Empty file library |
-| `painting` and its input/output files | No inherited image-generation history |
+| `agent_session`, [`agent_session_message`, `agent_session_message_part` and `agent_session_tool_output`](../../src/backend/data/db/schemas/agentSessionMessage.ts) | No inherited conversations or message content |
+| `file_entry`, [`library_file` and `file_folder`](../../src/backend/data/db/schemas/fileLibrary.ts), and attachments | Empty file library |
+| [`creation_board`](../../src/backend/data/db/schemas/creationBoard.ts), [`creation`](../../src/backend/data/db/schemas/creation.ts) and their input/output files | No inherited generation history |
 | `job`, `ai_usage_record` | No inherited queued/running work or invocation history |
 | Source migration journal, `app_state`, FTS indexes, and caches | Target owns its migration/seed journals, indexes, and runtime state |
 
