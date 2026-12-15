@@ -1,4 +1,4 @@
-export type McpFunctionCallToolNameParts = {
+type McpFunctionCallToolNameParts = {
   serverPart: string;
   toolPart: string;
 };

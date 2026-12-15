@@ -40,17 +40,12 @@ const jestAliasExemptions = new Set([
 const frozenUniversalFiles = new Set([
   'ai/paintingGenerateError.ts',
   'ai/reasoning.ts',
-  'ai/tools/mcpResult.ts',
-  'ai/tools/mcpToolName.ts',
   'data/types/aiUsageRecord.ts',
   'data/types/model.ts',
   'data/types/provider.ts',
   'types/aiSdk.ts',
-  'utils/conversationTitle.ts',
   'utils/fnv1a.ts',
-  'utils/keywordSearch.ts',
   'utils/model.ts',
-  'utils/text.ts',
   'utils/url.ts',
 ]);
 

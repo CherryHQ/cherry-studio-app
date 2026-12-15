@@ -1,10 +1,4 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
-import {
-  type NormalizedMcpContent,
-  type NormalizedMcpResult,
-  normalizeMcpResult,
-} from '@cherrystudio/universal/ai/tools/mcpResult';
-import { parseFunctionCallToolName } from '@cherrystudio/universal/ai/tools/mcpToolName';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -21,6 +15,12 @@ import {
 
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { McpResourceLink } from './McpResourceLink';
+import {
+  type NormalizedMcpContent,
+  type NormalizedMcpResult,
+  normalizeMcpResult,
+} from './mcpResult';
+import { parseFunctionCallToolName } from './mcpToolName';
 import {
   getToolDisplayState,
   getToolName,

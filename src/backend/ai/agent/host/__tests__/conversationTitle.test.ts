@@ -2,7 +2,6 @@ import {
   buildFirstUserMessageTitle,
   normalizeConversationTitle,
   sanitizeConversationTitle,
-  truncateFirstUserMessageTitleSource,
 } from '../conversationTitle';
 
 describe('conversationTitle', () => {
@@ -19,7 +18,7 @@ describe('conversationTitle', () => {
   });
 
   it('truncates without leaving a lone surrogate', () => {
-    const source = truncateFirstUserMessageTitleSource(`${'字'.repeat(49)}😀${'文'.repeat(20)}`);
+    const source = buildFirstUserMessageTitle(`${'字'.repeat(49)}😀${'文'.repeat(20)}`);
     const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
     expect(loneSurrogate.test(source)).toBe(false);
     expect(source).toBe('字'.repeat(49));
