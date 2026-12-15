@@ -55,6 +55,7 @@ import {
 } from './components/ChatWorkspace';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
+import { ChatContinuationContext } from './context/ChatContinuationContext';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
 import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
@@ -71,6 +72,7 @@ import {
 } from './runtime';
 import { resolveMessageModel, toAgentMessageDisplayParts } from './runtime/agentMessageProjection';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/ChatShareControls';
+import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import type { ChatShareTarget } from './share/chatShareTarget';
 
@@ -105,13 +107,39 @@ function ChatRouteContent() {
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
 function ChatComposerDropArea({
   children,
+  controls,
   enabled,
+  hidden,
 }: {
   children: React.ReactNode;
+  controls: ReturnType<typeof useAgentChatControls>;
   enabled: boolean;
+  hidden: boolean;
 }) {
   const { editing } = useChatEditing();
-  return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
+  const selecting = useIsChatShareSelecting();
+  const { canSend, isBusy, isApprovalPending, pendingSend, composer, sendMessage } = controls;
+  const busy = canSend === false || isBusy || isApprovalPending || !!pendingSend;
+  const continuation = useMemo(
+    () => ({
+      busy,
+      async send(text: string) {
+        // Another card or the composer may have submitted before React commits the busy flag.
+        if (busy || composer.submission.get()?.isSubmitting) throw new Error('Chat is busy');
+        await sendMessage({ parts: [{ type: 'text', text }] });
+      },
+    }),
+    [busy, composer, sendMessage],
+  );
+  return (
+    <ComposerDropArea enabled={enabled && !editing}>
+      <ChatContinuationContext
+        value={enabled && !editing && !selecting && !hidden ? continuation : undefined}
+      >
+        {children}
+      </ChatContinuationContext>
+    </ComposerDropArea>
+  );
 }
 
 function ChatScreenFocusObserver({
@@ -141,6 +169,7 @@ function ResolvedChatContent({
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
+  const [composerHidden, setComposerHidden] = useState(false);
   const [focusSource] = useState(() => createComposerValue(false));
   const [subscriptionModelSource] = useState(() =>
     createComposerValue<ChatSubscriptionModelChoice | undefined>(undefined),
@@ -456,7 +485,11 @@ function ResolvedChatContent({
               <PolicyScope policy={agentPolicy(agent.agent)}>
                 {/* A drop without a composer could import files with nothing to attach
                 them to, so the area refuses sessions in preview and error states. */}
-                <ChatComposerDropArea enabled={hasComposer}>
+                <ChatComposerDropArea
+                  controls={controls}
+                  enabled={hasComposer}
+                  hidden={composerHidden}
+                >
                   {!isPreview && sessionId && session.data && !session.error ? (
                     <InterruptedSessionTracker
                       sessionId={sessionId}
@@ -543,6 +576,7 @@ function ResolvedChatContent({
                   {hasComposer ? (
                     <ChatShareComposerGuard>
                       <LocalInteractionHost
+                        onComposerHiddenChange={setComposerHidden}
                         composerDockProps={composerDockProps}
                         sessionId={sessionId}
                         snapshot={interactionSnapshot}

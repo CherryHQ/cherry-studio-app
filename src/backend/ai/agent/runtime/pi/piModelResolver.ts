@@ -29,7 +29,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
-import { modelService } from '@/backend/data/services/ModelService';
+import { modelService, type ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
@@ -68,7 +68,7 @@ import { withPiApiKeyFallback } from './piApiKeyFallback';
 import { withPiDeepseekDsml } from './piDeepseekDsml';
 import { withPiDeepseekFiles } from './piDeepseekFiles';
 import { requirePiLanguageBinding, resolvePiLanguageBinding } from './piLanguageBinding';
-import type { PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
+import type { PiModelLimitSource, PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
 import { assertPiNonStreamingSupported } from './piNonStreamingFetch';
 import {
   endpointForPiApi,
@@ -76,7 +76,11 @@ import {
   resolveOAuthPiModel,
   type ResolvedPiOAuth,
 } from './piOAuthModels';
-import { resolvePiOutputReservation } from './piOutputReservation';
+import {
+  DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS,
+  positiveTokenCount,
+  resolvePiOutputPolicy,
+} from './piOutputReservation';
 import type { ReadPiResponsesPdf } from './piResponsesFiles';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
@@ -150,14 +154,22 @@ export function createPiModelResolver(
       return (await resolveConfiguredPiModel(runtimeModel)).preflight;
     },
     async nativeWebTools(runtimeModel, runtimeOptions) {
-      const { adapter, connection, model, preflight, provider } =
+      const { adapter, connection, limitSources, model, preflight, provider } =
         await resolveConfiguredPiModel(runtimeModel);
       const oauth = await accounts?.resolveAuth(provider);
       if (oauth && !OFFICIAL_API_ACCOUNTS.has(oauth.id)) return NO_NATIVE_WEB_TOOLS;
+      const policy = resolvePiOutputPolicy({
+        api: adapter.api,
+        configuredMaxOutputTokens: preflight.configuredMaxOutputTokens,
+        maxOutputTokensSource: limitSources.maxOutputTokens,
+        configuredContextWindow: preflight.configuredContextWindow,
+        requestedMaxTokens: runtimeOptions.maxOutputTokens,
+        isOpenRouter: isOpenRouterConnection(provider, connection.baseUrl),
+      });
       return resolveNativeWebTools({
         adapter,
         connection,
-        maxTokens: runtimeOptions.maxOutputTokens ?? preflight.maxOutputTokens,
+        maxTokens: policy.mode === 'limit' ? policy.maxTokens : undefined,
         model,
         provider,
         runtimeOptions,
@@ -175,6 +187,7 @@ export function createPiModelResolver(
         adapter: configuredAdapter,
         connection,
         isDevMock,
+        limitSources,
         model,
         preflight,
         provider,
@@ -271,10 +284,7 @@ export function createPiModelResolver(
       }
 
       const modelId = connection.wireModelId;
-      const isOpenRouter =
-        provider.id === 'openrouter' ||
-        provider.presetProviderId === 'openrouter' ||
-        isProviderHost(connection.baseUrl, 'openrouter.ai');
+      const isOpenRouter = isOpenRouterConnection(provider, connection.baseUrl);
       const headers = { ...connection.headers };
       const deepseekFiles =
         provider.authType === 'api-key' &&
@@ -342,6 +352,36 @@ export function createPiModelResolver(
         !vertex && !oauth
           ? officialModelCompat(connection.baseUrl, modelId, adapter.api)
           : undefined;
+      const localMaxOutputTokens = positiveTokenCount(model.maxOutputTokens);
+      const oauthMaxOutputTokens = positiveTokenCount(oauthModel?.maxTokens);
+      const configuredMaxOutputTokens =
+        localMaxOutputTokens === undefined
+          ? oauthMaxOutputTokens
+          : oauthMaxOutputTokens === undefined
+            ? localMaxOutputTokens
+            : Math.min(localMaxOutputTokens, oauthMaxOutputTokens);
+      const maxOutputTokensSource: PiModelLimitSource =
+        configuredMaxOutputTokens === undefined
+          ? 'unknown'
+          : localMaxOutputTokens !== undefined &&
+              (oauthMaxOutputTokens === undefined ||
+                localMaxOutputTokens <= oauthMaxOutputTokens) &&
+              limitSources.maxOutputTokens === 'configured'
+            ? 'configured'
+            : 'catalog';
+      const localContextWindow = positiveTokenCount(model.contextWindow);
+      const oauthContextWindow = positiveTokenCount(oauthModel?.contextWindow);
+      const configuredContextWindow = oauthContextWindow ?? localContextWindow;
+      const contextWindowSource: PiModelLimitSource =
+        oauthContextWindow !== undefined
+          ? 'catalog'
+          : localContextWindow !== undefined
+            ? limitSources.contextWindow
+            : 'unknown';
+      const fallbackPiMaxTokens =
+        adapter.api === 'anthropic-messages'
+          ? DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS
+          : preflight.maxOutputTokens;
       const configuredPiModel: PiModel<SupportedPiApi> = {
         api: adapter.api,
         baseUrl: adapter.formatBaseUrl(
@@ -403,7 +443,7 @@ export function createPiModelResolver(
         headers,
         id: vertex ? modelId.replace(/^(?:google|anthropic)\//, '') : modelId,
         input: preflight.inputModalities,
-        maxTokens: preflight.maxOutputTokens,
+        maxTokens: configuredMaxOutputTokens ?? fallbackPiMaxTokens,
         name: model.name,
         provider: oauth?.id ?? provider.id,
         reasoning: invocationModel.reasoning !== undefined,
@@ -422,7 +462,7 @@ export function createPiModelResolver(
               : {}),
             baseUrl: oauth?.auth.baseUrl ?? oauthModel.baseUrl,
             headers,
-            maxTokens: Math.min(preflight.maxOutputTokens, oauthModel.maxTokens),
+            maxTokens: configuredMaxOutputTokens ?? oauthModel.maxTokens,
           }
         : configuredPiModel;
       if (!shouldStream && piModel.api === 'openai-completions') {
@@ -430,12 +470,22 @@ export function createPiModelResolver(
         // in that case; a provided finish reason still takes precedence.
         piModel.compat = { ...piModel.compat, supportsFinishReason: false };
       }
-      // Keep capability metadata intact while bounding the default request reservation.
-      const outputReservation = resolvePiOutputReservation(
-        piModel.maxTokens,
-        piModel.contextWindow,
-        runtimeOptions.maxOutputTokens,
-      );
+      const outputLimits = {
+        configuredContextWindow,
+        contextWindowSource,
+        configuredMaxOutputTokens,
+        maxOutputTokensSource,
+        isOpenRouter,
+        defaultRequestedMaxTokens: positiveTokenCount(runtimeOptions.maxOutputTokens),
+      };
+      const defaultOutputPolicy = resolvePiOutputPolicy({
+        api: adapter.api,
+        configuredMaxOutputTokens,
+        maxOutputTokensSource,
+        configuredContextWindow,
+        requestedMaxTokens: runtimeOptions.maxOutputTokens,
+        isOpenRouter,
+      });
       const serviceTier = resolvePiServiceTier(
         provider,
         model,
@@ -465,7 +515,10 @@ export function createPiModelResolver(
             : expoFetch) as unknown as FetchFunction,
         headers,
         maxRetries: 0,
-        maxTokens: oauth ? Math.min(outputReservation, piModel.maxTokens) : outputReservation,
+        ...(defaultOutputPolicy.mode === 'limit'
+          ? { maxTokens: defaultOutputPolicy.maxTokens }
+          : {}),
+        outputLimits,
         ...serviceTier,
         providerId: provider.presetProviderId ?? provider.id,
         ...(supportsPiInlinePdf(adapter.api, model)
@@ -586,6 +639,11 @@ export function createPiModelResolver(
       return {
         defaultThinkingLevel: resolveDefaultThinkingLevel(invocationModel),
         maxInputTokens: model.maxInputTokens,
+        configuredContextWindow,
+        contextWindowSource,
+        configuredMaxOutputTokens,
+        maxOutputTokensSource,
+        isOpenRouter,
         model: piModel,
         redactionValues: [
           ...(vertex ? [vertex.accessToken, `Bearer ${vertex.accessToken}`] : []),
@@ -608,7 +666,8 @@ export function createPiModelResolver(
             : resolveNativeWebTools({
                 adapter,
                 connection,
-                maxTokens: streamBinding.maxTokens ?? piModel.maxTokens,
+                maxTokens:
+                  defaultOutputPolicy.mode === 'limit' ? defaultOutputPolicy.maxTokens : undefined,
                 model,
                 provider,
                 runtimeOptions,
@@ -682,7 +741,7 @@ function resolveNativeWebTools({
 }: {
   adapter: PiApiAdapter;
   connection: ReturnType<typeof resolveProviderConnection>;
-  maxTokens: number;
+  maxTokens: number | undefined;
   model: Model;
   provider: Provider;
   runtimeOptions: RuntimeOptions;
@@ -852,10 +911,20 @@ function resolveWebDialect(
 
 async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
   const uniqueModelId = createUniqueModelId(runtimeModel.providerId, runtimeModel.modelId);
-  const [provider, model] = await Promise.all([
+  const [provider, stored] = await Promise.all([
     providerService.getByProviderId(runtimeModel.providerId),
-    modelService.getById(uniqueModelId),
+    typeof modelService.getResolvedById === 'function'
+      ? modelService.getResolvedById(uniqueModelId)
+      : modelService.getById(uniqueModelId).then((model) =>
+          model
+            ? {
+                model,
+                limitSources: fallbackLimitSources(model),
+              }
+            : null,
+        ),
   ]);
+  const model = stored?.model;
   const isDevMock = provider.id === DEV_MOCK_PROVIDER_ID;
   if (!model || (isDevMock && !isDevMockProviderEnabled())) {
     throw new Error(`Model is not configured: ${uniqueModelId}`);
@@ -874,10 +943,31 @@ async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
     adapter,
     connection,
     isDevMock,
+    limitSources: stored.limitSources,
     model,
     preflight: toPiModelPreflight(model, adapter.api),
     provider,
   };
+}
+
+function fallbackLimitSources(model: Model): ResolvedModelLimitSources {
+  const classify = (value: number | undefined): PiModelLimitSource => {
+    if (positiveTokenCount(value) === undefined) return 'unknown';
+    if (model.providerId === CLOUD_PROVIDER_ID || model.presetModelId) return 'catalog';
+    return 'configured';
+  };
+  return {
+    contextWindow: classify(model.contextWindow),
+    maxOutputTokens: classify(model.maxOutputTokens),
+  };
+}
+
+function isOpenRouterConnection(provider: Provider, baseUrl: string): boolean {
+  return (
+    provider.id === 'openrouter' ||
+    provider.presetProviderId === 'openrouter' ||
+    isProviderHost(baseUrl, 'openrouter.ai')
+  );
 }
 
 function supportsPiInlinePdf(api: SupportedPiApi | undefined, model: Model): boolean {
@@ -889,8 +979,10 @@ function supportsPiInlinePdf(api: SupportedPiApi | undefined, model: Model): boo
 }
 
 export function toPiModelPreflight(model: Model, api?: SupportedPiApi): RuntimeModelPreflight {
-  const contextWindow = model.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW;
-  const maxOutputTokens = model.maxOutputTokens ?? DEFAULT_MODEL_MAX_OUTPUT_TOKENS;
+  const configuredContextWindow = positiveTokenCount(model.contextWindow);
+  const configuredMaxOutputTokens = positiveTokenCount(model.maxOutputTokens);
+  const contextWindow = configuredContextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW;
+  const maxOutputTokens = configuredMaxOutputTokens ?? DEFAULT_MODEL_MAX_OUTPUT_TOKENS;
   // These are model limits; the Runtime budgets input and output together for each request.
   const maxInputTokens = Math.max(
     0,
@@ -899,11 +991,13 @@ export function toPiModelPreflight(model: Model, api?: SupportedPiApi): RuntimeM
 
   return {
     contextWindow,
+    ...(configuredContextWindow !== undefined ? { configuredContextWindow } : {}),
     inputModalities: model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
       ? ['text', 'image']
       : ['text'],
     maxInputTokens,
     maxOutputTokens,
+    ...(configuredMaxOutputTokens !== undefined ? { configuredMaxOutputTokens } : {}),
     ...(supportsPiInlinePdf(api, model) ? { supportsInlinePdf: true } : {}),
     supportsTools: model.capabilities.includes(MODEL_CAPABILITY.FUNCTION_CALL),
   };

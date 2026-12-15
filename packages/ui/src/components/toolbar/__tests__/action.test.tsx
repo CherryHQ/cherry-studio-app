@@ -1,10 +1,13 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { InlineHeaderActionGroup } from '../action';
+
 jest.mock('../../tactile-pressable', () => ({
   TactilePressable: jest.requireActual('react-native').Pressable,
 }));
 jest.mock('../../menu', () => ({ ActionMenu: () => null }));
+jest.mock('../../surface', () => ({ Surface: 'Surface' }));
+
 describe('InlineHeaderActionGroup', () => {
   let renderer: ReactTestRenderer | undefined;
 
@@ -40,13 +43,17 @@ describe('InlineHeaderActionGroup', () => {
     });
 
     const group = renderer!.root.findByProps({ className: 'relative flex-row items-center' });
-    const surface = group.findByProps({ pointerEvents: 'none' });
+    const surfaceContainer = group.findByProps({ pointerEvents: 'none' });
+    const surface = surfaceContainer.findByType('Surface' as never);
     const actions = renderer!.root.findAll(
       (node) => typeof node.type === 'string' && node.props.accessibilityRole === 'button',
     );
 
-    expect(surface.props.className).toContain('absolute inset-1.5');
-    expect(surface.props.className).toContain('bg-card shadow-xs');
+    expect(surfaceContainer.props.className).toContain('absolute inset-1.5');
+    expect(surface.props).toMatchObject({
+      className: 'shadow-xs',
+      shape: 'pill',
+    });
     expect(actions).toHaveLength(2);
     actions.forEach((action) => {
       expect(action.props.className.split(' ')).toContain('size-12');

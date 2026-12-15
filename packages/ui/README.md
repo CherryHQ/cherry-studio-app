@@ -660,12 +660,16 @@ untinted Liquid Glass on supported iOS versions and a 95% opaque card fill with 
 Raw fallback classes, numeric radii, tint colors, and styles are private implementation details for
 package components that need dynamic or animated geometry.
 
-`ProgressiveBlur` renders an edge-anchored (`top` or `bottom`) translucent blur fade over scrolling
-content. On iOS it stacks overlapping `BlurView` bands without offscreen masking so
-`UIVisualEffectView` keeps sampling live backdrops; on Android it wraps one `BlurView` (sampling a
-caller-owned `BlurTargetView`) inside a directional `MaskedView` gradient mask (`solidFraction`
-defaults to `0.62`, mirrored for `edge="bottom"`). Callers can tune `iosBands`,
-`androidIntensity`, and `androidBlurReductionFactor` without re-implementing platform blur adapters.
+`ProgressiveBlur` provides edge-anchored (`top` or `bottom`) progressive optical blur backed by
+the local `@cherrystudio/liquid-material` native module (`ProgressiveBlur.Scope`,
+`ProgressiveBlur.Target`, `ProgressiveBlur.EdgeContainer`, and `useProgressiveBlurRescan`). On
+iOS 26+ it uses Apple's official UIKit `UIScrollEdgeEffect` (`.soft`),
+`UIViewController.setContentScrollView(_:for:.top)`, and `UIScrollEdgeElementContainerInteraction`
+with zero synthetic stacked `BlurView` overlays, falling back to a clean six-stop semantic surface
+gradient on iOS < 26. On Android API 31+, `ProgressiveBlur.Target` records the scrolling subtree
+into one hardware `RenderNode` DisplayList shared by both `ProgressiveBlur` (`LiquidEdgeBlurView`
+with dual-radius GPU `RenderEffect` + AGSL `smoothstep` masking on API 33+) and sibling floating
+`Surface` pills/buttons (`LiquidGlassSurfaceView` with SDF refraction and neutral specular rim).
 
 `ScrollToBottomButton` is a localized floating control for scrollable surfaces with a measured
 bottom accessory. It owns the CherryUI surface, position, and visibility motion; the caller owns
@@ -1598,9 +1602,11 @@ content errors, data consistency and navigation to unloaded targets.
 
 Use `MessageBubble` for right-aligned input with optional attachments and notices. The
 `Group` slot draws a continuation edge without dimming its content. `MessageAuthor` allows
-the name to wrap and hides a secondary label before clipping the name. `MessageFooter` only
-fades actions into the same row when it settles. Translation stays mounted through selection.
-Use `MessageActions` for a compact toolbar, `MorphSlot centered` for changing glyphs,
+the name to wrap and hides a secondary label before clipping the name. `MessageFooter` keeps
+actions and usage on a single non-wrapping row and only fades actions into the same row when it
+settles; `MessageFooter.Usage` fits ordered summary candidates into the remaining width and falls
+back to an info icon when space is tight or no summary exists. Translation stays mounted through
+selection. Use `MessageActions` for a compact toolbar, `MorphSlot centered` for changing glyphs,
 `MessageQuote` for a linked excerpt and its `Highlight` at the destination.
 `PageControls` takes translated labels, a readable position and available navigation callbacks.
 

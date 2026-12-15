@@ -41,10 +41,15 @@ Missing measurements stay unavailable, while an image call without token fields 
 reported language usage. Total throughput includes tool execution and approval waits and is not
 labelled as model generation speed.
 
-The usage summary aligns to the right of the footer, separate from the message actions on the left.
-It uses plain secondary text with a middle dot between tokens and elapsed time, without a persistent
-surface, border, or extra icon. Token counts use a locale-independent compact number with its unit,
-such as `27k Tokens`. The entire summary remains tappable.
+The usage summary stays on the same single line as the message actions, right-aligned in the
+remaining footer space so rows never wrap onto a second line. When both tokens and elapsed time are
+known, it shows compact plain secondary text with a middle dot (`27k · 12.4s`), matching the toolbar
+manager preview; when only tokens are known it keeps the unit (`27k Tokens`). As the remaining width
+shrinks on narrow screens, long locales, or larger font sizes, `MessageFooter.Usage` steps down
+semantically rather than truncating mid-word (`27k · 1m 32s` -> `27k Tokens` -> `27k` -> an info
+icon button), and falls back directly to the info icon when neither summary metric is present. The
+full spoken summary stays on `accessibilityLabel`, and tapping the summary or icon always opens the
+full usage detail sheet.
 
 The detail sheet composes shared `AiUsageDetail` from `@/frontend/components/AiUsageDetail`, also used
 by individual calls on the usage page. Its shared presentation retains localized exact counts; the

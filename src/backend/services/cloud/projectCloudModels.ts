@@ -91,8 +91,8 @@ export async function projectCloudModels(
       name: model.display_name,
       capabilities,
       capabilitiesExplicit: true,
-      contextWindow: model.context_window,
-      maxOutputTokens: model.max_output_tokens,
+      contextWindow: model.context_window ?? null,
+      maxOutputTokens: model.max_output_tokens ?? null,
       endpointTypes: [model.endpoint_type],
       supportsStreaming: true,
       reasoning:

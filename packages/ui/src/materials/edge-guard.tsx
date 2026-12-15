@@ -1,64 +1,45 @@
 import { Platform, StyleSheet, View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { ProgressiveBlur, type ProgressiveBlurProps } from '../components/progressive-blur';
+import { ProgressiveBlur } from '../components/progressive-blur';
 import { useThemeColor } from '../utils/use-theme-color';
 import { EdgeScrim } from './edge-scrim';
 import { getSidebarSurface } from './sidebar-surface';
-const LEGACY_HEADER_BLUR_BANDS = [{ ratio: 1, intensity: 16 }] as const;
-const CONTROLS_BLUR_BANDS = [
-  { ratio: 1, intensity: 1 },
-  { ratio: 0.72, intensity: 3 },
-  { ratio: 0.46, intensity: 6 },
-  { ratio: 0.22, intensity: 9 },
-] as const;
 
 /**
  * Systems without the native toolbar's shared glass surface need this fallback.
- * Keep the native toolbar items, with a thin blur and a fading tint behind them so
- * the header remains legible while the message list can still scroll beneath it.
+ * On iOS < 26, `ProgressiveBlur` renders a clean semantic eased gradient (zero synthetic
+ * `BlurView` overlays) so the transparent native toolbar stays legible over scrolling content.
  */
 function Toolbar() {
-  const { backgroundColor: cardTint } = useResolveClassNames('bg-card/70');
-  const { backgroundColor: cardClear } = useResolveClassNames('bg-card/0');
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <ProgressiveBlur edge="top" iosBands={LEGACY_HEADER_BLUR_BANDS} />
-      <EdgeScrim
-        colors={[cardTint ?? 'transparent', cardTint ?? 'transparent', cardClear ?? 'transparent']}
-        locations={[0, 0.62, 1]}
-        pointerEvents="none"
-        style={StyleSheet.absoluteFill}
+      <ProgressiveBlur
+        edge="top"
+        surface="chat-background"
+        testID="chat-header-frosted-backdrop"
+        tintStrength="regular"
       />
     </View>
   );
 }
 
-function Controls({
-  blurTarget,
-  height,
-}: {
-  blurTarget: ProgressiveBlurProps['blurTarget'];
-  height: number;
-}) {
+/**
+ * Edge guard behind floating preview controls inside a `ProgressiveBlur.Scope`.
+ * On iOS 26+, `ProgressiveBlur` yields to `ProgressiveBlur.EdgeContainer`'s native UIKit
+ * `UIScrollEdgeEffect`; on Android API 31+, it renders GPU `LiquidEdgeBlurView`; on older OS
+ * versions, it renders a clean semantic eased surface gradient.
+ */
+function Controls({ height }: { height: number }) {
   const { theme } = useUniwind();
-  const surface = useThemeColor(theme === 'dark' ? 'popover' : 'background');
-  const { backgroundColor: clearSurface } = useResolveClassNames(
-    theme === 'dark' ? 'bg-popover/0' : 'bg-background/0',
-  );
+  const edgeSurface = theme === 'dark' ? 'popover' : 'background';
 
   return (
     <View
       pointerEvents="none"
       style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height }}
     >
-      <ProgressiveBlur blurTarget={blurTarget} edge="bottom" iosBands={CONTROLS_BLUR_BANDS} />
-      <EdgeScrim
-        colors={[clearSurface ?? 'transparent', surface, surface]}
-        locations={[0, 0.72, 1]}
-        pointerEvents="auto"
-        style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
-      />
+      <ProgressiveBlur edge="bottom" surface={edgeSurface} tintStrength="subtle" />
     </View>
   );
 }

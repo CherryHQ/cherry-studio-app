@@ -1,4 +1,8 @@
-import { Transcript, useComposerExpansion } from '@cherrystudio/ui/components';
+import {
+  Transcript,
+  useComposerExpansion,
+  useProgressiveBlurRescan,
+} from '@cherrystudio/ui/components';
 import { useTranscriptInsets, useHeaderInset } from '@cherrystudio/ui/layout';
 import { TranscriptEdges } from '@cherrystudio/ui/materials';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -57,6 +61,7 @@ export function ChatTranscript({
 }: ChatTranscriptProps) {
   const { t } = useTranslation();
   const composer = useComposerExpansion();
+  const rescanBackdrop = useProgressiveBlurRescan(list.dataKey);
   const composerPresentation = useOptionalComposerPresentationSignals();
   const listRef = useRef<MessageListHandle>(null);
   const scrollToMessage = useCallback(
@@ -69,21 +74,16 @@ export function ChatTranscript({
   const dockLift = composer?.meta.dockLift;
   const reportedHeaderHeight = useHeaderInset(useHeaderHeight(), 'overlay');
   const speechInset = useSpeechPlaybackInset();
-  const {
-    scrollProgress,
-    statusBarInset,
-    bottomAccessoryHeight,
-    visualBottomAccessoryHeight,
-    contentTopInset,
-  } = useTranscriptInsets({
-    reportedHeaderHeight,
-    topInsetOverride,
-    speechInset,
-    selectionFooterHeight: isSelecting ? selectionFooterHeight : undefined,
-    composerInset: composer?.meta.contentInset,
-    liveDockHeight,
-    dockLift,
-  });
+  const { scrollProgress, bottomAccessoryHeight, visualBottomAccessoryHeight, contentTopInset } =
+    useTranscriptInsets({
+      reportedHeaderHeight,
+      topInsetOverride,
+      speechInset,
+      selectionFooterHeight: isSelecting ? selectionFooterHeight : undefined,
+      composerInset: composer?.meta.contentInset,
+      liveDockHeight,
+      dockLift,
+    });
   const { isCoverVisible, markListLoaded } = useMessageListInitialRenderGate({
     renderGateKey: list.dataKey,
     requiresInitialHistoryLayout: requiresInitialLayout,
@@ -133,17 +133,15 @@ export function ChatTranscript({
           scrollProgress={scrollProgress}
           onReady={() => {
             markListLoaded();
+            rescanBackdrop();
             onReady?.();
           }}
         />
       </ChatShareDragSelection>
       {surface === 'default' && !composer?.state.isPresented ? (
         <TranscriptEdges
-          topTestID="chat-transcript-top-scrim"
           bottomTestID="chat-transcript-bottom-scrim"
           bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
-          contentTopInset={contentTopInset}
-          statusBarInset={statusBarInset}
         />
       ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (

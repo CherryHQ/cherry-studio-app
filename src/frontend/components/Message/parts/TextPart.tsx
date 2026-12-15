@@ -5,7 +5,7 @@ import {
   InlineMention,
 } from '@cherrystudio/ui/components';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
-import { useState } from 'react';
+import { use, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import pluginInlineIcons from '@/assets/plugins/inline-icons.json';
@@ -17,12 +17,14 @@ import type { MessageQuote } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import { MessageBlockContext } from './MessageBlockContext';
 import type { MessagePartRenderMode } from './MessageParts';
 import { PartMarkdown } from './PartMarkdown';
 import { splitTextReferences } from './textReferences';
 
 type TextPartProps = {
   isStreaming: boolean;
+  answerKey?: string;
   /** Offers the host's selection action on this text; absent outside a message body. */
   messageId?: string;
   part: Extract<CherryMessagePart, { type: 'text' }>;
@@ -130,12 +132,18 @@ function InlineQuoteReference({
 }
 
 export function TextPart({
+  answerKey,
   isStreaming,
   messageId,
   part,
   renderMode = 'markdown',
   resolvedText,
 }: TextPartProps) {
+  const getBlocks = use(MessageBlockContext);
+  const blocks = useMemo(
+    () => (messageId && answerKey && getBlocks ? getBlocks(messageId, answerKey) : undefined),
+    [getBlocks, answerKey, messageId],
+  );
   if (renderMode === 'plainText') {
     const text = resolvedText?.plainText ?? part.text;
     const meta = readCherryMeta(part);
@@ -160,6 +168,7 @@ export function TextPart({
 
   return (
     <PartMarkdown
+      blocks={blocks}
       isStreaming={isStreaming}
       markdown={resolvedText?.markdown ?? part.text}
       messageId={messageId}

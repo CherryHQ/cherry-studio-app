@@ -140,7 +140,7 @@ export function readPiCompactionFailure(detail: unknown): RuntimeError | undefin
 
 type ModelLimits = Pick<
   RuntimeModelPreflight,
-  'contextWindow' | 'maxInputTokens' | 'maxOutputTokens'
+  'contextWindow' | 'maxInputTokens' | 'maxOutputTokens' | 'configuredMaxOutputTokens'
 >;
 
 export function resolvePiCompactionPolicy(
@@ -194,12 +194,17 @@ export async function summarizePiCompaction(
 ): Promise<string> {
   signal.throwIfAborted();
   const inputLimit = Math.min(limits.contextWindow, limits.maxInputTokens);
-  // The summary must also fit as the prefix of the next chunk.
-  const maxTokens = Math.min(
-    limits.maxOutputTokens,
+  const summaryBudget = Math.min(
     resolveCompressionOutputTokens(limits.contextWindow),
     Math.max(1, Math.floor(inputLimit / 4)),
   );
+  // The summary must also fit as the prefix of the next chunk.
+  const modelOutputCeiling =
+    'configuredMaxOutputTokens' in limits
+      ? limits.configuredMaxOutputTokens
+      : limits.maxOutputTokens;
+  const maxTokens =
+    modelOutputCeiling !== undefined ? Math.min(modelOutputCeiling, summaryBudget) : summaryBudget;
   const payloadMaxInputTokens =
     maxPayloadBytes > 0
       ? Math.max(

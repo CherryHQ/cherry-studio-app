@@ -7,8 +7,8 @@ import { useThemeColor } from '../utils/use-theme-color';
 import { EdgeScrim } from './edge-scrim';
 import { supportsLiquidGlass } from './glass-capability';
 
-const TOP_SCRIM_GRADIENT_START = { x: 0.5, y: 0 } as const;
-const TOP_SCRIM_GRADIENT_END = { x: 0.5, y: 1 } as const;
+const GRADIENT_START = { x: 0.5, y: 0 } as const;
+const GRADIENT_END = { x: 0.5, y: 1 } as const;
 const TOP_SCRIM_FADE_TAIL = 18;
 const BOTTOM_COMPOSER_TOP_OVERLAP = 8;
 
@@ -17,21 +17,28 @@ export type TranscriptEdgesProps = {
   bottomTestID?: string;
   /** Height of the floating bottom composer/tab chrome; undefined hides the bottom guard. */
   bottomAccessoryHeight?: SharedValue<number>;
-  /** Full top header inset (status bar + floating header row). */
-  contentTopInset: number;
+  /**
+   * Optional full top header inset (status bar + floating header row). Omit when the header
+   * owns the top optical edge directly (such as `Toolbar.Overlay` + `ProgressiveBlur`).
+   */
+  contentTopInset?: number;
   /** Status bar safe-area inset so scrolled content stays solid behind status text. */
-  statusBarInset: number;
+  statusBarInset?: number;
 };
 
 /**
  * Theme-aware top and bottom scrims over the scrolling transcript so content dissolves
- * cleanly behind the floating header/status bar and never bleeds through the gap
- * between the floating composer capsule and bottom tab bar.
+ * cleanly behind floating chrome and never bleeds through the gap between the floating
+ * composer capsule and bottom tab bar.
  */
 export function TranscriptEdges(props: TranscriptEdgesProps) {
   // On iOS 26+ Liquid Glass, native UIScrollEdgeEffect and floating glass chrome handle edge
   // legibility directly without synthetic gradient/progressive-blur overlays.
   if (Platform.OS === 'ios' && supportsLiquidGlass()) {
+    return null;
+  }
+  const hasTop = (props.contentTopInset ?? 0) > 0;
+  if (!hasTop && !props.bottomAccessoryHeight) {
     return null;
   }
   return <TranscriptEdgesContent {...props} />;
@@ -41,8 +48,8 @@ function TranscriptEdgesContent({
   topTestID,
   bottomTestID,
   bottomAccessoryHeight,
-  contentTopInset,
-  statusBarInset,
+  contentTopInset = 0,
+  statusBarInset = 0,
 }: TranscriptEdgesProps) {
   const background = useThemeColor('chat-background');
   const { backgroundColor: resolvedMid } = useResolveClassNames('bg-chat-background/75');
@@ -92,10 +99,10 @@ function TranscriptEdgesContent({
         >
           <EdgeScrim
             colors={topColors}
-            end={TOP_SCRIM_GRADIENT_END}
+            end={GRADIENT_END}
             locations={topLocations}
             pointerEvents="none"
-            start={TOP_SCRIM_GRADIENT_START}
+            start={GRADIENT_START}
             style={StyleSheet.absoluteFill}
           />
         </View>
@@ -110,9 +117,9 @@ function TranscriptEdgesContent({
             <View pointerEvents="none" className="h-7">
               <EdgeScrim
                 colors={bottomColors}
-                end={TOP_SCRIM_GRADIENT_END}
+                end={GRADIENT_END}
                 pointerEvents="none"
-                start={TOP_SCRIM_GRADIENT_START}
+                start={GRADIENT_START}
                 style={StyleSheet.absoluteFill}
               />
             </View>

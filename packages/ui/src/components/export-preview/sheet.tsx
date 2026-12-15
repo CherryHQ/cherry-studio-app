@@ -1,13 +1,13 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
-import { type ReactNode, useRef, useState } from 'react';
-import { ScrollView, Text, View, type LayoutChangeEvent, type ViewInstance } from 'react-native';
+import { type ReactNode, useState } from 'react';
+import { ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
-import { BlurTargetView } from '../../materials/blur-backdrop';
 import { EdgeGuard } from '../../materials/edge-guard';
 import { BottomSheet } from '../bottom-sheet';
 import { Button } from '../button';
+import { ProgressiveBlur } from '../progressive-blur';
 import { Tabs } from '../tabs';
 import { Glyph } from '../typography/glyph';
 
@@ -42,7 +42,6 @@ export function Sheet({
   saveLabel: string;
   onShare(): void;
 }) {
-  const blurTarget = useRef<ViewInstance>(null);
   const [controlsHeight, setControlsHeight] = useState(0);
   const bottomInset = formatControls ? Math.max(MIN_PREVIEW_BOTTOM_INSET, controlsHeight + 24) : 0;
   return (
@@ -78,8 +77,8 @@ export function Sheet({
       }
     >
       <ContentStack size="viewport">
-        <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
-          <View className="min-h-0 flex-1 bg-background dark:bg-popover">
+        <ProgressiveBlur.Scope>
+          <ProgressiveBlur.Target className="min-h-0 flex-1 bg-background dark:bg-popover">
             <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
             <ContentStack size="viewport" onLayout={onCaptureLayout}>
               <ScrollView
@@ -107,20 +106,26 @@ export function Sheet({
                 {children(bottomInset)}
               </View>
             </ContentStack>
-          </View>
-        </BlurTargetView>
-        {formatControls ? (
-          <>
-            <EdgeGuard.Controls height={bottomInset} blurTarget={blurTarget} />
-            <View
-              className="absolute right-0 bottom-0 left-0 pt-3 pb-3.5"
-              pointerEvents="box-none"
-              onLayout={({ nativeEvent }) => setControlsHeight(nativeEvent.layout.height)}
-            >
-              {formatControls}
-            </View>
-          </>
-        ) : null}
+          </ProgressiveBlur.Target>
+          {formatControls ? (
+            <>
+              <EdgeGuard.Controls height={bottomInset} />
+              <View
+                className="absolute right-0 bottom-0 left-0"
+                pointerEvents="box-none"
+                onLayout={({ nativeEvent }) => setControlsHeight(nativeEvent.layout.height)}
+              >
+                <ProgressiveBlur.EdgeContainer
+                  className="pt-3 pb-3.5"
+                  edge="bottom"
+                  effectStyle="soft"
+                >
+                  {formatControls}
+                </ProgressiveBlur.EdgeContainer>
+              </View>
+            </>
+          ) : null}
+        </ProgressiveBlur.Scope>
       </ContentStack>
     </BottomSheet>
   );

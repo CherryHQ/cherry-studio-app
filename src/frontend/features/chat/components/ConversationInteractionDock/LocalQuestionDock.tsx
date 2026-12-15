@@ -8,6 +8,7 @@ import {
   useUserQuestionForm,
 } from '../UserQuestionSheet/useUserQuestionForm';
 import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
+import { QuestionControl } from './QuestionControl';
 
 export type LocalQuestionDockProps = UserQuestionFormProps & {
   avoidKeyboard?: boolean;
@@ -81,6 +82,14 @@ export function LocalQuestionDock({
               />
             ))}
           </ContentStack>
+        ) : form.question.control ? (
+          <QuestionControl
+            key={form.question.id}
+            control={form.question.control}
+            form={form}
+            advance={advance}
+            actionLabel={actionLabel}
+          />
         ) : (
           <InteractionCard.Guidance
             accessibilityLabel={form.question.input?.label ?? t('chat.question.custom')}
@@ -161,7 +170,7 @@ export function LocalQuestionDock({
               testID="user-question-changes-preview"
             />
           ) : null}
-          {form.answer.skipped ? (
+          {form.answer.skipped && !form.question.control ? (
             <Typography.Caption>{t('chat.question.skipped')}</Typography.Caption>
           ) : null}
           {form.failed ? (

@@ -637,3 +637,18 @@ function makeMessage(status: MessageStatus): MessageListItem {
     status,
   };
 }
+
+test('only assistant answers expose a stable text slot while streaming IDs change', () => {
+  const pending = makeMessage('pending');
+  const renderer = render(<MessageParts message={pending} />);
+  const part = () => renderer.root.findByType('MessagePartRenderer').props;
+  expect(part().answerKey).toBe('answer:0');
+  act(() =>
+    renderer.update(
+      <MessageParts message={{ ...pending, data: { ...pending.data, partKeys: ['saved'] } }} />,
+    ),
+  );
+  expect(part().answerKey).toBe('answer:0');
+  act(() => renderer.update(<MessageParts message={{ ...pending, role: 'user' }} />));
+  expect(part().answerKey).toBeUndefined();
+});
