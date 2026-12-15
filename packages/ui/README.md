@@ -1598,9 +1598,11 @@ content errors, data consistency and navigation to unloaded targets.
 
 Use `MessageBubble` for right-aligned input with optional attachments and notices. The
 `Group` slot draws a continuation edge without dimming its content. `MessageAuthor` allows
-the name to wrap and hides a secondary label before clipping the name. `MessageFooter` only
-fades actions into the same row when it settles. Translation stays mounted through selection.
-Use `MessageActions` for a compact toolbar, `MorphSlot centered` for changing glyphs,
+the name to wrap and hides a secondary label before clipping the name. `MessageFooter` keeps
+actions and usage on a single non-wrapping row and only fades actions into the same row when it
+settles; `MessageFooter.Usage` fits ordered summary candidates into the remaining width and falls
+back to an info icon when space is tight or no summary exists. Translation stays mounted through
+selection. Use `MessageActions` for a compact toolbar, `MorphSlot centered` for changing glyphs,
 `MessageQuote` for a linked excerpt and its `Highlight` at the destination.
 `PageControls` takes translated labels, a readable position and available navigation callbacks.
 

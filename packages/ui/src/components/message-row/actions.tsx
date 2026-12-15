@@ -12,7 +12,7 @@ function UserActions({ children }: PropsWithChildren) {
 }
 function Actions({ children, testID }: PropsWithChildren<{ testID?: string }>) {
   return (
-    <View className="min-h-7 flex-row items-center gap-1" testID={testID}>
+    <View className="min-h-7 shrink-0 flex-row items-center gap-1" testID={testID}>
       {children}
     </View>
   );

@@ -4,6 +4,7 @@ import Animated from 'react-native-reanimated';
 import { ContentStack } from '../../layout/content-stack';
 import { fadeFastEnter } from '../../motion/presets';
 import { BackgroundPressExclusion } from '../background-press';
+import { MessageUsage } from './usage';
 
 type FooterProps = PropsWithChildren<{
   id: string;
@@ -14,7 +15,7 @@ type FooterProps = PropsWithChildren<{
   disclaimer?: string;
   disclaimerTestID?: string;
 }>;
-export function MessageFooter({
+function Footer({
   id,
   phase,
   actions,
@@ -43,12 +44,14 @@ export function MessageFooter({
       {phase === 'settled' ? (
         <BackgroundPressExclusion>
           <Animated.View
-            className="w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1"
+            className="min-h-7 w-full flex-row items-center gap-2"
             collapsable={false}
             entering={entering}
           >
             {actions}
-            <ContentStack size="contained">{usage}</ContentStack>
+            <ContentStack align="end" size="remaining">
+              {usage}
+            </ContentStack>
           </Animated.View>
         </BackgroundPressExclusion>
       ) : null}
@@ -66,3 +69,7 @@ export function MessageFooter({
     </>
   );
 }
+
+Footer.displayName = 'MessageFooter';
+
+export const MessageFooter = Object.assign(Footer, { Usage: MessageUsage });

@@ -94,7 +94,7 @@ function renderTeamLoading() {
 function renderTeamUsage(item: MessageListItem) {
   if (!item.modelName && !item.usage) return null;
   return (
-    <ContentStack gap="tight">
+    <ContentStack align="end" gap="tight" size="fullWidth">
       {item.modelName ? <Typography.Caption>{item.modelName}</Typography.Caption> : null}
       {item.usage ? <RemoteAssistantMessageUsage message={item} /> : null}
     </ContentStack>
