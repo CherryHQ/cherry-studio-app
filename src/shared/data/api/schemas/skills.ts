@@ -3,7 +3,6 @@ import * as z from 'zod';
 import { AgentIdSchema } from '@/shared/data/types/agent';
 import {
   type AgentSkillBinding,
-  AgentSkillBindingSchema,
   SkillIdSchema,
   type SkillListItem,
   SkillListItemSchema,
@@ -18,7 +17,6 @@ export const SKILL_SEARCH_MAX_LENGTH = 200;
  * counting, and pagination, so an empty page is a genuinely empty scope.
  */
 export const SkillSearchScopeSchema = z.enum(['library', 'agent', 'composer']);
-export type SkillSearchScope = z.infer<typeof SkillSearchScopeSchema>;
 
 export const ListSkillsQuerySchema = z
   .strictObject({
@@ -35,7 +33,6 @@ export const ListSkillsQuerySchema = z
     path: ['agentId'],
   });
 export type ListSkillsQueryParams = z.input<typeof ListSkillsQuerySchema>;
-export type ListSkillsQuery = z.output<typeof ListSkillsQuerySchema>;
 
 export const ListSkillsResponseSchema = z.strictObject({
   items: z.array(SkillListItemSchema),
@@ -64,10 +61,6 @@ export const ReplaceAgentSkillsSchema = z.strictObject({
   updates: z.array(AgentSkillUpdateSchema).max(SKILLS_MAX_LIMIT),
 });
 export type ReplaceAgentSkillsInput = z.input<typeof ReplaceAgentSkillsSchema>;
-
-export const ListAgentSkillBindingsResponseSchema = z.strictObject({
-  items: z.array(AgentSkillBindingSchema),
-});
 
 export type SkillSchemas = {
   '/skills': {
