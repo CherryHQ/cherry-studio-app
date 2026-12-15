@@ -102,6 +102,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 
 | Need | Owner |
 | --- | --- |
+| Screen-level inline search and shared sheet/embedded search rows | `InlineSearch` (prefers native iOS `Stack.SearchBar` on narrow native screens, falling back on wide windows, inline panes, embedded mode, and Android) and `SearchRow` (`@/frontend/components/InlineSearch/SearchRow` over CherryUI `Picker.Search` + `SearchField`) in `src/frontend/components/InlineSearch` |
 | Model selection and chat capability filtering | `ModelPickerDrawer` in `src/frontend/components/ModelPicker`; use its existing `chat` variant for the filter menu and capability badges |
 | Work progress and resource limits | CherryUI `ProgressBar`, `ProgressTrack` and `CapacityMeter`. Supply confirmed progress, severity and localized labels. |
 | Activity and recovery | CherryUI `ActivityDot`, `PlaybackWaveform`, `NoticeLine` and `RecoveryNotice`. Keep retry commands and data sources in the feature. |
