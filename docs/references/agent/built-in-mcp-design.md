@@ -261,8 +261,8 @@ not an installable physical-device IPA.
 | Tasks | `task_list`, `task_get`, `task_create`, `task_update`, `task_add_members` | List tasks assigned to the user; explicit member open IDs; complete/reopen the whole task |
 | Calendars | `calendar_list`, `calendar_get_primary`, `calendar_list_events`, `calendar_search_events`, `calendar_get_event`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_reply_event`, `calendar_get_freebusy`, `calendar_add_attendees` | Explicit calendar/event IDs; cancellation and personal invitation replies are separate writes; recurring instances use their own IDs |
 
-`plugins/feishu/feishuTools.ts` owns the combined policy and scope union. Each domain declaration
-owns its description, input schema, read/write classification, required scopes and fixed request
+[Feishu tool declarations](../../../src/backend/services/builtInMcp/plugins/feishu/feishuTools.ts) own
+the combined policy and scope union. Each domain declaration owns its description, input schema, read/write classification, required scopes and fixed request
 mapping. `createFeishuClient` filters discovery by the current grant and routes exact tool names.
 The hosted client initializes lazily. Its complete paginated discovery has a separate five-second
 deadline; failure preserves permitted local tools and reports a safe discovery warning. The combined

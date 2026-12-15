@@ -83,12 +83,10 @@ The Agent Data API, `Backend.agent`, and frontend surfaces share these current c
 **No persisted Runtime identity.** There is no `runtime_binding` column. Runtime ids never appear in
 protocol values or application data ([Agent Runtime](./agent-runtime.md), protocol invariant 10).
 Mobile Agent has one execution target and one engine: `local → Pi` in this mobile app. Application
-composition injects Pi directly into the Host, so there is no implementation choice to persist. The
-PC Agent Controller does not represent PC execution as a local Runtime binding or extend the
-current local execution-target value. PC Agent Sessions remain authoritative on the PC. A mobile
-adapter may map them into Agent Protocol values for the application, but it does not copy them into
-these tables as a second source of truth. Any offline cache or projection requires a separate
-versioned adapter and invalidation design.
+composition injects Pi directly into the Host, so there is no implementation choice to persist. Desktop Sessions
+stay authoritative on the desktop. The [remote read cache and command journal](../remote-access/README.md#persistence)
+have separate lifetimes and never write desktop Session history to these tables.
+
 `contextCheckpoint` does not change this decision: it is a versioned, Runtime-produced content
 artifact anchored to a durable turn, not an engine id, resumable Runtime instance, provider cursor,
 or routing choice. The Host treats its payload as opaque. Pi owns resumable task state outside

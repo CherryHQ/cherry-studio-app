@@ -110,38 +110,13 @@ New module and directory names are chosen at implementation time following
    normalized Runtime shape; each Runtime maps that shape into its own messages. Neither side
    imports the other's mapping.
 
-## PC Agent Controller Boundary
+## Desktop conversations
 
-PC Agent control does not extend the local Runtime seam across a network transport:
-
-```text
-Agent Client
-    ↕ Agent Protocol values
-Mobile PC Agent Adapter
-    ↕ transport-specific connection and PC wire DTOs/events
-PC Agent Runtime / Host
-    ├─ authoritative Agent and Session data
-    ├─ conversation execution and tool loop
-    └─ approvals, background tasks, and persistence
-```
-
-The mobile adapter owns transport requests, authentication handoff, PC error normalization,
-event/snapshot translation, ordering, replay, and conversion into the application protocol. It does
-not execute PC tools, persist a second authoritative Session, translate PC objects into
-`RuntimeTool` callbacks, or make the PC conform to Pi or mobile Runtime internals.
-
-The Agent Client consumes versioned application contracts. Local Sessions are
-served by the Mobile Agent Host; PC Sessions use the version 2 PC adapter. Mobile
-renders a temporary projection and sends user intent back to the PC; conversation and execution
-state stay authoritative on the PC. Any local storage for PC data is a cache or projection whose
-invalidation and replay rules must be specified with the adapter contract. The application
-extension must be versioned rather than representing a PC Session as the current `{ kind: 'local' }`
-execution target. A global source registry is intentionally deferred until a concrete multi-PC
-product flow requires one.
-
-The current implementation uses encrypted WebSocket snapshots and re-queries history, with no PC
-event replay. See [PC Agent Controller](../agent/pc-agent-controller.md) for implementation boundaries
-and the remaining PC work.
+The Mobile Agent Host serves local Sessions. [Desktop conversations](../agent/README.md#desktop-conversations)
+use the [remote Agent contract](../../../src/shared/contracts/remoteAgent/module.ts).
+The desktop executes its own tools and owns Session history. Mobile maintains a read cache and
+a journal of its own commands. The [persistence rules](../remote-access/README.md#persistence)
+explain what survives a restart and when a desktop checkpoint is required.
 
 ## Success Criteria
 
