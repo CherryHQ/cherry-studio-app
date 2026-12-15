@@ -159,7 +159,7 @@ const APP_JEST_FULL_FILES = new Set([
 const AI_RUNTIME_VITEST_FULL_FILES = new Set([
   ...GLOBAL_BOTH_FULL_FILES,
   'packages/ai-runtime/package.json',
-  'packages/ai-runtime/vitest.config.ts',
+  'packages/ai-runtime/vitest.config.mts',
   'packages/ai-runtime/tsconfig.json',
   'packages/universal/package.json',
 ]);
@@ -754,6 +754,7 @@ function isAppJestRelatedTarget(filePath: string): boolean {
     return !filePath.startsWith('scripts/__tests__/fixtures/');
   }
   if (filePath.startsWith('packages/')) {
+    if (AI_RUNTIME_VITEST_FULL_FILES.has(filePath)) return false;
     if (filePath.startsWith('packages/ai-runtime/') && isTestPath(filePath)) return false;
     if (filePath.startsWith('packages/design-tokens/src/styles/')) return false;
     return true;

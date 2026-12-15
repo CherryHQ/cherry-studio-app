@@ -3,10 +3,10 @@ import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  root: __dirname,
+  root: import.meta.dirname,
   resolve: {
     alias: {
-      '@shared': path.resolve(__dirname, '../universal/src'),
+      '@shared': path.resolve(import.meta.dirname, '../universal/src'),
     },
   },
   test: {

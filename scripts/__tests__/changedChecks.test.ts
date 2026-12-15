@@ -460,6 +460,17 @@ describe('planChangedChecks', () => {
     },
   );
 
+  it.each(['vitest.config.mts', 'tsconfig.json'])(
+    'selects only the AI runtime suite for its %s',
+    (file) => {
+      const plan = planChangedChecks([{ path: `packages/ai-runtime/${file}`, exists: true }]);
+
+      expect(plan.tests.aiRuntime.mode).toBe('full');
+      expect(plan.tests.app.mode).toBe('skip');
+      expect(plan.typecheck.aiRuntime).toBe(true);
+    },
+  );
+
   it.each(['jest.config.js', 'jest.setup.ts', 'babel.config.js', 'tsconfig.json'])(
     'falls back to full app Jest only when %s changes',
     (configFile) => {
