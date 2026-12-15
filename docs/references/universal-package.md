@@ -14,10 +14,9 @@ The package is dissolving. The mobile data layer is independent of desktop, so n
 
 - `src/data/{api,cache,preference,presets}` and the entity types with no package-side consumer now
   live in `src/shared/data` (`@/shared/data`).
-- `src/data/types/{model,provider,assistant,message,uiParts,aiUsageRecord,mcpServer}.ts` and
-  `src/types/aiSdk.ts` stay temporarily: `packages/ai-runtime` imports them, and workspace packages
-  must not import app code. They move in a later round together with a decision on the AI-runtime
-  vocabulary's final home (candidate: `packages/ai-runtime`).
+- [Transitional entity types](../../packages/universal/src/data/README.md) have a single declaration
+  behind the app's `@/shared/data/types/*` imports. The AI runtime imports model, provider and
+  usage types directly from the package because workspace packages cannot depend on app code.
 - The old Chat stream/approval transport has been removed. Remaining `src/ai` files are admitted
   only when a current package consumer exists.
 - `src/utils/model.ts` has forked in both directions (mobile-only detection helpers, desktop-only

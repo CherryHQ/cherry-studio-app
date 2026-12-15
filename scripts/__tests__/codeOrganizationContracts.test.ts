@@ -36,7 +36,7 @@ const jestAliasExemptions = new Set([
   '@cherrystudio/ui/*',
 ]);
 
-// This list records the remaining modules at the start of the freeze. Deletions are allowed.
+// Remove entries as modules leave universal so retired paths cannot be reintroduced.
 const frozenUniversalFiles = new Set([
   'ai/builtinTools.ts',
   'ai/generateImageTool.ts',
@@ -45,8 +45,6 @@ const frozenUniversalFiles = new Set([
   'ai/tools/mcpResult.ts',
   'ai/tools/mcpToolName.ts',
   'data/types/aiUsageRecord.ts',
-  'data/types/assistant.ts',
-  'data/types/index.ts',
   'data/types/mcpServer.ts',
   'data/types/message.ts',
   'data/types/model.ts',

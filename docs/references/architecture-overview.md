@@ -32,7 +32,7 @@ fault isolation or protection from blocking the JavaScript thread. Contract valu
 | `src/shared/core` / `src/shared/utils` | Cross-layer foundations and mobile-native pure utilities |
 | `src/types` | Truly global or generated declarations only |
 | `packages/universal/src/ai` | Portable AI vocabulary still shared with workspace packages (`@cherrystudio/universal/ai`) |
-| `packages/universal/src/data/types` | Transitional home of data types `packages/ai-runtime` still imports (`@cherrystudio/universal/data/types`) |
+| `packages/universal/src/data/types` | Transitional home of data types `packages/ai-runtime` still imports (`@cherrystudio/universal/data/types/*`) |
 | `packages/universal/src/{types,utils}` | Portable desktop-mirrored types and pure helpers (`@cherrystudio/universal/{types,utils}`) |
 
 Only `bootstrap` may import both frontend and backend. Frontend resource data uses typed Data API
