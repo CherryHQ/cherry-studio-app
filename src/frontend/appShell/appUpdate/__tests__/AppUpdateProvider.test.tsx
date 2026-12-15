@@ -34,6 +34,7 @@ const mockUpdate = {
   ),
   requestInstallPermission: jest.fn(async () => true),
   openStore: jest.fn(async () => {}),
+  openBrowserDownload: jest.fn(async (_release: ApkUpdateRelease) => {}),
   releaseNotes: jest.fn(async () => null),
 } satisfies AppUpdateModule;
 const mockReadUpdateProperty = jest.fn<void, [PropertyKey]>();
@@ -290,6 +291,35 @@ test('installation asks for permission outside the dialog and keeps it open for 
   );
 });
 
+test('reopens the dialog with the failed release when post-permission install fails validation', async () => {
+  await launch();
+  recordAvailable(oldRelease);
+  await act(async () => actions.check());
+
+  mockUpdate.install.mockResolvedValueOnce('permissionRequired');
+  await act(async () => mockDialog.actions.install());
+  expect(mockDialog.release).toBeNull();
+
+  const onConfirm = mockAlert.confirm.mock.calls[0]?.[0]?.onConfirm;
+  expect(onConfirm).toBeDefined();
+
+  mockToast.show.mockClear();
+  mockUpdate.requestInstallPermission.mockResolvedValueOnce(true);
+  mockUpdate.install.mockResolvedValueOnce('invalidPackage');
+  mockUpdate.getDownload.mockReturnValue({
+    status: 'failed',
+    release: oldRelease,
+    reason: 'incompatiblePackage',
+  });
+
+  await act(async () => {
+    await onConfirm?.();
+  });
+
+  expect(mockDialog.release).toMatchObject(oldRelease);
+  expect(mockToast.show).not.toHaveBeenCalled();
+});
+
 test('concurrent manual checks share one request and one dialog even across provider rerenders', async () => {
   await launch();
   const response = Promise.withResolvers<AppUpdateResult>();
@@ -400,4 +430,33 @@ test('a required launch waits for the update action and keeps its store destinat
   expect(mockUpdate.check).toHaveBeenCalledTimes(1);
   expect(mockDialog.release).toMatchObject(store);
   focusManager.setFocused(undefined);
+});
+
+test('browser download closes an optional dialog on success and keeps it open with a toast on failure', async () => {
+  await launch();
+  recordAvailable(oldRelease);
+  await act(async () => actions.check());
+
+  mockUpdate.openBrowserDownload.mockRejectedValueOnce(new Error('Cannot open'));
+  await act(async () => mockDialog.actions.openBrowserDownload(oldRelease));
+  expect(mockUpdate.openBrowserDownload).toHaveBeenCalledWith(oldRelease);
+  expect(mockDialog.release).toMatchObject(oldRelease);
+  expect(mockToast.show).toHaveBeenLastCalledWith({
+    label: 'appUpdate.openDownloadFailed',
+    variant: 'danger',
+  });
+
+  await act(async () => mockDialog.actions.openBrowserDownload(oldRelease));
+  expect(mockDialog.release).toBeNull();
+});
+
+test('browser download keeps a mandatory update dialog open after opening the browser', async () => {
+  mockUpdate.checkRequiredVersion.mockResolvedValue('2.0.0');
+  await launch();
+  await act(async () => mockDialog.actions.checkAndStart());
+  expect(mockDialog.release).toMatchObject(latestRelease);
+
+  await act(async () => mockDialog.actions.openBrowserDownload(latestRelease));
+  expect(mockUpdate.openBrowserDownload).toHaveBeenCalledWith(latestRelease);
+  expect(mockDialog.release).toMatchObject(latestRelease);
 });

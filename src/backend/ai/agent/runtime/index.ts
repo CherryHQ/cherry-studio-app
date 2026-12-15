@@ -11,6 +11,7 @@ export type {
   RuntimeTurnTiming,
   RuntimeExecutionIdentity,
   RuntimeExecutionPorts,
+  RuntimeSubagentCall,
   RuntimeImageProcessor,
   RuntimeMcpNamespace,
   RuntimePendingApproval,

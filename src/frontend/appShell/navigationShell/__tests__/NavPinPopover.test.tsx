@@ -1,5 +1,5 @@
+import { NavigationDock } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
@@ -20,7 +20,7 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'ChevronRightIcon
 jest.mock('@cherrystudio/app-icons/icons/pin', () => 'PinIcon');
 jest.mock('@cherrystudio/app-icons/icons/pin-off', () => 'PinOffIcon');
 
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@test/cherry-ui/surface', () => ({
   Surface: ({ children }: { children?: ReactNode }) => children,
 }));
 
@@ -28,8 +28,8 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => mockUseThemeColor(),
+jest.mock('uniwind', () => ({
+  useCSSVariable: () => mockUseThemeColor(),
 }));
 
 jest.mock('../state', () => ({
@@ -78,24 +78,21 @@ describe('NavPinPopover opened from More', () => {
     return renderer!.root.findByProps({ testID: 'nav-popover-pin-drawings' });
   }
 
-  test('uses a transparent resting button and pins the tab before closing', () => {
+  test('pins the tab before closing', () => {
     const button = renderPinButton(['agents']);
-
-    expect(button.props.className).toContain('active:opacity-70');
-    expect(button.props.className).not.toContain('bg-secondary-active');
+    expect(renderer!.root.findByType(NavigationDock.Menu).props.pin.muted).toBe(false);
 
     act(() => button.props.onPress());
     expect(mockPinTabToDock).toHaveBeenCalledWith('drawings');
     expect(mockClosePinPopover).toHaveBeenCalledTimes(1);
+    expect(mockPinTabToDock.mock.invocationCallOrder[0]).toBeLessThan(
+      mockClosePinPopover.mock.invocationCallOrder[0]!,
+    );
   });
 
-  test('mutes the action text and icon when the dock is full', () => {
-    const button = renderPinButton(['agents', 'files', 'plugins']);
-
-    expect(button.props.className).toContain('opacity-60');
-    expect(button.props.className).not.toContain('bg-secondary-active');
-    expect(button.findByType(Text).props.className).toContain('text-muted-foreground');
-    expect(button.findByType('PinIcon' as never).props.color).toBe('#666666');
+  test('marks the pin action as muted when the dock is full', () => {
+    renderPinButton(['agents', 'files', 'plugins']);
+    expect(renderer!.root.findByType(NavigationDock.Menu).props.pin.muted).toBe(true);
   });
 });
 
@@ -141,38 +138,29 @@ describe('NavPinPopover opened from Dock', () => {
     expect(tree.root.findAllByProps({ testID: 'nav-popover-unpin-agents' })).toHaveLength(0);
   });
 
-  test('renders both move actions without unpin when agents sits in the middle of three tabs', () => {
+  test.each([
+    ['left', 0],
+    ['right', 2],
+  ] as const)('moves the middle agents tab %s without offering unpin', (direction, index) => {
     const tree = renderDockPopover(['drawings', 'agents', 'files'], 'agents');
-
-    const moveLeft = tree.root.findByProps({ testID: 'nav-popover-move-left-agents' });
-    const moveRight = tree.root.findByProps({ testID: 'nav-popover-move-right-agents' });
-    expect(moveLeft.props.className).toContain('active:opacity-70');
-    expect(moveRight.props.className).toContain('active:opacity-70');
     expect(tree.root.findAllByProps({ testID: 'nav-popover-unpin-agents' })).toHaveLength(0);
-
-    act(() => moveLeft.props.onPress());
-    expect(mockReorderMiddleTab).toHaveBeenCalledWith('agents', 0);
+    const move = tree.root.findByProps({ testID: `nav-popover-move-${direction}-agents` });
+    act(() => move.props.onPress());
+    expect(mockReorderMiddleTab).toHaveBeenCalledWith('agents', index);
     expect(mockClosePinPopover).toHaveBeenCalledTimes(1);
-
-    act(() => moveRight.props.onPress());
-    expect(mockReorderMiddleTab).toHaveBeenCalledWith('agents', 2);
-    expect(mockClosePinPopover).toHaveBeenCalledTimes(2);
   });
 
-  test('renders move and unpin actions for removable dock tabs and unpins before closing', () => {
+  test('offers move and unpin for removable tabs and unpins before closing', () => {
     const tree = renderDockPopover(['agents', 'drawings'], 'drawings');
 
-    const moveLeft = tree.root.findByProps({ testID: 'nav-popover-move-left-drawings' });
-    expect(moveLeft.props.className).toContain('active:opacity-70');
+    expect(tree.root.findByProps({ testID: 'nav-popover-move-left-drawings' })).toBeDefined();
     const unpinButton = tree.root.findByProps({ testID: 'nav-popover-unpin-drawings' });
-    expect(unpinButton.props.className).toContain('active:opacity-70');
-
-    act(() => moveLeft.props.onPress());
-    expect(mockReorderMiddleTab).toHaveBeenCalledWith('drawings', 0);
-
     act(() => unpinButton.props.onPress());
     expect(mockUnpinTabFromDock).toHaveBeenCalledWith('drawings');
-    expect(mockClosePinPopover).toHaveBeenCalledTimes(2);
+    expect(mockClosePinPopover).toHaveBeenCalledTimes(1);
+    expect(mockUnpinTabFromDock.mock.invocationCallOrder[0]).toBeLessThan(
+      mockClosePinPopover.mock.invocationCallOrder[0]!,
+    );
   });
 
   test('derives move index from normalized pinned tabs even when input omits agents', () => {

@@ -1,16 +1,6 @@
-import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import {
-  Button,
-  DisclosureChevron,
-  DisclosureContent,
-  Surface,
-  useAlert,
-  useToast,
-} from '@cherrystudio/ui/components';
+import { useAlert, useToast, InputQueue } from '@cherrystudio/ui/components';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useComposerActions } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
@@ -232,44 +222,27 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
   return (
     <>
       {sessionId && inputs.length > 0 ? (
-        <Surface testID="chat-input-queue">
-          <Button
-            variant="ghost"
-            size="sm"
-            onPress={handleToggleExpanded}
-            accessibilityState={{ expanded }}
-            icon={<DisclosureChevron expanded={expanded} className="size-4 text-foreground" />}
-            testID="chat-input-queue-toggle"
-          >
-            {`${t('chat.queue.title')} (${inputs.length})`}
-          </Button>
-          <DisclosureContent animateOnMount={false}>
-            {expanded ? (
-              <View className="py-1 pl-4 pr-2">
-                {/* Native scrolling cancels row taps; only detail text is selectable. */}
-                <ScrollView
-                  className="max-h-40"
-                  keyboardShouldPersistTaps="handled"
-                  nestedScrollEnabled
-                >
-                  {inputs.map((input, index) => (
-                    <QueuedInputRow
-                      key={input.turnId}
-                      input={input}
-                      isExecuting={isExecuting}
-                      position={index + 1}
-                      pending={!!pending[input.turnId]}
-                      steering={pending[input.turnId] === 'steer'}
-                      onPreview={handlePreview}
-                      onRemove={handleRemove}
-                      onSteer={handleSteer}
-                    />
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
-          </DisclosureContent>
-        </Surface>
+        <InputQueue
+          title={`${t('chat.queue.title')} (${inputs.length})`}
+          expanded={expanded}
+          onToggle={handleToggleExpanded}
+          testID="chat-input-queue"
+          toggleTestID="chat-input-queue-toggle"
+        >
+          {inputs.map((input, index) => (
+            <QueuedInputRow
+              key={input.turnId}
+              input={input}
+              isExecuting={isExecuting}
+              position={index + 1}
+              pending={!!pending[input.turnId]}
+              steering={pending[input.turnId] === 'steer'}
+              onPreview={handlePreview}
+              onRemove={handleRemove}
+              onSteer={handleSteer}
+            />
+          ))}
+        </InputQueue>
       ) : null}
       <QueuedInputPreview
         input={preview}
@@ -327,50 +300,26 @@ const QueuedInputRow = memo(function QueuedInputRow({
   // One quiet line under the request: what it carries besides its own words.
   const detail = [text ? attachments : '', quote].filter(Boolean).join(' · ');
   return (
-    <View className="min-h-10 flex-row items-center gap-2">
-      {/* Sending order: the first row is the next to run. */}
-      <Text className="min-w-3 self-start py-2.5 text-sm tabular-nums text-muted-foreground">
-        {position}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('chat.queue.openPreview', { position })}
-        className="min-w-0 flex-1 py-2.5"
-        onPress={() => onPreview(input)}
-        testID={`queue-preview-${input.turnId}`}
-      >
-        <Text className="text-sm text-foreground" numberOfLines={1}>
-          {text || attachments || t('chat.queue.message')}
-        </Text>
-        {detail ? (
-          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-            {detail}
-          </Text>
-        ) : null}
-      </Pressable>
-      <Button
-        accessibilityLabel={sendLabel}
-        disabled={pending}
-        loading={steering}
-        icon={<ArrowUpIcon className="text-muted-foreground" />}
-        onPress={() => onSteer(input)}
-        size="xs"
-        variant="ghost"
-        testID={`chat-input-queue-steer-${input.turnId}`}
-      >
-        {sendLabel}
-      </Button>
-      <Button
-        accessibilityLabel={t('chat.queue.remove', { position })}
-        disabled={pending}
-        icon={<XIcon className="text-muted-foreground" />}
-        loading={pending && !steering}
-        onPress={() => onRemove(input)}
-        shape="pill"
-        size="xs"
-        variant="ghost"
-        testID={`chat-input-queue-remove-${input.turnId}`}
-      />
-    </View>
+    <InputQueue.Item
+      title={text || attachments || t('chat.queue.message')}
+      detail={detail}
+      position={position}
+      loading={steering ? 'submit' : pending ? 'remove' : undefined}
+      preview={{
+        label: t('chat.queue.openPreview', { position }),
+        onPress: () => onPreview(input),
+        testID: `queue-preview-${input.turnId}`,
+      }}
+      submit={{
+        label: sendLabel,
+        onPress: () => onSteer(input),
+        testID: `chat-input-queue-steer-${input.turnId}`,
+      }}
+      remove={{
+        label: t('chat.queue.remove', { position }),
+        onPress: () => onRemove(input),
+        testID: `chat-input-queue-remove-${input.turnId}`,
+      }}
+    />
   );
 });

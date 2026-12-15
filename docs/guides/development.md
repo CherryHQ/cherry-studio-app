@@ -70,7 +70,7 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 86
+`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 91
 files of native code, build-time vendoring scripts, and matching JavaScript and TypeScript (upstream
 1.2.0 generates native codegen files at build time from `src/*NativeComponent.ts` instead of
 shipping `ios/generated` or `android/generated`). An upgrade re-ports every native block below and
@@ -81,19 +81,21 @@ upstream ships an equivalent.
 | Block | Kind | Source | Upstream | Remove when |
 | --- | --- | --- | --- | --- |
 | Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.2.0 retries plain text via `writeClip()`, but falls back to `super.onTextContextMenuItem()` when both fail (crashing API 26–27) and does not notify JS | Upstream consumes failed oversized copies without falling back to `TextView`, keeps the selection, and reports clipboard failures |
-| Android input null and long-press guards | Bug fix | #973, #1015 | 1.2.0 guards only `Editor.performLongClick`; touch and drag paths are not upstream | Upstream guards the same Sentry crashes |
+| Android input null, selection-range, and long-press guards | Bug fix | #973, #1015, Google Play 0.7.0 touch crashes | 1.2.0 guards only `Editor.performLongClick`; touch cursor/drag NPE and `ArrowKeyMovementMethod` `IndexOutOfBoundsException` paths are not upstream | Upstream guards the same touch and long-press crashes |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
 | Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.2.0 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
 | Android GFM checkbox touches release parent interception | Bug fix | Refs #2200 | 1.2.0 releases link interception in `LinkLongPressMovementMethod`, but checkbox touches leave parent interception locked | Upstream releases the lock acquired by checkbox gestures |
 | Android simple line breaking for live input and height measurement | Bug fix | Google Play 0.5.3 (204) input ANR | 1.2.0 forces high-quality paragraph optimization | Upstream uses simple line breaking in both input and measurement |
 | iOS input measurement without main-thread waits | Bug fix | Duo startup and display-transition deadlock | [#582](https://github.com/software-mansion/enriched-markdown/pull/582) leaves input measurement unresolved | Upstream input layout consumes immutable text without waiting for the main thread |
-| Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |
+| Serial streaming render worker and bounded pending text | Bug fix | #1022 and iOS render starvation under continuous input | Not upstream | Upstream serializes streaming renders and bounds queued work without starving visible updates |
+| GFM streaming contrast and parse recovery | Bug fix | Streaming text and new blocks flash on each update | 1.2.0 couples progressive rendering to transparent fades | Upstream supports progressive layout at full contrast and retains content on parse failure |
 | XDG download cache and signed YAML scanner fix in vendoring scripts | Build reliability / bug fix | #1586, local/CI cache | Tree-sitter YAML returns `-1` through plain `char`, and vendoring scripts do not share an XDG download cache | Upstream caches verified downloads in XDG and preserves signed failure statuses on unsigned-char targets |
 | Atomic link overlap replacement | Bug fix | #1402 | Not upstream | Upstream replaces overlapping atomic links |
 | iOS word detection after deletion | Bug fix | Sentry CHERRY-STUDIO-APP-5S | 1.2.0 searches using the pre-edit offset | Upstream bounds word searches to the post-edit string |
 | Input link-label bracket and backslash escaping in both native serializers | Bug fix | Inline message quotes | Not fixed in 1.2.0 | Upstream emits escaped Markdown link labels without changing literal prose |
 | iOS nested display math fitted to the column | Bug fix | #1484 | Not fixed in 1.2.0 | Upstream fits nested display math |
 | Android horizontal scrolling, drawer-swipe touch guard, and shared height measurement for isolated display math in lists and quotes | Bug fix | #2132 | 1.2.0 leaves isolated math inside list text, estimates quote math height as a single line, and leaves overflowing math competing with the drawer gesture | Upstream segments isolated display math, measures it consistently in quotes, and cancels drawer swipes on touch-down |
+| Android text math fitted to the paragraph column | Bug fix | #2132 | 1.2.0 measures math spans at intrinsic width even inside task lists and nested list items | Upstream fits over-wide math spans to the text column in both native layout and height measurement |
 | Android 8.1 math accessibility | Bug fix | #1466 | 1.2.0 fixes table overlays via `ViewCompat`, but `MathContainerView` still uses API 28 `isScreenReaderFocusable` | Upstream uses `ViewCompat.setScreenReaderFocusable` on math blocks |
 | Inline math beside CJK text, resolved before emphasis (shared enrmrkd) | Bug fix | #1837 | enrmrkd requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream enrmrkd delimits math at CJK neighbours and keeps math spans literal |
 | iOS Markdown paste with asynchronous clipboard reads and one formatted edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X and 3J | 1.2.0 processes programmatic replacements through the typing path | Upstream reads the clipboard asynchronously and commits the formatted paste in one edit |

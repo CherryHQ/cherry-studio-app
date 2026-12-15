@@ -3,6 +3,7 @@ export {
   MarkdownStyleProvider,
   MarkdownText,
   type MarkdownAccessibilityLabels,
+  type MarkdownBlockRenderer,
   type MarkdownSelectionAction,
   type MarkdownTextProps,
 } from './components/markdown-text';

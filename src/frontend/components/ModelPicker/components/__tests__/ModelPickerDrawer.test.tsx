@@ -123,6 +123,17 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       bodyInset,
       children,
@@ -361,6 +372,89 @@ describe('ModelPickerDrawer', () => {
       false,
     );
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  test('subscription-only mode lists selectable paid models and hides free, locked, AMD and provider rows', () => {
+    const provider = { ...localProvider, id: CLOUD_PROVIDER_ID, name: CLOUD_PROVIDER_NAME };
+    const cloudItem = (modelId: string) => {
+      const id = createUniqueModelId(CLOUD_PROVIDER_ID, modelId);
+      const item = localModel(modelId);
+      return {
+        ...item,
+        modelId: id,
+        provider,
+        model: { ...item.model, id, providerId: provider.id },
+      };
+    };
+    const free = { ...paidModel, id: 'free', is_free: true, requires_plan: false };
+    const paidItem = cloudItem(paidModel.id);
+    const blockedItem = {
+      ...cloudItem('blocked'),
+      paintingIssue: 'unsupported-vertex-image',
+    } as const;
+    mockGroups = [
+      {
+        provider,
+        key: provider.id,
+        title: provider.name,
+        items: [paidItem, cloudItem(free.id), cloudItem('locked'), blockedItem],
+      },
+      {
+        provider: localProvider,
+        key: localProvider.id,
+        title: localProvider.name,
+        items: [localModel('other')],
+      },
+    ];
+    mockCloudState = {
+      ...cloudWithLockedAmd,
+      models: [
+        ...cloudWithLockedAmd.models,
+        paidModel,
+        free,
+        { ...paidModel, id: 'locked' },
+        { ...paidModel, id: 'blocked' },
+      ],
+      account: {
+        ...cloudWithLockedAmd.account!,
+        entitlements: [
+          {
+            plan_id: 'plus',
+            status: 'active',
+            is_free: false,
+            model_ids: [paidModel.id, free.id, 'blocked'],
+          },
+        ],
+      },
+      plans: {
+        measured_at: '2026-01-01T00:00:00Z',
+        available_plans: [{ id: 'plus', is_free: false, display_name: 'Plus' }],
+        entitlements: [],
+      },
+    };
+    const onSelect = jest.fn();
+    act(() =>
+      renderer.update(
+        <ModelPickerDrawer
+          cloudSubscriptionOnly
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={onSelect}
+          open
+          selectedModelId={null}
+          variant="chat"
+        />,
+      ),
+    );
+    expect(mockListProps?.listItems.filter((item) => item.type === 'model')).toEqual([
+      expect.objectContaining({
+        selectionId: paidItem.modelId,
+        trailing: expect.objectContaining({ label: 'Plus' }),
+      }),
+    ]);
+    act(() => mockListProps?.onPressRow(paidItem.key));
+    expect(onSelect).toHaveBeenCalledWith(paidItem);
+    expect(mockCloudPress).not.toHaveBeenCalled();
   });
 
   test('excludes a paid chat-only offer from translation settings', () => {
@@ -612,10 +706,14 @@ describe('ModelPickerDrawer', () => {
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(false);
   });
 
-  test('forwards loginReturnTo or falls back to root when activating a cloud offer', () => {
-    mockCloudState = cloudWithLockedAmd;
-    const onClose = jest.fn();
-    const renderChatOffer = (loginReturnTo?: string) =>
+  test.each([
+    { loginReturnTo: '/chat?sessionId=s1', destination: '/chat?sessionId=s1', resume: true },
+    { loginReturnTo: undefined, destination: '/', resume: false },
+  ])(
+    'routes a cloud offer to $destination with resume=$resume',
+    ({ loginReturnTo, destination, resume }) => {
+      mockCloudState = cloudWithLockedAmd;
+      const onClose = jest.fn();
       act(() => {
         renderer.update(
           <ModelPickerDrawer
@@ -630,34 +728,21 @@ describe('ModelPickerDrawer', () => {
         );
       });
 
-    const pressOffer = () => {
       const row = mockListProps?.listItems.find((item) => item.type === 'model');
       expect(row).toBeDefined();
-      act(() => mockListProps?.onPressRow(row!.key));
-    };
-
-    renderChatOffer('/chat?sessionId=s1');
-    pressOffer();
-    expect(mockCloudPress).toHaveBeenLastCalledWith(
-      'amd/gpt-oss',
-      '/chat?sessionId=s1',
-      expect.any(Function),
-      true,
-    );
-    act(() => {
-      (mockCloudPress.mock.calls.at(-1)?.[2] as (() => void) | undefined)?.();
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    renderChatOffer(undefined);
-    pressOffer();
-    expect(mockCloudPress).toHaveBeenLastCalledWith(
-      'amd/gpt-oss',
-      '/',
-      expect.any(Function),
-      false,
-    );
-  });
+      act(() => mockListProps!.onPressRow(row!.key));
+      expect(mockCloudPress).toHaveBeenCalledWith(
+        'amd/gpt-oss',
+        destination,
+        expect.any(Function),
+        resume,
+      );
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => mockCloudPress.mock.lastCall![2]());
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(renderer.root.findAllByProps({ testID: 'model-picker-surface' })).toHaveLength(0);
+    },
+  );
 });
 
 function localModel(key: string, name = key): ModelPickerModelItem {

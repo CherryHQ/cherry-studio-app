@@ -1,15 +1,11 @@
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
-import { ContentState, Spinner } from '@cherrystudio/ui/components';
+import { ContentState, Spinner, SurfaceStatusBar } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion, PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { usePainting } from '@/frontend/data/paintings/usePaintings';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { PaintingBoardWorkspace } from './components/PaintingBoardWorkspace';
@@ -22,7 +18,6 @@ import { PaintingBoardWorkspace } from './components/PaintingBoardWorkspace';
  */
 export function PaintingScreen() {
   const { t } = useTranslation();
-  const { theme } = useUniwind();
   const router = useRouter();
   // Screen-scoped rather than `router.setParams`: the receipt can land after
   // the user has already navigated away, and the router's version would write
@@ -47,7 +42,6 @@ export function PaintingScreen() {
   const paintingQuery = usePainting(openingBoardId ? undefined : opening);
   // Once located, the board outlives the opening painting, which may be deleted on this page.
   if (!openingBoardId && paintingQuery.data) setOpeningBoardId(paintingQuery.data.boardId);
-  const foreground = useThemeColor('foreground');
   const handleReceipt = useCallback(
     (paintingId: string | undefined) =>
       navigation.setParams({ boardId: undefined, fileEntryId: undefined, paintingId }),
@@ -61,17 +55,17 @@ export function PaintingScreen() {
   let content;
   if (opening && !openingBoardId) {
     content = paintingQuery.isLoading ? (
-      <View className="flex-1 items-center justify-center">
+      <ContentStack align="center" justify="center" size="fill">
         <Spinner
           accessibilityLabel={t('painting.board.loading')}
           accessibilityRole="progressbar"
-          color={foreground}
+          color="foreground"
         />
-      </View>
+      </ContentStack>
     ) : (
       <>
         <RouteHeader onBack={close} />
-        <View className="flex-1 justify-center px-8 py-16">
+        <StateRegion placement="fill">
           <ContentState.Error
             description={t('painting.board.unavailableDescription')}
             primaryAction={{
@@ -82,7 +76,7 @@ export function PaintingScreen() {
             secondaryAction={{ children: t('common.back'), onPress: close }}
             title={t('painting.board.unavailable')}
           />
-        </View>
+        </StateRegion>
       </>
     );
   } else {
@@ -99,9 +93,9 @@ export function PaintingScreen() {
   }
 
   return (
-    <View className="flex-1 bg-background">
-      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+    <PageContainer flex gutter="none" surface="background">
+      <SurfaceStatusBar />
       {content}
-    </View>
+    </PageContainer>
   );
 }

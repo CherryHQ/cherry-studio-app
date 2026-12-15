@@ -14,12 +14,15 @@ caller-preserving sign-in/setup return flows.
   `testID:app-search-close`) and device switcher `testID:sidebar-device-switcher`.
 - Sidebar destination entries: `testID:sidebar-scheduled-tasks`, `testID:sidebar-settings`, and
   new-conversation action `testID:sidebar-new-chat`.
-- Tap the circular avatar trigger (`testID:sidebar-account-menu`) to open the Liquid Glass account
-  popover menu (profile header `testID:account-menu-profile` and merged subscription/quota row
-  `testID:account-menu-subscription`), or tap `testID:sidebar-settings` directly for Settings. For an
-  active paid subscription, the avatar ring cycles through the rainbow subscription rim and each
-  quota window.
+- The circular avatar (`testID:sidebar-account-menu`) opens sign-in directly when signed out.
+  When signed in, it opens the account popover with the profile header
+  (`testID:account-menu-profile`) and, for eligible accounts, the subscription/quota row
+  (`testID:account-menu-subscription`). An active paid subscription cycles the avatar rim through
+  the subscription and quota-window states.
   [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
+- The subscription pill button (`testID:sidebar-subscription`) sits to the left of Settings with a
+  visible label. It opens the subscription page for eligible non-subscribed accounts and signed-out
+  previews, and is hidden once the account has an active paid subscription.
 - Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
   Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a
   module card in More pins it to the bottom bar.
@@ -33,14 +36,14 @@ caller-preserving sign-in/setup return flows.
 - Wide icon rail (`testID:wide-nav-rail`): `testID:wide-rail-tab-chat`,
   `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-drawings`, `testID:wide-rail-tab-plugins`,
   `testID:wide-rail-tab-marketplace`, `testID:wide-rail-tab-files`, `testID:wide-rail-tab-devices`,
-  `testID:wide-rail-settings`, and `testID:wide-rail-account-menu`.
+  `testID:wide-rail-subscription`, `testID:wide-rail-settings`, and `testID:wide-rail-account-menu`.
 - Recents list controls: `testID:sidebar-recents-mode-toggle`, `testID:sidebar-select-all`.
 
 ## Verification Driver
 
 - Focused Jest suites:
   - `pnpm test:app -- src/frontend/appShell/cloud/__tests__/AccountAvatarMenu.test.tsx --runInBand`
-  - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx --runInBand`
+  - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx src/frontend/appShell/sidebar/components/__tests__/SidebarSubscriptionButton.test.tsx --runInBand`
   - `pnpm test:app -- src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts --runInBand`
 - Device acceptance: `agent-device` round-trip opening `testID:sidebar`, switching destinations,
   verifying the avatar ring cycles an active quota frame while `testID:account-menu-subscription`

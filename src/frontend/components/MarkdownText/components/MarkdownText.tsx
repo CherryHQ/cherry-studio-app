@@ -1,16 +1,10 @@
 import {
   MarkdownText as CherryMarkdownText,
+  type MarkdownBlockRenderer,
   type MarkdownSelectionAction,
 } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
-import {
-  createContext,
-  memo,
-  type PropsWithChildren,
-  type ReactElement,
-  use,
-  useMemo,
-} from 'react';
+import { createContext, memo, type PropsWithChildren, use, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MermaidBlock } from '@/frontend/components/MermaidDiagram';
@@ -21,6 +15,7 @@ import type { FontSizeStep } from '@/shared/data/preference';
 import { CITATION_LINK_PREFIX, resolveCitationLinkUrl } from '../citationLink';
 
 type MarkdownTextProps = {
+  blocks?: Readonly<Record<string, MarkdownBlockRenderer>>;
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
@@ -80,6 +75,7 @@ function StandaloneMarkdownText(props: MarkdownTextProps) {
 }
 
 function ConfiguredMarkdownText({
+  blocks,
   config,
   fontSizeStep,
   isStreaming = false,
@@ -87,6 +83,10 @@ function ConfiguredMarkdownText({
   selectable = true,
   selectionAction,
 }: MarkdownTextProps & { config: MarkdownTextConfig }) {
+  const renderers = useMemo(
+    () => (blocks ? { ...blocks, ...blockRenderers } : blockRenderers),
+    [blocks],
+  );
   return (
     <CherryMarkdownText
       accessibilityLabels={config.accessibilityLabels}
@@ -95,7 +95,7 @@ function ConfiguredMarkdownText({
       isStreaming={isStreaming}
       markdown={markdown}
       onLinkPress={handleLinkPress}
-      renderMermaid={renderMermaid}
+      blockRenderers={renderers}
       selectable={selectable}
       selectionAction={selectionAction}
       selectionMenuLabels={config.selectionMenuLabels}
@@ -103,9 +103,9 @@ function ConfiguredMarkdownText({
   );
 }
 
-function renderMermaid({ source, fallback }: { source: string; fallback: ReactElement }) {
-  return <MermaidBlock fallback={fallback} source={source} />;
-}
+const blockRenderers = {
+  mermaid: ({ source, fallback }) => <MermaidBlock fallback={fallback} source={source} />,
+} satisfies Record<string, MarkdownBlockRenderer>;
 
 function handleLinkPress(url: string) {
   void openExternalUrl(resolveCitationLinkUrl(url) ?? url);

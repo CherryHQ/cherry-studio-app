@@ -9,6 +9,13 @@ import {
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
+function isLogoOnlyUpdate(body?: UpdateProviderInput): boolean {
+  if (!body || body.logoKey === undefined) {
+    return false;
+  }
+  return Object.entries(body).every(([key, value]) => key === 'logoKey' || value === undefined);
+}
+
 export function useProviderApiServiceQueries(providerId: string) {
   const queryClient = useQueryClient();
   const providerQuery = useQuery('/providers/:id', {
@@ -27,18 +34,25 @@ export function useProviderApiServiceQueries(providerId: string) {
     retry: false,
   });
   const saveMutation = useMutation('PATCH', '/providers/:id', {
-    refresh: ({ args }) => [
-      '/models',
-      '/providers',
-      '/providers/page',
-      ...(args
-        ? [
-            `/providers/${args.params.id}`,
-            `/providers/${args.params.id}/auth`,
-            ...(args.body?.apiKeys !== undefined ? [`/providers/${args.params.id}/api-keys`] : []),
-          ]
-        : []),
-    ],
+    refresh: ({ args }) => {
+      if (isLogoOnlyUpdate(args?.body)) {
+        return ['/providers', '/providers/page', ...(args ? [`/providers/${args.params.id}`] : [])];
+      }
+      return [
+        '/models',
+        '/providers',
+        '/providers/page',
+        ...(args
+          ? [
+              `/providers/${args.params.id}`,
+              `/providers/${args.params.id}/auth`,
+              ...(args.body?.apiKeys !== undefined
+                ? [`/providers/${args.params.id}/api-keys`]
+                : []),
+            ]
+          : []),
+      ];
+    },
   });
   const replaceMutation = useMutation('PUT', '/providers/:id/api-keys', {
     onMutate: async (variables) => {

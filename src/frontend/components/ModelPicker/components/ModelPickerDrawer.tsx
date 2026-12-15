@@ -1,18 +1,25 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
-import { ActionMenu, Button, ContentState } from '@cherrystudio/ui/components';
+import SlidersHorizontalTwoIcon from '@cherrystudio/app-icons/icons/sliders-horizontal-two';
+import {
+  ActionMenu,
+  Button,
+  ContentState,
+  EmptyIllustration,
+  Glyph,
+} from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
+import { selectCloudPaidModelPlanNames } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 import {
   CLOUD_PROVIDER_ID,
   CLOUD_PROVIDER_NAME,
+  getAvailableCloudSubscriptionModelIds,
   type CloudModelUse,
 } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -31,7 +38,6 @@ import type { ModelPickerModelItem } from '../utils/modelPickerData';
 import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
-import { ModelPickerFilterIcon } from './ModelPickerFilterIcon';
 import { ModelPickerList } from './ModelPickerList';
 import { ModelPickerSearch, ModelPickerSheet } from './ModelPickerSheet';
 
@@ -39,6 +45,8 @@ export type ModelPickerDrawerVariant = 'default' | 'chat' | 'usage';
 
 type ModelPickerDrawerProps = {
   cloudUse?: CloudModelUse;
+  /** Only offer usable paid models covered by the current account. */
+  cloudSubscriptionOnly?: boolean;
   /** Destination for resuming this model selection after community sign-in. */
   loginReturnTo?: string;
   emptyText?: string;
@@ -72,6 +80,7 @@ export type ModelPickerMultiSelect = {
 /** The complete model-picking interaction; callers only supply business state and actions. */
 export function ModelPickerDrawer({
   cloudUse = 'agent',
+  cloudSubscriptionOnly = false,
   loginReturnTo,
   emptyText,
   isModelVisible,
@@ -87,7 +96,6 @@ export function ModelPickerDrawer({
   variant = 'default',
 }: ModelPickerDrawerProps) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const [searchText, setSearchText] = useState('');
   const [selectedBadge, setSelectedBadge] = useState<ModelPickerBadge | null>(null);
   const deferredSearchText = useDeferredValue(searchText);
@@ -132,13 +140,14 @@ export function ModelPickerDrawer({
           : (title ?? t('modelPicker.title'))
       }
     >
-      {({ closeForNavigation, expand }) => (
+      {({ bottomInset, closeForNavigation, expand }) => (
         <ModelRegistryGate>
           <ModelPickerDrawerContent
             cloudUse={cloudUse}
+            cloudSubscriptionOnly={cloudSubscriptionOnly}
             loginReturnTo={loginReturnTo}
             allowedModelIds={allowedModelIds}
-            bottomInset={insets.bottom}
+            bottomInset={bottomInset}
             deferredSearchText={deferredSearchText}
             emptyText={emptyText}
             isModelVisible={isModelVisible}
@@ -165,6 +174,7 @@ export function ModelPickerDrawer({
 
 function ModelPickerDrawerContent({
   cloudUse,
+  cloudSubscriptionOnly,
   loginReturnTo,
   allowedModelIds,
   bottomInset,
@@ -189,6 +199,7 @@ function ModelPickerDrawerContent({
   ModelPickerDrawerProps,
   | 'loginReturnTo'
   | 'cloudUse'
+  | 'cloudSubscriptionOnly'
   | 'isModelVisible'
   | 'emptyText'
   | 'modelType'
@@ -211,10 +222,18 @@ function ModelPickerDrawerContent({
   setSelectedBadge: (badge: ModelPickerBadge | null) => void;
 }) {
   const { t } = useTranslation();
-  const { error, groups, hasLoadedCatalog, isLoading, providers, refresh } = useModelPickerData({
+  const {
+    cloudState: catalogState,
+    error,
+    groups,
+    hasLoadedCatalog,
+    isLoading,
+    providers,
+    refresh,
+  } = useModelPickerData({
     cloudUse,
     modelType,
-    providerId,
+    providerId: cloudSubscriptionOnly ? CLOUD_PROVIDER_ID : providerId,
     searchText: deferredSearchText,
   });
   const filteredGroups = useMemo(
@@ -229,23 +248,36 @@ function ModelPickerDrawerContent({
           }),
     [groups, selectedBadge],
   );
+  const subscriptionModelIds = useMemo(
+    () =>
+      cloudSubscriptionOnly
+        ? getAvailableCloudSubscriptionModelIds(catalogState, cloudUse ?? 'agent')
+        : undefined,
+    [catalogState, cloudSubscriptionOnly, cloudUse],
+  );
   const visibleGroups = useMemo(
     () =>
-      isModelVisible || allowedModelIds
+      isModelVisible || allowedModelIds || subscriptionModelIds
         ? filteredGroups.flatMap((group) => {
             const items = group.items.filter(
               (item) =>
-                (allowedModelIds?.has(item.modelId) ?? true) && (isModelVisible?.(item) ?? true),
+                (allowedModelIds?.has(item.modelId) ?? true) &&
+                (isModelVisible?.(item) ?? true) &&
+                (!subscriptionModelIds ||
+                  (!item.paintingIssue &&
+                    item.model.providerId === CLOUD_PROVIDER_ID &&
+                    subscriptionModelIds.has(item.model.modelId))),
             );
             return items.length > 0 ? [{ ...group, items }] : [];
           })
         : filteredGroups,
-    [allowedModelIds, filteredGroups, isModelVisible],
+    [allowedModelIds, filteredGroups, isModelVisible, subscriptionModelIds],
   );
   const hasActiveFilters = selectedBadge !== null;
   const hasConditions = deferredSearchText.trim().length > 0 || hasActiveFilters;
   const showBadges = variant !== 'default';
   const canOfferCherryAi =
+    !cloudSubscriptionOnly &&
     variant !== 'usage' &&
     !isEnterpriseProfile() &&
     allowedModelIds === null &&
@@ -261,7 +293,7 @@ function ModelPickerDrawerContent({
     signInAgain,
   } = useCloudModelBrowser(canOfferCherryAi && open, cloudUse);
   const returnTo = loginReturnTo ?? '/';
-  const resumeAfterLogin = variant === 'chat' && Boolean(loginReturnTo);
+  const resumeAfterLogin = !cloudSubscriptionOnly && variant === 'chat' && Boolean(loginReturnTo);
   const pressCloudOffer = useCallback(
     (id: string) => {
       press(id, returnTo, onClose, resumeAfterLogin);
@@ -331,6 +363,10 @@ function ModelPickerDrawerContent({
       signInAgain,
     ],
   );
+  const cloudPlanNames = useMemo(
+    () => (!isEnterpriseProfile() ? selectCloudPaidModelPlanNames(catalogState) : undefined),
+    [catalogState],
+  );
   const picker = useMemo(
     () =>
       buildLocalModelPickerList(
@@ -339,6 +375,7 @@ function ModelPickerDrawerContent({
           onSelect,
           onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
           cloudHeader: cherryAiEntry,
+          cloudPlanNames,
           showBadges,
           t,
         },
@@ -346,6 +383,7 @@ function ModelPickerDrawerContent({
     [
       canOfferCherryAi,
       cherryAiEntry,
+      cloudPlanNames,
       displayGroups,
       onSelect,
       pressCloudOffer,
@@ -366,7 +404,8 @@ function ModelPickerDrawerContent({
           },
           variant: 'text' as const,
         }
-      : onAddProvider &&
+      : !cloudSubscriptionOnly &&
+          onAddProvider &&
           allowedModelIds === null &&
           capabilityPolicy('providerSettings').canEdit('providerSettings')
         ? {
@@ -377,15 +416,15 @@ function ModelPickerDrawerContent({
         : undefined;
   const filterIcon =
     selectedBadge === 'vision' ? (
-      <EyeIcon className="text-tag-blue-foreground" />
+      <Glyph icon={EyeIcon} size="inherit" tone="tagBlue" />
     ) : selectedBadge === 'free' ? (
       <ModelBadge badge="free" testIDPrefix="model-picker-filter-badge" />
     ) : (
-      <ModelPickerFilterIcon />
+      <SlidersHorizontalTwoIcon />
     );
 
   return (
-    <View className="min-h-0 flex-1">
+    <ContentStack size="viewport">
       <ModelPickerSearch value={searchText} onChange={onSearchTextChange} onFocus={onSearchFocus}>
         {showBadges ? (
           <ActionMenu
@@ -396,7 +435,9 @@ function ModelPickerDrawerContent({
                 label: t('settings.provider.models.purpose.all'),
                 onPress: () => setSelectedBadge(null),
               },
-              ...MODEL_PICKER_BADGES.map((badge) => ({
+              ...MODEL_PICKER_BADGES.filter(
+                (badge) => !cloudSubscriptionOnly || badge !== 'free',
+              ).map((badge) => ({
                 checked: selectedBadge === badge,
                 id: badge,
                 label: t(modelPickerBadgeLabelKeys[badge]),
@@ -417,14 +458,14 @@ function ModelPickerDrawerContent({
           </ActionMenu>
         ) : null}
       </ModelPickerSearch>
-      <View className="min-h-0 flex-1">
+      <ContentStack size="viewport">
         {!waitingForCatalog && error && picker.listItems.length === 0 ? (
-          <View className="flex-1 justify-center px-6 py-8">
+          <StateRegion placement="fill" spacing="picker">
             <ContentState.Error
               primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
               title={t('settings.provider.models.syncRecovery.failed')}
             />
-          </View>
+          </StateRegion>
         ) : (
           <ModelPickerList
             bottomInset={bottomInset}
@@ -451,7 +492,7 @@ function ModelPickerDrawerContent({
             selectedModelId={selectedModelId}
           />
         )}
-      </View>
-    </View>
+      </ContentStack>
+    </ContentStack>
   );
 }

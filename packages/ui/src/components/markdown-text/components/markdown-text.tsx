@@ -1,6 +1,7 @@
 import {
   createContext,
   Fragment,
+  memo,
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
@@ -16,12 +17,15 @@ import {
   type MarkdownStyle,
 } from 'react-native-enriched-markdown';
 import { StreamdownText } from 'react-native-streamdown';
-import { useCSSVariable, useUniwind } from 'uniwind';
+import { useCSSVariable, useResolveClassNames, useUniwind } from 'uniwind';
 
 import { normalizeLatexDelimiters } from '../../../markdown';
-import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
+import { splitMarkdownBlocks } from '../../../markdown/split-markdown-blocks';
+import { createStreamingProseSplitter } from '../../../markdown/split-streaming-prose';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
+
+const StreamingMarkdown = memo(StreamdownText);
 
 const MD4C_FLAGS = { latexMath: true, superscript: true, underline: false } as const;
 
@@ -67,6 +71,18 @@ export type MarkdownSelectionAction = {
   onPress: (selectedText: string) => void;
 };
 
+export type MarkdownBlockRenderer = ((block: {
+  /** Stable per-language fence ordinal within this Markdown body. */
+  blockKey: string;
+  source: string;
+  /** Only the active, unfinished fence streams. Earlier blocks are already settled. */
+  isStreaming: boolean;
+  fallback: ReactElement;
+}) => ReactNode) & {
+  /** Opt into receiving a growing fence with this safe fallback until the block closes. */
+  streamingFallback?: ReactElement;
+};
+
 export type MarkdownTextProps = {
   accessibilityLabels?: MarkdownAccessibilityLabels;
   /**
@@ -79,11 +95,8 @@ export type MarkdownTextProps = {
   isStreaming?: boolean;
   markdown: string;
   onLinkPress: (url: string) => void;
-  /**
-   * Presents a complete top-level Mermaid fence. `fallback` is the fence as an ordinary code
-   * block, for diagrams the caller cannot present. Without it, Mermaid stays a code block.
-   */
-  renderMermaid?: (diagram: { source: string; fallback: ReactElement }) => ReactNode;
+  /** Lowercase fence languages. Omit to keep native Markdown rendering for the whole document. */
+  blockRenderers?: Readonly<Record<string, MarkdownBlockRenderer>>;
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
   selectionMenuLabels?: MarkdownSelectionMenuLabels;
@@ -97,19 +110,19 @@ export type MarkdownTextProps = {
  */
 function createMarkdownTypographyStyle(
   fontSizeStep: TypographySizeStep,
-  monoFontFamily: string,
+  { monoFontFamily, blockRadius, headingWeight, markerWeight }: MarkdownTheme,
 ): MarkdownStyle {
   const scale = resolveTypographyScale(fontSizeStep);
   const prose = { ...scale.base, lineHeight: scale.base.lineHeight + 2 };
 
   return {
     paragraph: { ...prose, marginBottom: 12, marginTop: 0 },
-    h1: { ...scale.xl, fontWeight: '600', marginBottom: 10, marginTop: 0 },
-    h2: { ...scale.lg, fontWeight: '600', marginBottom: 8, marginTop: 0 },
-    h3: { ...scale.base, fontWeight: '600', marginBottom: 8, marginTop: 0 },
-    h4: { ...scale.base, fontWeight: '600', marginBottom: 6, marginTop: 0 },
-    h5: { ...scale.base, fontWeight: '600', marginBottom: 6, marginTop: 0 },
-    h6: { ...scale.sm, fontWeight: '600', marginBottom: 6, marginTop: 0 },
+    h1: { ...scale.xl, fontWeight: headingWeight, marginBottom: 10, marginTop: 0 },
+    h2: { ...scale.lg, fontWeight: headingWeight, marginBottom: 8, marginTop: 0 },
+    h3: { ...scale.base, fontWeight: headingWeight, marginBottom: 8, marginTop: 0 },
+    h4: { ...scale.base, fontWeight: headingWeight, marginBottom: 6, marginTop: 0 },
+    h5: { ...scale.base, fontWeight: headingWeight, marginBottom: 6, marginTop: 0 },
+    h6: { ...scale.sm, fontWeight: headingWeight, marginBottom: 6, marginTop: 0 },
     blockquote: {
       ...prose,
       borderRadius: 0,
@@ -127,7 +140,7 @@ function createMarkdownTypographyStyle(
       marginBottom: 12,
       marginLeft: 8,
       marginTop: 0,
-      markerFontWeight: '500',
+      markerFontWeight: markerWeight,
       // Floors every marker column to the width an ordered list reserves for
       // "99." so bullet, number and task items all start their text on the
       // same edge instead of bullets hugging the paragraph margin.
@@ -136,7 +149,7 @@ function createMarkdownTypographyStyle(
     code: { fontFamily: monoFontFamily, fontSize: scale.sm.fontSize },
     codeBlock: {
       ...scale.sm,
-      borderRadius: 12,
+      borderRadius: blockRadius,
       borderWidth: 0,
       fontFamily: monoFontFamily,
       marginBottom: 12,
@@ -145,7 +158,7 @@ function createMarkdownTypographyStyle(
     },
     table: {
       ...scale.sm,
-      borderRadius: 12,
+      borderRadius: blockRadius,
       borderWidth: 1,
       cellPaddingHorizontal: 12,
       cellPaddingVertical: 9,
@@ -168,6 +181,12 @@ export function MarkdownText(props: MarkdownTextProps) {
 
 function useMarkdownTheme() {
   const { theme } = useUniwind();
+  const block = useResolveClassNames('rounded-xl');
+  const small = useResolveClassNames('rounded-sm');
+  const blockRadius = typeof block.borderRadius === 'number' ? block.borderRadius : undefined;
+  const smallRadius = typeof small.borderRadius === 'number' ? small.borderRadius : undefined;
+  const headingWeight = String(useResolveClassNames('font-semibold').fontWeight ?? '600');
+  const markerWeight = String(useResolveClassNames('font-medium').fontWeight ?? '500');
   const [
     foregroundValue,
     backgroundValue,
@@ -199,6 +218,10 @@ function useMarkdownTheme() {
   return useMemo(
     () => ({
       background,
+      blockRadius,
+      smallRadius,
+      headingWeight,
+      markerWeight,
       border,
       codeBlock,
       foreground,
@@ -215,6 +238,10 @@ function useMarkdownTheme() {
     }),
     [
       background,
+      blockRadius,
+      smallRadius,
+      headingWeight,
+      markerWeight,
       border,
       codeBlock,
       foreground,
@@ -258,7 +285,8 @@ function getMarkdownStyle(
     inlineCode,
     inlineCodeForeground,
     link,
-    monoFontFamily,
+    blockRadius,
+    smallRadius,
     mutedForeground,
     primary,
     secondary,
@@ -273,7 +301,7 @@ function getMarkdownStyle(
   const cached = styleCache.get(key);
   if (cached) return cached;
 
-  const typography = createMarkdownTypographyStyle(fontSizeStep, monoFontFamily);
+  const typography = createMarkdownTypographyStyle(fontSizeStep, sharedTheme);
 
   const style: MarkdownStyle = {
     ...typography,
@@ -318,7 +346,7 @@ function getMarkdownStyle(
     strikethrough: { color: mutedForeground },
     underline: { color: foreground },
     image: {
-      borderRadius: 12,
+      borderRadius: blockRadius,
       marginBottom: 12,
       marginTop: 0,
       maxHeight: 320,
@@ -339,13 +367,13 @@ function getMarkdownStyle(
       checkedColor: primary,
       checkedTextColor: mutedForeground,
       checkmarkColor: background,
-      checkboxBorderRadius: 4,
+      checkboxBorderRadius: smallRadius,
       checkboxSize: 16,
     },
     math: { ...typography.math, backgroundColor: 'transparent', color: foreground },
     inlineMath: { color: foreground },
     highlight: { backgroundColor: secondary, color: foreground },
-    spoiler: { color: mutedForeground, solid: { borderRadius: 4 } },
+    spoiler: { color: mutedForeground, solid: { borderRadius: smallRadius } },
     superscript: { baselineOffsetScale: 0.3, fontScale: 0.75 },
   };
   styleCache.set(key, style);
@@ -381,7 +409,7 @@ function ThemedMarkdownContent({
   isStreaming = false,
   markdown,
   onLinkPress,
-  renderMermaid,
+  blockRenderers,
   selectable = true,
   selectionAction,
   selectionMenuLabels,
@@ -391,12 +419,12 @@ function ThemedMarkdownContent({
   if (isStreaming && !hasStreamed) {
     setHasStreamed(true);
   }
-  // A streamed part keeps one native renderer for its full lifetime. Switching
+  // A streamed block keeps the same renderer type for its full lifetime. Switching
   // component types at terminal status remounts the whole Markdown subtree and
   // invalidates the list's measured height and native selection state.
   // Its native streaming mode still ends with the part, releasing pending tail
   // blocks and forcing a final layout even when the Markdown hasn't changed.
-  const MarkdownRenderer = isStreaming || hasStreamed ? StreamdownText : EnrichedMarkdownText;
+  const MarkdownRenderer = isStreaming || hasStreamed ? StreamingMarkdown : EnrichedMarkdownText;
   const handleLinkPress = useCallback(({ url }: LinkPressEvent) => onLinkPress(url), [onLinkPress]);
   const selectionMenuConfig = useMemo(
     () =>
@@ -432,10 +460,15 @@ function ThemedMarkdownContent({
     [isStreaming, markdown],
   );
 
-  const parts = useMemo(
-    () => (renderMermaid ? splitMermaidBlocks(normalizedMarkdown, isStreaming) : undefined),
-    [isStreaming, normalizedMarkdown, renderMermaid],
+  const splitStreamingProse = useMemo(
+    () => (hasStreamed ? createStreamingProseSplitter() : undefined),
+    [hasStreamed],
   );
+  const parts = useMemo(() => {
+    if (!blockRenderers) return undefined;
+    const blocks = splitMarkdownBlocks(normalizedMarkdown, isStreaming, blockRenderers);
+    return splitStreamingProse ? splitStreamingProse(blocks) : blocks;
+  }, [isStreaming, normalizedMarkdown, blockRenderers, splitStreamingProse]);
 
   // Remount native markdown views when the active theme changes so already-mounted
   // conversations never retain stale dark/light foreground colors in cached segments.
@@ -466,20 +499,27 @@ function ThemedMarkdownContent({
     />
   );
 
-  if (!parts || !renderMermaid) return renderMarkdown(normalizedMarkdown, '0', true);
+  if (!parts || !blockRenderers) return renderMarkdown(normalizedMarkdown, '0', true);
 
   // The wrapper stays mounted while fences complete, so streamed segments keep their native views.
-  // Each segment drops its trailing margin; the gap restores the code block's 12-point rhythm.
+  // Each segment drops its trailing margin. Restore the 12-point paragraph or code block gap.
   return (
     <View className="gap-3">
       {parts.map((part, index) => {
-        const content = renderMarkdown(part.markdown, part.key, index === parts.length - 1);
-        return part.kind === 'mermaid' ? (
+        const isTail = index === parts.length - 1;
+        if (part.kind === 'markdown') return renderMarkdown(part.markdown, part.key, isTail);
+        const renderBlock = blockRenderers[part.language];
+        return (
           <Fragment key={part.key}>
-            {renderMermaid({ source: part.source, fallback: content })}
+            {renderBlock({
+              blockKey: part.key,
+              source: part.source,
+              isStreaming: !!part.pending,
+              fallback: part.pending
+                ? (renderBlock.streamingFallback ?? <></>)
+                : renderMarkdown(part.markdown, part.key, isTail),
+            })}
           </Fragment>
-        ) : (
-          content
         );
       })}
     </View>

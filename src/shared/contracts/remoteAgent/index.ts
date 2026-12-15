@@ -1,7 +1,13 @@
 export type { RemoteCommand, RemoteDispatchReceipt, RemoteStartOperation } from './views';
 export type { RemoteAgentModule, RemoteAgentSource, RemoteHistoryIndexItem } from './module';
 export type { RemoteTaskQueries, RemoteTaskTrigger, RemoteTaskView } from './tasks';
+export {
+  REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
+  REMOTE_AGENT_AVATAR_MAX_BYTES,
+  REMOTE_AGENT_AVATAR_MEDIA_TYPES,
+} from './views';
 export type {
+  RemoteAgentAvatar,
   RemoteAttachment,
   RemoteAttachmentDraftTarget,
   RemoteAttachmentDraftView,

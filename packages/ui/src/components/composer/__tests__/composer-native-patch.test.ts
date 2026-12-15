@@ -76,7 +76,7 @@ describe('react-native-enriched-markdown Android input patch', () => {
 
   // Installed-source upgrade guards. Jest cannot execute Android Editor's reentrant
   // selection callbacks; these do not establish recovery on a device.
-  test('APP-A consumes a cursor-update null pointer without catching unrelated touch failures', () => {
+  test('APP-A and Play 0.7.0 touch guards consume only known Editor and ArrowKeyMovementMethod crashes', () => {
     const touch = input
       .split('override fun onTouchEvent(ev: MotionEvent): Boolean {')[1]
       ?.split('override fun performClick()')[0];
@@ -85,9 +85,29 @@ describe('react-native-enriched-markdown Android input patch', () => {
       /return try\s*\{\s*super\.onTouchEvent\(ev\)\s*\} catch \(e: NullPointerException\)/,
     );
     expect(touch).toMatch(
-      /val top = e\.stackTrace\.firstOrNull\(\)\s*if \(top == null \|\| top\.className != "android.widget.Editor" \|\| top\.methodName != "updateCursorPosition"\)\s*\{\s*throw e\s*\}/,
+      /val top = e\.stackTrace\.firstOrNull\(\) \?: throw e\s*val isEditorClass =\s*top\.className == "android\.widget\.Editor" \|\| top\.className\.startsWith\("android\.widget\.Editor\\\$"\)\s*if \(!isEditorClass \|\|\s*\(top\.methodName != "updateCursorPosition" && top\.methodName != "selectCurrentWordAndStartDrag"\)\s*\)\s*\{\s*throw e\s*\}/,
     );
-    expect(touch).toMatch(/Log\.w\([^\n]+\)\s*\/\/[^\n]+\s*true\s*\}/);
+    expect(touch).toMatch(
+      /\} catch \(e: IndexOutOfBoundsException\)\s*\{\s*val stackTrace = e\.stackTrace\s*val top = stackTrace\.firstOrNull\(\) \?: throw e/,
+    );
+    expect(touch).toContain('top.className == "android.text.SpannableStringBuilder"');
+    expect(touch).toContain('top.methodName == "checkRange"');
+    expect(touch).toContain(
+      'it.className == "android.text.Selection" && it.methodName == "setSelection"',
+    );
+    expect(touch).toContain(
+      'frame.className == "android.text.method.ArrowKeyMovementMethod" && frame.methodName == "onTouchEvent"',
+    );
+    expect(touch).toContain('arrowKeyIndex > selectionIndex');
+    expect(touch).toContain(
+      'frame.className in editableClasses || frame.className == "androidx.emoji2.text.SpannableBuilder"',
+    );
+    expect(touch).toMatch(
+      /if \(!isArrowKeyInvalidSelection\)\s*\{\s*throw e\s*\}\s*Log\.w\(TAG, "Framework selection offset unavailable during touch", e\)\s*\/\/[^\n]+\s*true\s*\}/,
+    );
+    expect(touch).toMatch(
+      /Log\.w\(TAG, "Framework cursor layout unavailable during touch", e\)\s*\/\/[^\n]+\s*true/,
+    );
   });
 
   test('APP-R and APP-G consume only the two known framework long-press null pointers', () => {

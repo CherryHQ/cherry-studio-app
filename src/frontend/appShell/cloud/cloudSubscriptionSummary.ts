@@ -2,6 +2,7 @@ import type {
   CloudAccount,
   CloudModel,
   CloudPlanDisplay,
+  CloudPlanMonthlyAllowance,
   CloudPlans,
   CloudQuotaWindow,
   CloudState,
@@ -21,6 +22,73 @@ export type CloudQuotaWindowEntry = Readonly<{
 
 export type CloudPlanSummary = CloudPlans['available_plans'][number];
 export type CloudPlanEntitlementSummary = CloudPlans['entitlements'][number];
+
+export type CloudPlanModelAllowanceEntry = Readonly<{
+  id: string;
+  displayName: string;
+  catalogModel?: CloudModel;
+  allowance?: CloudPlanMonthlyAllowance;
+  displayUnits?: number;
+  ratio?: number;
+}>;
+
+export type CloudPlanAllowanceGroup = Readonly<{
+  kind: 'requests' | 'CNY' | 'USD' | 'unknown';
+  scale: number;
+  hasRollingWindow: boolean;
+  models: readonly CloudPlanModelAllowanceEntry[];
+}>;
+
+function getPlanAllowanceGroups(
+  plan: CloudPlanSummary | undefined,
+  includedModels: readonly CloudModel[],
+  catalog: readonly CloudModel[],
+): CloudPlanAllowanceGroup[] {
+  const models: NonNullable<CloudPlanSummary['models']> = plan?.models?.length
+    ? plan.models
+    : includedModels.map(({ id }) => ({ id }));
+  if (!models.length) return [];
+  const catalogById = new Map(catalog.map((model) => [model.id, model]));
+  const groups = new Map<CloudPlanAllowanceGroup['kind'], CloudPlanModelAllowanceEntry[]>();
+
+  for (const model of models) {
+    const catalogModel = catalogById.get(model.id);
+    const allowance = model.monthly_allowance;
+    const kind =
+      allowance?.measurement_kind === 'requests' ? 'requests' : (allowance?.currency ?? 'unknown');
+    const displayUnits =
+      kind === 'requests' ? allowance?.limit_units : allowance?.display_limit_units;
+    const entry = {
+      id: model.id,
+      displayName: model.display_name || catalogModel?.display_name || model.id,
+      catalogModel,
+      allowance,
+      displayUnits,
+    };
+    const group = groups.get(kind);
+    if (group) group.push(entry);
+    else groups.set(kind, [entry]);
+  }
+
+  return Array.from(groups, ([kind, group]) => {
+    const scale = Math.max(0, ...group.map(({ displayUnits }) => displayUnits ?? 0));
+    return {
+      kind,
+      scale,
+      hasRollingWindow: group.some(
+        ({ allowance }) =>
+          allowance?.window_type === 'rolling' && allowance.duration_seconds !== undefined,
+      ),
+      models: group.map((model) => ({
+        ...model,
+        ratio:
+          scale > 0 && model.displayUnits !== undefined
+            ? Math.min(Math.max(model.displayUnits / scale, 0), 1)
+            : undefined,
+      })),
+    };
+  });
+}
 
 export function resolveCloudPlanDisplay(
   display: CloudPlanDisplay | undefined,
@@ -53,6 +121,7 @@ export type CloudSubscriptionSummary = Readonly<{
   activeQuotaWindows: readonly CloudQuotaWindowEntry[];
   primaryQuotaWindow?: CloudQuotaWindowEntry;
   includedModels: readonly CloudModel[];
+  planAllowanceGroups: readonly CloudPlanAllowanceGroup[];
   freeModels: readonly CloudModel[];
 }>;
 
@@ -84,6 +153,7 @@ export function selectCloudSubscriptionSummary(
       activeQuotaWindows: [],
       primaryQuotaWindow: undefined,
       includedModels: [],
+      planAllowanceGroups: [],
       freeModels: [],
     };
   }
@@ -137,6 +207,7 @@ export function selectCloudSubscriptionSummary(
   );
 
   let includedModels: CloudModel[] = [];
+  let planAllowanceGroups: CloudPlanAllowanceGroup[] = [];
   let freeModels: CloudModel[] = [];
   if (options.includeModels !== false) {
     const selectedPlan =
@@ -148,6 +219,11 @@ export function selectCloudSubscriptionSummary(
         : selectedPlan?.models?.map((model) => model.id),
     );
     if (modelIds.size) includedModels = state.models.filter((model) => modelIds.has(model.id));
+    planAllowanceGroups = getPlanAllowanceGroups(
+      isSubscribed ? activePlan : selectedPlan,
+      includedModels,
+      state.models,
+    );
     freeModels = state.models.filter((model) => model.is_free);
   }
 
@@ -162,8 +238,33 @@ export function selectCloudSubscriptionSummary(
     activeQuotaWindows,
     primaryQuotaWindow: activeQuotaWindows[0],
     includedModels,
+    planAllowanceGroups,
     freeModels,
   };
+}
+
+/** Coverage comes from confirmed account entitlements; plan records supply display names. */
+export function selectCloudPaidModelPlanNames(state: CloudState, now = Date.now()) {
+  const names = new Map<string, string>();
+  for (const entitlement of getActiveCloudEntitlements(state, now)) {
+    const plan =
+      state.plans?.entitlements.find(
+        (entry) =>
+          entry.plan.id === entitlement.plan_id && entry.state === 'active' && !entry.plan.is_free,
+      )?.plan ??
+      state.plans?.available_plans.find(
+        (entry) => entry.id === entitlement.plan_id && !entry.is_free,
+      );
+    if (!plan?.display_name) continue;
+    for (const modelId of entitlement.model_ids) {
+      if (!names.has(modelId)) names.set(modelId, plan.display_name);
+    }
+  }
+  return names;
+}
+
+export function isFreeCloudModel(state: CloudState, modelId: string | undefined): boolean {
+  return state.models.some((model) => model.id === modelId && model.is_free);
 }
 
 export function classifyCloudFailureAction(params: {

@@ -269,6 +269,29 @@ describe('character windows', () => {
 });
 
 describe('readFileTool', () => {
+  test('shares decoded lines across pages of the same revision and numbers only requested windows', async () => {
+    const files = createFiles('first\nsecond\nthird\n');
+    const source = (await files.resolveAvailable()).get(FILE_ID)!;
+    source.revision = 1;
+    const tool = createReadFileTool(files, IN_SCOPE);
+    const base = { file_entry_id: FILE_ID };
+    expect((await execute(tool, { ...base, limit: 1 })).value).toMatchObject({
+      text: 'first',
+      truncated: true,
+    });
+    expect(
+      (await execute(tool, { ...base, start_line: 2, include_line_numbers: true })).value,
+    ).toMatchObject({ text: '2| second\n3| third', truncated: false });
+    expect((await execute(tool, { ...base, offset: 6, max_characters: 6 })).value).toMatchObject({
+      text: 'second',
+    });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+    source.revision = 2;
+    files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('changed'));
+    expect((await execute(tool, base)).value).toMatchObject({ text: 'changed' });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+  });
+
   test('a text-only model pages OCR text without receiving or reading pixels', async () => {
     const files = createFiles('unused');
     files.resolveAvailable.mockResolvedValue(

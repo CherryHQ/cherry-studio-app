@@ -1,12 +1,14 @@
-import { Button, ContentState, useAlert } from '@cherrystudio/ui/components';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
 
 import { ProviderRequestUrl } from '../../../components/ProviderRequestUrl';
+import { ProviderModelSyncError } from '../../../models/components/ProviderModelSyncError';
+import { useConfirmModelSyncRemoval } from '../../../models/hooks/useConfirmModelSyncRemoval';
 import { useProviderModelPullSelection } from '../../../models/hooks/useProviderModelPullSelection';
 import type { ProviderModelPullPreview } from '../../../models/utils/providerModelPullPreview';
 import { useProviderModelTask } from '../hooks/useProviderModelTask';
@@ -24,7 +26,7 @@ export function ProviderModelSyncTask({
   isConfiguredModelsLoading,
 }: ProviderModelTaskProps & { hasConfiguredModels: boolean; isConfiguredModelsLoading: boolean }) {
   const { t } = useTranslation();
-  const { alert } = useAlert();
+  const confirmRemoval = useConfirmModelSyncRemoval();
   const modelListUrl =
     provider.presetProviderId == null &&
     provider.modelListSource !== 'registry' &&
@@ -65,13 +67,6 @@ export function ProviderModelSyncTask({
     isSaving: isApplying,
     beforeNavigate: cancelPull,
   });
-  const needsConfiguration =
-    syncLoadResult === 'authentication' ||
-    syncLoadResult === 'missing-api-key' ||
-    syncLoadResult === 'disabled-api-keys' ||
-    syncLoadResult === 'invalid-endpoint';
-  const selectedMissingCount =
-    preview?.missing.filter((model) => selectedIds.has(model.id)).length ?? 0;
   const syncSubmitLabel = shouldEnableProvider
     ? t('settings.provider.models.completeSetup')
     : t(
@@ -85,18 +80,12 @@ export function ProviderModelSyncTask({
   }
   function handleSyncSubmit() {
     if (selectedIds.size === 0 || isApplying || isEnabling) return;
-    if (selectedMissingCount === 0) {
-      void applySyncSelection();
-    } else {
-      alert.confirm({
-        confirmLabel: syncSubmitLabel,
-        description: t('settings.provider.models.syncRemoveMessage', {
-          count: selectedMissingCount,
-        }),
-        onConfirm: applySyncSelection,
-        title: t('settings.provider.models.syncRemoveTitle'),
-      });
-    }
+    confirmRemoval({
+      confirmLabel: syncSubmitLabel,
+      missing: preview?.missing,
+      onConfirm: applySyncSelection,
+      selectedIds,
+    });
   }
   const rightActions: HeaderToolbarAction[] =
     hasSavedModels || !preview
@@ -119,17 +108,17 @@ export function ProviderModelSyncTask({
         rightActions={rightActions}
         title={t('settings.provider.models.syncTitle')}
       />
-      <View className="flex-1">
+      <ContentStack size="fill">
         {modelListUrl && !hasSavedModels ? (
-          <View className="gap-2 px-6 py-3">
+          <StateRegion spacing="progress" gap="compact">
             <ProviderRequestUrl
               label={t('settings.provider.apiService.modelListUrl')}
               url={modelListUrl}
             />
-            <Text className="text-muted-foreground text-xs">
+            <Typography.Caption>
               {t('settings.provider.apiService.modelListHint')}
-            </Text>
-          </View>
+            </Typography.Caption>
+          </StateRegion>
         ) : null}
         {hasSavedModels && shouldEnableProvider ? (
           <ProviderModelSetupCompletion
@@ -150,39 +139,19 @@ export function ProviderModelSyncTask({
         ) : isPreviewLoading ||
           syncLoadResult === undefined ||
           (syncLoadResult === 'empty' && isConfiguredModelsLoading) ? (
-          <View className="px-6 py-10">
+          <StateRegion spacing="sheet">
             <ContentState.Loading title={t('settings.provider.models.pulling')} />
-          </View>
+          </StateRegion>
         ) : syncLoadResult !== 'empty' && syncLoadResult !== 'ready' ? (
-          // The hook reports how the pull ended and says nothing itself: an
-          // alert on top of this state would carry the same sentence twice.
-          <View className="gap-4 px-6 py-10">
-            <ContentState.Error
-              description={t('settings.provider.models.syncRecovery.description')}
-              primaryAction={
-                needsConfiguration
-                  ? {
-                      children: t('settings.provider.models.syncRecovery.configure'),
-                      onPress: openConfiguration,
-                    }
-                  : { children: t('common.retry'), onPress: loadSyncPreview }
-              }
-              secondaryAction={
-                needsConfiguration
-                  ? { children: t('common.retry'), onPress: loadSyncPreview }
-                  : {
-                      children: t('settings.provider.models.syncRecovery.configure'),
-                      onPress: openConfiguration,
-                    }
-              }
-              title={t(`settings.provider.models.syncRecovery.${syncLoadResult}`)}
-            />
-            <Button onPress={openManualAdd} variant="ghost">
-              {t('settings.provider.models.addTitle')}
-            </Button>
-          </View>
+          <ProviderModelSyncError
+            error={syncLoadResult}
+            onAddModelManually={openManualAdd}
+            onConfigure={openConfiguration}
+            onRetry={loadSyncPreview}
+            showDescription
+          />
         ) : hasConfiguredModels ? (
-          <View className="px-6 py-10">
+          <StateRegion spacing="sheet">
             <ContentState.Empty
               primaryAction={{
                 children: t(
@@ -194,9 +163,9 @@ export function ProviderModelSyncTask({
               secondaryAction={{ children: t('common.retry'), onPress: loadSyncPreview }}
               title={t('settings.provider.models.pullUpToDate')}
             />
-          </View>
+          </StateRegion>
         ) : (
-          <View className="px-6 py-10">
+          <StateRegion spacing="sheet">
             <ContentState.Empty
               description={t('settings.provider.models.pullEmptyDescription')}
               primaryAction={{
@@ -206,9 +175,9 @@ export function ProviderModelSyncTask({
               secondaryAction={{ children: t('common.retry'), onPress: loadSyncPreview }}
               title={t('settings.provider.models.pullEmpty')}
             />
-          </View>
+          </StateRegion>
         )}
-      </View>
+      </ContentStack>
     </>
   );
 }

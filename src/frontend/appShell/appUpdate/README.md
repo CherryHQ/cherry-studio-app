@@ -16,7 +16,8 @@ next cold launch. Publish a higher minimum after all channels have distributed t
 
 The centered dialog shows the version, the installed version, and one next step: download (APK) or
 open the selected app store; then progress with cancel or continue in background, installation, or
-retry. Closing it never stops
+retry. Failed APK transfers distinguish incompatible packages from download or checksum verification
+failures and offer a browser download fallback alongside retry. Closing it never stops
 a transfer, and reopening it from About shows the transfer's current state. A retry fetches the
 latest release, so a replaced or withdrawn package is not downloaded again. Installation explains
 that active tasks are interrupted; Android's install-source permission is requested from an alert

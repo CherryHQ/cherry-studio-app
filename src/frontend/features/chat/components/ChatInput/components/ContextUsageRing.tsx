@@ -1,18 +1,18 @@
-import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import {
   AnchoredInfoPopover,
   Button,
   Composer,
   type InfoPopoverAnchor,
   useToast,
+  Typography,
+  CapacityMeter,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import { type ViewInstance } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { type ContextUsage, formatContextUsagePercent } from '../utils/contextUsage';
@@ -60,10 +60,10 @@ export function ContextUsageRing({
   const [anchor, setAnchor] = useState<InfoPopoverAnchor>();
   const close = useCallback(() => setAnchor(undefined), []);
   return (
-    <View collapsable={false} ref={targetRef}>
+    <ContentStack collapsable={false} ref={targetRef}>
       <Composer.Action
         accessibilityLabel={failure ? `${failure}\n${usageLabel}` : usageLabel}
-        className="bg-transparent"
+        transparent
         onPress={() => {
           const target = targetRef.current;
           target?.measureInWindow((pageX, pageY, width, height) => {
@@ -73,9 +73,9 @@ export function ContextUsageRing({
         testID={testID}
       >
         {failure ? (
-          <CircleAlertIcon accessible={false} size={18} className="text-error" />
+          <CapacityMeter.Failure />
         ) : (
-          <ContextUsageArc usage={usage} />
+          <CapacityMeter.Arc ratio={usage.arcRatio} severity={usage.severity} />
         )}
       </Composer.Action>
       <AnchoredInfoPopover
@@ -98,43 +98,12 @@ export function ContextUsageRing({
           capacity: getCapacityFormatter(language).format(usage.capacity),
         })}
         testID="chat-context-usage-popover"
-        width={272}
+        width="compact"
       >
         <ContextUsageProgress usage={usage} />
-        {failure ? <Text className="text-xs text-error">{failure}</Text> : null}
+        {failure ? <Typography.Caption tone="error">{failure}</Typography.Caption> : null}
       </AnchoredInfoPopover>
-    </View>
-  );
-}
-
-function ContextUsageArc({ usage: { arcRatio, severity } }: { usage: ContextUsage }) {
-  const [track, normal, warning, error] = useThemeColor([
-    'muted-foreground',
-    'foreground',
-    'warning',
-    'error',
-  ]);
-  const circumference = 2 * Math.PI * 7.5;
-  const color = severity === 'warning' ? warning : severity === 'error' ? error : normal;
-  return (
-    <Svg width={18} height={18} viewBox="0 0 20 20">
-      <Circle cx={10} cy={10} r={7.5} stroke={track} strokeWidth={2} fill="none" opacity={0.28} />
-      {arcRatio !== undefined ? (
-        <Circle
-          cx={10}
-          cy={10}
-          r={7.5}
-          stroke={color}
-          strokeWidth={2}
-          fill="none"
-          strokeLinecap="round"
-          strokeDasharray={`${circumference} ${circumference}`}
-          strokeDashoffset={circumference * (1 - arcRatio)}
-          rotation={-90}
-          origin="10, 10"
-        />
-      ) : null}
-    </Svg>
+    </ContentStack>
   );
 }
 

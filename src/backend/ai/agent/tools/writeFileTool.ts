@@ -41,6 +41,7 @@ const MEDIA_TYPES_BY_EXTENSION: Record<string, string> = {
   json: 'application/json',
   markdown: 'text/markdown',
   md: 'text/markdown',
+  svg: 'image/svg+xml',
   tsv: 'text/tab-separated-values',
   xml: 'application/xml',
   yaml: 'application/yaml',
@@ -48,7 +49,15 @@ const MEDIA_TYPES_BY_EXTENSION: Record<string, string> = {
 };
 
 export const writeFileInputSchema = z.strictObject({
-  content: z.string().describe('The full text to write. UTF-8, at most 1 MB.'),
+  content: z
+    .string()
+    .describe('Full text, or only the suffix for append. Final UTF-8 text at most 1 MiB.'),
+  mode: z
+    .enum(['create', 'overwrite', 'append'])
+    .optional()
+    .describe(
+      'create requires a new path. overwrite and append require an existing workspace version. Omit to infer create or overwrite.',
+    ),
   filename: z
     .string()
     .trim()
@@ -94,7 +103,6 @@ export function createWriteFileTool(
     ref: { source: 'builtin', capabilityId: WRITE_FILE_TOOL_NAME },
     providerName: WRITE_FILE_TOOL_NAME,
     displayName: 'Write file',
-    deferred: true,
     description:
       'Save UTF-8 text at a relative workspace path, or at the library root without a workspace. For an existing path supply base_file_entry_id and base_revision from the last read. A same-turn draft is rewritten; otherwise the path advances to a new version. Re-read after a conflict.',
     inputSchema: toRuntimeInputSchema(writeFileInputSchema),
@@ -108,6 +116,16 @@ export function createWriteFileTool(
         return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
       }
 
+      const { mode, base_file_entry_id, base_revision } = parsed.data;
+      if (
+        (mode === 'append' || mode === 'overwrite') &&
+        (!access?.folderId || !base_file_entry_id || base_revision === undefined)
+      )
+        return invalid(
+          'Overwrite and append require a workspace path, base_file_entry_id and base_revision from read_file.',
+        );
+      if (mode === 'create' && (base_file_entry_id !== undefined || base_revision !== undefined))
+        return invalid('Omit base_file_entry_id and base_revision for create.');
       const rawName = access?.folderId
         ? parsed.data.filename.split('/').at(-1)!
         : parsed.data.filename;
@@ -143,6 +161,7 @@ export function createWriteFileTool(
               mediaType: mediaTypeForFilename(filename),
               name: filename,
               path,
+              mode,
               baseFileEntryId: parsed.data.base_file_entry_id,
               baseUpdatedAt: parsed.data.base_revision,
             },

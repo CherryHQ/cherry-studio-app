@@ -140,7 +140,7 @@ export function readPiCompactionFailure(detail: unknown): RuntimeError | undefin
 
 type ModelLimits = Pick<
   RuntimeModelPreflight,
-  'contextWindow' | 'maxInputTokens' | 'maxOutputTokens'
+  'contextWindow' | 'maxInputTokens' | 'maxOutputTokens' | 'configuredMaxOutputTokens'
 >;
 
 export function resolvePiCompactionPolicy(
@@ -157,12 +157,17 @@ export function resolvePiCompactionPolicy(
   };
 }
 
+export type PiOverflowCompactionPlan = false | { keepRecentBytes?: number } | undefined;
+
 /** A byte budget opts the generation into two-stage overflow recovery. */
-export function planPiOverflowCompaction(message: AssistantMessage, maxPayloadBytes: number) {
+export function planPiOverflowCompaction(
+  message: AssistantMessage,
+  maxPayloadBytes: number,
+): PiOverflowCompactionPlan {
   const error = readPiTerminalError(message);
   if (!error) return undefined;
   const facts = { ...error, ...error.context };
-  if (isOversizedAiAttachment(facts)) return false as const;
+  if (isOversizedAiAttachment(facts)) return false;
   const reason = classifyAiFailureReason(facts);
   if (reason === 'payload_too_large') return { keepRecentBytes: Math.floor(maxPayloadBytes / 4) };
   if (reason === 'context_length') return {};
@@ -189,12 +194,17 @@ export async function summarizePiCompaction(
 ): Promise<string> {
   signal.throwIfAborted();
   const inputLimit = Math.min(limits.contextWindow, limits.maxInputTokens);
-  // The summary must also fit as the prefix of the next chunk.
-  const maxTokens = Math.min(
-    limits.maxOutputTokens,
+  const summaryBudget = Math.min(
     resolveCompressionOutputTokens(limits.contextWindow),
     Math.max(1, Math.floor(inputLimit / 4)),
   );
+  // The summary must also fit as the prefix of the next chunk.
+  const modelOutputCeiling =
+    'configuredMaxOutputTokens' in limits
+      ? limits.configuredMaxOutputTokens
+      : limits.maxOutputTokens;
+  const maxTokens =
+    modelOutputCeiling !== undefined ? Math.min(modelOutputCeiling, summaryBudget) : summaryBudget;
   const payloadMaxInputTokens =
     maxPayloadBytes > 0
       ? Math.max(

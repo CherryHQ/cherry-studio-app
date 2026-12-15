@@ -108,16 +108,29 @@ export function sanitizePiToolSchemas(
   };
 }
 
+const sanitizedParameters = new WeakMap<object, Map<string, Schema>>();
+
 function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): Tool {
-  const root = isSchema(tool.parameters) ? structuredClone(tool.parameters) : {};
   const isAnthropic = api === 'anthropic-messages';
   const isGemini = api === 'google-generative-ai' || api === 'google-vertex';
   const isStrict = !!tool.constrainedSampling && tool.constrainedSampling.type === 'json_schema';
+  const key = `${api}:${isGeminiChat}:${isStrict}`;
+  const rawParameters = isSchema(tool.parameters) ? tool.parameters : undefined;
+  const variants = rawParameters
+    ? (sanitizedParameters.get(rawParameters) ?? new Map<string, Schema>())
+    : undefined;
+  const cached = variants?.get(key);
+  if (cached) return { ...tool, parameters: cached };
+  const root: Schema = rawParameters ? structuredClone(rawParameters) : {};
   const { schema, visited } = resolveReference(root, root, new Set());
   const objectRoot = normalizeObjectRoot(schema, root, visited, isAnthropic);
   const parameters = sanitizeSchema(objectRoot, visited) as Schema;
   if (isAnthropic) {
     for (const key of ANTHROPIC_UNSUPPORTED_ROOT_KEYWORDS) delete parameters[key];
+  }
+  if (rawParameters && variants) {
+    variants.set(key, parameters);
+    sanitizedParameters.set(rawParameters, variants);
   }
   return { ...tool, parameters };
 

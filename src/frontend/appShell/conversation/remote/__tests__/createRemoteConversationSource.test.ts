@@ -86,6 +86,7 @@ function fixture(scope = 'scope', binding = 'binding') {
               { id: 'm2', role: 'assistant' as const },
             ],
             next: 'older',
+            userTurnCount: 2,
           },
     ),
     readResource: jest.fn(async () => ({ kind: 'text' as const, text: '{"input":true}' })),
@@ -334,9 +335,11 @@ it('reads one directory page at a time and jumps using its position without load
   const session = await test.source.openSession(address, signal());
   const first = await session.history.readTurns!(undefined, signal());
   expect(first.items.map((item) => item.preview)).toEqual(['Recent prompt']);
+  expect(first.totalCount).toBe(2);
   expect(test.remote.historyIndex).toHaveBeenCalledTimes(1);
   const older = await session.history.readTurns!(first.next, signal());
   expect(older.items.map((item) => item.preview)).toEqual(['Older prompt']);
+  expect(older.totalCount).toBeUndefined();
   expect(test.remote.history).not.toHaveBeenCalled();
   const messageRef = createConversationReferences(
     session.scope,
@@ -912,11 +915,13 @@ it('keeps a rejected first send as the draft undelivered message and allows it t
 
 test('shows the current remote agent model and distinguishes missing configuration from older hosts', async () => {
   const test = fixture();
+  const avatar = { mediaType: 'image/png' as const, lightDigest: 'a'.repeat(64) };
   jest.mocked(test.remote.listAgents).mockResolvedValueOnce({
     items: [
       {
         id: 'configured',
         name: 'Agent',
+        avatar,
         model: { modelId: 'model', providerId: 'desktop', name: 'Current model' },
       },
       { id: 'empty', name: 'Agent', model: null },
@@ -927,6 +932,7 @@ test('shows the current remote agent model and distinguishes missing configurati
   expect(catalog.items).toMatchObject([
     {
       id: 'configured',
+      remoteAvatar: avatar,
       modelName: 'Current model',
       modelIdentity: { providerId: 'desktop', modelId: 'model' },
       configuration: 'available',
@@ -934,6 +940,7 @@ test('shows the current remote agent model and distinguishes missing configurati
     { id: 'empty', configuration: 'unavailable' },
     { id: 'legacy', configuration: 'unknown' },
   ]);
+  expect(catalog.items[2]?.remoteAvatar).toBeUndefined();
   test.source.dispose();
 });
 

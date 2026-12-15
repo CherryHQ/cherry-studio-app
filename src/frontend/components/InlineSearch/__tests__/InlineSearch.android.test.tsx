@@ -7,6 +7,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { TextInput: MockTextInput } = jest.requireActual('react-native');
 
   return {
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
     SearchField: (props: Record<string, unknown>) => <MockTextInput {...props} />,
   };
 });

@@ -32,7 +32,6 @@ Format and lint only the files being changed:
 ```bash
 pnpm exec oxfmt --no-error-on-unmatched-pattern <files...>
 pnpm exec oxlint <files...>
-pnpm exec expo lint <files...>
 ```
 
 Run every fixed suite that protects the changed behavior, including relevant suites whose files were
@@ -70,6 +69,13 @@ Tests mirror the ownership boundary described in
 - Provider SDKs are mocked only in adapter or fallback tests. Assertions target the shared contract
   mapping, not provider implementation details.
 
+An app suite can render a real CherryUI composite while replacing its native children. The
+[Jest adapter map](../../packages/ui/jest-adapters.cjs) is private to Jest. Keep each replacement
+local to the suite. For example, `jest.mock('@test/cherry-ui/button', () =>
+jest.requireActual('@test/cherry-ui').forward('Button'))` lets the composite use the same
+button double as the app. The getter waits until the public mock has finished initializing.
+Update the map when moving an adapter. Product imports still go through public entry points.
+
 Run `pnpm ui:check-boundaries` when changing CherryUI exports, direct provider imports, or a private
 platform adapter family.
 
@@ -89,7 +95,7 @@ Use `pnpm check:plan` to inspect what `scripts/changedChecks.ts` selects against
 staged, unstaged, and untracked files). With `--no-tests` (used by `pnpm check:changed` and PR CI),
 only incremental lint, format, scoped typecheck, and triggered specialized contract checks run. When
 global configuration changes (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
-`eslint.config.js`, `.oxfmtrc.json`, etc.), impacted static checks automatically promote to full.
+`oxlint.config.mts`, `.oxfmtrc.json`, etc.), impacted static checks automatically promote to full.
 
 Do not run the full local `pnpm test` unless explicitly requested; use `pnpm check:full` when you
 want an explicit full local run. The local-only native fixture check described below still runs

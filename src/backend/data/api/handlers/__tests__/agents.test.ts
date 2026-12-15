@@ -18,6 +18,7 @@ function createService() {
 
 function createAvatars() {
   return {
+    resolveUri: jest.fn(async () => null),
     setAvatar: jest.fn(async () => ({})),
     withUri: jest.fn(async (agent: unknown) => agent),
     withUris: jest.fn(async (agents: unknown) => agents),

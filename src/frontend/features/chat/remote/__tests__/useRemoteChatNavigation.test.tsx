@@ -2,19 +2,30 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
+  clearActiveRemoteDraft,
+  readActiveRemoteDraft,
+  readRemoteDraft,
   remoteDraftKey,
   type RemoteConversationSource,
+  writeActiveRemoteDraft,
   writeRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
 import {
   invalidateRemoteDraftHandoffs,
   type RemoteChatTarget,
 } from '@/frontend/appShell/navigation/chat';
-import { cacheService } from '@/frontend/data/CacheService';
+import { CacheService, cacheService } from '@/frontend/data/CacheService';
 
 import { useRemoteChatNavigation } from '../useRemoteChatNavigation';
 
 jest.mock('@/frontend/components/Composer', () => ({}));
+jest.mock('@/frontend/data/CacheService', () => {
+  const actual = jest.requireActual('@/frontend/data/CacheService');
+  const { createMMKV } = jest.requireMock('react-native-mmkv');
+  const { adaptCacheStorage } = jest.requireActual('@/shared/data/cache/cacheStorage');
+  const storage = adaptCacheStorage(createMMKV());
+  return { ...actual, cacheService: new actual.CacheService(storage), testStorage: storage };
+});
 
 const mockSetParams = jest.fn();
 let mockFocused = true;
@@ -26,12 +37,12 @@ let submitted = false;
 const source: Pick<RemoteConversationSource, 'draftScope' | 'hasSubmission' | 'ref'> = {
   draftScope: 'binding',
   ref: { kind: 'desktop', connectionId: 'desktop' },
-  hasSubmission: () => submitted,
+  hasSubmission: (id) => submitted && id === 'draft',
 };
 let navigation: ReturnType<typeof useRemoteChatNavigation>;
 let renderer: ReactTestRenderer;
-function Probe({ target }: { target: RemoteChatTarget }) {
-  const value = useRemoteChatNavigation(target, source);
+function Probe({ target, draftScope }: { target: RemoteChatTarget; draftScope: string }) {
+  const value = useRemoteChatNavigation(target, { ...source, draftScope });
   useLayoutEffect(() => {
     navigation = value;
   }, [value]);
@@ -46,10 +57,17 @@ const created = {
     sessionId: 'created',
   },
 } as const;
-async function render(target: RemoteChatTarget) {
+function saveDraft() {
+  cacheService.setPersist('remote_agent.drafts', {
+    [remoteDraftKey(source, 'draft:draft')]: 'unsent',
+  });
+  writeActiveRemoteDraft(source, { draftId: draft.draftId, agentId: draft.agentId });
+}
+async function render(target: RemoteChatTarget, draftScope = source.draftScope) {
+  const element = <Probe target={target} draftScope={draftScope} />;
   await act(async () => {
-    if (renderer) renderer.update(<Probe target={target} />);
-    else renderer = create(<Probe target={target} />);
+    if (renderer) renderer.update(element);
+    else renderer = create(element);
   });
 }
 beforeEach(() => {
@@ -60,6 +78,72 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined!;
+  cacheService.resetForRestore();
+  cacheService.cleanup();
+});
+
+it('restores the draft and Agent from persistent storage on cold desktop entry', async () => {
+  saveDraft();
+  cacheService.cleanup();
+  const cache = jest.requireMock('@/frontend/data/CacheService');
+  cache.cacheService = new CacheService(cache.testStorage);
+  await render({ connectionId: 'desktop' });
+  expect(navigation.identity).toBe('draft:draft');
+  expect(readRemoteDraft(remoteDraftKey(source, navigation.identity))).toBe('unsent');
+  expect(mockSetParams).toHaveBeenLastCalledWith({ draftId: 'draft', agentId: 'a' });
+});
+
+it('reuses a compatible draft without replacing an explicitly selected Agent', async () => {
+  saveDraft();
+  await render({ connectionId: 'desktop', agentId: 'a' });
+  expect(navigation.draftId).toBe('draft');
+  expect(mockSetParams).toHaveBeenLastCalledWith({ draftId: 'draft' });
+});
+
+it.each(['new chat', 'session created', 'submitted Agent switch'])(
+  'does not restore the previous input after %s',
+  async (action) => {
+    saveDraft();
+    await render(draft);
+    await act(async () => {
+      if (action === 'new chat') navigation.startNewChat();
+      else if (action === 'session created')
+        expect(navigation.onSessionCreated(created)).toBe(true);
+      else {
+        submitted = true;
+        navigation.selectAgent('b');
+      }
+    });
+    expect(readActiveRemoteDraft(source)).toBeUndefined();
+    await act(async () => renderer.unmount());
+    renderer = undefined!;
+    submitted = false;
+    await render({ connectionId: 'desktop' });
+    expect(navigation.draftId).not.toBe(draft.draftId);
+    expect(mockSetParams).toHaveBeenLastCalledWith({ draftId: navigation.draftId });
+  },
+);
+
+it.each([
+  { draftScope: 'replacement', agentId: undefined, hasSubmission: false },
+  { draftScope: 'binding', agentId: 'b', hasSubmission: false },
+  { draftScope: 'binding', agentId: undefined, hasSubmission: true },
+])(
+  'ignores an incompatible active draft on cold entry: %j',
+  async ({ draftScope, agentId, hasSubmission }) => {
+    saveDraft();
+    submitted = hasSubmission;
+    await render({ connectionId: 'desktop', agentId }, draftScope);
+    expect(navigation.draftId).not.toBe(draft.draftId);
+    expect(mockSetParams).toHaveBeenLastCalledWith({ draftId: navigation.draftId });
+  },
+);
+
+it('gives an explicitly addressed draft priority over saved input', async () => {
+  saveDraft();
+  await render({ connectionId: 'desktop', draftId: 'explicit' });
+  expect(navigation.identity).toBe('draft:explicit');
+  expect(mockSetParams).not.toHaveBeenCalled();
 });
 
 it.each([{ connectionId: 'desktop' }, draft])(
@@ -113,6 +197,7 @@ it('publishes an implicit draft only while its chat route is focused', async () 
 });
 
 it('retargets an unsent draft without changing its composer or desktop identity', async () => {
+  saveDraft();
   await render(draft);
   const identity = navigation.identity;
   await act(async () => navigation.selectAgent('b'));
@@ -124,6 +209,7 @@ it('retargets an unsent draft without changing its composer or desktop identity'
   await render(mockSetParams.mock.lastCall![0]);
   expect(navigation.identity).toBe(identity);
   expect(navigation.draftId).toBe('draft');
+  expect(readActiveRemoteDraft(source)).toEqual({ draftId: 'draft', agentId: 'b' });
   expect(mockSetParams).toHaveBeenCalledTimes(1);
 });
 
@@ -176,6 +262,7 @@ it('hands off an adopted start without transferring the viewing draft or clearin
   writeRemoteDraftModel(keyA, 'a', model);
   writeRemoteDraftModel(keyB, 'other', model);
   cacheService.setPersist('remote_agent.drafts', { [keyB]: 'unsent B' });
+  writeActiveRemoteDraft(source, { draftId: b.draftId, agentId: b.agentId });
   await render(b);
   const identityB = navigation.identity;
   await act(async () => {
@@ -196,6 +283,7 @@ it('hands off an adopted start without transferring the viewing draft or clearin
     model,
   });
   expect(cacheService.getPersist('remote_agent.drafts')[keyB]).toBe('unsent B');
+  expect(readActiveRemoteDraft(source)).toEqual({ draftId: b.draftId, agentId: b.agentId });
 });
 
 it('preserves saved input for legacy handoffs with no recorded owner', async () => {
@@ -283,4 +371,43 @@ it('synchronously invalidates pending draft handoffs before React commits a side
     expect(navigation.onSessionCreated(nextCreated)).toBe(true);
   });
   expect(mockSetParams).toHaveBeenCalledWith({ sessionId: 'created-2', draftId: undefined });
+});
+
+it('clears an older active draft when sidebar new-chat opens a fresh empty draft route', async () => {
+  saveDraft();
+  await render(draft);
+  invalidateRemoteDraftHandoffs();
+  await render({ connectionId: 'desktop', agentId: 'b', draftId: 'draft-2' });
+  expect(readActiveRemoteDraft(source)).toBeUndefined();
+
+  await act(async () => renderer.unmount());
+  renderer = undefined!;
+  await render({ connectionId: 'desktop' });
+  expect(navigation.draftId).not.toBe(draft.draftId);
+  expect(navigation.draftId).not.toBe('draft-2');
+});
+
+it('re-resolves the active draft when a reused screen re-enters the implicit desktop home', async () => {
+  saveDraft();
+  await render({ connectionId: 'desktop' });
+  expect(navigation.draftId).toBe('draft');
+  await render({ ...draft, agentId: 'a' });
+
+  const keyB = remoteDraftKey(source, 'draft:draft-b');
+  cacheService.setPersist('remote_agent.drafts', { [keyB]: 'second draft' });
+  writeActiveRemoteDraft(source, { draftId: 'draft-b', agentId: 'b' });
+  mockSetParams.mockClear();
+
+  await render({ connectionId: 'desktop' });
+  expect(navigation.draftId).toBe('draft-b');
+  expect(mockSetParams).toHaveBeenLastCalledWith({ draftId: 'draft-b', agentId: 'b' });
+
+  await render({ connectionId: 'desktop', sessionId: 'existing' });
+  clearActiveRemoteDraft(source);
+  mockSetParams.mockClear();
+
+  await render({ connectionId: 'desktop' });
+  expect(navigation.draftId).not.toBe('draft');
+  expect(navigation.draftId).not.toBe('draft-b');
+  expect(mockSetParams).toHaveBeenLastCalledWith({ draftId: navigation.draftId });
 });

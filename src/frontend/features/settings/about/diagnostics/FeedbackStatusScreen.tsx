@@ -1,13 +1,18 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { BottomSheet, ContentState, Section } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  ContentState,
+  Section,
+  Typography,
+  SheetContent,
+  WebSurface,
+} from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { withUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule, usePersistCache } from '@/frontend/data';
@@ -23,7 +28,6 @@ import { feedbackStatusQueryOptions } from './feedbackStatusQuery';
 import { feedbackWebNavigationAction } from './feedbackWebNavigation';
 import { useCopyReportId } from './useCopyReportId';
 
-const StatusWebView = withUniwind(WebView);
 const ORIGIN_WHITELIST = ['*'];
 
 export function FeedbackStatusScreen() {
@@ -39,9 +43,9 @@ export function FeedbackStatusScreen() {
   ) : (
     <>
       <RouteHeader title={t('settings.about.feedback.status.title')} />
-      <View className="flex-1 items-center justify-center p-6">
+      <StateRegion placement="center" spacing="panel">
         <ContentState.Error title={t('settings.about.feedback.status.unavailable')} />
-      </View>
+      </StateRegion>
     </>
   );
 }
@@ -96,9 +100,9 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
           accessibilityLabel={t('settings.about.diagnostics.description')}
           density="compact"
           label={
-            <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+            <Typography.Description numberOfLines={1}>
               {record.description.replace(/\s+/g, ' ')}
-            </Text>
+            </Typography.Description>
           }
           onPress={() => setOpen(true)}
           testID="feedback-description-preview"
@@ -113,24 +117,21 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
           testID="feedback-description-sheet"
           title={t('settings.about.diagnostics.description')}
         >
-          <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 py-3">
-            <Text
-              className="text-base leading-6 text-foreground"
-              testID="feedback-description-full"
-            >
+          <SheetContent layout="description">
+            <SheetContent.Description testID="feedback-description-full">
               {record.description}
-            </Text>
+            </SheetContent.Description>
             {record.lastCheckedAt && (
-              <Text className="text-xs text-muted-foreground">
+              <Typography.Caption>
                 {t('settings.about.feedback.history.checkedAt', {
                   time: new Intl.DateTimeFormat(i18n.resolvedLanguage, {
                     dateStyle: 'medium',
                     timeStyle: 'short',
                   }).format(new Date(record.lastCheckedAt)),
                 })}
-              </Text>
+              </Typography.Caption>
             )}
-          </ScrollView>
+          </SheetContent>
         </BottomSheet>
       )}
     </>
@@ -159,7 +160,7 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
   }
 
   return failure ? (
-    <View className="flex-1 items-center justify-center p-6">
+    <StateRegion placement="center" spacing="panel">
       <ContentState.Error
         title={t(
           failure === 'unavailable'
@@ -174,13 +175,11 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
           },
         }}
       />
-    </View>
+    </StateRegion>
   ) : (
-    <StatusWebView
+    <WebSurface
       key={attempt}
       source={source}
-      className="flex-1 bg-background"
-      containerClassName="flex-1 bg-background"
       testID="feedback-status-webview"
       originWhitelist={ORIGIN_WHITELIST}
       incognito
@@ -202,9 +201,9 @@ function FeedbackStatusWebPage({ reportId, language }: { reportId: string; langu
       }}
       startInLoadingState
       renderLoading={() => (
-        <View className="absolute inset-0 items-center justify-center bg-background p-6">
+        <StateRegion placement="cover" spacing="panel">
           <ContentState.Loading title={t('settings.about.feedback.status.loading')} />
-        </View>
+        </StateRegion>
       )}
     />
   );

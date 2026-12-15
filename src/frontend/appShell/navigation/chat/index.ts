@@ -23,6 +23,7 @@ export {
   useChatSource,
   useIsChatFocused,
   useLocalChat,
+  useOptionalChatSource,
 } from './ChatSourceProvider';
 export {
   getRemoteDraftNavigationEpoch,
@@ -40,6 +41,12 @@ export {
   type NewConversationTarget,
   useConversationTarget,
 } from './conversationRoute';
+export {
+  teamChatHref,
+  parseTeamChatRoute,
+  type TeamChatTarget,
+  type TeamChatRouteParams,
+} from './teamChatRoute';
 export {
   type AgentChatDraftHandoff,
   createAgentChatDraftHandoffState,

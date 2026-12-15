@@ -1,8 +1,8 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { usePluginCatalog } from '@/frontend/hooks/plugin';
 import { PluginIdSchema, type PluginCatalogEntry } from '@/shared/data/types/plugin';
@@ -36,7 +36,7 @@ function PluginConnect({ entry }: { entry: PluginCatalogEntry }) {
   if (!method) return <ContentState.Empty title={t('plugins.unavailable')} />;
   const alternatives =
     entry.authMethods.length > 1 ? (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         {entry.authMethods
           .filter((candidate) => candidate.id !== method.id)
           .map((candidate) => (
@@ -44,7 +44,7 @@ function PluginConnect({ entry }: { entry: PluginCatalogEntry }) {
               {t(`plugins.catalog.${entry.id}.authMethods.${candidate.id}.label`)}
             </Button>
           ))}
-      </View>
+      </ContentStack>
     ) : null;
   return method.kind === 'interactive' ? (
     <InteractiveConnect key={method.id} entry={entry} method={method}>

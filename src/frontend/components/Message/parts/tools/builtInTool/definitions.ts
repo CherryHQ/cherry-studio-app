@@ -84,6 +84,7 @@ export const builtInToolIconNames = {
   reminder_update_item: 'reminders',
   edit_file: 'fileEdit',
   read_file: 'fileText',
+  search_file_content: 'fileText',
   write_file: 'fileText',
   transcribe_audio: 'fileText',
   download_file: 'fileText',

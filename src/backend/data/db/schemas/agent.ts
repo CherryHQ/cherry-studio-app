@@ -1,4 +1,4 @@
-import { index, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 import {
   DEFAULT_AGENT_MODE,
@@ -62,9 +62,12 @@ export const agentTable = sqliteTable(
     allowedModelIds: text({ mode: 'json' }).$type<string[]>(),
     ...orderKeyColumns,
     ...createUpdateDeleteTimestamps,
+    // Set on pre-trash retired rows or when permanently deleted while active sessions remain.
+    purgedAt: integer(),
   },
   (t) => [
     index('agent_created_at_idx').on(t.createdAt),
+    index('agent_deleted_at_idx').on(t.deletedAt),
     orderKeyIndex('agent')(t),
     uniqueIndex('agent_managed_remote_id_idx').on(t.managedRemoteId),
   ],

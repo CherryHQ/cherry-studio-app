@@ -10,6 +10,10 @@ const mockTranslate = (key: string) => `translated:${key}`;
 const mockUseTranslation = jest.fn(() => ({ t: mockTranslate }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
   MarkdownText: (props: Record<string, unknown>) => mockCherryMarkdownText(props),
 }));
 jest.mock('heroui-native/utils', () => ({
@@ -42,6 +46,7 @@ describe('MarkdownText adapter', () => {
             wrap: 'translated:common.wrapLines',
           },
         },
+        blockRenderers: { mermaid: expect.any(Function) },
         citationLinkPrefix: 'cite:',
         fontSizeStep: 1,
         isStreaming: false,
@@ -127,4 +132,16 @@ describe('MarkdownText adapter', () => {
 
     expect(mockOpenExternalUrl).toHaveBeenCalledWith(url);
   });
+});
+
+it('keeps Mermaid and scopes extra renderers to one Markdown host', () => {
+  const render = jest.fn();
+  act(() => {
+    create(<MarkdownText markdown="answer" blocks={{ 'openui-lang': render }} />);
+  });
+  expect(mockCherryMarkdownText).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      blockRenderers: { mermaid: expect.any(Function), 'openui-lang': render },
+    }),
+  );
 });

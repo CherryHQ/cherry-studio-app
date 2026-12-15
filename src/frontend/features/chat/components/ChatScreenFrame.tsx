@@ -1,21 +1,15 @@
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
+import {
+  ConversationFrame,
+  FullScreenLayerProvider,
+  useIsFullScreenLayerCoveringChrome,
+} from '@cherrystudio/ui/layout';
 import { type ComponentType, type PropsWithChildren, type RefObject, useRef } from 'react';
-import { Platform, View, type ViewInstance } from 'react-native';
-import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
+import type { ViewInstance } from 'react-native';
 
-import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 
 import { ChatShareSelectionScope, useChatShareHeaderSelection } from '../share/chatShareSelection';
-import {
-  FullScreenLayerProvider,
-  useFullScreenLayerProgress,
-  useIsFullScreenLayerCoveringChrome,
-  useIsFullScreenLayerPresented,
-} from './FullScreenLayer';
-
-/** By this point of a layer's growth, an in-app header has faded out under it. */
-const HEADER_FADE_END = 0.5;
 
 export function ChatScreenFrame({
   children,
@@ -50,48 +44,22 @@ function ChatScreenContent({
 }: ChatScreenFrameProps) {
   const blurTarget = useRef<ViewInstance>(null);
   const expansion = useComposerExpansion();
-  const isLayerPresented = useIsFullScreenLayerPresented();
   const isShareSelecting = useChatShareHeaderSelection() !== undefined;
-  const layerProgress = useFullScreenLayerProgress();
-  const headerFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      layerProgress?.get() ?? 0,
-      [0, HEADER_FADE_END],
-      [1, 0],
-      Extrapolation.CLAMP,
-    ),
-  }));
   return (
     <>
       {surface !== 'sheet' ? (
         <ChatScreenDockGuard hidden={Boolean(expansion?.state.isPresented || isShareSelecting)} />
       ) : null}
-      {headerPlacement === 'inline' ? <ChatHeader header={Header} blurTarget={blurTarget} /> : null}
-      <View className={surface === 'sheet' ? 'flex-1 bg-transparent' : 'flex-1 bg-chat-background'}>
-        <ReadingContentFrame>{children}</ReadingContentFrame>
-      </View>
-      {headerPlacement === 'inline' ? null : Platform.OS === 'android' ? (
-        // Android draws its header in the app, so it fades with the layer's motion on the UI
-        // thread; removing it partway through would stall the motion and pop.
-        <Animated.View
-          className="absolute inset-0"
-          importantForAccessibility={isLayerPresented ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isLayerPresented ? 'none' : 'box-none'}
-          style={headerFadeStyle}
-        >
-          <ChatHeader
-            header={Header}
-            blurTarget={blurTarget}
-            hidden={expansion?.state.isPresented}
-          />
-        </Animated.View>
-      ) : (
-        <ChatHeader
-          header={Header}
-          blurTarget={blurTarget}
-          hidden={expansion?.state.isPresented || isLayerPresented}
-        />
-      )}
+      <ConversationFrame
+        headerPlacement={headerPlacement}
+        headerHidden={expansion?.state.isPresented}
+        surface={surface}
+        renderHeader={(hidden) => (
+          <ChatHeader header={Header} blurTarget={blurTarget} hidden={hidden} />
+        )}
+      >
+        {children}
+      </ConversationFrame>
     </>
   );
 }

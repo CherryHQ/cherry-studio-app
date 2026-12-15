@@ -457,15 +457,15 @@ describe('Pi registry request parameters', () => {
     expect(apply('anthropic-messages', profile, 'high').output_config).toEqual({ effort: 'high' });
   });
 
-  test('bounds Claude budget thinking by the total output limit and omits impossible budgets', () => {
+  test('bounds Claude budget thinking with answer headroom and omits impossible budgets', () => {
     const profile = selectFormatWire(REASONING_FORMAT_PROFILES.anthropic, 'budget');
     expect(apply('anthropic-messages', profile, 'high', { max_tokens: 8192 })).toEqual({
-      thinking: { type: 'enabled', budget_tokens: 4095 },
+      thinking: { type: 'enabled', budget_tokens: 3072 },
       max_tokens: 4096,
     });
-    const tooSmall = apply('anthropic-messages', profile, 'high', { max_tokens: 8192 }, {}, 64);
+    const tooSmall = apply('anthropic-messages', profile, 'high', { max_tokens: 8192 }, {}, 1536);
     expect(tooSmall).not.toHaveProperty('thinking');
-    expect(tooSmall.max_tokens).toBe(64);
+    expect(tooSmall.max_tokens).toBe(1536);
   });
 
   test('keeps Gemini budget and level dialects separate, preserving native request controls', () => {

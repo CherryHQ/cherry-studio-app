@@ -4,6 +4,7 @@ import { Platform, StyleSheet } from 'react-native';
 import { type ContextMenuItem, EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { useCSSVariable, useResolveClassNames } from 'uniwind';
 
+import { useThemeColor } from '../../../utils/use-theme-color';
 import type { ComposerInputHandle, ComposerInputProps } from '../composer.types';
 import { useComposerActions, useComposerValue } from '../hooks/use-composer-context';
 import { pasteWrapperStyle, textInputBoxStyle } from '../utils/composer-layout';
@@ -31,6 +32,7 @@ export function ComposerInput({
   insertNewlineLabel = 'Insert newline',
   layout,
   markdownStyle,
+  mentions,
   onBlur,
   onFocus,
   onLayout,
@@ -55,7 +57,20 @@ export function ComposerInput({
   // editor currently mixes dp and px when applying `lineHeight`, collapsing its
   // native line box and caret.
   const baseTextStyle = useResolveClassNames('text-(length:--text-base) text-foreground');
-  const placeholderStyle = useResolveClassNames('text-foreground-tertiary');
+  const linkColor = useThemeColor('link');
+  const entityStyle = useMemo(() => {
+    if (!mentions) return markdownStyle;
+
+    const link = { color: linkColor, underline: false };
+    const linkVariants = Object.fromEntries(
+      Object.entries(mentions).map(([pattern, icon]) => [
+        pattern,
+        icon ? { ...link, icon: icon.base64, iconTint: icon.tint } : link,
+      ]),
+    );
+    return { link, linkVariants };
+  }, [linkColor, markdownStyle, mentions]);
+  const placeholderStyle = useResolveClassNames('text-muted-foreground');
   const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
     '--color-muted-foreground',
     '--color-selection-highlight',
@@ -164,7 +179,7 @@ export function ComposerInput({
         // Turning `google.com` into a link as the user types would mint the one
         // entity this field is supposed to reserve for mentions.
         linkRegex={null}
-        markdownStyle={markdownStyle}
+        markdownStyle={entityStyle}
         multiline
         onBlur={onBlur}
         onChangeMarkdown={handleChangeMarkdown}

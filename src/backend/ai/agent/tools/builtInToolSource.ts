@@ -74,7 +74,7 @@ import {
   createFileLibraryManagementTools,
   type FileLibraryTrashAccess,
 } from './fileLibraryManagementTools';
-import { createFileLibraryTools } from './fileLibraryTools';
+import { createSearchFileContentTool, createFileLibraryTools } from './fileLibraryTools';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
 import { officeFiles } from './officeFiles';
@@ -392,6 +392,7 @@ function createCatalog(
       acceptsImages,
       readContent,
     ),
+    createSearchFileContentTool(fileAccess, managedFileResolver, readContent),
     createWriteFileTool(fileContent, fileAccess),
     ...(transcriptionEngine && deps.voice
       ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]

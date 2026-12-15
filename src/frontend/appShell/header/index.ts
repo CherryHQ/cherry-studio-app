@@ -5,8 +5,9 @@ export {
   type HeaderActionGroupProps,
 } from './components/HeaderActionGroup/HeaderActionGroup';
 export { HeaderChrome } from './components/HeaderChrome';
-export { headerScreenOptions, mainHeaderRowHeight } from './headerScreenOptions';
+export { headerScreenOptions } from './headerScreenOptions';
 export { MainHeader } from './MainHeader/MainHeader';
+export { UnifiedAgentPicker } from './MainHeader/UnifiedAgentPicker';
 export {
   RouteHeader,
   RouteHeaderProvider,

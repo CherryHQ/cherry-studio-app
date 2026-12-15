@@ -35,13 +35,14 @@ jest.mock('heroui-native/portal', () => {
   };
 });
 
+let mockGlassAvailable = false;
 jest.mock('expo-glass-effect', () => {
   const React = jest.requireActual('react');
   return {
     GlassView: ({ children, ...props }: { children?: unknown }) =>
       React.createElement('GlassView', props, children),
-    isGlassEffectAPIAvailable: () => false,
-    isLiquidGlassAvailable: () => false,
+    isGlassEffectAPIAvailable: () => mockGlassAvailable,
+    isLiquidGlassAvailable: () => mockGlassAvailable,
   };
 });
 
@@ -146,6 +147,7 @@ describe('Composer.Dock', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    mockGlassAvailable = false;
     mockReactions.length = 0;
     mockBottomInset = 34;
     mockKeyboardMaxHeight = 300;
@@ -158,6 +160,18 @@ describe('Composer.Dock', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('keeps the conversation floor transparent when the native glass surface is available', () => {
+    mockGlassAvailable = true;
+    act(() => {
+      renderer = create(
+        <ComposerDock surface="conversation">
+          <View testID="content" />
+        </ComposerDock>,
+      );
+    });
+    expect(renderer!.root.findAllByProps({ testID: 'composer-dock-fade' })).toHaveLength(0);
   });
 
   it('applies safe-area geometry, keyboard offset, and measured height', () => {
@@ -296,7 +310,7 @@ describe('Composer.Dock', () => {
     const renderDock = () => (
       <Profiler id="dock" onRender={onRender}>
         <ComposerDock
-          backgroundClassName="bg-chat-background"
+          surface="conversation"
           layoutMode="expandable-overlay"
           onHeightChange={onHeightChange}
         >
@@ -374,11 +388,7 @@ describe('Composer.Dock', () => {
     };
 
     const renderDock = () => (
-      <ComposerDock
-        backgroundClassName="bg-chat-background"
-        extraBottomOffset={64}
-        layoutMode="expandable-overlay"
-      >
+      <ComposerDock surface="conversation" extraBottomOffset={64} layoutMode="expandable-overlay">
         <View testID="editor" />
       </ComposerDock>
     );

@@ -796,7 +796,15 @@ describe('durable capability boundary', () => {
     const sandbox = createTestSandbox();
     let now = 1000;
     let createResolveCalls = 0;
-    const createTool = capability({ approval: 'auto', execute });
+    let policyChecks = 0;
+    const createTool = capability({
+      approval: 'auto',
+      execute,
+      requiresApproval: () => {
+        if (++policyChecks === 2) now = 1200;
+        return false;
+      },
+    });
     let harness!: Harness;
     const extension = createPiDurableToolExtension({
       name: 'cherry',
@@ -805,7 +813,6 @@ describe('durable capability boundary', () => {
       resolve: async (tool) => {
         if (tool.providerName === 'create_file') {
           createResolveCalls += 1;
-          if (createResolveCalls === 2) now = 1200;
         }
         return { tool, turnId: 'turn' };
       },
@@ -843,7 +850,8 @@ describe('durable capability boundary', () => {
       harness.resume();
       const settled = await harness.waitForTask(parent, BACKGROUND_CONTEXT);
       expect(settled.state.outcome?.status).toBe('completed');
-      expect(createResolveCalls).toBe(2);
+      expect(createResolveCalls).toBe(1);
+      expect(policyChecks).toBe(2);
       expect(execute).not.toHaveBeenCalled();
       const message = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
       expect(message).toMatchObject({ role: 'toolResult', isError: true });
@@ -863,9 +871,13 @@ describe('durable capability boundary', () => {
     });
     const sandbox = createTestSandbox();
     let now = 1000;
-    let createResolveCalls = 0;
+    let policyChecks = 0;
     const createTool = capability({
       approval: 'auto',
+      requiresApproval: () => {
+        if (++policyChecks === 2) now = 5975;
+        return false;
+      },
       execute: async () => {
         await lateGate;
         return { value: 'Late write completed', artifacts: [] };
@@ -877,10 +889,6 @@ describe('durable capability boundary', () => {
       tools: [scriptCapability(), createTool],
       codemode: createCodemodeExtension({ sandbox, models: false }),
       resolve: async (tool) => {
-        if (tool.providerName === 'create_file') {
-          createResolveCalls += 1;
-          if (createResolveCalls === 2) now = 5975;
-        }
         return { tool, turnId: 'turn' };
       },
       durableInteractions: {
@@ -3886,8 +3894,9 @@ describe('durable capability boundary', () => {
           },
           BACKGROUND_CONTEXT,
         );
-      expect(section).toContain('## remote\nConnected endpoint.');
-      expect(section).toContain('## offline\nCurrently disconnected.');
+      expect(section).toContain('- remote: Connected endpoint.');
+      expect(section).toContain('- offline: Currently disconnected.');
+      expect(section).not.toContain('mcp_remote_lookup');
       expect(section).not.toContain('Lookup guidance.');
       await harness.waitForTask(
         await toolTask(conversation, 'codemode', {
@@ -3914,7 +3923,7 @@ describe('durable capability boundary', () => {
     }
   });
 
-  test('describeNamespace and searchTools keep mcp_1_docs and mcp_2_docs separate', async () => {
+  test('Code Mode discovery keeps mcp_1_docs and mcp_2_docs separate', async () => {
     const sandbox = createTestSandbox();
     const codemode = createCodemodeExtension({ sandbox, models: false });
     const first: Extension = {
@@ -3952,7 +3961,12 @@ describe('durable capability boundary', () => {
       );
       await harness.waitForTask(
         await toolTask(conversation, 'codemode', {
-          code: `return [await describeNamespace('mcp_1_docs'), await describeNamespace('mcp_2_docs'), await searchTools('docs', { namespace: 'mcp_2_docs' })];`,
+          code: `return [
+            await describeNamespace('mcp_1_docs'),
+            await describeNamespace('mcp_2_docs'),
+            await searchTools('docs', { namespace: 'mcp_2_docs' }),
+            await api('mcp_2_docs'),
+          ];`,
         }),
         BACKGROUND_CONTEXT,
       );
@@ -3962,7 +3976,9 @@ describe('durable capability boundary', () => {
         message?.role === 'toolResult'
           ? message.content.findLast((part) => part.type === 'text')
           : undefined;
-      expect(textPart?.type === 'text' ? JSON.parse(textPart.text) : undefined).toEqual([
+      const [firstNamespace, secondNamespace, matches, signature] =
+        textPart?.type === 'text' ? JSON.parse(textPart.text) : [];
+      expect([firstNamespace, secondNamespace, matches]).toEqual([
         { ...first.namespace, tools: ['mcp_first_search'] },
         { ...second.namespace, tools: ['mcp_second_search'] },
         [
@@ -3972,6 +3988,9 @@ describe('durable capability boundary', () => {
           }),
         ],
       ]);
+      expect(signature).toContain('tools.mcp_second_search(args:');
+      expect(signature).toContain('Find docs in second.');
+      expect(signature).not.toContain('mcp_first_search');
     } finally {
       await harness.close(BACKGROUND_CONTEXT);
       await sandbox.close();
@@ -4089,7 +4108,7 @@ describe('durable capability boundary', () => {
       const fullPrompt = `${hostPrompt}\n\n${codemodeSectionText ?? ''}`;
       expect(fullPrompt).toContain('## Plugin Guides');
       expect(fullPrompt.split(overview).length - 1).toBe(1);
-      expect(fullPrompt).toContain(`## ${serverNamespace.name}\n${serverNamespace.description}`);
+      expect(fullPrompt).toContain(`- ${serverNamespace.name}: ${serverNamespace.description}`);
       expect(fullPrompt).not.toContain(serverNamespace.instructions!);
       expect(fullPrompt).not.toContain(guide.content);
 

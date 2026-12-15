@@ -8,12 +8,16 @@ export type ChatTurn = {
   position?: HistoryPosition;
 };
 
-export type ChatTurnPage = { items: readonly ChatTurn[]; next?: HistoryPosition };
+export type ChatTurnPage = {
+  items: readonly ChatTurn[];
+  next?: HistoryPosition;
+  totalCount?: number;
+};
 
 export type ChatTurnNavigator = {
   scope: string;
   queryKey: readonly unknown[];
-  /** The desktop source has no total count, so its ordinal stays relative to the newest turn. */
+  /** Prefer newest-relative numbering while a desktop history's total is unknown. */
   numbersFromLatest?: boolean;
   read(position: HistoryPosition | undefined, signal: AbortSignal): Promise<ChatTurnPage>;
   jump(

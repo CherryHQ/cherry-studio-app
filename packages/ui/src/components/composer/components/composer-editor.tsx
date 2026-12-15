@@ -23,7 +23,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { easing } from '../../../motion';
+import { duration, easing } from '../../../motion';
 import type { ComposerInputProps } from '../composer.types';
 import {
   compactPlaceholderBoxStyle,
@@ -42,7 +42,7 @@ const fieldActionInsetStyle = { paddingRight: restingActionSlotWidth };
 // travel, so the transcript reads one motion with a small early growth instead of two
 // overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
 const activeTransitionMotion = {
-  duration: 90,
+  duration: duration.micro,
   easing: easing.settle,
   reduceMotion: ReduceMotion.System,
 } as const;
@@ -223,10 +223,13 @@ export function useComposerEditorInput(
 }
 
 /** Preserves the leading toolbar slot structure inside `Composer.Editor`. */
-export function ComposerEditorLeading({ children }: PropsWithChildren) {
+export function ComposerEditorLeading({
+  children,
+  reserveSpace,
+}: PropsWithChildren<{ reserveSpace?: boolean }>) {
   return (
     <View className="shrink-0" pointerEvents="box-none">
-      {children}
+      {children ?? (reserveSpace ? <View className="w-8 shrink-0" /> : null)}
     </View>
   );
 }

@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
@@ -45,7 +45,7 @@ export default function AgentEditScreen() {
     return (
       <>
         <RouteHeader title={t('agent.create.title')} />
-        <View className="p-4">
+        <StateRegion spacing="card">
           {templateCatalog.isLoading || templateCatalog.isFetching ? (
             <ContentState.Loading title={t('marketplace.templates.loading')} />
           ) : (
@@ -62,7 +62,7 @@ export default function AgentEditScreen() {
               }
             />
           )}
-        </View>
+        </StateRegion>
       </>
     );
   }

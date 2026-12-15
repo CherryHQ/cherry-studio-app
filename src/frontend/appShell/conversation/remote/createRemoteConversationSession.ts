@@ -740,6 +740,7 @@ export function createRemoteConversationSession(
             items: page.items.flatMap(({ id, role, preview }) =>
               role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
             ),
+            ...(page.userTurnCount === undefined ? {} : { totalCount: page.userTurnCount }),
             next: page.next
               ? { revision: position.revision, cursor: page.next, newer: position }
               : undefined,

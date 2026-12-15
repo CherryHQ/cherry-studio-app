@@ -113,6 +113,14 @@ test('initializes one Markdown parser only when stripping citation markers for s
 
 describe('stripInternalCitationTokens', () => {
   test.each([
+    ['cite:f0d3a345', ''],
+    ['cite:f0d3a345-', ''],
+    ['\t\u00a0cite:F0D3A345-\u3000', ''],
+    ['cite:f0d3a345-1][cite:2418b905-', ''],
+    ['cite:f0d3a345-1; cite:2418b905-', ''],
+    ['cite:f0d3a345-1, 2418b905-2', ''],
+    ['Sky is blue [cite:f0d3a345-1, 2418b905-', 'Sky is blue'],
+    ['Sky is blue [cite: f0d3a345-1; cite:2418b905\u00a0', 'Sky is blue'],
     ['cite:f0d3a345-1][cite:2418b905-1', ''],
     ['Sky is blue [cite:f0d3a345-1][cite:2418b905-1', 'Sky is blue'],
     ['cite:f0d3a345-1][cite:2418b905-1] is true', 'is true'],
@@ -135,6 +143,13 @@ describe('stripInternalCitationTokens', () => {
   });
 
   test.each([
+    'cite:example',
+    '`cite:example`',
+    'Keep cite:f0d3a345-',
+    'cite:f0d3a345- more',
+    'cite:f0d3a345-]',
+    'cite:f0d3a345-, 2418b905-1',
+    'cite:f0d3a345-\r\n',
     'cite:Smith',
     'Please cite: Smith (2024)',
     'cite:foo bar',

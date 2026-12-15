@@ -1,28 +1,19 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
-import { Text } from 'react-native';
+import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import {
-  BrandAvatar,
-  BrandAvatarIcon,
-  BrandAvatarPhoto,
-  ModelAvatar,
-  ProviderBrandAvatar,
-} from '..';
+import { ModelAvatar, ProviderAvatar, ProviderBrandAvatar } from '..';
 
-const mockAvatar = jest.fn(({ children }: { children?: React.ReactNode }) => children);
-const mockAvatarFallback = jest.fn((_props: unknown) => null);
-const mockAvatarImage = jest.fn((_props: unknown) => null);
+const mockBrand = jest.fn(({ children }: { children?: React.ReactNode }) => children ?? null);
+const mockIcon = jest.fn((_props: unknown) => null);
+const mockPhoto = jest.fn((_props: unknown) => null);
 
-jest.mock('@cherrystudio/ui/components', () => {
-  const Avatar = Object.assign((props: { children?: React.ReactNode }) => mockAvatar(props), {
-    Fallback: (props: unknown) => mockAvatarFallback(props),
-    Image: (props: unknown) => mockAvatarImage(props),
-  });
-
-  return { Avatar, Image: () => null };
-});
-
+jest.mock('@cherrystudio/ui/components', () => ({
+  BrandAvatar: Object.assign((props: object) => mockBrand(props), {
+    Icon: (props: object) => mockIcon(props),
+    Photo: (props: object) => mockPhoto(props),
+  }),
+}));
 jest.mock('@/frontend/hooks/useAvatar', () => ({
   useAvatar: () => 'profile-avatar-source',
 }));
@@ -37,11 +28,6 @@ jest.mock('@cherrystudio/ui/icons', () => {
   const actual = jest.requireActual('@cherrystudio/ui/icons');
   return { ...actual, resolveProviderIcon: jest.fn(actual.resolveProviderIcon) };
 });
-
-jest.mock('uniwind', () => ({
-  useUniwind: () => ({ theme: 'light' }),
-  useResolveClassNames: () => ({ borderRadius: 6.4 }),
-}));
 
 const mockResolveProviderIcon = jest.mocked(resolveProviderIcon);
 
@@ -63,87 +49,6 @@ describe('BrandAvatar', () => {
     }
   });
 
-  it('falls back to the generated initial when given no content', () => {
-    render(<BrandAvatar label="codex" />);
-
-    expect(mockAvatar).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accessibilityLabel: 'codex',
-        radius: 6.4,
-        shape: 'rounded',
-        size: 26,
-      }),
-    );
-    expect(mockAvatarFallback).toHaveBeenCalledWith(
-      expect.objectContaining({
-        children: 'c',
-        style: { backgroundColor: '#46429b' },
-        textProps: { style: { color: '#FFFFFF', fontSize: 14 } },
-      }),
-    );
-  });
-
-  it('leaves the frame unpainted when content is supplied', () => {
-    render(
-      <BrandAvatar label="codex">
-        <Text>{'…'}</Text>
-      </BrandAvatar>,
-    );
-
-    expect(mockAvatar).toHaveBeenCalledWith(
-      expect.objectContaining({ accessibilityLabel: 'codex', shape: 'rounded', size: 26 }),
-    );
-    expect(mockAvatarFallback).not.toHaveBeenCalled();
-    expect(renderer?.root.findByType(Text).props.children).toBe('…');
-  });
-
-  it('lets the shared frame clip a logo that already has a brand background', () => {
-    const source = resolveProviderIcon('anthropic')!;
-    render(
-      <BrandAvatar label="Anthropic" size={32}>
-        <BrandAvatarIcon displayContext="provider" source={source} />
-      </BrandAvatar>,
-    );
-
-    expect(mockAvatar).toHaveBeenCalledWith(expect.objectContaining({ radius: 6.4, size: 32 }));
-    expect(mockAvatarImage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        contentFit: 'contain',
-        scale: 1,
-        source: source.light,
-      }),
-    );
-  });
-
-  it('uses the untrimmed default scale for logos without their own tile', () => {
-    render(
-      <BrandAvatar label="OpenAI">
-        <BrandAvatarIcon source={{ dark: 2, light: 1 }} />
-      </BrandAvatar>,
-    );
-
-    expect(mockAvatarImage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        scale: 1,
-      }),
-    );
-  });
-
-  it('crops a user photo to fill the whole frame', () => {
-    render(
-      <BrandAvatar label="Custom" size={32}>
-        <BrandAvatarPhoto uri="file:///avatar.png" />
-      </BrandAvatar>,
-    );
-
-    expect(mockAvatarImage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        contentFit: 'cover',
-        source: { uri: 'file:///avatar.png' },
-      }),
-    );
-  });
-
   it('resolves a preset provider logo through the shared provider adapter', () => {
     mockResolveProviderIcon.mockReturnValue({
       dark: 'openai-dark',
@@ -161,18 +66,20 @@ describe('BrandAvatar', () => {
     );
 
     expect(mockResolveProviderIcon).toHaveBeenCalledWith('openai');
-    expect(mockAvatar).toHaveBeenCalledWith(
+    expect(mockBrand).toHaveBeenCalledWith(
       expect.objectContaining({
-        accessibilityLabel: 'Custom OpenAI',
+        label: 'Custom OpenAI',
         size: 32,
         testID: 'provider-avatar',
       }),
     );
-    expect(mockAvatarImage).toHaveBeenCalledWith(
+    expect(mockIcon).toHaveBeenCalledWith(
       expect.objectContaining({
         recyclingKey: 'custom-openai',
-        scale: 0.8125,
-        source: 'openai-light',
+        source: expect.objectContaining({
+          light: 'openai-light',
+          fit: expect.objectContaining({ rounded: 0.8125 }),
+        }),
       }),
     );
   });
@@ -183,7 +90,8 @@ describe('BrandAvatar', () => {
     render(<ProviderBrandAvatar providerId="custom-provider" providerName="Custom Provider" />);
 
     expect(mockResolveProviderIcon).toHaveBeenCalledWith('custom-provider');
-    expect(mockAvatarFallback).toHaveBeenCalledWith(expect.objectContaining({ children: 'C' }));
+    expect(mockBrand).toHaveBeenCalledWith(expect.objectContaining({ label: 'Custom Provider' }));
+    expect(mockIcon).not.toHaveBeenCalled();
   });
 
   it('shows the uploaded provider avatar for a model without its own icon', () => {
@@ -201,9 +109,7 @@ describe('BrandAvatar', () => {
     );
 
     expect(mockUseProviderAvatar).toHaveBeenCalledWith('relay');
-    expect(mockAvatarImage).toHaveBeenCalledWith(
-      expect.objectContaining({ contentFit: 'cover', source: { uri: 'file:///relay.png' } }),
-    );
+    expect(mockPhoto).toHaveBeenCalledWith(expect.objectContaining({ uri: 'file:///relay.png' }));
   });
 
   it('disables the provider avatar lookup for a model with its own icon', () => {
@@ -221,9 +127,8 @@ describe('BrandAvatar', () => {
     );
 
     expect(mockUseProviderAvatar).toHaveBeenCalledWith(undefined);
-    expect(mockAvatarImage).toHaveBeenCalledWith(
-      expect.not.objectContaining({ source: { uri: 'file:///relay.png' } }),
-    );
+    expect(mockPhoto).not.toHaveBeenCalled();
+    expect(mockIcon).toHaveBeenCalled();
   });
 
   it('disables the provider avatar lookup in builtin-only mode and uses the preset icon', () => {
@@ -234,14 +139,45 @@ describe('BrandAvatar', () => {
 
     render(<ModelAvatar model={model} provider={provider} />);
     expect(mockUseProviderAvatar).toHaveBeenLastCalledWith('custom-relay');
-    expect(mockAvatarImage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ source: { uri: 'file:///relay.png' } }),
+    expect(mockPhoto).toHaveBeenLastCalledWith(
+      expect.objectContaining({ uri: 'file:///relay.png' }),
     );
 
     act(() => renderer!.update(<ModelAvatar builtinOnly model={model} provider={provider} />));
     expect(mockUseProviderAvatar).toHaveBeenLastCalledWith(undefined);
     expect(mockResolveProviderIcon).toHaveBeenLastCalledWith('openai');
-    expect(mockAvatarImage).toHaveBeenLastCalledWith(expect.objectContaining({ source: 1 }));
+    expect(mockIcon).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: expect.objectContaining({ light: 1 }) }),
+    );
+  });
+
+  it('prefers explicit logoKey verbatim over presetProviderId and providerId, while keeping uploaded avatar first', () => {
+    render(
+      <ProviderBrandAvatar
+        logoKey="icon:doubao"
+        presetProviderId="openai"
+        providerId="custom-openai"
+        providerName="Custom OpenAI"
+      />,
+    );
+    expect(mockIcon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: expect.objectContaining({ light: PROVIDER_ICONS.doubao.light }),
+      }),
+    );
+
+    mockUseProviderAvatar.mockReturnValue('file:///uploaded.png');
+    render(
+      <ProviderAvatar
+        logoKey="icon:doubao"
+        presetProviderId="openai"
+        providerId="custom-openai"
+        providerName="Custom OpenAI"
+      />,
+    );
+    expect(mockPhoto).toHaveBeenLastCalledWith(
+      expect.objectContaining({ uri: 'file:///uploaded.png' }),
+    );
   });
 
   function render(element: React.ReactElement) {

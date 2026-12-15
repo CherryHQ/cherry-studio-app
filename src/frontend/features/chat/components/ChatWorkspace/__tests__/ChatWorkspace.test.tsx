@@ -6,9 +6,14 @@ import {
   type ConversationMessage,
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import type { MessageListItem, MessageListProps } from '@/frontend/components/Message';
 import type { AgentApprovalView, AgentMessageView } from '@/shared/contracts/agent';
 
+import type {
+  ChatSubscriptionModelChoice,
+  ChatSubscriptionModelSource,
+} from '../../../chatSubscriptionRecovery';
 import {
   createPendingChatMessages,
   mergeAgentMessageViews,
@@ -27,8 +32,8 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: () => null,
 }));
-jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
-  ChatTranscriptEdgeScrims: () => null,
+jest.mock('@cherrystudio/ui/materials', () => ({
+  TranscriptEdges: () => null,
 }));
 
 jest.mock('../../../hooks/useMessageCitationSources', () => ({
@@ -54,6 +59,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('../../../share/chatShareSelection', () => ({
+  ...jest.requireActual('../../../share/chatShareSelection'),
   useChatShareSelectionActions: () => ({ beginSelection: jest.fn() }),
   useIsChatShareSelecting: () => false,
   useChatShareFooterHeight: () => ({ height: 0 }),
@@ -141,19 +147,77 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 24 }),
 }));
 
-jest.mock('@/frontend/appShell/header', () => ({
-  mainHeaderRowHeight: 56,
-}));
-
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/pencil', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
+  DisclosureContent: jest.requireActual('react-native').View,
+}));
+jest.mock('@test/cherry-ui/info-popover', () =>
+  jest.requireActual('@test/cherry-ui').forward('InfoPopover'),
+);
+
+jest.mock('@test/cherry-ui/motion-presets', () => ({
+  fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
+}));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    TranscriptSelection: ({ children }: { children: ReactNode }) => children,
+    MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+    MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
+    MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
+    PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+    MessageQuote: ({ text }: { text: string }) =>
+      jest.requireActual('react').createElement('MessageQuote', { text }),
+
+    InfoPopover: ({ children }: { children: ReactNode }) => children,
+    AnswerCarousel: { Navigation: () => null },
+
+    Transcript: ({
+      children,
+      error,
+      isLoadingMore,
+      isCoverVisible,
+    }: {
+      children: ReactNode;
+      error: ReactNode;
+      isLoadingMore: boolean;
+      isCoverVisible: boolean;
+    }) => {
+      mockCoverVisible = isCoverVisible;
+      mockIsLoadingOlder = isLoadingMore;
+      return (
+        <>
+          {isLoadingMore ? null : error}
+          {children}
+        </>
+      );
+    },
+    TurnDirectory: { maxTicks: 7 },
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+      .getComposerExtraBottomOffset,
+    Composer: { Clearance: ({ children }: { children: ReactNode }) => children },
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+    AttachmentImage: () => null,
+
+    PlaybackWaveform: jest.requireActual('@cherrystudio/ui/components').PlaybackWaveform,
+    ProgressTrack: jest.requireActual('@cherrystudio/ui/components').ProgressTrack,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: ({ children }: { children: ReactNode }) => children,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: (props: object) => createElement('Button', props),
@@ -163,6 +227,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
+    useProgressiveBlurRescan: () => jest.fn(),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };
@@ -176,6 +241,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
+  MessageBlockContext: jest.requireActual('react').createContext(undefined),
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {
     const { createElement } = jest.requireActual('react');
@@ -307,30 +373,12 @@ function ChatWorkspace(
   );
 }
 
-jest.mock('../components/ChatComposerClearance', () => ({
-  ChatComposerClearance: ({ children }: { children: ReactNode }) => children,
-}));
-
 jest.mock('../../../quotes/MessageQuoteHighlight', () => ({ MessageQuoteHighlight: () => null }));
-
-jest.mock('../components/ChatInitialRenderCover', () => ({
-  ChatInitialRenderCover: ({ isVisible }: { isVisible: boolean }) => {
-    mockCoverVisible = isVisible;
-    return null;
-  },
-}));
 
 jest.mock('../components/ChatForkOriginDivider', () => ({
   ChatForkOriginDivider: ({ sourceSessionId }: { sourceSessionId: string }) => {
     const { createElement } = jest.requireActual('react');
     return createElement('ChatForkOriginDivider', { sourceSessionId });
-  },
-}));
-
-jest.mock('../components/ChatOlderMessagesIndicator', () => ({
-  ChatOlderMessagesIndicator: ({ isLoading }: { isLoading: boolean }) => {
-    mockIsLoadingOlder = isLoading;
-    return null;
   },
 }));
 
@@ -398,10 +446,12 @@ function createWorkspaceElement(
   isLoadingInitial = false,
   fork?: { boundaryMessageId: string; sourceSessionId: string },
   hasNewerMessages = false,
+  subscriptionModelSource?: ChatSubscriptionModelSource,
 ) {
   return (
     <ChatWorkspace
       onPendingSendDisplayed={mockPendingSendDisplayed}
+      subscriptionModelSource={subscriptionModelSource}
       contentBottomInset={isPreview ? 12 : 96}
       forkBoundaryMessageId={fork?.boundaryMessageId}
       forkedFromSessionId={fork?.sourceSessionId}
@@ -900,6 +950,69 @@ describe('ChatWorkspace message rendering integration', () => {
       ),
     );
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
+  });
+
+  test('keeps the subscription prompt on the live failed tail and removes it on a model switch or newer send', () => {
+    const open = jest.fn();
+    const modelChoice = {
+      sessionId: 'session-1',
+      modelId: 'provider::model',
+      planName: 'Plus',
+      open,
+    };
+    const source = createComposerValue<ChatSubscriptionModelChoice | undefined>(modelChoice);
+    const user = createMessage('question', 'user');
+    const failed = (id: string): AgentMessageView => ({
+      ...createMessage(id, 'assistant', 'error'),
+      parts: [
+        {
+          id: `${id}-error`,
+          type: 'data-error',
+          data: {
+            code: 'EXECUTION_FAILED',
+            message: 'Authentication failed',
+            retryable: false,
+            failure: {
+              version: 1,
+              reasonCode: 'auth',
+              source: { layer: 'provider', code: 'invalid_api_key' },
+              context: { providerId: 'provider' },
+            },
+          },
+        },
+      ],
+    });
+    const messages = [
+      user,
+      failed('old-failure'),
+      createMessage('next-question', 'user'),
+      failed('latest-failure'),
+    ];
+    const render = (input: AgentMessageView[], hasNewer = false) =>
+      createWorkspaceElement(false, input, 'session-1', false, undefined, hasNewer, source);
+    act(() => {
+      renderer = create(render(messages));
+    });
+    const prompts = () =>
+      renderer!.root
+        .findAllByProps({ testID: 'chat-subscription-prompt' })
+        .filter((node) => typeof node.type === 'string');
+    expect(prompts()).toHaveLength(1);
+    expect(
+      renderer!.root
+        .findByProps({ testID: 'chat-message-latest-failure' })
+        .findAllByProps({ testID: 'chat-subscription-prompt' }).length,
+    ).toBeGreaterThan(0);
+
+    act(() => source.set({ ...modelChoice, modelId: 'cherryai-subscription::paid' }));
+    expect(prompts()).toHaveLength(0);
+    act(() => source.set(modelChoice));
+    expect(prompts()).toHaveLength(1);
+
+    act(() => renderer!.update(render(messages, true)));
+    expect(prompts()).toHaveLength(0);
+    act(() => renderer!.update(render([...messages, createMessage('new-send', 'user')])));
+    expect(prompts()).toHaveLength(0);
   });
 
   test('surfaces a retryable history error banner even when live messages are visible', async () => {

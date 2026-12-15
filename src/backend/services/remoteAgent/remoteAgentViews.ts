@@ -6,25 +6,45 @@ import type {
   AgentResult,
   AgentSession,
 } from '@cherrystudio/remote-protocol/agent';
+import * as z from 'zod';
 
-import type {
-  RemoteMessagePart,
-  RemoteMessageView,
-  RemoteSessionSnapshot,
-  RemoteSessionView,
+import {
+  REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
+  REMOTE_AGENT_AVATAR_MEDIA_TYPES,
+  type RemoteMessagePart,
+  type RemoteMessageView,
+  type RemoteSessionSnapshot,
+  type RemoteSessionView,
 } from '@/shared/contracts/remoteAgent';
 import { readInlineCommandPreview } from '@/shared/utils/commandTool';
 
 import { readPresentationPart } from './remotePresentation';
 
+const avatarDigest = z.string().regex(REMOTE_AGENT_AVATAR_DIGEST_PATTERN);
+const avatarSchema = z
+  .looseObject({
+    mediaType: z.enum(REMOTE_AGENT_AVATAR_MEDIA_TYPES),
+    lightDigest: avatarDigest,
+    darkDigest: avatarDigest.optional(),
+  })
+  .transform(({ mediaType, lightDigest, darkDigest }) => ({
+    mediaType,
+    lightDigest,
+    ...(darkDigest ? { darkDigest } : {}),
+  }));
+
 export function projectAgentPage(page: AgentResult<'agent.agents.list'>) {
   return {
-    items: page.items.map((item) => ({
-      id: item.agentId,
-      name: item.name,
-      emoji: item.emoji,
-      ...(item.model !== undefined ? { model: item.model } : {}),
-    })),
+    items: page.items.map((item) => {
+      const avatar = avatarSchema.safeParse(item.avatar);
+      return {
+        id: item.agentId,
+        name: item.name,
+        emoji: item.emoji,
+        ...(item.model !== undefined ? { model: item.model } : {}),
+        ...(avatar.success ? { avatar: avatar.data } : {}),
+      };
+    }),
     next: page.nextCursor ?? undefined,
   };
 }

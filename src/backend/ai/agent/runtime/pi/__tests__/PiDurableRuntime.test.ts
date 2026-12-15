@@ -905,7 +905,7 @@ describe('PiDurableRuntime identity and handoff', () => {
       }, BACKGROUND_CONTEXT);
       await first.close(BACKGROUND_CONTEXT);
       if (version === '1.4.0') {
-        // The current Harness initializes pi.live at v3. Replace its checkpoint only after close
+        // The current Harness initializes pi.live at v4. Replace its checkpoint only after close
         // with the published v1.4.0 shape, so no current reader migrates it before reopen.
         // https://github.com/earendil-works/pi/blob/v1.4.0/packages/durable/src/harness/live.ts
         const live = await storage.findDocument(
@@ -961,77 +961,152 @@ describe('PiDurableRuntime identity and handoff', () => {
     },
   );
 
-  test('reopens a 1.5.0 tool task at v4 and preserves its unoffered flag', async () => {
+  test('reopens a v3 live document and persists v4 generation and compaction backoffs', async () => {
     class ReopenableStorage extends MemoryStorage {
       override async close() {}
     }
+    const context = BACKGROUND_CONTEXT;
     const storage = new ReopenableStorage();
-    const configuration = options();
-    const execute = jest.fn(async () => ({
-      output: [{ type: 'text' as const, text: 'Executed' }],
-    }));
-    configuration.registry.install({
-      name: 'test.lookup',
-      tools: [
-        defineTool({
-          name: 'lookup',
-          description: 'Look up an item.',
-          parameters: { type: 'object' },
-          execute,
-        }),
-      ],
-    });
-    const first = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
+    const first = await Harness.open(storage, options(), context);
     const conversation = await first.createConversation(
       { ownership: { kind: 'ownerless' } },
-      BACKGROUND_CONTEXT,
+      context,
     );
-    const taskId = await conversation.commit(async (tx) => {
-      const assistant = await tx.appendEntry(AssistantEntry, conversation.id, {
-        model: [
+    await first.close(context);
+    const address = {
+      kind: 'pi.live',
+      scope: { kind: 'conversation' as const, conversationId: conversation.id },
+    };
+    const live = (await storage.findDocument(address, 'current', context))!;
+    const generationRetry = { at: 1_000, error: 'Generation throttled' };
+    const compactionRetry = { at: 2_000, error: 'Summarizer busy' };
+    const generation = { attempt: 1, retry: generationRetry };
+    const compaction = {
+      taskId: 99,
+      trigger: 'manual',
+      blocking: false,
+      attempt: 1,
+      retry: compactionRetry,
+    };
+    await storage.commit(
+      [
+        [
           {
-            ...emptyAssistantMessage({
-              api: 'openai-responses',
-              provider: 'test',
-              id: 'model',
-              name: 'Model',
-              baseUrl: '',
-              input: ['text'],
-              reasoning: false,
-              contextWindow: 1024,
-              maxTokens: 128,
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            }),
-            stopReason: 'toolUse',
-            content: [{ type: 'toolCall', id: 'call', name: 'lookup', arguments: {} }],
+            type: 'document.change',
+            id: live.id,
+            content: { kind: 'base', version: 3, value: { generation, compactions: [compaction] } },
           },
         ],
-      });
-      const legacyTool = defineTask({ ...ToolTask.definition, version: 3 });
-      return tx.createTask(
-        legacyTool,
-        { kind: 'model', assistant: assistant.id, callId: 'call', unoffered: true },
-        { ownership: { kind: 'conversation' } },
-      );
-    }, BACKGROUND_CONTEXT);
-    await first.close(BACKGROUND_CONTEXT);
-    expect(await storage.task(taskId, BACKGROUND_CONTEXT)).toMatchObject({ version: 3 });
-
-    const reopened = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
+      ],
+      () => {},
+      context,
+    );
+    const reopened = await Harness.open(storage, options(), context);
     try {
-      reopened.resume();
-      expect(await reopened.waitForTask(taskId, BACKGROUND_CONTEXT)).toMatchObject({ version: 4 });
-      const restored = (await reopened.conversation(conversation.id, BACKGROUND_CONTEXT))!;
-      expect((await restored.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
-        role: 'toolResult',
-        toolCallId: 'call',
-        isError: true,
+      const expectedGeneration = {
+        ...generation,
+        retry: { ...generationRetry, from: generationRetry.at },
+      };
+      const expectedCompaction = {
+        ...compaction,
+        retry: { ...compactionRetry, from: compactionRetry.at },
+      };
+      expect(await reopened.snapshot(LiveDoc, conversation.id, context)).toMatchObject({
+        generation: expectedGeneration,
+        compactions: [expectedCompaction],
       });
-      expect(execute).not.toHaveBeenCalled();
+      await reopened.commit(async (tx) => {
+        const state = await tx.doc(LiveDoc, conversation.id);
+        state.generation!.attempt = 2;
+      }, context);
+      expect(await storage.document(live.id, 'current', context)).toMatchObject({
+        version: 4,
+        value: {
+          generation: { ...expectedGeneration, attempt: 2 },
+          compactions: [expectedCompaction],
+        },
+      });
     } finally {
-      await reopened.close(BACKGROUND_CONTEXT);
+      await reopened.close(context);
     }
   });
+
+  test.each([3, 4])(
+    'migrates a v%i tool task to v5 and preserves its unoffered flag',
+    async (version) => {
+      class ReopenableStorage extends MemoryStorage {
+        override async close() {}
+      }
+      const storage = new ReopenableStorage();
+      const configuration = options();
+      const execute = jest.fn(async () => ({
+        output: [{ type: 'text' as const, text: 'Executed' }],
+      }));
+      configuration.registry.install({
+        name: 'test.lookup',
+        tools: [
+          defineTool({
+            name: 'lookup',
+            description: 'Look up an item.',
+            parameters: { type: 'object' },
+            execute,
+          }),
+        ],
+      });
+      const first = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
+      const conversation = await first.createConversation(
+        { ownership: { kind: 'ownerless' } },
+        BACKGROUND_CONTEXT,
+      );
+      const taskId = await conversation.commit(async (tx) => {
+        const assistant = await tx.appendEntry(AssistantEntry, conversation.id, {
+          model: [
+            {
+              ...emptyAssistantMessage({
+                api: 'openai-responses',
+                provider: 'test',
+                id: 'model',
+                name: 'Model',
+                baseUrl: '',
+                input: ['text'],
+                reasoning: false,
+                contextWindow: 1024,
+                maxTokens: 128,
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              }),
+              stopReason: 'toolUse',
+              content: [{ type: 'toolCall', id: 'call', name: 'lookup', arguments: {} }],
+            },
+          ],
+        });
+        const legacyTool = defineTask({ ...ToolTask.definition, version });
+        return tx.createTask(
+          legacyTool,
+          { kind: 'model', assistant: assistant.id, callId: 'call', unoffered: true },
+          { ownership: { kind: 'conversation' } },
+        );
+      }, BACKGROUND_CONTEXT);
+      await first.close(BACKGROUND_CONTEXT);
+      expect(await storage.task(taskId, BACKGROUND_CONTEXT)).toMatchObject({ version });
+
+      const reopened = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
+      try {
+        reopened.resume();
+        expect(await reopened.waitForTask(taskId, BACKGROUND_CONTEXT)).toMatchObject({
+          version: 5,
+        });
+        const restored = (await reopened.conversation(conversation.id, BACKGROUND_CONTEXT))!;
+        expect((await restored.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
+          role: 'toolResult',
+          toolCallId: 'call',
+          isError: true,
+        });
+        expect(execute).not.toHaveBeenCalled();
+      } finally {
+        await reopened.close(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 
   test.each(['provider', 'hook', 'disabled'])('blocking compaction (%s)', async (source) => {
     const configuration = options();

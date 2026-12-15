@@ -232,7 +232,8 @@ describe('buildAgentSystemPrompt', () => {
     expect(withFile).toContain('otherwise provide the requested answer');
     expect(withFile).toContain('never invent an absolute path');
     expect(withFile).toContain('call `edit_file` with its `file_entry_id`');
-    expect(withFile).toContain('do not create a replacement with `write_file`');
+    expect(withFile).toContain('Group related replacements');
+    expect(withFile).toContain('supply the last read version and revision');
     expect(withoutFile).not.toContain('## Managed Files');
   });
 
@@ -400,4 +401,28 @@ describe('buildAgentSystemPrompt', () => {
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools: [] }),
     ).not.toContain('## Reading Attachments');
   });
+});
+
+test('local standard language replies advertise the native catalog even without tools', () => {
+  const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
+  const prompt = buildAgentSystemPrompt(context);
+  expect(prompt).toContain('```openui-lang');
+  expect(prompt).toContain('CheckboxGroup(');
+  expect(prompt).toContain('Prefer ordinary Markdown');
+  for (const feature of [
+    '@ToAssistant',
+    '@Set',
+    '@Reset',
+    '@Each',
+    '@Filter',
+    'ShareAnswer',
+    'Percent',
+    'TextField',
+    'copyText',
+    'Edit Mode',
+  ])
+    expect(prompt).toContain(feature);
+  expect(prompt).not.toContain('ask_user_question');
+  expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
+  expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
 });

@@ -1,8 +1,9 @@
-import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
+import { Button, ContentState, useToast, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
@@ -149,15 +150,13 @@ export function CredentialConnect({
         ) : hasConnectionError ? (
           <ContentState.Error layout="leading" title={t('plugins.loadFailed')} />
         ) : isConnected ? (
-          <Text className="text-lg font-semibold text-foreground">
-            {t('plugins.connectSuccess', { name })}
-          </Text>
+          <Typography.Heading>{t('plugins.connectSuccess', { name })}</Typography.Heading>
         ) : (
-          <View className="gap-6">
-            <Text className="text-sm text-muted-foreground">
+          <ContentStack gap="section">
+            <Typography.Description>
               {t(`plugins.catalog.${entry.id}.authMethods.${method.id}.setup`)}
-            </Text>
-            <View className="gap-4">
+            </Typography.Description>
+            <ContentStack gap="group">
               <CredentialFields
                 pluginId={entry.id}
                 fields={method.fields}
@@ -174,7 +173,7 @@ export function CredentialConnect({
                 }}
                 onSubmit={() => void connect()}
               />
-              <View className="items-start">
+              <ContentStack align="start">
                 <Button
                   variant="link"
                   size="inline"
@@ -183,10 +182,10 @@ export function CredentialConnect({
                 >
                   {t(`plugins.catalog.${entry.id}.credentialLink`)}
                 </Button>
-              </View>
-            </View>
-            <Text className="text-sm text-muted-foreground">{t('plugins.credentialPrivacy')}</Text>
-          </View>
+              </ContentStack>
+            </ContentStack>
+            <Typography.Description>{t('plugins.credentialPrivacy')}</Typography.Description>
+          </ContentStack>
         )}
       </PluginPage>
     </>

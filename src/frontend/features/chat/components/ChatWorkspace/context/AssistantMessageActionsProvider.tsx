@@ -1,4 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { feedbackDuration } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -49,7 +50,6 @@ import {
   isRetryModelWithdrawn,
 } from './ChatMessageRowContext';
 
-const COPIED_FEEDBACK_DURATION_MS = 1_200;
 /** Matches the Session title column, which the fork input also caps at 255. */
 const SESSION_TITLE_MAX_LENGTH = 255;
 const logger = loggerService.withContext('AssistantMessageActions');
@@ -79,7 +79,7 @@ type AssistantMessageActions = {
     messageId: string;
     text: string;
     notifySuccess?: boolean;
-  }) => void;
+  }) => Promise<boolean>;
   /** Copies the transcript up to this message into a new chat and opens it. */
   forkFromAssistantMessage?: (input: { messageId: string }) => void;
   deleteMessageTurn?: (input: { turnId: string; messageId: string }) => void;
@@ -116,7 +116,7 @@ function createCopiedMessageStore() {
     if (nextId !== undefined) listenersById.get(nextId)?.forEach((listener) => listener());
   }
 
-  const expiry = createDebouncedAction(() => setCopiedId(undefined), COPIED_FEEDBACK_DURATION_MS);
+  const expiry = createDebouncedAction(() => setCopiedId(undefined), feedbackDuration.copied);
   return {
     isCopied: (messageId: string) => copiedId === messageId,
     show(messageId: string) {
@@ -529,26 +529,30 @@ export function ChatMessageActionsProvider({
   const { run: runCopy } = useAsyncAction({ mode: 'replace' });
 
   const copyAssistantMessage = useCallback(
-    ({
+    async ({
       messageId,
       text,
       notifySuccess,
     }: Parameters<AssistantMessageActions['copyAssistantMessage']>[0]) => {
-      void runCopy(async ({ isCurrent }) => {
+      const outcome = await runCopy(async ({ isCurrent }) => {
         try {
-          await Clipboard.setStringAsync(text);
-          if (!isCurrent()) return;
+          if ((await Clipboard.setStringAsync(text)) === false)
+            throw new Error('Clipboard write failed');
+          if (!isCurrent()) return false;
           copiedMessages.show(messageId);
           if (notifySuccess) {
             toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
           }
+          return true;
         } catch (error) {
           logger.error('Copy assistant message failed', error as Error);
           if (isCurrent()) {
             toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
           }
+          return false;
         }
       });
+      return outcome.status === 'completed' && outcome.value;
     },
     [copiedMessages, runCopy, t, toast],
   );

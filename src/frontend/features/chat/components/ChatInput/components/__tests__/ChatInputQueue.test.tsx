@@ -126,7 +126,10 @@ jest.mock('../../../../voice/useDictation', () => ({ useDictation: jest.fn() }))
 jest.mock('../../../../voice/useDictationAvailability', () => ({
   useDictationAvailability: jest.fn(),
 }));
-jest.mock('@/frontend/components/Composer/hooks/useComposerPresentation', () => ({
+jest.mock('@cherrystudio/ui/layout', () => ({
+  ContentStack: jest.requireActual('@cherrystudio/ui/layout').ContentStack,
+
+  ...jest.requireActual('@cherrystudio/ui/layout'),
   useComposerPresentation: () => ({
     state: { isEditing: true },
     actions: { dismissInput: jest.fn() },
@@ -149,10 +152,18 @@ jest.mock('@/frontend/components/FileEntryPreview/hooks/useOpenFileEntry', () =>
 jest.mock('@/frontend/components/FileEntryPreview/FileEntryImage', () => ({
   FileEntryImage: () => null,
 }));
-jest.mock('@/frontend/components/FileEntryPreview/FileEntrySkeleton', () => ({
-  FileEntrySkeleton: () => null,
-  FileEntryAttachmentSkeleton: () => null,
-}));
+
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
+jest.mock('@test/cherry-ui/disclosure', () =>
+  jest.requireActual('@test/cherry-ui').forward('DisclosureContent', 'DisclosureChevron'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const host = (name: string) =>
@@ -160,9 +171,22 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    MessageQuote: jest.requireActual('@cherrystudio/ui/components').MessageQuote,
+
+    InputQueue: jest.requireActual('@cherrystudio/ui/components').InputQueue,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+    AttachmentImage: () => null,
+
+    CapacityMeter: jest.requireActual('@cherrystudio/ui/components').CapacityMeter,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: host('QueueButton'),
     DisclosureChevron: host('DisclosureChevron'),
     DisclosureContent: host('DisclosureContent'),
+    TactilePressable: jest.requireActual('react-native').Pressable,
     Surface: ({ children, ...props }: { children?: ReactNode; testID?: string }) => {
       if (props.testID === 'chat-input-queue') mockQueueSurfaceRenders += 1;
       return React.createElement('Surface', props, children);
@@ -171,6 +195,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Action: host('ComposerAction'),
       Send: host('ComposerSend'),
       EditorLeading: host('EditorLeading'),
+      EditorTrailing: host('EditorTrailing'),
       EditorSecondary: host('EditorSecondary'),
     }),
     FilePreview: host('FilePreview'),

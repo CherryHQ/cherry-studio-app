@@ -1,3 +1,4 @@
+import { type InfiniteData, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { Component, type ReactNode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -6,9 +7,14 @@ import {
   invalidateLocalDraftHandoffs,
 } from '@/frontend/appShell/navigation/chat';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
+import { queryKeys } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { AgentProtocolError, type AgentMessageView } from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
+import type {
+  AgentSessionMessagePage,
+  ListAgentSessionMessagesQueryParams,
+} from '@/shared/data/api/schemas/agentSessionMessages';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
 import type { AgentSessionChatState } from '../AgentSessionChatClient';
@@ -61,7 +67,8 @@ const mockSubscribe = jest.fn((_sessionId: string, listener: () => void) => {
 });
 
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+  ...jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query'),
+  useQueryClient: jest.fn(() => ({ invalidateQueries: mockInvalidateQueries })),
 }));
 
 jest.mock('expo-router', () => ({
@@ -1374,6 +1381,54 @@ describe('ChatProvider Draft handoff', () => {
       expect(currentControls().composer.draft.text.get()).toBe('committed-seed');
     } finally {
       consoleError.mockRestore();
+    }
+  });
+
+  it('marks only the deleted message in history before invalidating the transcript', () => {
+    const sessionId = 'session-1';
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const prefix = queryKeys.agentSessions.messages(sessionId);
+    const historyKey = [...prefix, { settledOnly: true }];
+    type HistoryData = InfiniteData<
+      AgentSessionMessagePage,
+      ListAgentSessionMessagesQueryParams
+    > & {
+      deletedIds?: readonly string[];
+    };
+    queryClient.setQueryData<HistoryData>(historyKey, {
+      pages: [{ items: [imageMessage('m-1'), imageMessage('m-2')] }],
+      pageParams: [{}],
+    });
+    const invalidateQueries = queryClient.invalidateQueries.bind(queryClient);
+    const invalidate = jest
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockImplementationOnce((filters) => {
+        expect(queryClient.getQueryData<HistoryData>(historyKey)?.deletedIds).toEqual(['m-1']);
+        return invalidateQueries(filters);
+      });
+    jest.mocked(useQueryClient).mockReturnValueOnce(queryClient);
+    try {
+      act(() => {
+        renderer = create(<Harness sessionId={sessionId} />);
+      });
+      const clientCtor = jest.mocked(
+        jest.requireMock<typeof import('../AgentSessionChatClient')>('../AgentSessionChatClient')
+          .AgentSessionChatClient,
+      );
+      const onTranscriptChanged = clientCtor.mock.lastCall?.[1]?.onTranscriptChanged;
+      expect(onTranscriptChanged).toBeDefined();
+      expect(queryClient.getQueryData<HistoryData>(historyKey)?.deletedIds).toBeUndefined();
+
+      onTranscriptChanged?.(sessionId, {
+        type: 'turn.deleted',
+        turnId: 'turn-m-1',
+        messageIds: ['m-1'],
+      });
+
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: prefix });
+    } finally {
+      queryClient.clear();
     }
   });
 

@@ -1,9 +1,16 @@
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
-import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
+import {
+  readModelLimitSource,
+  readOutputBudgetSource,
+  readPiCompactionDecision,
+  readTraceByteCount,
+  traceErrorAttributes,
+} from '@/backend/utils/diagnosticTrace';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticGatewayRequestId,
   diagnosticMessageRoles,
@@ -26,6 +33,8 @@ const LOG_MESSAGES = new Set([
   'HTTP transport failed unexpectedly.',
   'Failed to save image to Photos',
   'Alipay checkout failed',
+  'APK update transfer failed',
+  'APK installation package validation failed',
   'DeepSeek import failed',
   'DeepSeek import skipped archive entries',
   'DeepSeek import completed with skips',
@@ -39,6 +48,8 @@ const LOG_MESSAGES = new Set([
   'Agent projection failed',
   'Agent result remains in Pi until Cherry settlement can be retried',
   'Agent reservation recovered as interrupted',
+  'Agent context checkpoint skipped',
+  'Agent context checkpoint rejected; replaying full history',
   'Pi durable extension failed',
   'Pi durable runtime reported a failure',
   'Pi durable usage delivery failed',
@@ -80,6 +91,8 @@ const LOG_NUMBER_FIELDS = new Set([
   'missingAttachments',
   'durationMs',
   'totalTokens',
+  'byteLength',
+  'messageCount',
   'writeFailures',
   'droppedRecords',
   'taskId',
@@ -112,6 +125,7 @@ const TRACE_FIELDS = new Set([
   'error.provider.code',
   'error.provider.type',
   'error.provider.param',
+  'error.schema.issue',
   'cherry.gateway.request_id',
   'error.product_reason',
   'error.origin',
@@ -126,15 +140,22 @@ const TRACE_FIELDS = new Set([
   'plugin.auth.method',
   'plugin.stage',
   'plugin.state',
+  'gen_ai.model.context_window_source',
+  'gen_ai.model.max_output_tokens_source',
   'gen_ai.request.model',
   'gen_ai.request.model_omitted',
   'gen_ai.request.message_roles',
   'gen_ai.request.estimate_source',
+  'gen_ai.request.output_budget_source',
+  'gen_ai.request.output_context_clamped',
   'gen_ai.request.max_tokens_field',
+  'gen_ai.request.payload_bytes',
   'gen_ai.provider.id',
   'gen_ai.provider.api',
   'gen_ai.response.finish_reason',
   'gen_ai.response.raw_finish_reason',
+  'pi.compaction.decision',
+  'pi.compaction.keep_recent_bytes',
   'mcp.server.id',
   'mcp.connection.generation',
   'mcp.connection.temporary',
@@ -152,6 +173,7 @@ const TRACE_FIELDS = new Set([
 ]);
 
 function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
+  if (key === 'error.schema.issue') return sanitizeDiagnosticSchemaIssue(value);
   if (key === 'error.provider.code' || key === 'error.provider.type')
     return diagnosticProviderCode(value);
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);
@@ -161,6 +183,9 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
   if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;
   if (key === 'gen_ai.response.raw_finish_reason') return readKnownAiFinishReason(value);
+  if (key === 'pi.compaction.decision') return readPiCompactionDecision(value);
+  if (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes')
+    return readTraceByteCount(value);
   if (TRACE_NUMBER_FIELDS.has(key))
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
   if (key === 'error.product_reason') {
@@ -171,6 +196,14 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
     return value === 'automatic' || value === 'user' ? value : undefined;
   if (key === 'gen_ai.request.estimate_source')
     return value === 'pi_estimate' || value === 'pi_usage_and_estimate' ? value : undefined;
+  if (
+    key === 'gen_ai.model.context_window_source' ||
+    key === 'gen_ai.model.max_output_tokens_source'
+  )
+    return readModelLimitSource(value);
+  if (key === 'gen_ai.request.output_budget_source') return readOutputBudgetSource(value);
+  if (key === 'gen_ai.request.output_context_clamped')
+    return typeof value === 'boolean' ? value : undefined;
   if (key === 'gen_ai.request.max_tokens_field')
     return typeof value === 'string' &&
       [
@@ -298,7 +331,7 @@ export function projectDiagnosticTrace(value: unknown) {
   if (!parsed.success) return undefined;
   const record = parsed.data;
   if (
-    !/^(?:ai\.(?:turn|turn_state|queue|admission|recovery|suspend|prepare|observe|settlement|checkpoint)|pi\.(?:generate_content|execute_tool)|mcp\.(?:connect|list_tools|call_tool)|plugin\.[a-z_]+)$/.test(
+    !/^(?:ai\.(?:turn|turn_state|queue|admission|recovery|suspend|prepare|observe|settlement|checkpoint)|pi\.(?:generate_content|execute_tool|compaction_decision)|mcp\.(?:connect|list_tools|call_tool)|plugin\.[a-z_]+)$/.test(
       record.name,
     )
   )

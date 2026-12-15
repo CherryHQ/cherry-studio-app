@@ -1,12 +1,19 @@
-import { Button, ContentState, type MenuItem, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  type MenuItem,
+  useToast,
+  DocumentReader,
+} from '@cherrystudio/ui/components';
+import { PageFooter, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
+import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { queryKeys } from '@/frontend/data';
 import { readFileText } from '@/frontend/utils/readFileText';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -15,8 +22,6 @@ import { aiContentMarkdownBody } from '@/shared/utils/aiContentText';
 import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { FileHtmlBody } from './FileHtmlBody';
-import { FileTextBody } from './FileTextBody';
-import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
 
 const logger = loggerService.withContext('FileViewer');
@@ -90,63 +95,61 @@ export function FileTextViewer({
   return (
     <>
       <FileViewerHeader file={file} items={items} />
-      <View className="flex-1 overflow-hidden">
-        <View className="flex-1 bg-background">
-          {textQuery.isPending ? (
-            <View className="flex-1 items-center justify-center p-6">
-              <ContentState.Loading title={t('fileViewer.loading')} />
-            </View>
-          ) : !content ? (
-            <View className="flex-1 items-center justify-center p-6">
-              <ContentState.Error
-                description={t('fileViewer.readFailedDescription')}
-                primaryAction={{
-                  children: t('common.retry'),
-                  onPress: () => void textQuery.refetch(),
-                }}
-                title={t('fileViewer.readFailed')}
+      <PageContainer clip flex gutter="none" surface="background">
+        {textQuery.isPending ? (
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Loading title={t('fileViewer.loading')} />
+          </StateRegion>
+        ) : !content ? (
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Error
+              description={t('fileViewer.readFailedDescription')}
+              primaryAction={{
+                children: t('common.retry'),
+                onPress: () => void textQuery.refetch(),
+              }}
+              title={t('fileViewer.readFailed')}
+            />
+          </StateRegion>
+        ) : (
+          <>
+            {content.isTruncated || hasHtmlFailed ? (
+              <DocumentReader.Notice>
+                {t(content.isTruncated ? 'fileViewer.truncated' : 'fileViewer.htmlFailed')}
+              </DocumentReader.Notice>
+            ) : null}
+            {displayText?.length === 0 ? (
+              <StateRegion placement="center" spacing="panel">
+                <ContentState.Empty title={t('fileViewer.empty')} />
+              </StateRegion>
+            ) : showHtml ? (
+              <PageContainer
+                flex
+                gutter="none"
+                safeArea={addToChat.returnsToSourceChat ? undefined : 'bottom'}
+              >
+                <FileHtmlBody html={content.text} onFailure={() => setHasHtmlFailed(true)} />
+              </PageContainer>
+            ) : kind === 'markdown' && !content.isTruncated ? (
+              <DocumentReader hasFooter={addToChat.returnsToSourceChat} variant="formatted">
+                <MarkdownText markdown={displayText ?? content.text} selectable={false} />
+              </DocumentReader>
+            ) : (
+              <DocumentReader
+                hasFooter={addToChat.returnsToSourceChat}
+                text={displayText ?? content.text}
+                variant={isPlainText ? 'text' : 'source'}
               />
-            </View>
-          ) : (
-            <>
-              {content.isTruncated || hasHtmlFailed ? (
-                <View className="px-4 py-3">
-                  <Text accessibilityRole="alert" className="text-sm text-muted-foreground">
-                    {t(content.isTruncated ? 'fileViewer.truncated' : 'fileViewer.htmlFailed')}
-                  </Text>
-                </View>
-              ) : null}
-              {displayText?.length === 0 ? (
-                <View className="flex-1 items-center justify-center p-6">
-                  <ContentState.Empty title={t('fileViewer.empty')} />
-                </View>
-              ) : showHtml ? (
-                <View className={addToChat.returnsToSourceChat ? 'flex-1' : 'flex-1 pb-safe'}>
-                  <FileHtmlBody html={content.text} onFailure={() => setHasHtmlFailed(true)} />
-                </View>
-              ) : (
-                <FileTextBody
-                  bottomInset={addToChat.returnsToSourceChat ? 0 : undefined}
-                  text={displayText ?? content.text}
-                  variant={
-                    kind === 'markdown' && !content.isTruncated
-                      ? 'markdown'
-                      : isPlainText
-                        ? 'text'
-                        : 'source'
-                  }
-                />
-              )}
-            </>
-          )}
-        </View>
-      </View>
+            )}
+          </>
+        )}
+      </PageContainer>
       {content && addToChat.returnsToSourceChat ? (
-        <FileViewerFooter>
+        <PageFooter>
           <Button disabled={addToChat.isResolving} onPress={addToChat.add}>
             {t('fileViewer.addToChat')}
           </Button>
-        </FileViewerFooter>
+        </PageFooter>
       ) : null}
     </>
   );

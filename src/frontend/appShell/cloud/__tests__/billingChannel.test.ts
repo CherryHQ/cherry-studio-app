@@ -6,7 +6,9 @@ import {
   canShowCloudUpgradeEntries,
   cloudBillingMethodSurface,
   findStoreProductMapping,
+  getPublicAppStorePlanProducts,
   getStoreProductMappings,
+  matchPublicAppStoreProducts,
   resolveCloudBillingResolution,
 } from '../billingChannel';
 import { getImplementedBillingMethods } from '../storeBillingClient';
@@ -310,13 +312,15 @@ test('does not start Alipay App checkout when the Cloud deployment is global', (
   ).toMatchObject({ primaryMethod: 'stripe_web', secondaryMethods: [] });
 });
 
-test('gates unsubscribed upgrade entries only on unpurchasable Google Play builds', () => {
+test('gates unsubscribed upgrade entries on any definitively unpurchasable channel', () => {
   jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks('google_play').native);
   const googlePlay = {
     platform: 'android',
     distributionChannel: 'production-google-play',
   } as const;
   const playProducts = [{ plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' }];
+  const ios = { platform: 'ios', distributionChannel: 'production-ios' } as const;
+  const iosProducts = [{ plan_id: 'plus', product_id: 'app-store-plus' }];
 
   expect(canShowCloudUpgradeEntries({ ...googlePlay, billingState: undefined })).toBe(false);
   expect(canShowCloudUpgradeEntries({ ...googlePlay, billingState: { phase: 'idle' } })).toBe(
@@ -369,20 +373,10 @@ test('gates unsubscribed upgrade entries only on unpurchasable Google Play build
     }),
   ).toBe(true);
 
-  expect(
-    canShowCloudUpgradeEntries({
-      platform: 'ios',
-      distributionChannel: 'production-ios',
-      billingState: undefined,
-    }),
-  ).toBe(true);
-  expect(
-    canShowCloudUpgradeEntries({
-      platform: 'android',
-      distributionChannel: 'production-apk',
-      billingState: undefined,
-    }),
-  ).toBe(true);
+  expect(canShowCloudUpgradeEntries({ ...ios, billingState: undefined })).toBe(true);
+  expect(canShowCloudUpgradeEntries({ ...ios, billingState: { phase: 'loading' } })).toBe(true);
+  expect(canShowCloudUpgradeEntries({ ...apk, billingState: undefined })).toBe(true);
+  expect(canShowCloudUpgradeEntries({ ...apk, billingState: { phase: 'unsupported' } })).toBe(true);
   expect(
     canShowCloudUpgradeEntries({
       platform: 'android',
@@ -397,4 +391,100 @@ test('gates unsubscribed upgrade entries only on unpurchasable Google Play build
       billingState: undefined,
     }),
   ).toBe(true);
+
+  expect(
+    canShowCloudUpgradeEntries({
+      ...apk,
+      billingState: ready({ channel_status: 'legacy' }),
+    }),
+  ).toBe(true);
+  expect(canShowCloudUpgradeEntries({ ...apk, billingState: ready() })).toBe(true);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...apk,
+      billingState: ready({ new_purchase_available: false }),
+    }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...apk,
+      billingState: ready({ payment_methods: [{ ...alipayWeb, available_for_session: false }] }),
+    }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...apk,
+      billingState: ready({ channel_status: 'unrecognized' }),
+    }),
+  ).toBe(false);
+
+  expect(
+    canShowCloudUpgradeEntries({
+      ...ios,
+      billingState: ready({
+        client_platform: 'ios',
+        distribution_channel: 'production-ios',
+        payment_methods: [{ ...store, products: iosProducts }],
+      }),
+      implementedMethods: ['app_store'],
+    }),
+  ).toBe(true);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...ios,
+      billingState: ready({
+        client_platform: 'ios',
+        distribution_channel: 'production-ios',
+        payment_methods: [{ ...store, products: [] }],
+      }),
+      implementedMethods: ['app_store'],
+    }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...ios,
+      billingState: ready({
+        client_platform: 'ios',
+        distribution_channel: 'production-ios',
+        payment_methods: [{ ...store, products: iosProducts }],
+      }),
+      implementedMethods: [],
+    }),
+  ).toBe(false);
+});
+
+test('extracts public App Store product candidates and matches the first store product per plan', () => {
+  const planProducts = getPublicAppStorePlanProducts([
+    { id: 'plus', app_store_product_ids: [' plus.month ', 'plus.month', 'plus.fallback', '  '] },
+    { id: 'flash', app_store_product_ids: ['flash.month'] },
+    { id: 'free', app_store_product_ids: undefined },
+    { id: 'blank', app_store_product_ids: ['  '] },
+  ]);
+  expect(planProducts).toEqual([
+    { plan_id: 'plus', product_ids: ['plus.month', 'plus.fallback'] },
+    { plan_id: 'flash', product_ids: ['flash.month'] },
+  ]);
+
+  expect(
+    matchPublicAppStoreProducts(planProducts, [
+      { productId: 'plus.fallback', displayPrice: '$9.99' },
+      { productId: 'plus.month', displayPrice: '¥18' },
+      { productId: 'flash.month', displayPrice: '$7.99' },
+    ]),
+  ).toEqual({
+    byPlanId: {
+      plus: { productId: 'plus.month', displayPrice: '¥18' },
+      flash: { productId: 'flash.month', displayPrice: '$7.99' },
+    },
+    complete: true,
+  });
+
+  expect(
+    matchPublicAppStoreProducts(planProducts, [
+      { productId: 'plus.fallback', displayPrice: '$9.99' },
+    ]),
+  ).toEqual({
+    byPlanId: { plus: { productId: 'plus.fallback', displayPrice: '$9.99' } },
+    complete: false,
+  });
 });

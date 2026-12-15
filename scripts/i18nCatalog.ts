@@ -1,9 +1,20 @@
-import ts from 'typescript';
+import { type Expression, type JSXAttributeValue, parseSync, Visitor } from 'oxc-parser';
 
 export type TranslationCatalog = Record<string, string>;
 
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
 export const TRANSLATION_PLACEHOLDER = '[to be translated]: ';
+
+const LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
+
+function parseStrict(filename: string, source: string) {
+  const result = parseSync(filename, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`${filename}: failed to parse: ${details}`);
+  }
+  return result.program;
+}
 
 export function readCatalog(text: string, filename: string): TranslationCatalog {
   const value: unknown = JSON.parse(text);
@@ -12,15 +23,22 @@ export function readCatalog(text: string, filename: string): TranslationCatalog 
   }
 
   // JSON.parse otherwise silently discards the first value of a duplicate key.
-  const source = ts.parseJsonText(filename, text);
+  const program = parseStrict(`${filename}.js`, `(${text})`);
   const seen = new Set<string>();
-  const statement = source.statements[0];
-  const expression =
-    statement && ts.isExpressionStatement(statement) ? statement.expression : undefined;
-  if (expression && ts.isObjectLiteralExpression(expression)) {
-    for (const property of expression.properties) {
-      if (!ts.isPropertyAssignment(property) || !ts.isStringLiteral(property.name)) continue;
-      const key = property.name.text;
+  const statement = program.body[0];
+  const expression = statement?.type === 'ExpressionStatement' ? statement.expression : undefined;
+  const objectExpression =
+    expression?.type === 'ParenthesizedExpression' ? expression.expression : expression;
+  if (objectExpression?.type === 'ObjectExpression') {
+    for (const property of objectExpression.properties) {
+      if (
+        property.type !== 'Property' ||
+        property.key.type !== 'Literal' ||
+        typeof property.key.value !== 'string'
+      ) {
+        continue;
+      }
+      const key = property.key.value;
       if (seen.has(key)) throw new Error(`${filename}: duplicate key ${key}`);
       seen.add(key);
     }
@@ -129,35 +147,50 @@ export function checkSourceKeys(
 ): string[] {
   const errors: string[] = [];
   if (!/from\s+['"][^'"]*i18n/.test(text)) return errors;
-  const source = ts.createSourceFile(filename, text, ts.ScriptTarget.Latest, true);
-  const check = (node: ts.Node) => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      if (!(node.text in base) && !(`${node.text}_other` in base)) {
-        const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-        errors.push(`${filename}:${line}: unknown translation key ${node.text}`);
+  const program = parseStrict(filename, text);
+  const lineOf = (offset: number) => text.slice(0, offset).split(LINE_BREAK_RE).length;
+  const check = (node: Expression | JSXAttributeValue) => {
+    if (node.type === 'Literal' && typeof node.value === 'string') {
+      if (!(node.value in base) && !(`${node.value}_other` in base)) {
+        errors.push(`${filename}:${lineOf(node.start)}: unknown translation key ${node.value}`);
       }
-    } else if (ts.isConditionalExpression(node)) {
-      check(node.whenTrue);
-      check(node.whenFalse);
+    } else if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+      const value = node.quasis[0]?.value.cooked ?? '';
+      if (!(value in base) && !(`${value}_other` in base)) {
+        errors.push(`${filename}:${lineOf(node.start)}: unknown translation key ${value}`);
+      }
+    } else if (node.type === 'ConditionalExpression') {
+      check(node.consequent);
+      check(node.alternate);
     }
   };
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ['t', 'i18n.t'].includes(node.expression.getText(source))) {
-      if (node.arguments[0]) check(node.arguments[0]);
-    } else if (
-      ts.isJsxAttribute(node) &&
-      node.name.getText(source) === 'i18nKey' &&
-      node.initializer
-    ) {
-      const value = node.initializer;
-      if (ts.isJsxExpression(value)) {
-        if (value.expression) check(value.expression);
+  new Visitor({
+    CallExpression(node) {
+      const isTCall =
+        (node.callee.type === 'Identifier' && node.callee.name === 't') ||
+        (node.callee.type === 'MemberExpression' &&
+          !node.callee.computed &&
+          node.callee.object.type === 'Identifier' &&
+          node.callee.object.name === 'i18n' &&
+          node.callee.property.type === 'Identifier' &&
+          node.callee.property.name === 't');
+      const firstArg = node.arguments[0];
+      if (isTCall && firstArg && firstArg.type !== 'SpreadElement') {
+        check(firstArg);
+      }
+    },
+    JSXAttribute(node) {
+      if (node.name.type !== 'JSXIdentifier' || node.name.name !== 'i18nKey' || !node.value) {
+        return;
+      }
+      if (node.value.type === 'JSXExpressionContainer') {
+        if (node.value.expression.type !== 'JSXEmptyExpression') {
+          check(node.value.expression);
+        }
       } else {
-        check(value);
+        check(node.value);
       }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+    },
+  }).visit(program);
   return errors;
 }

@@ -1,8 +1,16 @@
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-index 6e970c2..7e75271 100644
+index 6e970c2..674ab7d 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-@@ -56,6 +56,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitTextPressEvent
+@@ -44,7 +44,6 @@ import com.swmansion.enriched.markdown.utils.common.StreamingMarkdownFilter
+ import com.swmansion.enriched.markdown.utils.common.TableStreamingMode
+ import com.swmansion.enriched.markdown.utils.common.animatorDurationScale
+ import com.swmansion.enriched.markdown.utils.common.isReducedMotionEnabled
+-import com.swmansion.enriched.markdown.utils.text.TailFadeInAnimator
+ import com.swmansion.enriched.markdown.utils.text.view.ImagePressHost
+ import com.swmansion.enriched.markdown.utils.text.view.OnSelectionCopy
+ import com.swmansion.enriched.markdown.utils.text.view.SelectionCopyFormat
+@@ -56,6 +55,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitTextPressEvent
  import java.util.EnumSet
  import java.util.concurrent.ExecutorService
  import java.util.concurrent.Executors
@@ -10,7 +18,7 @@ index 6e970c2..7e75271 100644
  
  class EnrichedMarkdown(
    context: Context,
-@@ -78,15 +79,26 @@ class EnrichedMarkdown(
+@@ -78,15 +78,26 @@ class EnrichedMarkdown(
    private val videoContainerClass: Class<*>? by lazy { SegmentViewCreators.videoContainerClass() }
  
    private var currentRenderId = 0L
@@ -37,7 +45,7 @@ index 6e970c2..7e75271 100644
        // The streaming filter only applies while this is on, so re-render to
        // show or hide the content it holds back.
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -106,6 +118,8 @@ class EnrichedMarkdown(
+@@ -106,6 +117,8 @@ class EnrichedMarkdown(
      set(value) {
        if (field == value) return
        field = value
@@ -46,7 +54,7 @@ index 6e970c2..7e75271 100644
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
        renderPending = true
      }
-@@ -113,6 +127,8 @@ class EnrichedMarkdown(
+@@ -113,6 +126,8 @@ class EnrichedMarkdown(
      set(value) {
        if (field == value) return
        field = value
@@ -55,7 +63,7 @@ index 6e970c2..7e75271 100644
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
        renderPending = true
      }
-@@ -120,6 +136,8 @@ class EnrichedMarkdown(
+@@ -120,6 +135,8 @@ class EnrichedMarkdown(
      set(value) {
        if (field == value) return
        field = value
@@ -64,7 +72,7 @@ index 6e970c2..7e75271 100644
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
        renderPending = true
      }
-@@ -132,6 +150,7 @@ class EnrichedMarkdown(
+@@ -132,6 +149,7 @@ class EnrichedMarkdown(
      private set
  
    private var markdownStyleMap: ReadableMap? = null
@@ -72,7 +80,7 @@ index 6e970c2..7e75271 100644
    private var lastKnownFontScale: Float = context.resources.configuration.fontScale
  
    var md4cFlags: Md4cFlags = Md4cFlags.DEFAULT
-@@ -268,6 +287,9 @@ class EnrichedMarkdown(
+@@ -268,6 +286,9 @@ class EnrichedMarkdown(
      newConfig?.imageSourceOverrides = imageSourceOverrides
      newConfig?.linkPillContent = linkPillContent
      if (markdownStyle == newConfig) return
@@ -82,7 +90,7 @@ index 6e970c2..7e75271 100644
      markdownStyle = newConfig
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -277,7 +299,9 @@ class EnrichedMarkdown(
+@@ -277,7 +298,9 @@ class EnrichedMarkdown(
    fun setImageRequestHeaders(headers: Map<String, String>) {
      if (imageRequestHeaders == headers) return
      imageRequestHeaders = headers
@@ -93,7 +101,7 @@ index 6e970c2..7e75271 100644
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      renderPending = true
    }
-@@ -285,7 +309,9 @@ class EnrichedMarkdown(
+@@ -285,7 +308,9 @@ class EnrichedMarkdown(
    fun setImageSources(sources: Map<String, ImageSourceOverride>) {
      if (imageSourceOverrides == sources) return
      imageSourceOverrides = sources
@@ -104,7 +112,7 @@ index 6e970c2..7e75271 100644
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      renderPending = true
    }
-@@ -307,6 +333,8 @@ class EnrichedMarkdown(
+@@ -307,6 +332,8 @@ class EnrichedMarkdown(
      // is gone, or measurement fell back) leaves the native block in place.
      if (activeBlockSlotIds != placements.placed) {
        activeBlockSlotIds = placements.placed
@@ -113,7 +121,7 @@ index 6e970c2..7e75271 100644
        // Rendered now, in this commit, not in commitProps nor one executor hop later.
        renderPending = false
        renderSynchronously()
-@@ -316,7 +344,9 @@ class EnrichedMarkdown(
+@@ -316,7 +343,9 @@ class EnrichedMarkdown(
    fun setLinkPillContent(content: Map<String, LinkPillContent>) {
      if (linkPillContent == content) return
      linkPillContent = content
@@ -124,7 +132,7 @@ index 6e970c2..7e75271 100644
      // A label can change the pill's width and so the wrapped height.
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -338,6 +368,8 @@ class EnrichedMarkdown(
+@@ -338,6 +367,8 @@ class EnrichedMarkdown(
      val newFontScale = newConfig.fontScale
      if (newFontScale != lastKnownFontScale) {
        lastKnownFontScale = newFontScale
@@ -133,7 +141,7 @@ index 6e970c2..7e75271 100644
        recreateStyleConfig()
        dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -348,30 +380,40 @@ class EnrichedMarkdown(
+@@ -348,30 +379,40 @@ class EnrichedMarkdown(
    fun setLinkRegex(config: LinkRegexConfig?) {
      if (linkRegex == config) return
      linkRegex = config
@@ -174,7 +182,7 @@ index 6e970c2..7e75271 100644
      MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
      recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -382,6 +424,8 @@ class EnrichedMarkdown(
+@@ -382,6 +423,8 @@ class EnrichedMarkdown(
    fun setMaxFontSizeMultiplier(multiplier: Float) {
      if (maxFontSizeMultiplier == multiplier) return
      maxFontSizeMultiplier = multiplier
@@ -183,7 +191,7 @@ index 6e970c2..7e75271 100644
      MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
      recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -392,6 +436,8 @@ class EnrichedMarkdown(
+@@ -392,6 +435,8 @@ class EnrichedMarkdown(
    fun setAllowTrailingMargin(allow: Boolean) {
      if (trailingMarginEnabled == allow) return
      trailingMarginEnabled = allow
@@ -192,7 +200,7 @@ index 6e970c2..7e75271 100644
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
      renderPending = true
-@@ -420,6 +466,8 @@ class EnrichedMarkdown(
+@@ -420,6 +465,8 @@ class EnrichedMarkdown(
    fun setTextBreakStrategy(strategy: String) {
      if (textBreakStrategy == strategy) return
      textBreakStrategy = strategy
@@ -201,7 +209,7 @@ index 6e970c2..7e75271 100644
      MeasurementStore.updateBreakStrategy(id, strategy)
      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
        val resolved = BreakStrategyUtils.resolveBreakStrategy(strategy)
-@@ -501,6 +549,8 @@ class EnrichedMarkdown(
+@@ -501,6 +548,8 @@ class EnrichedMarkdown(
      selectionMenuConfig = config
      dynamicProps.copyLabel = config.copyLabel
      dynamicProps.copyAsMarkdownLabel = config.copyAsMarkdownLabel
@@ -210,7 +218,7 @@ index 6e970c2..7e75271 100644
      segmentViews.filterIsInstance<EnrichedMarkdownInternalText>().forEach {
        it.selectionMenuConfig = config
      }
-@@ -559,37 +609,50 @@ class EnrichedMarkdown(
+@@ -559,42 +608,56 @@ class EnrichedMarkdown(
    }
  
    private fun scheduleRenderIfNeeded() {
@@ -266,6 +274,13 @@ index 6e970c2..7e75271 100644
      )
    }
  
+   // Parses and renders off the main thread's state; safe on any thread.
+-  private fun runRenderJob(job: RenderJob): Pair<List<RenderedSegment>, Boolean> {
++  // Null segments indicate a failed parse so callers keep the last good layout.
++  private fun runRenderJob(job: RenderJob): Pair<List<RenderedSegment>?, Boolean> {
+     val filtered =
+       if (job.isStreaming) {
+         StreamingMarkdownFilter.renderableMarkdownForStreaming(job.markdown, job.tableMode, job.codeBlockMode, job.mediaMode)
 @@ -603,18 +666,18 @@ class EnrichedMarkdown(
        }
      val renderableMarkdown = filtered?.markdown ?: job.markdown
@@ -286,7 +301,7 @@ index 6e970c2..7e75271 100644
 -        job.annotateImages,
 -      ) ?: return emptyList<RenderedSegment>() to false
 +        job.imageSources.isNotEmpty(),
-+      ) ?: return emptyList<RenderedSegment>() to hasPendingCodeBlock
++      ) ?: return null to hasPendingCodeBlock
  
      val segments = splitASTIntoSegments(ast)
      val renderedSegments =
@@ -301,7 +316,7 @@ index 6e970c2..7e75271 100644
          onLatexError = latexErrorReporter,
        )
      return renderedSegments to hasPendingCodeBlock
-@@ -631,17 +694,51 @@ class EnrichedMarkdown(
+@@ -631,17 +694,52 @@ class EnrichedMarkdown(
  
    private fun scheduleRender() {
      if (isDisposed) return
@@ -321,7 +336,8 @@ index 6e970c2..7e75271 100644
 -        } catch (e: Exception) {
 -          Log.e(TAG, "Render failed", e)
 -          emptyList<RenderedSegment>() to false
-+      var renderedSegments: List<RenderedSegment> = emptyList()
++      // Null is a failed render. Only an actual empty input should clear the view.
++      var renderedSegments: List<RenderedSegment>? = null
 +      var hasPendingCodeBlock = false
 +      try {
 +        val result = runRenderJob(job)
@@ -352,7 +368,7 @@ index 6e970c2..7e75271 100644
 +              imageSourceOverrides == job.imageSources &&
 +              linkPillContent == job.linkPillContent
 +          if (job.generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {
-+            applyRenderedSegments(renderedSegments, hasPendingCodeBlock, renderId)
++            renderedSegments?.let { applyRenderedSegments(it, hasPendingCodeBlock, renderId) }
 +          }
 +          if (renderRequested) scheduleRender()
          }
@@ -361,7 +377,7 @@ index 6e970c2..7e75271 100644
      }
    }
  
-@@ -651,15 +748,16 @@ class EnrichedMarkdown(
+@@ -651,15 +749,16 @@ class EnrichedMarkdown(
    private fun renderSynchronously() {
      if (isDisposed) return
      val job = renderJob() ?: return
@@ -374,14 +390,15 @@ index 6e970c2..7e75271 100644
 -      } catch (e: Exception) {
 +      } catch (e: Throwable) {
          Log.e(TAG, "Render failed", e)
-         emptyList<RenderedSegment>() to false
+-        emptyList<RenderedSegment>() to false
++        null to false
        }
 -    applyRenderedSegments(segments, pendingCodeBlock)
-+    applyRenderedSegments(segments, pendingCodeBlock, renderId)
++    segments?.let { applyRenderedSegments(it, pendingCodeBlock, renderId) }
    }
  
    // Trailing code block whose closing fence hasn't streamed in yet, if any.
-@@ -668,6 +766,7 @@ class EnrichedMarkdown(
+@@ -668,6 +767,7 @@ class EnrichedMarkdown(
    private fun applyRenderedSegments(
      renderedSegments: List<RenderedSegment>,
      hasPendingCodeBlock: Boolean,
@@ -389,7 +406,7 @@ index 6e970c2..7e75271 100644
    ) {
      pendingCodeBlockSegment =
        if (hasPendingCodeBlock) renderedSegments.lastOrNull() as? RenderedSegment.CodeBlock else null
-@@ -678,6 +777,7 @@ class EnrichedMarkdown(
+@@ -678,6 +778,7 @@ class EnrichedMarkdown(
      dirtyFlags.clear()
  
      val topologyChanged = applySegments(renderedSegments, reset)
@@ -397,7 +414,7 @@ index 6e970c2..7e75271 100644
      updateBlockSlotHeights(blockSlotHeights)
  
      // A just-closed block has unchanged content, so the reconciler reuses it
-@@ -689,21 +789,26 @@ class EnrichedMarkdown(
+@@ -689,21 +790,26 @@ class EnrichedMarkdown(
      }
      codeBlockWrapState.sync()
  
@@ -429,54 +446,89 @@ index 6e970c2..7e75271 100644
      if (remeasure) onImageLayoutChanged()
    }
  
-@@ -810,7 +915,7 @@ class EnrichedMarkdown(
-           val tableView = view as TableContainerView
-           val previousRowCount = tableView.rowCount
-           tableView.applyTableNode(segment.node)
--          if (streamingAnimation && !isReducedMotionEnabled(context)) {
-+          if (shouldAnimateStreaming && !isReducedMotionEnabled(context)) {
-             tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
-           }
-         }
-@@ -844,7 +949,7 @@ class EnrichedMarkdown(
-       view: View,
+@@ -735,8 +841,8 @@ class EnrichedMarkdown(
+ 
+   /**
+    * Root factory: builds child views through the shared creators, then layers on
+-   * root-only concerns (spoiler overlay mode, task-list toggle, streaming tail /
+-   * fade-in animation, and the pending code block sync for the open trailing
++   * root-only concerns (spoiler overlay mode, task-list toggle,
++   * and the pending code block sync for the open trailing
+    * fence).
+    */
+   private inner class RootFactory : SegmentViewFactory {
+@@ -799,22 +905,8 @@ class EnrichedMarkdown(
        segment: RenderedSegment,
      ) {
--      if (!streamingAnimation) return
-+      if (!shouldAnimateStreaming) return
        when (segment) {
-         is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
- 
-@@ -861,18 +966,23 @@ class EnrichedMarkdown(
+-        is RenderedSegment.Text -> {
+-          val textView = view as EnrichedMarkdownInternalText
+-          val tailStart = textView.text?.length ?: 0
+-          SegmentViewCreators.updateTextView(textView, segment)
+-          animateTextViewTail(textView, tailStart)
+-        }
+-
+-        is RenderedSegment.Table -> {
+-          val tableView = view as TableContainerView
+-          val previousRowCount = tableView.rowCount
+-          tableView.applyTableNode(segment.node)
+-          if (streamingAnimation && !isReducedMotionEnabled(context)) {
+-            tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
+-          }
+-        }
+-
++        is RenderedSegment.Text -> SegmentViewCreators.updateTextView(view as EnrichedMarkdownInternalText, segment)
++        is RenderedSegment.Table -> (view as TableContainerView).applyTableNode(segment.node)
+         is RenderedSegment.Math -> {
+           SegmentViewCreators.updateMathView(view, segment)
+         }
+@@ -840,55 +932,11 @@ class EnrichedMarkdown(
+       }
      }
-   }
  
-+  // Keep streaming parsing/finalization semantics when large content stops
-+  // animating, just as Desktop separates isStreaming from per-word animation.
-+  private val shouldAnimateStreaming: Boolean
-+    get() = streamingAnimation && currentMarkdown.length <= MAX_ANIMATED_CONTENT_LENGTH
-+
-   private fun animateTextViewTail(
-     view: EnrichedMarkdownInternalText,
-     tailStart: Int,
-   ) {
++    // Keep progressive parsing, without transparent spans or whole-block fades.
+     override fun animateNewView(
+       view: View,
+       segment: RenderedSegment,
+-    ) {
+-      if (!streamingAnimation) return
+-      when (segment) {
+-        is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
+-
+-        is RenderedSegment.Table,
+-        is RenderedSegment.Math,
+-        is RenderedSegment.CodeBlock,
+-        is RenderedSegment.Blockquote,
+-        is RenderedSegment.Video,
+-        -> animateBlockViewFadeIn(view)
+-
+-        // The placeholder draws nothing; it grows in once its height arrives.
+-        is RenderedSegment.BlockSlot -> Unit
+-      }
+-    }
+-  }
+-
+-  private fun animateTextViewTail(
+-    view: EnrichedMarkdownInternalText,
+-    tailStart: Int,
+-  ) {
 -    if (!streamingAnimation) return
-+    if (!shouldAnimateStreaming) return
-     val textLength = view.text?.length ?: 0
-     if (textLength <= tailStart) return
-     TailFadeInAnimator(view).animate(tailStart, textLength)
-   }
- 
-   private fun animateBlockViewFadeIn(view: View) {
+-    val textLength = view.text?.length ?: 0
+-    if (textLength <= tailStart) return
+-    TailFadeInAnimator(view).animate(tailStart, textLength)
+-  }
+-
+-  private fun animateBlockViewFadeIn(view: View) {
 -    if (!streamingAnimation) return
-+    if (!shouldAnimateStreaming) return
-     if (isReducedMotionEnabled(context)) return
-     view.alpha = 0f
-     view
-@@ -882,15 +992,6 @@ class EnrichedMarkdown(
-       .start()
-   }
- 
+-    if (isReducedMotionEnabled(context)) return
+-    view.alpha = 0f
+-    view
+-      .animate()
+-      .alpha(1f)
+-      .setDuration(BLOCK_FADE_DURATION_MS)
+-      .start()
+-  }
+-
 -  private fun postToMain(
 -    renderId: Long,
 -    action: () -> Unit,
@@ -484,12 +536,11 @@ index 6e970c2..7e75271 100644
 -    mainHandler.post {
 -      if (!isDisposed && renderId == currentRenderId) action()
 -    }
--  }
--
++    ) = Unit
+   }
+ 
    override fun onLayout(
-     changed: Boolean,
-     l: Int,
-@@ -900,12 +1001,13 @@ class EnrichedMarkdown(
+@@ -900,6 +948,7 @@ class EnrichedMarkdown(
    ) {
      layoutSegments()
      slotLayer.layout(0, 0, width, height)
@@ -497,14 +548,7 @@ index 6e970c2..7e75271 100644
    }
  
    /** A root slot getting its first height while streaming grows into place ([BlockSlotRevealController]). */
-   private fun updateBlockSlotHeights(heights: Map<String, Int>): Boolean {
-     val changed = applyBlockSlotHeights(heights)
--    blockSlotReveal.noteHeights(heights, segmentViews, streamingAnimation && !isReducedMotionEnabled(context))
-+    blockSlotReveal.noteHeights(heights, segmentViews, shouldAnimateStreaming && !isReducedMotionEnabled(context))
-     applyBlockSlotReveal()
-     return changed
-   }
-@@ -920,17 +1022,71 @@ class EnrichedMarkdown(
+@@ -920,17 +969,71 @@ class EnrichedMarkdown(
      if (width > 0) layoutSegments()
    }
  
@@ -580,7 +624,7 @@ index 6e970c2..7e75271 100644
    }
  
    // Shutting the executor down does not cancel results it already posted, nor a
-@@ -938,7 +1094,9 @@ class EnrichedMarkdown(
+@@ -938,7 +1041,9 @@ class EnrichedMarkdown(
    // and refuse further work instead of applying it to a view React has dropped.
    fun cleanup() {
      isDisposed = true
@@ -590,11 +634,11 @@ index 6e970c2..7e75271 100644
      blockSlotReveal.reset()
      executor.shutdownNow()
      mainHandler.removeCallbacksAndMessages(null)
-@@ -948,5 +1106,6 @@ class EnrichedMarkdown(
+@@ -947,6 +1052,5 @@ class EnrichedMarkdown(
+ 
    companion object {
      private const val TAG = "EnrichedMarkdown"
-     private const val BLOCK_FADE_DURATION_MS = 200L
-+    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024
+-    private const val BLOCK_FADE_DURATION_MS = 200L
    }
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
@@ -641,7 +685,7 @@ index 623ef07..76e50dc 100644
        if (event.action == MotionEvent.ACTION_DOWN) cancelJSTouchForLinkTap(event)
        return result
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
-index 9348db6..88ed594 100644
+index 9348db6..f735041 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
 @@ -11,6 +11,7 @@ import android.text.TextPaint
@@ -662,17 +706,18 @@ index 9348db6..88ed594 100644
  import com.swmansion.enriched.markdown.styles.StyleConfig
  import com.swmansion.enriched.markdown.utils.common.BoundsForWidthUtils
  import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
-@@ -52,7 +55,9 @@ import com.swmansion.enriched.markdown.utils.common.parseLinkPillContent
+@@ -52,7 +55,10 @@ import com.swmansion.enriched.markdown.utils.common.parseLinkPillContent
  import com.swmansion.enriched.markdown.utils.common.parseLinkRecognition
  import com.swmansion.enriched.markdown.utils.text.extensions.replaceMathSpansWithPlaceholders
  import com.swmansion.enriched.markdown.utils.text.span.prepareWidthAwareSpans
++import com.swmansion.enriched.markdown.utils.text.view.fitMathSpansToWidth
 +import com.swmansion.enriched.markdown.utils.text.view.wrapInsertionOrderedSpannable
  import java.util.concurrent.ConcurrentHashMap
 +import kotlin.math.abs
  import kotlin.math.ceil
  
  /**
-@@ -65,18 +70,177 @@ object MeasurementStore {
+@@ -65,18 +71,177 @@ object MeasurementStore {
    private data class PaintParams(
      val typeface: Typeface,
      val fontSize: Float,
@@ -852,7 +897,7 @@ index 9348db6..88ed594 100644
    // Store font scaling settings per view ID
    private data class FontScalingSettings(
      val allowFontScaling: Boolean = true,
-@@ -112,11 +276,6 @@ object MeasurementStore {
+@@ -112,11 +277,6 @@ object MeasurementStore {
      )
    }
  
@@ -864,7 +909,7 @@ index 9348db6..88ed594 100644
    // Measures a slot child through the GFM shadow node's current measure session
    // (BlockSlotMeasureSession); px in, px out, 0 outside a measurement.
    @JvmStatic
-@@ -156,7 +315,7 @@ object MeasurementStore {
+@@ -156,7 +316,7 @@ object MeasurementStore {
      val width = cached?.cachedWidth ?: 0f
      val oldSize = cached?.cachedSize ?: 0L
      val existingHash = cached?.markdownHash ?: 0
@@ -873,7 +918,7 @@ index 9348db6..88ed594 100644
  
      var newSize = measure(width, spannable, paint, id)
      if (trailingMarginBottomPx > 0f) {
-@@ -171,6 +330,7 @@ object MeasurementStore {
+@@ -171,6 +331,7 @@ object MeasurementStore {
    }
  
    fun release(id: Int) {
@@ -881,7 +926,7 @@ index 9348db6..88ed594 100644
      data.remove(id)
      numberOfLinesByViewId.remove(id)
      ellipsizeModeByViewId.remove(id)
-@@ -181,6 +341,7 @@ object MeasurementStore {
+@@ -181,6 +342,7 @@ object MeasurementStore {
      viewId: Int,
      indices: Set<Int>,
    ) {
@@ -889,7 +934,7 @@ index 9348db6..88ed594 100644
      if (indices.isEmpty()) wrappedCodeBlocks.remove(viewId) else wrappedCodeBlocks[viewId] = indices
      data.remove(viewId)
    }
-@@ -258,6 +419,7 @@ object MeasurementStore {
+@@ -258,6 +420,7 @@ object MeasurementStore {
      fontScalingSettings[viewId] = FontScalingSettings(allowFontScaling, maxFontSizeMultiplier)
      if (previous != null && (previous.allowFontScaling != allowFontScaling || previous.maxFontSizeMultiplier != maxFontSizeMultiplier)) {
        data.remove(viewId)
@@ -897,7 +942,7 @@ index 9348db6..88ed594 100644
      }
    }
  
-@@ -319,13 +481,14 @@ object MeasurementStore {
+@@ -319,13 +482,14 @@ object MeasurementStore {
  
      val currentHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
  
@@ -914,7 +959,7 @@ index 9348db6..88ed594 100644
        data[safeId] = cached.copy(cachedWidth = width, cachedSize = newSize)
        return newSize
      }
-@@ -392,25 +555,16 @@ object MeasurementStore {
+@@ -392,25 +556,16 @@ object MeasurementStore {
      allowFontScaling: Boolean,
      maxFontSizeMultiplier: Float,
    ): Float {
@@ -947,7 +992,7 @@ index 9348db6..88ed594 100644
    }
  
    private fun measureAndCache(
-@@ -432,10 +586,14 @@ object MeasurementStore {
+@@ -432,10 +587,14 @@ object MeasurementStore {
      val propsHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
  
      // 2. Render & Measure
@@ -964,7 +1009,7 @@ index 9348db6..88ed594 100644
        tryRenderMarkdown(
          markdown,
          styleMap,
-@@ -449,18 +607,14 @@ object MeasurementStore {
+@@ -449,18 +608,14 @@ object MeasurementStore {
          linkRecognition.text,
          linkRecognition.inlineCode,
        )
@@ -986,7 +1031,7 @@ index 9348db6..88ed594 100644
  
      // 4. Finalize Height
      val currentWidth = YogaMeasureOutput.getWidth(size)
-@@ -468,7 +622,7 @@ object MeasurementStore {
+@@ -468,7 +623,7 @@ object MeasurementStore {
      val adjustedSize = YogaMeasureOutput.make(currentWidth, currentHeight + marginBottom)
  
      if (id != null) {
@@ -995,7 +1040,7 @@ index 9348db6..88ed594 100644
      }
  
      return adjustedSize
-@@ -508,6 +662,60 @@ object MeasurementStore {
+@@ -508,6 +663,60 @@ object MeasurementStore {
        } else {
          MediaStreamingMode.PROGRESSIVE
        }
@@ -1056,7 +1101,7 @@ index 9348db6..88ed594 100644
      val markdown =
        if (isStreaming) {
          StreamingMarkdownFilter
-@@ -516,12 +724,6 @@ object MeasurementStore {
+@@ -516,12 +725,6 @@ object MeasurementStore {
        } else {
          rawMarkdown
        }
@@ -1069,7 +1114,7 @@ index 9348db6..88ed594 100644
      // A Set's hashCode sums its elements, so {} and {0} would collide; the sorted list's doesn't.
      // Density joins the key: an app that handles density changes itself keeps the view
      // alive while every px measurement below changes. So do the slot ids: a size
-@@ -546,17 +748,6 @@ object MeasurementStore {
+@@ -546,17 +749,6 @@ object MeasurementStore {
          return cached.cachedSize
        }
      }
@@ -1087,7 +1132,7 @@ index 9348db6..88ed594 100644
  
      return try {
        val ast =
-@@ -572,35 +763,13 @@ object MeasurementStore {
+@@ -572,35 +764,13 @@ object MeasurementStore {
            ?: return YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), 0f)
  
        val style = StyleConfig(styleMap, context, allowFontScaling, maxFontSizeMultiplier)
@@ -1126,7 +1171,7 @@ index 9348db6..88ed594 100644
  
        // One walk for the root stack and for nested quotes (SegmentHeightMeasurer),
        // so measure and render cannot drift between the two.
-@@ -610,7 +779,7 @@ object MeasurementStore {
+@@ -610,7 +780,7 @@ object MeasurementStore {
            style,
            context,
            width,
@@ -1135,7 +1180,7 @@ index 9348db6..88ed594 100644
            resolveBreakStrategy(id),
            allowTrailingMargin,
            mathHeightForIndex = { mathHeightByIndex[it] ?: 0f },
-@@ -625,7 +794,7 @@ object MeasurementStore {
+@@ -625,7 +795,7 @@ object MeasurementStore {
        val result = YogaMeasureOutput.make(measuredWidthDip, totalHeightDip)
  
        if (id != null) {
@@ -1144,7 +1189,7 @@ index 9348db6..88ed594 100644
        }
        result
      } catch (e: Exception) {
-@@ -636,29 +805,6 @@ object MeasurementStore {
+@@ -636,29 +806,6 @@ object MeasurementStore {
      }
    }
  
@@ -1174,7 +1219,7 @@ index 9348db6..88ed594 100644
    private fun tryRenderMarkdown(
      markdown: String,
      styleMap: ReadableMap?,
-@@ -671,7 +817,7 @@ object MeasurementStore {
+@@ -671,7 +818,7 @@ object MeasurementStore {
      linkPillContent: Map<String, LinkPillContent> = emptyMap(),
      linkRegex: LinkRegexConfig? = null,
      inlineCodeLinkRegex: LinkRegexConfig? = null,
@@ -1183,7 +1228,7 @@ index 9348db6..88ed594 100644
      if (styleMap == null) return null
  
      return try {
-@@ -679,8 +825,10 @@ object MeasurementStore {
+@@ -679,8 +826,10 @@ object MeasurementStore {
        val style = StyleConfig(styleMap, context, allowFontScaling, maxFontSizeMultiplier)
        style.imageRequestHeaders = imageRequestHeaders
        style.linkPillContent = linkPillContent
@@ -1196,7 +1241,7 @@ index 9348db6..88ed594 100644
      } catch (e: Exception) {
        Log.w(TAG, "Failed to render markdown for measurement, falling back to raw text", e)
        null
-@@ -716,11 +864,13 @@ object MeasurementStore {
+@@ -716,11 +865,13 @@ object MeasurementStore {
      paintParams: PaintParams,
      viewId: Int?,
    ): Long {
@@ -1215,16 +1260,19 @@ index 9348db6..88ed594 100644
    }
  
    private fun measure(
-@@ -729,7 +879,7 @@ object MeasurementStore {
+@@ -729,8 +880,10 @@ object MeasurementStore {
      paint: TextPaint,
      viewId: Int?,
    ): Long {
 -    val content = text ?: ""
-+    val content = wrapInsertionOrderedSpannable(text ?: "")
      val safeWidth = ceil(maxWidth).toInt().coerceAtLeast(1)
++    val content =
++      wrapInsertionOrderedSpannable(text ?: "")
++        .fitMathSpansToWidth(safeWidth.takeIf { maxWidth > 0f })
      prepareWidthAwareSpans(content, safeWidth)
  
-@@ -835,35 +985,35 @@ object MeasurementStore {
+     val layout = buildMeasureLayout(content, paint, safeWidth, viewId)
+@@ -835,35 +988,35 @@ object MeasurementStore {
      return true
    }
  
@@ -1290,20 +1338,30 @@ index 9348db6..88ed594 100644
  
    private fun measureMathOnMainThread(
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt b/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
-index 96c022b..9457bc9 100644
+index 96c022b..2973bd9 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
-@@ -11,7 +11,8 @@ import com.swmansion.enriched.markdown.spans.LinkPillSpan
+@@ -2,6 +2,8 @@ package com.swmansion.enriched.markdown.accessibility
+ 
+ import android.content.Context
+ import android.graphics.Rect
++import android.text.Selection
++import android.text.Spannable
+ import android.util.AttributeSet
+ import android.view.ActionMode
+ import android.view.KeyEvent
+@@ -11,7 +13,9 @@ import com.swmansion.enriched.markdown.spans.LinkPillSpan
  import com.swmansion.enriched.markdown.utils.text.span.prepareWidthAwareSpans
  import com.swmansion.enriched.markdown.utils.text.view.OnSelectionCopy
  import com.swmansion.enriched.markdown.utils.text.view.SelectionCopyFormat
 -import com.swmansion.enriched.markdown.utils.text.view.copySelection
 +import com.swmansion.enriched.markdown.utils.text.view.SelectionCopyResult
 +import com.swmansion.enriched.markdown.utils.text.view.copySelectionResult
++import com.swmansion.enriched.markdown.utils.text.view.fitMathSpansToWidth
  
  /** AppCompatTextView with built-in TalkBack support via MarkdownAccessibilityHelper. */
  abstract class AccessibleMarkdownTextView
-@@ -30,12 +31,19 @@ abstract class AccessibleMarkdownTextView
+@@ -30,12 +34,19 @@ abstract class AccessibleMarkdownTextView
      // The selection menu's Copy ends up here, and Ctrl+C (and TalkBack's copy action) call this directly.
      override fun onTextContextMenuItem(id: Int): Boolean {
        if (id == android.R.id.copy) {
@@ -1327,6 +1385,37 @@ index 96c022b..9457bc9 100644
 -        return true
        }
        return super.onTextContextMenuItem(id)
+     }
+@@ -56,10 +67,27 @@ abstract class AccessibleMarkdownTextView
+       widthMeasureSpec: Int,
+       heightMeasureSpec: Int,
+     ) {
+-      if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+-        val width = (MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight).coerceAtLeast(1)
++      val contentWidth =
++        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
++          null
++        } else {
++          (MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight).coerceAtLeast(0)
++        }
++      val current = text
++      val fitted = current.fitMathSpansToWidth(contentWidth)
++      if (fitted !== current) {
++        val start = selectionStart
++        val end = selectionEnd
++        // Replacing the text buffer invalidates layouts TextView could otherwise reuse on resize.
++        setText(fitted, BufferType.SPANNABLE)
++        val spannable = text as? Spannable
++        if (spannable != null && start >= 0 && end >= 0) {
++          Selection.setSelection(spannable, start, end)
++        }
++      }
++      if (contentWidth != null) {
+         // TextView keeps its layout when the new width still fits the old lines.
+-        if (prepareWidthAwareSpans(text, width) && layout != null) dropTextLayout()
++        if (prepareWidthAwareSpans(text, contentWidth.coerceAtLeast(1)) && layout != null) dropTextLayout()
+       }
+       super.onMeasure(widthMeasureSpec, heightMeasureSpec)
      }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputManager.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputManager.kt
 index ead1cdd..c3c5970 100644
@@ -1371,7 +1460,7 @@ index ead1cdd..c3c5970 100644
    override fun setMultiline(
      view: EnrichedMarkdownTextInputView?,
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt
-index fae0ff8..22b005a 100644
+index fae0ff8..9c1b52a 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt
 @@ -5,6 +5,8 @@ import android.content.Context
@@ -1501,28 +1590,74 @@ index fae0ff8..22b005a 100644
      when (ev.action) {
        MotionEvent.ACTION_DOWN -> {
          detectScrollMovement = true
-@@ -324,7 +387,19 @@ class EnrichedMarkdownTextInputView(
+@@ -324,7 +387,65 @@ class EnrichedMarkdownTextInputView(
          }
        }
      }
 -    return super.onTouchEvent(ev)
-+    // CHERRY-STUDIO-APP-A: selection callbacks can clear TextView's layout while
-+    // Editor is positioning the dragged cursor. Only absorb that framework NPE.
++    // CHERRY-STUDIO-APP-A / Google Play 0.7.0: selection callbacks can clear TextView's
++    // layout or cursor controllers while Editor or ArrowKeyMovementMethod handles touch.
++    // Only absorb those specific framework crashes so unrelated regressions still fail loudly.
 +    return try {
 +      super.onTouchEvent(ev)
 +    } catch (e: NullPointerException) {
-+      val top = e.stackTrace.firstOrNull()
-+      if (top == null || top.className != "android.widget.Editor" || top.methodName != "updateCursorPosition") {
++      val top = e.stackTrace.firstOrNull() ?: throw e
++      val isEditorClass =
++        top.className == "android.widget.Editor" || top.className.startsWith("android.widget.Editor\$")
++      if (!isEditorClass ||
++        (top.methodName != "updateCursorPosition" && top.methodName != "selectCurrentWordAndStartDrag")
++      ) {
 +        throw e
 +      }
 +      Log.w(TAG, "Framework cursor layout unavailable during touch", e)
++      // Keep this touch consumed; do not retry a partially processed selection change.
++      true
++    } catch (e: IndexOutOfBoundsException) {
++      val stackTrace = e.stackTrace
++      val top = stackTrace.firstOrNull() ?: throw e
++      val selectionIndex =
++        stackTrace.indexOfFirst {
++          it.className == "android.text.Selection" && it.methodName == "setSelection"
++        }
++      val arrowKeyIndex =
++        if (selectionIndex > 0) {
++          (selectionIndex + 1 until stackTrace.size).firstOrNull { index ->
++            val frame = stackTrace[index]
++            frame.className == "android.text.method.ArrowKeyMovementMethod" && frame.methodName == "onTouchEvent"
++          } ?: -1
++        } else {
++          -1
++        }
++      val editableClasses =
++        generateSequence<Class<*>>(text?.javaClass) { it.superclass }
++          .takeWhile { it != Any::class.java }
++          .map { it.name }
++          .toSet()
++      val isArrowKeyInvalidSelection =
++        top.className == "android.text.SpannableStringBuilder" &&
++          top.methodName == "checkRange" &&
++          selectionIndex > 0 &&
++          arrowKeyIndex > selectionIndex &&
++          (1 until selectionIndex).all { index ->
++            val frame = stackTrace[index]
++            frame.className.startsWith("android.text.") ||
++              (frame.methodName == "setSpan" &&
++                (frame.className in editableClasses || frame.className == "androidx.emoji2.text.SpannableBuilder"))
++          } &&
++          (selectionIndex..arrowKeyIndex).all { index ->
++            stackTrace[index].className.startsWith("android.text.")
++          }
++      if (!isArrowKeyInvalidSelection) {
++        throw e
++      }
++      Log.w(TAG, "Framework selection offset unavailable during touch", e)
 +      // Keep this touch consumed; do not retry a partially processed selection change.
 +      true
 +    }
    }
  
    override fun performClick(): Boolean = super.performClick()
-@@ -344,7 +419,10 @@ class EnrichedMarkdownTextInputView(
+@@ -344,7 +465,10 @@ class EnrichedMarkdownTextInputView(
        super.performLongClick()
      } catch (e: NullPointerException) {
        val top = e.stackTrace.firstOrNull()
@@ -2265,18 +2400,19 @@ index eac8918..8c396a0 100644
 +  return parts
 +}
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
-index 5397c9b..15bc9d7 100644
+index 5397c9b..38e61f0 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
-@@ -11,6 +11,7 @@ import com.swmansion.enriched.markdown.styles.StyleConfig
+@@ -11,6 +11,8 @@ import com.swmansion.enriched.markdown.styles.StyleConfig
  import com.swmansion.enriched.markdown.utils.common.BoundsForWidthUtils
  import com.swmansion.enriched.markdown.utils.text.extensions.replaceMathSpansWithPlaceholders
  import com.swmansion.enriched.markdown.utils.text.span.prepareWidthAwareSpans
++import com.swmansion.enriched.markdown.utils.text.view.fitMathSpansToWidth
 +import com.swmansion.enriched.markdown.utils.text.view.wrapInsertionOrderedSpannable
  import kotlin.math.ceil
  
  /** A stack's height and, for the root stack, the widest text line (px). */
-@@ -122,7 +123,7 @@ object SegmentHeightMeasurer {
+@@ -122,7 +124,7 @@ object SegmentHeightMeasurer {
        when (segment) {
          is RenderedSegment.Text -> {
            segment.styledText.replaceMathSpansWithPlaceholders(context)
@@ -2285,7 +2421,7 @@ index 5397c9b..15bc9d7 100644
            totalHeightPx += layout.height
            val widestLine = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: 0f
            maxContentWidthPx = maxOf(maxContentWidthPx, ceil(widestLine))
-@@ -208,6 +209,7 @@ object SegmentHeightMeasurer {
+@@ -208,6 +210,7 @@ object SegmentHeightMeasurer {
    }
  
    fun createStaticLayout(
@@ -2293,7 +2429,7 @@ index 5397c9b..15bc9d7 100644
      text: CharSequence,
      fontSizePx: Float,
      widthPx: Int,
-@@ -215,11 +217,13 @@ object SegmentHeightMeasurer {
+@@ -215,11 +218,14 @@ object SegmentHeightMeasurer {
    ): StaticLayout {
      val paint =
        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2302,10 +2438,11 @@ index 5397c9b..15bc9d7 100644
        }
 -    prepareWidthAwareSpans(text, widthPx)
 +    val wrappedText = wrapInsertionOrderedSpannable(text)
-+    prepareWidthAwareSpans(wrappedText, widthPx)
++    val fittedText = wrappedText.fitMathSpansToWidth(widthPx)
++    prepareWidthAwareSpans(fittedText, widthPx)
      return StaticLayout.Builder
 -      .obtain(text, 0, text.length, paint, widthPx)
-+      .obtain(wrappedText, 0, wrappedText.length, paint, widthPx)
++      .obtain(fittedText, 0, fittedText.length, paint, widthPx)
        .setIncludePad(false)
        .setLineSpacing(0f, 1f)
        .apply {
@@ -2428,6 +2565,66 @@ index 3139c3d..cef101a 100644
      override fun dispatchDraw(canvas: Canvas) {
        rect.set(0f, 0f, width.toFloat(), height.toFloat())
        if (radius > 0f) {
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt b/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
+index a011cba..bf5d873 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
+@@ -1,5 +1,9 @@
+ package com.swmansion.enriched.markdown.spans
+ 
++import android.graphics.Paint
++import android.text.style.ReplacementSpan
++import kotlin.math.ceil
++
+ enum class MathRenderMode {
+   Text,
+   Display,
+@@ -15,4 +19,45 @@ data class MathMetrics(
+   val width: Int,
+   val ascent: Float,
+   val descent: Float,
++  val fallbackText: String? = null,
+ )
++
++/** The column belongs to one layout pass. The same source can be measured at other widths. */
++internal abstract class MathColumnSpan(
++  private val columnWidthPx: Int?,
++) : ReplacementSpan() {
++  internal fun forColumnWidth(widthPx: Int?): MathColumnSpan =
++    if (widthPx == columnWidthPx) this else copyForColumn(widthPx)
++
++  protected abstract fun copyForColumn(widthPx: Int?): MathColumnSpan
++
++  protected fun fittedWidth(intrinsicWidth: Int): Int =
++    columnWidthPx?.let { minOf(intrinsicWidth, it) } ?: intrinsicWidth
++
++  protected fun fitScale(intrinsicWidth: Int): Float =
++    fittedWidth(intrinsicWidth).toFloat() / intrinsicWidth
++
++  protected fun measure(
++    metrics: MathMetrics,
++    fm: Paint.FontMetricsInt?,
++  ): Int {
++    fm?.apply {
++      val scale = fitScale(metrics.width)
++      ascent = -ceil(metrics.ascent * scale).toInt()
++      top = ascent
++      descent = ceil(metrics.descent * scale).toInt()
++      bottom = descent
++    }
++    return fittedWidth(metrics.width)
++  }
++}
++
++internal fun mathFallbackText(latex: String): String = "\$$latex\$"
++
++internal fun measureMathFallback(
++  paint: Paint,
++  text: String,
++): MathMetrics {
++  val fm = paint.fontMetricsInt
++  return MathMetrics(ceil(paint.measureText(text)).toInt().coerceAtLeast(1), -fm.ascent.toFloat(), fm.descent.toFloat())
++}
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt
 index d4255d7..b785f7c 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt
@@ -2691,10 +2888,25 @@ index 75a5281..0bbe9a3 100644
  
  private fun TextView.findParentMarkdownStyle(): StyleConfig? {
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
-index 9fc14b1..038cdf3 100644
+index 9fc14b1..1e8fc77 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
-@@ -21,13 +21,15 @@ import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
+@@ -7,11 +7,14 @@ import android.text.SpanWatcher
+ import android.text.Spannable
+ import android.text.SpannableString
+ import android.text.SpannableStringBuilder
++import android.text.Spanned
++import android.text.style.LeadingMarginSpan
+ import android.text.style.UpdateLayout
+ import android.view.textclassifier.TextClassifier
+ import androidx.appcompat.widget.AppCompatTextView
+ import androidx.core.view.ViewCompat
+ import com.swmansion.enriched.markdown.accessibility.AccessibleMarkdownTextView
++import com.swmansion.enriched.markdown.spans.MathColumnSpan
+ import com.swmansion.enriched.markdown.utils.common.BoundsForWidthUtils
+ import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
+ 
+@@ -21,11 +24,41 @@ import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
   */
  private object NoCopySpannableFactory : Spannable.Factory() {
    override fun newSpannable(source: CharSequence): Spannable =
@@ -2704,17 +2916,55 @@ index 9fc14b1..038cdf3 100644
 -      else -> SpannableString(source)
 -    }
 +    wrapInsertionOrderedSpannable(source).let { it as? Spannable ?: SpannableString(it) }
- }
- 
++}
++
 +internal fun wrapInsertionOrderedSpannable(source: CharSequence): CharSequence =
 +  when (source) {
 +    is SpannableStringBuilder -> InsertionOrderedSpannable(source)
 +    else -> source
 +  }
 +
++/**
++ * ReplacementSpan receives no layout width. Give the math spans the usable column before
++ * line breaking, using the same leading margins as the surrounding list or quote text.
++ * Copy only when the span width changes so cached and mounted layouts stay independent.
++ */
++internal fun CharSequence.fitMathSpansToWidth(widthPx: Int?): CharSequence {
++  val source = this as? Spanned ?: return this
++  var fitted: SpannableStringBuilder? = null
++  for (span in source.getSpans(0, source.length, MathColumnSpan::class.java)) {
++    val start = source.getSpanStart(span)
++    val end = source.getSpanEnd(span)
++    val columnWidth =
++      widthPx?.let { width ->
++        val leadingMargin =
++          source.getSpans(start, end, LeadingMarginSpan::class.java).sumOf {
++            maxOf(it.getLeadingMargin(true), it.getLeadingMargin(false))
++          }
++        (width - leadingMargin).coerceAtLeast(0)
++      }
++    val replacement = span.forColumnWidth(columnWidth)
++    if (replacement === span) continue
++    val copy = fitted ?: SpannableStringBuilder(source).also { fitted = it }
++    copy.removeSpan(span)
++    copy.setSpan(replacement, start, end, source.getSpanFlags(span))
++  }
++  return fitted?.let(::wrapInsertionOrderedSpannable) ?: this
+ }
+ 
  /**
-  * Hides that [buffer] is a `SpannableStringBuilder`. Layout reads a builder's paragraph
-  * spans in position order rather than insertion order, which paints nested list margins
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt b/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
+index 430ccf9..81efe54 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
+@@ -33,7 +33,6 @@ class MathInlineRenderer(
+ 
+     val span =
+       MathInlineSpan(
+-        context = context,
+         latex = latex,
+         fontSize = fontSize,
+         textColor = config.style.inlineMathStyle.color,
 diff --git a/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt b/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
 index 77963ae..45b4828 100644
 --- a/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
@@ -2762,6 +3012,271 @@ index 77963ae..45b4828 100644
    fun applyLatex(latex: String) {
      cachedLatex = latex
      try {
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt
+index d930812..fe9281e 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt
+@@ -2,28 +2,24 @@ package com.swmansion.enriched.markdown.spans
+ 
+ import android.graphics.Canvas
+ import android.graphics.Paint
+-import android.text.style.ReplacementSpan
+-import kotlin.math.roundToInt
+ 
+ /** Holds pre-computed math metrics for background-thread measurement. */
+-class MathInlinePlaceholderSpan(
++internal class MathInlinePlaceholderSpan(
+   private val metrics: MathMetrics,
+-) : ReplacementSpan() {
++  columnWidthPx: Int?,
++) : MathColumnSpan(columnWidthPx) {
++  constructor(metrics: MathMetrics) : this(metrics, null)
++
++  override fun copyForColumn(widthPx: Int?): MathColumnSpan =
++    MathInlinePlaceholderSpan(metrics, widthPx)
++
+   override fun getSize(
+     paint: Paint,
+     text: CharSequence?,
+     start: Int,
+     end: Int,
+     fm: Paint.FontMetricsInt?,
+-  ): Int {
+-    fm?.apply {
+-      ascent = -metrics.ascent.roundToInt()
+-      top = ascent
+-      descent = metrics.descent.roundToInt()
+-      bottom = descent
+-    }
+-    return metrics.width
+-  }
++  ): Int = measure(metrics.fallbackText?.let { measureMathFallback(paint, it) } ?: metrics, fm)
+ 
+   override fun draw(
+     canvas: Canvas,
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt
+index 688770a..dfca998 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt
+@@ -1,10 +1,9 @@
+ package com.swmansion.enriched.markdown.spans
+ 
+-import android.content.Context
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
+ import android.graphics.Paint
+-import android.text.style.ReplacementSpan
++import androidx.core.graphics.withSave
+ import com.swmansion.enriched.markdown.accessibility.AccessibilityLabels
+ import com.swmansion.enriched.markdown.accessibility.SpokenSpan
+ import com.swmansion.enriched.markdown.math.LatexErrorReporter
+@@ -14,84 +13,77 @@ import io.ratex.RaTeXFontLoader
+ import io.ratex.RaTeXRenderer
+ import kotlin.math.ceil
+ 
+-class MathInlineSpan(
+-  private val context: Context,
++internal class MathInlineSpan private constructor(
+   internal val latex: String,
+   internal val fontSize: Float,
+   private val textColor: Int,
+-  private val onLatexError: LatexErrorReporter? = null,
+-) : ReplacementSpan(),
++  private val onLatexError: LatexErrorReporter?,
++  private val typeset: Lazy<TypesetMath?>,
++  columnWidthPx: Int?,
++) : MathColumnSpan(columnWidthPx),
+   SpokenSpan {
+-  private var cachedBitmap: Bitmap? = null
+-  private var cachedWidth = 0
+-  private var mathAscent = 0f
+-  private var mathDescent = 0f
+-  private var renderFailed = false
++  constructor(
++    latex: String,
++    fontSize: Float,
++    textColor: Int,
++    onLatexError: LatexErrorReporter? = null,
++  ) : this(
++    latex,
++    fontSize,
++    textColor,
++    onLatexError,
++    lazy {
++      try {
++        val displayList = RaTeXEngine.parseBlocking(latex, displayMode = false, color = textColor)
++        TypesetMath(RaTeXRenderer(displayList, fontSize) { RaTeXFontLoader.getTypeface(it) })
++      } catch (e: Exception) {
++        onLatexError?.report(latex, e.message, false)
++        null
++      }
++    },
++    null,
++  )
+ 
+-  private var fallbackText: String? = null
++  private class TypesetMath(val renderer: RaTeXRenderer) {
++    val metrics = MathMetrics(ceil(renderer.widthPx).toInt().coerceAtLeast(1), renderer.heightPx, renderer.depthPx)
++  }
+ 
+   override fun accessibilityLabel(labels: AccessibilityLabels): String = labels.mathLabel(latex)
+ 
+-  private fun prepareResources() {
+-    if (cachedBitmap != null && !cachedBitmap!!.isRecycled) return
+-    if (renderFailed) return
+-
++  // TextView can probe intrinsic width before it knows its layout width. Allocate
++  // the bitmap only for the span that actually draws, using that layout's width.
++  private val bitmap: Bitmap? by lazy {
++    val math = typeset.value ?: return@lazy null
++    val scale = fitScale(math.metrics.width)
++    if (scale == 0f) return@lazy null
+     try {
+-      val displayList = RaTeXEngine.parseBlocking(latex, displayMode = false, color = textColor)
+-      val renderer = RaTeXRenderer(displayList, fontSize) { RaTeXFontLoader.getTypeface(it) }
+-
+-      cachedWidth = renderer.widthPx.toInt().coerceAtLeast(1)
+-      mathAscent = renderer.heightPx
+-      mathDescent = renderer.depthPx
+-
+-      val bitmap =
+-        Bitmap.createBitmap(
+-          cachedWidth,
+-          ceil(renderer.totalHeightPx).toInt().coerceAtLeast(1),
++      Bitmap
++        .createBitmap(
++          fittedWidth(math.metrics.width),
++          ceil(math.renderer.totalHeightPx * scale).toInt().coerceAtLeast(1),
+           Bitmap.Config.ARGB_8888,
+-        )
+-
+-      renderer.draw(Canvas(bitmap))
+-      cachedBitmap = bitmap
++        ).apply {
++          density = Bitmap.DENSITY_NONE
++          val canvas = Canvas(this)
++          canvas.scale(scale, scale)
++          math.renderer.draw(canvas)
++        }
+     } catch (e: Exception) {
+-      renderFailed = true
+-      fallbackText = "\$" + latex + "\$"
+       onLatexError?.report(latex, e.message, false)
++      null
+     }
+   }
+ 
++  override fun copyForColumn(widthPx: Int?): MathColumnSpan =
++    MathInlineSpan(latex, fontSize, textColor, onLatexError, typeset, widthPx)
++
+   override fun getSize(
+     paint: Paint,
+     text: CharSequence?,
+     start: Int,
+     end: Int,
+     fm: Paint.FontMetricsInt?,
+-  ): Int {
+-    prepareResources()
+-
+-    val fallback = fallbackText
+-    if (fallback != null) {
+-      cachedWidth = ceil(paint.measureText(fallback)).toInt().coerceAtLeast(1)
+-      fm?.apply {
+-        val paintFm = paint.fontMetricsInt
+-        ascent = paintFm.ascent
+-        top = paintFm.top
+-        descent = paintFm.descent
+-        bottom = paintFm.bottom
+-      }
+-      return cachedWidth
+-    }
+-
+-    fm?.apply {
+-      val ascentPx = ceil(mathAscent).toInt()
+-      ascent = -ascentPx
+-      top = ascent
+-      descent = (cachedBitmap?.height ?: ceil(mathAscent + mathDescent).toInt()) - ascentPx
+-      bottom = descent
+-    }
+-
+-    return cachedWidth
+-  }
++  ): Int = measure(typeset.value?.metrics ?: measureMathFallback(paint, mathFallbackText(latex)), fm)
+ 
+   override fun draw(
+     canvas: Canvas,
+@@ -104,20 +96,29 @@ class MathInlineSpan(
+     bottom: Int,
+     paint: Paint,
+   ) {
+-    prepareResources()
+-
+-    val bitmap = cachedBitmap
+-    if (bitmap != null) {
+-      val bitmapY = y - ceil(mathAscent)
+-      canvas.drawBitmap(bitmap, x, bitmapY, paint)
+-      return
++    val metrics = typeset.value?.metrics
++    if (metrics != null) {
++      val scale = fitScale(metrics.width)
++      if (scale == 0f) return
++      bitmap?.let {
++        val bitmapY = y - metrics.ascent * scale
++        canvas.drawBitmap(it, x, bitmapY, paint)
++        return
++      }
+     }
+ 
+-    fallbackText?.let { fallback ->
+-      val originalColor = paint.color
+-      paint.color = textColor
+-      canvas.drawText(fallback, x, y.toFloat(), paint)
+-      paint.color = originalColor
++    val fallback = mathFallbackText(latex)
++    val fallbackWidth = measureMathFallback(paint, fallback).width
++    val reservedWidth = fittedWidth(metrics?.width ?: fallbackWidth)
++    val scale = minOf(1f, reservedWidth.toFloat() / fallbackWidth)
++    if (scale == 0f) return
++    val originalColor = paint.color
++    paint.color = textColor
++    canvas.withSave {
++      translate(x, y.toFloat())
++      scale(scale, scale)
++      drawText(fallback, 0f, 0f, paint)
+     }
++    paint.color = originalColor
+   }
+ }
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt
+index d0eda85..f37c1c2 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt
+@@ -5,6 +5,7 @@ import android.util.Log
+ import io.ratex.RaTeXEngine
+ import io.ratex.RaTeXFontLoader
+ import io.ratex.RaTeXRenderer
++import kotlin.math.ceil
+ 
+ object MathMeasureHelper {
+   @JvmStatic
+@@ -37,13 +38,16 @@ object MathMeasureHelper {
+       }
+ 
+     return MathMetrics(
+-      renderer.widthPx.toInt(),
++      ceil(renderer.widthPx).toInt().coerceAtLeast(1),
+       renderer.heightPx,
+       renderer.depthPx,
+     )
+   }
+ 
+   private fun estimateFallback(request: MathMeasureRequest): MathMetrics {
++    if (request.mode == MathRenderMode.Text) {
++      return MathMetrics(0, 0f, 0f, fallbackText = mathFallbackText(request.latex))
++    }
+     val h = request.fontSize * 1.4f
+     return MathMetrics(
+       width =
 diff --git a/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
 new file mode 100644
 index 0000000..429881f
@@ -3302,10 +3817,261 @@ index e51807d..5346d94 100644
          emph_mark_types[n_emph_mark_types++] = _T('=');
      if(ctx->parser.flags & ENRMRKD_FLAG_INSERT)
 diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
-index feaff1d..247a1e3 100644
+index feaff1d..a8a1b24 100644
 --- a/ios/EnrichedMarkdown.mm
 +++ b/ios/EnrichedMarkdown.mm
-@@ -1600,6 +1600,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -9,7 +9,6 @@
+ #import "ENRMLinkRegexProps.h"
+ #import "ENRMMarkdownParser.h"
+ #import "ENRMPreparedRenderStore.h"
+-#import "ENRMTailFadeInAnimator.h"
+ #import "ENRMTextInteractionUtils.h"
+ #import "ENRMTextRenderer.h"
+ #import "ENRMTextViewSetup.h"
+@@ -65,7 +64,6 @@
+ #import "TaskListTapUtils.h"
+ #import "TextViewLayoutManager.h"
+ #import <React/RCTUtils.h>
+-#import <objc/runtime.h>
+ 
+ #import <ReactNativeEnrichedMarkdown/EnrichedMarkdownComponentDescriptor.h>
+ #import <react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.h>
+@@ -86,8 +84,6 @@ typedef NS_OPTIONS(NSUInteger, ENRMDirtyFlags) {
+   ENRMDirtyRender = 1 << 2,
+ };
+ 
+-static char kENRMSegmentFadeAnimatorKey;
+-
+ @interface EnrichedMarkdown () <RCTEnrichedMarkdownViewProtocol, UITextViewDelegate, ENRMImageLayoutObserver>
+ + (ENRMMd4cFlags *)flagsFromProps:(const EnrichedMarkdownMd4cFlagsStruct &)props;
+ - (void)emitLinkPress:(NSString *)url;
+@@ -134,6 +130,9 @@ @implementation EnrichedMarkdown {
+   ENRMBlockSlotRevealController *_blockSlotReveal;
+ 
+   ENRMAsyncRenderCoordinator *_renderCoordinator;
++  // Main-thread only. Streamdown remounts on source replacement. Within one
++  // generation _cachedMarkdown holds the newest input while this job paints.
++  BOOL _streamRenderInFlight;
+   // Text laid out while detached is current when the view attaches; one that
+   // left a window may hold a stale layout and is refreshed on return (#155).
+   BOOL _needsWindowAttachRefresh;
+@@ -317,16 +316,14 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            EnrichedMarkdownInternalText *view =
+-                                [strongSelf createTextViewForRenderedSegment:segment.textResult];
+-                            [strongSelf animateTextView:view fromTailStart:0];
+-                            return view;
++                            // Text and blocks arrive at reading contrast, even on a topology change.
++                            return [strongSelf createTextViewForRenderedSegment:segment.textResult];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             EnrichedMarkdown *strongSelf = weakSelf;
+                             if (strongSelf) {
+-                              [strongSelf updateTextView:(EnrichedMarkdownInternalText *)view
+-                                     withRenderedSegment:segment.textResult];
++                              [strongSelf configureTextView:(EnrichedMarkdownInternalText *)view
++                                        withRenderedSegment:segment.textResult];
+                             }
+                           }]];
+ 
+@@ -340,9 +337,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            TableContainerView *view = [strongSelf createTableViewForSegment:segment.tableSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createTableViewForSegment:segment.tableSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             EnrichedMarkdown *strongSelf = weakSelf;
+@@ -362,10 +357,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            ENRMMathContainerView *view =
+-                                [strongSelf createMathViewForSegment:(ENRMMathSegment *)segment.mathSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createMathViewForSegment:(ENRMMathSegment *)segment.mathSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             [(ENRMMathContainerView *)view applyLatex:((ENRMMathSegment *)segment.mathSegment).latex];
+@@ -382,10 +374,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            ENRMCodeBlockContainerView *view =
+-                                [strongSelf createCodeBlockViewForSegment:segment.codeBlockSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createCodeBlockViewForSegment:segment.codeBlockSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             EnrichedMarkdown *strongSelf = weakSelf;
+@@ -405,10 +394,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            ENRMBlockquoteContainerView *view =
+-                                [strongSelf createBlockquoteViewForSegment:segment.blockquoteSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createBlockquoteViewForSegment:segment.blockquoteSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             [(ENRMBlockquoteContainerView *)view
+@@ -454,7 +440,6 @@ - (void)configureSegmentViewRegistry
+                                 [[ENRMVideoContainerView alloc] initWithConfig:strongSelf->_config];
+                             view.dynamicProps = strongSelf->_dynamicBlockProps;
+                             [view applyVideoNode:segment.videoSegment.videoNode];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+                             return view;
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+@@ -990,6 +975,7 @@ - (void)renderMarkdownContent:(NSString *)markdownString synchronously:(BOOL)syn
+     return;
+ 
+   _cachedMarkdown = [markdownString copy];
++  NSString *scheduledMarkdown = _cachedMarkdown;
+ 
+   StyleConfig *config = [_config copy];
+   ENRMMarkdownParser *parser = _parser;
+@@ -1034,8 +1020,10 @@ - (void)renderMarkdownContent:(NSString *)markdownString synchronously:(BOOL)syn
+                              inlineCodeLinkRegex:inlineCodeLinkRegex
+                               activeBlockSlotIds:activeBlockSlotIds
+                                   annotateImages:annotateImages];
++    // Let the main-thread completion drain pending input on a failed parse.
++    // A nil result keeps the last good layout. An explicit clear uses @[].
+     if (!ast)
+-      return NO;
++      return YES;
+ 
+     renderedSegments = ENRMRenderSegmentsFromAST(ast, config, allowTrailingMargin, allowFontScaling,
+                                                  maxFontSizeMultiplier, lineBreakStrategy,
+@@ -1048,14 +1036,21 @@ - (void)renderMarkdownContent:(NSString *)markdownString synchronously:(BOOL)syn
+     return YES;
+   };
+   dispatch_block_t apply = ^{
+-    self->_renderedStyleFingerprint = self->_pendingStyleFingerprint;
+-    [self applyRenderedSegments:renderedSegments
+-               renderedMarkdown:renderableMarkdown
+-        endsInsideOpenCodeFence:endsInsideOpenCodeFence];
++    self->_streamRenderInFlight = NO;
++    if (renderedSegments) {
++      self->_renderedStyleFingerprint = self->_pendingStyleFingerprint;
++      [self applyRenderedSegments:renderedSegments
++                 renderedMarkdown:renderableMarkdown
++          endsInsideOpenCodeFence:endsInsideOpenCodeFence];
++    }
++    if (streamingAnimation && self->_cachedMarkdown != scheduledMarkdown) {
++      [self renderMarkdownContent:self->_cachedMarkdown];
++    }
+   };
+ 
+   if (synchronously) {
+     [_renderCoordinator invalidate];
++    _streamRenderInFlight = NO;
+     // A first render reuses what Yoga's measurement rendered, when it matches.
+     NSArray<ENRMRenderedSegment *> *prepared =
+         _renderedMarkdown.length == 0 && !streamingAnimation
+@@ -1071,6 +1066,7 @@ - (void)renderMarkdownContent:(NSString *)markdownString synchronously:(BOOL)syn
+     apply();
+     return;
+   }
++  _streamRenderInFlight = _streamingAnimation && markdownString.length > 0;
+   [_renderCoordinator scheduleRender:render apply:apply];
+ }
+ 
+@@ -1312,12 +1308,7 @@ - (void)updateTableView:(TableContainerView *)view withSegment:(ENRMTableSegment
+ {
+   view.writingDirectionMode = _writingDirectionMode;
+   view.resolvedLayoutDirection = _resolvedLayoutDirection;
+-  NSUInteger previousRowCount = view.rowCount;
+   [view applyTableNode:tableSegment.tableNode];
+-
+-  if (_streamingAnimation && !ENRMShouldReduceMotion()) {
+-    [view animateNewRowsFromPreviousCount:previousRowCount duration:0.20];
+-  }
+ }
+ 
+ #if ENRICHED_MARKDOWN_MATH
+@@ -1363,41 +1354,6 @@ - (ENRMCodeBlockContainerView *)createCodeBlockViewForSegment:(ENRMCodeBlockSegm
+   return _codeBlockWrapState.indices;
+ }
+ 
+-- (void)animateBlockViewIfNeeded:(RCTUIView *)view
+-{
+-  if (!_streamingAnimation)
+-    return;
+-
+-#if !TARGET_OS_OSX
+-  if (ENRMShouldReduceMotion()) {
+-    return;
+-  }
+-  view.alpha = 0.0;
+-  [UIView animateWithDuration:0.20 animations:^{ view.alpha = 1.0; }];
+-#endif
+-}
+-
+-- (void)animateTextView:(EnrichedMarkdownInternalText *)view fromTailStart:(NSUInteger)tailStart
+-{
+-  if (!_streamingAnimation)
+-    return;
+-
+-  ENRMTailFadeInAnimator *animator = objc_getAssociatedObject(view.textView, &kENRMSegmentFadeAnimatorKey);
+-  if (!animator) {
+-    animator = [[ENRMTailFadeInAnimator alloc] initWithTextView:view.textView];
+-    objc_setAssociatedObject(view.textView, &kENRMSegmentFadeAnimatorKey, animator, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+-  }
+-
+-  [animator animateFrom:tailStart to:ENRMGetAttributedText(view.textView).length];
+-}
+-
+-- (void)updateTextView:(EnrichedMarkdownInternalText *)view withRenderedSegment:(ENRMRenderResult *)segment
+-{
+-  NSUInteger tailStart = ENRMGetAttributedText(view.textView).length;
+-  [self configureTextView:view withRenderedSegment:segment];
+-  [self animateTextView:view fromTailStart:tailStart];
+-}
+-
+ - (void)layoutSubviews
+ {
+   [super layoutSubviews];
+@@ -1414,13 +1370,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+ 
+   BOOL markdownChanged = oldViewProps.markdown != newViewProps.markdown;
+   if (markdownChanged) {
+-    _dirtyFlags |= ENRMDirtyRender;
+     // A task toggle renders its result locally before JS echoes it back as a
+     // prop, so the rendered document is handed over for the echo check.
+     if ([_codeBlockWrapState markdownPropDidChangeFrom:oldViewProps.markdown
+                                                     to:newViewProps.markdown
+                                               rendered:_cachedMarkdown]) {
+-      _dirtyFlags |= ENRMDirtyForceHeight;
++      _dirtyFlags |= ENRMDirtyForceHeight | ENRMDirtyRender;
+     }
+   }
+ 
+@@ -1549,15 +1504,6 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+       [_blockSlotReveal cancel];
+       [self applyBlockSlotReveal];
+       [self setNeedsLayout];
+-      for (RCTUIView *segment in _segmentViews) {
+-        if ([segment isKindOfClass:[EnrichedMarkdownInternalText class]]) {
+-          ENRMTailFadeInAnimator *animator = objc_getAssociatedObject(
+-              ((EnrichedMarkdownInternalText *)segment).textView, &kENRMSegmentFadeAnimatorKey);
+-          [animator cancel];
+-          objc_setAssociatedObject(((EnrichedMarkdownInternalText *)segment).textView, &kENRMSegmentFadeAnimatorKey,
+-                                   nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+-        }
+-      }
+     }
+   }
+ 
+@@ -1600,6 +1546,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
    // menu-open. (_selectionMenuLabels also feeds the text selection menu above.)
    _dynamicBlockProps.copyLabel = _selectionMenuLabels.copyLabel;
    _dynamicBlockProps.copyAsMarkdownLabel = _selectionMenuLabels.copyAsMarkdownLabel;
@@ -3316,6 +4082,36 @@ index feaff1d..247a1e3 100644
  
    if (ENRMAccessibilityLabelsChanged(oldViewProps.accessibilityLabels, newViewProps.accessibilityLabels)) {
      _accessibilityLabels = [[ENRMAccessibilityLabels alloc] init];
+@@ -1664,7 +1614,11 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+     [self pushWritingDirectionToTableSegments];
+   }
+ 
+-  if (_dirtyFlags & ENRMDirtyRender) {
++  // Coalesce only text updates. Style, status and clear must supersede
++  // the running job via the coordinator's normal render-ID check.
++  if (markdownChanged && !newViewProps.markdown.empty() && _streamRenderInFlight && !(_dirtyFlags & ENRMDirtyRender)) {
++    _cachedMarkdown = ENRMStringFromUTF8(newViewProps.markdown);
++  } else if (markdownChanged || (_dirtyFlags & ENRMDirtyRender)) {
+     _pendingStyleFingerprint =
+         computeStyleFingerprint(newViewProps.markdownStyle) ^ std::hash<bool>{}(newViewProps.allowTrailingMargin);
+     // Rendered in finalizeUpdates, once per transaction (see
+@@ -1708,15 +1662,9 @@ - (void)prepareForRecycle
+   const auto resetProps = std::make_shared<const EnrichedMarkdownProps>();
+   _props = resetProps;
+   [_renderCoordinator invalidate];
++  _streamRenderInFlight = NO;
+ 
+   for (RCTUIView *segment in _segmentViews) {
+-    if ([segment isKindOfClass:[EnrichedMarkdownInternalText class]]) {
+-      EnrichedMarkdownInternalText *textSegment = (EnrichedMarkdownInternalText *)segment;
+-      ENRMTailFadeInAnimator *animator = objc_getAssociatedObject(textSegment.textView, &kENRMSegmentFadeAnimatorKey);
+-      [animator cancel];
+-      objc_setAssociatedObject(textSegment.textView, &kENRMSegmentFadeAnimatorKey, nil,
+-                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+-    }
+     [segment removeFromSuperview];
+   }
+   [_segmentViews removeAllObjects];
 diff --git a/ios/attachments/ENRMMathInlineAttachment.h b/ios/attachments/ENRMMathInlineAttachment.h
 index bccb200..bf8476b 100644
 --- a/ios/attachments/ENRMMathInlineAttachment.h
