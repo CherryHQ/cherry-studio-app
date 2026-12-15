@@ -161,7 +161,8 @@ jest.mock('@cherrystudio/ui/components', () => {
 
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: (props: object) => createElement('Button', props),
-    ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
+    ContextMenuExclusion: ({ children, ...props }: { children: ReactNode }) =>
+      createElement('ContextMenuExclusion', props, children),
     Skeleton: () => null,
     useComposerExpansion: () => ({ meta: { contentInset: { get: () => mockComposerHeight } } }),
   };
@@ -538,6 +539,27 @@ describe('ExpandedAnswerProvider', () => {
     expect(viewport.props.style).toBeUndefined();
   });
 
+  test('keeps the expanded answer footer actions and usage on a single non-wrapping row', async () => {
+    await open('a1', undefined, { renderUsage: () => '42 Tokens' });
+
+    const usageSlots = renderer!.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-w-0') &&
+        node.props.className.includes('flex-1') &&
+        node.props.className.includes('items-end') &&
+        Array.isArray(node.children) &&
+        node.children.includes('42 Tokens'),
+    );
+    expect(usageSlots).toHaveLength(1);
+
+    const footerRow = renderer!.root.findByType('ContextMenuExclusion' as never);
+    expect(footerRow.props.className).toContain('min-h-7');
+    expect(footerRow.props.className).toContain('flex-row');
+    expect(footerRow.props.className).not.toContain('flex-wrap');
+  });
+
   async function open(
     id: string,
     selection?: Promise<boolean>,
@@ -545,12 +567,14 @@ describe('ExpandedAnswerProvider', () => {
       extra,
       layOut = true,
       measure,
+      renderUsage,
       rowItem = row(),
       withFullScreenLayer = false,
     }: {
       extra?: ReactNode;
       layOut?: boolean;
       measure?: (id: string) => Promise<AnswerFrame | undefined>;
+      renderUsage?: (message: MessageListItem) => ReactNode;
       rowItem?: MessageListItem;
       withFullScreenLayer?: boolean;
     } = {},
@@ -560,7 +584,7 @@ describe('ExpandedAnswerProvider', () => {
       options: { createNodeMock: () => unknown },
     ) => ReactTestRenderer;
     act(() => {
-      renderer = createWithNodeMock(tree([rowItem], withFullScreenLayer, extra), {
+      renderer = createWithNodeMock(tree([rowItem], withFullScreenLayer, extra, renderUsage), {
         createNodeMock: () => ({
           measureInWindow: (callback: (...frame: number[]) => void) => callback(0, 0, 402, 758),
           scrollTo: () => undefined,
@@ -579,9 +603,14 @@ describe('ExpandedAnswerProvider', () => {
     if (layOut) act(() => content().props.onLayout());
   }
 
-  function tree(messages: MessageListItem[], withFullScreenLayer = false, extra?: ReactNode) {
+  function tree(
+    messages: MessageListItem[],
+    withFullScreenLayer = false,
+    extra?: ReactNode,
+    renderUsage?: (message: MessageListItem) => ReactNode,
+  ) {
     const contentTree = (
-      <ExpandedAnswerProvider messages={messages} renderUsage={undefined}>
+      <ExpandedAnswerProvider messages={messages} renderUsage={renderUsage}>
         <Opener />
       </ExpandedAnswerProvider>
     );

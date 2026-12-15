@@ -60,14 +60,14 @@ const trashRows = sql`(
     0 AS session_count
     FROM agent_session AS session
     LEFT JOIN agent ON agent.id = session.agent_id
-    WHERE session.deleted_at IS NOT NULL AND session.trashed_with IS NULL
+    WHERE session.deleted_at IS NOT NULL AND session.trashed_with IS NULL AND session.owner_session_id IS NULL
   UNION ALL
   SELECT agent.id, 'agent' AS kind, agent.name AS title, agent.deleted_at,
     0 AS size,
     NULL AS thumbnail_entry_id,
     agent.avatar AS avatar,
     NULL AS subtitle,
-    (SELECT count(*) FROM agent_session WHERE trashed_with = agent.id) AS session_count
+    (SELECT count(*) FROM agent_session WHERE trashed_with = agent.id AND owner_session_id IS NULL) AS session_count
     FROM agent WHERE agent.deleted_at IS NOT NULL AND agent.purged_at IS NULL
 ) AS trashed`;
 
@@ -143,7 +143,16 @@ async function hardDeleteSessionsTx(tx: Database, sessionIds: readonly string[])
         updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
       })
       .where(inArray(agentSessionTable.forkedFromSessionId, chunk));
-    // Break the message tree first so deep transcripts cannot exceed SQLite's recursive trigger limit.
+    // Break the message tree first (including owned private subagents) so deep transcripts
+    // cannot exceed SQLite's recursive trigger limit when deleting or cascading.
+    const ownedIdsSubquery = tx
+      .select({ id: agentSessionTable.id })
+      .from(agentSessionTable)
+      .where(inArray(agentSessionTable.ownerSessionId, chunk));
+    await tx
+      .update(agentSessionMessageTable)
+      .set({ parentId: null })
+      .where(inArray(agentSessionMessageTable.sessionId, ownedIdsSubquery));
     await tx
       .update(agentSessionMessageTable)
       .set({ parentId: null })
@@ -252,7 +261,12 @@ export class TrashService {
         .from(agentSessionTable)
         .where(eq(agentSessionTable.id, id))
         .limit(1);
-      if (!session || session.deletedAt === null || session.trashedWith !== null) {
+      if (
+        !session ||
+        session.deletedAt === null ||
+        session.trashedWith !== null ||
+        session.ownerSessionId !== null
+      ) {
         throw DataApiErrorFactory.notFound('TrashItem', id);
       }
 
@@ -305,6 +319,14 @@ export class TrashService {
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
         })
         .where(eq(agentSessionTable.id, id));
+      await tx
+        .update(agentSessionTable)
+        .set({
+          deletedAt: null,
+          trashedWith: null,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(eq(agentSessionTable.ownerSessionId, id));
 
       return { restoredAgentId: agentIdToNotify };
     });
@@ -349,7 +371,9 @@ export class TrashService {
           forkedFromSessionId: agentSessionTable.forkedFromSessionId,
         })
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.trashedWith, id));
+        .where(
+          and(eq(agentSessionTable.trashedWith, id), isNull(agentSessionTable.ownerSessionId)),
+        );
       if (!grouped.length) return [];
 
       const groupedIds = new Set(grouped.map((row) => row.id));
@@ -435,6 +459,7 @@ export class TrashService {
             eq(agentSessionTable.id, item.id),
             eq(agentSessionTable.deletedAt, item.deletedAt),
             isNull(agentSessionTable.trashedWith),
+            isNull(agentSessionTable.ownerSessionId),
           ),
         )
         .limit(1);
@@ -506,6 +531,7 @@ export class TrashService {
             eq(agentSessionTable.agentId, agent.id),
             eq(agentSessionTable.trashedWith, agent.id),
             eq(agentSessionTable.deletedAt, item.deletedAt),
+            isNull(agentSessionTable.ownerSessionId),
           ),
         );
       await hardDeleteSessionsTx(

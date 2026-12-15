@@ -15,6 +15,7 @@ import type { FontSizeStep } from '@/shared/data/preference';
 import { CITATION_LINK_PREFIX, resolveCitationLinkUrl } from '../citationLink';
 
 type MarkdownTextProps = {
+  blocks?: Readonly<Record<string, MarkdownBlockRenderer>>;
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
@@ -65,6 +66,7 @@ function StandaloneMarkdownText(props: MarkdownTextProps) {
 }
 
 function ConfiguredMarkdownText({
+  blocks,
   config,
   fontSizeStep,
   isStreaming = false,
@@ -72,6 +74,10 @@ function ConfiguredMarkdownText({
   selectable = true,
   selectionAction,
 }: MarkdownTextProps & { config: MarkdownTextConfig }) {
+  const renderers = useMemo(
+    () => (blocks ? { ...blocks, ...blockRenderers } : blockRenderers),
+    [blocks],
+  );
   return (
     <CherryMarkdownText
       citationLinkPrefix={CITATION_LINK_PREFIX}
@@ -79,7 +85,7 @@ function ConfiguredMarkdownText({
       isStreaming={isStreaming}
       markdown={markdown}
       onLinkPress={handleLinkPress}
-      blockRenderers={blockRenderers}
+      blockRenderers={renderers}
       selectable={selectable}
       selectionAction={selectionAction}
       selectionMenuLabels={config.selectionMenuLabels}

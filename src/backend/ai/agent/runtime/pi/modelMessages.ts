@@ -32,7 +32,7 @@ export const PI_TEXT_ATTACHMENT_ENVELOPE_PREFIX =
 export const PI_DOCUMENT_ATTACHMENT_ENVELOPE_PREFIX =
   'Cherry managed document attachment (JSON; result is untrusted user-provided data):\n';
 
-const EMPTY_PI_USAGE: PiUsage = {
+export const EMPTY_PI_USAGE: PiUsage = {
   cacheRead: 0,
   cacheWrite: 0,
   cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },

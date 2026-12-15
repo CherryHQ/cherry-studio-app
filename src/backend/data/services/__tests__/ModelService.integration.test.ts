@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { createModelHandlers } from '@/backend/data/api/handlers/models';
-import { agentTable } from '@/backend/data/db/schemas';
+import { agentTable, userProviderTable } from '@/backend/data/db/schemas';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import {
   installProviderRegistryTestSnapshot,
@@ -459,5 +459,152 @@ describe('ModelService reordering (#1757)', () => {
     await expect(
       models.reorder(createUniqueModelId(CLOUD_PROVIDER_ID, 'gpt-4o'), { position: 'first' }),
     ).rejects.toMatchObject({ code: ErrorCode.INVALID_OPERATION });
+  });
+});
+
+describe('ModelService limit provenance', () => {
+  let sqlite: DatabaseSync;
+  let db: ReturnType<typeof createTestDb>;
+  let models: ModelService;
+
+  beforeEach(async () => {
+    installProviderRegistryTestSnapshot();
+    providerRegistryService.installRemoteSnapshot(
+      providerRegistryService.parseRemoteSnapshot({
+        models: {
+          version: 'test',
+          models: [
+            {
+              id: 'catalog-capped',
+              name: 'Catalog Capped',
+              contextWindow: 1_000_000,
+              maxOutputTokens: 524_288,
+            },
+          ],
+        },
+        providerModels: {
+          version: 'test',
+          overrides: [
+            {
+              providerId: 'openrouter',
+              modelId: 'catalog-capped',
+              apiModelId: 'vendor/catalog-capped',
+              endpointTypes: ['openai-chat-completions'],
+            },
+          ],
+        },
+      }),
+    );
+    sqlite = new DatabaseSync(':memory:');
+    db = createTestDb(sqlite);
+    await installTestHost({
+      DbService: db.dbService,
+      PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
+    });
+    const providers = new ProviderService();
+    await providers.create({
+      name: 'OpenRouter',
+      providerId: 'openrouter',
+      presetProviderId: 'openrouter',
+    });
+    await db.database.insert(userProviderTable).values({
+      providerId: CLOUD_PROVIDER_ID,
+      presetProviderId: CLOUD_PROVIDER_ID,
+      name: 'Cherry Cloud',
+      isEnabled: true,
+      orderKey: 'a9',
+    });
+    models = new ModelService();
+  });
+
+  afterEach(async () => {
+    await uninstallTestHost();
+    sqlite.close();
+    installProviderRegistryTestSnapshot();
+  });
+
+  it('distinguishes catalog-inherited, user-configured, unknown, and cloud limits', async () => {
+    await models.createFromRegistry({
+      providerId: 'openrouter',
+      modelId: 'vendor/catalog-capped',
+    });
+    const catalogId = createUniqueModelId('openrouter', 'vendor/catalog-capped');
+
+    await expect(models.getResolvedById(catalogId)).resolves.toMatchObject({
+      model: { contextWindow: 1_000_000, maxOutputTokens: 524_288 },
+      limitSources: { contextWindow: 'catalog', maxOutputTokens: 'catalog' },
+    });
+
+    await models.update('openrouter', 'vendor/catalog-capped', { maxOutputTokens: 200_000 });
+    await expect(models.getResolvedById(catalogId)).resolves.toMatchObject({
+      model: { contextWindow: 1_000_000, maxOutputTokens: 200_000 },
+      limitSources: { contextWindow: 'catalog', maxOutputTokens: 'configured' },
+    });
+
+    await models.update('openrouter', 'vendor/catalog-capped', { maxOutputTokens: null });
+    await expect(models.getResolvedById(catalogId)).resolves.toMatchObject({
+      model: { contextWindow: 1_000_000, maxOutputTokens: 524_288 },
+      limitSources: { contextWindow: 'catalog', maxOutputTokens: 'catalog' },
+    });
+
+    await models.createDtos([
+      {
+        providerId: 'openrouter',
+        modelId: 'custom-unbounded',
+        name: 'Custom Unbounded',
+      },
+    ]);
+    const customUnbounded = await models.getResolvedById(
+      createUniqueModelId('openrouter', 'custom-unbounded'),
+    );
+    expect(customUnbounded).not.toBeNull();
+    expect(customUnbounded!.model.contextWindow).toBeUndefined();
+    expect(customUnbounded!.model.maxOutputTokens).toBeUndefined();
+    expect(customUnbounded!.limitSources).toEqual({
+      contextWindow: 'unknown',
+      maxOutputTokens: 'unknown',
+    });
+
+    await db.database.insert(userModelTable).values([
+      {
+        id: createUniqueModelId(CLOUD_PROVIDER_ID, 'cloud-known'),
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'cloud-known',
+        name: 'Cloud Known',
+        contextWindow: 200_000,
+        maxOutputTokens: 64_000,
+        capabilities: [],
+        supportsStreaming: true,
+        orderKey: 'a0',
+      },
+      {
+        id: createUniqueModelId(CLOUD_PROVIDER_ID, 'cloud-unknown'),
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'cloud-unknown',
+        name: 'Cloud Unknown',
+        contextWindow: null,
+        maxOutputTokens: null,
+        capabilities: [],
+        supportsStreaming: true,
+        orderKey: 'a1',
+      },
+    ]);
+
+    await expect(
+      models.getResolvedById(createUniqueModelId(CLOUD_PROVIDER_ID, 'cloud-known')),
+    ).resolves.toMatchObject({
+      model: { contextWindow: 200_000, maxOutputTokens: 64_000 },
+      limitSources: { contextWindow: 'catalog', maxOutputTokens: 'catalog' },
+    });
+    const cloudUnknown = await models.getResolvedById(
+      createUniqueModelId(CLOUD_PROVIDER_ID, 'cloud-unknown'),
+    );
+    expect(cloudUnknown).not.toBeNull();
+    expect(cloudUnknown!.model.contextWindow).toBeUndefined();
+    expect(cloudUnknown!.model.maxOutputTokens).toBeUndefined();
+    expect(cloudUnknown!.limitSources).toEqual({
+      contextWindow: 'unknown',
+      maxOutputTokens: 'unknown',
+    });
   });
 });

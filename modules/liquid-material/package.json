@@ -1,0 +1,13 @@
+{
+  "name": "@cherrystudio/liquid-material",
+  "version": "1.0.0",
+  "description": "Official iOS 26 scroll edge effects and Android GPU RenderNode/AGSL optical materials for CherryUI (Expo Module)",
+  "main": "index.ts",
+  "private": true,
+  "license": "UNLICENSED",
+  "expo-module": {
+    "ios": {
+      "podspecPath": "ios/LiquidMaterial.podspec"
+    }
+  }
+}

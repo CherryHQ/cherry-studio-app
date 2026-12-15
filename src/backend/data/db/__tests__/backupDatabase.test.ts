@@ -247,6 +247,14 @@ test('restore validates agent and session trash invariants', async () => {
     // An enterprise-managed Agent cannot enter user-recoverable Agent trash.
     raw.exec("UPDATE agent SET managed_remote_id = 'org-agent-1' WHERE id = 'trashed-agent'");
     await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
+    raw.exec("UPDATE agent SET managed_remote_id = NULL WHERE id = 'trashed-agent'");
+
+    // A private delegated Session must mirror its owner's trash state.
+    raw.exec(`
+      INSERT INTO agent_session (id, agent_id, owner_session_id, last_activity_at, created_at, updated_at, deleted_at, trashed_with)
+      VALUES ('owned-session', 'trashed-agent', 'grouped-session', 1, 1, 1, NULL, NULL);
+    `);
+    await expect(restoreDeviceState(adapter, [])).rejects.toMatchObject({ code: 'invalid' });
   } finally {
     raw.close();
   }

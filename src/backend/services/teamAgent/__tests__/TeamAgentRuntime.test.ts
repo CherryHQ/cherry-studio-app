@@ -51,7 +51,9 @@ function fixture(view = idle) {
     readPortrait: jest.fn(
       async (_id: string, _signal: AbortSignal): Promise<string | undefined> => undefined,
     ),
-    readView: jest.fn(async () => view),
+    readView: jest.fn(
+      async (_target: TeamSessionRef, _signal: AbortSignal): Promise<TeamChatView> => view,
+    ),
     watch: jest.fn(
       async (
         _target: TeamSessionRef,
@@ -825,5 +827,353 @@ it('preserves unchanged message object references across installView snapshots',
   });
   await conversation.refresh();
   expect(conversation.getState().view?.messages[0]).toBe(initialRef);
+  runtime.dispose();
+});
+
+it('seeds a freshly created session only when creation confirms sendability, and skips duplicate read on first setActive', async () => {
+  const { runtime, connection } = fixture();
+  await runtime.refresh();
+
+  // Without canSendInitial, observe starts in loading so preflight refresh still runs.
+  connection.createSession.mockResolvedValueOnce({
+    agentId: target.agentId,
+    sessionId: 'unconfirmed-session',
+    canDelete: false,
+  });
+  const unconfirmed = await runtime.createSession(target.agentId);
+  const unconfirmedConv = runtime.observe(unconfirmed);
+  expect(unconfirmedConv.getState()).toMatchObject({ phase: 'loading', view: null });
+  unconfirmedConv.dispose();
+
+  connection.createSession.mockResolvedValueOnce({
+    ...target,
+    canDelete: true,
+    canSendInitial: true,
+  });
+  const created = await runtime.createSession(target.agentId);
+  const conversation = runtime.observe(created);
+  expect(conversation.getState()).toMatchObject({
+    phase: 'current',
+    view: { messages: [], run: null, canSend: true },
+  });
+
+  const runningView: TeamChatView = {
+    messages: [
+      {
+        id: 'u-1',
+        role: 'user',
+        requestId: 'req-1',
+        status: 'success',
+        parts: [{ id: 'u-1:0', type: 'text', text: 'hello', state: 'done' }],
+        tools: [],
+      },
+    ],
+    run: { id: 'req-1', state: 'running' },
+    pending: [],
+    canSend: false,
+    canStop: true,
+    canRespond: false,
+  };
+  const postSendRead = Promise.withResolvers<TeamChatView>();
+  connection.readView.mockReturnValueOnce(postSendRead.promise);
+  const stream = Promise.withResolvers<boolean>();
+  connection.watch.mockReturnValueOnce(stream.promise);
+
+  await expect(conversation.send('hello', false, 'req-1')).resolves.toBe('accepted');
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-1',
+    input: 'hello',
+  });
+  expect(connection.readView).toHaveBeenCalledTimes(1);
+
+  postSendRead.resolve(runningView);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  // Activating the handed-off conversation after the post-send read already settled opens SSE
+  // directly without issuing a duplicate GET.
+  conversation.setActive(true);
+  expect(connection.readView).toHaveBeenCalledTimes(1);
+  expect(connection.watch).toHaveBeenCalledTimes(1);
+
+  // Subsequent background → foreground transitions still refresh to catch up missed events.
+  conversation.setActive(false);
+  connection.readView.mockResolvedValueOnce(runningView);
+  conversation.setActive(true);
+  expect(connection.readView).toHaveBeenCalledTimes(2);
+
+  stream.resolve(true);
+  conversation.dispose();
+  runtime.dispose();
+});
+
+it('tracks pendingSubmission, avoids matching prior identical turns, and clears on failure or settlement', async () => {
+  const priorUser = {
+    id: 'u-old',
+    role: 'user' as const,
+    status: 'success' as const,
+    parts: [{ id: 'u-old:0', type: 'text' as const, text: 'hello', state: 'done' as const }],
+    tools: [],
+  };
+  const baseView: TeamChatView = { ...idle, messages: [priorUser] };
+  const { runtime, connection, submit } = fixture(baseView);
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+
+  const pendingSubmit = Promise.withResolvers<TeamSubmitResult>();
+  submit.mockReturnValueOnce(pendingSubmit.promise);
+  const sending = conversation.send('hello', false, 'req-2');
+  expect(conversation.getState()).toMatchObject({
+    submitting: true,
+    pendingSubmission: { requestId: 'req-2', input: 'hello' },
+  });
+
+  // A read containing only the old identical message must not clear the new pending submission.
+  connection.readView.mockResolvedValueOnce(baseView);
+  await conversation.refresh();
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-2',
+    input: 'hello',
+  });
+
+  // Accepting supersedes in-flight pre-send reads and keeps pendingSubmission until a new user
+  // message or terminal run arrives.
+  const postRead = Promise.withResolvers<TeamChatView>();
+  connection.readView.mockReturnValueOnce(postRead.promise);
+  pendingSubmit.resolve('accepted');
+  await expect(sending).resolves.toBe('accepted');
+  expect(conversation.getState()).toMatchObject({
+    submitting: false,
+    pendingSubmission: { requestId: 'req-2', input: 'hello' },
+  });
+
+  // Running view without the new user message still retains pendingSubmission.
+  postRead.resolve({ ...baseView, run: { id: 'req-2', state: 'running' }, canSend: false });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-2',
+    input: 'hello',
+  });
+
+  // Once the new user message arrives (even without requestId), pendingSubmission clears.
+  connection.readView.mockResolvedValueOnce({
+    ...baseView,
+    messages: [
+      priorUser,
+      {
+        id: 'u-new',
+        role: 'user',
+        status: 'success',
+        parts: [{ id: 'u-new:0', type: 'text', text: 'hello', state: 'done' }],
+        tools: [],
+      },
+    ],
+    run: { id: 'req-2', state: 'running' },
+    canSend: false,
+  });
+  await conversation.refresh();
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  // Rejected, unknown, and thrown sends immediately clear pendingSubmission.
+  connection.readView.mockResolvedValue(idle);
+  await conversation.refresh();
+  submit.mockResolvedValueOnce('rejected');
+  await expect(conversation.send('reject me')).resolves.toBe('rejected');
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  submit.mockResolvedValueOnce('unknown');
+  await expect(conversation.send('uncertain')).resolves.toBe('unknown');
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  submit.mockRejectedValueOnce(new TeamAgentError('offline'));
+  await expect(conversation.send('retry', true)).rejects.toMatchObject({ code: 'offline' });
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+
+  conversation.dispose();
+  runtime.dispose();
+});
+
+it('keeps pendingSubmission and post-send read intact during concurrent loadOlder pagination', async () => {
+  const existingUser = {
+    id: 'u-current',
+    role: 'user' as const,
+    status: 'success' as const,
+    parts: [{ id: 'u-current:0', type: 'text' as const, text: 'other', state: 'done' as const }],
+    tools: [],
+  };
+  const olderSameText = {
+    id: 'u-older',
+    role: 'user' as const,
+    requestId: 'older-req',
+    status: 'success' as const,
+    parts: [{ id: 'u-older:0', type: 'text' as const, text: 'continue', state: 'done' as const }],
+    tools: [],
+  };
+  const baseView: TeamChatView = {
+    ...idle,
+    hasOlderMessages: true,
+    messages: [existingUser],
+  };
+  const { runtime, connection, submit } = fixture(baseView);
+  const olderPage = Promise.withResolvers<TeamChatView | null>();
+  (connection as TeamAgentConnection).loadOlder = jest.fn(() => olderPage.promise);
+
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+
+  const submitDeferred = Promise.withResolvers<TeamSubmitResult>();
+  submit.mockReturnValueOnce(submitDeferred.promise);
+  const postSendRead = Promise.withResolvers<TeamChatView>();
+  connection.readView.mockReturnValueOnce(postSendRead.promise);
+
+  const loadingOlder = conversation.loadOlder();
+  const sending = conversation.send('continue', false, 'req-new');
+
+  // Accept send so post-send read is in-flight before loadOlder resolves.
+  submitDeferred.resolve('accepted');
+  await expect(sending).resolves.toBe('accepted');
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-new',
+    input: 'continue',
+  });
+
+  // Older page resolves with a stale idle run and a prepended message containing the same text.
+  olderPage.resolve({
+    ...idle,
+    hasOlderMessages: false,
+    messages: [olderSameText, existingUser],
+  });
+  await loadingOlder;
+  expect(conversation.getState().pendingSubmission).toEqual({
+    requestId: 'req-new',
+    input: 'continue',
+  });
+
+  // The post-send read was not dropped by loadOlder and now settles the running turn.
+  postSendRead.resolve({
+    ...idle,
+    canSend: false,
+    canStop: true,
+    run: { id: 'req-new', state: 'running' },
+    messages: [
+      olderSameText,
+      existingUser,
+      {
+        id: 'u-new',
+        role: 'user',
+        requestId: 'req-new',
+        status: 'success',
+        parts: [{ id: 'u-new:0', type: 'text', text: 'continue', state: 'done' }],
+        tools: [],
+      },
+    ],
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(conversation.getState().pendingSubmission).toBeUndefined();
+  expect(conversation.getState().view?.run).toEqual({ id: 'req-new', state: 'running' });
+
+  conversation.dispose();
+  runtime.dispose();
+});
+
+it('aborts an in-flight pre-send read when submit is accepted and always refreshes previously activated sessions on resume', async () => {
+  const { runtime, connection, submit } = fixture();
+  const conversation = runtime.observe(target);
+  conversation.setActive(true);
+  await conversation.refresh();
+
+  // Start a slow pre-send refresh whose signal must be aborted when send accepts.
+  let staleSignal!: AbortSignal;
+  const staleRead = Promise.withResolvers<TeamChatView>();
+  connection.readView.mockImplementationOnce((_target, signal) => {
+    staleSignal = signal;
+    return staleRead.promise;
+  });
+  const staleRefresh = conversation.refresh().catch(() => {});
+  expect(staleSignal.aborted).toBe(false);
+
+  // Move to background while sending on this already-activated session.
+  conversation.setActive(false);
+  const postSendView: TeamChatView = { ...idle, run: { id: 'req-bg', state: 'done' } };
+  connection.readView.mockResolvedValueOnce(postSendView);
+  submit.mockResolvedValueOnce('accepted');
+  await expect(conversation.send('bg send', false, 'req-bg')).resolves.toBe('accepted');
+  expect(staleSignal.aborted).toBe(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  staleRead.resolve(idle);
+  await staleRefresh;
+
+  // Returning to foreground on a previously activated session MUST still refresh from the server.
+  const resumeView: TeamChatView = {
+    ...idle,
+    messages: [
+      {
+        id: 'u-other-device',
+        role: 'user',
+        status: 'success',
+        parts: [{ id: 'u-other-device:0', type: 'text', text: 'from desktop', state: 'done' }],
+        tools: [],
+      },
+    ],
+  };
+  connection.readView.mockResolvedValueOnce(resumeView);
+  const callsBeforeResume = connection.readView.mock.calls.length;
+  conversation.setActive(true);
+  expect(connection.readView).toHaveBeenCalledTimes(callsBeforeResume + 1);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(conversation.getState().view?.messages.map((m) => m.id)).toEqual(['u-other-device']);
+
+  conversation.dispose();
+  runtime.dispose();
+});
+
+it('notifies draft subscribers, guards deleted/withdrawn drafts, preserves newly typed text on accept, and strips only restored unknown prefixes', async () => {
+  const { runtime, connection, submit } = fixture();
+  await runtime.refresh();
+  const draftKey = teamDraftKey('a', target);
+  const observedDrafts: string[] = [];
+  const unsubscribe = runtime.subscribeDraft(draftKey, () => {
+    observedDrafts.push(runtime.readDraft(draftKey));
+  });
+
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+
+  // Optimistic send: composer cleared draft, user immediately types identical text while in-flight.
+  const pendingAccept = Promise.withResolvers<TeamSubmitResult>();
+  submit.mockReturnValueOnce(pendingAccept.promise);
+  runtime.writeDraft(draftKey, '');
+  const sending = conversation.send('same', false, 'req-same');
+  runtime.writeDraft(draftKey, 'same');
+  pendingAccept.resolve('accepted');
+  await expect(sending).resolves.toBe('accepted');
+  expect(runtime.readDraft(draftKey)).toBe('same');
+
+  // Unknown send restored ahead of newly typed text ("A\nB"): late confirmation strips only "A\n".
+  submit.mockResolvedValueOnce('unknown');
+  runtime.writeDraft(draftKey, '');
+  await expect(conversation.send('A', false, 'req-unk')).resolves.toBe('unknown');
+  runtime.writeDraft(draftKey, 'A\nB');
+  connection.readView.mockResolvedValueOnce({
+    ...idle,
+    run: { id: 'req-unk', state: 'running' },
+    canSend: false,
+  });
+  await conversation.refresh();
+  expect(runtime.readDraft(draftKey)).toBe('B');
+  expect(observedDrafts.at(-1)).toBe('B');
+
+  // Deleted session rejects late draft resurrection.
+  await runtime.deleteSession(target);
+  runtime.writeDraft(draftKey, 'resurrected');
+  expect(runtime.readDraft(draftKey)).toBe('');
+
+  unsubscribe();
+  conversation.dispose();
   runtime.dispose();
 });

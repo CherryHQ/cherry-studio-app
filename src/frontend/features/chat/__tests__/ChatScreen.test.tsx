@@ -1,3 +1,4 @@
+import { use } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -14,6 +15,7 @@ import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { ChatScreen } from '../ChatScreen';
 import { readSelectionMentions } from '../components/ChatInput/utils/selectionMentions';
+import { ChatContinuationContext } from '../context/ChatContinuationContext';
 import type { useAgentChatControls } from '../runtime/ChatProvider';
 
 const mockShareApi = { get: jest.fn() };
@@ -24,6 +26,7 @@ const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
 const mockQueryClient = { getQueryData: jest.fn(), setQueryData: jest.fn() };
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
+  useQuery: () => ({ data: undefined }),
   useQueryClient: () => mockQueryClient,
 }));
 jest.mock('@/frontend/data', () => ({
@@ -208,6 +211,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
 }));
 
+jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
 jest.mock('@/frontend/components/McpApp', () => ({
   McpAppConversationProvider: ({ children }: { children?: React.ReactNode }) => children,
 }));
@@ -259,7 +263,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
 }));
 
 const mockChatControls = {
-  composer: { draft: {}, quote: {} },
+  composer: { draft: {}, quote: {}, submission: { get: jest.fn() } },
   cancel: jest.fn(),
   canSend: undefined,
   completePendingSend: jest.fn(),
@@ -271,6 +275,8 @@ const mockChatControls = {
 };
 
 jest.mock('../runtime', () => ({
+  useAgentChatClient: () => ({}),
+  useAgentSessionState: () => undefined,
   latestConversationImageResult: jest.requireActual('../runtime/agentImageResult')
     .latestConversationImageResult,
   selectContextUsageSource: jest.requireActual('../runtime/contextUsage').selectContextUsageSource,
@@ -328,13 +334,19 @@ jest.mock('../components/ChatRouteResolver', () => ({
   },
 }));
 
+let mockContinuation: React.ContextType<typeof ChatContinuationContext>;
+function MockContinuationProbe() {
+  mockContinuation = use(ChatContinuationContext);
+  return null;
+}
+
 jest.mock('../components/ChatWorkspace', () => ({
   AssistantMessageUsage: () => null,
   ChatDraftState: () => null,
   ChatEmptyState: () => null,
   ChatWorkspace: (props: Record<string, unknown>) => {
     chatWorkspaceProps = props;
-    return null;
+    return <MockContinuationProbe />;
   },
 }));
 
@@ -363,6 +375,7 @@ describe('ChatScreen composer dock wiring', () => {
     mockComposerWorkspaceFolderId = undefined;
     chatInputProps = undefined;
     chatWorkspaceProps = undefined;
+    mockContinuation = undefined;
     dockProps = undefined;
     mockRouteResolverRendered = false;
     mockComposerProviderInstance = undefined;
@@ -395,6 +408,33 @@ describe('ChatScreen composer dock wiring', () => {
     AppState.currentState = initialAppState;
     appStateListeners.clear();
     jest.restoreAllMocks();
+  });
+
+  it('sends the card as its own turn without consuming the editor draft or attachments', async () => {
+    mockDraftText = 'unfinished message';
+    mockAttachments = [{ id: 'file' }];
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(mockContinuation?.busy).toBe(false);
+    await mockContinuation!.send('Days = 4');
+    expect(mockChatControls.sendMessage).toHaveBeenCalledWith({
+      parts: [{ type: 'text', text: 'Days = 4' }],
+    });
+    expect(mockDraftText).toBe('unfinished message');
+    expect(mockAttachments).toEqual([{ id: 'file' }]);
+    mockChatControls.composer.submission.get.mockReturnValueOnce({ isSubmitting: true });
+    await expect(mockContinuation!.send('Days = 5')).rejects.toThrow('Chat is busy');
+    expect(mockChatControls.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes card submission when the chat is selecting messages', () => {
+    mockIsSelecting = true;
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(chatWorkspaceProps).toBeDefined();
+    expect(mockContinuation).toBeUndefined();
   });
 
   it('publishes focus changes without re-rendering resolved chat content or its composer', () => {

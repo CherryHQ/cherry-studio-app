@@ -120,6 +120,7 @@ export class EntitySearchService {
     const pattern = likePattern(q);
     const conditions: SQL[] = [
       isNull(agentSessionTable.deletedAt),
+      isNull(agentSessionTable.ownerSessionId),
       sql`${agentSessionTable.name} LIKE ${pattern} ESCAPE '\\'`,
     ];
     if (agentId) conditions.push(eq(agentSessionTable.agentId, agentId));

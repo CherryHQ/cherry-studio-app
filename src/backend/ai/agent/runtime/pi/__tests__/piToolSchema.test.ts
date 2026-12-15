@@ -258,3 +258,22 @@ test('removes record key constraints on Gemini chat relays and preserves their v
   });
   expect(sanitize(tool, 'openai-completions').parameters).toEqual(tool.parameters);
 });
+
+test('reuses only parameters with the same input identity, API and constraints', () => {
+  const tool = {
+    name: 'lookup',
+    description: '',
+    parameters: { type: 'object', properties: { count: { type: 'integer', minimum: 1 } } },
+  };
+  const api = 'google-generative-ai';
+  const first = sanitize(tool, api);
+  const second = sanitize({ ...tool, name: 'another' }, api);
+  expect(second.name).toBe('another');
+  expect(second.parameters).toBe(first.parameters);
+  expect(sanitize(tool, api, true).parameters).not.toBe(first.parameters);
+  expect(sanitize(tool, 'anthropic-messages').parameters).not.toBe(first.parameters);
+  expect(
+    sanitize({ ...tool, constrainedSampling: { type: 'json_schema', strict: 'require' } }, api)
+      .parameters,
+  ).not.toBe(first.parameters);
+});

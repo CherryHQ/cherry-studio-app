@@ -71,6 +71,7 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
+  type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
   type AgentMessageSibling,
@@ -104,7 +105,6 @@ import type {
   SaveCompletedMessagePartsInput,
 } from './AgentSessionStore';
 import { finalizeMessageStats } from './messageSettlement';
-
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
 const agentSessionSelection = sqliteSelection(getTableColumns(agentSessionTable));
 const decodeAgentSessionRow = createSqliteRowDecoder(agentSessionTable);
@@ -129,6 +129,88 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   constructor(private readonly dbService: DbService) {
     super();
   }
+
+  readonly subagents = {
+    parentId: async (id: string) => {
+      const [row] = await this.dbService
+        .getDb()
+        .select({ parentId: agentSessionTable.ownerSessionId })
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt)));
+      return row?.parentId ?? null;
+    },
+    list: async (parentId: string) =>
+      this.dbService
+        .getDb()
+        .select({ id: agentSessionTable.id, callId: agentSessionTable.spawnToolCallId })
+        .from(agentSessionTable)
+        .where(
+          and(eq(agentSessionTable.ownerSessionId, parentId), isNull(agentSessionTable.deletedAt)),
+        ),
+    path: async (parentId: string, through: string) => {
+      const rows = await this.dbService
+        .getDb()
+        .all<{ id: string }>(messagePathIdsSql(parentId, through));
+      return new Set(rows.map(({ id }) => id));
+    },
+    // A continuation can arrive after a restart. Check only the requested child's
+    // call sites on this branch, without loading tool output or replaying old requests.
+    findStart: async (parentId: string, id: string, through: string) => {
+      const rows = await this.dbService.getDb().all<{
+        originId: string;
+        callId: string;
+        fork: number;
+      }>(sql`
+        WITH path AS (${messagePathIdsSql(parentId, through)}),
+        calls AS (
+          SELECT part.message_id, part.message_id IN (SELECT id FROM path) AS on_path,
+            json_extract(${validMessagePartPayload}, '$.toolRef.name') AS name,
+            json_extract(${validMessagePartPayload}, '$.toolCallId') AS call_id,
+            json_extract(${validMessagePartPayload}, '$.input.id') AS target,
+            json_extract(${validMessagePartPayload}, '$.input.fork') IS 1 AS fork
+          FROM agent_session_message_part AS part
+          WHERE part.session_id = ${parentId} AND part.type = 'dynamic-tool'
+            AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'meta'
+        )
+        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork
+        FROM agent_session AS child
+        JOIN calls ON calls.name = 'subagent' AND calls.call_id = child.spawn_tool_call_id
+        WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND child.deleted_at IS NULL AND calls.on_path
+          AND NOT EXISTS (
+            SELECT 1 FROM calls AS other WHERE NOT other.on_path AND (
+              (other.name = 'subagent' AND other.call_id = child.spawn_tool_call_id)
+              OR (other.name IN ('retry_subagent','message_subagent') AND other.target = child.id)
+            )
+          )
+        LIMIT 2
+      `);
+      return rows.length === 1 ? rows[0] : undefined;
+    },
+    create: (task: SubagentTask) =>
+      this.dbService.withWriteTx(async (tx) => {
+        const [parent] = await tx
+          .select({ agentId: agentSessionTable.agentId })
+          .from(agentSessionTable)
+          .where(
+            and(
+              eq(agentSessionTable.id, task.parentId),
+              isNull(agentSessionTable.ownerSessionId),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          );
+        if (!parent) throw new Error('Missing parent session.');
+        await tx.insert(agentSessionTable).values({
+          id: task.id,
+          ownerSessionId: task.parentId,
+          spawnToolCallId: task.callId,
+          agentId: parent.agentId,
+          name: task.description,
+          isNameManuallyEdited: true,
+          model: sql`(SELECT id FROM user_model WHERE id = ${task.modelId})`,
+          workspaceFolderId: sql`(SELECT id FROM file_folder WHERE id = ${task.runs[0]!.workspaceFolderId})`,
+        });
+      }),
+  };
 
   async listUnsettledAssistantMessages() {
     return this.dbService
@@ -248,9 +330,16 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       const [existing] = await tx
         .select({ id: agentSessionTable.id })
         .from(agentSessionTable)
-        .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)))
+        .where(
+          and(
+            eq(agentSessionTable.id, sessionId),
+            isNull(agentSessionTable.ownerSessionId),
+            isNull(agentSessionTable.deletedAt),
+          ),
+        )
         .limit(1);
       if (!existing) return false;
+      const deletedAt = Date.now();
       // Promote surviving active child forks to independent roots before hiding their source.
       await tx
         .update(agentSessionTable)
@@ -265,21 +354,43 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             isNull(agentSessionTable.deletedAt),
           ),
         );
+      const ownedOrSelfSubquery = tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(
+          and(
+            sql`(${agentSessionTable.id} = ${sessionId} OR ${agentSessionTable.ownerSessionId} = ${sessionId})`,
+            isNull(agentSessionTable.deletedAt),
+          ),
+        );
       // Settle any lingering unsettled assistant rows (e.g. recovery-isolated sessions) so restore starts clean.
       await tx
         .update(agentSessionMessageTable)
         .set({ status: 'interrupted' })
         .where(
           and(
-            eq(agentSessionMessageTable.sessionId, sessionId),
+            inArray(agentSessionMessageTable.sessionId, ownedOrSelfSubquery),
             eq(agentSessionMessageTable.role, 'assistant'),
             inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
           ),
         );
+      // Mirror deletion on private delegated subagent sessions owned by this Session so they stay
+      // hidden while trashed and recover together if the parent Session is restored.
+      await tx
+        .update(agentSessionTable)
+        .set({
+          deletedAt,
+          trashedWith: null,
+          runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(
+          and(eq(agentSessionTable.ownerSessionId, sessionId), isNull(agentSessionTable.deletedAt)),
+        );
       const [updated] = await tx
         .update(agentSessionTable)
         .set({
-          deletedAt: Date.now(),
+          deletedAt,
           trashedWith: null,
           runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
@@ -360,6 +471,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   async reserveSubmission(input: ReserveSubmissionInput): Promise<ReserveSubmissionResult> {
     return this.dbService.withWriteTx(async (tx) => {
+      if (input.workspaceFolderId) await requireActiveFolder(tx, input.workspaceFolderId);
       const [session] = await tx
         .select({ id: agentSessionTable.id, activeNodeId: agentSessionTable.activeNodeId })
         .from(agentSessionTable)
@@ -1680,7 +1792,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           data,
           stats: finalizeMessageStats(existing.stats, input),
           error: input.error,
-          contextCheckpoint: input.status === 'success' ? input.contextCheckpoint : null,
+          contextCheckpoint:
+            input.status === 'success' || input.persistNonSuccessCheckpoint === true
+              ? input.contextCheckpoint
+              : null,
         })
         .where(eq(agentSessionMessageTable.id, input.assistantMessageId))
         .returning(agentMessageViewColumns);

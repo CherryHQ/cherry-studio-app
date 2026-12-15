@@ -94,15 +94,14 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
         if (!parsed.success) {
           return invalidInput(parsed.error);
         }
-        const query = parsed.data.query.replace(/\s+/gu, ' ');
-        return webLookupToolResult(
-          await runSearch(
-            query,
-            () => searchWeb(deps.webSearch, query, signal, searchOptions),
-            signal,
+        const queries = parsed.data.queries ?? [parsed.data.query!];
+        const unique = [...new Set(queries.map((query) => query.replace(/\s+/gu, ' ')))];
+        const outputs = await Promise.all(
+          unique.map((query) =>
+            runSearch(query, () => searchWeb(deps.webSearch, query, signal, searchOptions), signal),
           ),
-          { serviceScoped: searchServiceScoped },
         );
+        return lookupResults(outputs, 'searchKeywords', searchServiceScoped);
       },
     },
     {
@@ -125,24 +124,31 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
             runFetch(url, () => fetchWeb(deps.webSearch, [url], signal, fetchOptions), signal),
           ),
         );
-        const failures = outputs.filter(isWebLookupError);
-        const results = boundWebFetchResults(
-          outputs.flatMap((output) => (isWebLookupError(output) ? output.results : output)),
-        );
-        return webLookupToolResult(
-          failures.length > 0
-            ? createWebLookupError(
-                failures.flatMap((output) => output.failures),
-                'fetchUrls',
-                results,
-                failures[0].providerId,
-              )
-            : results,
-          { serviceScoped: fetchServiceScoped },
-        );
+        return lookupResults(outputs, 'fetchUrls', fetchServiceScoped);
       },
     },
   ];
+}
+
+function lookupResults(
+  outputs: WebLookupResult[],
+  capability: WebSearchCapability,
+  serviceScoped: boolean,
+) {
+  const failures = outputs.filter(isWebLookupError);
+  const items = outputs.flatMap((output) => (isWebLookupError(output) ? output.results : output));
+  const results = capability === 'fetchUrls' ? boundWebFetchResults(items) : items;
+  return webLookupToolResult(
+    failures.length
+      ? createWebLookupError(
+          failures.flatMap((output) => output.failures),
+          capability,
+          results,
+          failures[0].providerId,
+        )
+      : results,
+    { serviceScoped },
+  );
 }
 
 /** Share pending/completed lookups, including failures that must not be retried this turn. */

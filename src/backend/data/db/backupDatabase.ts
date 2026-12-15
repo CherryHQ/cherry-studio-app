@@ -252,6 +252,17 @@ async function validateAgentTrashDatabase(db: SQLiteDatabase): Promise<void> {
     LIMIT 1
   `);
   if (invalidSession) throw new BackupError('invalid', 'Invalid Session trash references.');
+  const invalidOwnedSession = await db.getFirstAsync(`
+    SELECT 1
+    FROM agent_session AS s
+    JOIN agent_session AS owner ON owner.id = s.owner_session_id
+    WHERE s.deleted_at IS NOT owner.deleted_at
+       OR s.trashed_with IS NOT owner.trashed_with
+    LIMIT 1
+  `);
+  if (invalidOwnedSession) {
+    throw new BackupError('invalid', 'Owned Session trash state does not match its owner.');
+  }
 }
 
 /** Check an already normalized database without rewriting the staged file or its hash. */

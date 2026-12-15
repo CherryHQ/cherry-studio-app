@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bf30490a-7d5e-40de-8835-d39b938ca2ae",
+  "id": "82e9ff1d-0db1-450f-bc42-84de6c19d7f3",
   "prevId": "a0028662-7fb1-43f7-8b5d-6ee93633ff40",
   "tables": {
     "agent_global_skill": {
@@ -570,15 +570,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
+        "owner_session_id": {
+          "name": "owner_session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
         },
-        "trashed_with": {
-          "name": "trashed_with",
+        "spawn_tool_call_id": {
+          "name": "spawn_tool_call_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -630,6 +630,12 @@
         }
       },
       "indexes": {
+        "agent_session_owner_idx": {
+          "name": "agent_session_owner_idx",
+          "columns": ["owner_session_id"],
+          "isUnique": false,
+          "where": "\"agent_session\".\"owner_session_id\" IS NOT NULL"
+        },
         "agent_session_agent_id_idx": {
           "name": "agent_session_agent_id_idx",
           "columns": ["agent_id"],
@@ -649,28 +655,17 @@
           "name": "agent_session_root_agent_family_activity_idx",
           "columns": ["agent_id", "family_last_activity_at", "id"],
           "isUnique": false,
-          "where": "\"agent_session\".\"forked_from_session_id\" IS NULL AND \"agent_session\".\"deleted_at\" IS NULL"
+          "where": "\"agent_session\".\"forked_from_session_id\" IS NULL"
         },
         "agent_session_root_family_activity_idx": {
           "name": "agent_session_root_family_activity_idx",
           "columns": ["family_last_activity_at", "id"],
           "isUnique": false,
-          "where": "\"agent_session\".\"forked_from_session_id\" IS NULL AND \"agent_session\".\"deleted_at\" IS NULL"
+          "where": "\"agent_session\".\"forked_from_session_id\" IS NULL"
         },
         "agent_session_root_session_activity_idx": {
           "name": "agent_session_root_session_activity_idx",
           "columns": ["root_session_id", "last_activity_at"],
-          "isUnique": false,
-          "where": "\"agent_session\".\"deleted_at\" IS NULL"
-        },
-        "agent_session_deleted_at_idx": {
-          "name": "agent_session_deleted_at_idx",
-          "columns": ["deleted_at"],
-          "isUnique": false
-        },
-        "agent_session_trashed_with_idx": {
-          "name": "agent_session_trashed_with_idx",
-          "columns": ["trashed_with"],
           "isUnique": false
         }
       },
@@ -700,6 +695,15 @@
           "columnsFrom": ["workspace_folder_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "agent_session_owner_session_id_agent_session_id_fk": {
+          "name": "agent_session_owner_session_id_agent_session_id_fk",
+          "tableFrom": "agent_session",
+          "tableTo": "agent_session",
+          "columnsFrom": ["owner_session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "agent_session_forked_from_session_id_agent_session_id_fk": {
@@ -1012,24 +1016,12 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "purged_at": {
-          "name": "purged_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
         "agent_created_at_idx": {
           "name": "agent_created_at_idx",
           "columns": ["created_at"],
-          "isUnique": false
-        },
-        "agent_deleted_at_idx": {
-          "name": "agent_deleted_at_idx",
-          "columns": ["deleted_at"],
           "isUnique": false
         },
         "agent_order_key_idx": {

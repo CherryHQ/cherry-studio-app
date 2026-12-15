@@ -3,6 +3,7 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticProviderCode,
   readProviderErrorDiagnostics,
@@ -82,6 +83,27 @@ export function readPiCompactionDecision(value: unknown): PiCompactionDecision |
   return PI_COMPACTION_DECISIONS.find((decision) => decision === value);
 }
 
+const MODEL_LIMIT_SOURCES = ['configured', 'catalog', 'unknown'] as const;
+export type DiagnosticModelLimitSource = (typeof MODEL_LIMIT_SOURCES)[number];
+
+export function readModelLimitSource(value: unknown): DiagnosticModelLimitSource | undefined {
+  return MODEL_LIMIT_SOURCES.find((source) => source === value);
+}
+
+const OUTPUT_BUDGET_SOURCES = [
+  'request',
+  'configured',
+  'catalog',
+  'reservation',
+  'anthropic-fallback',
+  'omitted',
+] as const;
+export type DiagnosticOutputBudgetSource = (typeof OUTPUT_BUDGET_SOURCES)[number];
+
+export function readOutputBudgetSource(value: unknown): DiagnosticOutputBudgetSource | undefined {
+  return OUTPUT_BUDGET_SOURCES.find((source) => source === value);
+}
+
 export function readTraceByteCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
@@ -98,19 +120,43 @@ export function sanitizeTraceAttributes(
       readTraceByteCount(value) === undefined
     )
       continue;
-    if (SENSITIVE_KEY.test(key) && !(typeof value === 'number' && /tokens|count|bytes/i.test(key)))
-      continue;
     let safe: string | number | boolean;
-    if (typeof value === 'string') {
-      const identifier =
-        key === 'error.provider.code' || key === 'error.provider.type'
-          ? diagnosticProviderCode(value)
-          : diagnosticIdentifier(value);
-      if (!identifier) continue;
-      safe = identifier;
-    } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))
+    if (
+      key === 'gen_ai.model.context_window_source' ||
+      key === 'gen_ai.model.max_output_tokens_source'
+    ) {
+      const source = readModelLimitSource(value);
+      if (source === undefined) continue;
+      safe = source;
+    } else if (key === 'gen_ai.request.output_budget_source') {
+      const source = readOutputBudgetSource(value);
+      if (source === undefined) continue;
+      safe = source;
+    } else if (key === 'gen_ai.request.output_context_clamped') {
+      if (typeof value !== 'boolean') continue;
       safe = value;
-    else continue;
+    } else {
+      if (
+        SENSITIVE_KEY.test(key) &&
+        !(typeof value === 'number' && /tokens|count|bytes/i.test(key))
+      )
+        continue;
+      if (typeof value === 'string') {
+        const identifier =
+          key === 'error.schema.issue'
+            ? sanitizeDiagnosticSchemaIssue(value)
+            : key === 'error.provider.code' || key === 'error.provider.type'
+              ? diagnosticProviderCode(value)
+              : diagnosticIdentifier(value);
+        if (!identifier) continue;
+        safe = identifier;
+      } else if (
+        typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value))
+      )
+        safe = value;
+      else continue;
+    }
     if (count === MAX_TRACE_ATTRIBUTES) {
       result['trace.attributes_truncated'] = true;
       break;
@@ -148,6 +194,10 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       'error.provider.code': provider.providerCode,
       'error.provider.type': provider.providerType,
       'error.provider.param': provider.parameter,
+      'error.schema.issue':
+        name === 'RuntimeCorruptLaneError'
+          ? sanitizeDiagnosticSchemaIssue(source.schemaIssue)
+          : undefined,
       'error.product_reason': productReason?.success ? productReason.data : undefined,
       'error.origin': typeof origin === 'string' ? origin : undefined,
       'error.retryable': typeof source.retryable === 'boolean' ? source.retryable : undefined,

@@ -27,7 +27,7 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
 }));
 jest.mock('expo-file-system', () => {
   class Entry {
-    readonly uri: string;
+    uri: string;
     constructor(...parts: (string | { uri: string })[]) {
       this.uri = parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
     }
@@ -51,6 +51,14 @@ jest.mock('expo-file-system', () => {
       if (content === undefined) throw new Error('File does not exist');
       if (destination.exists && !options?.overwrite) throw new Error('Destination already exists');
       await destination.write(content);
+    }
+    async move(destination: Entry, options?: { overwrite?: boolean }) {
+      const content = mockContents.get(this.uri);
+      if (content === undefined) throw new Error('File does not exist');
+      if (destination.exists && !options?.overwrite) throw new Error('Destination already exists');
+      await destination.write(content);
+      this.delete();
+      this.uri = destination.uri;
     }
     get size() {
       return new TextEncoder().encode(mockContents.get(this.uri) ?? '').byteLength;
@@ -496,18 +504,18 @@ test('a queued deletion prevents a later draft edit from changing the recoverabl
 
 test('an admitted draft edit commits matching metadata before the queued deletion', async () => {
   sqlite.prepare("UPDATE file_entry SET provenance = 'generated' WHERE id = ?").run(fileId);
-  const copying = Promise.withResolvers<void>();
-  const finishCopy = Promise.withResolvers<void>();
-  const copy = File.prototype.copy;
-  jest.spyOn(File.prototype, 'copy').mockImplementationOnce(async function (this: File, ...args) {
-    copying.resolve();
-    await finishCopy.promise;
-    await copy.call(this, ...args);
+  const moving = Promise.withResolvers<void>();
+  const finishMove = Promise.withResolvers<void>();
+  const move = File.prototype.move;
+  jest.spyOn(File.prototype, 'move').mockImplementationOnce(async function (this: File, ...args) {
+    moving.resolve();
+    await finishMove.promise;
+    await move.call(this, ...args);
   });
   const editing = rewriteInternalTextEntry(files, { id: fileId, data: 'changed' });
-  await copying.promise;
+  await moving.promise;
   const deleting = runtime.trashFile(fileId);
-  finishCopy.resolve();
+  finishMove.resolve();
   await Promise.all([editing, deleting]);
   await runtime.restore('file', fileId);
   expect(mockContents.get(bytes)).toBe('changed');
@@ -784,4 +792,40 @@ test('trashAgent skips quiesceAgent when the Agent is already deleted', async ()
     code: 'NOT_FOUND',
   });
   expect(quiesceAgent).not.toHaveBeenCalled();
+});
+
+test('private subagent sessions follow their owner through trash, restore, and permanent deletion without appearing in trash', async () => {
+  const parentId = '00000000-0000-7000-8000-000000000101';
+  const subagentId = '00000000-0000-7000-8000-000000000102';
+  sqlite.exec(`
+    INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+    VALUES ('${parentId}', 'agent', 'Parent chat', 100, 1, 1);
+    INSERT INTO agent_session (id, agent_id, owner_session_id, spawn_tool_call_id, name, last_activity_at, created_at, updated_at)
+    VALUES ('${subagentId}', 'agent', '${parentId}', 'call-1', 'Private worker', 100, 1, 1);
+  `);
+
+  expect(await sessions.trashSession(parentId)).toBe(true);
+  expect(await sessions.getSession(parentId)).toBeNull();
+  expect(await sessions.getSession(subagentId)).toBeNull();
+  expect((await runtime.entries.list()).items.map(({ kind, id }) => ({ kind, id }))).toEqual([
+    { kind: 'session', id: parentId },
+  ]);
+  expect(await runtime.entries.summary()).toEqual({
+    total: 1,
+    files: 0,
+    fileBytes: 0,
+    sessions: 1,
+    agents: 0,
+  });
+  await expect(runtime.restore('session', subagentId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await runtime.restore('session', parentId);
+  expect(await sessions.getSession(parentId)).toMatchObject({ id: parentId });
+  expect(await sessions.getSession(subagentId)).toMatchObject({ id: subagentId });
+
+  expect(await sessions.trashSession(parentId)).toBe(true);
+  await runtime.delete('session', parentId);
+  expect(
+    sqlite.prepare('SELECT id FROM agent_session WHERE id IN (?, ?)').all(parentId, subagentId),
+  ).toEqual([]);
 });

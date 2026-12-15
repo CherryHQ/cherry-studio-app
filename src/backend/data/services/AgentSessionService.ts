@@ -151,6 +151,7 @@ export class AgentSessionService {
     });
     const condition = and(
       isNull(agentSessionTable.deletedAt),
+      isNull(agentSessionTable.ownerSessionId),
       query.agentId ? eq(agentSessionTable.agentId, query.agentId) : undefined,
       grouped ? sql`${agentSessionTable.forkedFromSessionId} IS NULL` : undefined,
       query.parentSessionId

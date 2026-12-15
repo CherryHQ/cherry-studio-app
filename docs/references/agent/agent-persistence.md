@@ -271,6 +271,8 @@ listing/cascade and MCP server delete-time disabling.
 | `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
 | `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` (30-day trash) |
 | `trashedWith` | text | NULL | Owning `agent.id` when trashed with its Agent; `NULL` when trashed independently |
+| `ownerSessionId` | text | FK → `agent_session.id` ON DELETE CASCADE | Owner of a private delegated Session. Catalog, search, and Trash readers exclude owned Sessions; they mirror their owner's trash/restore state and cascade on permanent delete. |
+| `spawnToolCallId` | text | NULL | Identifies the original tool call when checking whether a requested child belongs to the current branch. |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |
 | `activeNodeId` | text | NULL | Selected leaf of the message tree; the visible transcript and model history are its ancestor chain. Application-owned, like the fork boundary; `NULL` only without messages |
@@ -298,12 +300,18 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `status` | text | NOT NULL, CHECK in 6 protocol statuses | `pending` … `interrupted` |
 | `stats` | text (json) | NULL | Desktop-aligned `MessageStats`; current executions persist wall-clock, tool-execution, and approval-wait spans in `runtimeTiming`, and the latest positive measured request input in `contextTokens`, which need not be the final request or a post-compaction size |
 | `error` | text (json) | NULL | Terminal `AgentErrorView` diagnostics, including cancellation reasons with no inline error part; historical Turn views are not reconstructed from this column |
-| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` writes `NULL` when status is other than `success`. Later capture after compaction, during quiescence, or before eviction of a current idle working copy can save a checkpoint on an eligible row. |
+| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` persists it atomically on `success` rows and on settled non-success rows when explicitly opted in (`persistNonSuccessCheckpoint`). Later capture after background/manual compaction, during quiescence, or before eviction of a current idle working copy can also save a checkpoint on an eligible row. |
 | `modelId` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | Model selected when the assistant placeholder was reserved |
 | `inferenceSnapshot` | text (json) | NULL | Versioned Agent inference snapshot; raw JSON retained for unknown versions |
 | `searchableText` | text | NOT NULL DEFAULT `''` | Visible plain text of `text` parts, written by the store |
 | `ftsRowid` | integer | NULL, UNIQUE | Stable FTS5 `content_rowid`, trigger-assigned |
 | `createdAt` / `updatedAt` | integer | helper defaults | Physical row timestamps; hard delete via session cascade |
+
+Migration `0026` adds the parent Session reference and the originating tool call ID to
+`agent_session`. A child keeps its own ordinary messages and stays out of the public catalog
+and search results. Deleting a question or answer leaves the private transcript intact.
+Deleting the parent Session cascades to its children and their messages. Pi owns pending
+work and supplies stable message IDs when it replays an unfinished call.
 
 Indexes include `(sessionId, createdAt)`, `(sessionId, pos)`, `turnId`, `status` for settlement
 recovery, and unique `ftsRowid`. Multiple pending assistant rows represent queued inputs.
@@ -393,7 +401,8 @@ projection:
   `DbService.withWriteTx()` transaction (invariant 2). *Finalize* settles the assistant message —
   status, parts, token counts in `stats`, `stats.runtimeTiming`, turn-level error and an optional validated context
   checkpoint — in one write (invariant 5). Finalization writes `NULL` for the checkpoint on failed,
-  cancelled, and interrupted rows. Failed turns write the same `AgentErrorView` to the inline part and
+  cancelled, and interrupted rows unless the caller opts in via `persistNonSuccessCheckpoint` for a
+  settled turn that entered model context. Failed turns write the same `AgentErrorView` to the inline part and
   diagnostic column. Cancellation retains its reason only in the column; historical rows without
   a failure snapshot remain valid. Reservation advances
   Session `lastActivityAt` to the assistant placeholder's `createdAt`; normal finalization advances
@@ -492,7 +501,7 @@ projection:
 - The latest settled assistant row with a non-null checkpoint on the selected branch is the replay
   candidate. Retry preparation excludes the answer being replaced, and retry reservation clears
   that row's own checkpoint. The Host validates
-  schema version, anchor membership, and the 256 KiB payload ceiling. Invalid, incompatible,
+  schema version, anchor membership, and the 1 MiB payload ceiling. Invalid, incompatible,
   oversized, or orphaned candidates are classified in logs and ignored; execution receives full
   history instead. The store resolves anchor membership and loads rows after the anchor directly;
   it also returns a lightweight full-transcript file-reference index, so the Host does

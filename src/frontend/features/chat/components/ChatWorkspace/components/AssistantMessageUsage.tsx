@@ -1,22 +1,22 @@
-import { Button, Typography } from '@cherrystudio/ui/components';
+import { MessageFooter } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MessageListItem } from '@/frontend/components/Message';
-import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 
 import {
-  formatReplyDuration,
+  buildMessageUsageSummaryDisplay,
   getMessageDurationMs,
   getMessageTokenUsage,
 } from '../utils/messageUsage';
 import { LocalMessageUsageDetail, MessageUsageDetail } from './MessageUsageDetail';
 
 export function AssistantMessageUsage({ message }: { message: MessageListItem }) {
+  if (message.status === 'pending') return null;
   const { totalTokens } = getMessageTokenUsage(message.stats);
   return (
     <MessageUsageButton
-      message={message}
+      messageId={message.id}
       totalTokens={totalTokens}
       durationMs={getMessageDurationMs(message.stats)}
       renderDetail={(onClose) => <LocalMessageUsageDetail message={message} onClose={onClose} />}
@@ -25,6 +25,7 @@ export function AssistantMessageUsage({ message }: { message: MessageListItem })
 }
 
 export function RemoteAssistantMessageUsage({ message }: { message: MessageListItem }) {
+  if (message.status === 'pending') return null;
   const usage = message.usage ?? {};
   const detail = {
     ...usage,
@@ -35,7 +36,7 @@ export function RemoteAssistantMessageUsage({ message }: { message: MessageListI
   };
   return (
     <MessageUsageButton
-      message={message}
+      messageId={message.id}
       totalTokens={usage.totalTokens}
       durationMs={usage.durationMs}
       renderDetail={(onClose) => (
@@ -51,45 +52,38 @@ export function RemoteAssistantMessageUsage({ message }: { message: MessageListI
 }
 
 function MessageUsageButton({
-  message,
+  messageId,
   totalTokens,
   durationMs,
   renderDetail,
 }: {
-  message: MessageListItem;
+  messageId: string;
   totalTokens?: number;
   durationMs?: number;
   renderDetail: (onClose: () => void) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const [isOpen, setIsOpen] = useState(false);
-  if (message.status === 'pending') return null;
+  const [openMessageId, setOpenMessageId] = useState<string | null>(null);
+  if (openMessageId && openMessageId !== messageId) setOpenMessageId(null);
+  const isOpen = openMessageId === messageId;
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const tokens =
-    totalTokens === undefined
-      ? undefined
-      : t('chat.messageUsage.tokensValue', {
-          value: formatCompactNumber(totalTokens).replace('K', 'k'),
-        });
-  const duration = formatReplyDuration(durationMs, locale, t);
-  const summary = [tokens, duration].filter(Boolean).join(' · ') || t('chat.messageUsage.title');
+  const { accessibilityLabel, candidates } = buildMessageUsageSummaryDisplay({
+    totalTokens,
+    durationMs,
+    locale,
+    t,
+  });
 
   return (
     <>
-      <Button
-        accessibilityLabel={summary}
+      <MessageFooter.Usage
         accessibilityHint={t('chat.messageUsage.openHint')}
-        touchTarget="caption"
-        onPress={() => setIsOpen(true)}
-        size="inline"
+        accessibilityLabel={accessibilityLabel}
+        candidates={candidates}
+        onPress={() => setOpenMessageId(messageId)}
         testID="assistant-message-usage"
-        variant="ghost"
-      >
-        <Typography.Caption fit="compress" format="numeric" numberOfLines={1}>
-          {summary}
-        </Typography.Caption>
-      </Button>
-      {isOpen ? renderDetail(() => setIsOpen(false)) : null}
+      />
+      {isOpen ? renderDetail(() => setOpenMessageId(null)) : null}
     </>
   );
 }
