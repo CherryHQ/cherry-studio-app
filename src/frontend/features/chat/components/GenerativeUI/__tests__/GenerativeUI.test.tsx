@@ -212,6 +212,54 @@ test('the exact example offered to the model is executable', () => {
   expect(root.findByType('Result').props.children).toBe(630);
 });
 
+test('a negative derived bar leaves inputs usable through recycling and recovers in place', () => {
+  const source = `root = Card("Budget", [days,plot])
+$days = 5
+days = Slider("Days", $days, 0, 20)
+plot = BarChart("Period", ["Remaining","Limit"], [10 - $days,8])`;
+  const card = <GenerativeUI source={source} scope="remaining" fallback={<>Original</>} />;
+  act(() => {
+    renderer = create(card);
+  });
+  const slider = () => renderer.root.findByType('Slider').props;
+  act(() => slider().onValueChange(11));
+  expect(renderer.root.findAllByType('BarChart')).toHaveLength(0);
+  expect(
+    renderer.root.findAllByType('Description').map((item) => item.children.join('')),
+  ).toContain('Remaining · -1');
+  expect(slider().value).toBe(11);
+  act(() => renderer.update(<></>));
+  act(() => renderer.update(card));
+  expect(slider().value).toBe(11);
+  act(() => slider().onValueChange(7));
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(3);
+});
+
+test('restores only the addressed card after list recycling and recalculates the chart', () => {
+  const card = (scope: string, source = coffee) => (
+    <GenerativeUI source={source} scope={scope} fallback={<>Original</>} />
+  );
+  act(() => {
+    renderer = create(card('session/message/answer:0/0'));
+  });
+  const slider = () => renderer.root.findByType('Slider').props;
+  act(() => slider().onValueChange(9));
+  for (const scope of [
+    'other/message/answer:0/0',
+    'session/branch/answer:0/0',
+    'session/message/answer:1/0',
+    'session/message/answer:0/2',
+  ]) {
+    act(() => renderer.update(card(scope)));
+    expect(slider().value).toBe(15);
+  }
+  act(() => renderer.update(card('session/message/answer:0/0', coffee.replace('15', '18'))));
+  expect(slider().value).toBe(18);
+  act(() => renderer.update(card('session/message/answer:0/0')));
+  expect(slider().value).toBe(9);
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(450);
+});
+
 function stream(source: string, isStreaming = true) {
   return withContinuation(
     <GenerativeUI
@@ -297,6 +345,12 @@ test('a single chunk can introduce bindings, direct references and chart values 
   act(() => renderer.update(stream(source, false)));
   act(() => root.findByType('Slider').props.onValueChange(8));
   expect(root.findByType('Result').props.children).toBe(8);
+  act(() => renderer.update(<></>));
+  act(() => renderer.update(stream(source)));
+  expect(renderer.root.findByType('Slider').props.value).toBe(4);
+  act(() => renderer.update(stream(source, false)));
+  expect(renderer.root.findByType('Slider').props.value).toBe(8);
+  expect(renderer.root.findByType('Result').props.children).toBe(8);
   expect(errors).not.toHaveBeenCalled();
   errors.mockRestore();
 });
@@ -444,6 +498,57 @@ unsafe = Button("Bad", @OpenUrl("file:///private"))`);
   expect(host.share).toHaveBeenCalledTimes(1);
 });
 
+test('an edit merges only after completion, restores choices, and reopens without the earlier page', async () => {
+  const base =
+    'root = Card("Budget", [days,total])\n$days = 3\ndays = Slider("Days", $days, 1, 9)\ntotal = Metric("Cost", $days * 10)\n';
+  const patch = 'total = Metric("Cost with hotel", $days * 15)\n';
+  const previous = jest.fn(() => ({ scope: 'original', source: base }));
+  const edit = (streaming = false, known = true) => (
+    <GenerativeUI
+      scope="changed"
+      host={known ? { ...host, previous } : host}
+      isStreaming={streaming}
+      source={patch}
+      fallback={<>Original</>}
+    />
+  );
+  act(() => {
+    renderer = create(<GenerativeUI scope="original" source={base} fallback={<>Original</>} />);
+  });
+  act(() => renderer.root.findByType('Slider').props.onValueChange(5));
+  act(() => renderer.update(edit(true)));
+  expect(previous).not.toHaveBeenCalled();
+  act(() => renderer.update(edit()));
+  expect(renderer.root.findByType('Result').props.children).toBe(75);
+  act(() => renderer.update(<></>));
+  act(() => renderer.update(edit(false, false)));
+  expect(renderer.root.findByType('Result').props.children).toBe(75);
+  act(() => renderer.root.findByType('Slider').props.onValueChange(7));
+  act(() => renderer.update(<></>));
+  act(() => renderer.update(edit(false, false)));
+  expect(renderer.root.findByType('Result').props.children).toBe(105);
+  act(() =>
+    renderer.update(<GenerativeUI scope="original" source={base} fallback={<>Original</>} />),
+  );
+  expect(renderer.root.findByType('Result').props.children).toBe(50);
+});
+
+test('a new card in the next turn cannot inherit the previous answer by accident', () => {
+  const previous = jest.fn(() => ({ scope: 'other', source: coffee }));
+  act(() => {
+    renderer = create(
+      <GenerativeUI
+        scope="fresh"
+        source={generativeUIExample}
+        host={{ ...host, previous }}
+        fallback={<>Original</>}
+      />,
+    );
+  });
+  expect(previous).not.toHaveBeenCalled();
+  expect(renderer.root.findByType('Slider').props.value).toBe(3);
+});
+
 test.each([
   'Query("copyText", {text:"hidden"}, {copied:false})',
   'Mutation("usage", {limit:1})',
@@ -480,6 +585,26 @@ test('streaming does not run queries or enable writes', async () => {
   expect(host.usage).not.toHaveBeenCalled();
 });
 
+test('an incremental update can remove a control and its stale state', () => {
+  const previous = () => ({
+    scope: 'base-delete',
+    source: 'root = Card("Budget",[cost,Text("ok")])\n$days = 5\ncost = Slider("Days",$days,1,10)',
+  });
+  const patch = 'cost = Text("Done")';
+  act(() => {
+    renderer = create(
+      <GenerativeUI
+        scope="delete"
+        host={{ ...host, previous }}
+        source={patch}
+        fallback={<>Original</>}
+      />,
+    );
+  });
+  expect(renderer.root.findAllByType('Body').map((n) => n.props.children)).toEqual(['Done', 'ok']);
+  expect(renderer.root.findByType(Renderer).props.response).not.toContain('$days');
+});
+
 test('a button with only a label uses the official default submit event', async () => {
   const { press, button } = await interactive(
     'root = Card("Trip", [Slider("Days", $days, 1, 5), Button("Submit")])\n$days = 3',
@@ -497,6 +622,45 @@ test('uses named actions, the documented secondary style and a live list referen
   expect(button('Refresh')?.variant).toBe('secondary');
   await press('Refresh');
   expect(host.usage).toHaveBeenCalledTimes(2);
+});
+
+test('a root-only edit resolves if its base loads later, even when unchanged', () => {
+  const source = 'root = Card("Budget",[total])';
+  const previous = () => ({ scope: 'prior', source: source + '\ntotal = Metric("Total", 50)' });
+  const view = (ready: boolean) => (
+    <GenerativeUI
+      source={source}
+      scope="later"
+      host={ready ? { ...host, previous } : host}
+      fallback={<>Original</>}
+    />
+  );
+  act(() => {
+    renderer = create(view(false));
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  act(() => renderer.update(view(true)));
+  expect(renderer.root.findByType('Result').props.children).toBe(50);
+});
+
+test('an explicit default in a patch takes priority over a prior edit', () => {
+  const source = 'root = Card("Budget",[days])\n$days = 3\ndays = Slider("Days", $days, 1, 9)';
+  const previous = () => ({ scope: 'prior-days', source });
+  act(() => {
+    renderer = create(<GenerativeUI {...previous()} fallback={<>Original</>} />);
+  });
+  act(() => renderer.root.findByType('Slider').props.onValueChange(7));
+  act(() =>
+    renderer.update(
+      <GenerativeUI
+        source={'$days = 5'}
+        scope="new-days"
+        host={{ ...host, previous }}
+        fallback={<>Original</>}
+      />,
+    ),
+  );
+  expect(renderer.root.findByType('Slider').props.value).toBe(5);
 });
 
 test('uses the SDK validators for typed text and ignores unsafe patterns', async () => {
@@ -538,6 +702,17 @@ test('a chart can start empty, refresh and shrink after the last bar was selecte
   expect(root.findByType('BarChart').props.points).toHaveLength(2);
   await act(async () => root.findByType('Slider').props.onValueChange(1));
   expect(root.findByType('Slider').props.value).toBe(1);
+});
+
+test('local navigation state from SDK actions survives a remount', async () => {
+  const source =
+    'root = Card("Budget",[Text($page),Button("Next",@Set($page,$page+1))])\n$page = 1';
+  const { press, root } = await interactive(source);
+  await press('Next');
+  expect(root.findByType('Body').props.children).toBe(2);
+  act(() => renderer.unmount());
+  const reopened = await interactive(source);
+  expect(reopened.root.findByType('Body').props.children).toBe(2);
 });
 
 test('one tap cannot combine two external actions', async () => {

@@ -1,4 +1,5 @@
 import { Button, InteractionCard } from '@cherrystudio/ui/components';
+import { mergeStatements } from '@openuidev/lang-core';
 import {
   createParser,
   Renderer,
@@ -15,8 +16,9 @@ import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 
 import { CardLoading } from './CardLoading';
 import { type CardHost, CardActions, ContinueAnswer, useCardActions } from './ContinueAnswer';
+import { inputState, savedCard } from './inputState';
 import { library } from './library';
-import { type Field, readProgram } from './program';
+import { type Field, programStatements, readProgram } from './program';
 
 type Props = {
   host?: CardHost;
@@ -64,12 +66,19 @@ function BoundContent({
   );
 }
 
-function validatedProgram(source: string, streaming: boolean) {
-  const program = readProgram(source, streaming);
+function validatedProgram(
+  source: string,
+  streaming: boolean,
+  scope?: string,
+  revision?: Parameters<typeof inputState>[4],
+  program = readProgram(source, streaming),
+) {
   if (!program) return null;
-  if (streaming) return program;
+  if (streaming) return { ...program, inputs: undefined };
   try {
-    const { root, meta, queryStatements, mutationStatements } = parser.parse(program.response);
+    const { root, meta, queryStatements, mutationStatements, stateDeclarations } = parser.parse(
+      program.response,
+    );
     if (
       !root ||
       meta.incomplete ||
@@ -79,7 +88,42 @@ function validatedProgram(source: string, streaming: boolean) {
       mutationStatements.some(({ toolAST }) => toolAST?.k !== 'Str' || toolAST.v !== 'copyText')
     )
       return null;
-    return program;
+    const inputs =
+      scope && (revision || Object.keys(stateDeclarations).length)
+        ? inputState(scope, source, program.fields, undefined, revision, stateDeclarations)
+        : undefined;
+    return { ...program, inputs };
+  } catch {
+    return null;
+  }
+}
+
+// Merge only finished edits. A complete standalone answer always owns fresh state.
+// Cache the merged SDK message under this answer so it can outlive its source page.
+function applyEdit(source: string, scope?: string, host?: CardHost) {
+  if (!scope || !host) return null;
+  try {
+    const changes = programStatements(source);
+    const stored = savedCard({ scope, source });
+    if (stored.saved && stored.content.trim() !== source.trim())
+      return validatedProgram(stored.content, false, scope, { patch: source, inherited: {} });
+    const previous = host.previous?.();
+    if (!previous) return null;
+    const base = savedCard(previous);
+    const original = readProgram(base.content);
+    if (!original) return null;
+    if (!changes.some((change) => original.ids.has(change.id))) return null;
+    const merged = mergeStatements(base.content, source);
+    const next = readProgram(merged);
+    if (!next) return null;
+    const inherited: Record<string, unknown> = {};
+    for (const { key, label, options } of next.fields) {
+      if (changes.some((change) => change.id === key)) continue;
+      const prior = original.fields.find((f) => f.key === key);
+      if (prior?.label === label && JSON.stringify(prior.options) === JSON.stringify(options))
+        inherited[key] = base.state[key];
+    }
+    return validatedProgram(merged, false, scope, { patch: source, inherited }, next);
   } catch {
     return null;
   }
@@ -90,18 +134,28 @@ type Frame = {
   streaming: boolean;
   revision: number;
   program: ReturnType<typeof validatedProgram>;
+  missingBase?: CardHost;
 };
 
 // Keep the renderer and the last safe preview while more declarations arrive.
 // A replacement answer must start with a fresh renderer and input state.
-function nextFrame(source: string, streaming: boolean, previous?: Frame): Frame {
+function nextFrame(
+  source: string,
+  streaming: boolean,
+  scope?: string,
+  host?: CardHost,
+  previous?: Frame,
+): Frame {
   const append = previous?.streaming && source.startsWith(previous.source);
-  const program = validatedProgram(source, streaming);
+  const program =
+    validatedProgram(source, streaming, scope) ??
+    (!streaming ? applyEdit(source, scope, host) : null);
   return {
     source,
     streaming,
     revision: previous ? previous.revision + (append ? 0 : 1) : 0,
     program: program ?? (append && streaming ? previous.program : null),
+    missingBase: !streaming && !program ? host : undefined,
   };
 }
 
@@ -145,6 +199,7 @@ const Program = memo(function Program({
     [host, actions.value.enabled],
   );
   const [failed, setFailed] = useState(false);
+  const { inputs } = program;
   if (failed) return fallback;
   return (
     <FormValidationContext value={form}>
@@ -154,6 +209,9 @@ const Program = memo(function Program({
           onAction={actions.onAction}
           toolProvider={tools}
           isStreaming={streaming}
+          initialState={inputs?.initialState}
+          onStateUpdate={inputs?.save}
+          onParseResult={inputs?.persistRevision}
           library={library}
           publishObservability={false}
           onError={(errors) => {
@@ -172,7 +230,7 @@ const Program = memo(function Program({
           <BoundContent
             title={program.title}
             fields={program.fields}
-            canSubmit={!!scope && !!program.fields.length && !program.hasContinuation}
+            canSubmit={!!inputs && !!program.fields.length && !program.hasContinuation}
           />
         </Renderer>
       </CardActions>
@@ -183,9 +241,13 @@ const Program = memo(function Program({
 function CardStream({ host, scope, source, isStreaming = false, fallback }: Props) {
   // One assignment per line. A chunk can cut through a number or an expression.
   const complete = isStreaming ? source.slice(0, source.lastIndexOf('\n') + 1) : source;
-  const [frame, setFrame] = useState(() => nextFrame(complete, isStreaming));
-  if (frame.source !== complete || frame.streaming !== isStreaming) {
-    setFrame(nextFrame(complete, isStreaming, frame));
+  const [frame, setFrame] = useState(() => nextFrame(complete, isStreaming, scope, host));
+  if (
+    frame.source !== complete ||
+    frame.streaming !== isStreaming ||
+    (!frame.program && !isStreaming && frame.missingBase !== host)
+  ) {
+    setFrame(nextFrame(complete, isStreaming, scope, host, frame));
     return null;
   }
   const unavailable = isStreaming ? loading : fallback;

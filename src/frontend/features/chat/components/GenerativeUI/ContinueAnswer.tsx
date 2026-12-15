@@ -11,6 +11,7 @@ import { createContext, use, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
+import type { CardSource } from './inputState';
 import type { Field } from './program';
 
 // Treat model-authored labels as data, even when the user later edits the message.
@@ -23,6 +24,7 @@ function plainLabel(value: string) {
 }
 
 export type CardHost = {
+  previous?: () => CardSource | undefined;
   usage: (limit: number) => number[];
   copy: (text: string) => Promise<void>;
   share: () => void;

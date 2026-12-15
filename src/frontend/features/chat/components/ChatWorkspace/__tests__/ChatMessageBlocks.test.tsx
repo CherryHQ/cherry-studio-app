@@ -3,10 +3,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessageBlockContext } from '@/frontend/components/Message';
 
-import { ChatMessageBlocks } from '../context/ChatMessageBlocks';
+import { ChatMessageBlocks, previousCard } from '../context/ChatMessageBlocks';
 
 jest.mock('@/frontend/components/Message', () => ({
   ...jest.requireActual('@/frontend/components/Message/parts/MessageBlockContext'),
+  ...jest.requireActual('@/frontend/components/Message/parts/partitionMessageParts'),
 }));
 jest.mock('../context/AssistantMessageActionsProvider', () => ({
   useAssistantMessageActions: () => ({}),
@@ -69,4 +70,25 @@ test('the first lazy mount shows the loading card instead of the code fallback',
   await act(async () => {});
   expect(renderer.toJSON()).toBe('Ready');
   act(() => renderer.unmount());
+});
+
+test('revisions have exactly one base on the same reply branch and preserve its input scope', () => {
+  const text = '~~~openui-lang\nroot = Card("Example", [Text("A")])\n~~~\n';
+  const history = (body: string) =>
+    [
+      {
+        id: 'a1',
+        role: 'assistant',
+        status: 'success',
+        data: { parts: [{ type: 'text', text: body }] },
+      },
+      { id: 'u2', role: 'user', status: 'success', data: {} },
+      { id: 'a2', role: 'assistant', status: 'pending', data: {} },
+    ] as const;
+  expect(previousCard(history(text), 's', 'a2')).toEqual({
+    source: 'root = Card("Example", [Text("A")])\n',
+    scope: JSON.stringify(['s', 'a1', 'answer:0', 'block:openui-lang:0']),
+  });
+  expect(previousCard(history(text + text), 's', 'a2')).toBeUndefined();
+  expect(previousCard(history(text).slice(1), 's', 'a2')).toBeUndefined();
 });

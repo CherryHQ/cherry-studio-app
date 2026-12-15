@@ -1,10 +1,12 @@
 import type { MarkdownBlockRenderer } from '@cherrystudio/ui/components';
+import { normalizeLatexDelimiters, splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
 import { createContext, lazy, Suspense, use, useMemo, type PropsWithChildren } from 'react';
 
 import {
   MessageBlockContext,
   type MessageBlockFactory,
   type MessageListItem,
+  partitionMessageParts,
 } from '@/frontend/components/Message';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -20,6 +22,38 @@ const History = createContext(emptyHistory);
 
 function scope(sessionId: string, messageId: string, partKey: string, blockKey: string) {
   return JSON.stringify([sessionId, messageId, partKey, blockKey]);
+}
+
+// Use only the preceding answer on the active branch. Ambiguous or unavailable
+// history cannot establish the target of an incremental edit.
+export function previousCard(
+  messages: readonly MessageListItem[],
+  sessionId: string,
+  messageId: string,
+) {
+  const index = messages.findIndex((m) => m.id === messageId);
+  if (index < 2 || messages[index - 1].role !== 'user') return;
+  const previous = messages[index - 2];
+  if (previous.role !== 'assistant' || previous.status !== 'success' || previous.imageGeneration)
+    return;
+  const { body } = partitionMessageParts(previous.data.parts ?? []);
+  const cards = body.flatMap(({ part }, i) => {
+    if (part.type !== 'text' || !part.text.toLowerCase().includes('openui-lang')) return [];
+    const parts = splitMarkdownBlocks(normalizeLatexDelimiters(part.text), false, {
+      'openui-lang': true,
+    });
+    return parts.flatMap((block) =>
+      block.kind === 'block'
+        ? [
+            {
+              scope: scope(sessionId, previous.id, 'answer:' + i, block.key),
+              source: block.source,
+            },
+          ]
+        : [],
+    );
+  });
+  return cards.length === 1 ? cards[0] : undefined;
 }
 
 function NativeCard({
@@ -52,8 +86,9 @@ function NativeCard({
               : [],
           )
           .slice(-limit),
+      previous: () => previousCard(messages, sessionId, messageId),
     }),
-    [copyAssistantMessage, shareAssistantMessage, messages, messageId],
+    [copyAssistantMessage, shareAssistantMessage, messages, sessionId, messageId],
   );
   return (
     <Card {...block} host={host} scope={scope(sessionId, messageId, partKey, block.blockKey)} />
