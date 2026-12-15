@@ -97,6 +97,7 @@
     "typecheck:app": "tsc --noEmit",
     "typecheck:packages": "pnpm --filter @cherrystudio/ai-runtime typecheck && pnpm --filter @cherrystudio/file-preview-webview typecheck && pnpm --filter @cherrystudio/mermaid-webview typecheck",
     "lint": "oxlint && node scripts/oxlint/checkMandatoryComments.mts",
+    "lint:types": "oxlint -c oxlint.typed.config.mts",
     "lint:fix": "oxlint --fix && node scripts/oxlint/checkMandatoryComments.mts",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
@@ -300,6 +301,7 @@
     "react-test-renderer": "19.3.0",
     "sharp": "^0.35.5",
     "storybook": "10.6.9",
+    "tsrs": "7.1.0-rc.4",
     "tsx": "^4.20.6",
     "typescript": "~7.0.2"
   },

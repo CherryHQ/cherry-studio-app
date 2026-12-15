@@ -29,6 +29,7 @@
     "**/*.ts",
     "**/*.tsx",
     "oxlint.config.mts",
+    "oxlint.typed.config.mts",
     "scripts/oxlint/**/*.mts",
     ".expo/types/**/*.ts",
     ".rnstorybook/**/*.ts",
