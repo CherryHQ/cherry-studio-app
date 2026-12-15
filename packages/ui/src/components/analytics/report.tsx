@@ -12,10 +12,14 @@ import { SelectField } from '../select-field';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 
-type PageProps = { topInset: number; children: ReactNode; testID?: string };
-export function Page({ topInset, children, testID }: PageProps) {
+type PageProps = { topInset?: number; children: ReactNode; testID?: string };
+export function Page({ topInset = 0, children, testID }: PageProps) {
   return (
-    <View className="flex-1" style={{ paddingTop: topInset }} testID={testID}>
+    <View
+      className="flex-1"
+      style={topInset > 0 ? { paddingTop: topInset } : undefined}
+      testID={testID}
+    >
       {children}
     </View>
   );
