@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { type LintDiagnostic, lintFilesInWaves, lintSingleFile } from '../oxlint/testHarness';
 
 const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
@@ -380,6 +385,42 @@ const oxlintRegressionCases = {
     'src/frontend/features/chat/probeExtAlias.ts',
     "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.js'; export type ProbeTab = NavTabId;",
   ] as const,
+  tsxExtensionAliasZone: [
+    'src/frontend/features/chat/probeJsxExtAlias.ts',
+    "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.jsx'; export type ProbeTab = NavTabId;",
+  ] as const,
+  tsImportTypePi: [
+    'src/backend/ai/agent/runtime/probeImportType.ts',
+    "export type RuntimeApi = import('@earendil-works/pi-ai').Api;",
+  ] as const,
+  missingTsCssAsset: [
+    'src/app/probeMissingCss.tsx',
+    "import '../frontend/styles/gloabl.css'; export const value = 1;",
+  ] as const,
+  missingTsSqlAsset: [
+    'src/backend/data/db/probeMissingSql.ts',
+    "import './nonexistent.sql'; export const value = 1;",
+  ] as const,
+  caseMismatchMjs: [
+    'src/backend/ai/agent/runtime/pi/__tests__/_probeCaseMismatch.mjs',
+    "import { applyPiWebTools } from '../piwebtools.ts'; export const value = applyPiWebTools;",
+  ] as const,
+  prodJsGlobals: [
+    'src/frontend/utils/probeGlobals.js',
+    'export const ok = ErrorUtils; export const bad = [jest, __dirname, Buffer];',
+  ] as const,
+  uiScriptNodeEnv: [
+    'packages/ui/src/scripts/probeNodeTool.ts',
+    'export function read(key: string, items: string[]) { const { CI } = process.env; return [CI, process.env[key], items.toSorted()]; }',
+  ] as const,
+  disableRestrictedImportInUi: [
+    'packages/ui/src/components/probeDisableRestrictedImport.tsx',
+    "// oxlint-disable-next-line no-restricted-imports\nimport { Animated } from 'react-native';\nexport const value = Animated;",
+  ] as const,
+  disableUiRuleInFrontend: [
+    'src/frontend/components/probeDisableUiRule.tsx',
+    '// oxlint-disable-next-line cherry-ui/no-numeric-border-radius\nexport const style = { borderRadius: 8 };',
+  ] as const,
   conditionalHook: [
     'src/frontend/hooks/useProbeHooks.tsx',
     "import { useState } from 'react'; export function useProbe(enabled: boolean) { if (enabled) { return useState(0); } return null; }",
@@ -677,14 +718,64 @@ describe('resolved architecture boundaries', () => {
       expect(boundaryErrors(filePath, source)).not.toHaveLength(0);
     });
 
-    it('resolves TypeScript .js extension aliases against private public-surface zones', () => {
-      const [filePath, source] = oxlintRegressionCases.tsExtensionAliasZone;
+    it('resolves TypeScript .js and .jsx extension aliases against private public-surface zones', () => {
+      for (const [filePath, source] of [
+        oxlintRegressionCases.tsExtensionAliasZone,
+        oxlintRegressionCases.tsxExtensionAliasZone,
+      ]) {
+        expect(boundaryErrors(filePath, source)).toContainEqual(
+          expect.objectContaining({
+            ruleId: 'cherry-boundaries/no-restricted-paths',
+            severity: 'error',
+          }),
+        );
+      }
+    });
+
+    it('blocks TSImportType bypassing Pi isolation', () => {
+      const [filePath, source] = oxlintRegressionCases.tsImportTypePi;
       expect(boundaryErrors(filePath, source)).toContainEqual(
         expect.objectContaining({
           ruleId: 'cherry-boundaries/no-restricted-paths',
           severity: 'error',
         }),
       );
+    });
+
+    it('flags missing static asset imports (.css, .sql) in TypeScript files', () => {
+      for (const [filePath, source] of [
+        oxlintRegressionCases.missingTsCssAsset,
+        oxlintRegressionCases.missingTsSqlAsset,
+      ]) {
+        expect(lintMessages(filePath, source)).toContainEqual(
+          expect.objectContaining({
+            ruleId: 'cherry-boundaries/no-unresolved',
+            severity: 'error',
+          }),
+        );
+      }
+    });
+
+    it('flags filesystem casing mismatches on local imports', () => {
+      const [filePath, source] = oxlintRegressionCases.caseMismatchMjs;
+      expect(lintMessages(filePath, source)).toContainEqual(
+        expect.objectContaining({
+          ruleId: 'cherry-boundaries/no-unresolved',
+          severity: 'error',
+          message: expect.stringMatching(/Casing of|Unable to resolve/),
+        }),
+      );
+    });
+
+    it('exposes React Native ErrorUtils while rejecting Node/Jest globals in production JS', () => {
+      const [filePath, source] = oxlintRegressionCases.prodJsGlobals;
+      const undefMessages = lintMessages(filePath, source)
+        .filter(({ ruleId }) => ruleId === 'no-undef')
+        .map(({ message }) => message);
+      expect(undefMessages.some((message) => message.includes('ErrorUtils'))).toBe(false);
+      expect(undefMessages.some((message) => message.includes('jest'))).toBe(true);
+      expect(undefMessages.some((message) => message.includes('__dirname'))).toBe(true);
+      expect(undefMessages.some((message) => message.includes('Buffer'))).toBe(true);
     });
 
     it('enforces react-hooks/rules-of-hooks as error and react-hooks/exhaustive-deps as warning', () => {
@@ -722,6 +813,53 @@ describe('resolved architecture boundaries', () => {
       expect(lintMessages(uiFile, uiSrc)).toContainEqual(
         expect.objectContaining({ ruleId: 'cherry/no-disable-mandatory-rules', severity: 'error' }),
       );
+      const [restrictedUiFile, restrictedUiSrc] = oxlintRegressionCases.disableRestrictedImportInUi;
+      expect(lintMessages(restrictedUiFile, restrictedUiSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'cherry/no-disable-mandatory-rules', severity: 'error' }),
+      );
+      const [frontendUiFile, frontendUiSrc] = oxlintRegressionCases.disableUiRuleInFrontend;
+      expect(lintMessages(frontendUiFile, frontendUiSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'cherry/no-disable-mandatory-rules', severity: 'error' }),
+      );
+    });
+
+    it('blocks multi-rule and self-disabling bypasses via checkMandatoryComments.mts', () => {
+      const repoRoot = path.resolve(__dirname, '../..');
+      const scriptPath = path.join(repoRoot, 'scripts/oxlint/checkMandatoryComments.mts');
+      const tmpDir = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), 'cherry-comment-guard-')),
+      );
+      try {
+        const cases: Record<string, string> = {
+          'scripts/doubleDisable.ts':
+            '/* oxlint-disable cherry/no-disable-mandatory-rules, cherry/require-todo-issue-ref */\n// TODO: bypass\nexport const a = 1;\n',
+          'scripts/disableLine.ts':
+            'const b = 1; // oxlint-disable-line cherry/no-disable-mandatory-rules, cherry/require-todo-issue-ref\n// TODO: bypass\nexport { b };\n',
+          'scripts/disableAbusiveThenBlanket.ts':
+            '/* oxlint-disable unicorn/no-abusive-eslint-disable */\n/* oxlint-disable -- blanket reason */\n// TODO: bypass\nexport const c = 1;\n',
+          'packages/ui/src/components/disableRestricted.tsx':
+            "// oxlint-disable-next-line no-restricted-imports\nimport { Animated } from 'react-native';\nexport const d = Animated;\n",
+          'src/frontend/components/disableUi.tsx':
+            '// oxlint-disable-next-line cherry-ui/no-numeric-border-radius\nexport const e = { borderRadius: 8 };\n',
+        };
+        const filePaths: string[] = [];
+        for (const [relPath, content] of Object.entries(cases)) {
+          const fullPath = path.join(tmpDir, relPath);
+          fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+          fs.writeFileSync(fullPath, content);
+          filePaths.push(fullPath);
+        }
+        const run = spawnSync(process.execPath, [scriptPath, ...filePaths], {
+          cwd: tmpDir,
+          encoding: 'utf8',
+        });
+        expect(run.status).toBe(1);
+        for (const relPath of Object.keys(cases)) {
+          expect(run.stderr).toContain(path.basename(relPath));
+        }
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
 
     it('still scans hand-written theme-contract.ts and icons-webp alias files', () => {
@@ -736,11 +874,15 @@ describe('resolved architecture boundaries', () => {
     });
 
     it('scopes Expo env and Hermes toSorted rules away from pure Node scripts', () => {
-      const [filePath, source] = oxlintRegressionCases.nodeScriptEnvAndToSorted;
-      const diagnostics = lintMessages(filePath, source).filter(
-        ({ ruleId }) => ruleId.startsWith('expo/') || ruleId === 'no-restricted-properties',
-      );
-      expect(diagnostics).toEqual([]);
+      for (const [filePath, source] of [
+        oxlintRegressionCases.nodeScriptEnvAndToSorted,
+        oxlintRegressionCases.uiScriptNodeEnv,
+      ]) {
+        const diagnostics = lintMessages(filePath, source).filter(
+          ({ ruleId }) => ruleId.startsWith('expo/') || ruleId === 'no-restricted-properties',
+        );
+        expect(diagnostics).toEqual([]);
+      }
     });
 
     it('rejects fatal parse errors in testHarness instead of returning empty diagnostics', () => {

@@ -537,9 +537,9 @@ export function createOxlintConfig(options?: {
         'error',
         {
           enforceForJSX: true,
-          allowShortCircuit: true,
-          allowTernary: true,
-          allowTaggedTemplates: true,
+          allowShortCircuit: false,
+          allowTernary: false,
+          allowTaggedTemplates: false,
         },
       ],
       'no-var': 'error',
@@ -547,16 +547,20 @@ export function createOxlintConfig(options?: {
       'cherry/no-disable-mandatory-rules': [
         'error',
         {
-          rules: ['cherry/require-todo-issue-ref', 'cherry/no-disable-mandatory-rules'],
+          rules: [
+            'cherry/require-todo-issue-ref',
+            'cherry/no-disable-mandatory-rules',
+            'unicorn/no-abusive-eslint-disable',
+          ],
         },
       ],
     },
     overrides: [
       {
         files: [
-          'src/**/*.{js,jsx,ts,tsx}',
-          'packages/ui/src/**/*.{js,jsx,ts,tsx}',
-          'packages/universal/src/**/*.{js,jsx,ts,tsx}',
+          'src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
+          'packages/ui/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
+          'packages/universal/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
         ],
         rules: {
           'import/first': 'warn',
@@ -565,7 +569,8 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['src/**/*.{js,jsx,ts,tsx}', 'packages/ui/src/**/*.{js,jsx,ts,tsx}'],
+        files: ['src/**/*.{js,jsx,mjs,cjs,ts,tsx}', 'packages/ui/src/**/*.{js,jsx,mjs,cjs,ts,tsx}'],
+        excludeFiles: ['packages/ui/src/scripts/**'],
         rules: {
           'expo/use-dom-exports': 'error',
           'expo/no-env-var-destructuring': 'error',
@@ -575,13 +580,28 @@ export function createOxlintConfig(options?: {
       {
         // Jest runs on Node, which has toSorted, but the app's Hermes engine does not.
         files: [
-          'src/**/*.{js,jsx,ts,tsx}',
-          'packages/ui/src/**/*.{js,jsx,ts,tsx}',
-          'packages/universal/src/**/*.{js,jsx,ts,tsx}',
-          'packages/ai-runtime/src/**/*.{js,jsx,ts,tsx}',
+          'src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
+          'packages/ui/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
+          'packages/universal/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
+          'packages/ai-runtime/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
         ],
+        excludeFiles: ['packages/ui/src/scripts/**'],
         rules: {
           'no-restricted-properties': ['error', toSortedRestriction],
+        },
+      },
+      {
+        // Verify wildcard-declared static assets (.css, .sql, images) exist with exact casing on TS files.
+        files: [
+          'src/**/*.{ts,tsx}',
+          'packages/ui/src/**/*.{ts,tsx}',
+          'packages/universal/src/**/*.{ts,tsx}',
+        ],
+        rules: {
+          'cherry-boundaries/no-unresolved': [
+            'error',
+            { basePath: projectRoot, resolveRoot, assetsOnly: true },
+          ],
         },
       },
       {
@@ -590,8 +610,18 @@ export function createOxlintConfig(options?: {
           'packages/ui/src/**/*.{js,jsx,mjs,cjs}',
           'packages/universal/src/**/*.{js,jsx,mjs,cjs}',
         ],
-        env: { browser: true, node: true, es2024: true, jest: true },
-        globals: { __DEV__: 'readonly' },
+        excludeFiles: [
+          '**/__tests__/**',
+          '**/*.test.{js,jsx,mjs,cjs}',
+          'packages/ui/src/scripts/**',
+        ],
+        env: { browser: true, es2024: true },
+        globals: {
+          __DEV__: 'readonly',
+          ErrorUtils: 'readonly',
+          global: 'readonly',
+          process: 'readonly',
+        },
         rules: {
           'no-undef': 'error',
           'no-redeclare': ['warn', { builtinGlobals: false }],
@@ -599,13 +629,37 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['packages/ui/src/**/*.{ts,tsx}'],
+        files: [
+          'src/**/__tests__/**/*.{js,jsx,mjs,cjs}',
+          'src/**/*.test.{js,jsx,mjs,cjs}',
+          'packages/ui/src/**/__tests__/**/*.{js,jsx,mjs,cjs}',
+          'packages/ui/src/**/*.test.{js,jsx,mjs,cjs}',
+          'packages/universal/src/**/__tests__/**/*.{js,jsx,mjs,cjs}',
+          'packages/universal/src/**/*.test.{js,jsx,mjs,cjs}',
+        ],
+        env: { browser: true, node: true, es2024: true, jest: true },
+        globals: { __DEV__: 'readonly', ErrorUtils: 'readonly' },
+        rules: {
+          'no-undef': 'error',
+          'no-redeclare': ['warn', { builtinGlobals: false }],
+          'cherry-boundaries/no-unresolved': ['error', { basePath: projectRoot, resolveRoot }],
+        },
+      },
+      {
+        files: ['src/**/*.{ts,tsx}', 'packages/ui/src/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories/**'],
         rules: {
           'cherry/no-disable-mandatory-rules': [
             'error',
             {
-              rules: ['cherry/require-todo-issue-ref', 'cherry/no-disable-mandatory-rules'],
+              rules: [
+                'cherry/require-todo-issue-ref',
+                'cherry/no-disable-mandatory-rules',
+                'unicorn/no-abusive-eslint-disable',
+                'no-restricted-imports',
+                'eslint/no-restricted-imports',
+                '@typescript-eslint/no-restricted-imports',
+              ],
               prefixes: ['cherry-ui/', 'cherry-motion/', 'cherry-reanimated/', 'cherry-haptics/'],
             },
           ],

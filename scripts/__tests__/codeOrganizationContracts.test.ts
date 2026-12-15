@@ -103,8 +103,8 @@ describe('code organization contracts', () => {
         '.json',
       ],
       extensionAlias: {
-        '.js': ['.ts', '.tsx', '.d.ts', '.js'],
-        '.jsx': ['.tsx', '.d.ts', '.jsx'],
+        '.js': ['.ts', '.tsx', '.d.ts', '.js', '.jsx'],
+        '.jsx': ['.tsx', '.ts', '.d.ts', '.jsx', '.js'],
         '.mjs': ['.mts', '.d.mts', '.mjs'],
         '.cjs': ['.cts', '.d.cts', '.cjs'],
       },
@@ -130,6 +130,10 @@ describe('code organization contracts', () => {
           if (node.moduleReference.type === 'TSExternalModuleReference') {
             specifiers.push(node.moduleReference.expression.value);
           }
+        },
+        TSImportType(node) {
+          const value = staticStringValue(node.source);
+          if (value !== undefined) specifiers.push(value);
         },
         CallExpression(node) {
           if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;

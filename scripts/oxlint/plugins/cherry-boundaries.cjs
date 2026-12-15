@@ -1,15 +1,33 @@
+const fs = require('node:fs');
 const { isBuiltin } = require('node:module');
 const path = require('node:path');
 const { ResolverFactory } = require('oxc-resolver');
 
 const resolverCache = new Map();
+const realRootCache = new Map();
 
 const TS_EXTENSION_ALIAS = {
-  '.js': ['.ts', '.tsx', '.d.ts', '.js'],
-  '.jsx': ['.tsx', '.d.ts', '.jsx'],
+  '.js': ['.ts', '.tsx', '.d.ts', '.js', '.jsx'],
+  '.jsx': ['.tsx', '.ts', '.d.ts', '.jsx', '.js'],
   '.mjs': ['.mts', '.d.mts', '.mjs'],
   '.cjs': ['.cts', '.d.cts', '.cjs'],
 };
+
+const STATIC_ASSET_EXT_RE =
+  /\.(?:css|sql|png|jpe?g|webp|gif|svg|ico|avif|heic|html|txt|md|ttf|otf|woff2?|mp3|wav|m4a|caf|aac|mp4|mov|webm|pdf|db|bin|zip|ya?ml|xml)$/i;
+
+function getRealRoot(dir) {
+  let real = realRootCache.get(dir);
+  if (!real) {
+    try {
+      real = fs.realpathSync.native(dir);
+    } catch {
+      real = path.resolve(dir);
+    }
+    realRootCache.set(dir, real);
+  }
+  return real;
+}
 
 function getResolver(resolveRoot) {
   let resolver = resolverCache.get(resolveRoot);
@@ -108,6 +126,10 @@ function createModuleLoadVisitors(onModuleLoad) {
         if (value !== undefined) onModuleLoad(node, value);
       }
     },
+    TSImportType(node) {
+      const value = staticString(node.source ?? node.argument?.literal);
+      if (value !== undefined) onModuleLoad(node, value);
+    },
     CallExpression(node) {
       if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
       const value = staticString(node.arguments[0]);
@@ -126,6 +148,28 @@ function resolveRelativeToRoot(resolved, basePath, resolveRoot) {
     if (fromResolveRoot && !fromResolveRoot.startsWith('../') && fromResolveRoot !== '..') {
       return fromResolveRoot;
     }
+  }
+  return undefined;
+}
+
+function findCaseMismatch(resolvedPath, rootDir) {
+  const realRoot = getRealRoot(rootDir);
+  const rel = toPosix(path.relative(rootDir, resolvedPath));
+  if (!rel || rel.startsWith('../') || rel === '..' || rel.startsWith('node_modules/')) {
+    return undefined;
+  }
+  let realPath;
+  try {
+    realPath = fs.realpathSync.native(resolvedPath);
+  } catch {
+    return undefined;
+  }
+  const normalizedResolved = path.join(realRoot, ...rel.split('/'));
+  if (
+    normalizedResolved.toLowerCase() === realPath.toLowerCase() &&
+    normalizedResolved !== realPath
+  ) {
+    return toPosix(path.relative(realRoot, realPath));
   }
   return undefined;
 }
@@ -169,6 +213,7 @@ module.exports = {
             properties: {
               basePath: { type: 'string' },
               resolveRoot: { type: 'string' },
+              assetsOnly: { type: 'boolean' },
             },
             additionalProperties: false,
           },
@@ -178,27 +223,43 @@ module.exports = {
         const option = context.options[0] ?? {};
         const basePath = option.basePath ? path.resolve(option.basePath) : process.cwd();
         const resolveRoot = option.resolveRoot ? path.resolve(option.resolveRoot) : basePath;
+        const assetsOnly = Boolean(option.assetsOnly);
         const filename = context.filename;
         const relFile = toPosix(path.relative(basePath, filename));
         const resolver = getResolver(resolveRoot);
 
-        function canResolve(specifier) {
-          if (!specifier || isBuiltin(specifier) || /^(?:https?|data|file):/.test(specifier)) {
-            return true;
-          }
-          if (resolver.sync(path.dirname(filename), specifier).path) return true;
+        function resolveWithRoot(specifier) {
+          const direct = resolver.sync(path.dirname(filename), specifier).path;
+          if (direct) return { resolvedPath: direct, ownerRoot: basePath };
           if (resolveRoot !== basePath) {
             const mirroredDir = path.dirname(path.join(resolveRoot, relFile));
-            if (resolver.sync(mirroredDir, specifier).path) return true;
+            const mirrored = resolver.sync(mirroredDir, specifier).path;
+            if (mirrored) return { resolvedPath: mirrored, ownerRoot: resolveRoot };
           }
-          return false;
+          return undefined;
         }
 
         return createModuleLoadVisitors((node, specifier) => {
-          if (!canResolve(specifier)) {
+          if (!specifier || isBuiltin(specifier) || /^(?:https?|data|file):/.test(specifier)) {
+            return;
+          }
+          if (assetsOnly) {
+            const isLocal = specifier.startsWith('.') || specifier.startsWith('@/');
+            if (!isLocal || !STATIC_ASSET_EXT_RE.test(specifier)) return;
+          }
+          const match = resolveWithRoot(specifier);
+          if (!match) {
             context.report({
               node,
               message: `Unable to resolve path to module '${specifier}'.`,
+            });
+            return;
+          }
+          const actualRelativePath = findCaseMismatch(match.resolvedPath, match.ownerRoot);
+          if (actualRelativePath) {
+            context.report({
+              node,
+              message: `Casing of '${specifier}' does not match the underlying filesystem path '${actualRelativePath}'.`,
             });
           }
         });

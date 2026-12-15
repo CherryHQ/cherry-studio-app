@@ -1151,11 +1151,18 @@ export function buildExecutionCommands(
       args: ['lint'],
     });
   } else if (plan.lint.mode === 'incremental' && plan.lint.oxlintFiles.length > 0) {
-    lintCommands.push({
-      label: `Incremental oxlint (${plan.lint.oxlintFiles.length} file(s))`,
-      command: 'pnpm',
-      args: ['exec', 'oxlint', ...plan.lint.oxlintFiles],
-    });
+    lintCommands.push(
+      {
+        label: `Incremental oxlint (${plan.lint.oxlintFiles.length} file(s))`,
+        command: 'pnpm',
+        args: ['exec', 'oxlint', ...plan.lint.oxlintFiles],
+      },
+      {
+        label: `Incremental mandatory comment check (${plan.lint.oxlintFiles.length} file(s))`,
+        command: 'node',
+        args: ['scripts/oxlint/checkMandatoryComments.mts', ...plan.lint.oxlintFiles],
+      },
+    );
   }
 
   if (plan.format.mode === 'full') {

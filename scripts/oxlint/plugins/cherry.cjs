@@ -1,12 +1,15 @@
-const DISABLE_DIRECTIVE_RE =
-  /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?:\s+([\s\S]*?))?(?:\s+--[\s\S]*)?$/;
+const DISABLE_HEADER_RE = /^(?:eslint|oxlint)-disable(?:-next-line|-line)?(?:\s|$)/;
 
 function extractDisabledRules(commentValue) {
-  const match = commentValue.match(DISABLE_DIRECTIVE_RE);
-  if (!match) return undefined;
-  const rawList = (match[1] ?? '').trim();
-  if (!rawList) return [];
-  return rawList
+  const trimmed = commentValue.trim();
+  const header = trimmed.match(DISABLE_HEADER_RE);
+  if (!header) return undefined;
+  const withoutDescription = trimmed
+    .slice(header[0].length)
+    .replace(/(?:^|\s)--[\s\S]*$/, '')
+    .trim();
+  if (!withoutDescription) return [];
+  return withoutDescription
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean);

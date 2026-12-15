@@ -1,7 +1,15 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type Expression, parseSync, type Program, type Statement, Visitor } from 'oxc-parser';
+import {
+  type Expression,
+  parseSync,
+  type Program,
+  type Statement,
+  type TSModuleDeclaration,
+  type TSTypeName,
+  Visitor,
+} from 'oxc-parser';
 
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
@@ -99,6 +107,16 @@ function parseStrict(file: string, source: string): Program {
     throw new Error(`[ui-boundaries] failed to parse ${file}: ${details}`);
   }
   return result.program;
+}
+
+function outermostModuleName(id: TSModuleDeclaration['id']): string | undefined {
+  if (id.type === 'Identifier') return id.name;
+  if (id.type === 'TSQualifiedName') {
+    let current: TSTypeName = id;
+    while (current.type === 'TSQualifiedName') current = current.left;
+    return current.type === 'Identifier' ? current.name : undefined;
+  }
+  return undefined;
 }
 
 function hasRuntimeNamespaceValue(statements: readonly Statement[]): boolean {
@@ -420,11 +438,11 @@ async function checkUiCapabilities() {
       } else if (
         declaration.type === 'TSModuleDeclaration' &&
         !declaration.declare &&
-        declaration.id.type === 'Identifier' &&
         declaration.body?.type === 'TSModuleBlock' &&
         hasRuntimeNamespaceValue(declaration.body.body)
       ) {
-        exported.add(declaration.id.name);
+        const name = outermostModuleName(declaration.id);
+        if (name) exported.add(name);
       } else if (
         declaration.type === 'TSImportEqualsDeclaration' &&
         declaration.importKind !== 'type'

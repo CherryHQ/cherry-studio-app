@@ -157,6 +157,18 @@ describe('planChangedChecks', () => {
       features: true,
       skills: false,
     });
+    expect(buildExecutionCommands(plan).lint.slice(0, 2)).toEqual([
+      {
+        label: 'Incremental oxlint (1 file(s))',
+        command: 'pnpm',
+        args: ['exec', 'oxlint', 'src/frontend/features/chat/Foo.tsx'],
+      },
+      {
+        label: 'Incremental mandatory comment check (1 file(s))',
+        command: 'node',
+        args: ['scripts/oxlint/checkMandatoryComments.mts', 'src/frontend/features/chat/Foo.tsx'],
+      },
+    ]);
   });
 
   it('handles packages/ai-runtime/src changes across Vitest, Jest, typecheck, and boundaries', () => {
