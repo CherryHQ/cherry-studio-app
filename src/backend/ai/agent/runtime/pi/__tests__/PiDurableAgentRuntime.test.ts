@@ -5091,6 +5091,7 @@ describe('Persistent Agent facade', () => {
         await submitAndWait(runtime, input('healthy'));
         await runtime.drainUsage();
         expect(delivered).toEqual(['healthy']);
+        expect(await runtime.hasPendingUsage()).toBe(true);
 
         await runtime.close();
         unreadable = false;
@@ -5099,6 +5100,7 @@ describe('Persistent Agent facade', () => {
         await runtime.drainUsage();
         await runtime.drainUsage();
         expect(delivered).toEqual(['healthy', 'unreadable']);
+        expect(await runtime.hasPendingUsage()).toBe(false);
       } finally {
         await runtime.close();
       }

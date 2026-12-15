@@ -258,6 +258,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     await this.delivery;
     await this.deliverUsage();
   }
+
+  async hasPendingUsage() {
+    return (await this.requireRuntime().pendingUsage()).length > 0;
+  }
   readonly descriptor = DESCRIPTOR;
   private runtime: PiDurableRuntime | undefined;
   private storageDatabase: RuntimeSqlDatabase | undefined;
