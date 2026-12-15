@@ -125,6 +125,21 @@ const released = [
     1796616264816,
     '23f2d178b4e5658ba721a1f38781d37b6a2aae4d85d62cb8e8d59a6e88b6078b',
   ],
+  [
+    '0023_agent_default_ssh_profile',
+    1796749380161,
+    '77c7af6666e85471e32158e115d5946c01998613d15cf5e3566ff10ad24f4b5a',
+  ],
+  [
+    '0024_user_model_capabilities_explicit',
+    1796791286494,
+    'b8c0646bcb82e885adaab7ed39b94aff4397601a16661710b6d468408df6fdbd',
+  ],
+  [
+    '0025_agent_default_workspace_folder',
+    1796806961086,
+    'de234633fff201f9ee57e51d91bbd4f03576df865cc8a8fb8ecc84b97c2a9785',
+  ],
 ] as const;
 
 type Entry = { idx: number; tag: string; when: number };
