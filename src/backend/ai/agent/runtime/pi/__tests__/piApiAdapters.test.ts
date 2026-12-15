@@ -936,7 +936,7 @@ describe('Pi API adapters', () => {
       messages,
       max_tokens: 2048,
       tool_choice: { type: 'none' },
-      thinking: { type: 'enabled', budget_tokens: 2047 },
+      thinking: { type: 'enabled', budget_tokens: 1024 },
     });
     expect(options).not.toHaveProperty('trace');
     trace?.end('ok');
@@ -1597,4 +1597,384 @@ describe('Pi API adapters', () => {
       expect(JSON.stringify(records)).not.toContain('private');
     },
   );
+
+  describe('output token policy and wire serialization', () => {
+    function makeWireModel<TApi extends SupportedPiApi>(
+      api: TApi,
+      overrides: Partial<PiModel<TApi>> = {},
+    ): PiModel<TApi> {
+      return {
+        api,
+        provider: 'test-provider',
+        id: 'test-model',
+        name: 'Test Model',
+        baseUrl:
+          api === 'google-generative-ai'
+            ? 'https://generativelanguage.googleapis.com/v1beta'
+            : 'https://provider.example/v1',
+        reasoning: false,
+        input: ['text'],
+        contextWindow: 128_000,
+        maxTokens: 8_192,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        ...overrides,
+      };
+    }
+
+    async function captureWireRequest<TApi extends SupportedPiApi>({
+      endpoint,
+      api,
+      sdkModule,
+      modelOverrides,
+      outputLimits,
+      systemPrompt,
+      tools,
+      messages = [{ role: 'user' as const, content: 'Hello', timestamp: 1 }],
+      callOptions,
+      bindingOverrides,
+    }: {
+      endpoint: PiLanguageEndpointType;
+      api: TApi;
+      sdkModule: string;
+      modelOverrides?: Partial<PiModel<TApi>>;
+      outputLimits: Omit<
+        NonNullable<Parameters<typeof bindPiStream>[1]['outputLimits']>,
+        'contextWindowSource'
+      > & {
+        contextWindowSource?: NonNullable<
+          Parameters<typeof bindPiStream>[1]['outputLimits']
+        >['contextWindowSource'];
+      };
+      systemPrompt?: string;
+      tools?: Parameters<typeof normalizeContext>[0]['tools'];
+      messages?: Parameters<typeof normalizeContext>[0]['messages'];
+      callOptions?: Parameters<PiStreamFn>[2];
+      bindingOverrides?: Partial<Parameters<typeof bindPiStream>[1]>;
+    }) {
+      const { traces, records } = createTraceRecorder();
+      const trace = traces.startTrace('pi.generate_content');
+      const fetch = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
+        async () => new Response(JSON.stringify({ error: { message: 'stop' } }), { status: 400 }),
+      );
+      const baseAdapter = resolvePiApiAdapter(endpoint);
+      const streamSimple = jest.requireActual(sdkModule).streamSimple as PiStreamFn;
+      const streamFn = await bindPiStream(
+        { ...baseAdapter, loadStreamSimple: async () => streamSimple },
+        {
+          shouldStream: true,
+          apiKey: 'test-key',
+          fetch,
+          headers: {},
+          maxRetries: 0,
+          outputLimits: {
+            ...outputLimits,
+            contextWindowSource:
+              outputLimits.contextWindowSource ??
+              (outputLimits.configuredContextWindow !== undefined ? 'catalog' : 'unknown'),
+          },
+          ...bindingOverrides,
+        },
+      );
+      const model = makeWireModel(api, modelOverrides);
+      const stream = await streamFn(model, normalizeContext({ systemPrompt, tools, messages }), {
+        ...callOptions,
+        trace,
+      });
+      const result = await stream.result();
+      trace?.end(result.stopReason === 'error' ? 'error' : 'ok');
+      const body =
+        fetch.mock.calls.length > 0
+          ? (JSON.parse(String(fetch.mock.calls[0][1]?.body)) as Record<string, unknown>)
+          : undefined;
+      return { body, fetch, result, traceAttributes: records.at(-1)?.attributes ?? {} };
+    }
+
+    test('omits max_tokens and max_completion_tokens on openai-completions when output limit is unknown', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        api: 'openai-completions',
+        sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+      });
+      expect(body).toBeDefined();
+      expect(body).not.toHaveProperty('max_tokens');
+      expect(body).not.toHaveProperty('max_completion_tokens');
+      expect(traceAttributes['gen_ai.request.max_tokens_field']).toBe('omitted');
+      expect(traceAttributes['gen_ai.request.max_tokens']).toBeUndefined();
+    });
+
+    test('omits max_output_tokens on openai-responses when output limit is unknown', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        api: 'openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+      });
+      expect(body).toBeDefined();
+      expect(body).not.toHaveProperty('max_output_tokens');
+      expect(traceAttributes['gen_ai.request.max_tokens_field']).toBe('omitted');
+    });
+
+    test('omits config.maxOutputTokens on google-generative-ai when unknown while preserving systemInstruction and tools', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT,
+        api: 'google-generative-ai',
+        sdkModule: '@earendil-works/pi-ai/api/google-generative-ai',
+        systemPrompt: 'Be helpful.',
+        tools: [
+          {
+            name: 'lookup',
+            description: 'Look up a fact',
+            parameters: { type: 'object', properties: { q: { type: 'string' } } } as never,
+          },
+        ],
+        messages: [{ role: 'user', content: 'Hello', timestamp: 2 }],
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+      });
+      expect(body).toBeDefined();
+      expect(
+        (body?.generationConfig as Record<string, unknown> | undefined)?.maxOutputTokens,
+      ).toBeUndefined();
+      expect(body?.systemInstruction).toBeDefined();
+      expect(body?.tools).toBeDefined();
+      expect(traceAttributes['gen_ai.request.max_tokens_field']).toBe('omitted');
+    });
+
+    test.each([
+      {
+        label: 'explicit 8192 configured sends 8192',
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 8_192,
+          maxOutputTokensSource: 'configured' as const,
+          isOpenRouter: false,
+        },
+        requested: undefined,
+        expected: 8_192,
+      },
+      {
+        label: 'unknown model limit + explicit request 16384 sends 16384',
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown' as const,
+          isOpenRouter: false,
+        },
+        requested: 16_384,
+        expected: 16_384,
+      },
+      {
+        label: '128k window + user configured 64k sends 64000 without 1/4 window cut',
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 64_000,
+          maxOutputTokensSource: 'configured' as const,
+          isOpenRouter: false,
+        },
+        requested: undefined,
+        expected: 64_000,
+      },
+      {
+        label: '1M window + direct catalog 128k sends 128000',
+        outputLimits: {
+          configuredContextWindow: 1_000_000,
+          configuredMaxOutputTokens: 128_000,
+          maxOutputTokensSource: 'catalog' as const,
+          isOpenRouter: false,
+        },
+        requested: undefined,
+        expected: 128_000,
+      },
+      {
+        label: 'OpenRouter 1M/1M catalog sends 65536',
+        outputLimits: {
+          configuredContextWindow: 1_000_000,
+          configuredMaxOutputTokens: 1_000_000,
+          maxOutputTokensSource: 'catalog' as const,
+          isOpenRouter: true,
+        },
+        requested: undefined,
+        expected: 65_536,
+      },
+      {
+        label: 'OpenRouter 1M/524k catalog sends 65536',
+        outputLimits: {
+          configuredContextWindow: 1_000_000,
+          configuredMaxOutputTokens: 524_288,
+          maxOutputTokensSource: 'catalog' as const,
+          isOpenRouter: true,
+        },
+        requested: undefined,
+        expected: 65_536,
+      },
+      {
+        label: 'OpenRouter user configured 200k sends 200000',
+        outputLimits: {
+          configuredContextWindow: 1_000_000,
+          configuredMaxOutputTokens: 200_000,
+          maxOutputTokensSource: 'configured' as const,
+          isOpenRouter: true,
+        },
+        requested: undefined,
+        expected: 200_000,
+      },
+    ])(
+      'serializes expected wire max tokens on openai-completions: $label',
+      async ({ outputLimits, requested, expected }) => {
+        const { body } = await captureWireRequest({
+          endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+          api: 'openai-completions',
+          sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+          modelOverrides: {
+            contextWindow: outputLimits.configuredContextWindow ?? 128_000,
+            maxTokens: outputLimits.configuredMaxOutputTokens ?? 8_192,
+          },
+          outputLimits,
+          callOptions: requested !== undefined ? { maxTokens: requested } : undefined,
+        });
+        expect(body?.max_completion_tokens ?? body?.max_tokens).toBe(expected);
+      },
+    );
+
+    test('uses 32000 fallback for Anthropic when output capability is unknown', async () => {
+      const { body } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+        api: 'anthropic-messages',
+        sdkModule: '@earendil-works/pi-ai/api/anthropic-messages',
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+      });
+      expect(body?.max_tokens).toBe(32_000);
+    });
+
+    test('clamps OAuth/manual Anthropic thinking.budget_tokens to leave 1024 answer tokens even without requestParameters', async () => {
+      const { body } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+        api: 'anthropic-messages',
+        sdkModule: '@earendil-works/pi-ai/api/anthropic-messages',
+        modelOverrides: { reasoning: true, maxTokens: 64_000, contextWindow: 200_000 },
+        outputLimits: {
+          configuredContextWindow: 200_000,
+          configuredMaxOutputTokens: 64_000,
+          maxOutputTokensSource: 'catalog',
+          isOpenRouter: false,
+        },
+        callOptions: { reasoning: 'high', maxTokens: 4_096 },
+      });
+      expect(body?.max_tokens).toBe(4_096);
+      expect(body?.thinking).toMatchObject({ type: 'enabled', budget_tokens: 3_072 });
+    });
+
+    test('does not re-inject max_output_tokens when Responses SDK compat omits it', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        api: 'openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+        modelOverrides: { compat: { supportsMaxOutputTokens: false } },
+        outputLimits: {
+          configuredContextWindow: 200_000,
+          configuredMaxOutputTokens: 64_000,
+          maxOutputTokensSource: 'catalog',
+          isOpenRouter: false,
+        },
+      });
+      expect(body).toBeDefined();
+      expect(body).not.toHaveProperty('max_output_tokens');
+      expect(traceAttributes['gen_ai.request.max_tokens_field']).toBe('omitted');
+    });
+
+    test('does not clamp max_tokens to 1 when real context window is unknown and estimated input exceeds 128k', async () => {
+      const largeInput = 'x'.repeat(600_000);
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        api: 'openai-completions',
+        sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+        modelOverrides: { contextWindow: 128_000, maxTokens: 16_384 },
+        messages: [{ role: 'user', content: largeInput, timestamp: 1 }],
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: 16_384,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(body?.max_completion_tokens ?? body?.max_tokens).toBe(16_384);
+      expect(traceAttributes['gen_ai.request.output_context_clamped']).toBe(false);
+    });
+
+    test('does not crush a 4k small context window down to 1 output token', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        api: 'openai-completions',
+        sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+        modelOverrides: { contextWindow: 4_096, maxTokens: 2_048 },
+        outputLimits: {
+          configuredContextWindow: 4_096,
+          configuredMaxOutputTokens: 2_048,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(body?.max_completion_tokens ?? body?.max_tokens).toBe(2_048);
+      expect(traceAttributes['gen_ai.request.output_context_clamped']).toBe(false);
+    });
+
+    test('fails locally with context_length_exceeded without calling fetch when a known context window has insufficient room', async () => {
+      const { fetch, result, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        api: 'openai-completions',
+        sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+        modelOverrides: { contextWindow: 16_384, maxTokens: 4_096 },
+        messages: [{ role: 'user', content: 'x'.repeat(60_000), timestamp: 1 }],
+        outputLimits: {
+          configuredContextWindow: 16_384,
+          configuredMaxOutputTokens: 4_096,
+          maxOutputTokensSource: 'catalog',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result.stopReason).toBe('error');
+      expect(result.errorMessage).toMatch(/exceeds the context window/i);
+      expect(result.diagnostics?.at(-1)?.error?.code).toBe('context_length_exceeded');
+      expect(traceAttributes['gen_ai.request.output_context_clamped']).toBe(true);
+    });
+
+    test('rejects an explicit Responses request below 16 tokens locally instead of silently widening to 16', async () => {
+      const { fetch, result } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        api: 'openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 16_384,
+          maxOutputTokensSource: 'catalog',
+          isOpenRouter: false,
+        },
+        callOptions: { maxTokens: 8 },
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result.stopReason).toBe('error');
+      expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
+    });
+  });
 });

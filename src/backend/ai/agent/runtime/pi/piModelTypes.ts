@@ -35,13 +35,46 @@ export type PiStreamFn = (
     trace?: TraceSpan;
     maxPayloadBytes?: number;
     payloadBudget?: PiStreamPayloadBudget;
+    outputPolicy?: PiOutputPolicy;
     reportFetchFailure?: (error: unknown) => void;
   },
 ) => AssistantMessageEventStream | Promise<AssistantMessageEventStream>;
 
+export type PiModelLimitSource = 'configured' | 'catalog' | 'unknown';
+
+export type PiOutputBudgetSource =
+  | 'request'
+  | 'configured'
+  | 'catalog'
+  | 'reservation'
+  | 'anthropic-fallback'
+  | 'omitted';
+
+export type PiOutputPolicy =
+  | { mode: 'omit' }
+  | {
+      mode: 'limit';
+      maxTokens: number;
+      source: Exclude<PiOutputBudgetSource, 'omitted'>;
+    };
+
+export type PiOutputLimits = {
+  readonly configuredContextWindow?: number;
+  readonly contextWindowSource: PiModelLimitSource;
+  readonly configuredMaxOutputTokens?: number;
+  readonly maxOutputTokensSource: PiModelLimitSource;
+  readonly isOpenRouter?: boolean;
+  readonly defaultRequestedMaxTokens?: number;
+};
+
 export type PiModelResolution = {
   defaultThinkingLevel: ModelThinkingLevel;
   maxInputTokens?: number;
+  configuredContextWindow?: number;
+  contextWindowSource?: PiModelLimitSource;
+  configuredMaxOutputTokens?: number;
+  maxOutputTokensSource?: PiModelLimitSource;
+  isOpenRouter?: boolean;
   model: Model<Api>;
   redactionValues: readonly string[];
   shouldStream?: boolean;

@@ -91,6 +91,7 @@ test.each([
   'MALFORMED_FUNCTION_CALL',
   'UNEXPECTED_TOOL_CALL',
   'STOP',
+  'CONTINUATION',
   'completed',
   'failed',
   'cancelled',
@@ -938,4 +939,37 @@ test.each([
     skippedConversations: 2,
   });
   expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
+});
+
+test('retains model limit provenance and output budget diagnostics through sanitization and export', () => {
+  const validAttributes = {
+    'gen_ai.model.context_window_source': 'configured',
+    'gen_ai.model.max_output_tokens_source': 'catalog',
+    'gen_ai.request.output_budget_source': 'anthropic-fallback',
+    'gen_ai.request.output_context_clamped': true,
+  } as const;
+  const sanitized = sanitizeTraceAttributes(validAttributes);
+  expect(sanitized).toEqual(validAttributes);
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'pi.generate_content',
+      attributes: sanitized,
+    })?.attributes,
+  ).toEqual(validAttributes);
+
+  const invalidAttributes = {
+    'gen_ai.model.context_window_source': 'private-source',
+    'gen_ai.model.max_output_tokens_source': 'custom',
+    'gen_ai.request.output_budget_source': 'Bearer secret',
+    'gen_ai.request.output_context_clamped': 'yes',
+  };
+  expect(sanitizeTraceAttributes(invalidAttributes)).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'pi.generate_content',
+      attributes: invalidAttributes,
+    })?.attributes,
+  ).toEqual({});
 });
