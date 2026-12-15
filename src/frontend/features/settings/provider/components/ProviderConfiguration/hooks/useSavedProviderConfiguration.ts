@@ -43,10 +43,6 @@ import {
 } from '../utils/providerConfigurationValues';
 import { isVertexAuthConfigured } from '../utils/providerVertexAuth';
 
-/**
- * A saved provider, edited one change at a time. Each action writes straight to the
- * provider record, so there is no draft, no Save button and nothing to discard.
- */
 export function useSavedProviderConfiguration(providerId: string) {
   const { t } = useTranslation();
   const { alert } = useAlert();

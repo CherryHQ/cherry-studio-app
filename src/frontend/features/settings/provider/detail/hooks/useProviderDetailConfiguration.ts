@@ -26,12 +26,7 @@ import { useSavedProviderConfiguration } from '../../components/ProviderConfigur
 import { resolveProviderConfigurationEndpointTypes } from '../../components/ProviderConfiguration/utils/providerConfigurationValues';
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
 
-/**
- * Wraps `useSavedProviderConfiguration` with zero-DB-write lazy preset preview support:
- * when navigating to an un-installed catalog preset (`presetId` param present and no SQLite
- * row exists yet), renders the setup form from bundled preset metadata and calls
- * `providers.importPreset(presetId)` ONLY when the user commits credentials.
- */
+/** Preview an uninstalled preset without writing until the first setup action. */
 export function useProviderDetailConfiguration({
   presetId,
   providerId,

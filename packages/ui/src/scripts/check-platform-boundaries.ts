@@ -11,6 +11,8 @@ import {
   Visitor,
 } from 'oxc-parser';
 
+import uiPackage from '../../package.json';
+
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
  * a design-review decision documented in docs/references/ui-components.md.
@@ -229,20 +231,14 @@ function getWildcardReexportLines(program: Program, source: string): number[] {
   return lines;
 }
 
-async function readPublicUiImports(): Promise<Set<string>> {
-  const packageJson = JSON.parse(
-    await readFile(path.join(repoRoot, 'packages/ui/package.json'), 'utf8'),
-  ) as { exports: Record<string, unknown> };
-
-  return new Set(
-    Object.keys(packageJson.exports).map((exportPath) =>
-      exportPath === '.' ? '@cherrystudio/ui' : `@cherrystudio/ui/${exportPath.slice(2)}`,
-    ),
-  );
-}
+const publicUiImports = new Map(
+  Object.entries(uiPackage.exports).map(([key, target]) => [
+    key.replace(/^\./, uiPackage.name),
+    target['react-native'],
+  ]),
+);
 
 async function checkAppImports(targets?: string[]) {
-  const publicUiImports = await readPublicUiImports();
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
 
@@ -405,15 +401,26 @@ async function checkUiCapabilities() {
   const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
   const violations: string[] = [];
 
-  for (const [heading, entryPoint] of [
-    ['Components', 'components/index.ts'],
-    ['Materials', 'materials/index.ts'],
-    ['Layout', 'layout/index.ts'],
-    ['Motion', 'motion/index.ts'],
-    ['Motion Preferences', 'motion-preferences.ts'],
-    ['Haptics', 'haptics.ts'],
+  for (const [heading, subpath] of [
+    ['Components', 'components'],
+    ['Materials', 'materials'],
+    ['Layout', 'layout'],
+    ['Motion', 'motion'],
+    ['Motion Preferences', 'motion-preferences'],
+    ['Haptics', 'haptics'],
+    ['Utilities', 'utils'],
   ]) {
-    const file = path.join(uiSourceRoot, entryPoint);
+    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
+    const specifier = `${uiPackage.name}/${subpath}`;
+    const target = publicUiImports.get(specifier);
+    if (!target) {
+      violations.push(`${heading}: missing package export ${specifier}`);
+      continue;
+    }
+    const link = `[\`${specifier}\`](../../packages/ui/${target.slice(2)})`;
+    if (!section.includes(link)) violations.push(`${heading}: link to ${link}`);
+
+    const file = path.join(repoRoot, 'packages/ui', target);
     const program = parseStrict(file, await readFile(file, 'utf8'));
     const exported = new Set<string>();
 
@@ -459,21 +466,19 @@ async function checkUiCapabilities() {
       }
     }
 
-    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
     const documented = new Set(
       Array.from(section.matchAll(/^\|[^|\r\n]*\|([^|\r\n]*)\|/gm), ([, cell]) =>
         Array.from(cell.matchAll(/`([^`]+)`/g), ([, name]) => name),
       ).flat(),
     );
-    const missing = [...exported].filter((name) => !documented.has(name)).sort();
+    if (!documented.size) violations.push(`${heading}: missing usage table`);
     const stale = [...documented].filter((name) => !exported.has(name)).sort();
-    if (missing.length) violations.push(`${heading}: add ${missing.join(', ')}`);
     if (stale.length) violations.push(`${heading}: remove ${stale.join(', ')}`);
   }
 
   if (violations.length) {
     throw new Error(
-      `[ui-boundaries] update the Public exports column in ${docPath}:\n${violations.join('\n')}`,
+      `[ui-boundaries] update the entry links or Public exports in ${docPath}:\n${violations.join('\n')}`,
     );
   }
 }

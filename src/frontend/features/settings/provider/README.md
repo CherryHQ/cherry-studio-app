@@ -1,84 +1,31 @@
 # Provider
 
-This page branch owns the `/settings/provider` list and its child pages.
+[Provider setup](../../../../../docs/features/provider-setup.md) covers the user paths.
+`useProviderListNavigation` lets Settings prefetch list data without loading the route.
 
-## Public Interface
+## List And Access
 
-- The list page is exported from this directory's `index.ts`; every child page has its own public
-  `index.ts`.
-- `useProviderListNavigation` lets the parent settings page open the list and prefetch its data
-  without preloading the route.
-  Its route, query key, pagination, and cache policy remain private to this branch.
-- Provider avatar persistence stays private to this page branch under `hooks/`.
+Organization profiles lock provider configuration and model management. `ManagedProviderDetail`
+withholds key material while allowing connection checks and model inspection.
 
-## Organization
+In community profiles CherryAI starts enabled. The saved switch survives account and catalog
+refreshes. Selecting a login-only model while signed out resumes that selection after successful
+login. Cancellation leaves the catalog open. AMD models may require activation. Refresh status
+when the user returns from the browser.
 
-- `catalog/` and `new/` own direct provider-list child pages.
-- `desktopSync/` owns provider import from a paired desktop device.
-- `detail/` owns `/settings/provider/[providerId]`; its `edit/`, `modelAdd/`, and `modelPull/`
-  directories own the dynamic route's child pages. Model synchronization and manual model creation
-  are separate entry points and do not switch modes inside either task.
-- `detail/modelAdd/` dispatches to separate manual and synchronization components. Their shared
-  completion hook preserves activation intent, saved-model retries, and the return destination;
-  only the manual form owns keyboard behavior, and only synchronization owns pull selection.
-- `apiService/` owns API key, authentication, endpoint draft, dirty-state, and save behavior.
-- `components/` contains UI shared within the provider page branch. Page-specific UI stays in the
-  child page's own `components/` directory.
-- `hooks/` contains provider-owned persistence and deletion behavior.
-- `models/` owns provider model grouping, synchronization, health checks, and list UI.
-- `components/ProviderConfiguration/` owns the configuration body shared by provider details,
-  setup, creation and onboarding.
-
-In an enterprise profile the organization configures every provider and model. The list keeps its
-rows and locked switches inside one locked group, without creation or import. `detail/` renders
-`ManagedProviderDetail`: the same configuration and models tabs, with the keys (withheld) and
-addresses in a locked group, the connection check still available, and the model list in a locked
-group without sync, add or endpoint actions. A model opens the same details page with its settings
-locked and without its delete action.
-
-Community profiles install CherryAI enabled by default. Its list switch moves it between the
-enabled and disabled groups. The choice persists across account and catalog refreshes.
-Opening it opens the CherryAI model page directly, showing the signed guest or account catalog
-with the standard free and vision badges. Tapping a login-required row while signed out pushes
-the app login route; success returns to the CherryAI model page and resumes that row, while cancel
-returns without resuming. An AMD model that needs activation has a lock and opens the confirmation
-dialog when pressed. Available AMD model rows link to their web account and usage actions.
-The app refreshes the catalog and status on browser return.
-
-## Provider List Motion
-
-The list keeps provider IDs independent of the enabled/disabled group. Headers and provider rows
-share one recycled `AnimatedLegendList`; only position changes animate, using the shared settle
-curve over 250 ms. The viewport fills its available space instead of resizing from content
-measurements. Header and provider rows use separate recycling pools.
-
-A toggle responds immediately through the shared platform switch, with pending feedback confined
-to that provider. Setup requirements and failed writes restore the persisted switch state. The
-list changes groups once the refreshed data supplies the final order, avoiding a second reorder
-after an optimistic move.
-
-`ProviderListRow` owns the enabled/disabled label crossfade (200 ms). Reversals continue from its
-current opacity. Only this small status subtree is keyed to the provider so recycling starts at
-the new provider's state without replaying an entrance. System Reduce Motion skips both the row
-movement and label crossfade, leaving the final switch, text, and group state intact. Colors use
-the shared theme tokens in both light and dark themes.
-
-The list supports within-group long-press reordering (`Sortable`) for enabled and disabled
-providers while keeping CherryAI pinned first and disabling moves during active search. Reordered
-providers drive `ModelPicker` section order immediately with optimistic rollback on error.
+Keep row identity independent of the enabled group. A switch can respond immediately, but the
+refreshed list determines its final group and order. Failed writes or required setup restore the
+saved state. Within-group reordering updates the model picker optimistically and rolls back on
+failure. CherryAI stays pinned and search disables reordering.
 
 ## Provider Catalog
 
-`catalog/ProviderCatalogScreen` owns the bundled provider catalog. A fixed custom-provider row is the first
-item in the recommended section; preset rows keep their explicit Add action. Both paths continue to
-`new/ProviderCreationScreen`, which renders the shared provider configuration before model synchronization. The
-catalog carries a validated `returnTo` href through creation and model selection; finishing setup
-returns to the requesting surface, or to the provider list when settings opened the flow.
+Catalog selection imports a missing preset before setup. A custom provider stays local until
+creation. Both settings and onboarding carry a validated `returnTo` through model selection.
 
-`catalog` also exports `ProviderCatalogContent` so an onboarding route can supply its own page
-frame while retaining this exact search, grouped list, import and selection flow. Onboarding's
-connection route mounts the original `ProviderConfiguration` through the `new` public entry.
-First-use selection starts at the recommended catalog entries, without a separate saved-services section.
+Provider detail can also preview a preset before import. Only a confirmed missing provider
+permits this path. A failed credential read cannot authorize import. If another caller installed
+the preset in the meantime, its saved keys take precedence over the preview's empty list.
 
 ## Desktop Provider Synchronization
 
@@ -114,47 +61,41 @@ download leaves the workflow retryable.
 
 ## Provider Configuration
 
-`components/ProviderConfiguration/` is the one configuration body for provider details, setup from
-the catalog, custom provider creation and onboarding; see its README for the section order and
-data sources. Saved providers write every change as it is made, so provider details have no Save
-button and no discard confirmation. Only creating a custom provider keeps a local draft, written
-once when the user continues; leaving with an unsaved draft still asks first.
+Creation, onboarding and managed detail compose `ProviderConfiguration`. Ordinary detail splits
+the same sections between `ProviderDetailConfigPanel` and `ProviderDetailMoreSheet`.
 
-API keys keep their ID, key, optional label and enabled state together; removing one never
-reassigns another's identity. The first key is typed straight into the card. Later keys toggle in
-place, and opening one presents a sheet that edits a copy of its key and label; the change is
-written once on Save, and Delete removes it. Empty, duplicate or multi-key input shows an error in
-the sheet and blocks saving it. Short keys are fully masked; longer keys expose only their last
-four characters.
-
-Multiple keys support long-press `Sortable` drag within the card and a contextual `Move to top`
-action without a separate ordering sheet. Moves save immediately (or update the creation draft),
-preserve each entry's identity and metadata, and roll back on failure.
-Moves made while a write is in flight show at once and queue only the latest list for the next write.
-Labels and masked suffixes appear in management and connection-test selection; unnamed keys use a
-stable fallback rather than a position-based name.
+- `useNewProviderConfiguration` keeps the custom draft until Continue. Leaving a dirty draft
+  requires confirmation. An avatar failure after creation must never create a second provider.
+- `useSavedProviderConfiguration` combines separate reads of provider, keys, authentication,
+  models and any required account status. Retry only failed reads. The persisted `userProvider`
+  row owns the key list. The provider summary omits key material, so only the key query can
+  establish an empty list. A `PATCH /providers/:id` with `apiKeys` replaces the entire list.
+- Key and address editors retain drafts through a rejected confirmation or failed write. While
+  saving, block repeat submission and dismissal. A pending account login can be cancelled by
+  leaving. Keep raw Vertex service account JSON inside the import editor.
+- A key keeps its ID, value, label and enabled state when moved. Use masked suffixes for display.
+  Reordering and switches can show pending values. Serialize writes and queue only the latest
+  list. Failure drops queued changes and restores the last saved list. Adding or removing a key
+  waits for persistence before changing the editor layout.
+- Keep endpoints referenced by models. Confirm a change to the default followed by models and
+  save its edited address with it. An invalid saved default can be repaired on open.
 
 ## Connectivity And Models
 
-The connectivity check selects one provider-scoped model and one enabled API key, defaulting to
-the first enabled key; the key row appears only when more than one key is enabled. Neither choice is stored. The explicit probe key disables failover and does
-not advance the runtime's rotation cursor. Changing the selected model or key hides the previous
-result. Checks and ordinary synchronization never change provider activation.
+For an API-key connection check, the first enabled key is the default for the selected model.
+An explicit probe key bypasses rotation and failover. Service accounts
+have no key picker. A fingerprint of credentials and routing invalidates stale probes without
+putting raw credentials into React keys.
 
-`useProviderSetup` owns the explicit activation path: inspect persisted configuration, repair missing
-credentials or endpoints with the shared creation form, and enable directly when a supported enabled
-model already exists. Otherwise, continue through synchronization or its independent manual-add
-fallback. `returnTo` preserves the requesting surface; `enableProvider` explicitly identifies model
-tasks that must complete activation. Saving models and enabling a provider have separate outcomes,
-so an activation failure can be retried without adding the same models again.
+`useProviderSetup` reads persisted setup status. An enable request can go directly to activation
+with usable credentials and models. Missing configuration takes the user to detail for activation
+or the setup form for synchronization. Registry-backed sync can proceed without credentials.
 
-The model tab has separate synchronization and manual-add icon actions. It lists all installed
-provider models for management, labels unavailable models, supports detail, edit, scoped
-multi-selection, and within-group long-press `Sortable` reordering (`Move to top` or direct drag),
-and preserves user-defined model order across model-list refreshes while appending newly discovered
-models. The detail page's `model/` branch owns model inspection and its
-`edit/` child. Model grouping, deletion protection, selection, and synchronization remain under
-`models/`.
+Manual model entry and synchronization have separate input state and share completion handling.
+Preserve the return destination and activation intent across both. Saving models and enabling a
+provider are separate outcomes so activation can be retried without adding models twice.
+Ordinary sync and connection checks leave activation unchanged. Refreshes preserve the user's
+model order and append newly discovered models.
 
 ## Provider Accounts
 
@@ -163,10 +104,6 @@ models. The detail page's `model/` branch owns model inspection and its
 `/oauth/callback` route. UI, callback handling, query keys and credential ownership do not branch on
 provider IDs. The registered adapter determines sign-in, model API-key and balance support.
 Mobile adds only login-based providers that the desktop app already supports.
-
-The account panel follows provider identity and precedes manual configuration in setup, detail
-and onboarding. Signed-out accounts expose one primary sign-in action. Signed-in accounts show
-identity and local sign-out in the header, with a balance and adjacent refresh action below.
 
 The backend's `providers/account/ProviderAccountRuntime` owns attempts, callback validation,
 credential persistence, refresh, logout and provider deletion cleanup. `providerOauth` supplies the

@@ -91,15 +91,19 @@ and typecheck gate matching PR CI:
 pnpm check:changed
 ```
 
-Use `pnpm check:plan` to inspect what `scripts/changedChecks.ts` selects against `main` (including
-staged, unstaged, and untracked files). With `--no-tests` (used by `pnpm check:changed` and PR CI),
-only incremental lint, format, scoped typecheck, and triggered specialized contract checks run. When
-global configuration changes (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
-`oxlint.config.mts`, `.oxfmtrc.json`, etc.), impacted static checks automatically promote to full.
+The [planner](../../scripts/changedChecks.ts) includes committed, staged, unstaged and untracked
+changes against `main`. `pnpm check:changed` and ordinary PR CI use `--no-tests`.
 
-Do not run the full local `pnpm test` unless explicitly requested; use `pnpm check:full` when you
-want an explicit full local run. The local-only native fixture check described below still runs
-explicitly when changing that native patch.
+- Translation keys, UI boundaries and theme checks scan affected sources. Relevant deletions,
+  shared configuration, catalogs, public entry points and rule changes select full checks for
+  the affected scope. Running a check without file arguments checks its entire scope.
+- [Migration checks](../../scripts/checkMigrations.ts) protect released signatures, journal order
+  and bundle mappings. Run the affected upgrade and restore tests for database behavior.
+- [Organization checks](../../scripts/checkCodeOrganization.ts) keep path aliases and the
+  universal package inventory aligned. Oxlint checks module imports, table types and lazy loads.
+
+Reserve full local runs for explicit requests. Native fixtures require separate execution as
+described [below](#remote-coverage-and-local-exceptions).
 
 ### Inspect Test Selection
 
