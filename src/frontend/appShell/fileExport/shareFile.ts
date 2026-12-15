@@ -4,6 +4,7 @@ import * as Sharing from 'expo-sharing';
 
 import type { FilePreviewSource } from '@/shared/contracts/file';
 import type { ExportFile, ExportWatermark } from '@/shared/contracts/fileExport';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { prepareFileExport } from './prepareImageExport';
@@ -117,7 +118,7 @@ export async function prepareSharedFile(
         ? managed
           ? String(file.entry.updatedAt)
           : 'temporary'
-        : `${managed ? file.entry.updatedAt : 'temporary'}-${hashWatermark(watermark)}`,
+        : `${managed ? file.entry.updatedAt : 'temporary'}-${fnv1a32HexOfJson(watermark)}`,
     );
     const exported = new File(directory, prepared.filename);
     directory.create({ idempotent: true, intermediates: true });
@@ -138,15 +139,4 @@ export async function prepareSharedFile(
   } finally {
     prepared.release();
   }
-}
-
-/** FNV-1a over the resolved treatment; it names a cache path and is not a security boundary. */
-function hashWatermark(watermark: ExportWatermark): string {
-  const json = JSON.stringify(watermark);
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < json.length; index += 1) {
-    hash ^= json.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
 }

@@ -44,7 +44,6 @@ const frozenUniversalFiles = new Set([
   'data/types/model.ts',
   'data/types/provider.ts',
   'types/aiSdk.ts',
-  'utils/fnv1a.ts',
   'utils/model.ts',
   'utils/url.ts',
 ]);

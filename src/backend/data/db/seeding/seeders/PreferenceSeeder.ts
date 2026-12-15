@@ -7,8 +7,8 @@ import {
   PreferenceDefaults,
   type PreferenceSchema,
 } from '@/shared/data/preference';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
-import { hashObject } from '../hashObject';
 import type { DatabaseSeeder } from '../types';
 
 let preferenceDefaultsVersion: string | undefined;
@@ -19,7 +19,7 @@ export class PreferenceSeeder implements DatabaseSeeder {
   readonly version: string;
 
   constructor() {
-    this.version = preferenceDefaultsVersion ??= hashObject(PreferenceDefaults);
+    this.version = preferenceDefaultsVersion ??= fnv1a32HexOfJson(PreferenceDefaults);
   }
 
   async run(dbService: Parameters<DatabaseSeeder['run']>[0]) {

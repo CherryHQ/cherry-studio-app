@@ -20,7 +20,7 @@ independent consumer creates a broader owner.
 | Backend persistence and Data API implementation | `src/backend/data` |
 | Backend workflow, platform, and external capability | `src/backend/services` |
 | Mobile-native pure contract or helper used by frontend and backend | `src/shared` |
-| Desktop-mirrored portable AI contract or helper | `packages/universal` (dissolving; do not add new modules) |
+| Existing contracts required by the AI runtime package | [`packages/universal`](./universal-package.md) (frozen) |
 | Reusable platform-neutral product interaction component | `packages/ui` |
 | Web page bundled into the app and rendered in a WebView | `packages/<name>` with its own web toolchain |
 | Global or generated declaration | `src/types` |
@@ -64,7 +64,7 @@ Repeated bucket names express different owners:
 | `src/frontend/utils` | Pure helpers used by independent frontend domains |
 | `src/backend/utils` | Pure helpers used by independent backend domains |
 | `src/shared/utils` | Mobile-native pure helpers used by frontend and backend |
-| `packages/universal/src/utils` | Desktop-mirrored portable helpers |
+| `packages/universal/src/utils` | Model and URL helpers consumed by the AI runtime package |
 | `src/frontend/types`, `src/backend/types` | Declarations owned by one layer |
 | `src/types` | Global environment and generated declarations only |
 

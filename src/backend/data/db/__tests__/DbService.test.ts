@@ -1,9 +1,9 @@
 import { LifecycleState } from '@/backend/core/lifecycle';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
 import { DbService } from '../DbService';
 import { applyDatabaseMigrations } from '../migrationRunner';
 import { migrations } from '../migrations';
-import { hashObject } from '../seeding/hashObject';
 
 const mockOpenDatabaseSync = jest.fn();
 const mockCloseSync = jest.fn();
@@ -12,7 +12,7 @@ jest.mock('expo-sqlite', () => ({
   openDatabaseSync: (...args: unknown[]) => mockOpenDatabaseSync(...args),
 }));
 jest.mock('../migrationRunner', () => ({ applyDatabaseMigrations: jest.fn() }));
-jest.mock('../seeding/hashObject', () => ({ hashObject: jest.fn(() => 'ddl-hash') }));
+jest.mock('@/shared/utils/fnv1a', () => ({ fnv1a32HexOfJson: jest.fn(() => 'ddl-hash') }));
 jest.mock('../seeding', () => ({ seedDatabase: jest.fn() }));
 jest.mock('../customSql', () => ({
   CUSTOM_SQL_JOURNAL_KEY: 'custom-sql:agent-session-message-fts',
@@ -42,7 +42,7 @@ describe('DbService connection lifecycle', () => {
     await new DbService()._doInit();
     await new DbService()._doInit();
 
-    expect(hashObject).toHaveBeenCalledTimes(1);
+    expect(fnv1a32HexOfJson).toHaveBeenCalledTimes(1);
   });
 
   test('skips the migration runner when the on-disk journal covers the bundled migrations', async () => {
