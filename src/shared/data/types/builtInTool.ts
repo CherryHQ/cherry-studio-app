@@ -14,8 +14,8 @@ import { HEALTH_SUMMARY_METRICS } from '@/shared/contracts/health';
 import {
   type DevicePermissionScope,
   HEALTH_PERMISSION_SCOPES,
+  healthPermissionScope,
 } from '@/shared/contracts/permissions';
-import { healthPermissionScope } from '@/shared/contracts/permissions';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { AgentToolApproval } from './agentToolBinding';

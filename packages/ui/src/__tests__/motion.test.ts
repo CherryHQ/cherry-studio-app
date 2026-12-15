@@ -1,11 +1,11 @@
+import { ambientMotion, duration, easing, pressMotion, shimmerTextMotion, spring } from '../motion';
+
 jest.mock('react-native-reanimated', () => ({
   Easing: {
     bezier: (...points: number[]) => ({ points, type: 'bezier' }),
     linear: 'linear',
   },
 }));
-
-import { ambientMotion, duration, easing, pressMotion, shimmerTextMotion, spring } from '../motion';
 
 function dampingRatio({
   damping,

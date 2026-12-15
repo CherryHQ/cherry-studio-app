@@ -336,13 +336,13 @@ caller when multiple rows need to subscribe to the same action.
   CherryUI. Product code may refer to a host type such as `SharedValue` or `LegendListRef`
   with `import type`. For drawer actions use `Drawer.Button` so a drag can cancel the tap.
   Trigger CherryUI haptics on commit.
-- Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. ESLint blocks
+- Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. Oxlint blocks
   `Image` from `react-native` and `expo-image`, and both display types from `expo-image`. Only
   `src/backend/services/file/filePreviewStorage.ts` may import Expo's `Image` for bounded decoding
   with `Image.loadAsync`. Canvas code can still use `useImage` and `ImageRef`.
 - Use `BlurBackdrop`, `ProgressiveBlur`, or `EdgeScrim` from `@cherrystudio/ui/materials` for blur
-  and gradients. ESLint flags direct imports from `expo-blur` and `expo-linear-gradient`.
-- Read live motion preferences through `@cherrystudio/ui/motion-preferences`. ESLint blocks
+  and gradients. Oxlint flags direct imports from `expo-blur` and `expo-linear-gradient`.
+- Read live motion preferences through `@cherrystudio/ui/motion-preferences`. Oxlint blocks
   direct imports of Reanimated's startup snapshot `useReducedMotion` in product code and CherryUI
   outside `packages/ui/src/motion-preferences.ts` and tests.
 - `cherry-ui/no-input-color-overrides` reserves `selectionColor`, `cursorColor`, and
