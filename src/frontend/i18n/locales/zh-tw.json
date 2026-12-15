@@ -473,6 +473,7 @@
   "chat.builtinTool.file.readDone": "檔案已讀取",
   "chat.builtinTool.file.recognizing": "辨識文字 {{completed}}/{{total}} 頁",
   "chat.builtinTool.file.replacements": "替換次數",
+  "chat.builtinTool.file.searchContent": "搜尋檔案內容",
   "chat.builtinTool.file.size": "大小",
   "chat.builtinTool.file.write": "寫入檔案",
   "chat.builtinTool.file.writing": "正在寫入檔案",

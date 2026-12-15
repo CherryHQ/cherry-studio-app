@@ -14,18 +14,31 @@ import * as z from 'zod';
 export const WEB_SEARCH_TOOL_NAME = 'web_search';
 export const WEB_FETCH_TOOL_NAME = 'web_fetch';
 
-export const webSearchInputSchema = z.object({
-  query: z
-    .string()
-    .trim()
-    .min(2, 'Query must be at least 2 characters')
-    .max(200, 'Query should be concise — break long questions into multiple searches')
-    .describe(
-      'Self-contained web search query. MUST NOT use pronouns ("it", "their") or context-dependent ' +
-        'references; expand the topic from earlier messages when the user asks a follow-up. ' +
-        'Examples: ✓ "Anthropic Claude 4.5 release date", ✗ "when did it ship".',
-    ),
-});
+const searchQuery = z
+  .string()
+  .trim()
+  .min(2, 'Query must be at least 2 characters')
+  .max(200, 'Query should be concise — break long questions into multiple searches')
+  .describe(
+    'Self-contained web search query. MUST NOT use pronouns ("it", "their") or context-dependent ' +
+      'references; expand the topic from earlier messages when the user asks a follow-up. ' +
+      'Examples: ✓ "Anthropic Claude 4.5 release date", ✗ "when did it ship".',
+  );
+
+export const webSearchInputSchema = z
+  .object({
+    query: searchQuery.optional(),
+    queries: z
+      .array(searchQuery)
+      .min(1)
+      .max(5)
+      .optional()
+      .describe('Use instead of query for up to five independent searches in parallel.'),
+  })
+  .refine(
+    ({ query, queries }) => (query === undefined) !== (queries === undefined),
+    'Provide either query or queries.',
+  );
 
 export const webSearchOutputItemSchema = z.object({
   // Citation id the model echoes back as `[cite:id]`. New results use a per-call

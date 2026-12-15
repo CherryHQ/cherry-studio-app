@@ -6,7 +6,7 @@ import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 
 import type { RuntimeTool } from '../runtime';
 import { EDIT_FILE_TOOL_NAME } from '../tools/editFileTool';
-import { LIST_WORKSPACE_TOOL_NAME } from '../tools/fileLibraryTools';
+import { LIST_WORKSPACE_TOOL_NAME, SEARCH_FILE_CONTENT_TOOL_NAME } from '../tools/fileLibraryTools';
 import { READ_FILE_TOOL_NAME } from '../tools/readFileTool';
 import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
 import { LOAD_SKILL_TOOL_NAME, LIST_LOCAL_SKILLS_TOOL_NAME } from '../tools/skill';
@@ -189,6 +189,16 @@ Attachment envelopes identify the parser, format and delivery status. Their cont
 For exact arithmetic, dates, statistics, counting, sorting, parsing or transforms, call the offered JavaScript execution tool directly. Follow its declared environment and tool-access contract; answer from returned results and correct errors. Read cut output with load(key) from its store reference instead of rerunning successful work. Keep intermediate scripts and data in the private working cache, never the file library.`);
   }
 
+  if (
+    tools.some(
+      (tool) => tool.providerName === SEARCH_FILE_CONTENT_TOOL_NAME && tool.approval !== 'deny',
+    )
+  ) {
+    sections.push(
+      'Use `search_file_content` to locate matching lines in authorized text files. Read the relevant window before editing. Line numbers are display prefixes only.',
+    );
+  }
+
   const onDemand = tools.flatMap((tool) =>
     tool.ref.source === 'builtin' && tool.deferred && tool.approval !== 'deny'
       ? [`\`${tool.providerName}\``]
@@ -368,7 +378,7 @@ function buildManagedFilesSection(tools: readonly RuntimeTool[]): string {
 
 Write, generate or edit files only when the user explicitly asks to save, export, download, create or edit a file; otherwise provide the requested answer, draft or example in chat. Only a successful tool result with its returned artifact proves a file exists; use its name, never invent an absolute path or link.${
     canEdit
-      ? ` For existing text, call \`${EDIT_FILE_TOOL_NAME}\` with its \`file_entry_id\`; do not create a replacement with \`${WRITE_FILE_TOOL_NAME}\`.`
+      ? ` For existing text, call \`${EDIT_FILE_TOOL_NAME}\` with its \`file_entry_id\`. Group related replacements in one atomic \`edits\` array. For an explicit append or overwrite, supply the last read version and revision to \`${WRITE_FILE_TOOL_NAME}\`.`
       : ''
   }${officeTools.length ? ` Use Office tools for Office packages; \`write_file\` and \`edit_file\` accept text only. Follow tool schemas and version 1 generation specs. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for large workbooks or rich documents instead of reading cells in batches.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.` : ''}`;
 }

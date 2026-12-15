@@ -473,6 +473,7 @@
   "chat.builtinTool.file.readDone": "ファイルの読み取り",
   "chat.builtinTool.file.recognizing": "文字認識 {{completed}}/{{total}} ページ",
   "chat.builtinTool.file.replacements": "交換されました",
+  "chat.builtinTool.file.searchContent": "ファイルの内容を検索",
   "chat.builtinTool.file.size": "サイズ",
   "chat.builtinTool.file.write": "ファイルの書き込み",
   "chat.builtinTool.file.writing": "書き込みファイル",

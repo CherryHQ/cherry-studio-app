@@ -475,6 +475,7 @@
   "chat.builtinTool.file.readDone": "Διαβάστηκε το αρχείο",
   "chat.builtinTool.file.recognizing": "Αναγνώριση {{completed}}/{{total}} σελ.",
   "chat.builtinTool.file.replacements": "Αντικαταστάθηκε",
+  "chat.builtinTool.file.searchContent": "Αναζήτηση στο περιεχόμενο αρχείων",
   "chat.builtinTool.file.size": "Μέγεθος",
   "chat.builtinTool.file.write": "Σύνταξη αρχείου",
   "chat.builtinTool.file.writing": "Αρχείο συγγραφής",

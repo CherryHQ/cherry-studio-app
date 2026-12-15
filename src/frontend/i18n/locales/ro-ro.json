@@ -477,6 +477,7 @@
   "chat.builtinTool.file.readDone": "Fișier citit",
   "chat.builtinTool.file.recognizing": "Recunoaștere text {{completed}}/{{total}}",
   "chat.builtinTool.file.replacements": "Înlocuit",
+  "chat.builtinTool.file.searchContent": "Caută în conținutul fișierelor",
   "chat.builtinTool.file.size": "Dimensiune",
   "chat.builtinTool.file.write": "Scrieți fișierul",
   "chat.builtinTool.file.writing": "Fișier de scriere",

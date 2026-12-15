@@ -49,6 +49,9 @@ jest.mock('expo-file-system', () => {
       delete() {
         mockFiles.delete(this.uri);
       }
+      async write(value: string) {
+        mockFiles.set(this.uri, new TextEncoder().encode(value));
+      }
       writeSync(value: string) {
         mockFiles.set(this.uri, new TextEncoder().encode(value));
       }
@@ -373,7 +376,7 @@ test('unlabeled conversions do not receive a fabricated producer', async () => {
   expect(await new File(uri).text()).toBe('<main>Converted</main>');
 });
 
-test('verifies staged metadata once without re-reading the published file', async () => {
+test('verifies text metadata in memory without synchronous handles or staging files', async () => {
   const file = new File(uri);
   file.writeSync('Body\n');
   const openSpy = jest.spyOn(File.prototype, 'open');
@@ -385,12 +388,8 @@ test('verifies staged metadata once without re-reading the published file', asyn
       aiContentLabel: null,
     });
     expect(metadata).not.toBeNull();
-    const openedUris = openSpy.mock.instances.map(
-      (instance) => (instance as unknown as { uri: string }).uri,
-    );
-    expect(openedUris).toHaveLength(1);
-    expect(openedUris[0]).toMatch(/\.metadata$/);
-    expect(openedUris).not.toContain(uri);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect([...mockFiles.keys()].some((path) => path.endsWith('.metadata'))).toBe(false);
     expect(await readFileAiContent({ uri, mediaType: 'text/markdown' })).toEqual(metadata);
   } finally {
     openSpy.mockRestore();

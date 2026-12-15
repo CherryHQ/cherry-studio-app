@@ -3493,6 +3493,109 @@ describe('durable tool diagnostics', () => {
     },
   );
 
+  test('overlaps independent workspace writes and queues normalized paths and entry aliases in order', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const write: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'write',
+      async execute({ toolCallId }) {
+        starts.push(toolCallId);
+        if (toolCallId === 'first') await release.promise;
+        return { value: true, artifacts: [] };
+      },
+    };
+    const move: RuntimeTool = {
+      ...write,
+      ref: { source: 'builtin', capabilityId: 'library_move_item' },
+      providerName: 'library_move_item',
+    };
+    const state = fixture({ tools: { getTools: async () => [write, move] } });
+    const turn = await state.reserve('running', undefined, state.seedFolder());
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const tool = await state.execution()!.resolveTool(turn.identity, write.ref, signal);
+      const run = (toolCallId: string, filename: string, base_file_entry_id: string) =>
+        tool.execute({
+          toolCallId,
+          signal,
+          turnId: turn.identity.turnId,
+          input: { filename, base_file_entry_id },
+        });
+      const first = run('first', 'sub/../Notes.txt', 'old');
+      const samePath = run('path', './notes.txt', 'next');
+      const sameEntry = run('entry', 'other.txt', 'next');
+      await run('independent', 'independent.txt', 'other');
+      const structural = await state.execution()!.resolveTool(turn.identity, move.ref, signal);
+      const barrier = structural.execute({
+        toolCallId: 'move',
+        input: {},
+        signal,
+        turnId: turn.identity.turnId,
+      });
+      const later = run('later', 'later.txt', 'later');
+      expect(starts).toEqual(['first', 'independent']);
+      release.resolve();
+      await Promise.all([first, samePath, sameEntry, barrier, later]);
+      expect(starts).toEqual(['first', 'independent', 'path', 'entry', 'move', 'later']);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('serializes MCP writes per agent and server while other servers run concurrently', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const tools = ['one', 'two'].map(
+      (serverId): RuntimeTool => ({
+        ref: { source: 'mcp', serverId, rawToolName: 'update' },
+        providerName: 'mcp_' + serverId + '_update',
+        displayName: 'Update',
+        description: '',
+        inputSchema: { type: 'object' },
+        approval: 'auto',
+        effect: 'write',
+        async execute({ toolCallId }) {
+          starts.push(toolCallId);
+          if (toolCallId === 'first') await release.promise;
+          return { value: true, artifacts: [] };
+        },
+      }),
+    );
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({ tools, pluginGuides: [], unavailableServerIds: [] }),
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const [one, two] = await Promise.all(
+        tools.map(({ ref }) => state.execution()!.resolveTool(turn.identity, ref, signal)),
+      );
+      const run = (tool: RuntimeTool, toolCallId: string) =>
+        tool.execute({ toolCallId, input: {}, signal, turnId: turn.identity.turnId });
+      const first = run(one, 'first');
+      const same = run(one, 'same');
+      await run(two, 'other');
+      expect(starts).toEqual(['first', 'other']);
+      release.resolve();
+      await Promise.all([first, same]);
+      expect(starts).toEqual(['first', 'other', 'same']);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
   test('records returned installation errors without changing execution failure policy', async () => {
     const { traces, records } = createTraceRecorder();
     const output: RuntimeToolResult = {

@@ -1063,7 +1063,9 @@ describe('Pi model resolver', () => {
       'probe-session',
       'probe-key',
     );
-    expect(mockResolveApiKey).toHaveBeenCalledWith('test-provider', 'probe-key');
+    expect(mockResolveApiKey).toHaveBeenCalledWith('test-provider', 'probe-key', {
+      affinityKey: 'probe-session',
+    });
     expect(mockBindPiStream).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ apiKey: 'probe-key' }),
@@ -1579,6 +1581,71 @@ describe('Pi model resolver', () => {
           'requiresReasoningContentOnAssistantMessages',
         );
       }
+    },
+  );
+
+  test.each([
+    [
+      ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      'api.anthropic.com',
+      'claude-sonnet-5-5',
+      { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true },
+    ],
+    [
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'api.openai.com',
+      'gpt-5',
+      { supportsOpenAIGrammarTools: true, supportsDeveloperRole: false },
+    ],
+    [ENDPOINT_TYPE.OPENAI_RESPONSES, 'api.x.ai', 'grok-4.7', { supportsLongCacheRetention: false }],
+    [
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'api.kimi.com',
+      'kimi-for-coding',
+      { supportsMidConvoToolAdditions: true, supportsDeveloperRole: false },
+    ],
+    [
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'api.deepseek.com',
+      'deepseek-flash',
+      {
+        supportsMidConvoSystemMessages: true,
+        requiresReasoningContentOnAssistantMessages: true,
+      },
+    ],
+  ] as const)(
+    'inherits verified %s cache and tool compatibility from %s by wire id',
+    async (endpoint, host, apiModelId, compat) => {
+      mockGetProviderById.mockResolvedValue(
+        makeProvider(
+          endpoint,
+          'https://' + host + (host === 'api.kimi.com' ? '/coding/v1' : ''),
+          'openai-compatible',
+        ),
+      );
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId }));
+      const resolved = (await resolve(resolver)).model.compat;
+      expect(resolved).toMatchObject(compat);
+      expect(resolved).not.toHaveProperty('allowedFallbackModels');
+      expect(resolved).not.toHaveProperty('forceAdaptiveThinking');
+      expect(resolved).not.toHaveProperty('supportsMidConvoEffort');
+      expect(mockResolveApiKey).toHaveBeenCalledWith('test-provider', undefined, {
+        affinityKey: 'session-1',
+      });
+    },
+  );
+
+  test.each(['api.kimi.com.proxy.test', 'relay.test'])(
+    'does not trust a Kimi model name on %s',
+    async (host) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+      mockGetProviderById.mockResolvedValue(
+        makeProvider(endpoint, 'https://' + host, 'openai-compatible'),
+      );
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: 'kimi-for-coding' }));
+      expect((await resolve(resolver)).model.compat).not.toHaveProperty(
+        'supportsMidConvoToolAdditions',
+      );
     },
   );
 

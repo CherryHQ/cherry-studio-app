@@ -7,7 +7,7 @@ import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { RuntimeModelPreflight, RuntimeOptions } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { summarizePiCompaction } from '../piCompaction';
-import { createPiDurableModels } from '../piDurableModels';
+import { createPiDurableModels, measuredStream } from '../piDurableModels';
 import { readPiTerminalError } from '../piModelError';
 import type { PiModelResolution } from '../piModelTypes';
 import { PiNonStreamingUnsupportedError } from '../piNonStreamingFetch';
@@ -83,6 +83,28 @@ function setup(
 }
 
 describe('Pi durable model bridge', () => {
+  test('measures the first tool argument delta even without text or thinking', async () => {
+    const report = jest.fn(async () => undefined);
+    const source = new AssistantMessageEventStream();
+    const partial = emptyAssistantMessage(wire);
+    partial.usage.output = 2;
+    partial.usage.totalTokens = 2;
+    source.push({ type: 'toolcall_delta', contentIndex: 0, delta: '{', partial });
+    source.push({ type: 'toolcall_delta', contentIndex: 0, delta: '}', partial });
+    source.push({ type: 'done', reason: 'toolUse', message: partial });
+    const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(110).mockReturnValue(145);
+    try {
+      for await (const event of measuredStream(source, 100, report)) {
+        if (event.type === 'done') break;
+      }
+      expect(report).toHaveBeenCalledWith(expect.anything(), {
+        timeFirstTokenMs: 10,
+        timeCompletionMs: 45,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
   test.each(['event', 'throw'] as const)(
     'preserves a textless stream-stage 429 from a provider %s',
     async (kind) => {

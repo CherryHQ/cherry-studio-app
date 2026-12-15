@@ -475,6 +475,7 @@
   "chat.builtinTool.file.readDone": "Dosya okundu",
   "chat.builtinTool.file.recognizing": "Metin tanıma {{completed}}/{{total}} sayfa",
   "chat.builtinTool.file.replacements": "Değiştirildi",
+  "chat.builtinTool.file.searchContent": "Dosya içeriklerinde ara",
   "chat.builtinTool.file.size": "Boyut",
   "chat.builtinTool.file.write": "Dosya yaz",
   "chat.builtinTool.file.writing": "Dosya yazılıyor",
