@@ -5,6 +5,17 @@ export type TranslationCatalog = Record<string, string>;
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
 export const TRANSLATION_PLACEHOLDER = '[to be translated]: ';
 
+const LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
+
+function parseStrict(filename: string, source: string) {
+  const result = parseSync(filename, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`${filename}: failed to parse: ${details}`);
+  }
+  return result.program;
+}
+
 export function readCatalog(text: string, filename: string): TranslationCatalog {
   const value: unknown = JSON.parse(text);
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -12,7 +23,7 @@ export function readCatalog(text: string, filename: string): TranslationCatalog 
   }
 
   // JSON.parse otherwise silently discards the first value of a duplicate key.
-  const { program } = parseSync(`${filename}.js`, `(${text})`);
+  const program = parseStrict(`${filename}.js`, `(${text})`);
   const seen = new Set<string>();
   const statement = program.body[0];
   const expression = statement?.type === 'ExpressionStatement' ? statement.expression : undefined;
@@ -136,8 +147,8 @@ export function checkSourceKeys(
 ): string[] {
   const errors: string[] = [];
   if (!/from\s+['"][^'"]*i18n/.test(text)) return errors;
-  const { program } = parseSync(filename, text);
-  const lineOf = (offset: number) => text.slice(0, offset).split('\n').length;
+  const program = parseStrict(filename, text);
+  const lineOf = (offset: number) => text.slice(0, offset).split(LINE_BREAK_RE).length;
   const check = (node: Expression | JSXAttributeValue) => {
     if (node.type === 'Literal' && typeof node.value === 'string') {
       if (!(node.value in base) && !(`${node.value}_other` in base)) {

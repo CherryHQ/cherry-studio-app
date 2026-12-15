@@ -114,24 +114,29 @@ const OXLINT_IGNORED_PREFIXES = [
   'packages/ai-sdk-provider/',
   'packages/lucide-uniwind/src/icons/',
   'packages/design-tokens/src/styles/',
-  'packages/ui/src/icons-webp/',
+  'packages/ui/src/icons-webp/general/',
+  'packages/ui/src/icons-webp/models/',
+  'packages/ui/src/icons-webp/providers/',
 ] as const;
 
 const OXLINT_IGNORED_EXACT = new Set([
   '.rnstorybook/storybook.requires.ts',
   'packages/lucide-uniwind/src/index.ts',
-  'packages/design-tokens/scripts/theme-contract.ts',
   'packages/ui/src/icons/desktop-routing.ts',
   'src/types/uniwind-types.d.ts',
 ]);
 
 const OXFMT_IGNORED_PREFIXES = [
   ...OXLINT_IGNORED_PREFIXES,
+  'packages/ui/src/icons-webp/',
   'packages/remote-protocol/',
   'packages/remote-transport/',
 ] as const;
 
-const OXFMT_IGNORED_EXACT = OXLINT_IGNORED_EXACT;
+const OXFMT_IGNORED_EXACT = new Set([
+  ...OXLINT_IGNORED_EXACT,
+  'packages/design-tokens/scripts/theme-contract.ts',
+]);
 
 const JS_TS_FILE_RE = /\.(js|jsx|ts|tsx|cjs|mjs|cts|mts)$/;
 const FORMATTABLE_FILE_RE = /\.(js|jsx|ts|tsx|cjs|mjs|cts|mts|json|jsonc|css)$/;

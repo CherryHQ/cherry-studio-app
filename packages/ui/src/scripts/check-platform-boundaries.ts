@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type Expression, parseSync, Visitor } from 'oxc-parser';
+import { type Expression, parseSync, type Program, type Statement, Visitor } from 'oxc-parser';
 
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
@@ -86,8 +86,50 @@ function normalizeModuleStem(modulePath: string): string {
     .replace(/\.types$/, '');
 }
 
+const LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
+
 function lineOf(source: string, offset: number): number {
-  return source.slice(0, offset).split('\n').length;
+  return source.slice(0, offset).split(LINE_BREAK_RE).length;
+}
+
+function parseStrict(file: string, source: string): Program {
+  const result = parseSync(file, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`[ui-boundaries] failed to parse ${file}: ${details}`);
+  }
+  return result.program;
+}
+
+function hasRuntimeNamespaceValue(statements: readonly Statement[]): boolean {
+  for (const statement of statements) {
+    const inner =
+      statement.type === 'ExportNamedDeclaration' && statement.exportKind !== 'type'
+        ? statement.declaration
+        : statement;
+    if (!inner) continue;
+    if (
+      inner.type === 'TSInterfaceDeclaration' ||
+      inner.type === 'TSTypeAliasDeclaration' ||
+      (inner.type === 'ImportDeclaration' && inner.importKind === 'type') ||
+      (inner.type === 'ExportNamedDeclaration' && inner.exportKind === 'type')
+    ) {
+      continue;
+    }
+    if (inner.type === 'TSModuleDeclaration') {
+      if (
+        !inner.declare &&
+        inner.body?.type === 'TSModuleBlock' &&
+        hasRuntimeNamespaceValue(inner.body.body)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if ('declare' in inner && inner.declare) continue;
+    return true;
+  }
+  return false;
 }
 
 function staticStringLiteral(
@@ -104,8 +146,7 @@ function staticStringLiteral(
   return undefined;
 }
 
-function getModuleReferences(file: string, source: string): ModuleReference[] {
-  const { program } = parseSync(file, source);
+function getModuleReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
   function addReference(start: number, specifier: string) {
@@ -143,8 +184,7 @@ function getModuleReferences(file: string, source: string): ModuleReference[] {
   return references;
 }
 
-function getReexportReferences(file: string, source: string): ModuleReference[] {
-  const { program } = parseSync(file, source);
+function getReexportReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
   for (const node of program.body) {
@@ -159,8 +199,7 @@ function getReexportReferences(file: string, source: string): ModuleReference[] 
   return references;
 }
 
-function getWildcardReexportLines(file: string, source: string): number[] {
-  const { program } = parseSync(file, source);
+function getWildcardReexportLines(program: Program, source: string): number[] {
   const lines: number[] = [];
 
   for (const node of program.body) {
@@ -194,7 +233,8 @@ async function checkAppImports() {
     if (isTestFile(relativePath)) continue;
 
     const source = await readFile(file, 'utf8');
-    for (const { line, specifier } of getModuleReferences(file, source)) {
+    const program = parseStrict(file, source);
+    for (const { line, specifier } of getModuleReferences(program, source)) {
       const exemptionReason = platformImportExemptions[relativePath]?.[specifier];
       if (exemptionReason) {
         usedExemptions.add(`${relativePath}:${specifier}`);
@@ -260,8 +300,9 @@ async function checkPrivateAdapters() {
   for (const file of productionFiles) {
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
     const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
-    for (const { line, specifier } of getModuleReferences(file, source)) {
+    for (const { line, specifier } of getModuleReferences(program, source)) {
       if (specifier === 'heroui-native') {
         violations.push(
           `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
@@ -273,7 +314,7 @@ async function checkPrivateAdapters() {
         );
       }
     }
-    for (const line of getWildcardReexportLines(file, source)) {
+    for (const line of getWildcardReexportLines(program, source)) {
       violations.push(
         `${relativePath}:${line} uses export *; list explicit named re-exports so Metro inlineRequires stays lazy`,
       );
@@ -312,8 +353,9 @@ async function checkPrivateAdapters() {
 
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
 
-    for (const { line, specifier } of getReexportReferences(file, source)) {
+    for (const { line, specifier } of getReexportReferences(program, source)) {
       if (!specifier.startsWith('.')) continue;
 
       const reexportStem = normalizeModuleStem(path.resolve(path.dirname(file), specifier));
@@ -346,7 +388,7 @@ async function checkUiCapabilities() {
     ['Haptics', 'haptics.ts'],
   ]) {
     const file = path.join(uiSourceRoot, entryPoint);
-    const { program } = parseSync(file, await readFile(file, 'utf8'));
+    const program = parseStrict(file, await readFile(file, 'utf8'));
     const exported = new Set<string>();
 
     for (const node of program.body) {
@@ -373,6 +415,19 @@ async function checkUiCapabilities() {
           declaration.type === 'TSEnumDeclaration') &&
         !declaration.declare &&
         declaration.id
+      ) {
+        exported.add(declaration.id.name);
+      } else if (
+        declaration.type === 'TSModuleDeclaration' &&
+        !declaration.declare &&
+        declaration.id.type === 'Identifier' &&
+        declaration.body?.type === 'TSModuleBlock' &&
+        hasRuntimeNamespaceValue(declaration.body.body)
+      ) {
+        exported.add(declaration.id.name);
+      } else if (
+        declaration.type === 'TSImportEqualsDeclaration' &&
+        declaration.importKind !== 'type'
       ) {
         exported.add(declaration.id.name);
       }

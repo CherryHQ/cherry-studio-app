@@ -1,13 +1,21 @@
+const { isBuiltin } = require('node:module');
 const path = require('node:path');
 const { ResolverFactory } = require('oxc-resolver');
 
 const resolverCache = new Map();
 
+const TS_EXTENSION_ALIAS = {
+  '.js': ['.ts', '.tsx', '.d.ts', '.js'],
+  '.jsx': ['.tsx', '.d.ts', '.jsx'],
+  '.mjs': ['.mts', '.d.mts', '.mjs'],
+  '.cjs': ['.cts', '.d.cts', '.cjs'],
+};
+
 function getResolver(resolveRoot) {
   let resolver = resolverCache.get(resolveRoot);
   if (!resolver) {
     resolver = new ResolverFactory({
-      conditionNames: ['react-native', 'import', 'require', 'default'],
+      conditionNames: ['react-native', 'node', 'import', 'require', 'default'],
       extensions: [
         '.ios.ts',
         '.ios.tsx',
@@ -18,12 +26,15 @@ function getResolver(resolveRoot) {
         '.ts',
         '.tsx',
         '.d.ts',
+        '.mts',
+        '.cts',
         '.mjs',
         '.cjs',
         '.js',
         '.jsx',
         '.json',
       ],
+      extensionAlias: TS_EXTENSION_ALIAS,
       tsconfig: { configFile: path.join(resolveRoot, 'tsconfig.json') },
     });
     resolverCache.set(resolveRoot, resolver);
@@ -91,6 +102,12 @@ function createModuleLoadVisitors(onModuleLoad) {
       const value = staticString(node.source);
       if (value !== undefined) onModuleLoad(node, value);
     },
+    TSImportEqualsDeclaration(node) {
+      if (node.moduleReference?.type === 'TSExternalModuleReference') {
+        const value = staticString(node.moduleReference.expression);
+        if (value !== undefined) onModuleLoad(node, value);
+      }
+    },
     CallExpression(node) {
       if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
       const value = staticString(node.arguments[0]);
@@ -138,6 +155,50 @@ module.exports = {
             context.report({
               node,
               message: 'Use @/assets/... instead of traversing parent directories to load assets.',
+            });
+          }
+        });
+      },
+    },
+    'no-unresolved': {
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: {
+              basePath: { type: 'string' },
+              resolveRoot: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
+        ],
+      },
+      create(context) {
+        const option = context.options[0] ?? {};
+        const basePath = option.basePath ? path.resolve(option.basePath) : process.cwd();
+        const resolveRoot = option.resolveRoot ? path.resolve(option.resolveRoot) : basePath;
+        const filename = context.filename;
+        const relFile = toPosix(path.relative(basePath, filename));
+        const resolver = getResolver(resolveRoot);
+
+        function canResolve(specifier) {
+          if (!specifier || isBuiltin(specifier) || /^(?:https?|data|file):/.test(specifier)) {
+            return true;
+          }
+          if (resolver.sync(path.dirname(filename), specifier).path) return true;
+          if (resolveRoot !== basePath) {
+            const mirroredDir = path.dirname(path.join(resolveRoot, relFile));
+            if (resolver.sync(mirroredDir, specifier).path) return true;
+          }
+          return false;
+        }
+
+        return createModuleLoadVisitors((node, specifier) => {
+          if (!canResolve(specifier)) {
+            context.report({
+              node,
+              message: `Unable to resolve path to module '${specifier}'.`,
             });
           }
         });

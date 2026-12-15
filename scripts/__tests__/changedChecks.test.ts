@@ -256,14 +256,20 @@ describe('planChangedChecks', () => {
     });
   });
 
-  it('includes packages/ui/src source files in oxlintFiles while skipping ignored generated icons', () => {
+  it('includes packages/ui/src hand-written files in oxlintFiles while skipping ignored generated icons', () => {
     const plan = planChangedChecks([
       { path: 'packages/ui/src/components/button/button.tsx', exists: true },
+      { path: 'packages/ui/src/icons-webp/provider-aliases.ts', exists: true },
+      { path: 'packages/design-tokens/scripts/theme-contract.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
     ]);
 
     expect(plan.lint.mode).toBe('incremental');
-    expect(plan.lint.oxlintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
+    expect(plan.lint.oxlintFiles).toEqual([
+      'packages/design-tokens/scripts/theme-contract.ts',
+      'packages/ui/src/components/button/button.tsx',
+      'packages/ui/src/icons-webp/provider-aliases.ts',
+    ]);
   });
 
   it('maps specific patches to their guard suites without triggering full tests', () => {

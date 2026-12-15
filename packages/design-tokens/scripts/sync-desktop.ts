@@ -138,8 +138,17 @@ function staticStringValue(node: Expression | null | undefined): string | undefi
   return undefined;
 }
 
+function parseStrict(sourcePath: string, source: string) {
+  const result = parseSync(sourcePath, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`[design-sync] failed to parse ${sourcePath}: ${details}`);
+  }
+  return result.program;
+}
+
 function extractInitializer(source: string, variableName: string): string {
-  const { program } = parseSync('registry.ts', source);
+  const program = parseStrict('registry.ts', source);
 
   for (const statement of program.body) {
     const declaration =
@@ -178,7 +187,7 @@ export const PROVIDER_ID_ALIASES: Readonly<Record<string, string>> = ${aliases};
 }
 
 function extractJoinedDataUri(source: string, sourcePath: string): string {
-  const { program } = parseSync(sourcePath, source);
+  const program = parseStrict(sourcePath, source);
 
   for (const statement of program.body) {
     const declaration =
@@ -211,7 +220,7 @@ function extractJoinedDataUri(source: string, sourcePath: string): string {
 }
 
 function assertRadeonCloudVisualContract(source: string, sourcePath: string): void {
-  const { program } = parseSync(sourcePath, source);
+  const program = parseStrict(sourcePath, source);
   const tags = new Map<string, Map<string, string>>();
 
   new Visitor({

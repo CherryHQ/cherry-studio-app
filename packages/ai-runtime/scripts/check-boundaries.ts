@@ -3,7 +3,7 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { parseSync, Visitor } from 'oxc-parser';
+import { parseSync, type Program, Visitor } from 'oxc-parser';
 
 const DEFAULT_PACKAGE_ROOT = path.resolve(__dirname, '..');
 const FORBIDDEN_PREFIXES = ['@/', '@shared', '@logger'] as const;
@@ -26,8 +26,16 @@ async function sourceFiles(directory: string): Promise<string[]> {
   return files.flat().sort();
 }
 
-function importedSpecifiers(source: string, file: string): string[] {
-  const { program } = parseSync(file, source);
+function parseStrict(file: string, source: string): Program {
+  const result = parseSync(file, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`Failed to parse ${file}: ${details}`);
+  }
+  return result.program;
+}
+
+function importedSpecifiers(program: Program): string[] {
   const imports: string[] = [];
   for (const node of program.body) {
     if (
@@ -42,8 +50,7 @@ function importedSpecifiers(source: string, file: string): string[] {
   return imports;
 }
 
-function referencedForbiddenGlobals(source: string, file: string): string[] {
-  const { program } = parseSync(file, source);
+function referencedForbiddenGlobals(program: Program): string[] {
   const globals = new Set<string>();
   new Visitor({
     Identifier(node) {
@@ -85,11 +92,12 @@ export async function collectBoundaryViolations(
   const sourceRoot = path.join(packageRoot, 'src');
   for (const file of await sourceFiles(sourceRoot)) {
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
     const relativeFile = path.relative(packageRoot, file);
-    for (const specifier of importedSpecifiers(source, file)) {
+    for (const specifier of importedSpecifiers(program)) {
       if (isForbiddenImport(specifier)) violations.push(`${relativeFile} -> ${specifier}`);
     }
-    for (const global of referencedForbiddenGlobals(source, file)) {
+    for (const global of referencedForbiddenGlobals(program)) {
       violations.push(`${relativeFile} -> global:${global}`);
     }
   }

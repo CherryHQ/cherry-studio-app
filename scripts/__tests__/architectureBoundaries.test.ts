@@ -371,6 +371,53 @@ const starReExportCase: readonly [string, string] = [
   "export * from './components/ChatInput/ChatInput';",
 ];
 
+const oxlintRegressionCases = {
+  importEqualsPi: [
+    'src/backend/ai/agent/runtime/probeImportEquals.ts',
+    "import type Pi = require('@earendil-works/pi-ai'); export type RuntimeApi = Pi.Api;",
+  ] as const,
+  tsExtensionAliasZone: [
+    'src/frontend/features/chat/probeExtAlias.ts',
+    "import type { NavTabId } from '@/frontend/appShell/navigationShell/navRouteManifest.js'; export type ProbeTab = NavTabId;",
+  ] as const,
+  conditionalHook: [
+    'src/frontend/hooks/useProbeHooks.tsx',
+    "import { useState } from 'react'; export function useProbe(enabled: boolean) { if (enabled) { return useState(0); } return null; }",
+  ] as const,
+  missingEffectDep: [
+    'src/frontend/hooks/useProbeDeps.tsx',
+    "import { useEffect } from 'react'; export function useProbe(count: number) { useEffect(() => { void count; }, []); }",
+  ] as const,
+  unresolvedAndUndefMjs: [
+    'src/backend/ai/agent/runtime/pi/__tests__/_probeUnresolved.mjs',
+    "import { missing } from '../doesNotExist.ts'; export const value = [missing, unknownGlobal];",
+  ] as const,
+  disableTodoRule: [
+    'scripts/probeDisableTodo.ts',
+    '/* oxlint-disable cherry/require-todo-issue-ref */\n// TODO: bypass\nexport const x = 1;',
+  ] as const,
+  blanketDisable: [
+    'scripts/probeBlanketDisable.ts',
+    '/* oxlint-disable */\n// TODO: bypass\nexport const x = 1;',
+  ] as const,
+  disableUiRule: [
+    'packages/ui/src/components/probeDisableUi.tsx',
+    '// oxlint-disable-next-line cherry-ui/no-numeric-border-radius\nexport const style = { borderRadius: 8 };',
+  ] as const,
+  handWrittenThemeContract: [
+    'packages/design-tokens/scripts/theme-contract.ts',
+    '// TODO: untracked reminder\nexport const contract = 1;',
+  ] as const,
+  handWrittenProviderAliases: [
+    'packages/ui/src/icons-webp/provider-aliases.ts',
+    '// TODO: untracked reminder\nexport const aliases = {};',
+  ] as const,
+  nodeScriptEnvAndToSorted: [
+    'scripts/probeNodeEnv.ts',
+    'export function read(key: string, items: string[]) { const { CI } = process.env; return [CI, process.env[key], items.toSorted()]; }',
+  ] as const,
+};
+
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cachedResults = new Map<string, LintDiagnostic[]>();
 
@@ -407,6 +454,7 @@ beforeAll(() => {
   for (const [f, s] of hapticsAllowedCases) register(f, s);
   for (const [f, s] of webBrowserForbiddenCases) register(f, s);
   for (const [f, s] of webBrowserAllowedCases) register(f, s);
+  for (const [f, s] of Object.values(oxlintRegressionCases)) register(f, s);
 
   cachedResults = lintFilesInWaves([...uniqueCases.values()]);
 });
@@ -621,5 +669,84 @@ describe('resolved architecture boundaries', () => {
         expect(webBrowserImportErrors(filePath, source)).toEqual([]);
       },
     );
+  });
+
+  describe('Oxlint parity & harness regressions', () => {
+    it('blocks import = require() bypassing Pi isolation', () => {
+      const [filePath, source] = oxlintRegressionCases.importEqualsPi;
+      expect(boundaryErrors(filePath, source)).not.toHaveLength(0);
+    });
+
+    it('resolves TypeScript .js extension aliases against private public-surface zones', () => {
+      const [filePath, source] = oxlintRegressionCases.tsExtensionAliasZone;
+      expect(boundaryErrors(filePath, source)).toContainEqual(
+        expect.objectContaining({
+          ruleId: 'cherry-boundaries/no-restricted-paths',
+          severity: 'error',
+        }),
+      );
+    });
+
+    it('enforces react-hooks/rules-of-hooks as error and react-hooks/exhaustive-deps as warning', () => {
+      const [hookFile, hookSrc] = oxlintRegressionCases.conditionalHook;
+      expect(lintMessages(hookFile, hookSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'react-hooks/rules-of-hooks', severity: 'error' }),
+      );
+      const [depFile, depSrc] = oxlintRegressionCases.missingEffectDep;
+      expect(lintMessages(depFile, depSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'react-hooks/exhaustive-deps', severity: 'warning' }),
+      );
+    });
+
+    it('flags unresolved modules and undefined globals in JavaScript fixtures', () => {
+      const [filePath, source] = oxlintRegressionCases.unresolvedAndUndefMjs;
+      const diagnostics = lintMessages(filePath, source);
+      expect(diagnostics).toContainEqual(
+        expect.objectContaining({ ruleId: 'cherry-boundaries/no-unresolved', severity: 'error' }),
+      );
+      expect(diagnostics).toContainEqual(
+        expect.objectContaining({ ruleId: 'no-undef', severity: 'error' }),
+      );
+    });
+
+    it('blocks inline suppression of mandatory TODO and CherryUI rules', () => {
+      const [todoFile, todoSrc] = oxlintRegressionCases.disableTodoRule;
+      expect(lintMessages(todoFile, todoSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'cherry/no-disable-mandatory-rules', severity: 'error' }),
+      );
+      const [blanketFile, blanketSrc] = oxlintRegressionCases.blanketDisable;
+      expect(lintMessages(blanketFile, blanketSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'unicorn/no-abusive-eslint-disable', severity: 'error' }),
+      );
+      const [uiFile, uiSrc] = oxlintRegressionCases.disableUiRule;
+      expect(lintMessages(uiFile, uiSrc)).toContainEqual(
+        expect.objectContaining({ ruleId: 'cherry/no-disable-mandatory-rules', severity: 'error' }),
+      );
+    });
+
+    it('still scans hand-written theme-contract.ts and icons-webp alias files', () => {
+      for (const [filePath, source] of [
+        oxlintRegressionCases.handWrittenThemeContract,
+        oxlintRegressionCases.handWrittenProviderAliases,
+      ]) {
+        expect(lintMessages(filePath, source)).toContainEqual(
+          expect.objectContaining({ ruleId: 'cherry/require-todo-issue-ref', severity: 'error' }),
+        );
+      }
+    });
+
+    it('scopes Expo env and Hermes toSorted rules away from pure Node scripts', () => {
+      const [filePath, source] = oxlintRegressionCases.nodeScriptEnvAndToSorted;
+      const diagnostics = lintMessages(filePath, source).filter(
+        ({ ruleId }) => ruleId.startsWith('expo/') || ruleId === 'no-restricted-properties',
+      );
+      expect(diagnostics).toEqual([]);
+    });
+
+    it('rejects fatal parse errors in testHarness instead of returning empty diagnostics', () => {
+      expect(() =>
+        lintSingleFile('src/frontend/components/BrokenSyntax.tsx', 'export const x = ;'),
+      ).toThrow(/fatal\/parse/i);
+    });
   });
 });

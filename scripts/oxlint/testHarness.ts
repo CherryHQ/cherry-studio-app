@@ -20,8 +20,21 @@ export interface SingleRuleOptions {
 }
 
 const repoRoot = path.resolve(__dirname, '../..');
-const oxlintBin = path.join(repoRoot, 'node_modules/.bin/oxlint');
 const rootConfigUrl = pathToFileURL(path.join(repoRoot, 'oxlint.config.mts')).href;
+
+function resolveOxlintEntry(): string {
+  const pkgJsonPath = require.resolve('oxlint/package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as {
+    bin?: string | Record<string, string>;
+  };
+  const relativeBin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.oxlint;
+  if (!relativeBin) {
+    throw new Error(`Could not locate oxlint bin entry in ${pkgJsonPath}`);
+  }
+  return path.resolve(path.dirname(pkgJsonPath), relativeBin);
+}
+
+const oxlintEntry = resolveOxlintEntry();
 
 function toPosix(filePath: string): string {
   return filePath.split(path.sep).join('/');
@@ -95,12 +108,24 @@ export default createOxlintConfig({
       targets.push(fullPath);
     }
 
-    const result = spawnSync(oxlintBin, ['-c', configPath, '--format=json', ...targets], {
-      cwd: tmpDir,
-      encoding: 'utf8',
-    });
+    const result = spawnSync(
+      process.execPath,
+      [oxlintEntry, '-c', configPath, '--format=json', ...targets],
+      {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      },
+    );
 
     if (result.error) throw result.error;
+    if (result.signal) {
+      throw new Error(`oxlint terminated by signal ${result.signal}: ${result.stderr}`);
+    }
+    if (result.status !== 0 && result.status !== 1) {
+      throw new Error(
+        `oxlint failed with unexpected exit code ${result.status}: ${result.stderr || result.stdout}`,
+      );
+    }
     if (!result.stdout.trim()) {
       throw new Error(`oxlint produced empty output (exit ${result.status}): ${result.stderr}`);
     }
@@ -114,30 +139,50 @@ export default createOxlintConfig({
         filename?: string;
         labels?: Array<{ span?: { line?: number; column?: number } }>;
       }>;
+      number_of_files?: number;
     };
+
+    if (!Array.isArray(parsed.diagnostics)) {
+      throw new Error(`oxlint JSON output missing diagnostics array: ${result.stdout}`);
+    }
+    if (parsed.number_of_files !== targets.length) {
+      throw new Error(
+        `oxlint linted ${parsed.number_of_files ?? 'unknown'} file(s), expected ${targets.length}. Files may have been skipped by ignorePatterns.`,
+      );
+    }
 
     const grouped = new Map<string, LintDiagnostic[]>();
     for (const key of Object.keys(files)) {
       grouped.set(normalizeCasePath(key), []);
     }
 
-    for (const diagnostic of parsed.diagnostics ?? []) {
+    for (const diagnostic of parsed.diagnostics) {
       const filename = diagnostic.filename
         ? toPosix(path.relative(tmpDir, path.resolve(tmpDir, diagnostic.filename)))
         : '';
       const rawMessage = diagnostic.message ?? '';
+      const ruleId = normalizeRuleId(diagnostic.code);
+      if (!ruleId) {
+        throw new Error(
+          `oxlint reported a fatal/parse diagnostic in ${filename || '<unknown>'}: ${rawMessage}`,
+        );
+      }
+      const list = grouped.get(filename);
+      if (!list) {
+        throw new Error(
+          `oxlint diagnostic referenced unexpected file "${filename || '<empty>'}" (${ruleId}: ${rawMessage})`,
+        );
+      }
       const help = diagnostic.help;
       const combinedMessage = help ? `${rawMessage} ${help}`.trim() : rawMessage;
-      const list = grouped.get(filename) ?? [];
       list.push({
-        ruleId: normalizeRuleId(diagnostic.code),
+        ruleId,
         message: combinedMessage,
         ...(help ? { help } : {}),
         severity: diagnostic.severity ?? 'error',
         line: diagnostic.labels?.[0]?.span?.line ?? 0,
         column: diagnostic.labels?.[0]?.span?.column ?? 0,
       });
-      grouped.set(filename, list);
     }
 
     return grouped;

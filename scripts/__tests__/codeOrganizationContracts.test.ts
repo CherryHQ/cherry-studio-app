@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseSync, type TSType } from 'oxc-parser';
+import { type Expression, parseSync, type TSType, Visitor } from 'oxc-parser';
 import { ResolverFactory } from 'oxc-resolver';
 
 const root = path.resolve(__dirname, '../..');
@@ -61,6 +61,25 @@ const frozenUniversalFiles = new Set([
   'utils/url.ts',
 ]);
 
+function parseStrict(file: string, source: string) {
+  const result = parseSync(file, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`Failed to parse ${file}: ${details}`);
+  }
+  return result;
+}
+
+function staticStringValue(node: Expression | null | undefined): string | undefined {
+  if (!node) return undefined;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    const cooked = node.quasis[0]?.value.cooked;
+    return typeof cooked === 'string' ? cooked : undefined;
+  }
+  return undefined;
+}
+
 describe('code organization contracts', () => {
   it('uses direct imports inside a module instead of importing its own index.ts', () => {
     const resolver = new ResolverFactory({
@@ -74,23 +93,52 @@ describe('code organization contracts', () => {
         '.native.tsx',
         '.ts',
         '.tsx',
+        '.d.ts',
+        '.mts',
+        '.cts',
+        '.mjs',
+        '.cjs',
         '.js',
         '.jsx',
         '.json',
       ],
+      extensionAlias: {
+        '.js': ['.ts', '.tsx', '.d.ts', '.js'],
+        '.jsx': ['.tsx', '.d.ts', '.jsx'],
+        '.mjs': ['.mts', '.d.mts', '.mjs'],
+        '.cjs': ['.cts', '.d.cts', '.cjs'],
+      },
       tsconfig: { configFile: path.join(root, 'tsconfig.json') },
     });
     const selfBarrelImports: string[] = [];
 
     for (const file of productionFiles(srcRoot, /\.tsx?$/)) {
       const source = fs.readFileSync(file, 'utf8');
-      const { module } = parseSync(file, source);
+      const { program, module } = parseStrict(file, source);
       const specifiers = [
         ...module.staticImports.map((entry) => entry.moduleRequest.value),
         ...module.staticExports.flatMap((entry) =>
           entry.entries.flatMap((item) => (item.moduleRequest ? [item.moduleRequest.value] : [])),
         ),
       ];
+      new Visitor({
+        ImportExpression(node) {
+          const value = staticStringValue(node.source);
+          if (value !== undefined) specifiers.push(value);
+        },
+        TSImportEqualsDeclaration(node) {
+          if (node.moduleReference.type === 'TSExternalModuleReference') {
+            specifiers.push(node.moduleReference.expression.value);
+          }
+        },
+        CallExpression(node) {
+          if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
+          const [argument] = node.arguments;
+          if (!argument || argument.type === 'SpreadElement') return;
+          const value = staticStringValue(argument);
+          if (value !== undefined) specifiers.push(value);
+        },
+      }).visit(program);
       for (const specifier of new Set(specifiers)) {
         if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) continue;
         const target = resolver.sync(path.dirname(file), specifier).path;
@@ -112,7 +160,7 @@ describe('code organization contracts', () => {
 
     for (const file of productionFiles(schemaRoot, /\.ts$/)) {
       const source = fs.readFileSync(file, 'utf8');
-      const { program } = parseSync(file, source);
+      const { program } = parseStrict(file, source);
       const exportedTypes = new Map<string, TSType>();
       const exportedVariables = [];
 

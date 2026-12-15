@@ -496,9 +496,10 @@ export function createOxlintConfig(options?: {
       'patches/**',
       'dist/**',
       'web-build/**',
-      'packages/design-tokens/scripts/theme-contract.ts',
       'packages/design-tokens/src/styles/**',
-      'packages/ui/src/icons-webp/**',
+      'packages/ui/src/icons-webp/general/**',
+      'packages/ui/src/icons-webp/models/**',
+      'packages/ui/src/icons-webp/providers/**',
       'packages/ui/src/icons/desktop-routing.ts',
       'src/types/uniwind-types.d.ts',
     ],
@@ -511,24 +512,105 @@ export function createOxlintConfig(options?: {
       'eslint/no-underscore-dangle': 'off',
       'eslint/no-shadow': 'off',
       'import/no-unassigned-import': 'off',
-      'react-hooks/exhaustive-deps': 'off',
       'unicorn/no-useless-spread': 'off',
       'unicorn/no-new-array': 'off',
       'eslint/no-control-regex': 'off',
       'unicorn/no-useless-fallback-in-spread': 'warn',
+      'unicorn/no-abusive-eslint-disable': 'error',
       // Reanimated SharedValue.value mutation is idiomatic inside worklets and gesture callbacks.
       'react/immutability': 'off',
       'react/exhaustive-effect-dependencies': 'off',
       'react/capitalized-calls': 'off',
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      'react/display-name': 'error',
+      'react/no-unescaped-entities': 'error',
+      'react/require-render-return': 'error',
+      'react/jsx-no-comment-textnodes': 'error',
+      'react/no-unknown-property': 'warn',
+      'import/export': 'error',
+      eqeqeq: ['warn', 'smart'],
+      'unicode-bom': 'warn',
+      'typescript/no-empty-object-type': 'warn',
+      'typescript/consistent-type-assertions': ['warn', { assertionStyle: 'as' }],
+      'no-unused-expressions': [
+        'error',
+        {
+          enforceForJSX: true,
+          allowShortCircuit: true,
+          allowTernary: true,
+          allowTaggedTemplates: true,
+        },
+      ],
       'no-var': 'error',
       'cherry/require-todo-issue-ref': 'error',
-      'expo/use-dom-exports': 'error',
-      'expo/no-env-var-destructuring': 'error',
-      'expo/no-dynamic-env-var': 'error',
-      // Jest runs on Node, which has toSorted, but the app's Hermes engine does not.
-      'no-restricted-properties': ['error', toSortedRestriction],
+      'cherry/no-disable-mandatory-rules': [
+        'error',
+        {
+          rules: ['cherry/require-todo-issue-ref', 'cherry/no-disable-mandatory-rules'],
+        },
+      ],
     },
     overrides: [
+      {
+        files: [
+          'src/**/*.{js,jsx,ts,tsx}',
+          'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+          'packages/universal/src/**/*.{js,jsx,ts,tsx}',
+        ],
+        rules: {
+          'import/first': 'warn',
+          'import/no-duplicates': 'warn',
+          'typescript/array-type': ['warn', { default: 'array' }],
+        },
+      },
+      {
+        files: ['src/**/*.{js,jsx,ts,tsx}', 'packages/ui/src/**/*.{js,jsx,ts,tsx}'],
+        rules: {
+          'expo/use-dom-exports': 'error',
+          'expo/no-env-var-destructuring': 'error',
+          'expo/no-dynamic-env-var': 'error',
+        },
+      },
+      {
+        // Jest runs on Node, which has toSorted, but the app's Hermes engine does not.
+        files: [
+          'src/**/*.{js,jsx,ts,tsx}',
+          'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+          'packages/universal/src/**/*.{js,jsx,ts,tsx}',
+          'packages/ai-runtime/src/**/*.{js,jsx,ts,tsx}',
+        ],
+        rules: {
+          'no-restricted-properties': ['error', toSortedRestriction],
+        },
+      },
+      {
+        files: [
+          'src/**/*.{js,jsx,mjs,cjs}',
+          'packages/ui/src/**/*.{js,jsx,mjs,cjs}',
+          'packages/universal/src/**/*.{js,jsx,mjs,cjs}',
+        ],
+        env: { browser: true, node: true, es2024: true, jest: true },
+        globals: { __DEV__: 'readonly' },
+        rules: {
+          'no-undef': 'error',
+          'no-redeclare': ['warn', { builtinGlobals: false }],
+          'cherry-boundaries/no-unresolved': ['error', { basePath: projectRoot, resolveRoot }],
+        },
+      },
+      {
+        files: ['packages/ui/src/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories/**'],
+        rules: {
+          'cherry/no-disable-mandatory-rules': [
+            'error',
+            {
+              rules: ['cherry/require-todo-issue-ref', 'cherry/no-disable-mandatory-rules'],
+              prefixes: ['cherry-ui/', 'cherry-motion/', 'cherry-reanimated/', 'cherry-haptics/'],
+            },
+          ],
+        },
+      },
       {
         files: ['**/*.stories.tsx'],
         rules: {
@@ -557,13 +639,18 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['**/__tests__/**', '**/*.test.ts', '**/*.test.tsx'],
+        files: ['**/__tests__/**', '**/*.test.ts', '**/*.test.tsx', 'jest.setup.ts'],
         rules: {
           'eslint/no-unsafe-optional-chaining': 'off',
+          'react/display-name': 'off',
         },
       },
       {
-        files: ['src/**/*.{ts,tsx}'],
+        files: [
+          'src/**/*.{ts,tsx}',
+          'packages/ui/src/**/*.{ts,tsx}',
+          'packages/universal/src/**/*.{ts,tsx}',
+        ],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {
           'typescript/no-require-imports': [
