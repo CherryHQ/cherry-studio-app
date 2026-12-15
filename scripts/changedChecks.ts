@@ -433,6 +433,14 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
   },
   {
+    description: 'Frozen universal production modules',
+    matches: (filePath) =>
+      filePath.startsWith('packages/universal/src/') &&
+      TSX_OR_TS_RE.test(filePath) &&
+      !isTestPath(filePath),
+    tests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
+  },
+  {
     description: 'database migrations',
     matches: (filePath) => filePath.startsWith('migrations/'),
     tests: [
