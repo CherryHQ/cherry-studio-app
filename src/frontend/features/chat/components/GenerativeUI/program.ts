@@ -23,37 +23,59 @@ export type Field = {
   accepts: (value: unknown) => value is FieldValue;
 };
 
+type ResolvedNode = { node: ASTNode; depth: number };
+type Resolver = (node: ASTNode, depth: number) => ResolvedNode;
+const identity: Resolver = (node, depth) => ({ node, depth });
+
 function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('Unsupported OpenUI program');
 }
 
-function label(node: ASTNode) {
+function label(node: ASTNode, resolve: Resolver = identity, depth = 0) {
+  const { node: resolved } = resolve(node, depth);
   check(
-    node.k === 'Str' && node.v.trim() && node.v.length <= 120 && !/[\u0000-\u001f]/u.test(node.v),
+    resolved.k === 'Str' &&
+      resolved.v.trim() &&
+      resolved.v.length <= 120 &&
+      !/[\u0000-\u001f]/u.test(resolved.v),
   );
-  return node.v;
+  return resolved.v;
 }
 
-function number(node: ASTNode) {
-  check(node.k === 'Num' && Number.isInteger(node.v) && node.v >= 0 && node.v <= 1_000_000);
-  return node.v;
+function number(node: ASTNode, resolve: Resolver = identity, depth = 0) {
+  const { node: resolved } = resolve(node, depth);
+  check(
+    resolved.k === 'Num' &&
+      Number.isInteger(resolved.v) &&
+      resolved.v >= 0 &&
+      resolved.v <= 1_000_000,
+  );
+  return resolved.v;
 }
 
-function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>): Field {
+function field(
+  name: string,
+  args: ASTNode[],
+  declarations: Map<string, ASTNode>,
+  resolve: Resolver,
+  depth: number,
+): Field {
   const [title, binding, lower, upper] = args;
   check(binding.k === 'StateRef');
   const key = binding.n;
   const node = declarations.get(key);
   check(node);
-  const base = { key, label: label(title) };
+  const base = { key, label: label(title, resolve, depth) };
   if (name === 'TextField') {
     check(node.k === 'Str' && node.v.length <= 512);
     if (lower) {
-      check(lower.k === 'Obj');
+      const resolved = resolve(lower, depth);
+      check(resolved.node.k === 'Obj');
       const rules = Object.fromEntries(
-        lower.entries.map(([key, arg]) => {
-          check(arg.k === 'Bool' || arg.k === 'Num');
-          return [key, arg.v];
+        resolved.node.entries.map(([key, arg]) => {
+          const entry = resolve(arg, resolved.depth + 1).node;
+          check(entry.k === 'Bool' || entry.k === 'Num');
+          return [key, entry.v];
         }),
       );
       cardComponents.TextField.props.shape.rules.parse(rules);
@@ -69,8 +91,8 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
     return { ...base, initial: node.v, accepts: (v): v is boolean => typeof v === 'boolean' };
   }
   if (name === 'Slider' || name === 'Input') {
-    const min = number(lower);
-    const max = number(upper);
+    const min = number(lower, resolve, depth);
+    const max = number(upper, resolve, depth);
     check(min < max);
     return {
       ...base,
@@ -79,8 +101,15 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
         typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max,
     };
   }
-  check(lower.k === 'Arr' && lower.els.length >= 2 && lower.els.length <= 8);
-  const options = lower.els.map(label);
+  const resolvedOptions = resolve(lower, depth);
+  check(
+    resolvedOptions.node.k === 'Arr' &&
+      resolvedOptions.node.els.length >= 2 &&
+      resolvedOptions.node.els.length <= 8,
+  );
+  const options = resolvedOptions.node.els.map((option) =>
+    label(option, resolve, resolvedOptions.depth + 1),
+  );
   check(new Set(options).size === options.length);
   const index = (v: unknown): v is number =>
     typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < options.length;
@@ -89,7 +118,7 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
     return {
       ...base,
       options,
-      initial: node.els.map(number),
+      initial: node.els.map((item) => number(item)),
       accepts: (v): v is number[] =>
         Array.isArray(v) &&
         v.length <= options.length &&
@@ -175,44 +204,96 @@ export function readProgram(source: string, streaming = false) {
     }
     const root = declarations.get('root');
     check(root?.k === 'Comp' && root.name === 'Card');
+    type CachedValidation = { cost: number; maxDepth: number };
     const fields = new Map<string, Field>();
     const used = new Set(['root']);
-    let budget = 384;
+    const active = new Set(['root']);
+    const validatedData = new Map<string, CachedValidation>();
+    const validatedActions = new Map<string, CachedValidation>();
+    const validatedState = new Set<string>();
+    const seenTools = new Set<ASTNode>();
+    let budget = 768;
+    let oneTimeBudget = 0;
     let components = 0;
     let hasContinuation = false;
-    let tools = 0;
+    let cardTitle = '';
+
+    function resolve(node: ASTNode, depth: number): ResolvedNode {
+      const seen = new Set<string>();
+      let current = node;
+      let currentDepth = depth;
+      while (current.k === 'Ref') {
+        currentDepth += 1;
+        check(
+          --budget >= 0 && currentDepth <= 18 && !seen.has(current.n) && !active.has(current.n),
+        );
+        seen.add(current.n);
+        const target = declarations.get(current.n);
+        check(target);
+        used.add(current.n);
+        current = target;
+      }
+      return { node: current, depth: currentDepth };
+    }
 
     function reference(
       id: string,
       depth: number,
       kind: 'component' | 'data' | 'action',
       iterator?: string,
-    ) {
-      if (id === iterator) return;
+    ): number {
+      if (id === iterator) return depth;
       const target = declarations.get(id);
       if (streaming && !target && kind === 'component') {
         check(/^[a-zA-Z]\w{0,39}$/.test(id) && !(id in Object.prototype));
-        return;
+        return depth;
       }
-      check(target);
+      check(target && !active.has(id));
       used.add(id);
-      visit(target, depth + 1, kind, iterator);
+      const cached =
+        kind === 'data'
+          ? validatedData.get(id)
+          : kind === 'action'
+            ? (validatedData.get(id) ?? validatedActions.get(id))
+            : undefined;
+      if (cached) {
+        budget -= cached.cost;
+        const reached = depth + 1 + cached.maxDepth;
+        check(budget >= 0 && reached <= 18);
+        return reached;
+      }
+      const budgetBefore = budget;
+      const oneTimeBefore = oneTimeBudget;
+      active.add(id);
+      const reached = visit(target, depth + 1, kind, iterator);
+      active.delete(id);
+      if (!iterator) {
+        const entry = {
+          cost: budgetBefore - budget - (oneTimeBudget - oneTimeBefore),
+          maxDepth: reached - (depth + 1),
+        };
+        if (kind === 'data') validatedData.set(id, entry);
+        else if (kind === 'action') validatedActions.set(id, entry);
+      }
+      return reached;
     }
     function visit(
       node: ASTNode,
       depth: number,
       kind: 'component' | 'data' | 'action',
       iterator?: string,
-    ): void {
+    ): number {
       check(--budget >= 0 && depth <= 18);
       if (node.k === 'Ref') return reference(node.n, depth, kind, iterator);
       const data = (child: ASTNode) => visit(child, depth + 1, 'data', iterator);
       if (kind === 'component') {
-        if (node.k === 'Null') return;
+        if (node.k === 'Null') return depth;
         if (node.k === 'Ternary') {
-          data(node.cond);
-          visit(node.then, depth + 1, kind, iterator);
-          return visit(node.else, depth + 1, kind, iterator);
+          return Math.max(
+            data(node.cond),
+            visit(node.then, depth + 1, kind, iterator),
+            visit(node.else, depth + 1, kind, iterator),
+          );
         }
         check(node.k === 'Comp');
         const { name, args } = node;
@@ -220,29 +301,65 @@ export function readProgram(source: string, streaming = false) {
           check(
             !iterator && args.length === 3 && args[1].k === 'Str' && !declarations.has(args[1].v),
           );
-          data(args[0]);
-          return visit(args[2], depth + 1, kind, label(args[1]));
+          return Math.max(data(args[0]), visit(args[2], depth + 1, kind, label(args[1])));
         }
         check(++components <= 24 && Object.hasOwn(cardComponents, name));
         const shape = cardComponents[name as GenerativeComponent].props.shape;
         const props = Object.values(shape);
         check(args.length <= props.length && props.slice(args.length).every((p) => p.isOptional()));
         if (name === 'Card' || name === 'Row' || name === 'Stack') {
-          if (name === 'Card') check(depth === 0 && label(args[0]));
+          if (name === 'Card') {
+            check(depth === 0);
+            cardTitle = label(args[0], resolve, depth + 1);
+          }
           const children = args[args.length - 1];
-          if (children.k === 'Ref' || (children.k === 'Comp' && children.name === 'Each'))
+          if (children.k === 'Comp' && children.name === 'Each')
             return visit(children, depth + 1, kind, iterator);
+          if (children.k === 'Ref') {
+            const refs: string[] = [];
+            let current: ASTNode = children;
+            while (current.k === 'Ref') {
+              check(--budget >= 0 && !refs.includes(current.n) && !active.has(current.n));
+              const target = declarations.get(current.n);
+              if (streaming && !target)
+                return reference(current.n, depth + refs.length, kind, iterator);
+              check(target);
+              refs.push(current.n);
+              check(depth + refs.length <= 18);
+              used.add(current.n);
+              current = target;
+            }
+            const nextDepth = depth + refs.length + 1;
+            for (const ref of refs) active.add(ref);
+            let maxDepth = depth + refs.length;
+            if (current.k === 'Arr') {
+              check(current.els.length && current.els.length <= 12);
+              for (const child of current.els)
+                maxDepth = Math.max(maxDepth, visit(child, nextDepth, kind, iterator));
+            } else {
+              maxDepth = Math.max(maxDepth, visit(current, nextDepth, kind, iterator));
+            }
+            for (const ref of refs) active.delete(ref);
+            return maxDepth;
+          }
           check(children.k === 'Arr' && children.els.length && children.els.length <= 12);
-          for (const child of children.els) visit(child, depth + 1, kind, iterator);
-        } else if (name === 'Button') {
-          data(args[0]);
+          let maxDepth = depth;
+          for (const child of children.els)
+            maxDepth = Math.max(maxDepth, visit(child, depth + 1, kind, iterator));
+          return maxDepth;
+        }
+        if (name === 'Button') {
+          let maxDepth = data(args[0]);
           if (!args[1]) hasContinuation = true;
           else {
             check(args[1].k === 'Comp' || args[1].k === 'Ref');
-            visit(args[1], depth + 1, 'action', iterator);
+            maxDepth = Math.max(maxDepth, visit(args[1], depth + 1, 'action', iterator));
           }
-          if (args[2]) cardComponents.Button.props.shape.variant.parse(label(args[2]));
-        } else if (name === 'BarChart' || name === 'LineChart') {
+          if (args[2])
+            cardComponents.Button.props.shape.variant.parse(label(args[2], resolve, depth + 1));
+          return maxDepth;
+        }
+        if (name === 'BarChart' || name === 'LineChart') {
           const [, labels, values] = args;
           if (labels.k === 'Arr' && values.k === 'Arr')
             check(
@@ -250,45 +367,68 @@ export function readProgram(source: string, streaming = false) {
                 labels.els.length <= 8 &&
                 labels.els.length === values.els.length,
             );
-          args.forEach(data);
-        } else if (name === 'Metric' || name === 'Text' || name === 'Badge') args.forEach(data);
-        else {
-          check(!iterator);
-          const input = field(name, args, declarations);
-          check(
-            input.accepts(input.initial) &&
-              !fields.has(input.key) &&
-              !(input.label in Object.prototype),
-          );
-          fields.set(input.key, input);
-          used.add(input.key);
+          return args.reduce((maxDepth, arg) => Math.max(maxDepth, data(arg)), depth);
         }
-        return;
+        if (name === 'Metric' || name === 'Text' || name === 'Badge') {
+          return args.reduce((maxDepth, arg) => Math.max(maxDepth, data(arg)), depth);
+        }
+        check(!iterator);
+        const input = field(name, args, declarations, resolve, depth + 1);
+        check(
+          input.accepts(input.initial) &&
+            !fields.has(input.key) &&
+            !(input.label in Object.prototype),
+        );
+        fields.set(input.key, input);
+        used.add(input.key);
+        return depth;
       }
       if (node.k === 'Comp' && (node.name === 'Query' || node.name === 'Mutation')) {
+        const firstVisit = !seenTools.has(node);
+        seenTools.add(node);
         const [tool, params, defaults, interval] = node.args;
-        check(++tools <= 8 && tool.k === 'Str' && params.k === 'Obj');
+        check(seenTools.size <= 8 && tool.k === 'Str' && params.k === 'Obj');
+        let maxDepth = depth;
+        const beforeTool = budget;
+        const beforeToolOneTime = oneTimeBudget;
         if (node.name === 'Query') {
           check(tool.v === 'usage' && defaults?.k === 'Obj' && node.args.length <= 4);
-          if (interval) check(number(interval) >= 30);
-          data(defaults);
+          if (interval) {
+            const resolved = resolve(interval, depth + 1);
+            check(number(resolved.node) >= 30);
+            maxDepth = Math.max(maxDepth, resolved.depth);
+          }
+          maxDepth = Math.max(maxDepth, data(defaults));
         } else check(tool.v === 'copyText' && node.args.length === 2);
-        data(params);
-        return;
+        maxDepth = Math.max(maxDepth, data(params));
+        // Query and Mutation compile to O(1) RuntimeRef handles in @openuidev/lang-core;
+        // their params/defaults are evaluated once by the tool store rather than re-expanded
+        // on every consumer reference.
+        if (firstVisit && !iterator) {
+          oneTimeBudget += beforeTool - budget - (oneTimeBudget - beforeToolOneTime);
+        }
+        return maxDepth;
       }
+      let maxDepth = depth;
       walkAST(node, (child) => {
         check(--budget >= 0);
         switch (child.k) {
           case 'Ref':
-            return reference(child.n, depth, kind, iterator);
+            maxDepth = Math.max(maxDepth, reference(child.n, depth, kind, iterator));
+            return;
           case 'StateRef': {
             const initial = declarations.get(child.n);
             check(initial);
-            walkAST(initial, (n) => {
-              check(--budget >= 0 && ['Num', 'Bool', 'Str', 'Arr', 'Obj', 'Null'].includes(n.k));
-              if (n.k === 'Arr') check(n.els.length <= 12);
-              if (n.k === 'Obj') check(n.entries.every(([k]) => !(k in Object.prototype)));
-            });
+            if (!validatedState.has(child.n)) {
+              const beforeState = budget;
+              walkAST(initial, (n) => {
+                check(--budget >= 0 && ['Num', 'Bool', 'Str', 'Arr', 'Obj', 'Null'].includes(n.k));
+                if (n.k === 'Arr') check(n.els.length <= 12);
+                if (n.k === 'Obj') check(n.entries.every(([k]) => !(k in Object.prototype)));
+              });
+              oneTimeBudget += beforeState - budget;
+              validatedState.add(child.n);
+            }
             used.add(child.n);
             return;
           }
@@ -314,6 +454,7 @@ export function readProgram(source: string, streaming = false) {
             return check(false);
         }
       });
+      return maxDepth;
     }
     visit(root, 0, 'component');
     check(new Set(Array.from(fields.values(), (f) => f.label)).size === fields.size);
@@ -329,7 +470,7 @@ export function readProgram(source: string, streaming = false) {
             .join('');
     return {
       ids: used,
-      title: label(root.args[0]),
+      title: cardTitle,
       fields: [...fields.values()],
       response,
       hasContinuation,

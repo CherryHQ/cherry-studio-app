@@ -12,6 +12,7 @@ import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { CardLoading } from '../../GenerativeUI/CardLoading';
 import type { CardHost } from '../../GenerativeUI/ContinueAnswer';
+import { getMessageTokenUsage } from '../utils/messageUsage';
 import { useAssistantMessageActions } from './AssistantMessageActionsProvider';
 
 const pending = <CardLoading />;
@@ -80,12 +81,16 @@ function NativeCard({
       },
       usage: (limit) =>
         messages
-          .flatMap((m) =>
-            m.role === 'assistant' && m.status === 'success' && m.usage?.totalTokens !== undefined
-              ? [m.usage.totalTokens]
-              : [],
-          )
-          .slice(-limit),
+          .filter((m) => m.role === 'assistant' && m.status === 'success')
+          .slice(-limit)
+          .flatMap((m) => {
+            const totalTokens =
+              getMessageTokenUsage(m.stats).totalTokens ??
+              (m.usage
+                ? getMessageTokenUsage({ totalTokens: m.usage.totalTokens }).totalTokens
+                : undefined);
+            return totalTokens !== undefined ? [totalTokens] : [];
+          }),
       previous: () => previousCard(messages, sessionId, messageId),
     }),
     [copyAssistantMessage, shareAssistantMessage, messages, sessionId, messageId],

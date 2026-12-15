@@ -23,8 +23,13 @@ function chart(name: 'LineChart' | 'BarChart') {
     ...cardComponents[name],
     component: function Chart({ props: { title, labels, values } }) {
       const [index, setIndex] = useState<number>();
-      if (!labels?.length || !values?.length || values.some((n) => n === undefined)) return null;
-      if (labels.length !== values.length) throw new Error('Invalid series');
+      if (
+        !labels?.length ||
+        !values?.length ||
+        labels.length !== values.length ||
+        values.some((n) => n === undefined)
+      )
+        return null;
       const points = labels.map((label, i) => ({
         key: String(i),
         label: String(label),
@@ -83,15 +88,13 @@ const content = {
     name: 'Text',
     ...cardComponents.Text,
     component: ({ props }) =>
-      props.text === undefined ? null : (
-        <Typography.Body>{value.parse(props.text)}</Typography.Body>
-      ),
+      props.text == null ? null : <Typography.Body>{value.parse(props.text)}</Typography.Body>,
   }),
   Badge: defineComponent({
     name: 'Badge',
     ...cardComponents.Badge,
     component: ({ props }) =>
-      props.text === undefined ? null : (
+      props.text == null ? null : (
         <Inline>
           <Chip.Tag>
             <Chip.Label>{value.parse(props.text)}</Chip.Label>
@@ -103,7 +106,7 @@ const content = {
     name: 'Metric',
     ...cardComponents.Metric,
     component: ({ props }) =>
-      props.value === undefined ? null : (
+      props.label == null || props.value == null ? null : (
         <ContentStack gap="tight">
           <Typography.Description>{props.label}</Typography.Description>
           <Typography.SubsectionTitle format="numeric">

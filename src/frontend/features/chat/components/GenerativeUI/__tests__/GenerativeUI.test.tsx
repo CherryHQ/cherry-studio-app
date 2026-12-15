@@ -825,3 +825,237 @@ test('one tap cannot combine two external actions', async () => {
   expect(send).not.toHaveBeenCalled();
   expect(host.share).not.toHaveBeenCalled();
 });
+
+test('reusing one Query across derived metrics, copy mutation, and refresh stays within tool limits', async () => {
+  const source = `root = Card("Token usage", [limitSlider, metricsRow, listStack, emptyHint, refreshBtn, copyBtn])
+$limit = 3
+usage = Query("usage", {limit: $limit}, {totals: []})
+limitSlider = Slider("Window", $limit, 1, 8)
+cnt = @Count(usage.totals)
+sumAll = @Sum(usage.totals)
+peakAll = cnt > 0 ? @Max(usage.totals) : 0
+avgAll = cnt > 0 ? @Round(sumAll / cnt) : 0
+mTotal = Metric("Total", sumAll)
+mAvg = Metric("Average", avgAll)
+mPeak = Metric("Peak", peakAll)
+metricsRow = Row([mTotal, mAvg, mPeak])
+listText = @Each(usage.totals, "t", Text("· " + t))
+listStack = Stack(listText)
+emptyHint = cnt == 0 ? Text("No data") : Text("Turns: " + cnt)
+copyStr = "Turns: " + cnt + ", total: " + sumAll + ", avg: " + avgAll
+copyRes = Mutation("copyText", {text: copyStr})
+copyBtn = Button("Copy summary", @Run(copyRes))
+refreshBtn = Button("Refresh", Action([@Run(usage)]), "secondary")`;
+  expect(readProgram(source)).not.toBeNull();
+  const { root, press } = await interactive(source);
+  expect(root.findAllByType('Result').map((node) => node.props.children)).toEqual([60, 20, 30]);
+  expect(root.findAllByType('Body').map((node) => node.props.children)).toContain('Turns: 3');
+  await press('common.copy');
+  expect(host.copy).toHaveBeenCalledWith('Turns: 3, total: 60, avg: 20');
+  await press('Refresh');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+});
+
+test('still rejects programs with more than 8 distinct tools, cyclic data, or actions used as data', () => {
+  const nineQueries = [
+    'root = Card("Too many", [Metric("Sum", ' +
+      Array.from({ length: 9 }, (_, i) => `@Sum(q${i}.totals)`).join(' + ') +
+      ')])',
+    ...Array.from({ length: 9 }, (_, i) => `q${i} = Query("usage", {limit: 1}, {totals: []})`),
+  ].join('\n');
+  expect(readProgram(nineQueries)).toBeNull();
+
+  expect(readProgram('root = Card("Cycle", [Metric("A", a)])\na = b + 1\nb = a + 1')).toBeNull();
+
+  expect(
+    readProgram(
+      'root = Card("Leak", [Button("Open", act), Text(act)])\nact = @OpenUrl("https://example.com")',
+    ),
+  ).toBeNull();
+});
+
+test('empty @First and @Last results do not crash a card before Query data loads', async () => {
+  const source = `root = Card("Latest", [Text("Summary"), Metric("Last", @Last(usage.totals)), Text(@First(usage.totals)), Badge(@Last(usage.totals))])
+usage = Query("usage", {limit: 3}, {totals: []})`;
+  host.usage.mockReturnValueOnce([]);
+  const empty = await interactive(source);
+  expect(empty.root.findAllByType('Body').map((node) => node.props.children)).toEqual(['Summary']);
+  expect(empty.root.findAllByType('Result')).toHaveLength(0);
+  act(() => renderer.unmount());
+
+  const { root } = await interactive(source);
+  expect(root.findByType('Result').props.children).toBe(30);
+  expect(root.findAllByType('Body').map((node) => node.props.children)).toEqual(['Summary', 10]);
+  expect(root.findByType('Label').props.children).toBe(30);
+});
+
+test('resolves constant declaration references passed to inputs and container children', async () => {
+  const source = `root = Card("Feedback", formItems)
+$name = ""
+$severity = 1
+sevOptions = ["Low", "Medium", "High"]
+nameRules = {required: true, maxLength: 30}
+sevLabel = sevOptions[$severity]
+nameField = TextField("Name", $name, nameRules)
+severityField = RadioGroup("Severity", $severity, sevOptions)
+submitBtn = Button("Submit", Action([@ToAssistant("Submit", {name: $name, severity: sevLabel})]), "primary")
+formItems = [nameField, severityField, submitBtn]`;
+  expect(readProgram(source)).not.toBeNull();
+  const { root, press } = await interactive(source);
+  act(() => root.findByType('Input').props.onChangeText('Alice'));
+  await press('Submit');
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('Severity = Medium'));
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('"severity":"Medium"'));
+});
+
+test('still rejects state references or cyclic references used as static input options', () => {
+  expect(
+    readProgram(
+      'root = Card("Bad", [RadioGroup("Pick", $pick, $opts)])\n$pick = 0\n$opts = ["A", "B"]',
+    ),
+  ).toBeNull();
+  expect(
+    readProgram('root = Card("Bad", [RadioGroup("Pick", $pick, opts)])\n$pick = 0\nopts = opts'),
+  ).toBeNull();
+});
+
+test('rejects shared data expressions whose expanded evaluation exceeds budget or depth', () => {
+  const exponentialDag = [
+    'root = Card("Cost", [Metric("Total", d10)])',
+    'd0 = 1',
+    'd1 = d0 + d0',
+    'd2 = d1 + d1',
+    'd3 = d2 + d2',
+    'd4 = d3 + d3',
+    'd5 = d4 + d4',
+    'd6 = d5 + d5',
+    'd7 = d6 + d6',
+    'd8 = d7 + d7',
+    'd9 = d8 + d8',
+    'd10 = d9 + d9',
+  ].join('\n');
+  expect(readProgram(exponentialDag)).toBeNull();
+
+  const deepChain = [
+    'root = Card("Deep", [Metric("Shallow", c0), Stack([Stack([Stack([Stack([Metric("Deep", c0)])])])])])',
+    'c0 = c1',
+    'c1 = c2',
+    'c2 = c3',
+    'c3 = c4',
+    'c4 = c5',
+    'c5 = c6',
+    'c6 = c7',
+    'c7 = c8',
+    'c8 = c9',
+    'c9 = c10',
+    'c10 = c11',
+    'c11 = c12',
+    'c12 = c13',
+    'c13 = c14',
+    'c14 = 1',
+  ].join('\n');
+  expect(readProgram(deepChain)).toBeNull();
+
+  // A Query referencing an @Each iterator variable must not pass when also referenced outside @Each.
+  const leakedIteratorTool = [
+    'root = Card("Leak", [Stack(@Each(rows, "item", Text(q.totals))), Metric("Out", @Count(q.totals))])',
+    'rows = [1]',
+    'q = Query("usage", {limit: item}, {totals: []})',
+  ].join('\n');
+  expect(readProgram(leakedIteratorTool)).toBeNull();
+
+  // Static title and container-children reference chains enforce the same 18-level depth cap.
+  const deepTitle = [
+    'root = Card(t1, [Text("OK")])',
+    ...Array.from({ length: 18 }, (_, i) => `t${i + 1} = t${i + 2}`),
+    't19 = "Title"',
+  ].join('\n');
+  expect(readProgram(deepTitle)).toBeNull();
+
+  const deepChildren = [
+    'root = Card("Depth", a1)',
+    ...Array.from({ length: 16 }, (_, i) => `a${i + 1} = a${i + 2}`),
+    'a17 = [Text("OK")]',
+  ].join('\n');
+  expect(readProgram(deepChildren)).toBeNull();
+
+  // Nested static refs in field options/rules accumulate depth across both hops.
+  const nestedSelectOptions = [
+    'root = Card("Nested", [Select("Pick", $p, o1)])',
+    '$p = 0',
+    ...Array.from({ length: 8 }, (_, i) => `o${i + 1} = o${i + 2}`),
+    'o9 = [l1, "B"]',
+    ...Array.from({ length: 8 }, (_, i) => `l${i + 1} = l${i + 2}`),
+    'l9 = "A"',
+  ].join('\n');
+  expect(readProgram(nestedSelectOptions)).toBeNull();
+
+  // Cached Query maxDepth includes its interval ref chain depth on deeper reuse.
+  const deepQueryInterval = [
+    'root = Card("Q", [Text(@Count(q.totals)), Stack([Text(@Count(q.totals))])])',
+    'q = Query("usage", {limit: 2}, {totals: []}, i1)',
+    ...Array.from({ length: 13 }, (_, i) => `i${i + 1} = i${i + 2}`),
+    'i14 = 30',
+  ].join('\n');
+  expect(readProgram(deepQueryInterval)).toBeNull();
+});
+
+test('does not double-charge budget for tools, @Each child references, or title references', () => {
+  // Real multi-consumer Query + Mutation dashboard (copyResult referenced across status + button).
+  const fullUsageDashboard = [
+    'root = Card(title, [limitSlider, totalMetric, avgMetric, peakMetric, roundsMetric, roundsRow, copyStatus, refreshBtn, copyBtn])',
+    'title = "Token Usage"',
+    '$limit = 5',
+    'usage = Query("usage", {limit: $limit}, {totals: []})',
+    'known = @Count(usage.totals)',
+    'limitSlider = Slider("Recent turns", $limit, 1, 8)',
+    'totalMetric = Metric("Total", @Sum(usage.totals))',
+    'avgMetric = Metric("Average", known > 0 ? @Round(@Avg(usage.totals), 1) : "—")',
+    'peakMetric = Metric("Peak", known > 0 ? @Max(usage.totals) : "—")',
+    'roundsMetric = Metric("Known", known)',
+    'roundsRow = Row(@Each(usage.totals, "t", Badge(t)))',
+    'copySummary = "Turns:" + known + " Total:" + @Sum(usage.totals) + " Avg:" + (known > 0 ? @Round(@Avg(usage.totals), 1) : 0) + " Peak:" + (known > 0 ? @Max(usage.totals) : 0)',
+    'copyResult = Mutation("copyText", {text: copySummary})',
+    'copyStatus = copyResult.status == "success" ? Text("Copied") : (copyResult.status == "error" ? Text("Failed") : Text(" "))',
+    'refreshBtn = Button("Refresh", @Run(usage), "secondary")',
+    'copyBtn = Button("Copy", @Run(copyResult), "primary")',
+  ].join('\n');
+  const parsedDashboard = readProgram(fullUsageDashboard);
+  expect(parsedDashboard).not.toBeNull();
+  expect(parsedDashboard?.title).toBe('Token Usage');
+
+  // Shared derived expression across 6-month chart + metrics fits within 768 budget while
+  // overflowing the 768 budget by one shared term still rejects.
+  const makeBudgetCard = (repeats: number) =>
+    [
+      'root = Card(title, [Stack(items), m1, m2, m3])',
+      'title = "Sales"',
+      'rows = [{amount: 10}, {amount: 20}]',
+      'base = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10',
+      `sum = ${Array.from({ length: repeats }, () => 'base').join(' + ')}`,
+      'm1 = Metric("M1", sum)',
+      'm2 = Metric("M2", sum)',
+      'm3 = Metric("M3", sum)',
+      'items = @Each(rows, "r", Text(@Round(r.amount)))',
+    ].join('\n');
+  let maxPassing = 0;
+  for (let r = 1; r <= 20; r++) {
+    if (readProgram(makeBudgetCard(r))) maxPassing = r;
+  }
+  expect(maxPassing).toBeGreaterThan(0);
+  expect(readProgram(makeBudgetCard(maxPassing))?.title).toBe('Sales');
+  expect(readProgram(makeBudgetCard(maxPassing + 1))).toBeNull();
+});
+
+test('hides a dynamic chart with mismatched query length instead of crashing the card', async () => {
+  host.usage.mockReturnValueOnce([1200, 1500]);
+  const { root } = await interactive(
+    'root = Card("Usage", [days, chart])\n$days = 2\ndays = Slider("Days", $days, 1, 3)\ndata = Query("usage", {limit: $days}, {totals: []})\nchart = BarChart("Tokens", ["A", "B", "C"], data.totals)',
+  );
+  expect(root.findAllByType('BarChart')).toHaveLength(0);
+  expect(root.findByType('Slider').props.value).toBe(2);
+
+  host.usage.mockReturnValueOnce([1200, 1500, 1800]);
+  await act(async () => root.findByType('Slider').props.onValueChange(3));
+  expect(root.findByType('BarChart').props.points).toHaveLength(3);
+});
