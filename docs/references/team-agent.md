@@ -35,7 +35,7 @@ Team conversations or grant access to Team execution.
 | Chat | Text, reasoning, tool progress and results (inline or deferred chunked reads for truncated tool inputs/outputs), `live` and `queued` entries, cancellation, failed runs, and web-view placeholders for images, files and artifacts |
 | Live updates | Incremental SSE events (`protocol=v2` with `after` cursor, plus v1 `snapshot` fallback) while the selected session runs; foreground/reentry reads the server again while preserving earlier pages when contiguous |
 | History pagination | Requests `?protocol=v2&before=...` pages on `loadOlder` when `before` cursor is returned |
-| Send | Text only, enterprise limit 16,000 UTF-16 code units; one submission per session at a time |
+| Send | Text only, enterprise limit 16,000 UTF-16 code units; one submission per session at a time. Sending clears the composer optimistically and shows the user bubble and pending assistant indicator immediately, handing off the created session and live observation handle without a loading cover, skipping the pre-send view fetch when session creation already proves sendability; rejected, failed, or uncertain sends roll back the optimistic rows and restore the text. |
 | Uncertain send | Keep draft and request identity in memory; another submission requires an explicit duplicate warning |
 | Stop | Send a cancellation signal; only a subsequent server snapshot establishes terminal state |
 | Approval / clarification | Hermes plus server authorization; match the current pending ID and request ID |

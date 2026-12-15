@@ -11,7 +11,6 @@ import {
   createContext,
   type RefObject,
   use,
-  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -34,6 +33,7 @@ import {
   useTeamAgentState,
   useTeamConversation,
   useTeamDirectorySync,
+  useTeamDraftHandoff,
 } from '@/frontend/appShell/conversation/team';
 import { MainHeaderView, UnifiedAgentPicker } from '@/frontend/appShell/header';
 import {
@@ -54,13 +54,17 @@ import {
   teamAgentDraftKey,
   teamDraftKey,
   type TeamAgentContext,
+  type TeamConversation,
   type TeamSession,
   type TeamSessionRef,
+  type TeamSubmission,
 } from '@/shared/contracts/teamAgent';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
+import { type PendingChatSend } from '../runtime';
+import { createPendingChatMessages } from '../runtime/agentMessageProjection';
 import { ChatShareSelectionProvider } from '../share/ChatShareSelectionProvider';
 import { TeamComposer } from './TeamComposer';
 
@@ -156,6 +160,24 @@ export function TeamChatScreen() {
   );
 }
 
+type DraftPendingSubmission = {
+  contextKey: string;
+  originKey: string;
+  submission: TeamSubmission;
+};
+
+function parseTargetSession(sessionId?: string): {
+  session?: TeamSessionRef;
+  invalid: boolean;
+} {
+  if (!sessionId) return { invalid: false };
+  try {
+    return { session: teamSessionRef(sessionId), invalid: false };
+  } catch {
+    return { invalid: true };
+  }
+}
+
 function TeamChatContent({
   target,
   context,
@@ -166,35 +188,48 @@ function TeamChatContent({
   const { module, state: directory } = useTeamAgentState();
   const { t } = useTranslation();
   const { openTeam } = useChatSource();
-  let session: TeamSessionRef | undefined;
-  let invalid = false;
-  if (target.sessionId) {
-    try {
-      session = teamSessionRef(target.sessionId);
-    } catch {
-      invalid = true;
-    }
-  }
+  const { session, invalid } = parseTargetSession(target.sessionId);
   const agentId = session?.agentId ?? target.agentId ?? directory.agents[0]?.id;
   const agent = directory.agents.find((item) => item.id === agentId);
-  const key = session
+  const routeKey = session
     ? teamDraftKey(context.key, session)
     : agentId
       ? teamAgentDraftKey(context.key, agentId)
       : JSON.stringify([context.key, 'catalog']);
-  const navigationKey = useRef<string | undefined>(undefined);
+  const [draftPending, setDraftPending] = useState<DraftPendingSubmission | undefined>(undefined);
+  if (
+    draftPending &&
+    (draftPending.contextKey !== context.key || draftPending.originKey !== routeKey)
+  ) {
+    setDraftPending(undefined);
+  }
+  const { activeHandoff, stableKey, beginHandoff } = useTeamDraftHandoff({
+    contextKey: context.key,
+    routeKey,
+    targetSessionId: target.sessionId,
+    hasSession: Boolean(session),
+    agentVisible: Boolean(agent),
+  });
+
+  const effectiveSession = session ?? activeHandoff?.session;
+  const effectiveDraftKey = effectiveSession
+    ? teamDraftKey(context.key, effectiveSession)
+    : routeKey;
+  const navigationState = useRef<{ key?: string; token: number }>({ token: 0 });
   useLayoutEffect(() => {
-    navigationKey.current = key;
+    const token = navigationState.current.token + 1;
+    navigationState.current = { key: routeKey, token };
     return () => {
-      navigationKey.current = undefined;
+      navigationState.current = { key: undefined, token: navigationState.current.token + 1 };
     };
-  }, [key]);
-  const observationKey = JSON.stringify([key, agent !== undefined]);
+  }, [routeKey]);
+  const observationKey = JSON.stringify([stableKey, agent !== undefined]);
   const { conversation, state } = useTeamConversation(
     module,
     observationKey,
     context.key,
-    agent ? session : undefined,
+    agent ? effectiveSession : undefined,
+    agent ? activeHandoff?.conversation : undefined,
   );
   const [picker, setPicker] = useState<'open' | 'closing' | 'closed'>('closed');
   const [details, setDetails] = useState(false);
@@ -207,7 +242,7 @@ function TeamChatContent({
     useConversationLayout({ dockClearance: navDockClearance, surface: 'conversation' });
   const project = useMemo(
     () =>
-      createTeamConversationProjector(key, ({ kind, name }) => {
+      createTeamConversationProjector(stableKey, ({ kind, name }) => {
         switch (kind) {
           case 'image':
             return t('teamAgent.unsupportedImage');
@@ -221,34 +256,100 @@ function TeamChatContent({
               : t('teamAgent.unsupportedArtifact');
         }
       }),
-    [key, t],
+    [stableKey, t],
   );
-  const snapshot = useMemo(
-    () =>
-      conversation && agentId ? project(state, conversation, agentId, agent?.name ?? '') : EMPTY,
-    [project, state, conversation, agentId, agent?.name],
-  );
+  const activeDraftPending =
+    !effectiveSession &&
+    draftPending &&
+    draftPending.contextKey === context.key &&
+    draftPending.originKey === routeKey
+      ? draftPending.submission
+      : undefined;
+  const activePending = activeDraftPending ?? (conversation ? state.pendingSubmission : undefined);
+  const pendingRequestId = activePending?.requestId;
+  const pendingInput = activePending?.input;
+  const isNewSession = !effectiveSession || Boolean(activeHandoff);
+  const pendingSend = useMemo<PendingChatSend | undefined>(() => {
+    if (!pendingRequestId || !pendingInput) return undefined;
+    return {
+      sessionId: stableKey,
+      isNewSession,
+      messages: createPendingChatMessages({
+        parts: [{ type: 'text', text: pendingInput }],
+        userMessageId: JSON.stringify([stableKey, `pending-user:${pendingRequestId}`]),
+        assistantMessageId: JSON.stringify([stableKey, `pending-assistant:${pendingRequestId}`]),
+      }),
+    };
+  }, [isNewSession, pendingInput, pendingRequestId, stableKey]);
+  const snapshot = useMemo<ConversationSnapshot>(() => {
+    if (conversation && agentId) {
+      return project(state, conversation, agentId, agent?.name ?? '', {
+        isNewSession: Boolean(activeHandoff),
+      });
+    }
+    if (activeDraftPending && agentId) {
+      return {
+        title: agent?.name ?? '',
+        agentId,
+        isSubmitting: true,
+        hasHistoryBeforeExecution: false,
+        freshness: { state: 'current' },
+        liveMessages: [],
+        executions: [],
+        interactions: [],
+      };
+    }
+    return EMPTY;
+  }, [project, state, conversation, agentId, agent?.name, activeHandoff, activeDraftPending]);
   const history: ConversationHistoryView = {
-    dataKey: key,
+    dataKey: stableKey,
     messages: snapshot.liveMessages,
-    isLoadingInitial: Boolean(session && agent && state.phase === 'loading'),
+    isLoadingInitial: Boolean(
+      effectiveSession && agent && !activeHandoff && state.phase === 'loading',
+    ),
     isRefreshing: false,
     isLoadingOlder: Boolean(state.loadingOlder),
     isLoadingNewer: false,
     hasNewerMessages: false,
-    hasOlderMessages: Boolean(session && !invalid && state.view?.hasOlderMessages),
+    hasOlderMessages: Boolean(effectiveSession && !invalid && state.view?.hasOlderMessages),
     initialScrollTarget: 'end',
     loadOlder: () => conversation?.loadOlder().catch(() => {}) ?? Promise.resolve(),
     loadNewer: noPage,
     retry: () => conversation?.refresh() ?? Promise.resolve(),
   };
-  const onSessionCreated = useCallback(
-    (created: TeamSession) => {
-      if (module.getState().context?.key !== context.key || navigationKey.current !== key) return;
-      openTeam({ bindingId: context.bindingId, sessionId: teamSessionId(created) });
-    },
-    [module, context.key, context.bindingId, key, openTeam],
-  );
+  const onDraftSendStart = (submission: TeamSubmission) => {
+    setDraftPending({ contextKey: context.key, originKey: routeKey, submission });
+    return navigationState.current.token;
+  };
+  const onDraftSendEnd = (requestId: string) => {
+    setDraftPending((current) =>
+      current?.submission.requestId === requestId ? undefined : current,
+    );
+  };
+  const onSessionCreated = (
+    created: TeamSession,
+    createdConversation: TeamConversation,
+    sendToken?: number,
+  ) => {
+    if (
+      module.getState().context?.key !== context.key ||
+      navigationState.current.key !== routeKey ||
+      (sendToken !== undefined && navigationState.current.token !== sendToken)
+    )
+      return false;
+    const encodedSessionId = teamSessionId(created);
+    const claimed = beginHandoff({
+      contextKey: context.key,
+      originKey: routeKey,
+      stableKey,
+      sessionId: encodedSessionId,
+      session: { agentId: created.agentId, sessionId: created.sessionId },
+      conversation: createdConversation,
+    });
+    if (!claimed) return false;
+    openTeam({ bindingId: context.bindingId, sessionId: encodedSessionId });
+    return true;
+  };
   const header = useMemo<Header>(
     () => ({
       agent: agent ? { name: agent.name, avatarUri, isCloud: true } : undefined,
@@ -285,7 +386,10 @@ function TeamChatContent({
     <HeaderContext value={header}>
       <ChatScreenFrame header={TeamHeader}>
         <ChatShareSelectionProvider messages={snapshot.liveMessages}>
-          <ComposerSessionProvider key={observationKey} initialDraft={() => module.readDraft(key)}>
+          <ComposerSessionProvider
+            key={observationKey}
+            initialDraft={() => module.readDraft(effectiveDraftKey)}
+          >
             <ComposerDismissArea disabled={!hasComposer}>
               {unavailable ? (
                 <StateRegion spacing="announcement">
@@ -313,13 +417,15 @@ function TeamChatContent({
                   />
                 </StateRegion>
               ) : null}
-              {session && !invalid ? (
+              {(effectiveSession && !invalid) || pendingSend ? (
                 <ChatWorkspace
                   executionSource="team"
                   messages={snapshot.liveMessages}
                   snapshot={snapshot}
                   messageWindow={history}
-                  sessionId={key}
+                  sessionId={effectiveSession ? stableKey : undefined}
+                  pendingSend={pendingSend}
+                  enteringUserMessageId={pendingSend?.messages[0].id}
                   assistantName={agent?.name}
                   assistantAvatarUri={avatarUri}
                   isAssistantToolbarEnabled={false}
@@ -367,17 +473,20 @@ function TeamChatContent({
             {hasComposer && agent ? (
               <ConversationInteractionHost
                 composerDockProps={composerDockProps}
-                sessionId={session && !invalid ? key : undefined}
+                sessionId={effectiveSession && !invalid ? stableKey : undefined}
                 snapshot={snapshot}
               >
                 <TeamComposer
                   module={module}
                   contextKey={context.key}
-                  draftKey={key}
-                  hasSessionTarget={Boolean(session)}
+                  draftKey={effectiveDraftKey}
+                  hasSessionTarget={Boolean(effectiveSession)}
                   conversation={conversation}
                   state={state}
                   agent={agent}
+                  draftSubmitting={Boolean(activeDraftPending)}
+                  onDraftSendStart={onDraftSendStart}
+                  onDraftSendEnd={onDraftSendEnd}
                   onSessionCreated={onSessionCreated}
                 />
               </ConversationInteractionHost>

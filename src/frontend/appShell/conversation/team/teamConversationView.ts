@@ -37,7 +37,30 @@ export function createTeamConversationProjector(
     TeamConversation,
     WeakMap<TeamMessage, ConversationMessage>
   >();
+  let cachedPendingAssistant: { runId: string; message: ConversationMessage } | undefined;
   const id = (value: string) => JSON.stringify([scope, value]);
+  const pendingAssistantMessage = (runId: string): ConversationMessage => {
+    if (cachedPendingAssistant?.runId !== runId) {
+      const key = id(`pending-assistant:${runId}`);
+      cachedPendingAssistant = {
+        runId,
+        message: {
+          key,
+          state: 'streaming',
+          completeness: 'partial',
+          display: {
+            id: key,
+            role: 'assistant',
+            status: 'pending',
+            data: { parts: [] },
+          },
+          actions: {},
+          tools: [],
+        },
+      };
+    }
+    return cachedPendingAssistant.message;
+  };
   const projectMessage = (
     cache: WeakMap<TeamMessage, ConversationMessage>,
     conversation: TeamConversation,
@@ -127,6 +150,7 @@ export function createTeamConversationProjector(
     conversation: TeamConversation,
     agentId: string,
     title: string,
+    options?: { isNewSession?: boolean },
   ): ConversationSnapshot => {
     let cache = cacheByConversation.get(conversation);
     if (!cache) {
@@ -134,6 +158,24 @@ export function createTeamConversationProjector(
       cacheByConversation.set(conversation, cache);
     }
     const view = state.view;
+    const projectedMessages =
+      view?.messages.map((item) => projectMessage(cache, conversation, item)) ?? [];
+    const hasStreamingAssistant = Boolean(
+      view?.messages.some((item) => item.role === 'assistant' && item.status === 'streaming'),
+    );
+    // Show the standard pending assistant placeholder while a run has started and no streaming
+    // assistant reply or pending interaction is present yet (avoiding duplicates when Hermes
+    // appends queued user messages after an already-streaming assistant reply).
+    const showPendingAssistant =
+      !state.pendingSubmission &&
+      view?.run?.state === 'running' &&
+      view.pending.length === 0 &&
+      !hasStreamingAssistant &&
+      view.messages.at(-1)?.role === 'user';
+    if (!showPendingAssistant) cachedPendingAssistant = undefined;
+    const liveMessages = showPendingAssistant
+      ? [...projectedMessages, pendingAssistantMessage(view.run!.id)]
+      : projectedMessages;
     const availability: Availability =
       state.phase === 'current'
         ? { state: 'enabled' }
@@ -155,7 +197,8 @@ export function createTeamConversationProjector(
     return {
       title,
       agentId,
-      isSubmitting: state.submitting,
+      isSubmitting: state.submitting || Boolean(state.pendingSubmission),
+      ...(options?.isNewSession ? { hasHistoryBeforeExecution: false } : {}),
       freshness:
         state.phase === 'retired'
           ? { state: 'retired' }
@@ -164,7 +207,7 @@ export function createTeamConversationProjector(
             : state.phase === 'error'
               ? { state: 'cached', reason: 'offline' }
               : { state: 'current' },
-      liveMessages: view?.messages.map((item) => projectMessage(cache, conversation, item)) ?? [],
+      liveMessages,
       executions:
         view?.run && !['missing', 'unknown', 'busy'].includes(view.run.state)
           ? [
