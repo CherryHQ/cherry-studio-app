@@ -101,6 +101,28 @@ Do not run the full local `pnpm test` unless explicitly requested; use `pnpm che
 want an explicit full local run. The local-only native fixture check described below still runs
 explicitly when changing that native patch.
 
+### Inspect Test Selection
+
+Use `pnpm check:plan --json` to see the targets for the current diff and
+`pnpm test:changed --dry-run` to preview the commands. For app tests, distinguish the two
+inputs to Jest in [the planner](../../scripts/changedChecks.ts).
+
+- `tests.app.relatedTargets` lists files whose imports Jest follows back to tests. For example,
+  the [Storybook message suite](../../.rnstorybook/stories/messages/__tests__/messageFixtures.test.ts)
+  imports `messageFixtures.ts`. Append `--listTests` to the printed Jest command to see the
+  resolved suites without running them.
+- `tests.app.explicitTests` covers dependencies outside that graph. The
+  [composer contrast](../../packages/ui/src/components/composer/__tests__/composer.test.tsx)
+  and [foundation variables](../../packages/ui/stories/foundations/__tests__/tokens.test.ts)
+  suites read `native.css` directly. Android [billing lifecycle](../../modules/store-billing/__tests__/playLifecycleSafety.test.ts)
+  and [offer selection](../../modules/store-billing/__tests__/playOfferSelection.test.ts)
+  read `StoreBillingModule.kt`. Keep these inputs in `NON_IMPORT_APP_RULES` when moving files.
+  A change to the CherryUI adapter map selects suites that use its private aliases.
+
+If an expected suite is missing, run it by path and add a
+[planner regression case](../../scripts/__tests__/changedChecks.test.ts).
+A successful command with `--passWithNoTests` alone cannot confirm coverage.
+
 ### After Changing Dependencies
 
 Adding or removing a package makes pnpm rewrite the whole peer graph, which duplicates packages that
