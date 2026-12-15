@@ -506,7 +506,11 @@ function ResolvedChatContent({
                   ) : null}
                   <FullScreenLayerHost>
                     {/* Native background taps yield to scrolling and excluded message content. */}
-                    <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
+                    <ComposerDismissArea
+                      disabled={!hasComposer}
+                      reading={Boolean(sessionId || controls.pendingSend)}
+                      testID="chat-background"
+                    >
                       {sessionId && session.error ? (
                         <Composer.Clearance>
                           <StateRegion placement="fill">

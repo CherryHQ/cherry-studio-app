@@ -2,37 +2,16 @@ import { type ReactNode, type RefObject, useCallback, useMemo, useRef } from 're
 import { type LayoutChangeEvent, Platform, View, type ViewInstance } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useResolveClassNames } from 'uniwind';
 
 import { resolveFloatingDockBottomPadding } from '../../layout/dock-metrics';
-import { EdgeScrim } from '../../materials/edge-scrim';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { BottomTabBar, type BottomTabBarItem } from '../bottom-tab-bar';
 import { Surface } from '../surface';
+import { DockFade } from './dock-fade';
 import { NavDragStatusPill, NavTabStrip } from './tab-strip';
 import type { DockTabs, NavigationDockProps } from './types';
 import { useDockVisibility, useMeasureNavBounds } from './use-dock-visibility';
 
-const DOCK_FADE_START = { x: 0.5, y: 0 } as const;
-const DOCK_FADE_END = { x: 0.5, y: 1 } as const;
-const DOCK_FADE_LOCATIONS = [0, 0.38, 1] as const;
-const DOCK_FADE_STYLE = {
-  bottom: 0,
-  left: 0,
-  position: 'absolute',
-  right: 0,
-  top: -18,
-} as const;
-const DOCK_FADE_VISIBLE_STYLE = {
-  ...DOCK_FADE_STYLE,
-  opacity: 1,
-} as const;
-const DOCK_FADE_HIDDEN_STYLE = {
-  ...DOCK_FADE_STYLE,
-  opacity: 0,
-} as const;
-const DOCK_CHAT_VISIBLE_STYLE = { opacity: 1 } as const;
-const DOCK_CHAT_HIDDEN_STYLE = { opacity: 0 } as const;
 const DOCK_TRAY_STYLE = {
   bottom: -6,
   left: 12,
@@ -40,10 +19,6 @@ const DOCK_TRAY_STYLE = {
   right: 12,
   top: -6,
 } as const;
-
-function toColor(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value : fallback;
-}
 
 const trayFill = {
   accepted: 'bg-secondary/25',
@@ -133,20 +108,11 @@ export function BottomDock<Id extends string>({
   const insets = useSafeAreaInsets();
   const isChatSurface = surface === 'chat';
   const { drag, items } = tabs;
-  const [defaultSurfaceColor, foregroundColor, mutedForegroundColor, rippleColor] = useThemeColor([
-    'background',
+  const [foregroundColor, mutedForegroundColor, rippleColor] = useThemeColor([
     'foreground',
     'muted-foreground',
     'secondary',
   ]);
-  const transparentDefaultSurface = toColor(
-    useResolveClassNames('bg-background/0').backgroundColor,
-    defaultSurfaceColor,
-  );
-  const defaultFadeColors = useMemo(
-    () => [transparentDefaultSurface, defaultSurfaceColor, defaultSurfaceColor] as const,
-    [defaultSurfaceColor, transparentDefaultSurface],
-  );
 
   const rowRef = useRef<ViewInstance>(null);
   const animatedContainerStyle = useDockVisibility(visible, 'horizontal');
@@ -182,19 +148,7 @@ export function BottomDock<Id extends string>({
       style={[animatedContainerStyle, { paddingBottom: bottomPadding }]}
       testID="floating-nav-dock"
     >
-      <EdgeScrim
-        colors={defaultFadeColors}
-        end={DOCK_FADE_END}
-        locations={DOCK_FADE_LOCATIONS}
-        pointerEvents="none"
-        start={DOCK_FADE_START}
-        style={isChatSurface ? DOCK_FADE_HIDDEN_STYLE : DOCK_FADE_VISIBLE_STYLE}
-      />
-      <View
-        className="absolute inset-0 bg-chat-background"
-        pointerEvents="none"
-        style={isChatSurface ? DOCK_CHAT_VISIBLE_STYLE : DOCK_CHAT_HIDDEN_STYLE}
-      />
+      <DockFade chat={isChatSurface} />
       <NavDragStatusPill
         status={drag?.status}
         containerClassName="items-center"

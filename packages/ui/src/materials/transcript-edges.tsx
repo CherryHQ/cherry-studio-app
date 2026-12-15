@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { use, useMemo } from 'react';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { useThemeColor } from '../utils/use-theme-color';
+import { ConversationPhotoContext } from './conversation-photo';
 import { EdgeScrim } from './edge-scrim';
 import { supportsLiquidGlass } from './glass-capability';
 
@@ -51,6 +52,8 @@ function TranscriptEdgesContent({
   contentTopInset = 0,
   statusBarInset = 0,
 }: TranscriptEdgesProps) {
+  const hasPhoto = use(ConversationPhotoContext);
+  const { width } = useWindowDimensions();
   const background = useThemeColor('chat-background');
   const { backgroundColor: resolvedMid } = useResolveClassNames('bg-chat-background/75');
   const { backgroundColor: resolvedClear } = useResolveClassNames('bg-chat-background/0');
@@ -108,13 +111,18 @@ function TranscriptEdgesContent({
         </View>
       ) : null}
       {bottomAccessoryHeight ? (
-        <View className="absolute inset-0 overflow-hidden" pointerEvents="none">
+        // Extend the fade past the reading column so the canvas has no vertical seams.
+        <View
+          className="absolute inset-y-0 self-center overflow-hidden"
+          style={{ width: hasPhoto ? width : '100%' }}
+          pointerEvents="none"
+        >
           <Animated.View
             pointerEvents="none"
             style={[styles.bottomScrim, bottomScrimStyle]}
             testID={bottomTestID}
           >
-            <View pointerEvents="none" className="h-7">
+            <View pointerEvents="none" className={hasPhoto ? 'h-14' : 'h-7'}>
               <EdgeScrim
                 colors={bottomColors}
                 end={GRADIENT_END}

@@ -400,6 +400,7 @@ export function createBackend(
   const getProfile = deferModule(() => {
     const {
       createUserContentImageStorage,
+      STORED_NAME_UUID_FRAGMENT,
     }: typeof import('@/backend/services/file/userContentImageStorage') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
       require('@/backend/services/file/userContentImageStorage');
@@ -415,6 +416,11 @@ export function createBackend(
       require('@/backend/services/profile/createProfileModule');
     const userContentImages = createUserContentImageStorage(USER_AVATAR_IMAGE_CONFIG);
     return createProfileModule({
+      backgrounds: createUserContentImageStorage({
+        purpose: 'chat-background',
+        directoryName: 'chat-backgrounds',
+        storedNamePattern: new RegExp(`^${STORED_NAME_UUID_FRAGMENT}\\.webp$`, 'i'),
+      }),
       avatars: {
         replace: (sourceUri, previousAvatar, persist) =>
           replaceUserAvatar(userContentImages, sourceUri, previousAvatar, persist),
@@ -423,6 +429,12 @@ export function createBackend(
       preferences: {
         readAvatar: () => services.preference.readCached('app.user.avatar'),
         writeAvatar: (avatar) => services.preference.set('app.user.avatar', avatar),
+        readBackground: () => services.preference.readCached('ui.chat.background'),
+        writeBackground: (value) =>
+          services.preference.set('ui.chat.background', value, { optimistic: false }),
+        readSidebarBackground: () => services.preference.readCached('ui.sidebar.background'),
+        writeSidebarBackground: (value) =>
+          services.preference.set('ui.sidebar.background', value, { optimistic: false }),
       },
     });
   });

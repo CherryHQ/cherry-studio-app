@@ -27,11 +27,13 @@ import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 // keep its final row reachable.
 export function SidebarFooter({
   accountMenuCovered,
+  overPhoto,
   covered,
   dockHeight,
   onDockHeightChange,
 }: {
   accountMenuCovered?: boolean;
+  overPhoto?: boolean;
   covered: boolean;
   dockHeight: number;
   onDockHeightChange: (height: number) => void;
@@ -58,6 +60,7 @@ export function SidebarFooter({
 
   return (
     <Drawer.Footer
+      overPhoto={overPhoto}
       dockHeight={dockHeight}
       onDockHeightChange={onDockHeightChange}
       isSelecting={isSelecting}

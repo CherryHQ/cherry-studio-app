@@ -16,6 +16,7 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
+import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
   DEFAULT_SPEECH_PLAYBACK_RATE,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
@@ -147,8 +148,10 @@ export interface PreferenceSchema {
   'agent.session_naming.model_id': string | null;
 
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
+  'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
   'ui.navigation.pinned_tabs': NavigationPinTabId[];
+  'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
   'ui.sidebar.collapsed': boolean;
   'ui.sidebar.recent_view_mode': 'agents' | 'sessions';
@@ -213,8 +216,10 @@ export const PreferenceDefaults = {
   'agent.session_naming.model_id': null,
 
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
+  'ui.chat.background': null,
   'ui.font_size_step': 0,
   'ui.navigation.pinned_tabs': ['agents'],
+  'ui.sidebar.background': null,
   'ui.sidebar.collapsed': false,
   'ui.sidebar.recent_view_mode': 'sessions',
   'ui.sidebar.session_tree_enabled': true,
@@ -269,5 +274,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
+  'ui.chat.background',
+  'ui.sidebar.background',
   'ui.sidebar.collapsed',
 ] as const satisfies readonly PreferenceKeyType[];

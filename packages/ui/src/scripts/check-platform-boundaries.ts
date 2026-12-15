@@ -361,6 +361,12 @@ async function checkPrivateAdapters() {
         `${memberList} has no extensionless fallback; add ${familyName}.ts(x) for Web and tooling`,
       );
     }
+    // Metro tries every .ts candidate (including the fallback) before looking for .ios.tsx.
+    if (fileSet.has(`${familyStem}.ts`) && members.some((file) => file.endsWith('.tsx'))) {
+      violations.push(
+        `${familyName}.ts shadows platform .tsx adapters in Metro; keep only ${familyName}.tsx as the fallback`,
+      );
+    }
     if (!hasSharedTypes) {
       violations.push(`${memberList} has no shared adapter props; add ${familyName}.types.ts`);
     }

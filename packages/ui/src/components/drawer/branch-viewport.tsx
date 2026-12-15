@@ -55,6 +55,7 @@ export function DrawerBranchScrollView<T>({
   ...props
 }: Pick<
   ScrollViewProps,
+  | 'style'
   | 'contentContainerStyle'
   | 'contentInsetAdjustmentBehavior'
   | 'showsVerticalScrollIndicator'

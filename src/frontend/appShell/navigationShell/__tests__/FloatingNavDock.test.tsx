@@ -155,8 +155,8 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   },
 }));
 
-jest.mock('@test/cherry-ui/edge-scrim', () => ({
-  EdgeScrim: 'EdgeScrim',
+jest.mock('expo-linear-gradient', () => ({
+  LinearGradient: 'LinearGradient',
 }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -202,7 +202,8 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('uniwind', () => ({
   useCSSVariable: (tokens: string[]) => tokens.map((token) => token.replace('--color-', '')),
-  useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
+  useResolveClassNames: (token: string) => ({ backgroundColor: token }),
+  withUniwind: (component: unknown) => component,
 }));
 
 jest.mock('react-i18next', () => ({
@@ -267,27 +268,29 @@ describe('FloatingNavDock', () => {
     renderer = undefined;
   });
 
-  test('keeps the borderless dock and toggles mounted surface backdrops without remounting EdgeScrim', () => {
+  test('keeps one non-interactive gradient mounted and lets the chat photo show through it', () => {
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
     const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
     expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
-    const gradient = dock.findByType('EdgeScrim' as never);
-    const chatBackdrop = dock.findByProps({ className: 'absolute inset-0 bg-chat-background' });
-    expect(gradient.props.pointerEvents).toBe('none');
-    expect(gradient.props.style).toMatchObject({ opacity: 1 });
-    expect(chatBackdrop.props.pointerEvents).toBe('none');
-    expect(chatBackdrop.props.style).toEqual({ opacity: 0 });
+    const gradient = dock.findByType('LinearGradient' as never);
+    expect(gradient.props).toMatchObject({
+      colors: ['bg-background/0', 'bg-background', 'bg-background'],
+      pointerEvents: 'none',
+    });
 
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
     act(() => renderer!.update(<FloatingNavDock />));
-    expect(dock.findByType('EdgeScrim' as never)).toBe(gradient);
-    expect(gradient.props.style).toMatchObject({ opacity: 0 });
-    expect(
-      dock.findByProps({ className: 'absolute inset-0 bg-chat-background' }).props.style,
-    ).toEqual({ opacity: 1 });
+    expect(dock.findByType('LinearGradient' as never)).toBe(gradient);
+    expect(gradient.props).toMatchObject({
+      colors: ['bg-chat-background/0', 'bg-chat-background/70', 'bg-chat-background'],
+      pointerEvents: 'none',
+    });
+    expect(dock.findAllByProps({ className: 'absolute inset-0 bg-chat-background' })).toHaveLength(
+      0,
+    );
   });
 
   test('animates slot layouts only while dragging', () => {
