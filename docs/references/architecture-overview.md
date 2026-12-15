@@ -38,7 +38,7 @@ hooks and `@/shared/data/api`; imperative resource work and custom Query lifetim
 `useApiClient` from `@/frontend/data`. Preferences use the separate
 `@/shared/data/preference` client; workflows use `useBackendModule(key)` and
 `@/shared/contracts`. Frontend never imports SQLite, Drizzle, AI SDK, or concrete device and
-persistence implementations. ESLint enforces these directions.
+persistence implementations. Oxlint enforces these directions.
 
 Inside backend, static imports flow from `ai` to `services` or `data`, and from `services` to `data`;
 `data` imports neither general services nor AI. A workflow module or runtime that needs AI receives

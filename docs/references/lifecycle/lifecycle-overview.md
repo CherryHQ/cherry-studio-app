@@ -210,7 +210,7 @@ export const application = new Application()
 | `src/frontend/**`, `src/app/**` | **No** | `useBackendModule()`, Data API hooks, preference hooks |
 
 The frontend ban is the mobile equivalent of desktop's renderer/IPC boundary, which enforces the
-same separation physically. The repository's ESLint layer rules enforce it.
+same separation physically. The repository's Oxlint layer rules enforce it.
 
 ### Timing semantics
 

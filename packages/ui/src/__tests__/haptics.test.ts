@@ -1,3 +1,7 @@
+import { Platform } from 'react-native';
+
+import { haptics, triggerHaptic } from '../haptics';
+
 const mockSelectionAsync = jest.fn(async () => undefined);
 const mockImpactAsync = jest.fn(async (_style?: unknown) => undefined);
 const mockNotificationAsync = jest.fn(async (_type?: unknown) => undefined);
@@ -10,10 +14,6 @@ jest.mock('expo-haptics', () => ({
   performAndroidHapticsAsync: (effect: string) => mockAndroidHaptics(effect),
   selectionAsync: () => mockSelectionAsync(),
 }));
-
-import { Platform } from 'react-native';
-
-import { haptics, triggerHaptic } from '../haptics';
 
 describe('haptics', () => {
   const originalOs = Platform.OS;

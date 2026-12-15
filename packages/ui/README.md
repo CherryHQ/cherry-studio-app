@@ -326,7 +326,7 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 ```
 
 `Image` wraps `expo-image` with Uniwind `className` support. Product code imports `Image`,
-`ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. ESLint guards direct display
+`ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. Oxlint guards direct display
 imports from React Native and Expo. The preview decoder and canvas loaders have
 [narrow exceptions](../../docs/references/ui-capabilities.md#enforcement).
 
@@ -1928,7 +1928,7 @@ Components name curve and duration pairings after the gesture. This vocabulary c
 components; app-local easings remain outside it.
 
 `useLiveReducedMotion()` and `useAmbientMotion(active)` are exported from
-`@cherrystudio/ui/motion-preferences`. ESLint blocks direct product imports of Reanimated's
+`@cherrystudio/ui/motion-preferences`. Oxlint blocks direct product imports of Reanimated's
 startup snapshot `useReducedMotion` so controls can respond to preference changes while mounted.
 The ambient gate combines the live system preference with foreground app state. Callers pass their
 own visibility or activity state through `active` and supply a static presentation when it returns false.

@@ -51,7 +51,7 @@ configuration, not in repository rules.
 ## Trust Environment And Evidence
 
 - **Encode lessons in structure first.** When fixing a repeated failure or workaround, prefer
-  eliminating the error class via API/types/boundaries, then adding a deterministic check (ESLint,
+  eliminating the error class via API/types/boundaries, then adding a deterministic check (Oxlint,
   contract test, or script) and removing existing bad examples, and only add prose to `AGENTS.md`
   or docs for judgment calls that cannot be encoded. Do not use comments or Markdown to excuse a
   workaround; `TODO` / `FIXME` comments must reference a GitHub issue (`TODO(#123)`).

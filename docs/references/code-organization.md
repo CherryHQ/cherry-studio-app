@@ -115,7 +115,7 @@ When choosing between `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `M
 
 ## Automated dependency boundaries
 
-ESLint applies layer restrictions to resolved import targets as well as alias spellings. Relative
+[Oxlint](../../oxlint.config.mts) applies layer restrictions to resolved import targets as well as alias spellings. Relative
 imports and `@src` aliases follow the same rules. Independent `frontend/features/<name>` page trees
 cannot import each other, including through root barrels or type-only imports. Shared frontend
 owners cannot import page trees. Frontend cannot import AI SDK or database implementation packages;
@@ -125,7 +125,7 @@ without substitutions, using the same package patterns as static imports.
 
 The frontend data owner exposes imperative `useApiClient` from `@/frontend/data`; consumers do not
 reach into `DataApiProvider`. ModelPicker consumers use its root or declared `badges` sub-entry.
-ESLint protects these public boundaries as well as the layer rules. Add equivalent restrictions
+Oxlint protects these public boundaries as well as the layer rules. Add equivalent restrictions
 when a module declares a private surface, preserving any documented pure-logic entry.
 
 The existing composition exceptions remain explicit: `backend/core/application/serviceRegistry.ts`
