@@ -443,7 +443,7 @@ export function GalleryStage<T extends GalleryStageItem>({
           <>
             <Animated.View
               className="flex-row items-center px-4"
-              style={[styles.useHeader, { top: insets.top + 8 }, useChromeStyle]}
+              style={[styles.actionHeader, { top: insets.top + 8 }, useChromeStyle]}
             >
               <Pressable
                 accessibilityLabel={backLabel}
@@ -532,5 +532,5 @@ const styles = StyleSheet.create({
   ambient: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.2 }] },
   group: { left: 0, position: 'absolute', right: 0 },
   panel: { bottom: 0, left: 0, position: 'absolute', right: 0 },
-  useHeader: { left: 0, position: 'absolute', right: 0 },
+  actionHeader: { left: 0, position: 'absolute', right: 0 },
 });

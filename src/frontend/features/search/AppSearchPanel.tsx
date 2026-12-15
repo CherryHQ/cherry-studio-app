@@ -180,9 +180,9 @@ function buildListItems(
   groups: readonly AppSearchGroup<unknown>[],
   request: StoredSearchRequest,
 ): AppSearchListItem[] {
-  return groups
-    .filter((group) => group.items.length > 0 || group.nextCursor)
-    .flatMap((group) => [
+  return groups.flatMap((group) => {
+    if (group.items.length === 0 && !group.nextCursor) return [];
+    return [
       ...(group.title
         ? [{ key: `header:${group.key}`, title: group.title, type: 'header' as const }]
         : []),
@@ -201,7 +201,8 @@ function buildListItems(
             },
           ]
         : []),
-    ]);
+    ];
+  });
 }
 
 function listKeyExtractor(item: AppSearchListItem) {
