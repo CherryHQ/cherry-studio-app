@@ -163,10 +163,16 @@ is enabled. The options define the allowed values and the callback type. Without
 a non-null string or number and render items directly. Pressing the selected item is a no-op by
 default. With `allowDeselect`, it triggers selection feedback and calls `onValueChange(undefined)`.
 
-Use `TactilePressable` for custom rows, cards, and tiles.
-The outer target owns accessibility, `testID`, `disabled`, `hitSlop`, handlers, and pressed classes.
-Use `contentClassName` for layout inside the scaled surface. A child function receives `pressed`
-and owns its visual feedback. Keep gesture-specific targets where cancellation depends on the
+For a product list, import from `@cherrystudio/ui/components`. Use
+[`Catalog.List`](../../src/frontend/features/marketplace/components/MarketplaceList.tsx) for a
+virtualized catalog, [`DirectoryList`](../../src/frontend/features/settings/provider/ProviderListScreen.tsx)
+for grouped entries, or `Gallery` for media. CherryUI chooses the underlying list renderer.
+
+For custom rows, cards and tiles, pass content, accessibility, `testID`, `disabled` and handlers
+to `TactilePressable`, as in [FileEntryImage](../../src/frontend/components/FileEntryPreview/FileEntryImage.tsx).
+Inside CherryUI, the outer target owns `hitSlop` and pressed classes. Use `contentClassName` for
+the scaled surface [inside the package](../../packages/ui/src/components/voice-visualizer/voice-dictation-overlay.tsx).
+Keep gesture-specific targets where cancellation depends on the
 [gesture recognizer](./interaction-and-gesture-arbitration.md).
 
 ## Materials

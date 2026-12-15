@@ -44,9 +44,8 @@ Applying `testID:sidebar-background-reset` restores the plain sidebar without ch
 
 ## Verification Driver
 
-- Deterministic Maestro flow (theme selection + full app restart persistence):
-  - `.maestro/flows/appearance-persistence.yaml`
-  - Run via `pnpm verify:device run --flow .maestro/flows/appearance-persistence.yaml --platform ios --device <UDID> --dev-client-url "<DEV_CLIENT_URL>"`
+- Follow the [Maestro workflow](../../.maestro/README.md#run) to record
+  `.maestro/flows/appearance-persistence.yaml` for theme selection and a full app restart.
 - i18n resource contract check: `pnpm i18n:check` and design contract check: `pnpm design:check`.
 
 ## Observable Acceptance

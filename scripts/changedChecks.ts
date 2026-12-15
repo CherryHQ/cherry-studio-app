@@ -191,6 +191,85 @@ export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   {
+    description: 'Storybook entry wiring',
+    matches: (filePath) =>
+      [
+        'index.ts',
+        'metro.config.js',
+        '.rnstorybook/main.ts',
+        '.rnstorybook/storybook.requires.ts',
+      ].includes(filePath),
+    tests: ['.rnstorybook/__tests__/entry.test.ts'],
+  },
+  {
+    description: 'Storybook foundation variables',
+    matches: (filePath) =>
+      filePath === 'src/frontend/styles/global.css' ||
+      filePath === 'packages/design-tokens/src/styles/native.css' ||
+      /^packages\/ui\/stories\/foundations\/[^/]+\.tsx$/.test(filePath),
+    tests: ['packages/ui/stories/foundations/__tests__/tokens.test.ts'],
+  },
+  {
+    description: 'Composer placeholder contrast',
+    matches: (filePath) => filePath === 'packages/design-tokens/src/styles/native.css',
+    tests: ['packages/ui/src/components/composer/__tests__/composer.test.tsx'],
+  },
+  {
+    description: 'Initial typography variables',
+    matches: (filePath) => filePath === 'src/frontend/styles/global.css',
+    tests: ['src/frontend/styles/__tests__/typographyVariables.test.ts'],
+  },
+  {
+    description: 'Native crash reporting gates',
+    matches: (filePath) =>
+      [
+        'modules/crash-reporting/android/src/main/AndroidManifest.xml',
+        'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/CrashReportingModule.kt',
+        'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/CrashReportingPackage.kt',
+        'modules/crash-reporting/ios/CrashReportingModule.swift',
+      ].includes(filePath),
+    tests: ['modules/crash-reporting/__tests__/reportingGates.test.ts'],
+  },
+  {
+    description: 'Native crash reporting SDK versions',
+    matches: (filePath) =>
+      filePath === 'modules/crash-reporting/android/build.gradle' ||
+      filePath === 'modules/crash-reporting/ios/CrashReporting.podspec',
+    tests: ['modules/crash-reporting/__tests__/sdkVersions.test.ts'],
+  },
+  {
+    description: 'Play billing lifecycle and offers',
+    matches: (filePath) =>
+      filePath ===
+      'modules/store-billing/android/src/main/java/expo/modules/storebilling/StoreBillingModule.kt',
+    tests: [
+      'modules/store-billing/__tests__/playLifecycleSafety.test.ts',
+      'modules/store-billing/__tests__/playOfferSelection.test.ts',
+    ],
+  },
+  {
+    description: 'iOS continued processing',
+    matches: (filePath) =>
+      filePath === 'modules/system-integration/ios/ContinuedProcessing.swift' ||
+      filePath === 'modules/system-integration/ios/SystemIntegrationModule.swift',
+    tests: ['modules/system-integration/__tests__/continuedProcessing.test.ts'],
+  },
+  {
+    description: 'Native speech playback',
+    matches: (filePath) =>
+      [
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/SpeechPlaybackService.kt',
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+        'modules/voice-input/android/src/main/res/drawable/ic_voice_pause.xml',
+        'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
+        'modules/voice-input/android/src/main/res/drawable/ic_voice_stop.xml',
+        'modules/voice-input/ios/SpeechPlaybackControls.swift',
+        'modules/voice-input/ios/VoiceInputModule.swift',
+        'modules/voice-input/ios/VoiceInput.podspec',
+      ].includes(filePath),
+    tests: ['src/backend/services/voice/__tests__/speechPlaybackNativeContract.test.ts'],
+  },
+  {
     description: 'accounts-portal patch',
     matches: (filePath) => filePath.startsWith('patches/@cherryinternal__accounts-portal@'),
     tests: ['scripts/__tests__/accountsPortalIdentityTokens.test.ts'],
@@ -352,6 +431,14 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     description: 'react-native-drawer-layout patch',
     matches: (filePath) => filePath.startsWith('patches/react-native-drawer-layout@'),
     tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
+  },
+  {
+    description: 'Frozen universal production modules',
+    matches: (filePath) =>
+      filePath.startsWith('packages/universal/src/') &&
+      TSX_OR_TS_RE.test(filePath) &&
+      !isTestPath(filePath),
+    tests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
   },
   {
     description: 'database migrations',
@@ -657,6 +744,7 @@ function isAppJestRelatedTarget(filePath: string): boolean {
   if (ROOT_JEST_RELATED_FILES.has(filePath)) return true;
   if (
     filePath.startsWith('src/') ||
+    filePath.startsWith('.rnstorybook/') ||
     filePath.startsWith('modules/') ||
     filePath.startsWith('plugins/')
   ) {
@@ -714,9 +802,30 @@ function isAppTypecheckTrigger(filePath: string): boolean {
   return TS_SOURCE_RE.test(filePath);
 }
 
+// Jest resolves the alias in its config, so the adapter map is absent from the import graph.
+function cherryUiAdapterSuites(rootDir: string): string[] {
+  const result = runGit(rootDir, [
+    'grep',
+    '--untracked',
+    '-l',
+    '-z',
+    '-F',
+    '@test/cherry-ui',
+    '--',
+    '*.test.*',
+  ]);
+  if (!result.ok && result.stderr) throw new Error(result.stderr);
+  return splitNullSeparatedPaths(result.stdout).filter(isAppJestRelatedTarget);
+}
+
 export function planChangedChecks(
   rawFiles: readonly ChangedFile[],
-  options: { full?: boolean; noTests?: boolean; fallbackReasons?: readonly string[] } = {},
+  options: {
+    rootDir?: string;
+    full?: boolean;
+    noTests?: boolean;
+    fallbackReasons?: readonly string[];
+  } = {},
 ): ChangedChecksPlan {
   const noTests = Boolean(options.noTests);
   const deduped = new Map<string, ChangedFile>();
@@ -828,11 +937,14 @@ export function planChangedChecks(
       .filter((file) => file.exists && isAppJestRelatedTarget(file.path))
       .map((file) => file.path);
     const explicitTests = [
-      ...new Set(
-        NON_IMPORT_APP_RULES.filter((rule) => paths.some((p) => rule.matches(p))).flatMap(
+      ...new Set([
+        ...NON_IMPORT_APP_RULES.filter((rule) => paths.some((p) => rule.matches(p))).flatMap(
           (rule) => [...rule.tests],
         ),
-      ),
+        ...(paths.includes('packages/ui/jest-adapters.cjs')
+          ? cherryUiAdapterSuites(options.rootDir ?? process.cwd())
+          : []),
+      ]),
     ].sort();
     const mode: SuiteMode =
       relatedTargets.length > 0 || explicitTests.length > 0 ? 'incremental' : 'skip';
@@ -950,6 +1062,7 @@ export function planChangedChecks(
           p.startsWith('docs/features/') ||
           p.startsWith('.maestro/flows/') ||
           p === 'scripts/deviceVerify.ts' ||
+          p === 'src/shared/data/preference/preferenceTypes.ts' ||
           (!isTestPath(p) &&
             TSX_OR_TS_RE.test(p) &&
             (p.startsWith('src/frontend/') || p.startsWith('packages/ui/src/'))),
@@ -1380,6 +1493,7 @@ export function runCli(argv: readonly string[], rootDir = defaultRepoRoot()): nu
   }
 
   const plan = planChangedChecks(collected.files, {
+    rootDir,
     full: parsed.full || collected.fallbackFull,
     noTests: parsed.noTests,
     fallbackReasons: collected.fallbackReasons,

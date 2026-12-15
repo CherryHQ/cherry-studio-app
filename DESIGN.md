@@ -63,7 +63,7 @@ Three shadcn names are **HeroUI-reserved and not part of either entry point**: `
 First answer: **does this role already have a name?** Among the 47 product tokens it usually does. If it genuinely does not:
 
 1. Declare the value in `product.css`, pointing at a palette step (`var(--green-900)`), not an oklch literal — unless it must not follow the theme, see below.
-2. Add the name to `CHERRY_PRODUCT_VARIABLE_TOKENS` in `scripts/theme-contract.ts`.
+2. Add the name to `CHERRY_PRODUCT_VARIABLE_TOKENS` in [the theme contract](./packages/design-tokens/scripts/theme-contract.ts).
 3. Run `pnpm design:build` to regenerate `native.css`, then `pnpm design:check`.
 4. If it is worth seeing, add it to `packages/ui/stories/foundations/tokens.ts`.
 
@@ -341,7 +341,7 @@ Before requesting review, run targeted tests and `pnpm check:changed` as describ
 
 **Plus: look at it in both light and dark on a device or simulator.** Structural verification is not the same as having seen it — contrast, hierarchy, and how a colour reads against real content only show up on screen.
 
-`pnpm design:sync` syncs icons only. `packages/design-tokens/src/styles/` and `scripts/theme-contract.ts` are mobile-owned in both names and values: no token name is ever serialized between the two apps, so there is no contract to align — only a presentation layer that would diverge. Restoring the sync would reinstate every deleted name.
+`pnpm design:sync` syncs icons only. `packages/design-tokens/src/styles/` and [the theme contract](./packages/design-tokens/scripts/theme-contract.ts) are mobile-owned in both names and values: no token name is ever serialized between the two apps, so there is no contract to align — only a presentation layer that would diverge. Restoring the sync would reinstate every deleted name.
 
 ## Seeing The Current State
 
