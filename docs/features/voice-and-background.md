@@ -10,7 +10,7 @@ and Android background generation).
 - iOS progress display: Settings → Notifications → Cherry progress cards.
 - With dictation enabled and an empty draft, tap `testID:chat-composer-dictation` in
   `testID:chat-composer`. The editor stays mounted. Look for the recording controls in the
-  separate full-screen `testID:chat-voice-overlay`.
+  separate full-screen [dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
 - Desktop pairing paste entry (related background/remote workflow): `testID:desktop-pairing-paste`.
 
 ## Verification Driver
@@ -31,7 +31,7 @@ and Android background generation).
 
 ## Observable Acceptance
 
-- During startup, the overlay has no timer and `testID:chat-voice-finish` is disabled.
+- In `testID:chat-voice-overlay`, startup shows no timer and disables `testID:chat-voice-finish`.
   Once listening starts, `testID:chat-composer-dictation-status` shows elapsed time in the
   overlay, updates every second and the finish button becomes available.
 - Tap finish. While awaiting the final result, the timer stops, the finish button is disabled
