@@ -98,9 +98,11 @@ export type RuntimeInputModality = 'text' | 'image';
  */
 export type RuntimeModelPreflight = {
   contextWindow: number;
+  configuredContextWindow?: number;
   inputModalities: RuntimeInputModality[];
   maxInputTokens: number;
   maxOutputTokens: number;
+  configuredMaxOutputTokens?: number;
   supportsInlinePdf?: boolean;
   supportsTools: boolean;
 };

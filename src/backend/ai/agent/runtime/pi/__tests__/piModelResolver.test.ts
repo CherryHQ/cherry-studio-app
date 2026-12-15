@@ -41,6 +41,7 @@ import { emptyAssistantMessage } from '../piStreamEvents';
 type BindPiStream = typeof import('../piApiAdapters').bindPiStream;
 
 const mockGetModelById = jest.fn();
+const mockGetResolvedModelById = jest.fn();
 const mockGetProviderById = jest.fn();
 const mockGetAuthConfig = jest.fn();
 const mockResolveApiKey = jest.fn();
@@ -49,7 +50,10 @@ const mockBoundStreamFn = jest.fn();
 const mockBindPiStream = jest.fn<ReturnType<BindPiStream>, Parameters<BindPiStream>>();
 
 jest.mock('@/backend/data/services/ModelService', () => ({
-  modelService: { getById: (...args: unknown[]) => mockGetModelById(...args) },
+  modelService: {
+    getById: (...args: unknown[]) => mockGetModelById(...args),
+    getResolvedById: (...args: unknown[]) => mockGetResolvedModelById(...args),
+  },
 }));
 jest.mock('@/backend/data/services/ProviderService', () => ({
   providerService: {
@@ -119,6 +123,16 @@ describe('Pi model resolver', () => {
     jest.restoreAllMocks();
     jest.clearAllMocks();
     mockBoundStreamFn.mockReset();
+    mockGetResolvedModelById.mockImplementation(async (id: unknown) => {
+      const model = (await mockGetModelById(id)) as Model;
+      return {
+        model,
+        limitSources: {
+          contextWindow: model.contextWindow !== undefined ? 'catalog' : 'unknown',
+          maxOutputTokens: model.maxOutputTokens !== undefined ? 'catalog' : 'unknown',
+        },
+      };
+    });
     mockGetAuthConfig.mockResolvedValue(null);
     mockListApiKeys.mockResolvedValue({ keys: [] });
     mockResolveApiKey.mockResolvedValue({
@@ -2622,6 +2636,134 @@ describe('Pi model resolver', () => {
       expect.anything(),
       expect.objectContaining({ apiKey: '' }),
     );
+  });
+
+  test('does not cap an OAuth model to the 8192 fallback when local maxOutputTokens is missing', async () => {
+    const baseOAuthModel = Object.values(OPENAI_CODEX_MODELS)[0];
+    const oauthModel = { ...baseOAuthModel, contextWindow: 400_000, maxTokens: 128_000 };
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(oauthModel);
+    const provider = makeProvider(
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'https://chatgpt.com/backend-api',
+      'openai-codex',
+    );
+    provider.presetProviderId = 'openai-codex';
+    provider.authMethods = ['oauth'];
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetModelById.mockResolvedValue(
+      makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
+        apiModelId: oauthModel.id,
+        contextWindow: undefined,
+        maxOutputTokens: undefined,
+      }),
+    );
+    resolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'openai-codex',
+        auth: { apiKey: 'oauth-access' },
+        availableModelIds: [oauthModel.id],
+      }),
+    });
+
+    const resolution = await resolve(resolver);
+
+    expect(resolution.model.maxTokens).toBe(128_000);
+    expect(resolution.model.contextWindow).toBe(400_000);
+    expect(resolution.configuredMaxOutputTokens).toBe(128_000);
+    expect(resolution.maxOutputTokensSource).toBe('catalog');
+    expect(resolution.configuredContextWindow).toBe(400_000);
+    expect(resolution.contextWindowSource).toBe('catalog');
+    expect(mockBindPiStream.mock.calls.at(-1)?.[1].outputLimits).toEqual({
+      configuredContextWindow: 400_000,
+      contextWindowSource: 'catalog',
+      configuredMaxOutputTokens: 128_000,
+      maxOutputTokensSource: 'catalog',
+      isOpenRouter: false,
+      defaultRequestedMaxTokens: undefined,
+    });
+  });
+
+  test('intersects explicit local configured maxOutputTokens with the OAuth model ceiling', async () => {
+    const baseOAuthModel = Object.values(OPENAI_CODEX_MODELS)[0];
+    const oauthModel = { ...baseOAuthModel, contextWindow: 400_000, maxTokens: 128_000 };
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(oauthModel);
+    const provider = makeProvider(
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'https://chatgpt.com/backend-api',
+      'openai-codex',
+    );
+    provider.presetProviderId = 'openai-codex';
+    provider.authMethods = ['oauth'];
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetResolvedModelById.mockResolvedValueOnce({
+      model: makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
+        apiModelId: oauthModel.id,
+        contextWindow: 400_000,
+        maxOutputTokens: 16_384,
+      }),
+      limitSources: { contextWindow: 'catalog', maxOutputTokens: 'configured' },
+    });
+    resolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'openai-codex',
+        auth: { apiKey: 'oauth-access' },
+        availableModelIds: [oauthModel.id],
+      }),
+    });
+
+    const resolution = await resolve(resolver);
+
+    expect(resolution.model.maxTokens).toBe(16_384);
+    expect(resolution.configuredMaxOutputTokens).toBe(16_384);
+    expect(resolution.maxOutputTokensSource).toBe('configured');
+  });
+
+  test('propagates OpenRouter provenance and unknown limits into binding.outputLimits and preflight', async () => {
+    const provider = makeProvider(
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'https://openrouter.ai/api/v1',
+      'openai-compatible',
+    );
+    provider.id = 'openrouter';
+    provider.presetProviderId = 'openrouter';
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetResolvedModelById.mockResolvedValueOnce({
+      model: makeModel(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, {
+        providerId: 'openrouter',
+        contextWindow: 1_000_000,
+        maxOutputTokens: 200_000,
+      }),
+      limitSources: { contextWindow: 'catalog', maxOutputTokens: 'configured' },
+    });
+
+    const resolution = await resolver.resolveModel(
+      { modelId: 'test-model', providerId: 'openrouter' },
+      {},
+      'session-1',
+    );
+
+    expect(resolution.isOpenRouter).toBe(true);
+    expect(resolution.configuredMaxOutputTokens).toBe(200_000);
+    expect(resolution.maxOutputTokensSource).toBe('configured');
+    expect(mockBindPiStream.mock.calls.at(-1)?.[1].outputLimits).toEqual({
+      configuredContextWindow: 1_000_000,
+      contextWindowSource: 'catalog',
+      configuredMaxOutputTokens: 200_000,
+      maxOutputTokensSource: 'configured',
+      isOpenRouter: true,
+      defaultRequestedMaxTokens: undefined,
+    });
+
+    const unknownPreflight = toPiModelPreflight(
+      makeModel(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, {
+        contextWindow: undefined,
+        maxOutputTokens: undefined,
+      }),
+    );
+    expect(unknownPreflight.contextWindow).toBe(128_000);
+    expect(unknownPreflight.maxOutputTokens).toBe(8_192);
+    expect(unknownPreflight.configuredContextWindow).toBeUndefined();
+    expect(unknownPreflight.configuredMaxOutputTokens).toBeUndefined();
   });
 });
 
