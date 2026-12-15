@@ -92,17 +92,20 @@ describe('app source references', () => {
   test('resolves app routes from the root and leaves examples outside the app alone', () => {
     const root = createFixture({
       'src/app/(tabs)/[id].tsx': '',
-      'AGENTS.md': 'Use `src/app/(tabs)/[id].tsx`.\n',
+      'src/app/+native-intent.ts': '',
+      'AGENTS.md': 'Use `src/app/(tabs)/[id].tsx`.\nSee `src/app/+native-intent.ts`.\n',
       'docs/guide.md':
         'Desktop uses `src/renderer/main.ts`. Inside the package see `src/types/aiSdk.ts`. Example `src/frontend/<page>.tsx`.\n',
       '.agents/skills/example/SKILL.md': 'Example: `src/backend/example.ts`.\n',
     });
     expect(runCheck(root, 'checkDocLinks.ts').status).toBe(0);
     rmSync(join(root, 'src/app/(tabs)/[id].tsx'));
-    expect(runCheck(root, 'checkDocLinks.ts')).toEqual({
-      status: 1,
-      output: expect.stringContaining('AGENTS.md:1'),
-    });
+    rmSync(join(root, 'src/app/+native-intent.ts'));
+    const result = runCheck(root, 'checkDocLinks.ts');
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('AGENTS.md:1');
+    expect(result.output).toContain('AGENTS.md:2');
+    expect(result.output).toContain('src/app/+native-intent.ts');
   });
 });
 
