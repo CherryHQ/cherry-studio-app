@@ -117,23 +117,33 @@ describe('saved provider configuration writes each change', () => {
     queryClient.clear();
   });
 
-  it('keeps the editor unavailable until a failed key read succeeds, even for an empty list', async () => {
+  it.each([
+    { name: 'an empty list', keys: [] },
+    {
+      name: 'saved keys',
+      keys: [
+        { id: 'a', key: 'sk-a', isEnabled: true },
+        { id: 'b', key: 'sk-b', isEnabled: false, label: 'Backup' },
+      ],
+    },
+  ])('blocks edits on read failure and appends to $name after retry', async ({ keys }) => {
     mockKeyReadFailed = true;
     act(() => renderer.update(<Probe />));
     expect(configuration.isError).toBe(true);
+    expect(configuration.canContinue).toBe(false);
     expect(configuration.value).toBeUndefined();
     configuration.retry();
     expect(mockRefetchKeys).toHaveBeenCalledTimes(1);
     expect(mockSave).not.toHaveBeenCalled();
 
     mockKeyReadFailed = false;
-    mockApiKeys = [];
+    mockApiKeys = keys;
     act(() => renderer.update(<Probe />));
-    const entry = { id: 'first', key: 'sk-first', isEnabled: true };
+    const entry = { id: 'c', key: 'sk-c', isEnabled: true };
     await act(async () => {
       await actions().addApiKey(entry);
     });
-    expect(mockSave).toHaveBeenCalledWith({ apiKeys: [entry] });
+    expect(mockSave).toHaveBeenCalledWith({ apiKeys: [...keys, entry] });
   });
 
   it('keeps the first key field mounted until the first write succeeds', async () => {
