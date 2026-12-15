@@ -66,7 +66,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
               )}
             </MorphSlot>
           }
-          onPress={() => copyAssistantMessage({ messageId: message.id, text: copyText })}
+          onPress={() => void copyAssistantMessage({ messageId: message.id, text: copyText })}
           size="xs"
           testID="user-message-copy"
           variant="ghost"

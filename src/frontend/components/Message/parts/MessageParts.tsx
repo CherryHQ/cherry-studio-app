@@ -135,6 +135,13 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
                 isStreaming={isStreaming}
                 key={key}
                 messageId={message.id}
+                answerKey={
+                  message.role === 'assistant' &&
+                  !message.imageGeneration &&
+                  item.part.type === 'text'
+                    ? key
+                    : undefined
+                }
                 part={item.part}
                 partId={partId}
                 sessionId={message.agentSessionId}

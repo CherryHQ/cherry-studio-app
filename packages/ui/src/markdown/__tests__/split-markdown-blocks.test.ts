@@ -24,6 +24,72 @@ describe('splitMarkdownBlocks', () => {
     }
   });
 
+  test('only opted-in streaming fences reserve their slot before completion', () => {
+    const registry = {
+      'openui-lang': Object.assign(jest.fn(), { streamingFallback: 'Loading' }),
+      mermaid: jest.fn(),
+    };
+    // Bare markers can still introduce any language. Do not flash a card for ordinary code.
+    expect(splitMarkdownBlocks('~~~', true, registry)).toEqual([]);
+    expect(splitMarkdownBlocks('Intro\n~~~', true, registry)).toEqual([
+      { kind: 'markdown', key: '0', markdown: 'Intro\n' },
+    ]);
+    for (const tail of [
+      '~~~OpEnUI-',
+      '~~~openui-lang',
+      '~~~openui-lang\n$days = 2',
+      '~~~openui-lang\n$days = 2\n~~~',
+    ]) {
+      expect(splitMarkdownBlocks('Intro\n' + tail, true, registry)).toMatchObject([
+        { kind: 'markdown', markdown: 'Intro\n' },
+        { kind: 'block', key: 'block:openui-lang:0', pending: true },
+      ]);
+    }
+    for (const text of [
+      '~~~js',
+      '~~~\nplain code',
+      '~~~mermaid\ngraph',
+      '~~~other\nx',
+      '> ~~~openui-lang\n> card',
+    ]) {
+      expect(splitMarkdownBlocks(text, true, registry)).toEqual([
+        { kind: 'markdown', markdown: text, key: '0' },
+      ]);
+    }
+    const complete = '~~~openui-lang\n$days = 2\n~~~\n';
+    const [block] = splitMarkdownBlocks(complete, true, registry);
+    expect(block).toMatchObject({
+      kind: 'block',
+      key: 'block:openui-lang:0',
+      source: '$days = 2\n',
+    });
+    expect(block).not.toHaveProperty('pending');
+    expect(splitMarkdownBlocks('~~~openui-lang\nunfinished', false, registry)[0].kind).toBe(
+      'markdown',
+    );
+  });
+
+  test('streaming a second card never exposes its partial body or replaces the first one', () => {
+    const registry = { 'openui-lang': Object.assign(jest.fn(), { streamingFallback: 'Loading' }) };
+    const complete = '```openui-lang\r\nfirst\r\n```\r\n';
+    const next = '```openui-lang\r\n$days = 2\r\nroot = Card("Plan", [days])\r\n```';
+    expect(splitMarkdownBlocks(complete + next.slice(0, 3), true, registry)).toHaveLength(1);
+    for (let end = 4; end <= next.length; end++) {
+      expect(splitMarkdownBlocks(complete + next.slice(0, end), true, registry)).toMatchObject([
+        { kind: 'block', key: 'block:openui-lang:0', source: 'first\n' },
+        { kind: 'block', key: 'block:openui-lang:1', pending: true },
+      ]);
+    }
+    expect(splitMarkdownBlocks(complete + next, true, registry)[1]).toMatchObject({
+      source: '$days = 2\nroot = Card("Plan", [days])\n',
+      pending: true,
+    });
+    expect(splitMarkdownBlocks(complete + next, false, registry)[1]).toMatchObject({
+      key: 'block:openui-lang:1',
+      source: expect.stringContaining('root = Card'),
+    });
+  });
+
   test('only promotes registered, complete top-level languages and preserves other fences', () => {
     const before = '~~~constructor\nkeep\n~~~\n';
     const chart = '~~~OpenUI-Lang settings\nroot = Card([])\n~~~\n';
@@ -95,12 +161,25 @@ describe('splitMarkdownBlocks', () => {
     expect(split(markdown, false)[0].kind).toBe('block');
   });
 
-  test('uses source offsets with CRLF and keeps completed diagram keys stable as the tail grows', () => {
+  test('keeps identical cards distinct and stable across citation expansion', () => {
+    const keys = (prefix: string) =>
+      splitMarkdownBlocks(prefix + '\n\n' + '~~~openui-lang\ncard\n~~~\n'.repeat(2), false, {
+        'openui-lang': true,
+        mermaid: true,
+      })
+        .filter((part) => part.kind === 'block' && part.language === 'openui-lang')
+        .map((part) => part.key);
+    const before = keys('[cite:lookup-1]');
+    expect(new Set(before).size).toBe(2);
+    expect(keys('[1](https://example.com/long-url)\n\n~~~mermaid\na\n~~~')).toEqual(before);
+  });
+
+  test('preserves source text with CRLF and keeps completed diagram keys stable as the tail grows', () => {
     const markdown = 'Before\r\n\r\n```mermaid\r\nflowchart LR\r\nA --> B\r\n```\r\n';
     const parts = split(markdown, true);
     expect(parts[1]).toMatchObject({
       kind: 'block',
-      key: '10',
+      key: 'block:mermaid:0',
       source: 'flowchart LR\nA --> B\n',
     });
     expect(parts.map((part) => part.markdown).join('')).toBe(markdown);
