@@ -469,6 +469,13 @@ describe('planChangedChecks', () => {
     expect(formatPlan.lint.mode).toBe('skip');
   });
 
+  it('rechecks feature selectors when theme modes change', () => {
+    const plan = planChangedChecks([
+      { path: 'src/shared/data/preference/preferenceTypes.ts', exists: true },
+    ]);
+    expect(plan.specialized.features).toBe(true);
+  });
+
   it('runs the UI boundary check for a capabilities reference edit', () => {
     const plan = planChangedChecks([{ path: 'docs/references/ui-capabilities.md', exists: true }]);
 
