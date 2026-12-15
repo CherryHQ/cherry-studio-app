@@ -1,5 +1,6 @@
-import { fnv1a32 } from '@cherrystudio/universal/utils/fnv1a';
 import { CodemodeSandboxBase, PRELUDE_SOURCE } from '@earendil-works/pi-codemode/native';
+
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 
 import type { RuntimeScriptSandbox } from '../durableTypes';
 

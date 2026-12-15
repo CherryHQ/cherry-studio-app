@@ -64,10 +64,9 @@ only searchable text parts.
 Pi conversation adaptation and AI SDK provider/service adapters live under `src/backend/ai`. Device
 and third-party capabilities live in their owning domain under `src/backend/services`, such as
 `permissions`, `models`, and `webSearch`.
-Portable provider/runtime rules belong in `packages/ai-runtime`. General pure helpers used by both
-sides belong in `src/shared/utils`
-when they are mobile-native, or in `packages/universal/src/utils` when they mirror a desktop helper,
-including model capability checks.
+Portable provider/runtime rules belong in `packages/ai-runtime`. Place pure helpers shared by
+the app's frontend and backend in `src/shared/utils`. The [universal package](../references/universal-package.md)
+is frozen. Reuse its existing model and URL helpers where applicable.
 
 Keep a direct Cherry Desktop service counterpart's `Service` name and public methods. Name
 mobile-only owners by role: `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `Manager`; never
@@ -133,6 +132,5 @@ second event protocol or invalidate unrelated Session queries.
 ## When To Revisit The Architecture
 
 - A real process or network transport is introduced.
-- A capability beyond the `@cherrystudio/universal` mirror must be shared with desktop as a package
-  rather than only aligned by vocabulary.
+- A capability requires a common package shared with Cherry Desktop.
 - Explicit tool/plugin assembly grows enough to justify a registry.

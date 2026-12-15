@@ -1,5 +1,4 @@
 import { inferAdapterFamily } from '@cherrystudio/provider-registry';
-import { fnv1a32 } from '@cherrystudio/universal/utils/fnv1a';
 import { loggerService } from '@logger';
 import {
   and,
@@ -57,6 +56,7 @@ import {
   DEFAULT_API_FEATURES as DEFAULT_FEATURES,
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
 import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';

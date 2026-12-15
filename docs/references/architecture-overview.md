@@ -31,9 +31,7 @@ fault isolation or protection from blocking the JavaScript thread. Contract valu
 | `src/shared/data` | Entities, endpoint DTOs, `ApiClient`, preferences, `PreferenceClient`, cache schemas, and data errors (`@/shared/data`) |
 | `src/shared/core` / `src/shared/utils` | Cross-layer foundations and mobile-native pure utilities |
 | `src/types` | Truly global or generated declarations only |
-| `packages/universal/src/ai` | Portable AI vocabulary still shared with workspace packages (`@cherrystudio/universal/ai`) |
-| `packages/universal/src/data/types` | Transitional home of data types `packages/ai-runtime` still imports (`@cherrystudio/universal/data/types/*`) |
-| `packages/universal/src/{types,utils}` | Portable desktop-mirrored types and pure helpers (`@cherrystudio/universal/{types,utils}`) |
+| `packages/universal` | [Contracts and helpers](./universal-package.md) still used by `packages/ai-runtime` |
 
 Only `bootstrap` may import both frontend and backend. Frontend resource data uses typed Data API
 hooks and `@/shared/data/api`; imperative resource work and custom Query lifetimes may use the public
@@ -75,7 +73,7 @@ compatibility adapter or generic frontend selector for persistence services.
 ## Topic Documents
 
 - [Data Layer](./data/README.md): Data API, preferences, workflow contracts, SQLite services, schemas, and seeding.
-- [Universal Package](./universal-package.md): `@cherrystudio/universal` scope, admission criteria, and aliasing.
+- [Universal Package](./universal-package.md): `@cherrystudio/universal` consumers, ownership and imports.
 - [Storage Engine](./data/storage-engine.md): current SQLite constraints and migration criteria.
 - [Runtime Ownership](./runtime-ownership.md): app bootstrap, runtimes, sessions, cleanup, and startup gates.
 - [Lifecycle](./lifecycle/README.md): implemented service container, hosts, phases, and resource-scope coordination.
