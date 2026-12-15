@@ -45,10 +45,12 @@ and [desktop PR #20717](https://github.com/CherryHQ/cherry-studio/pull/20717) fo
 
 ## Shared packages
 
-- `@cherrystudio/remote-protocol@0.10.0` comes from npm. Its published exports include the Agent,
+[package.json](../../../package.json) pins both published dependencies.
+
+- `@cherrystudio/remote-protocol` comes from npm. Its published exports include the Agent,
   read-only Task, configuration, failure, connection, and v2/v3 pairing QR contracts; Mobile owns only
   its consumers and adapters.
-- `@cherrystudio/remote-transport@0.2.8` comes from npm and depends on the matching protocol
+- `@cherrystudio/remote-transport` depends on the matching protocol
   version. The app loads it through dynamic `import()` so the ESM `@libp2p/*` chain never rides
   along with the service registry. Metro applies the libp2p legacy browser maps so native bundles
   use the pure-JS entries. Android pairing and configuration sync were verified against the former
