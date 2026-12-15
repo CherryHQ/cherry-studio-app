@@ -10,6 +10,7 @@ export function SearchRow({
   autoFocus,
   clearAccessibilityLabel,
   disabled,
+  fieldTrailing,
   leadingIcon,
   maxLength,
   onBlur,
@@ -63,6 +64,7 @@ export function SearchRow({
   };
   if (autoFocus !== undefined) fieldProps.autoFocus = autoFocus;
   if (disabled !== undefined) fieldProps.disabled = disabled;
+  if (fieldTrailing !== undefined) fieldProps.trailing = fieldTrailing;
   if (leadingIcon !== undefined) fieldProps.leadingIcon = leadingIcon;
   if (maxLength !== undefined) fieldProps.maxLength = maxLength;
   if (onBlur) fieldProps.onBlur = onBlur;

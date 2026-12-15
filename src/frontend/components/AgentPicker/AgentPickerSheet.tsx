@@ -159,6 +159,7 @@ export function AgentPickerSheet({
           placement="sheet"
           testID={`${testID}-search`}
           value={query}
+          variant="subtle"
         />
       ) : null}
       <Picker.List description={description}>

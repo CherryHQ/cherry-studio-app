@@ -8,6 +8,7 @@ export type SearchRowProps = {
   autoFocus?: boolean;
   clearAccessibilityLabel?: string;
   disabled?: boolean;
+  fieldTrailing?: ReactNode;
   leadingIcon?: ReactNode;
   maxLength?: number;
   onBlur?: () => void;

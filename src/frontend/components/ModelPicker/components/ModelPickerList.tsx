@@ -6,7 +6,7 @@ import {
   IndexedPicker,
 } from '@cherrystudio/ui/components';
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { memo, type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
+import { Fragment, memo, type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar, ProviderAvatar } from '@/frontend/components/Avatar';
@@ -240,14 +240,24 @@ const ModelPickerRow = memo(function ModelPickerRow({
   onPressRow(key: string): void;
 }) {
   const { t } = useTranslation();
+  const freeBadges = item.badges?.filter((badge) => badge === 'free') ?? [];
+  const capabilityBadges = item.badges?.filter((badge) => badge !== 'free') ?? [];
   const accessibilityLabel = [
     item.name,
     item.description,
-    ...(item.badges?.map((badge) => t(modelPickerBadgeLabelKeys[badge])) ?? []),
-    item.trailing?.label,
+    ...freeBadges.map((badge) => t(modelPickerBadgeLabelKeys[badge])),
+    item.tag?.label,
+    ...capabilityBadges.map((badge) => t(modelPickerBadgeLabelKeys[badge])),
   ]
     .filter(Boolean)
     .join(', ');
+  const badgeItems: ReactNode[] = [
+    ...freeBadges.map((badge) => <ModelPickerBadge badge={badge} key={badge} variant="icon" />),
+    ...(item.tag ? [<Fragment key="tag">{item.tag.content}</Fragment>] : []),
+    ...capabilityBadges.map((badge) => (
+      <ModelPickerBadge badge={badge} key={badge} variant="icon" />
+    )),
+  ];
   const avatar = item.avatar;
   return (
     <Picker.Result
@@ -272,14 +282,7 @@ const ModelPickerRow = memo(function ModelPickerRow({
             )
           : undefined
       }
-      badges={
-        item.badges?.length
-          ? item.badges.map((badge) => (
-              <ModelPickerBadge badge={badge} key={badge} variant="icon" />
-            ))
-          : null
-      }
-      trailing={item.trailing ? <>{item.trailing.content}</> : undefined}
+      badges={badgeItems.length ? badgeItems : null}
       indicator={<IndexedPicker.Indicator recyclingKey={item.key} selected={isSelected} />}
     />
   );

@@ -127,7 +127,6 @@ export function RemoteModelPicker({
       open={open}
       onClose={onClose}
       onReset={reset}
-      title={t('modelPicker.title')}
       footer={
         confirmLabel ? (
           <Button onPress={() => onSelect(replacement)}>{confirmLabel}</Button>

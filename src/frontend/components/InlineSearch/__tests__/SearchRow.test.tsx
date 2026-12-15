@@ -33,6 +33,7 @@ describe('SearchRow', () => {
     act(() => {
       renderer = create(
         <SearchRow
+          fieldTrailing={<Text testID="in-field-filter">Filter</Text>}
           leadingIcon={<View testID="custom-icon" />}
           maxLength={5}
           onChangeText={onChangeText}
@@ -41,7 +42,7 @@ describe('SearchRow', () => {
           placeholder="Search models"
           placement="toolbar"
           testID="model-search"
-          trailing={<Text testID="trailing-filter">Filter</Text>}
+          trailing={<Text testID="trailing-action">Multi-select</Text>}
           value="abc"
           variant="subtle"
         />,
@@ -53,7 +54,8 @@ describe('SearchRow', () => {
     expect(field.props.maxLength).toBe(5);
     expect(field.props.placeholder).toBe('Search models');
     expect(field.props.testID).toBe('model-search');
-    expect(renderer!.root.findByProps({ testID: 'trailing-filter' })).toBeDefined();
+    expect(field.props.trailing).toBeDefined();
+    expect(renderer!.root.findByProps({ testID: 'trailing-action' })).toBeDefined();
 
     act(() => field.props.onChangeText('abcdefg'));
     expect(onChangeText).toHaveBeenLastCalledWith('abcde');

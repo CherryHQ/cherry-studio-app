@@ -38,8 +38,10 @@ This module owns the model selection surface, model metadata UI, and model setti
   The preview never intercepts touches. Scrolling the model list reveals its current provider in
   the index without interrupting a navigation drag or momentum scroll.
   Model names stay on one line with middle truncation, retaining their identifying prefix and
-  suffix. Brand marks align with the name's first line. Chat capability icons occupy a compact
-  second line without chip backgrounds; provider management retains its default chip style.
+  suffix. Brand marks align with the name's first line. Chat capability badges and cloud
+  subscription/access tags (`Plus`, lock, or activation tags) share a wrapping metadata line
+  beneath the model name so rows align consistently and the trailing slot stays reserved for
+  selection indicators; provider management retains its default chip style.
   The list supplies one `BlurTargetView` for the index and preview, rendered before both effects.
   Android uses `dimezisBlurViewSdk31Plus`, with a translucent fallback on older systems. Material
   overlays, borders, and foregrounds use the shared light/dark theme tokens.
@@ -66,8 +68,10 @@ This module owns the model selection surface, model metadata UI, and model setti
   inherited Agent default and additional pages, and uses built-in artwork for remote providers.
 - `ModelPickerIcon` renders model identity used by picker consumers.
 - The drawer's `chat` and `usage` variants add the two
-  high-value model traits (`Free` and `Vision`) as row badges and a compact filter menu in `SearchRow`'s `trailing` slot. The
-  default variant keeps the picker neutral.
+  high-value model traits (`Free` and `Vision`) as row badges and a compact filter menu inside
+  `SearchRow`'s `fieldTrailing` slot, while optional multi-select lives in `SearchRow`'s `trailing`
+  slot on the same toolbar row (no redundant default sheet title bar). The default variant keeps
+  the picker neutral.
 - `useModelSettingSelections` reads model selection preferences and saves partial updates. The
   settings screen persists each selection immediately.
 - Model setting and model type helpers are exported from `index.ts`.
@@ -90,8 +94,12 @@ those requiring sign-in, a subscription or activation. The rows come from the ca
 search and applicable capability filters. Tapping a locked row opens its account action without
 changing the current selection.
 
-When CherryAI is enabled, browsing or searching can reveal its built-in group and guest sign-in
-action even with no matching model rows. Disabling the provider also hides its locked offers.
+When CherryAI is enabled, an empty or unavailable cloud group stays hidden while other providers
+are usable so it never disrupts the normal list; it appears with a monochrome dashed empty slot
+(`Picker.Empty`) under the `CherryAI` group title when no other providers are available, when the
+user explicitly searches for CherryAI, when CherryAI has partial rows alongside a refresh error, or
+when a signed-in account issue requires action (reopening the picker automatically refreshes the
+cloud catalog without an inline retry button). Disabling the provider also hides its locked offers.
 The `usage` filter keeps the trait badges and uses selectable models only.
 
 The picker observes `Backend.cloud` through `useCloud`. Selectable Cloud rows come from local

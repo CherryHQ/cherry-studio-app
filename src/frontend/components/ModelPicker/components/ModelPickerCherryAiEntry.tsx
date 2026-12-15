@@ -1,5 +1,4 @@
-import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, RecoveryNotice, Picker } from '@cherrystudio/ui/components';
+import { Button, Picker } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 
 import type { CloudState } from '@/shared/contracts/cloud';
@@ -7,44 +6,41 @@ import type { CloudState } from '@/shared/contracts/cloud';
 export function ModelPickerCherryAiEntry({
   state,
   restoring,
-  onRetry,
+  onSignInAgain,
 }: {
   state: CloudState;
   restoring: boolean;
-  onRetry: () => void;
+  onSignInAgain: () => void;
 }) {
   const { t } = useTranslation();
 
   if (state.guestCatalog === 'error' || state.phase === 'error') {
     const isReauth = state.accountIssue === 'reauth_required';
-    const messageKey =
+    const labelKey =
       state.accountIssue === 'account_disabled'
         ? 'cloud.accountDisabled'
         : isReauth
           ? 'cloud.sessionExpired'
           : 'chat.errorPart.reason.providerUnavailable';
-    const actionKey = isReauth ? 'account.login.reSignIn' : 'common.retry';
 
     return (
-      <RecoveryNotice
-        variant="card"
-        tone={isReauth ? 'warning' : 'error'}
-        testID="model-picker-cherryai-error"
-        message={t(messageKey)}
-        actions={
-          <Button
-            touchTarget="control"
-            icon={isReauth ? undefined : <RefreshCwIcon />}
-            loading={!isReauth && state.isRefreshing}
-            onPress={onRetry}
-            shape="pill"
-            size="sm"
-            testID="model-picker-cherryai-retry"
-            variant="tonal"
-          >
-            {t(actionKey)}
-          </Button>
+      <Picker.Empty
+        accessibilityLabel={t(labelKey)}
+        action={
+          isReauth ? (
+            <Button
+              onPress={onSignInAgain}
+              shape="pill"
+              size="sm"
+              testID="model-picker-cherryai-reauth"
+              touchTarget="control"
+              variant="tonal"
+            >
+              {t('account.login.reSignIn')}
+            </Button>
+          ) : undefined
         }
+        testID="model-picker-cherryai-error"
       />
     );
   }
@@ -54,11 +50,20 @@ export function ModelPickerCherryAiEntry({
     state.phase === 'loading' ||
     (state.phase === 'signed_out' && state.guestCatalog !== 'ready');
 
+  if (loading) {
+    return (
+      <Picker.Status
+        loading
+        label={t('settings.provider.models.loading')}
+        testID="model-picker-cherryai-loading"
+      />
+    );
+  }
+
   return (
-    <Picker.Status
-      loading={loading}
-      label={loading ? t('settings.provider.models.loading') : t('modelPicker.empty')}
-      testID={loading ? 'model-picker-cherryai-loading' : 'model-picker-cherryai-empty'}
+    <Picker.Empty
+      accessibilityLabel={t('modelPicker.empty')}
+      testID="model-picker-cherryai-empty"
     />
   );
 }
