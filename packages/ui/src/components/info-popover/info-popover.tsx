@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import {
+  type AccessibilityValue,
   Dimensions,
   ScrollView,
   Text,
@@ -29,6 +30,7 @@ import { useMenuState } from '../menu/use-menu-state';
 export type InfoPopoverProps = {
   /** Names the trigger's action; the panel announces `text` itself. */
   accessibilityLabel: string;
+  accessibilityValue?: AccessibilityValue;
   children: ReactNode;
   testID?: string;
   text: string;
@@ -109,6 +111,7 @@ export function InfoPopover({ children, ...props }: InfoPopoverProps) {
     <>
       <AnchoredTrigger
         accessibilityLabel={props.accessibilityLabel}
+        accessibilityValue={props.accessibilityValue}
         isOpen={isOpen}
         onOpen={open}
         testID={props.testID ? `${props.testID}-trigger` : undefined}

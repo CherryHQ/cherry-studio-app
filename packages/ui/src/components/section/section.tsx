@@ -88,8 +88,6 @@ const itemDensityStyles: Record<SectionItemDensity, string> = {
 };
 
 function SectionItem({
-  accessibilityActions,
-  accessibilityHint,
   accessibilityLabel,
   accessibilityRole,
   accessibilityState,
@@ -103,7 +101,6 @@ function SectionItem({
   leading,
   locked,
   marksItself = false,
-  onAccessibilityAction,
   onPress,
   onPressIn,
   onPressOut,
@@ -111,6 +108,7 @@ function SectionItem({
   showChevron,
   testID,
   trailing,
+  ...accessibilityProps
 }: InternalSectionItemProps) {
   // A scope locks only rows that edit something; rows without a press action just show a value.
   const isLocked = useLocked(locked) && (locked === true || onPress !== undefined);
@@ -168,7 +166,11 @@ function SectionItem({
 
   if (isLocked) {
     return (
-      <LockedTrigger accessibilityLabel={resolvedAccessibilityLabel} testID={testID}>
+      <LockedTrigger
+        accessibilityLabel={resolvedAccessibilityLabel}
+        accessibilityValue={accessibilityProps.accessibilityValue}
+        testID={testID}
+      >
         <View className={rowClassName}>{content}</View>
       </LockedTrigger>
     );
@@ -177,14 +179,12 @@ function SectionItem({
   if (onPress) {
     return (
       <Pressable
-        accessibilityActions={accessibilityActions}
-        accessibilityHint={accessibilityHint}
+        {...accessibilityProps}
         accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={resolvedAccessibilityState}
         className={cn(rowClassName, 'active:bg-foreground/5')}
         disabled={disabled}
-        onAccessibilityAction={onAccessibilityAction}
         onPress={onPress}
         onPressIn={(event) => {
           onPressedChange?.(true);
@@ -203,7 +203,8 @@ function SectionItem({
 
   return (
     <View
-      accessibilityHint={accessibilityHint}
+      accessible={accessibilityProps.accessibilityValue ? true : undefined}
+      {...accessibilityProps}
       accessibilityLabel={resolvedAccessibilityLabel}
       accessibilityRole={accessibilityRole}
       accessibilityState={resolvedAccessibilityState}
@@ -276,6 +277,12 @@ function SectionSelectItem({
   return (
     <SectionItem
       {...props}
+      accessibilityValue={
+        props.accessibilityValue ??
+        (typeof value === 'string' || typeof value === 'number'
+          ? { text: String(value) }
+          : undefined)
+      }
       locked={isLocked}
       onPressedChange={onPressedChange}
       showChevron={false}

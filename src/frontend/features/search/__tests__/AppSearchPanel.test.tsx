@@ -38,6 +38,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {
     SearchPanel: jest.requireActual('@cherrystudio/ui/components').SearchPanel,
+    RecoveryNotice: () => null,
     Button: () => null,
     ContentState: { Loading: ({ title }: { title: string }) => <MockText>{title}</MockText> },
     SearchField: () => null,
@@ -92,12 +93,21 @@ describe('AppSearchPanel', () => {
   let renderer: ReactTestRenderer | undefined;
   const onSelect = jest.fn();
   const onClose = jest.fn();
+  const loadMore = jest.fn();
 
   function render(
     phase: 'loading' | 'ready',
     results: AppSearchGroup<string>[] = groups,
     resultVersion = 1,
-    { query = 'plan', matchedQuery = 'plan' } = {},
+    {
+      query = 'plan',
+      matchedQuery = 'plan',
+      failedGroupKeys = [],
+    }: {
+      query?: string;
+      matchedQuery?: string;
+      failedGroupKeys?: (string | null)[];
+    } = {},
   ) {
     jest.mocked(useAppSearchResults).mockReturnValue({
       changeFilters: jest.fn(),
@@ -105,7 +115,8 @@ describe('AppSearchPanel', () => {
       filters: undefined,
       groups: results,
       loadingGroupKey: undefined,
-      loadMore: jest.fn(),
+      loadMore,
+      failedGroupKeys,
       matchedQuery,
       phase,
       query,
@@ -123,6 +134,7 @@ describe('AppSearchPanel', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    loadMore.mockClear();
     onSelect.mockClear();
     mockScrollToOffset.mockClear();
     renderResult.mockClear();
@@ -139,6 +151,18 @@ describe('AppSearchPanel', () => {
       expect.objectContaining({ type: 'more', groupKey: 'paged', hasResults: false }),
       expect.objectContaining({ type: 'result', item: result }),
     ]);
+  });
+
+  test.each([null, 'paged'])('retries only the failed continuation %s', (groupKey) => {
+    const panel = render('ready', [...groups, { key: 'paged', items: [], nextCursor: 'next' }], 1, {
+      failedGroupKeys: [groupKey],
+    });
+    const list = panel.findByType(LegendList);
+    if (groupKey === null) expect(list.props.onEndReached).toBeUndefined();
+    const retry = panel.findByProps({ message: 'appSearch.loadFailed' }).props.retry;
+    expect(retry.label).toBe('appSearch.retry');
+    act(() => retry.onPress());
+    expect(loadMore).toHaveBeenCalledWith(groupKey ?? undefined);
   });
 
   test('dims mounted stale rows and blocks selection until the results are ready', () => {
