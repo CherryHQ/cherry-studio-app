@@ -9,9 +9,10 @@ import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { pressMotion, spring } from '../../../motion';
+import { duration, easing, pressMotion, spring } from '../../../motion';
 import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
+import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 
 jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
@@ -200,6 +201,39 @@ describe('Composer', () => {
       }
     },
   );
+
+  it('removes and restores the mounted recording cancel transitions with Reduce Motion', () => {
+    const cancel = () => <RecordingControl.Cancel label="Cancel" onCancel={jest.fn()} />;
+    act(() => {
+      renderer = create(cancel());
+    });
+    const container = renderer!.root.findByType(View);
+    expect(container.props.entering).toBeDefined();
+    expect(container.props.exiting).toBeDefined();
+
+    mockReducedMotion = true;
+    act(() => renderer!.update(cancel()));
+    expect(container.props.entering).toBeUndefined();
+    expect(container.props.exiting).toBeUndefined();
+
+    mockReducedMotion = false;
+    act(() => renderer!.update(cancel()));
+    for (const [transition, opacity, scale] of [
+      [container.props.entering, 1, 1],
+      [container.props.exiting, 0, 0.9],
+    ] as const) {
+      transition();
+      expect(withTiming).toHaveBeenLastCalledWith(opacity, {
+        duration: duration.fast,
+        easing: easing.settle,
+        reduceMotion: ReduceMotion.Never,
+      });
+      expect(withSpring).toHaveBeenLastCalledWith(scale, {
+        ...spring.morph,
+        reduceMotion: ReduceMotion.Never,
+      });
+    }
+  });
 
   it.each([
     ['Action', false, false, pressMotion.scale],

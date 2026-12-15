@@ -1,11 +1,10 @@
-import { duration, easing, spring } from '@cherrystudio/ui/motion';
+import { duration, easing } from '@cherrystudio/ui/motion';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, StyleSheet, Text } from 'react-native';
 import Animated, { ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatInputPrimaryAction } from '../ChatInputPrimaryAction';
-import { DictationCancelAction } from '../DictationCancelAction';
 
 let mockDraft = '';
 let mockAttachments: unknown[] = [];
@@ -24,7 +23,6 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: (read: () => object) => read(),
     useReducedMotion: () => true,
     useSharedValue: (value: unknown) => ({ value, get: () => value, set: jest.fn() }),
-    withSpring: (value: number, config: object) => ({ value, config }),
     withTiming: (value: number, config: object) => ({ value, config }),
   };
 });
@@ -202,35 +200,10 @@ describe('live Reduce Motion during dictation', () => {
     changeMotion(false);
     expect(scale()).toEqual(quiet);
   });
+});
 
-  test('removes and restores both transitions on the mounted cancel action', async () => {
-    await act(async () => {
-      renderer = create(<DictationCancelAction onCancel={jest.fn()} />);
-    });
-    const cancel = renderer.root.findByType(Animated.View);
-    expect(cancel.props.entering).toBeDefined();
-    expect(cancel.props.exiting).toBeDefined();
-    changeMotion(true);
-    expect(cancel.props.entering).toBeUndefined();
-    expect(cancel.props.exiting).toBeUndefined();
-    changeMotion(false);
-    for (const transition of [cancel.props.entering, cancel.props.exiting]) {
-      const { opacity, transform } = transition().animations;
-      expect(opacity.config).toEqual({
-        duration: duration.fast,
-        easing: easing.settle,
-        reduceMotion: ReduceMotion.Never,
-      });
-      expect(transform[0].scale.config).toEqual({
-        ...spring.morph,
-        reduceMotion: ReduceMotion.Never,
-      });
-    }
-  });
-
-  test('suppresses spinner and active glyph animation when occluded behind the voice modal', () => {
-    mockIsSubmitting = true;
-    mockDictationState = 'finishing';
-    expect(render(false, true)).toEqual({ dictation: true, send: false, transcribing: false });
-  });
+test('suppresses spinner and active glyph animation when occluded behind the voice modal', () => {
+  mockIsSubmitting = true;
+  mockDictationState = 'finishing';
+  expect(render(false, true)).toEqual({ dictation: true, send: false, transcribing: false });
 });
