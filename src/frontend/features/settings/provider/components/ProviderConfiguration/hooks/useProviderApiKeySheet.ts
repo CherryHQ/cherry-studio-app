@@ -9,6 +9,7 @@ import {
   normalizeApiKeyEntries,
 } from '../../../apiService/utils/providerApiServiceApiKeys';
 import type { ProviderApiKeySheetState } from '../components/ProviderApiKeySheet';
+import { useProviderSheetSave } from './useProviderSheetSave';
 
 /**
  * The key sheet edits a copy. Adding or saving writes once when the user confirms, so a
@@ -46,19 +47,32 @@ export function useProviderApiKeySheet(
     setState((current) => current && { ...current, open: false });
   }
 
+  const save = useProviderSheetSave(close);
+
   function submit() {
     if (!state?.open || error) return;
     const [entry] = normalizeApiKeyEntries([state.draft]);
-    if (state.isNew) void actions.addApiKey(entry);
-    else void actions.updateApiKey(entry.id, { key: entry.key, label: entry.label });
-    close();
+    save.submit(() =>
+      state.isNew
+        ? actions.addApiKey(entry)
+        : actions.updateApiKey(entry.id, { key: entry.key, label: entry.label }),
+    );
   }
 
   function remove() {
     if (!state?.open || state.isNew) return;
-    void actions.removeApiKey(state.draft.id);
-    close();
+    save.submit(() => actions.removeApiKey(state.draft.id));
   }
 
-  return { change, close, error, remove, startAdd, startEdit, state, submit };
+  return {
+    change,
+    close,
+    error,
+    isSaving: save.isSaving,
+    remove,
+    startAdd,
+    startEdit,
+    state,
+    submit,
+  };
 }

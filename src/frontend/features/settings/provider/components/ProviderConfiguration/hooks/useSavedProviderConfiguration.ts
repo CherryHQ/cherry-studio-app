@@ -54,9 +54,9 @@ export function useSavedProviderConfiguration(providerId: string) {
   const accounts = useBackendModule('providers').accounts;
   const avatarUri = useProviderAvatar(providerId) ?? null;
   const providerAvatars = useProviderAvatarActions();
-  const queries = useProviderApiServiceQueries(providerId);
-  const { apiKeysQuery, authConfigQuery, providerQuery } = queries;
-  const provider = queries.provider;
+  const { apiKeysQuery, authConfigQuery, providerQuery, saveProvider } =
+    useProviderApiServiceQueries(providerId);
+  const provider = providerQuery.data;
   const capabilities = provider ? accounts.getCapabilities(provider) : undefined;
   const accountQuery = useQueryResource({
     queryKey: queryKeys.providers.account(providerId),
@@ -100,26 +100,16 @@ export function useSavedProviderConfiguration(providerId: string) {
     avatarOpQueueRef.current = run.catch(() => undefined);
     return run;
   }
-  const savedApiKeys = queries.apiKeys;
-  const apiKeys = optimisticApiKeys ?? savedApiKeys ?? [];
-  const isLoading =
-    providerQuery.isPending ||
-    apiKeysQuery.isPending ||
-    authConfigQuery.isPending ||
-    modelsQuery.isPending ||
-    (capabilities?.flow === 'interactive' && accountQuery.isPending);
-  const isError =
-    providerQuery.isError ||
-    apiKeysQuery.isError ||
-    authConfigQuery.isError ||
-    modelsQuery.isError ||
-    (capabilities?.flow === 'interactive' && accountQuery.isError);
+  const reads = [providerQuery, apiKeysQuery, authConfigQuery, modelsQuery];
+  const required = capabilities?.flow === 'interactive' ? [...reads, accountQuery] : reads;
+  const isLoading = required.some((query) => query.isPending);
+  const failed = required.filter((query) => query.isError);
+  const isError = failed.length > 0;
+  const apiKeys = optimisticApiKeys ?? apiKeysQuery.data;
   const isCustomProvider = isFullyCustomProvider(provider);
-  const showApiKeys =
-    !oauthSignedIn &&
-    shouldShowApiKeys(getEffectiveAuthConfig(queries.authConfig, provider).type, provider);
+  const effectiveAuth = getEffectiveAuthConfig(authConfigQuery.data, provider);
+  const showApiKeys = !oauthSignedIn && shouldShowApiKeys(effectiveAuth.type, provider);
   const requiresApiKey = showApiKeys && !provider?.authOptional;
-  const effectiveAuth = getEffectiveAuthConfig(queries.authConfig, provider);
   const vertexConfig = effectiveAuth.type === 'iam-gcp' ? effectiveAuth : undefined;
 
   async function track<T>(work: () => Promise<T>): Promise<T> {
@@ -133,7 +123,7 @@ export function useSavedProviderConfiguration(providerId: string) {
 
   async function save(updates: UpdateProviderInput): Promise<boolean> {
     try {
-      await track(() => queries.saveProviderMutation.mutateAsync(updates));
+      await track(() => saveProvider(updates));
       return true;
     } catch {
       toast.show({ label: t('settings.provider.apiService.saveFailed'), variant: 'danger' });
@@ -148,7 +138,8 @@ export function useSavedProviderConfiguration(providerId: string) {
       return Promise.resolve(false);
     }
     const normalized = normalizeApiKeyEntries(next);
-    setOptimisticApiKeys(normalized);
+    // Adding the first or removing the last key would unmount the editor before a failed save.
+    if (next.length === apiKeysQuery.data?.length) setOptimisticApiKeys(normalized);
     queuedApiKeys.current = normalized;
     apiKeyWrite.current ??= (async () => {
       try {
@@ -225,16 +216,18 @@ export function useSavedProviderConfiguration(providerId: string) {
     }
     const followingModelCount = models.filter((model) => !model.endpointTypes?.[0]).length;
     if (current.defaultChatEndpoint !== updates.defaultChatEndpoint && followingModelCount > 0) {
-      // Models that follow the default move with it, so the user confirms before anything is written.
-      alert.confirm({
-        confirmLabel: t('common.save'),
-        description: t('settings.provider.apiService.defaultEndpointChangeMessage', {
-          count: followingModelCount,
-        }),
-        onConfirm: () => void save(updates),
-        title: t('settings.provider.apiService.defaultEndpointChangeTitle'),
+      const confirmed = await new Promise<boolean>((resolve) => {
+        alert.confirm({
+          confirmLabel: t('common.save'),
+          description: t('settings.provider.apiService.defaultEndpointChangeMessage', {
+            count: followingModelCount,
+          }),
+          onCancel: () => resolve(false),
+          onConfirm: () => resolve(true),
+          title: t('settings.provider.apiService.defaultEndpointChangeTitle'),
+        });
       });
-      return true;
+      if (!confirmed) return false;
     }
     return save(updates);
   }
@@ -245,7 +238,9 @@ export function useSavedProviderConfiguration(providerId: string) {
       : {};
 
   const repairKey =
-    provider && providerDefaultEndpointNeedsRepair(provider) && !isLoading ? provider.id : null;
+    provider && providerDefaultEndpointNeedsRepair(provider) && !isLoading && !isError
+      ? provider.id
+      : null;
   const prepareEndpointRepair = () => {
     if (!provider || !repairKey) return undefined;
     const { defaultChatEndpoint, endpointUrls } = createProviderConfigurationValues({
@@ -256,11 +251,7 @@ export function useSavedProviderConfiguration(providerId: string) {
       ? buildProviderTextEndpointUpdates({ defaultChatEndpoint, endpointUrls, provider })
       : undefined;
   };
-  useProviderEndpointRepair(
-    repairKey,
-    prepareEndpointRepair,
-    queries.saveProviderMutation.mutateAsync,
-  );
+  useProviderEndpointRepair(repairKey, prepareEndpointRepair, saveProvider);
 
   const address: ProviderAddress =
     !provider || oauthSignedIn
@@ -280,7 +271,9 @@ export function useSavedProviderConfiguration(providerId: string) {
             }
           : { kind: 'none' };
 
-  const value: ProviderConfigurationValue | undefined = provider
+  // Every key edit replaces the complete list. Only a successful read can establish an empty one.
+  const isReady = !!provider && !!apiKeys && !isLoading && !isError;
+  const value: ProviderConfigurationValue | undefined = isReady
     ? {
         connectionKey: sha256HexOfText(
           JSON.stringify([
@@ -321,7 +314,7 @@ export function useSavedProviderConfiguration(providerId: string) {
                   if (uri) {
                     await providerAvatars.persist(providerId, uri);
                     if (state.logoKey !== null) {
-                      await queries.saveProviderMutation.mutateAsync({ logoKey: null });
+                      await saveProvider({ logoKey: null });
                       state.logoKey = null;
                     }
                   } else {
@@ -387,7 +380,7 @@ export function useSavedProviderConfiguration(providerId: string) {
       }
     : undefined;
 
-  const hasUsableKey = apiKeys.some((entry) => entry.isEnabled && entry.key.trim());
+  const hasUsableKey = apiKeys?.some((entry) => entry.isEnabled && entry.key.trim());
   const hasAddress = vertexConfig
     ? true
     : address.kind === 'custom'
@@ -395,9 +388,11 @@ export function useSavedProviderConfiguration(providerId: string) {
       : address.kind === 'primary'
         ? address.baseUrl.trim().length > 0
         : true;
-  const allKeysDisabled = apiKeys.length > 0 && !apiKeys.some((entry) => entry.isEnabled);
-  const continueHint =
-    vertexConfig && !isVertexAuthConfigured(vertexConfig)
+  const allKeysDisabled =
+    apiKeys && apiKeys.length > 0 && !apiKeys.some((entry) => entry.isEnabled);
+  const continueHint = !isReady
+    ? undefined
+    : vertexConfig && !isVertexAuthConfigured(vertexConfig)
       ? t('settings.provider.setup.issues.invalid-service-account')
       : capabilities?.flow === 'interactive' && !oauthSignedIn && !showApiKeys
         ? t('settings.provider.setup.issues.missing-oauth')
@@ -410,7 +405,7 @@ export function useSavedProviderConfiguration(providerId: string) {
               : undefined;
 
   return {
-    canContinue: Boolean(provider) && !isLoading && !isError && continueHint === undefined,
+    canContinue: isReady && continueHint === undefined,
     continueHint,
     isError,
     isLoading,
@@ -419,6 +414,9 @@ export function useSavedProviderConfiguration(providerId: string) {
     isSaving: pendingCount > 0,
     provider,
     providerQuery,
-    value: isLoading ? undefined : value,
+    retry: () => {
+      for (const query of failed) void query.refetch();
+    },
+    value,
   };
 }

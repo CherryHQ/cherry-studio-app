@@ -14,11 +14,6 @@ import { ProviderVertexAuthSection } from './components/ProviderVertexAuthSectio
 import { isVertexAuthConfigured } from './utils/providerVertexAuth';
 
 /**
- * The one provider configuration screen body, shared by provider details, setup from the
- * catalog, custom provider creation and onboarding. Sections always appear in the same
- * order and hide themselves when they do not apply; callers only add a header, a footer
- * inside the scroll view, or a fixed bottom action.
- *
  * The scroll view mounts before `value` lands, so the native header keeps its inset.
  */
 export function ProviderConfiguration({
