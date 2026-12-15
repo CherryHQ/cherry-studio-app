@@ -54,10 +54,10 @@ workflow interface and observable results.
   Backup restore must invalidate device authorization references so another profile cannot inherit
   their credentials. See [Enterprise Edition](../references/enterprise.md#data-profiles).
 
-New Agent message-part vocabulary belongs in `packages/universal/src/data/types/uiParts.ts` (the
-transitional home of types `packages/ai-runtime` imports); render
-dispatch belongs in `src/frontend/components/Message/parts/MessagePartRenderer.tsx`. A new JSON
-part does not require a table migration; Agent Session FTS indexes only searchable text parts.
+Define new Agent message parts in [uiParts.ts](../../src/shared/data/types/uiParts.ts).
+[MessagePartRenderer.tsx](../../src/frontend/components/Message/parts/MessagePartRenderer.tsx)
+selects the renderer. Adding a JSON part needs no table migration. Agent Session search indexes
+only searchable text parts.
 
 ## Add AI Or Backend Service Behavior
 

@@ -1,7 +1,6 @@
-import type { CherryMessagePart } from '@cherrystudio/universal/data/types/message';
-
 import type { MessageListItem } from '@/frontend/components/Message';
 import type { AgentToolInputPreview } from '@/shared/contracts/agent';
+import type { CherryMessagePart } from '@/shared/data/types/message';
 import { createTextPreview } from '@/shared/utils/textPreview';
 
 export const STORY_FILE_ENTRY_ID = '00000000-0000-7000-8000-000000000101';
