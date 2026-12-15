@@ -37,6 +37,7 @@ import {
   ConversationSourceScope,
   type ConversationSummary,
   type ConversationListStatus,
+  isReplyingListStatus,
   useConversationAgents,
   useConversationSessions,
   useConversationSessionChildren,
@@ -1205,12 +1206,24 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
       label: t('common.delete'),
       disabled: remove.availability.state !== 'enabled',
       onPress: () => {
+        const isLocal = session.ref.source.kind === 'local';
+        const isReplying = () =>
+          isLocal &&
+          isReplyingListStatus(source.catalog.previewSession?.(session.ref).status?.getSnapshot());
+        if (isReplying()) {
+          toast.show({ label: t('session.deleteBlockedWhileRunning'), variant: 'warning' });
+          return;
+        }
         alert.confirm({
           title: t('session.deleteTitle'),
-          description: t('session.deleteMessage'),
+          description: t(isLocal ? 'session.trashMessage' : 'session.deleteMessage'),
           confirmLabel: t('common.delete'),
           role: 'destructive',
           onConfirm: () => {
+            if (isReplying()) {
+              toast.show({ label: t('session.deleteBlockedWhileRunning'), variant: 'warning' });
+              return;
+            }
             void remove
               .execute(undefined)
               .then((result) => {

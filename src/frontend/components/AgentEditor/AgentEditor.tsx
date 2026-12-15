@@ -55,6 +55,7 @@ import {
   useAgentMutations,
   useAgentToolBindingMutations,
   useAgentToolBindingsApi,
+  useHasReplyingAgentSessions,
 } from '@/frontend/hooks/agent';
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
@@ -264,6 +265,7 @@ function AgentEditForm({
   const isEditing = Boolean(agentId);
   const { createAgent, deleteAgents, isCreating, isSettingAvatar, setAgentAvatar } =
     useAgentMutations();
+  const hasReplyingAgentSessions = useHasReplyingAgentSessions();
   const { replaceAgentToolBindings } = useAgentToolBindingMutations();
   const {
     flush,
@@ -539,21 +541,52 @@ function AgentEditForm({
   const confirmDelete = useCallback(
     (id: string) => {
       Keyboard.dismiss();
-      alert.confirm({
-        confirmLabel: t('common.delete'),
-        description: t('agent.delete.message', { name: form.name.trim() || agent?.name }),
-        onConfirm: () => {
-          if (presentation.presentation === 'sheet') presentation.onClose();
-          else router.back();
-          void deleteAgents([id]).catch(() => {
+      const runWithGuard = (proceed: () => void) => {
+        const replying = hasReplyingAgentSessions([id]);
+        const handle = (blocked: boolean) => {
+          if (blocked) {
+            toast.show({ label: t('agent.deleteBlockedWhileRunning'), variant: 'warning' });
+            return;
+          }
+          proceed();
+        };
+        if (typeof replying === 'boolean') {
+          handle(replying);
+        } else {
+          void replying.then(handle, () => {
             toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
           });
-        },
-        role: 'destructive',
-        title: t('agent.delete.title'),
+        }
+      };
+      runWithGuard(() => {
+        alert.confirm({
+          confirmLabel: t('common.delete'),
+          description: t('agent.delete.message', { name: form.name.trim() || agent?.name }),
+          onConfirm: () => {
+            runWithGuard(() => {
+              if (presentation.presentation === 'sheet') presentation.onClose();
+              else router.back();
+              void deleteAgents([id]).catch(() => {
+                toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
+              });
+            });
+          },
+          role: 'destructive',
+          title: t('agent.delete.title'),
+        });
       });
     },
-    [agent?.name, alert, deleteAgents, form.name, presentation, router, t, toast],
+    [
+      agent?.name,
+      alert,
+      deleteAgents,
+      form.name,
+      hasReplyingAgentSessions,
+      presentation,
+      router,
+      t,
+      toast,
+    ],
   );
   const title = isEditing ? t('agent.edit.title') : t('agent.create.title');
   const saveActions = useMemo<HeaderToolbarAction[]>(

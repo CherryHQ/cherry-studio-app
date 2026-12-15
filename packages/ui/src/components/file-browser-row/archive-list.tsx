@@ -10,19 +10,30 @@ import { layoutSpacing } from '../../layout/spacing';
 import { Image } from '../image';
 import { ActionMenu } from '../menu';
 import { Typography } from '../typography';
-import { Glyph } from '../typography/glyph';
+import { Glyph, type GlyphProps } from '../typography/glyph';
 import type { FileListProps } from './file-lists';
 
 type ArchiveListProps<T> = FileListProps<T> &
   Pick<LegendListProps<T>, 'refreshing' | 'onRefresh'> & {
+    applyHorizontalInsets?: boolean;
+    filters?: ReactNode;
     notice: string;
     summary?: string;
   };
 
-function List<T>({ notice, summary, ...props }: ArchiveListProps<T>) {
+function List<T>({
+  applyHorizontalInsets = true,
+  filters,
+  notice,
+  summary,
+  ...props
+}: ArchiveListProps<T>) {
   const { bottom, left, right } = useSafeAreaInsets();
   return (
-    <View className="flex-1" style={{ paddingLeft: left, paddingRight: right }}>
+    <View
+      className="flex-1"
+      style={applyHorizontalInsets ? { paddingLeft: left, paddingRight: right } : undefined}
+    >
       <LegendList
         {...props}
         style={{ flex: 1 }}
@@ -35,11 +46,12 @@ function List<T>({ notice, summary, ...props }: ArchiveListProps<T>) {
         recycleItems
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
-          <View className="pt-2 pb-4">
+          <View className="gap-3 pt-2 pb-4">
             <View className="gap-1 rounded-xl border border-border px-4 py-3">
               <Typography.Body tone="muted">{notice}</Typography.Body>
               {summary ? <Typography.Description>{summary}</Typography.Description> : null}
             </View>
+            {filters}
           </View>
         }
       />
@@ -109,14 +121,29 @@ function Item({
   );
 }
 
+function Preview({ children }: { children: ReactNode }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      className="size-12 shrink-0 items-center justify-center"
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+    >
+      {children}
+    </View>
+  );
+}
+
 function Thumbnail({
-  folder,
+  folder = false,
+  icon,
   uri,
   recyclingKey,
 }: {
-  folder: boolean;
+  folder?: boolean;
+  icon?: GlyphProps['icon'];
   uri?: string;
-  recyclingKey: string;
+  recyclingKey?: string;
 }) {
   return (
     <View
@@ -125,7 +152,7 @@ function Thumbnail({
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
     >
-      {folder ? <Glyph icon={FolderIcon} size="action" /> : <Glyph icon={FileIcon} size="action" />}
+      <Glyph icon={icon ?? (folder ? FolderIcon : FileIcon)} size="action" />
       {uri ? (
         <Image
           accessible={false}
@@ -139,4 +166,4 @@ function Thumbnail({
   );
 }
 
-export const ArchiveList = Object.assign(List, { Item, Thumbnail });
+export const ArchiveList = Object.assign(List, { Item, Preview, Thumbnail });

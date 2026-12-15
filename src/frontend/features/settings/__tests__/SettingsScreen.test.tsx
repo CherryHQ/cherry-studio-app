@@ -200,6 +200,18 @@ describe('SettingsScreen', () => {
     });
   });
 
+  it('opens trash directly from the dedicated Settings row', () => {
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+
+    const trashRow = renderer!.root.findByProps({ testID: 'settings-trash' });
+    expect(trashRow.props.label).toBe('trash.settingsTitle');
+
+    act(() => trashRow.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/settings/trash');
+  });
+
   it('merges subscription into a single row while keeping AI usage stats independent', () => {
     act(() => {
       renderer = create(<SettingsScreen />);

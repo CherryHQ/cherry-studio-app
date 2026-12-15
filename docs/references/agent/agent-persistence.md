@@ -156,12 +156,17 @@ boundary, not in `AgentService`: resolving it is file-system work under `backend
 `backend/data` must not depend on. `createAgentAvatars` owns both directions and is injected through
 `dataApiDependencies`, the same channel `mcpServerMutations` uses.
 
-**Delete semantics.** `agent` soft-deletes (`deletedAt`), so Sessions never orphan; hard cleanup of
-an Agent is refused while Sessions exist (`RESTRICT`). Session deletion aborts execution, drains
-settlement/usage, then hard-deletes Cherry rows and cascades messages. Forks are independent row
-copies and survive source deletion. The Host retires the Pi binding; no owner can be recreated from
-Pi. Retired upstream bytes remain in the Pi file until the user clears the conversation runtime
-cache in Data settings. No raw upstream SQL or archive tombstone is involved.
+**Delete semantics.** Both `agent` and `agent_session` use soft delete (`deletedAt`) for 30-day
+recovery in [Trash](../data/trash.md). Trashing an Agent quiesces its active Sessions and moves the
+Agent together with its active Sessions (`trashedWith = agent.id`) into trash; permanent removal
+(or 30-day expiry) hard-deletes remaining trashed Sessions and the Agent row (removing managed
+avatars best-effort and preserving `agent.local_seeded` so startup does not recreate the initial
+Agent). Pre-trash retired Agents keep `purgedAt` while historical Sessions remain. Trashing an
+individual Session aborts execution, drains settlement/usage, promotes active direct child forks to
+independent roots, advances `runtimeRevision`, retires the Pi binding, and hides the Session until
+restored or permanently deleted. Forks are independent row copies and survive source deletion.
+Retired upstream bytes remain in the Pi file until the user clears the conversation runtime cache in
+Data settings. No raw upstream SQL or archive tombstone is involved.
 
 The deletable message unit is a whole settled turn, keeping tool calls and results paired. Deleting
 its Cherry rows also clears checkpoints that may include the turn and increments `runtimeRevision`
@@ -227,6 +232,7 @@ external runtime (execution targets, delivery, resume tokens) are deliberately a
 | `toolApprovalMode` | text | NOT NULL DEFAULT `auto` | `default` preserves tool policy; `auto` promotes effective `ask` to `auto` and withholds `ask_user_question` |
 | `orderKey` | text | NOT NULL | `orderKeyColumns` fractional index |
 | `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` |
+| `purgedAt` | integer | NULL | Set on pre-trash retired rows or tombstones retained for surviving active Sessions |
 
 Indexes: `orderKeyIndex('agent')`, `agent_created_at_idx`.
 
@@ -263,8 +269,9 @@ listing/cascade and MCP server delete-time disabling.
 | `lastPos` | integer | NOT NULL DEFAULT `0` | High-water mark for allocating message positions in the Session |
 | `rootSessionId` | text | NULL | Root of the fork family, derived from `forkedFromSessionId` |
 | `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
-| `createdAt` / `updatedAt` | integer | helper defaults | Hard delete; no `deletedAt` |
-| `ownerSessionId` | text | FK → `agent_session.id` ON DELETE CASCADE | Owner of a private delegated Session. Catalog and search readers exclude owned Sessions. |
+| `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` (30-day trash) |
+| `trashedWith` | text | NULL | Owning `agent.id` when trashed with its Agent; `NULL` when trashed independently |
+| `ownerSessionId` | text | FK → `agent_session.id` ON DELETE CASCADE | Owner of a private delegated Session. Catalog, search, and Trash readers exclude owned Sessions; they mirror their owner's trash/restore state and cascade on permanent delete. |
 | `spawnToolCallId` | text | NULL | Identifies the original tool call when checking whether a requested child belongs to the current branch. |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |

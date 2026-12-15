@@ -11,6 +11,7 @@ import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
+import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import { Button, Section, Typography, Glyph, AvatarTrigger } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
@@ -222,6 +223,12 @@ export default function SettingsScreen() {
             leading={<Glyph icon={DatabaseIcon} />}
             onPress={() => router.push('/settings/data')}
             testID="settings-data"
+          />
+          <Section.Item
+            label={t('trash.settingsTitle')}
+            leading={<Glyph icon={Trash2Icon} />}
+            onPress={() => router.push('/settings/trash')}
+            testID="settings-trash"
           />
           <Section.Item
             label={t('settings.privacy.title')}

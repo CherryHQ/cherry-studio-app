@@ -32,9 +32,15 @@ export function useTrashActions() {
   }
 
   function requestDelete(item: TrashItem) {
+    const name =
+      item.kind === 'session' && !item.title.trim() ? t('session.list.untitled') : item.title;
+    const description =
+      item.kind === 'agent' && item.sessionCount && item.sessionCount > 0
+        ? t('trash.deleteAgentWithSessionsDescription', { name, count: item.sessionCount })
+        : t('trash.deleteDescription', { name });
     alert.confirm({
       title: t('trash.deleteTitle'),
-      description: t('trash.deleteDescription', { name: item.title }),
+      description,
       confirmLabel: t('trash.deletePermanently'),
       role: 'destructive',
       onConfirm: () => {

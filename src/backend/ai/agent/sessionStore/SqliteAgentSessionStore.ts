@@ -136,7 +136,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .getDb()
         .select({ parentId: agentSessionTable.ownerSessionId })
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.id, id));
+        .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt)));
       return row?.parentId ?? null;
     },
     list: async (parentId: string) =>
@@ -144,7 +144,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .getDb()
         .select({ id: agentSessionTable.id, callId: agentSessionTable.spawnToolCallId })
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.ownerSessionId, parentId)),
+        .where(
+          and(eq(agentSessionTable.ownerSessionId, parentId), isNull(agentSessionTable.deletedAt)),
+        ),
     path: async (parentId: string, through: string) => {
       const rows = await this.dbService
         .getDb()
@@ -173,7 +175,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork
         FROM agent_session AS child
         JOIN calls ON calls.name = 'subagent' AND calls.call_id = child.spawn_tool_call_id
-        WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND calls.on_path
+        WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND child.deleted_at IS NULL AND calls.on_path
           AND NOT EXISTS (
             SELECT 1 FROM calls AS other WHERE NOT other.on_path AND (
               (other.name = 'subagent' AND other.call_id = child.spawn_tool_call_id)
@@ -190,7 +192,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           .select({ agentId: agentSessionTable.agentId })
           .from(agentSessionTable)
           .where(
-            and(eq(agentSessionTable.id, task.parentId), isNull(agentSessionTable.ownerSessionId)),
+            and(
+              eq(agentSessionTable.id, task.parentId),
+              isNull(agentSessionTable.ownerSessionId),
+              isNull(agentSessionTable.deletedAt),
+            ),
           );
         if (!parent) throw new Error('Missing parent session.');
         await tx.insert(agentSessionTable).values({
@@ -215,8 +221,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         turnId: agentSessionMessageTable.turnId,
       })
       .from(agentSessionMessageTable)
+      .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
       .where(
         and(
+          isNull(agentSessionTable.deletedAt),
           eq(agentSessionMessageTable.role, 'assistant'),
           inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
         ),
@@ -244,7 +252,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     const [row] = await this.dbService.withRead((sqlite) =>
       readSqliteRows(
         sqlite,
-        sql`SELECT ${agentSessionSelection} FROM ${agentSessionTable} WHERE ${eq(agentSessionTable.id, sessionId)} LIMIT 1`,
+        sql`SELECT ${agentSessionSelection} FROM ${agentSessionTable} WHERE ${and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt))} LIMIT 1`,
       ),
     );
     return row ? toAgentSessionView(decodeAgentSessionRow(row)) : null;
@@ -255,10 +263,20 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     const [row] = await this.dbService.withRead((sqlite) =>
       readSqliteRows<{ revision: number }>(
         sqlite,
-        sql`SELECT ${agentSessionTable.runtimeRevision} AS "revision" FROM ${agentSessionTable} WHERE ${eq(agentSessionTable.id, sessionId)} LIMIT 1`,
+        sql`SELECT ${agentSessionTable.runtimeRevision} AS "revision" FROM ${agentSessionTable} WHERE ${and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt))} LIMIT 1`,
       ),
     );
     return row?.revision ?? null;
+  }
+
+  async listActiveSessionIdsByAgent(agentId: string): Promise<string[]> {
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ id: string }>(
+        sqlite,
+        sql`SELECT ${agentSessionTable.id} FROM ${agentSessionTable} WHERE ${and(eq(agentSessionTable.agentId, agentId), isNull(agentSessionTable.deletedAt))}`,
+      ),
+    );
+    return rows.map((row) => row.id);
   }
 
   async renameSession(sessionId: string, name: string): Promise<AgentSessionView | null> {
@@ -271,7 +289,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           isNameManuallyEdited: true,
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
         })
-        .where(eq(agentSessionTable.id, sessionId))
+        .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)))
         .returning();
       return row ? toAgentSessionView(row) : null;
     });
@@ -293,6 +311,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .where(
           and(
             eq(agentSessionTable.id, sessionId),
+            isNull(agentSessionTable.deletedAt),
             eq(agentSessionTable.name, expectedName),
             eq(agentSessionTable.isNameManuallyEdited, false),
           ),
@@ -304,6 +323,86 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       publishDataApiChanges(['/agent-sessions', `/agent-sessions/${sessionId}`]);
     }
     return session;
+  }
+
+  async trashSession(sessionId: string): Promise<boolean> {
+    const trashed = await this.dbService.withWriteTx(async (tx) => {
+      const [existing] = await tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(
+          and(
+            eq(agentSessionTable.id, sessionId),
+            isNull(agentSessionTable.ownerSessionId),
+            isNull(agentSessionTable.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!existing) return false;
+      const deletedAt = Date.now();
+      // Promote surviving active child forks to independent roots before hiding their source.
+      await tx
+        .update(agentSessionTable)
+        .set({
+          forkBoundaryMessageId: null,
+          forkedFromSessionId: null,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(
+          and(
+            eq(agentSessionTable.forkedFromSessionId, sessionId),
+            isNull(agentSessionTable.deletedAt),
+          ),
+        );
+      const ownedOrSelfSubquery = tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(
+          and(
+            sql`(${agentSessionTable.id} = ${sessionId} OR ${agentSessionTable.ownerSessionId} = ${sessionId})`,
+            isNull(agentSessionTable.deletedAt),
+          ),
+        );
+      // Settle any lingering unsettled assistant rows (e.g. recovery-isolated sessions) so restore starts clean.
+      await tx
+        .update(agentSessionMessageTable)
+        .set({ status: 'interrupted' })
+        .where(
+          and(
+            inArray(agentSessionMessageTable.sessionId, ownedOrSelfSubquery),
+            eq(agentSessionMessageTable.role, 'assistant'),
+            inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
+          ),
+        );
+      // Mirror deletion on private delegated subagent sessions owned by this Session so they stay
+      // hidden while trashed and recover together if the parent Session is restored.
+      await tx
+        .update(agentSessionTable)
+        .set({
+          deletedAt,
+          trashedWith: null,
+          runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(
+          and(eq(agentSessionTable.ownerSessionId, sessionId), isNull(agentSessionTable.deletedAt)),
+        );
+      const [updated] = await tx
+        .update(agentSessionTable)
+        .set({
+          deletedAt,
+          trashedWith: null,
+          runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)))
+        .returning({ id: agentSessionTable.id });
+      return Boolean(updated);
+    });
+    if (trashed) {
+      publishDataApiChanges(['/trash', '/trash/summary']);
+    }
+    return trashed;
   }
 
   async deleteSession(sessionId: string): Promise<boolean> {
@@ -376,7 +475,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       const [session] = await tx
         .select({ id: agentSessionTable.id, activeNodeId: agentSessionTable.activeNodeId })
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.id, input.sessionId))
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
         .limit(1);
       if (!session) {
         throw new Error(`Cannot reserve a submission for an unknown session: ${input.sessionId}`);
@@ -413,6 +512,13 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   async reserveAnswer(input: ReserveAnswerInput): Promise<ReserveSubmissionResult> {
     return this.dbService.withWriteTx(async (tx) => {
+      const [session] = await tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
+        .limit(1);
+      if (!session)
+        throw new Error(`Cannot reserve an answer for an unknown session: ${input.sessionId}`);
       const [user] = await tx
         .select(agentMessageViewColumns)
         .from(agentSessionMessageTable)
@@ -464,6 +570,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   async selectMessage(sessionId: string, messageId: string): Promise<AgentSessionView | null> {
     const session = await this.dbService.withWriteTx(async (tx) => {
+      const [active] = await tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)))
+        .limit(1);
+      if (!active) return null;
       // Already on the selected branch: keep the current leaf instead of jumping below it.
       const [onPath] = await tx.all<{ id: string }>(
         sql`SELECT id FROM (${messagePathIdsSql(sessionId)}) WHERE id = ${messageId}`,
@@ -493,7 +605,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       const [source] = await tx
         .select()
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.id, input.sessionId))
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
         .limit(1);
       if (!source) {
         return { status: 'session-not-found' };
@@ -812,7 +924,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       const [session] = await tx
         .select()
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.id, input.sessionId))
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
         .limit(1);
       if (!session) return { status: 'session-not-found' };
       const [source] = await tx
@@ -920,7 +1032,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           forkBoundaryMessageId: agentSessionTable.forkBoundaryMessageId,
         })
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.id, input.sessionId))
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
         .limit(1);
       if (!session) {
         return { status: 'session-not-found' };
@@ -1071,6 +1183,13 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   async reserveRetry(input: ReserveRetryInput): Promise<ReserveSubmissionResult> {
     return this.dbService.withWriteTx(async (tx) => {
+      const [active] = await tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
+        .limit(1);
+      if (!active)
+        throw new Error(`Cannot reserve a retry for an unknown session: ${input.sessionId}`);
       // Only a settled leaf answer is replaceable: nothing below it responds to it.
       const [source] = await tx
         .select(agentMessageViewColumns)
@@ -1188,9 +1307,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       .with(order)
       .select(agentMessageViewColumns)
       .from(agentSessionMessageTable)
+      .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
       .innerJoin(order, eq(order.id, agentSessionMessageTable.id))
       .where(
         and(
+          isNull(agentSessionTable.deletedAt),
           eq(agentSessionMessageTable.sessionId, sessionId),
           sql`${agentSessionMessageTable.id} IN (${messagePathIdsSql(sessionId, through)})`,
         ),
@@ -1210,8 +1331,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     const [row] = await db
       .select(agentMessageViewColumns)
       .from(agentSessionMessageTable)
+      .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
       .where(
         and(
+          isNull(agentSessionTable.deletedAt),
           eq(agentSessionMessageTable.sessionId, sessionId),
           eq(agentSessionMessageTable.id, messageId),
         ),
@@ -1775,7 +1898,9 @@ async function assertReservationModelsAllowed(
         tx
           .select({ id: agentSessionTable.agentId })
           .from(agentSessionTable)
-          .where(eq(agentSessionTable.id, input.sessionId)),
+          .where(
+            and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)),
+          ),
       );
   const [agent] = await tx
     .select({

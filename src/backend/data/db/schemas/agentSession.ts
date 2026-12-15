@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { type AnySQLiteColumn, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
+import { createUpdateDeleteTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
 import { agentTable } from './agent';
 import { fileFolderTable } from './fileLibrary';
 import { userModelTable } from './userModel';
@@ -11,9 +11,10 @@ import { userModelTable } from './userModel';
  * (docs/references/agent/agent-persistence.md).
  *
  * An optional folder binding provides a shared file workspace without a shell
- * environment. The Host owns the local Runtime binding. Sessions hard-delete and
- * cascade their messages; list ordering is recency (`lastActivityAt`), so
- * there is no order key.
+ * environment. The Host owns the local Runtime binding. User deletion moves a
+ * Session to the 30-day trash (`deletedAt`), optionally grouped under its
+ * deleted Agent (`trashedWith`); permanent deletion cascades its messages. List
+ * ordering is recency (`lastActivityAt`), so there is no order key.
  */
 export const agentSessionTable = sqliteTable(
   'agent_session',
@@ -37,7 +38,9 @@ export const agentSessionTable = sqliteTable(
     lastActivityAt: integer()
       .notNull()
       .$defaultFn(() => Date.now()),
-    ...createUpdateTimestamps,
+    ...createUpdateDeleteTimestamps,
+    /** Owning Agent id when trashed together with its Agent; NULL when trashed independently. */
+    trashedWith: text(),
     // Private conversations live until their parent session is deleted.
     ownerSessionId: text().references((): AnySQLiteColumn => agentSessionTable.id, {
       onDelete: 'cascade',
@@ -74,11 +77,15 @@ export const agentSessionTable = sqliteTable(
     index('agent_session_forked_from_created_id_idx').on(t.forkedFromSessionId, t.createdAt, t.id),
     index('agent_session_root_agent_family_activity_idx')
       .on(t.agentId, t.familyLastActivityAt, t.id)
-      .where(sql`${t.forkedFromSessionId} IS NULL`),
+      .where(sql`${t.forkedFromSessionId} IS NULL AND ${t.deletedAt} IS NULL`),
     index('agent_session_root_family_activity_idx')
       .on(t.familyLastActivityAt, t.id)
-      .where(sql`${t.forkedFromSessionId} IS NULL`),
-    index('agent_session_root_session_activity_idx').on(t.rootSessionId, t.lastActivityAt),
+      .where(sql`${t.forkedFromSessionId} IS NULL AND ${t.deletedAt} IS NULL`),
+    index('agent_session_root_session_activity_idx')
+      .on(t.rootSessionId, t.lastActivityAt)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index('agent_session_deleted_at_idx').on(t.deletedAt),
+    index('agent_session_trashed_with_idx').on(t.trashedWith),
   ],
 );
 

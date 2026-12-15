@@ -1247,6 +1247,7 @@ describe('bundled SQLite migrations', () => {
         'allowed_model_ids',
         'default_ssh_profile_id',
         'default_workspace_folder_id',
+        'purged_at',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',
@@ -1267,6 +1268,8 @@ describe('bundled SQLite migrations', () => {
         'family_last_activity_at',
         'owner_session_id',
         'spawn_tool_call_id',
+        'deleted_at',
+        'trashed_with',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',
@@ -1325,6 +1328,10 @@ describe('bundled SQLite migrations', () => {
         'fe_deleted_at_idx',
         'fe_library_file_deleted_at_idx',
       ]);
+      expect(indexNames(database, 'agent')).toContain('agent_deleted_at_idx');
+      expect(indexNames(database, 'agent_session')).toEqual(
+        expect.arrayContaining(['agent_session_deleted_at_idx', 'agent_session_trashed_with_idx']),
+      );
       expect(indexNames(database, 'creation')).toEqual(
         expect.arrayContaining([
           'creation_order_key_idx',
@@ -1707,6 +1714,39 @@ describe('Skill tables', () => {
       expect(database.prepare('SELECT count(*) AS count FROM agent_skill').get()).toEqual({
         count: 0,
       });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('retires pre-existing soft-deleted agents during 0027 without affecting active ones', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0027_agent_session_trash',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at, deleted_at)
+        VALUES
+          ('active', 'Active', 'a0', 1, 1, NULL),
+          ('legacy-deleted', 'Old Deleted', 'a1', 1, 1, 500);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('legacy-session', 'legacy-deleted', 'History', 20, 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(
+        database.prepare('SELECT id, deleted_at, purged_at FROM agent ORDER BY id').all(),
+      ).toEqual([
+        { id: 'active', deleted_at: null, purged_at: null },
+        { id: 'legacy-deleted', deleted_at: 500, purged_at: 500 },
+      ]);
+      expect(
+        database.prepare('SELECT id, deleted_at, trashed_with FROM agent_session').all(),
+      ).toEqual([{ id: 'legacy-session', deleted_at: null, trashed_with: null }]);
     } finally {
       database.close();
     }

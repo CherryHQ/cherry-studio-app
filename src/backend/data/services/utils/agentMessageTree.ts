@@ -36,7 +36,7 @@ export function messageTreeOrder(db: Pick<Database, '$with' | 'select'>, session
 /** The Session's selected leaf. */
 export function activeNodeIdSql(sessionId: string): SQL {
   return sql`(SELECT tree_session.active_node_id FROM agent_session AS tree_session
-    WHERE tree_session.id = ${sessionId})`;
+    WHERE tree_session.id = ${sessionId} AND tree_session.deleted_at IS NULL)`;
 }
 
 /**
