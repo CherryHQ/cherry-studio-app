@@ -35,10 +35,11 @@ The protocol does not expose provider SDK objects, Runtime-native events, SQLite
 
 ## Desktop design goals
 
-The following requirements describe a target design. For implemented operations, see the
-[remote contract](../../../src/shared/contracts/remoteAgent/module.ts) and
-[read-only task queries](../../../src/shared/contracts/remoteAgent/tasks.ts). For example,
-mobile can list scheduled tasks and read their Sessions. Background-task control below is a goal.
+> Status: design. For implemented operations, see the
+> [remote contract](../../../src/shared/contracts/remoteAgent/module.ts) and
+> [read-only task queries](../../../src/shared/contracts/remoteAgent/tasks.ts).
+
+Mobile can list scheduled tasks and read their Sessions. Background-task control below is a goal.
 The prototype Controller was [removed](./pc-agent-controller.md).
 
 ### Required application semantics

@@ -162,8 +162,14 @@ Full test coverage runs automatically outside ordinary PRs:
   `docs:check-links` checks relative file links in project docs, the
   [Project Skills usage rules](../../.agents/skills/README.md), and public skill Markdown, including
   linked skill prerequisites. One exact optional upstream reference is exempted as documented in
-  those usage rules; other missing links fail. The check does not validate Markdown anchors, remote
-  URLs, or dependencies mentioned only as plain text. Declare required local skill dependencies as
-  Markdown links in the project usage rules without editing upstream skill files.
+  those usage rules; other missing links fail.
+- In root Markdown and `docs/`, `docs:check-links` also checks concrete JavaScript and TypeScript
+  paths in backticks under `src/app`, `src/backend`, `src/bootstrap`, `src/frontend` and `src/shared`.
+  Use a placeholder like `src/frontend/<page>.tsx` for examples. Link to package sources with a
+  relative Markdown link to make the package root explicit.
+
+The check skips Markdown anchors, remote URLs and dependencies mentioned only as plain text.
+Declare required local skill dependencies as Markdown links in the project usage rules without
+editing upstream skill files.
 
 A PR is merge-ready only after its remote checks pass.
