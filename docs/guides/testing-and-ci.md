@@ -38,6 +38,9 @@ Run `pnpm lint:types` to catch unhandled promises outside tests. The
 [typed rules](../../oxlint.typed.config.mts) also check promise misuse and redundant awaits in
 selected paths. This opt-in check uses `tsrs`. The regular typecheck still runs `tsc`.
 
+For repeated local runs, `pnpm check:changed --cache` lets Vite Task reuse successful app typechecks
+and translation checks. pnpm fetches the pinned runner on demand. Remote caching stays off.
+
 Run every fixed suite that protects the changed behavior, including relevant suites whose files were
 not edited:
 

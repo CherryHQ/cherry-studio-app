@@ -30,6 +30,7 @@
     "**/*.tsx",
     "oxlint.config.mts",
     "oxlint.typed.config.mts",
+    "vite.config.mts",
     "scripts/oxlint/**/*.mts",
     ".expo/types/**/*.ts",
     ".rnstorybook/**/*.ts",

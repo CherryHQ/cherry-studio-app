@@ -649,6 +649,25 @@ describe('planChangedChecks', () => {
     expect(buildExecutionCommands(codePlan).test).toEqual([]);
   });
 
+  it('caches only the selected local checks and preserves package typechecks', () => {
+    const plan = planChangedChecks([], { full: true, noTests: true });
+    const { cache } = parseCliArgs(['all', '--no-tests', '--cache']);
+    const commands = buildExecutionCommands(plan, { cache });
+
+    expect(
+      commands.typecheck.map(({ args }) => (args[0] === '--filter' ? args[1] : args.at(-1))),
+    ).toEqual([
+      '@cherrystudio/ai-runtime',
+      '@cherrystudio/file-preview-webview',
+      '@cherrystudio/mermaid-webview',
+      'cached:typecheck:app',
+    ]);
+    expect(
+      commands.lint.filter(({ args }) => args.includes('vp')).map(({ args }) => args.at(-1)),
+    ).toEqual(['cached:i18n:check']);
+    expect(commands.test).toEqual([]);
+  });
+
   it('parses CLI args including forwarded pnpm -- separator', () => {
     expect(
       parseCliArgs([
@@ -666,6 +685,7 @@ describe('planChangedChecks', () => {
       base: 'HEAD^1',
       head: 'HEAD',
       full: false,
+      cache: false,
       noTests: true,
       json: true,
       dryRun: false,

@@ -76,6 +76,7 @@ export type ParsedCliArgs = {
   base?: string;
   head?: string;
   full: boolean;
+  cache: boolean;
   noTests: boolean;
   json: boolean;
   dryRun: boolean;
@@ -1136,7 +1137,7 @@ function existingExplicitTests(
 
 export function buildExecutionCommands(
   plan: ChangedChecksPlan,
-  options: { rootDir?: string } = {},
+  options: { rootDir?: string; cache?: boolean } = {},
 ): Record<'test' | 'typecheck' | 'lint', SubprocessCommand[]> {
   const rootDir = options.rootDir;
   const testCommands: SubprocessCommand[] = [];
@@ -1213,9 +1214,17 @@ export function buildExecutionCommands(
     }
   }
 
+  function localCheck(label: string, script: 'typecheck:app' | 'i18n:check'): SubprocessCommand {
+    const args = options.cache
+      ? ['dlx', '--package=vite-plus@1.10.0', 'vp', 'run', `cached:${script}`]
+      : [script];
+    return { label, command: 'pnpm', args };
+  }
+
   // Typecheck
   const { typecheck } = plan;
   if (
+    !options.cache &&
     typecheck.aiRuntime &&
     typecheck.filePreviewWebview &&
     typecheck.mermaidWebview &&
@@ -1249,11 +1258,7 @@ export function buildExecutionCommands(
       });
     }
     if (typecheck.app) {
-      typecheckCommands.push({
-        label: 'Typecheck app',
-        command: 'pnpm',
-        args: ['typecheck:app'],
-      });
+      typecheckCommands.push(localCheck('Typecheck app', 'typecheck:app'));
     }
   }
 
@@ -1295,7 +1300,7 @@ export function buildExecutionCommands(
 
   const { specialized } = plan;
   if (specialized.i18n) {
-    lintCommands.push({ label: 'Translation check', command: 'pnpm', args: ['i18n:check'] });
+    lintCommands.push(localCheck('Translation check', 'i18n:check'));
   }
   if (specialized.uiBoundaries) {
     lintCommands.push({
@@ -1411,6 +1416,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let base: string | undefined;
   let head: string | undefined;
   let full = false;
+  let cache = false;
   let noTests = false;
   let json = false;
   let dryRun = false;
@@ -1420,6 +1426,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     const arg = args[index];
     if (arg === '--full') {
       full = true;
+    } else if (arg === '--cache') {
+      cache = true;
     } else if (arg === '--no-tests') {
       noTests = true;
     } else if (arg === '--json') {
@@ -1453,11 +1461,11 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   if (!command) {
     throw new Error(
-      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--no-tests] [--json] [--dry-run] [--github-outputs]',
+      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--cache] [--no-tests] [--json] [--dry-run] [--github-outputs]',
     );
   }
 
-  return { command, base, head, full, noTests, json, dryRun, githubOutputs };
+  return { command, base, head, full, cache, noTests, json, dryRun, githubOutputs };
 }
 
 function executeSubprocess(step: SubprocessCommand, rootDir: string, dryRun: boolean): number {
@@ -1518,7 +1526,7 @@ export function runCli(argv: readonly string[], rootDir = defaultRepoRoot()): nu
     return 0;
   }
 
-  const commandsByGroup = buildExecutionCommands(plan, { rootDir });
+  const commandsByGroup = buildExecutionCommands(plan, { rootDir, cache: parsed.cache });
   const selectedGroups: ('lint' | 'typecheck' | 'test')[] =
     parsed.command === 'all' ? ['lint', 'typecheck', 'test'] : [parsed.command];
 
