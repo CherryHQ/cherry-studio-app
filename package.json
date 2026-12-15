@@ -231,7 +231,7 @@
     "react-native": "0.88.1",
     "react-native-anydoc": "0.4.1",
     "react-native-background-actions": "4.1.0",
-    "react-native-enriched-markdown": "1.1.1",
+    "react-native-enriched-markdown": "1.2.0",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-keyboard-controller": "1.23.1",
     "react-native-mmkv": "4.3.2",

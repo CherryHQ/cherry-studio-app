@@ -186,6 +186,7 @@ export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
 export type {
   CodeBlockProps,
+  MarkdownAccessibilityLabels,
   MarkdownBlockRenderer,
   MarkdownSelectionAction,
   MarkdownTextProps,

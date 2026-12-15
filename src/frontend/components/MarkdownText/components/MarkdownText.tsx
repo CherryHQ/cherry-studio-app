@@ -29,6 +29,15 @@ const MarkdownTextConfigContext = createContext<MarkdownTextConfig | null>(null)
 function useMarkdownTextConfig() {
   const [fontSizeStep] = usePreference('ui.font_size_step');
   const { t } = useTranslation();
+  const accessibilityLabels = useMemo(
+    () => ({
+      codeBlock: {
+        unwrap: t('common.disableLineWrap'),
+        wrap: t('common.wrapLines'),
+      },
+    }),
+    [t],
+  );
   // The renderer presents its own copy menus natively, so it needs the labels up
   // front rather than reporting a press back to product code.
   const selectionMenuLabels = useMemo(
@@ -41,8 +50,8 @@ function useMarkdownTextConfig() {
     [t],
   );
   return useMemo(
-    () => ({ fontSizeStep, selectionMenuLabels }),
-    [fontSizeStep, selectionMenuLabels],
+    () => ({ accessibilityLabels, fontSizeStep, selectionMenuLabels }),
+    [accessibilityLabels, fontSizeStep, selectionMenuLabels],
   );
 }
 
@@ -80,6 +89,7 @@ function ConfiguredMarkdownText({
   );
   return (
     <CherryMarkdownText
+      accessibilityLabels={config.accessibilityLabels}
       citationLinkPrefix={CITATION_LINK_PREFIX}
       fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? config.fontSizeStep)}
       isStreaming={isStreaming}
