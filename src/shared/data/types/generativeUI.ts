@@ -112,3 +112,8 @@ export const cardTools = [
     annotations: { readOnlyHint: false },
   },
 ];
+
+export const generativeUIExample = `root = Card("Travel budget", [days, total])
+$days = 3
+days = Slider("Days", $days, 1, 14)
+total = Metric("Total (USD)", 90 * $days)`;

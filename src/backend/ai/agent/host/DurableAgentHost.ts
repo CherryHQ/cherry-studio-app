@@ -2075,8 +2075,9 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private configuration(plan: TurnPlan): RuntimeConversationSeed['configuration'] {
+    const kind = plan.imageGeneration ? 'image' : 'language';
     return {
-      kind: plan.imageGeneration ? 'image' : 'language',
+      kind,
       model: plan.agent.model,
       options: plan.agent.options,
       tools: plan.imageGeneration
@@ -2092,6 +2093,7 @@ export class DurableAgentHost implements AgentProtocol {
           ? [...buildInitialSkillInstructions(plan.skills), ...plan.workflowInstructions]
           : [],
       instructions: buildAgentSystemPrompt({
+        kind,
         agentInstructions: plan.agent.instructions,
         mode: plan.agent.mode,
         appLanguage: this.ports.appLanguage(),
