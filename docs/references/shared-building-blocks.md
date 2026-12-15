@@ -149,6 +149,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Bounded plain-text reader blocks | `splitTextBlocks` from `@cherrystudio/ui/utils`, shared by message details and the file reader |
 | Anchored informational text | `InfoPopover` for a measured trigger, `AnchoredInfoPopover` for caller-measured text ranges, from `@cherrystudio/ui/components` |
 | Backend module access | `useBackendModule` in `src/frontend/data/BackendProvider.tsx` |
+| Team draft after late confirmation | [`stripRestoredTeamDraft`](../../src/shared/contracts/teamAgent.ts) removes the confirmed input from a recovered draft. The backend owns the in-memory draft. The composer applies the same rule only if it has not received the update. |
 | Server-owned Team Agent sessions | `Backend.teamAgent`, `appShell/conversation/team` and the shared chat workspace; inject protocol/identity differences through backend Team adapters; see [Team Agent](./team-agent.md) |
 | Live audio-file transcription progress by file or tool call | `useAudioTranscriptionActivity` from `src/frontend/hooks/file`, over the current `VoiceModule` activity |
 | SSH authentication questions | App-shell `ssh/SshAuthenticationDialog`, observing the runtime queue through `useSshAuthentication`; answers bypass Agent and transcript state |

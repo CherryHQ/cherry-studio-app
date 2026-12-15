@@ -40,6 +40,21 @@ export const teamDraftKey = (contextKey: string, target: TeamSessionRef) =>
   JSON.stringify([contextKey, JSON.stringify([target.agentId, target.sessionId])]);
 export const teamAgentDraftKey = (contextKey: string, agentId: string) =>
   JSON.stringify([contextKey, 'agent', agentId]);
+
+/** After a late confirmation, remove only the restored submission ahead of newer edits. */
+export function stripRestoredTeamDraft(current: string, input: string): string {
+  const expected = input.trim();
+  if (!expected) return current;
+  if (current.trim() === expected) return '';
+  if (current.startsWith(`${input}\n`)) return current.slice(input.length + 1);
+  if (current.startsWith(`${expected}\n`)) return current.slice(expected.length + 1);
+  const newline = current.indexOf('\n');
+  if (newline >= 0 && current.slice(0, newline).trim() === expected) {
+    return current.slice(newline + 1);
+  }
+  return current;
+}
+
 export type TeamSession = TeamSessionRef & {
   title?: string;
   createdAt?: string;

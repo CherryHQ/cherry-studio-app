@@ -6,6 +6,7 @@ import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   TeamAgentError,
+  stripRestoredTeamDraft,
   teamAgentDraftKey,
   teamDraftKey,
   type TeamAgentModule,
@@ -97,19 +98,6 @@ function draftAgentId(key: string): string | undefined {
     // Non-agent/session context keys do not encode an agent id.
   }
   return undefined;
-}
-
-export function stripRestoredTeamDraft(current: string, input: string): string {
-  const expected = input.trim();
-  if (!expected) return current;
-  if (current.trim() === expected) return '';
-  if (current.startsWith(`${input}\n`)) return current.slice(input.length + 1);
-  if (current.startsWith(`${expected}\n`)) return current.slice(expected.length + 1);
-  const newline = current.indexOf('\n');
-  if (newline >= 0 && current.slice(0, newline).trim() === expected) {
-    return current.slice(newline + 1);
-  }
-  return current;
 }
 
 const FRESH_SESSION_VIEW: TeamChatView = {
