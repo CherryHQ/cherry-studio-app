@@ -229,6 +229,23 @@ describe('planChangedChecks', () => {
     ]);
   });
 
+  it.each([
+    { path: 'packages/universal/src/utils/new.tsx', exists: true },
+    { path: 'packages/universal/src/utils/url.ts', exists: false },
+  ])('checks the universal inventory for $path (exists: $exists)', (change) => {
+    const plan = planChangedChecks([change]);
+    expect(buildExecutionCommands(plan).test.flatMap((step) => step.args)).toContain(
+      'scripts/__tests__/codeOrganizationContracts.test.ts',
+    );
+  });
+
+  it('excludes universal tests from the production inventory trigger', () => {
+    const plan = planChangedChecks([
+      { path: 'packages/universal/src/utils/__tests__/url.test.ts', exists: true },
+    ]);
+    expect(plan.tests.app.explicitTests).toEqual([]);
+  });
+
   it('fans out packages/universal/src changes to both Vitest and Jest', () => {
     const plan = planChangedChecks([
       { path: 'packages/universal/src/ai/reasoning.ts', exists: true },
@@ -242,7 +259,7 @@ describe('planChangedChecks', () => {
     expect(plan.tests.app).toEqual({
       mode: 'incremental',
       relatedTargets: ['packages/universal/src/ai/reasoning.ts'],
-      explicitTests: [],
+      explicitTests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
     });
     expect(plan.typecheck).toEqual({
       aiRuntime: true,

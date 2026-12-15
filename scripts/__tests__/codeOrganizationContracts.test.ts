@@ -223,12 +223,10 @@ describe('code organization contracts', () => {
     }
   });
 
-  it('freezes universal production TypeScript files while allowing removals', () => {
+  it('keeps the frozen universal production inventory exact as modules retire', () => {
     const universalRoot = path.join(root, 'packages/universal/src');
-    const files = fs.existsSync(universalRoot) ? productionFiles(universalRoot, /\.ts$/) : [];
-    const additions = files
-      .map((file) => path.relative(universalRoot, file).split(path.sep).join('/'))
-      .filter((file) => !frozenUniversalFiles.has(file));
-    expect(additions).toEqual([]);
+    const files = fs.existsSync(universalRoot) ? productionFiles(universalRoot, /\.tsx?$/) : [];
+    const paths = files.map((file) => path.relative(universalRoot, file).split(path.sep).join('/'));
+    expect(new Set(paths)).toEqual(frozenUniversalFiles);
   });
 });
