@@ -778,11 +778,11 @@ const uiScope: SourceRule = (file) => {
   if (!TSX_OR_TS_RE.test(file) || isTestPath(file)) return;
   if (file.startsWith('src/')) return 'file';
   if (!file.startsWith('packages/ui/src/')) return;
-  // Public exports and platform adapter families affect other files and the capabilities reference.
+  // Public exports also affect app imports and the capabilities reference.
   if (
     file.startsWith('packages/ui/src/scripts/') ||
     /^packages\/ui\/src\/[^/]+$/.test(file) ||
-    /(?:\/index|\.(?:ios|android|types))\.tsx?$/.test(file)
+    /\/index\.tsx?$/.test(file)
   )
     return 'full';
   return 'file';

@@ -528,7 +528,7 @@ describe('planChangedChecks', () => {
     ['src/frontend/i18n/locales/en-US.json', 'i18n:check'],
     ['scripts/i18nCatalog.ts', 'i18n:check'],
     ['packages/ui/src/components/index.ts', 'ui:check-boundaries'],
-    ['packages/ui/src/components/x/x-control.ios.tsx', 'ui:check-boundaries'],
+    ['packages/ui/src/motion-preferences.ts', 'ui:check-boundaries'],
     ['packages/ui/package.json', 'ui:check-boundaries'],
     ['src/frontend/styles/global.css', 'packages/design-tokens/scripts/check-app-theme.ts'],
   ])('keeps the full scan for %s even with a changed source', (input, check) => {

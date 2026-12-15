@@ -307,7 +307,9 @@ async function checkAppImports(targets?: string[]) {
 }
 
 async function checkPrivateAdapters(targets?: string[]) {
-  const files = targets ?? (await listTypeScriptFiles(uiSourceRoot));
+  // A fallback, platform implementation or shared type can affect the entire adapter family.
+  const needsFamily = targets?.some((file) => /-(control|frame)$/.test(normalizeModuleStem(file)));
+  const files = targets && !needsFamily ? targets : await listTypeScriptFiles(uiSourceRoot);
   const productionFiles = files.filter((file) => !isTestFile(path.relative(repoRoot, file)));
   const fileSet = new Set(productionFiles);
   const adapterFamilies = new Map<string, string[]>();
