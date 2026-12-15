@@ -445,6 +445,8 @@ export interface DurableAgentRuntime {
   /** Inspect existing storage without opening it, scheduling tasks or resuming work. */
   inspectStorage?(signal: AbortSignal): Promise<'ready' | 'not_initialized' | 'failed'>;
   drainUsage(): Promise<void>;
+  /** True when any durable usage receipt still awaits delivery to Cherry. */
+  hasPendingUsage?(): Promise<boolean>;
   readonly descriptor: RuntimeDescriptor;
   preflightModel(model: RuntimeModel): Promise<RuntimeModelPreflight>;
   /** Estimate a missing working copy from the same saved context a rebuild imports; no execution. */

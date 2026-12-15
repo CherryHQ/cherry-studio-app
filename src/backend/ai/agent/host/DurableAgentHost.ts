@@ -382,6 +382,7 @@ export class DurableAgentHost implements AgentProtocol {
       !this.accepting ||
       this.deleting.size > 0 ||
       this.deletingAgents.size > 0 ||
+      this.startingAgentSessions.size > 0 ||
       this.recoveryFailures.size > 0 ||
       this.admissions.size > 0 ||
       [...this.live.values()].some((state) => state.active || state.queue.length) ||
@@ -431,6 +432,7 @@ export class DurableAgentHost implements AgentProtocol {
       !this.accepting ||
       this.deleting.size ||
       this.deletingAgents.size ||
+      this.startingAgentSessions.size ||
       this.admissions.size ||
       [...this.live.values()].some((state) => state.active || state.queue.length)
     )
@@ -444,6 +446,8 @@ export class DurableAgentHost implements AgentProtocol {
     await this.conversations.drainUsage();
     await this.captureCheckpoints();
     await this.naming.drain();
+    if (this.hasPendingStorageWork() || (await this.conversations.hasUnfinishedWork()))
+      return this.storageBusy();
   }
   async getWorkingStorageSize(): Promise<number> {
     return this.ports.durableStorage?.size() ?? 0;
@@ -453,23 +457,39 @@ export class DurableAgentHost implements AgentProtocol {
    * checkpoints stay authoritative, so each Session rebuilds a copy when it next continues.
    */
   async clearWorkingStorage() {
-    await this.quiesce();
-    // Suspension closes admission synchronously; input admitted during the drain stays busy.
-    if (this.admissions.size) throw new BackupError('busy');
-    this.suspension = this.suspend(new Error('Clearing the Agent working storage.')).then(() =>
-      this.ports.durableStorage!.discard(),
-    );
+    // Hold the storage gate across drain, discard, and reopen so new admissions or backups cannot
+    // race into the working copy while it is being drained or deleted.
+    const release = storageMutationGate.freeze();
+    let suspended = false;
     try {
+      await this.quiesce();
+      if (
+        this.hasPendingStorageWork() ||
+        (await this.conversations.hasUnfinishedWork()) ||
+        (await this.conversations.hasPendingUsage?.())
+      )
+        return this.storageBusy();
+      if (!this.ports.durableStorage) return;
+      suspended = true;
+      this.suspension = this.suspend(new Error('Clearing the Agent working storage.')).then(() =>
+        this.ports.durableStorage!.discard(),
+      );
       await this.suspension;
     } finally {
-      this.storedContextUsageCache.clear();
-      await this.resumeSuspended();
-      for (const sessionId of [...this.listeners.keys()]) {
-        const session = await this.store.getSession(sessionId);
-        if (!session) continue;
-        await this.attachedLanes(sessionId);
-        await this.refreshStoredContextUsage(session);
-        this.publishContextUsages(sessionId);
+      try {
+        if (suspended) {
+          this.storedContextUsageCache.clear();
+          await this.resumeSuspended();
+          for (const sessionId of [...this.listeners.keys()]) {
+            const session = await this.store.getSession(sessionId);
+            if (!session) continue;
+            await this.attachedLanes(sessionId);
+            await this.refreshStoredContextUsage(session);
+            this.publishContextUsages(sessionId);
+          }
+        }
+      } finally {
+        release();
       }
     }
   }
@@ -4966,6 +4986,8 @@ export class DurableAgentHost implements AgentProtocol {
     ownerSignal?: AbortSignal,
   ): Promise<Result> {
     ownerSignal?.throwIfAborted();
+    // Reject while backup or working-storage cleanup holds the gate, before reopening storage.
+    storageMutationGate.assertWritable();
     // A submission reopens a suspended engine, as observing a session does: a new chat has no
     // session on screen to carry the retry action.
     if (this.suspended && !this.controller.signal.aborted)
@@ -4973,7 +4995,6 @@ export class DurableAgentHost implements AgentProtocol {
     if (!this.isAccepting())
       fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not accepting submissions.');
     this.assertSessionRecovered(sessionId);
-    storageMutationGate.assertWritable();
     if (this.deleting.has(sessionId) || this.admissions.has(sessionId))
       fail('SESSION_BUSY', 'This session is already admitting input.');
     const controller = new AbortController();

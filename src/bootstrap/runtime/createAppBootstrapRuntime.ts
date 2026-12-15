@@ -17,6 +17,7 @@ import {
   supportsBoundRuntimeLanguageModel,
 } from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers';
 import type { CacheService } from '@/backend/data/CacheService';
 import { DataApiService } from '@/backend/data/DataApiService';
@@ -472,6 +473,9 @@ export function createAppBootstrapRuntime(
             .warn('Could not interrupt Agent work after the session was refused', error as Error),
         );
   });
+  const unsubscribeStorageGate = storageMutationGate.subscribeThaw(() => {
+    void services.jobRuntime.pump({ reason: 'timer' });
+  });
   backup.configure(
     () =>
       resolveAgent().hasPendingStorageWork() ||
@@ -484,9 +488,7 @@ export function createAppBootstrapRuntime(
       getEnterpriseSync().hasPendingStorageWork() ||
       getCloud().hasPendingStorageWork() ||
       getTrash().hasPendingStorageWork(),
-    () => {
-      void services.jobRuntime.pump({ reason: 'timer' });
-    },
+    () => {},
     () => resolveAgent().quiesce(),
   );
   let disposePromise: Promise<void> | undefined;
@@ -589,6 +591,7 @@ export function createAppBootstrapRuntime(
       // Drain callers, diagnostic sessions, Skill writes, and voice activity before host resources.
       // Host-owned JobRuntime still settles through reverse dependency teardown.
       disposePromise ??= (async () => {
+        unsubscribeStorageGate();
         unsubscribeVisibleTask();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();

@@ -5449,6 +5449,116 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('clearing working storage freezes new admissions across drain, discard, and reopen', async () => {
+    const drainStarted = Promise.withResolvers<void>();
+    const releaseDrain = Promise.withResolvers<void>();
+    const discard = jest.fn(() => {
+      state.steps.push('discard');
+    });
+    const state = fixture({
+      durableStorage: {
+        open: async () => ({}) as never,
+        size: () => 0,
+        discard,
+        notifyTranscript: () => {},
+      },
+    });
+    await state.host.initialize();
+    const drainUsage = jest
+      .spyOn(state.conversations, 'drainUsage')
+      .mockImplementationOnce(async () => {
+        drainStarted.resolve();
+        await releaseDrain.promise;
+      });
+    const resumeSpy = jest.spyOn(state.host, 'resumeSuspended');
+    try {
+      const clearing = state.host.clearWorkingStorage();
+      await drainStarted.promise;
+      expect(storageMutationGate.isFrozen).toBe(true);
+      expect(() =>
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Raced during clear' }],
+        }),
+      ).toThrow('busy');
+      await expect(state.host.clearWorkingStorage()).rejects.toMatchObject({ code: 'busy' });
+      expect(state.conversations.submit).not.toHaveBeenCalled();
+
+      releaseDrain.resolve();
+      await clearing;
+      // Once in quiesce() before discard, and once in initialize() on reopen.
+      expect(drainUsage).toHaveBeenCalledTimes(2);
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+      expect(storageMutationGate.isFrozen).toBe(false);
+      expect(state.host.isReady).toBe(true);
+    } finally {
+      releaseDrain.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('clearing working storage preserves the file when undelivered usage remains after drain', async () => {
+    const discard = jest.fn();
+    const state = fixture({
+      durableStorage: {
+        open: async () => ({}) as never,
+        size: () => 0,
+        discard,
+        notifyTranscript: () => {},
+      },
+    });
+    state.conversations.hasPendingUsage = jest.fn(async () => true);
+    await state.host.initialize();
+    try {
+      await expect(state.host.clearWorkingStorage()).rejects.toMatchObject({ code: 'busy' });
+      expect(discard).not.toHaveBeenCalled();
+      expect(state.conversations.close).not.toHaveBeenCalled();
+      expect(storageMutationGate.isFrozen).toBe(false);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('admit while suspended and frozen fails fast without reopening storage', async () => {
+    const state = fixture();
+    await state.host.initialize();
+    await state.host.suspend();
+    const resumeSpy = jest.spyOn(state.host, 'resumeSuspended');
+    const thaw = storageMutationGate.freeze();
+    try {
+      expect(() =>
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Blocked while suspended and frozen' }],
+        }),
+      ).toThrow('busy');
+      expect(resumeSpy).not.toHaveBeenCalled();
+    } finally {
+      thaw();
+      await state.host.close();
+    }
+  });
+
+  test('quiesce rejects when unfinished native work appears during drain', async () => {
+    const state = fixture();
+    await state.host.initialize();
+    let unfinished = false;
+    jest.spyOn(state.conversations, 'hasUnfinishedWork').mockImplementation(async () => unfinished);
+    jest.spyOn(state.conversations, 'drainUsage').mockImplementationOnce(async () => {
+      unfinished = true;
+    });
+    try {
+      await expect(state.host.quiesce()).rejects.toMatchObject({ code: 'busy' });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('starts the background preview immediately and defers subsequent streaming frames', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
