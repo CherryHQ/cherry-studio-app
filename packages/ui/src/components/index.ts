@@ -243,11 +243,16 @@ export type {
 } from './option-picker-bottom-sheet';
 export { OverlayNavigationProvider, Portal, useOverlayNavigation } from './portal';
 export type { PortalProps } from './portal';
-export { ProgressiveBlur } from './progressive-blur';
+export { ProgressiveBlur, useProgressiveBlurRescan } from './progressive-blur';
 export type {
-  ProgressiveBlurBand,
   ProgressiveBlurEdge,
+  ProgressiveBlurEdgeContainerProps,
+  ProgressiveBlurEffectStyle,
   ProgressiveBlurProps,
+  ProgressiveBlurScopeProps,
+  ProgressiveBlurSurface,
+  ProgressiveBlurTargetProps,
+  ProgressiveBlurTintStrength,
 } from './progressive-blur';
 export { RadioGroup } from './radio-group';
 export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';
