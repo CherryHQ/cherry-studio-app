@@ -8,6 +8,7 @@ import { FileLibraryScreen } from '../FileLibraryScreen';
 const mockUseFocusedBackPress = jest.fn();
 const mockUseLocalEdgeBack = jest.fn();
 const mockExitEditing = jest.fn();
+const mockOpenLibrarySearch = jest.fn();
 let mockIsEditing = false;
 const mockFolders: FileFolder[] = [
   {
@@ -131,6 +132,10 @@ jest.mock('../hooks/useFileLibraryItemActions', () => ({
     move: jest.fn(),
     moving: null,
   }),
+}));
+
+jest.mock('../hooks/useFileLibrarySearch', () => ({
+  useFileLibrarySearch: () => mockOpenLibrarySearch,
 }));
 
 describe('FileLibraryScreen', () => {

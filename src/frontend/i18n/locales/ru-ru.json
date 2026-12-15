@@ -1417,6 +1417,7 @@
   "library.read": "Прочитать файл из библиотеки",
   "library.root": "Библиотека файлов",
   "library.search": "Поиск в библиотеке файлов",
+  "library.searchEmpty": "Подходящие файлы не найдены",
   "library.selection.deleteFailed": "Не все выбранные файлы были удалены. Попробуйте еще раз.",
   "library.selection.deleteMessage": "Выбранные файлы ({{count}}) будут перемещены в корзину на 30 дней. Ссылки останутся недоступными до восстановления файлов.",
   "library.selection.deleteTitle": "Удалить выбранные файлы?",

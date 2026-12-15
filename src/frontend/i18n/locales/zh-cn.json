@@ -1360,6 +1360,7 @@
   "library.read": "读取文件库文件",
   "library.root": "文件库",
   "library.search": "搜索文件库",
+  "library.searchEmpty": "未找到匹配的文件",
   "library.selection.deleteFailed": "所选文件未能全部删除，请重试。",
   "library.selection.deleteMessage": "选中的 {{count}} 个文件将移入回收站，保留 30 天。恢复前，引用这些文件的内容暂时不可用。",
   "library.selection.deleteTitle": "删除所选文件？",

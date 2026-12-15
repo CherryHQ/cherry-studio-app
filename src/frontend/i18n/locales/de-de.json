@@ -1379,6 +1379,7 @@
   "library.read": "Datei aus der Bibliothek lesen",
   "library.root": "Dateibibliothek",
   "library.search": "Dateibibliothek durchsuchen",
+  "library.searchEmpty": "Keine passenden Dateien gefunden",
   "library.selection.deleteFailed": "Die ausgewählten Dateien wurden nicht alle gelöscht. Versuchen Sie es erneut.",
   "library.selection.deleteMessage": "{{count}} ausgewählte Dateien werden für 30 Tage in den Papierkorb verschoben. Verweise bleiben bis zur Wiederherstellung nicht verfügbar.",
   "library.selection.deleteTitle": "Ausgewählte Dateien löschen?",

@@ -1360,6 +1360,7 @@
   "library.read": "ライブラリのファイルを読む",
   "library.root": "ファイルライブラリ",
   "library.search": "ファイルライブラリを検索",
+  "library.searchEmpty": "一致するファイルが見つかりません",
   "library.selection.deleteFailed": "選択したファイルがすべて削除されませんでした。もう一度やり直してください。",
   "library.selection.deleteMessage": "選択した{{count}}個のファイルをゴミ箱に移し、30日間保存します。復元するまで、参照先のファイルは利用できません。",
   "library.selection.deleteTitle": "選択したファイルを削除しますか?",

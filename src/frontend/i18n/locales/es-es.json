@@ -1398,6 +1398,7 @@
   "library.read": "Leer archivo de la biblioteca",
   "library.root": "Biblioteca de archivos",
   "library.search": "Buscar en la biblioteca de archivos",
+  "library.searchEmpty": "No se encontraron archivos coincidentes",
   "library.selection.deleteFailed": "No se eliminaron todos los archivos seleccionados. Intentar otra vez.",
   "library.selection.deleteMessage": "{{count}} archivos seleccionados se moverán a la papelera durante 30 días. Las referencias no estarán disponibles hasta que se restauren.",
   "library.selection.deleteTitle": "¿Eliminar archivos seleccionados?",

@@ -10,7 +10,7 @@ import { Button } from '../button';
 import { Chip } from '../chip';
 import { FilePlaceholder } from '../file-preview/components/file-placeholder';
 import { ActionMenu, ContextMenu, type MenuItem } from '../menu';
-import { FileBrowserRow, type FileBrowserRowProps } from './file-browser-row';
+import { FileBrowserRow, FileBrowserRowBody, type FileBrowserRowProps } from './file-browser-row';
 import { CollectionList } from './file-lists';
 
 function Frame({
@@ -188,6 +188,7 @@ export const FileCollection = Object.assign(Frame, {
   Filters,
   List: CollectionList,
   Entry,
+  Result: FileBrowserRowBody,
   Feedback,
   Loading,
 });

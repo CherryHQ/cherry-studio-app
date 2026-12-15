@@ -1379,6 +1379,7 @@
   "library.read": "Read library file",
   "library.root": "File library",
   "library.search": "Search file library",
+  "library.searchEmpty": "No matching files found",
   "library.selection.deleteFailed": "The selected files were not all deleted. Try again.",
   "library.selection.deleteMessage": "{{count}} selected files will move to the trash for 30 days. References stay unavailable until the files are restored.",
   "library.selection.deleteTitle": "Delete selected files?",

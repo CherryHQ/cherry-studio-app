@@ -1379,6 +1379,7 @@
   "library.read": "Kitaplık dosyasını oku",
   "library.root": "Dosya kitaplığı",
   "library.search": "Dosya kitaplığında ara",
+  "library.searchEmpty": "Eşleşen dosya bulunamadı",
   "library.selection.deleteFailed": "Seçilen dosyaların tümü silinmedi. Tekrar deneyin.",
   "library.selection.deleteMessage": "Seçili {{count}} dosya 30 günlüğüne çöp kutusuna taşınacak. Dosyalar geri yüklenene kadar başvurular kullanılamaz.",
   "library.selection.deleteTitle": "Seçilen dosyalar silinsin mi?",
