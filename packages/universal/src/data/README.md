@@ -9,7 +9,4 @@ Workspace packages cannot import app code. `packages/ai-runtime` uses the
 [usage record](./types/aiUsageRecord.ts) contracts through individual
 `@cherrystudio/universal/data/types/*` imports.
 
-The message, UI part and MCP server contracts have only mobile consumers. They can move into
-their existing app modules without changing callers.
-
 Keep new mobile data contracts in `src/shared/data`.
