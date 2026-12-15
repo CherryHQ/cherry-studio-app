@@ -1,7 +1,7 @@
 import { SearchField } from '@cherrystudio/ui/components';
+import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useInlineSearch } from '@/frontend/components/InlineSearch';
 import {
@@ -51,8 +51,8 @@ export function OnboardingModelList({
   });
 
   return (
-    <View className="min-h-0 flex-1 gap-2" testID="onboarding-model-list">
-      <View className="px-6">
+    <ContentStack gap="compact" size="viewport" testID="onboarding-model-list">
+      <PageContainer gutter="wide">
         <SearchField
           accessibilityLabel={t('modelPicker.searchPlaceholder')}
           clearAccessibilityLabel={t('common.clear')}
@@ -63,8 +63,8 @@ export function OnboardingModelList({
           testID="onboarding-model-search"
           value={query}
         />
-      </View>
-      {children ? <View className="px-6">{children}</View> : null}
+      </PageContainer>
+      {children ? <PageContainer gutter="wide">{children}</PageContainer> : null}
       <ModelPickerList
         disabled={disabled}
         emptyText={t('onboarding.model.noResults')}
@@ -72,6 +72,6 @@ export function OnboardingModelList({
         {...picker}
         selectedModelId={selectedId ?? null}
       />
-    </View>
+    </ContentStack>
   );
 }

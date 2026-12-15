@@ -45,7 +45,7 @@ function SelectFieldValue({ children, className, ref, ...props }: SelectFieldVal
   return (
     <View
       {...props}
-      className={cn('min-w-0 flex-1 flex-row items-center justify-end gap-1', className)}
+      className={cn('min-w-0 grow shrink flex-row items-center justify-end gap-1', className)}
       ref={ref}
     >
       {children}

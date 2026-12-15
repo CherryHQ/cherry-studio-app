@@ -1,4 +1,4 @@
-import { buildKeywordRegexes } from '@cherrystudio/universal/utils/keywordSearch';
+import { buildKeywordRegexes } from '@/shared/utils/keywordSearch';
 
 import { getSearchHighlightSegments } from '../searchHighlight';
 

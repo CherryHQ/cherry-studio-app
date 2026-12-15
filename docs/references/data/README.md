@@ -48,7 +48,7 @@ concrete service graph. Frontend tests inject an `ApiClient`, `PreferenceClient`
 `src/shared/data` (`@/shared/data`) contains values both sides may know. It is mobile-owned and
 independent of Cherry Desktop — schemas, fields, and routes exist only while mobile code reads
 them. The entity types that `packages/ai-runtime` still imports remain temporarily under
-`@cherrystudio/universal/data/types` (see that package's `src/data/README.md` ledger):
+[`@cherrystudio/universal/data/types/*`](../../../packages/universal/src/data/README.md).
 
 - `api`: endpoint DTO schemas, pagination shapes, data errors, and `ApiClient`.
 - `preference`: preference keys, value schemas, defaults, pure helpers, and `PreferenceClient`.

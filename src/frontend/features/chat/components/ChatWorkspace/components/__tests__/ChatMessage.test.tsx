@@ -47,7 +47,33 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+
+jest.mock('@test/cherry-ui/info-popover', () =>
+  jest.requireActual('@test/cherry-ui').forward('InfoPopover'),
+);
+
+jest.mock('@test/cherry-ui/motion-presets', () => ({
+  fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
+  MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+  MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
+  MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
+  PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+  MessageQuote: ({ text }: { text: string }) =>
+    jest.requireActual('react').createElement('MessageQuote', { text }),
+
+  AnswerCarousel: {
+    Navigation: jest.requireActual('@test/cherry-ui/answer-navigation').AnswerNavigation,
+  },
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
   ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
@@ -119,29 +145,10 @@ jest.mock('../UserMessageToolbar', () => {
 jest.mock('../MessageAnswerCards', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    AnswerDots: ({
-      count,
-      onSelect,
-      pageLabel,
-    }: {
-      count: number;
-      onSelect: (index: number) => void;
-      pageLabel?: (index: number) => string;
-    }) =>
-      createElement(
-        'AnswerDots',
-        null,
-        Array.from({ length: count }, (_, dot) =>
-          createElement('AnswerDot', {
-            accessibilityLabel: pageLabel?.(dot) ?? 'answer-dot',
-            key: dot,
-            onPress: () => onSelect(dot),
-          }),
-        ),
-      ),
     MessageAnswerCards: (props: object) => createElement('MessageAnswerCards', props),
     useAnswerGroup: (message: MessageListItem) => ({
       models: [],
+      pageLabel: (index: number) => String(index + 1),
       names: (message.branch?.siblings ?? []).map((sibling) => sibling.modelId),
       siblings: message.branch?.siblings ?? [],
     }),
@@ -483,7 +490,7 @@ describe('ChatMessage', () => {
     expect(renderer!.root.findAllByProps({ testID: 'chat-subscription-prompt' })).toHaveLength(0);
   });
 
-  test('allows the assistant usage summary to wrap onto a second line on narrow screens', () => {
+  test('keeps the assistant toolbar and usage summary on a single non-wrapping row', () => {
     act(() => {
       renderer = create(
         <ChatMessage
@@ -496,22 +503,27 @@ describe('ChatMessage', () => {
       );
     });
 
-    const footerRows = renderer!.root.findAll(
-      (node) =>
-        typeof node.props.className === 'string' &&
-        node.props.className.includes('flex-wrap') &&
-        node.props.className.includes('justify-between'),
-    );
-    expect(footerRows.length).toBeGreaterThanOrEqual(1);
-
     const usageSlots = renderer!.root.findAll(
       (node) =>
-        node.props.className === 'max-w-full' &&
+        typeof node.type === 'string' &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-w-0') &&
+        node.props.className.includes('flex-1') &&
+        node.props.className.includes('items-end') &&
         Array.isArray(node.children) &&
         node.children.includes('42 Tokens'),
     );
-    expect(usageSlots.length).toBeGreaterThanOrEqual(1);
-    expect(usageSlots.every((slot) => !String(slot.props.className).includes('flex-1'))).toBe(true);
+    expect(usageSlots).toHaveLength(1);
+
+    const footerRows = renderer!.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-h-7') &&
+        node.props.className.includes('flex-row'),
+    );
+    expect(footerRows).toHaveLength(1);
+    expect(footerRows[0]!.props.className).not.toContain('flex-wrap');
   });
 });
 

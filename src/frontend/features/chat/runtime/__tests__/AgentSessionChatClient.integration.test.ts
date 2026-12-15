@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-/* eslint-disable @typescript-eslint/no-restricted-imports, import/no-restricted-paths -- This integration test assembles both production endpoints of the Agent protocol. */
+/* oxlint-disable cherry-boundaries/no-restricted-paths -- This integration test assembles both production endpoints of the Agent protocol. */
 import { DurableAgentHost } from '@/backend/ai/agent/host/DurableAgentHost';
 import type { MobileAgentHostPorts } from '@/backend/ai/agent/host/MobileAgentHost';
 import {
@@ -10,7 +10,7 @@ import {
   type RuntimeDurableTurn,
 } from '@/backend/ai/agent/runtime';
 import { createSqliteStoreHarness } from '@/backend/ai/agent/sessionStore/__tests__/_sqliteStoreHarness';
-/* eslint-enable @typescript-eslint/no-restricted-imports, import/no-restricted-paths */
+/* oxlint-enable cherry-boundaries/no-restricted-paths */
 import type { AgentEvent, AgentInferenceSnapshotV1 } from '@/shared/contracts/agent';
 import { createUniqueModelId } from '@/shared/data/types/model';
 

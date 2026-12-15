@@ -1,13 +1,11 @@
-import { ContentState, ScrollInteractionBoundary } from '@cherrystudio/ui/components';
+import { ContentState, SessionHistory } from '@cherrystudio/ui/components';
+import { ReadingFrame, StateRegion } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { RouteHeader, RouteHeaderProvider } from '@/frontend/appShell/header';
-import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import {
   ConversationDestinationList,
   type ConversationDestination,
@@ -19,7 +17,6 @@ export function ShareDestinationScreen() {
   const { t } = useTranslation();
   const { isPending, cancel, select } = useSystemShareDestination();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
 
   useFocusEffect(
     useCallback(() => {
@@ -42,26 +39,13 @@ export function ShareDestinationScreen() {
       <RouteHeaderProvider rootAction="close">
         <RouteHeader title={t('systemEntry.destination.title')} onBack={cancel} />
       </RouteHeaderProvider>
-      <ReadingContentFrame>
-        <ScrollInteractionBoundary>
-          {(scrollHandlers) => (
-            <ScrollView
-              {...scrollHandlers}
-              contentContainerStyle={{ paddingTop: 8, paddingBottom: insets.bottom + 16 }}
-              contentInsetAdjustmentBehavior="automatic"
-              showsVerticalScrollIndicator={false}
-              testID="share-destination-list"
-            >
-              <ConversationSourceBoundary
-                source={{ kind: 'local' }}
-                fallback={renderSourceFallback}
-              >
-                <ConversationDestinationList onSelect={onSelect} />
-              </ConversationSourceBoundary>
-            </ScrollView>
-          )}
-        </ScrollInteractionBoundary>
-      </ReadingContentFrame>
+      <ReadingFrame>
+        <SessionHistory.Page destination testID="share-destination-list">
+          <ConversationSourceBoundary source={{ kind: 'local' }} fallback={renderSourceFallback}>
+            <ConversationDestinationList onSelect={onSelect} />
+          </ConversationSourceBoundary>
+        </SessionHistory.Page>
+      </ReadingFrame>
     </>
   );
 }
@@ -73,12 +57,12 @@ function renderSourceFallback(state: 'loading' | 'error') {
 function SourceFallback({ state }: { state: 'loading' | 'error' }) {
   const { t } = useTranslation();
   return (
-    <View className="px-5 py-4">
+    <StateRegion spacing="inset">
       {state === 'loading' ? (
         <ContentState.Loading title={t('agent.list.loading')} />
       ) : (
         <ContentState.Error title={t('agent.list.loadFailed')} />
       )}
-    </View>
+    </StateRegion>
   );
 }

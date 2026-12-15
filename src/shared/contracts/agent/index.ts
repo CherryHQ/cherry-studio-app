@@ -20,6 +20,17 @@
  */
 
 export {
+  isActiveSubagentRun,
+  SubagentCommandSchema,
+  SubagentTaskSchema,
+  type SubagentActivity,
+  type SubagentCommand,
+  type SubagentRun,
+  type SubagentTask,
+  type SubagentSummary,
+  type SubagentProtocol,
+} from './subagents';
+export {
   AgentContextUsageSchema,
   type AgentContextUsage,
   AgentMessageDeltaSchema,
@@ -137,6 +148,7 @@ export {
   AgentUserAnswerSchema,
   AgentUserAnswersSchema,
   AgentRespondQuestionSchema,
+  isQuestionControlValue,
   validateUserAnswers,
   type AgentUserQuestion,
   type AgentUserQuestions,

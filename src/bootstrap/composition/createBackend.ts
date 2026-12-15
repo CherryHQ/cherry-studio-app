@@ -35,6 +35,7 @@ import type { AccountModule } from '@/shared/contracts/account';
 import type { BackgroundExecutionModule } from '@/shared/contracts/backgroundExecution';
 import type { CloudModule } from '@/shared/contracts/cloud';
 import type { DiagnosticsModule } from '@/shared/contracts/diagnostics';
+import type { TeamAgentModule } from '@/shared/contracts/teamAgent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -97,6 +98,7 @@ export function createBackend(
     region: { getRegion(): Promise<NetworkRegion | null> };
     trash: Pick<TrashRuntime, 'trashFile'>;
     account: AccountModule;
+    teamAgent: TeamAgentModule;
     cloud: CloudModule;
   },
 ): BackendComposition {
@@ -401,6 +403,7 @@ export function createBackend(
   const getProfile = deferModule(() => {
     const {
       createUserContentImageStorage,
+      STORED_NAME_UUID_FRAGMENT,
     }: typeof import('@/backend/services/file/userContentImageStorage') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
       require('@/backend/services/file/userContentImageStorage');
@@ -416,6 +419,11 @@ export function createBackend(
       require('@/backend/services/profile/createProfileModule');
     const userContentImages = createUserContentImageStorage(USER_AVATAR_IMAGE_CONFIG);
     return createProfileModule({
+      backgrounds: createUserContentImageStorage({
+        purpose: 'chat-background',
+        directoryName: 'chat-backgrounds',
+        storedNamePattern: new RegExp(`^${STORED_NAME_UUID_FRAGMENT}\\.webp$`, 'i'),
+      }),
       avatars: {
         replace: (sourceUri, previousAvatar, persist) =>
           replaceUserAvatar(userContentImages, sourceUri, previousAvatar, persist),
@@ -424,6 +432,12 @@ export function createBackend(
       preferences: {
         readAvatar: () => services.preference.readCached('app.user.avatar'),
         writeAvatar: (avatar) => services.preference.set('app.user.avatar', avatar),
+        readBackground: () => services.preference.readCached('ui.chat.background'),
+        writeBackground: (value) =>
+          services.preference.set('ui.chat.background', value, { optimistic: false }),
+        readSidebarBackground: () => services.preference.readCached('ui.sidebar.background'),
+        writeSidebarBackground: (value) =>
+          services.preference.set('ui.sidebar.background', value, { optimistic: false }),
       },
     });
   });
@@ -557,6 +571,7 @@ export function createBackend(
     isAvailable: infrastructure.isSshAvailable ?? (() => infrastructure.ssh.isAvailable()),
   });
   const voice = createLazyServicePort<Backend['voice']>(() => getVoice().module);
+  const teamAgent = createLazyServicePort<Backend['teamAgent']>(() => infrastructure.teamAgent);
   let plugins: Backend['plugins'] | undefined;
 
   const getAppUpdate = deferModule(() => {
@@ -663,6 +678,7 @@ export function createBackend(
     },
     backend: {
       account: infrastructure.account,
+      teamAgent,
       cloud,
       appUpdate: createLazyServicePort<Backend['appUpdate']>(getAppUpdate),
       get backgroundExecution() {

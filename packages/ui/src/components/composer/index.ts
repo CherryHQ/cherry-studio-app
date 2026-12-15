@@ -20,9 +20,3 @@ export type {
 } from './composer.types';
 export { useComposerDockLayout } from './hooks/use-composer-dock-layout';
 export { COMPOSER_MAX_TEXT_HEIGHT } from './utils/composer-layout';
-export {
-  composerContentGap,
-  getComposerActionCenterOffset,
-  getComposerBottomPadding,
-  getComposerKeyboardStickyOffset,
-} from './utils/composer-dock-layout';

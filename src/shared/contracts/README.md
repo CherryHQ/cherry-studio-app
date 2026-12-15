@@ -92,7 +92,7 @@ Contracts are a lower-layer seam and must remain platform-neutral:
   configuration objects in public method signatures.
 - They should reuse `src/shared/data` types when the same concept already exists there.
 
-These restrictions are enforced in part by ESLint. The README remains the review standard for
+These restrictions are enforced in part by Oxlint. The README remains the review standard for
 semantic rules that import restrictions cannot detect, especially shallow pass-through interfaces.
 
 ## Interface Design Rules

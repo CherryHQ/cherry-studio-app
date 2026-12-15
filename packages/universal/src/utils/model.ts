@@ -43,10 +43,6 @@ export function supportsVertexImageEndpoint(
   );
 }
 
-export function isRealtimeModel(model: Model): boolean {
-  return model.capabilities.includes(MODEL_CAPABILITY.REALTIME);
-}
-
 export const isReasoningModel = (model: Model): boolean =>
   model.capabilities.includes(MODEL_CAPABILITY.REASONING) || model.reasoning != null;
 
@@ -97,11 +93,6 @@ export const isDeepSeekModel = (model?: Model): boolean => {
   if (VENDOR_PATTERNS.deepseek.test(getLowerBaseModelName(getRawModelId(model), '/'))) return true;
   if (model.providerId === 'deepseek') return true;
   return model.name ? VENDOR_PATTERNS.deepseek.test(model.name.toLowerCase()) : false;
-};
-
-export const isClaude47SeriesModel = (model: Model): boolean => {
-  const id = getLowerBaseModelName(getRawModelId(model), '/');
-  return /(?:anthropic\.)?claude-opus-4[.-]7(?:[@\-:][\w\-:]+)?$/i.test(id);
 };
 
 /** Drop the trailing Claude context marker before matching the model family. */

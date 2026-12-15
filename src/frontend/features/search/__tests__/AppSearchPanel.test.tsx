@@ -5,7 +5,11 @@ import {
 import { StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { type AppSearchRequest, useAppSearchResults } from '@/frontend/appShell/search';
+import {
+  type AppSearchGroup,
+  type AppSearchRequest,
+  useAppSearchResults,
+} from '@/frontend/appShell/search';
 
 import { AppSearchPanel } from '../AppSearchPanel';
 
@@ -16,10 +20,24 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: unknown[]) => classes.join(' ') }));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/search-field', () =>
+  jest.requireActual('@test/cherry-ui').forward('SearchField'),
+);
+jest.mock('@test/cherry-ui/content-state', () =>
+  jest.requireActual('@test/cherry-ui').forward('ContentState'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {
+    SearchPanel: jest.requireActual('@cherrystudio/ui/components').SearchPanel,
     Button: () => null,
     ContentState: { Loading: ({ title }: { title: string }) => <MockText>{title}</MockText> },
     SearchField: () => null,
@@ -77,7 +95,7 @@ describe('AppSearchPanel', () => {
 
   function render(
     phase: 'loading' | 'ready',
-    results = groups,
+    results: AppSearchGroup<string>[] = groups,
     resultVersion = 1,
     { query = 'plan', matchedQuery = 'plan' } = {},
   ) {
@@ -108,6 +126,19 @@ describe('AppSearchPanel', () => {
     onSelect.mockClear();
     mockScrollToOffset.mockClear();
     renderResult.mockClear();
+  });
+
+  test('keeps a continuation for an empty page but skips exhausted groups', () => {
+    const panel = render('ready', [
+      { key: 'empty', title: 'Hidden', items: [] },
+      { key: 'paged', title: 'More results', items: [], nextCursor: 'next' },
+      ...groups,
+    ]);
+    expect(panel.findByType(LegendList).props.data).toEqual([
+      expect.objectContaining({ type: 'header', title: 'More results' }),
+      expect.objectContaining({ type: 'more', groupKey: 'paged', hasResults: false }),
+      expect.objectContaining({ type: 'result', item: result }),
+    ]);
   });
 
   test('dims mounted stale rows and blocks selection until the results are ready', () => {

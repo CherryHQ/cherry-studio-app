@@ -277,6 +277,22 @@ describe('ProviderService', () => {
     expect(tx.delete).toHaveBeenCalledTimes(1);
   });
 
+  test('session affinity survives other calls and reordering, but never uses a disabled key', async () => {
+    const keys = [apiKey('a', 'key-a'), apiKey('b', 'key-b'), apiKey('c', 'key-c')];
+    const service = await createRotationService(keys);
+    const select = async () =>
+      (await service.resolveApiKey('custom-provider', undefined, { affinityKey: 'session' })).value;
+    const initial = await select();
+    expect(await select()).toBe(initial);
+    await expect(service.getRotatedApiKey('custom-provider')).resolves.toBe('key-a');
+    keys.reverse();
+    expect(await select()).toBe(initial);
+    keys.find((key) => key.key === initial)!.isEnabled = false;
+    const next = await select();
+    expect(next).not.toBe(initial);
+    expect(await select()).toBe(next);
+  });
+
   test('rotates enabled API keys round-robin', async () => {
     const service = await createRotationService([
       apiKey('a', 'key-a'),

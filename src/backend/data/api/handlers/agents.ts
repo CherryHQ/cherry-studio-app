@@ -15,6 +15,8 @@ import {
 import type { HandlersFor } from '@/shared/data/api/types';
 import type { Agent } from '@/shared/data/types/agent';
 
+import type { TrashMutations } from './trash';
+
 type AgentData = Pick<
   AgentService,
   'create' | 'delete' | 'getById' | 'list' | 'reorder' | 'reorderBatch' | 'update'
@@ -26,14 +28,15 @@ type AgentData = Pick<
  * directory, and this layer must not depend on backend services.
  */
 export type AgentAvatars = {
+  resolveUri(avatar: null | string): Promise<null | string>;
   setAvatar(id: string, input: SetAgentAvatarDto): Promise<Agent>;
   withUri(agent: Agent): Promise<Agent>;
   withUris(agents: readonly Agent[]): Promise<Agent[]>;
 };
 
 /**
- * Deletes need no resource-scope pass: an agent soft-deletes and its sessions
- * stay; nothing running is invalidated by tombstoning the definition row.
+ * Deletes route through TrashMutations when provided so active Sessions are
+ * quiesced before the Agent and its Sessions move to trash together.
  *
  * Every read that returns a record goes through `avatars` on the way out —
  * `AgentService` leaves `avatarUri` null because resolving it is file-system
@@ -42,6 +45,7 @@ export type AgentAvatars = {
 export function createAgentHandlers(
   service: AgentData,
   avatars: AgentAvatars,
+  trash?: Pick<TrashMutations, 'trashAgent'>,
 ): HandlersFor<AgentSchemas> {
   return {
     '/agents': {
@@ -53,7 +57,8 @@ export function createAgentHandlers(
         avatars.withUri(await service.create(CreateAgentSchema.parse(body))),
     },
     '/agents/:id': {
-      DELETE: async ({ params }) => service.delete(params.id),
+      DELETE: async ({ params }) =>
+        trash ? trash.trashAgent(params.id) : service.delete(params.id),
       GET: async ({ params }) => avatars.withUri(await service.getById(params.id)),
       PATCH: async ({ body, params }) => {
         const parsed = UpdateAgentSchema.parse(body);

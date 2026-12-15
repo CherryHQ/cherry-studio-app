@@ -1,3 +1,5 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -109,6 +111,39 @@ export const Mono: Story = {
       >
         <MonoRows />
       </Group>
+    </ThemeSplit>
+  ),
+};
+
+export const ContentHierarchy: Story = {
+  render: () => (
+    <ThemeSplit>
+      <ContentStack gap="section">
+        <ContentStack gap="compact">
+          <Typography.Title accessibilityRole="header">使用概览</Typography.Title>
+          <Typography.Description>数字靠右，长名称优先收缩。</Typography.Description>
+        </ContentStack>
+        <ContentStack gap="item">
+          <Typography.SectionTitle>本月</Typography.SectionTitle>
+          <Typography.SubsectionTitle>服务明细</Typography.SubsectionTitle>
+          <Typography.Heading>按来源分组</Typography.Heading>
+          <Inline gap="item">
+            <ContentStack gap="detail" size="remaining">
+              <Typography.Body emphasis="medium" numberOfLines={1}>
+                一个很长的服务名称 · An especially long provider name
+              </Typography.Body>
+              <Typography.Caption selectable>provider-01</Typography.Caption>
+            </ContentStack>
+            <Typography.Compact fit="fixed" format="numeric">
+              12,345.60
+            </Typography.Compact>
+          </Inline>
+          <Inline gap="compact" wrap>
+            <Typography.Caption tone="error">加载失败</Typography.Caption>
+            <Typography.Caption tone="warning">等待同步</Typography.Caption>
+          </Inline>
+        </ContentStack>
+      </ContentStack>
     </ThemeSplit>
   ),
 };

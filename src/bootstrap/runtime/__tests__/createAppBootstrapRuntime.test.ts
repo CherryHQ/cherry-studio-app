@@ -6,6 +6,7 @@ import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { RelayGrantProvider } from '@/backend/services/cloud';
 import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
+import { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
@@ -38,7 +39,7 @@ const mockAi = { kind: 'ai' };
 const mockTraces = { kind: 'traces' };
 const mockCache = { kind: 'cache', resetForRestore: jest.fn() };
 const mockDb = { kind: 'db' };
-const mockTrash = { entries: {}, hasPendingStorageWork: () => false };
+const mockTrash = { configure: jest.fn(), entries: {}, hasPendingStorageWork: () => false };
 const mockBackup = { configure: jest.fn() };
 const mockCloud = {
   configure: jest.fn(),
@@ -56,6 +57,7 @@ const mockAccountState = { isEnterprise: true, needsSignIn: false };
 const mockAccountListeners = new Set<() => void>();
 const mockEnterpriseAccount = {
   kind: 'enterprise-account',
+  getEnterpriseContext: () => null,
   verify: jest.fn(async () => {}),
   admit: jest.fn(async () => {}),
   createEnterpriseSession: jest.fn(),
@@ -866,6 +868,7 @@ describe('createAppBootstrapRuntime', () => {
       diagnostics: mockDiagnostics,
       documentExport: mockDocumentExport,
       account: mockEnterpriseAccount,
+      teamAgent: expect.any(TeamAgentRuntime),
       cloud: mockCloud,
       languageServing: mockAgentRuntime,
       supportsLanguageModel: expect.any(Function),

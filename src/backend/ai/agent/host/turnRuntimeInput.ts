@@ -153,6 +153,18 @@ export function toRuntimeHistory(
           break;
         case 'dynamic-tool': {
           if (nestedToolParents.has(part.id)) break;
+          // Only Pi can resume a delegation. A rebuilt branch imports neither half of the call.
+          if (
+            part.toolRef.source === 'meta' &&
+            [
+              'subagent',
+              'message_subagent',
+              'stop_subagent',
+              'retry_subagent',
+              'list_subagents',
+            ].includes(part.toolRef.name)
+          )
+            break;
           const validPart = AgentMessagePartSchema.safeParse(part);
           const output = AgentToolResultSchema.safeParse(part.output);
           if (

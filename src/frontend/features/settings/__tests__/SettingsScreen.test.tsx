@@ -56,6 +56,8 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => mockInsets,
 }));
 
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = (props: object) => createElement('Button', props);
@@ -63,6 +65,13 @@ jest.mock('@cherrystudio/ui/components', () => {
     createElement('Section', props, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
   return {
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+    AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
+    Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
+    Image: () => null,
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
     ContentState: {
       Empty: () => null,
@@ -128,9 +137,6 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
   }),
 }));
 
-jest.mock('../components/SettingsScrollPage', () => ({
-  SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
-}));
 jest.mock('../provider/models/components/ProviderModelRow', () => ({
   ProviderModelRow: (props: object) => jest.requireActual('react').createElement('ModelRow', props),
 }));
@@ -192,6 +198,18 @@ describe('SettingsScreen', () => {
       paddingBottom: 58,
       paddingTop: 12,
     });
+  });
+
+  it('opens trash directly from the dedicated Settings row', () => {
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+
+    const trashRow = renderer!.root.findByProps({ testID: 'settings-trash' });
+    expect(trashRow.props.label).toBe('trash.settingsTitle');
+
+    act(() => trashRow.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/settings/trash');
   });
 
   it('merges subscription into a single row while keeping AI usage stats independent', () => {

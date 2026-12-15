@@ -1,13 +1,13 @@
 # Agent Architecture
 
-> Status: the local experimental branch uses Pi Durable 1.3.0; authorized runtime and device
-> acceptance is pending. The separate PC Agent Controller version 2 keeps its existing behavior.
+> Status: the root [`package.json`](../../../package.json) pins `@earendil-works/pi-durable` and
+> the sibling `@earendil-works/*` packages. See
+> [Validation Status](./pi-durable-migration.md#validation-status) for runtime and device acceptance.
 
-This directory documents Cherry Mobile's conversation execution boundary. For mobile-originated
-local execution, Cherry Mobile owns Agents, business Sessions, application capabilities, and the
-frontend protocol and the complete durable transcript. Pi is the sole local engine and owns
-resumable execution working copies.
-[Pi Durable Migration](./pi-durable-migration.md) is the current experimental specification.
+For local execution, Cherry Mobile owns Agents, Sessions, capabilities and the frontend protocol,
+and persists the complete conversation transcript in `cherry.db`. Pi owns disposable, resumable
+execution working copies in `pi-agent.db`. The active contract is documented in
+[Pi Durable Migration](./pi-durable-migration.md).
 
 ## Boundaries
 
@@ -37,44 +37,22 @@ Application capability adapters
 The Agent Client never imports the Runtime contract. The Host is the only adapter that depends on
 both sides.
 
-## PC Agent Controller Boundary
+## Desktop conversations
 
-The PC mobile experience controls a PC-hosted Agent; it does not move that Agent's conversation
-Runtime onto mobile:
+The desktop owns its Agents, Sessions, execution, approvals and persistence. On mobile,
+[conversation source selection](../../../src/frontend/appShell/conversation/createConversationSources.ts)
+opens the desktop through `Backend.remoteAgent`. The
+[remote conversation adapter](../../../src/frontend/appShell/conversation/remote/createRemoteConversationSource.ts)
+presents that source to the same chat and sidebar consumers as local conversations.
 
-```text
-Agent Client
-    ↕ Agent Protocol values
-Mobile PC Agent Adapter
-    ↕ transport-specific connection
-PC Agent Runtime / Host
-    ├─ authoritative conversation and Session state
-    ├─ execution, tools, approvals, and background tasks
-    └─ persistence
-```
-
-The PC owns the Agent, Session, conversation, execution, tool, approval, task, and persistence state.
-Mobile consumes normalized events, renders a temporary application projection, and sends user
-intent such as messages, cancellation, and approval decisions. Independent background-task control awaits PC support. It does not run
-the PC Agent or copy the PC Runtime into the Mobile Agent Host.
-
-The adapter maps the PC's native snapshots, events, resources, and errors into the application-facing
-Agent Protocol and maps mobile commands back to PC operations. It separately owns transport,
-authentication, ordering, reconnection, and compatibility with PC wire versions. The current adapter
-uses the encrypted Cherry Remote v1 WebSocket and re-queries snapshots/history; PC has no event replay.
-The PC implementation is not required to implement the local TypeScript `AgentProtocol` interface
-or expose the local `AgentRuntime` contract.
-
-Version 1 remains local-only. The application-level extension is specified in
-[Agent Protocol](./agent-protocol.md#pc-agent-controller-extension); the implemented subset, transport
-ownership, and PC follow-ups are in [PC Agent Controller](./pc-agent-controller.md). See
-[Backend AI Target Architecture](../ai/target-architecture.md#pc-agent-controller-boundary).
+See [Remote Access](../remote-access/README.md#ownership) for connection and recovery ownership,
+[Controller migration](./pc-agent-controller.md) for the retired prototype and
+[Agent Protocol](./agent-protocol.md#desktop-design-goals) for broader design goals.
 
 ## Current Contract
 
 - Execution target is always `local`; there is no local engine registry or persisted Runtime
-  choice. The PC Agent Controller is not a second local Runtime or a current execution
-  target.
+  choice. Desktop conversations use their own source outside the local Runtime.
 - One Session permits at most one active turn and a native follow-up queue; different Sessions may
   run concurrently. Busy submissions must retain the active model/options/tools configuration.
 - Cherry SQLite is the complete settled local record; Pi preserves unfinished execution until
@@ -109,8 +87,6 @@ ownership, and PC follow-ups are in [PC Agent Controller](./pc-agent-controller.
   script execution and long-term activation-version retention remain out of scope.
 - Office generation, structural reads, bounded patching and preview selections are implemented in
   source through QuickJS and Pi Durable; validation remains pending. See [Office Tools Design](./office-tools-design.md).
-- Recovery and working-copy reclamation are implemented in source; tests, type checks, builds,
-  provider/device lifecycle and backup acceptance for this ownership change remain unverified.
 - Provider coverage and model capability remain explicit; unsupported combinations fail before
   execution rather than selecting a second conversation runtime.
 
@@ -126,7 +102,7 @@ ownership, and PC follow-ups are in [PC Agent Controller](./pc-agent-controller.
 | [Agent Tools And Controlled Resources](./agent-tools-and-resources.md) | System capabilities, MCP bindings, approvals, managed files, and artifacts |
 | [Office Tools Design](./office-tools-design.md) | Office generation, inspection/editing, preview selections and QuickJS/Pi Durable integration; acceptance pending |
 | [Built-In MCP Integrations](./built-in-mcp-design.md) | Current GitHub, Amap and Feishu cloud MCP connectors, Feishu browser authorization and the six-platform scope |
-| [Built-In MCP Roadmap](./built-in-mcp-roadmap.md) | Implemented authorization and bundled guides; future multi-account, HTTP reuse and Skill designs |
+| [Built-In MCP Roadmap](./built-in-mcp-roadmap.md) | Future multi-account, HTTP reuse, direct-API transport and instruction resources. See [Built-In MCP Integrations](./built-in-mcp-design.md) and the [module contract](../../../src/backend/services/builtInMcp/README.md) for current behavior. |
 | [Plugin Expansion Research](./plugin-expansion-research.md) | Official hosted-service availability, Feishu personal authorization, and CLI-to-JavaScript feasibility |
 | [Agent Skills](./agent-skills.md) | Skill packages, bindings, progressive loading and execution limitations |
 

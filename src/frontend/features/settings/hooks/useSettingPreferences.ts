@@ -1,12 +1,11 @@
 import { useToast } from '@cherrystudio/ui/components';
+import { useThemeTransition } from '@cherrystudio/ui/motion';
+import { applyThemeMode } from '@cherrystudio/ui/utils';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { withThemeTransition } from 'react-native-nitro-theme-transition';
 
 import { useMultiplePreferences } from '@/frontend/data/hooks';
 import { resolveLanguage } from '@/frontend/i18n';
-import { themeTransition } from '@/frontend/utils/constants';
-import { applyThemeModePreference } from '@/frontend/utils/theme';
 import { type LanguageVarious, ThemeMode } from '@/shared/data/preference';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
 
@@ -20,6 +19,7 @@ export function useSettingPreferences() {
   const { toast } = useToast();
   const [preferences, setPreferences] = useMultiplePreferences(preferenceMapping);
   const persistenceVersionRef = useRef(0);
+  const transitionTheme = useThemeTransition();
   const languageValue: LanguageVarious | 'system' =
     preferences.language == null ? 'system' : resolveLanguage(preferences.language);
 
@@ -40,10 +40,7 @@ export function useSettingPreferences() {
       const previousThemeMode = preferences.themeMode;
       const persistenceVersion = ++persistenceVersionRef.current;
 
-      // Has to be synchronous: the callback runs while a snapshot of the old screen
-      // covers the app and the reveal is scheduled off native frame callbacks, so an
-      // async swap would land after the fade had already uncovered the new theme.
-      withThemeTransition(() => applyThemeModePreference(nextThemeMode), themeTransition);
+      transitionTheme(() => applyThemeMode(nextThemeMode));
 
       void setPreferences({ themeMode: nextThemeMode }, { optimistic: true }).catch(() => {
         if (persistenceVersion !== persistenceVersionRef.current) {
@@ -52,11 +49,11 @@ export function useSettingPreferences() {
 
         // Deliberately not wrapped in a transition. A failed write should read as a
         // failure, not as another polished crossfade.
-        applyThemeModePreference(previousThemeMode);
+        applyThemeMode(previousThemeMode);
         toast.show({ label: t('settings.appearance.saveFailed'), variant: 'danger' });
       });
     },
-    [preferences.themeMode, setPreferences, t, toast],
+    [preferences.themeMode, setPreferences, t, toast, transitionTheme],
   );
 
   const handleLanguageChange = useCallback(

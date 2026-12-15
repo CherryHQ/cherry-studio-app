@@ -35,6 +35,8 @@ export type AppUpdateResult =
         | 'storefrontUnavailable';
     };
 
+export type AppUpdateFailureReason = 'download' | 'verification' | 'incompatiblePackage';
+
 export type AppUpdateDownload =
   | { status: 'idle' }
   | {
@@ -44,7 +46,7 @@ export type AppUpdateDownload =
       totalBytes: number | null;
     }
   | { status: 'verifying' | 'ready'; release: ApkUpdateRelease }
-  | { status: 'failed'; release: ApkUpdateRelease; reason: 'download' | 'verification' };
+  | { status: 'failed'; release: ApkUpdateRelease; reason: AppUpdateFailureReason };
 
 export interface AppUpdateModule {
   readonly channel: AppUpdateChannel | null;
@@ -53,6 +55,8 @@ export interface AppUpdateModule {
   checkRequiredVersion(): Promise<string | null>;
   check(signal?: AbortSignal, options?: { force?: boolean }): Promise<AppUpdateResult>;
   openStore(release: AppUpdateRelease): Promise<void>;
+  /** Opens the validated official APK download URL in the system browser as a fallback. */
+  openBrowserDownload(release: ApkUpdateRelease): Promise<void>;
   /** One app-owned transfer, shared by every screen. Completion never installs automatically. */
   download(release: ApkUpdateRelease): Promise<void>;
   cancelDownload(): Promise<void>;

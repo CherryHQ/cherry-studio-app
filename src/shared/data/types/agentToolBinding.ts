@@ -26,7 +26,6 @@ export const AgentMcpBindingAvailabilitySchema = z.enum([
   'server-unavailable',
   'tool-unavailable',
 ]);
-export type AgentMcpBindingAvailability = z.infer<typeof AgentMcpBindingAvailabilitySchema>;
 
 export const ResolvedAgentMcpToolBindingSchema = z.strictObject({
   approval: AgentToolApprovalSchema.nullable(),

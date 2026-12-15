@@ -501,6 +501,22 @@ describe('createWebTools', () => {
     expect(repeated).toEqual(first);
   });
 
+  test('batches independent lookups and reuses exact citation ids across single and batch calls', async () => {
+    const gate = Promise.withResolvers<typeof RESPONSE>();
+    const webSearch = createWebSearch({ searchKeywords: () => gate.promise });
+    const tool = toolNamed(webSearch, 'web_search');
+    const batch = execute(tool, { queries: ['first query', 'second query', 'first  query'] });
+    expect(webSearch.searchKeywords).toHaveBeenCalledTimes(2);
+    gate.resolve(RESPONSE);
+    const first = await execute(tool, { query: 'first query' });
+    const second = await execute(tool, { query: 'second query' });
+    expect((await batch).value).toEqual([first.value, second.value].flat());
+    expect(webSearch.searchKeywords).toHaveBeenCalledTimes(2);
+    for (const queries of [[], Array<string>(6).fill('query')]) {
+      expect((await execute(tool, { queries })).failure?.scope).toBe('call');
+    }
+  });
+
   test('allows a different query and starts fresh in the next turn', async () => {
     const webSearch = createWebSearch({});
     const tool = toolNamed(webSearch, 'web_search');

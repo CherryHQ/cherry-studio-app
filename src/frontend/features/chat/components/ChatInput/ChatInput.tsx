@@ -1,11 +1,15 @@
-import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Button,
+  Dialog,
+  Typography,
+  Composer,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -355,54 +359,24 @@ export const ChatInput = memo(function ChatInput({
 
   return (
     <PaintingInputProvider result={latestImageResult}>
-      <View className="gap-2" pointerEvents="box-none">
+      <ContentStack gap="compact" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
         {editing ? (
           <BackgroundPressExclusion>
-            <View className="rounded-full shadow-sm">
-              <Surface shape="pill" testID="chat-input-editing-banner">
-                <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
-                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-                    <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <Text
-                      className="min-w-0 shrink text-xs font-medium text-foreground"
-                      numberOfLines={1}
-                    >
-                      {t('chat.input.editing.title')}
-                    </Text>
-                    {(editing.attachmentCount ?? 0) > 0 ? (
-                      <>
-                        <Text
-                          accessibilityElementsHidden
-                          className="shrink-0 text-xs text-muted-foreground"
-                        >
-                          ·
-                        </Text>
-                        <Text
-                          className="min-w-0 shrink text-xs text-muted-foreground"
-                          numberOfLines={1}
-                        >
-                          {t('chat.input.editing.attachments', {
-                            number: editing.attachmentCount,
-                          })}
-                        </Text>
-                      </>
-                    ) : null}
-                  </View>
-                  <Button
-                    accessibilityLabel={t('common.cancel')}
-                    icon={<XIcon className="size-4 text-muted-foreground" />}
-                    onPress={cancelEdit}
-                    shape="pill"
-                    size="xs"
-                    testID="chat-input-editing-cancel"
-                    variant="ghost"
-                  />
-                </View>
-              </Surface>
-            </View>
+            <Composer.EditingBanner
+              title={t('chat.input.editing.title')}
+              detail={
+                (editing.attachmentCount ?? 0) > 0
+                  ? t('chat.input.editing.attachments', { number: editing.attachmentCount })
+                  : undefined
+              }
+              cancelLabel={t('common.cancel')}
+              onCancel={cancelEdit}
+              testID="chat-input-editing-banner"
+              cancelTestID="chat-input-editing-cancel"
+            />
           </BackgroundPressExclusion>
         ) : null}
         {isPaintingMode && selectedModelItem ? (
@@ -475,7 +449,7 @@ export const ChatInput = memo(function ChatInput({
             }}
           />
         ) : null}
-      </View>
+      </ContentStack>
     </PaintingInputProvider>
   );
 });
@@ -763,7 +737,7 @@ const TextChatInput = memo(function TextChatInput({
 
   return (
     <>
-      <View pointerEvents="box-none">
+      <ContentStack pointerEvents="box-none">
         <ChatInputEffortOverlay
           enabled={!isApprovalPending}
           onChange={changeReasoningEffort}
@@ -789,11 +763,11 @@ const TextChatInput = memo(function TextChatInput({
             testID="chat-composer"
           >
             <ChatInputAccessories>
-              <View>
+              <ContentStack>
                 <ComposerAttachments />
                 {mode === 'standard' ? <AudioAttachmentNotice /> : null}
                 {mode === 'standard' ? <McpAppContextNotice /> : null}
-              </View>
+              </ContentStack>
             </ChatInputAccessories>
             <ChatInputSurface
               attachmentMode={editing ? 'text-only' : undefined}
@@ -838,12 +812,16 @@ const TextChatInput = memo(function TextChatInput({
                 />
               }
               realtimeAction={realtimeAction}
-              trailingAction={reasoningEfforts.length ? <ChatInputEffortTrigger /> : undefined}
+              trailingAction={
+                reasoningEfforts.length ? (
+                  <ChatInputEffortTrigger testID="chat-input-effort-gauge" />
+                ) : undefined
+              }
               dictation
             />
           </ChatInputComposer>
         </ChatInputEffortOverlay>
-      </View>
+      </ContentStack>
       {restoreSshTarget ? (
         <Dialog
           open
@@ -852,16 +830,16 @@ const TextChatInput = memo(function TextChatInput({
           }}
           title={t('ssh.restoreTarget.title')}
         >
-          <View className="gap-1">
-            <Text className="text-sm text-muted-foreground">
+          <ContentStack gap="tight">
+            <Typography.Description>
               {t('ssh.restoreTarget.description', { name: restoreSshTarget.profile.name })}
-            </Text>
-            <Text className="font-mono text-sm text-foreground">
+            </Typography.Description>
+            <Typography.Compact format="code">
               {formatSshTarget(restoreSshTarget.profile, t)}
-            </Text>
-            <Text className="text-sm text-muted-foreground">{t('ssh.permissions.chatNotice')}</Text>
-          </View>
-          <View className="gap-2">
+            </Typography.Compact>
+            <Typography.Description>{t('ssh.permissions.chatNotice')}</Typography.Description>
+          </ContentStack>
+          <ContentStack gap="compact">
             <Button onPress={() => restoreSshTarget.decide('restore')}>
               {t('ssh.restoreTarget.confirm')}
             </Button>
@@ -873,7 +851,7 @@ const TextChatInput = memo(function TextChatInput({
             <Button variant="ghost" onPress={() => restoreSshTarget.decide('cancel')}>
               {t('common.cancel')}
             </Button>
-          </View>
+          </ContentStack>
         </Dialog>
       ) : null}
       <ModelPickerDrawer

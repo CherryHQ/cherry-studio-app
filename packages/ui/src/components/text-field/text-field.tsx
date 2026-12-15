@@ -8,6 +8,7 @@ export type TextFieldProps = {
   children?: ReactNode;
   disabled?: boolean;
   invalid?: boolean;
+  label?: string;
   required?: boolean;
   testID?: string;
 };
@@ -20,9 +21,10 @@ export type TextFieldLabelProps = {
 export type TextFieldDescriptionProps = TextFieldLabelProps;
 export type TextFieldErrorProps = TextFieldLabelProps;
 
-function TextFieldRoot({ children, disabled, invalid, required, testID }: TextFieldProps) {
+function TextFieldRoot({ children, disabled, invalid, label, required, testID }: TextFieldProps) {
   return (
     <HeroTextField isDisabled={disabled} isInvalid={invalid} isRequired={required} testID={testID}>
+      {label !== undefined ? <TextFieldLabel>{label}</TextFieldLabel> : null}
       {children}
     </HeroTextField>
   );

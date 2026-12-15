@@ -1,15 +1,13 @@
+import { Composer, ContentState } from '@cherrystudio/ui/components';
 import {
-  composerContentGap,
-  ContentState,
-  getComposerBottomPadding,
-  getComposerKeyboardStickyOffset,
-} from '@cherrystudio/ui/components';
+  StateRegion,
+  FullScreenLayerHost,
+  ContentStack,
+  useConversationLayout,
+} from '@cherrystudio/ui/layout';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   type AgentRef,
@@ -21,6 +19,7 @@ import {
   useConversationWorkspaces,
 } from '@/frontend/appShell/conversation';
 import {
+  clearActiveRemoteDraft,
   type DraftId,
   type PendingRemoteSubmission,
   type RemoteDraftHandoff,
@@ -29,9 +28,12 @@ import {
   useConversationDraft,
   useConversationHistory,
   useConversationSnapshot,
+  readActiveRemoteDraft,
   readRemoteDraft,
   useRemoteAgentAvatarUri,
   useRemoteDraftModel,
+  useRemoteDraftPersistence,
+  writeActiveRemoteDraft,
 } from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
@@ -39,21 +41,16 @@ import {
   ComposerDismissArea,
   ComposerDropArea,
   ComposerSessionProvider,
-  getComposerExtraBottomOffset,
+  useComposerActions,
+  useComposerDraftSelector,
 } from '@/frontend/components/Composer';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
-import {
-  ChatComposerClearance,
-  ChatWorkspace,
-  RemoteAssistantMessageUsage,
-} from '../components/ChatWorkspace';
+import { ChatWorkspace, RemoteAssistantMessageUsage } from '../components/ChatWorkspace';
 import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
-import { FullScreenLayerHost } from '../components/FullScreenLayer';
 import { type PendingChatSend } from '../runtime';
 import { createPendingChatMessages } from '../runtime/agentMessageProjection';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from '../share/ChatShareControls';
@@ -67,8 +64,6 @@ import {
 import { remoteChatShareTarget } from './remoteChatShareTarget';
 import { RemoteComposer } from './RemoteComposer';
 import { useRemoteChatTurns } from './useRemoteChatTurns';
-
-const PREVIEW_CONTENT_BOTTOM_INSET = 12;
 
 const renderRemoteUsage = (message: MessageListItem) => (
   <RemoteAssistantMessageUsage message={message} />
@@ -241,15 +236,7 @@ export function RemoteConversationBody({
   const { availability } = useConversationSourceState();
   const desktopConnections = useBackendModule('desktopConnections');
   const { t } = useTranslation();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
-  const extraBottomOffset = getComposerExtraBottomOffset(bottom, dockClearance);
-  const sheetKeyboardTracking = useSharedValue(false);
-  const composerHeight = useSharedValue(0);
-  const setComposerHeight = useCallback(
-    (height: number) => composerHeight.set(height),
-    [composerHeight],
-  );
   const session = opened.session;
   const shareTarget = useMemo(
     () => (session ? remoteChatShareTarget(session) : undefined),
@@ -318,12 +305,17 @@ export function RemoteConversationBody({
   const hasAgentsError = hasRemoteDraftAgentsError(existing, agents.isError, Boolean(agent));
   const hasNoAgents = !existing && agents.isSuccess && !agents.items.length;
   const hasComposer = !isPreview && !opened.error && !hasAgentsError && !hasNoAgents;
-  const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
-  const keyboardOffset = isSheet
-    ? undefined
-    : hasComposer
-      ? getComposerKeyboardStickyOffset(bottom) + extraBottomOffset
-      : 0;
+  const {
+    composerHeight,
+    composerDockProps,
+    keyboardOffset,
+    contentBottomInset,
+    statusBottomInset,
+  } = useConversationLayout({
+    dockClearance,
+    hasComposer,
+    surface: isSheet ? 'sheet' : 'conversation',
+  });
   const conversationStatus = useMemo(
     () => (
       <ConversationStatus
@@ -348,17 +340,6 @@ export function RemoteConversationBody({
     () => ({ freshness, interactions, failedInteractionResponses }),
     [freshness, interactions, failedInteractionResponses],
   );
-  const composerDockProps = useMemo<
-    ComponentProps<typeof ConversationInteractionHost>['composerDockProps']
-  >(
-    () => ({
-      backgroundClassName: isSheet || isLiquidGlassAvailable ? undefined : 'bg-chat-background',
-      ...(isSheet ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking } : {}),
-      layoutMode: 'expandable-overlay',
-      onHeightChange: setComposerHeight,
-    }),
-    [isSheet, setComposerHeight, sheetKeyboardTracking],
-  );
   const { items, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
     workspaces;
   const workspaceCatalog = useMemo(
@@ -377,23 +358,33 @@ export function RemoteConversationBody({
           initialDraft={() => readRemoteDraft(draftKey)}
           isFocused={isFocused}
         >
+          <RemoteDraftPersistence
+            draftKey={draftKey}
+            source={source}
+            activeDraftId={activeDraftId}
+            agentId={target.agentId ?? agent?.id}
+          />
           <ComposerDropArea enabled={hasComposer && supportsAttachments}>
             <FullScreenLayerHost>
               {/* Native background taps yield to scrolling and excluded message content. */}
-              <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
+              <ComposerDismissArea
+                disabled={!hasComposer}
+                reading={existing || Boolean(pendingSend)}
+                testID="chat-background"
+              >
                 {opened.error ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Error
                         prominence="prominent"
                         title={t('remoteAgent.loadFailed')}
                         primaryAction={{ children: t('common.retry'), onPress: opened.retry }}
                       />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : hasAgentsError ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Error
                         prominence="prominent"
                         title={t('remoteAgent.loadFailed')}
@@ -402,20 +393,20 @@ export function RemoteConversationBody({
                           onPress: () => void agents.refetch(),
                         }}
                       />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : hasNoAgents ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Empty title={t('remoteAgent.noAgents')} />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : existing && opened.isLoading && !opened.session ? (
-                  <ChatComposerClearance className="flex-1">
-                    <View className="flex-1 justify-center px-8 py-16">
+                  <Composer.Clearance>
+                    <StateRegion placement="fill">
                       <ContentState.Loading title={t('chat.history.loading')} />
-                    </View>
-                  </ChatComposerClearance>
+                    </StateRegion>
+                  </Composer.Clearance>
                 ) : (
                   <ChatWorkspace
                     executionSource="desktop"
@@ -444,9 +435,9 @@ export function RemoteConversationBody({
               </ComposerDismissArea>
             </FullScreenLayerHost>
             {!hasComposer && availability.state !== 'enabled' ? (
-              <View style={{ paddingBottom: isSheet ? bottom : extraBottomOffset }}>
+              <StateRegion spacing="none" bottomInset={statusBottomInset}>
                 {conversationStatus}
-              </View>
+              </StateRegion>
             ) : null}
             {hasComposer ? (
               <ChatShareComposerGuard>
@@ -455,7 +446,6 @@ export function RemoteConversationBody({
                   isSheet={isSheet}
                   sessionId={target.sessionId}
                   interactionSnapshot={interactionSnapshot}
-                  bottom={bottom}
                   conversationStatus={conversationStatus}
                   composerKey={existing ? 'session' : composerGeneration}
                   hasSession={Boolean(session)}
@@ -490,6 +480,43 @@ export function RemoteConversationBody({
   );
 }
 
+function RemoteDraftPersistence({
+  draftKey,
+  source,
+  activeDraftId,
+  agentId,
+}: {
+  draftKey: string;
+  source: RemoteConversationSource;
+  activeDraftId?: DraftId;
+  agentId?: string;
+}) {
+  const { getState } = useComposerActions();
+  const text = useComposerDraftSelector((draft) => draft);
+  const persistenceOptions = useMemo(
+    () => ({
+      getLatestText: () => getState().draft,
+      onPersist: (_: string, savedText: string) => {
+        if (!activeDraftId) return;
+        if (savedText.length > 0) {
+          const saved = readActiveRemoteDraft(source);
+          const resolvedAgentId =
+            agentId ?? (saved?.draftId === activeDraftId ? saved.agentId : undefined);
+          writeActiveRemoteDraft(source, {
+            draftId: activeDraftId,
+            ...(resolvedAgentId ? { agentId: resolvedAgentId } : {}),
+          });
+        } else {
+          clearActiveRemoteDraft(source, activeDraftId);
+        }
+      },
+    }),
+    [activeDraftId, agentId, getState, source],
+  );
+  useRemoteDraftPersistence(draftKey, text, persistenceOptions);
+  return null;
+}
+
 /** Keep cached resolved Agents usable on drafts even when a subsequent catalog refresh fails. */
 export function hasRemoteDraftAgentsError(
   existing: boolean,
@@ -500,7 +527,6 @@ export function hasRemoteDraftAgentsError(
 }
 
 const RemoteConversationComposerDock = memo(function RemoteConversationComposerDock({
-  bottom,
   composerDockProps,
   composerKey,
   conversationStatus,
@@ -513,7 +539,6 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
     ComponentProps<typeof ConversationInteractionHost>,
     'composerDockProps' | 'isSheet' | 'sessionId'
   > & {
-    bottom: number;
     composerKey: string | number;
     conversationStatus: ReactNode;
     interactionSnapshot: ComponentProps<typeof ConversationInteractionHost>['snapshot'];
@@ -525,20 +550,12 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
       sessionId={sessionId}
       snapshot={interactionSnapshot}
     >
-      <View pointerEvents="box-none">
-        {isSheet ? (
-          <View
-            className="absolute -inset-x-4 top-6 bg-background dark:bg-popover"
-            pointerEvents="none"
-            style={{ bottom: -getComposerBottomPadding(bottom) }}
-          >
-            <View className="absolute inset-0 dark:bg-secondary" />
-          </View>
-        ) : null}
-        {conversationStatus}
+      <ContentStack pointerEvents="box-none">
+        {isSheet ? <Composer.SheetBackdrop /> : null}
+        <Composer.ExpansionMeasure>{conversationStatus}</Composer.ExpansionMeasure>
         {/* Agent-scoped workspace controls reset on agent switch; initial hydration stays mounted. */}
         <RemoteComposer key={composerKey} {...composerProps} />
-      </View>
+      </ContentStack>
     </ConversationInteractionHost>
   );
 });

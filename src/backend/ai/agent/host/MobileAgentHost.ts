@@ -69,6 +69,13 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
     return this.host.quiesce();
   }
 
+  withQuiescedAgent<T>(
+    agentId: string,
+    operation: () => Promise<{ result: T; trashedSessionIds: readonly string[] }>,
+  ): Promise<T> {
+    return this.host.withQuiescedAgent(agentId, operation);
+  }
+
   /** Stops spending provider credentials now, as a refused enterprise session requires. */
   interrupt(reason: Error) {
     return this.host.suspend(reason);
@@ -80,6 +87,10 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   clearWorkingStorage = () => this.host.clearWorkingStorage();
   readReasoning: AgentProtocol['readReasoning'] = (input) => this.host.readReasoning(input);
   readToolOutput: AgentProtocol['readToolOutput'] = (input) => this.host.readToolOutput(input);
+  get subagents() {
+    return this.host.subagents;
+  }
+
   getSessionStatus = (sessionId: string) => this.host.getSessionStatus(sessionId);
   subscribeSessionStatus = (sessionId: string, listener: () => void) =>
     this.host.subscribeSessionStatus(sessionId, listener);

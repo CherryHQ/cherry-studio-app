@@ -318,7 +318,7 @@ export function createRealtimeVoiceController({
         case 'barge_in':
           if (event.stage === 'confirmed' && !suppressAudio) {
             const played = hasPlayback ? audio.sink.getPlayedDurationMs?.() : undefined;
-            void Promise.resolve(flush(event.heardText)).catch(report);
+            void Promise.resolve(flush()).catch(report);
             if (selection.vendor === 'openai' && played !== undefined) session.interrupt(played);
           }
           break;
@@ -350,7 +350,7 @@ export function createRealtimeVoiceController({
                 pendingTools--;
                 if (owner.ending) return;
                 outgoing.unshift(() =>
-                  session.submitToolResult(event.call.callId, JSON.stringify(output)),
+                  session.submitToolResult?.(event.call.callId, JSON.stringify(output)),
                 );
                 sendPending();
               })

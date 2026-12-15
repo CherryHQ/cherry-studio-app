@@ -1,8 +1,9 @@
 import { Button, MessagePart } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { router } from 'expo-router';
 import { type ComponentProps, createContext, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
 import {
@@ -56,6 +57,10 @@ export function AiFailureMessage({
   const { reasonCode, retryable } = data;
 
   const source = data.source;
+  const sourceLayer =
+    source && typeof source === 'object' && 'layer' in source && typeof source.layer === 'string'
+      ? source.layer
+      : undefined;
   const code =
     source && typeof source === 'object' && 'code' in source && typeof source.code === 'string'
       ? source.code.toLowerCase()
@@ -90,6 +95,8 @@ export function AiFailureMessage({
     code === 'stream_disconnected' &&
     (reasonCode === 'network' || reasonCode === 'stream_interrupted');
   const streamingRequired = code === 'non_streaming_mode_unsupported';
+  const outputLengthLimit = code === 'output_length_limit';
+  const webLookupFailed = sourceLayer === 'tool' && code === 'web_lookup_failed';
   const attachmentMessage =
     code === 'attachment_model_unsupported'
       ? t('attachments.issue.model-unsupported')
@@ -98,11 +105,15 @@ export function AiFailureMessage({
         : undefined;
   const titleKey = streamingRequired
     ? 'chat.errorPart.reason.streamingRequired'
-    : rejectedRequest
-      ? 'chat.errorPart.reason.requestRejected'
-      : streamDisconnected
-        ? aiFailureReasonTitleKey('stream_interrupted')
-        : aiFailureReasonTitleKey(reasonCode);
+    : outputLengthLimit
+      ? 'chat.errorPart.reason.outputLengthLimit'
+      : webLookupFailed
+        ? 'chat.errorPart.reason.webLookupFailed'
+        : rejectedRequest
+          ? 'chat.errorPart.reason.requestRejected'
+          : streamDisconnected
+            ? aiFailureReasonTitleKey('stream_interrupted')
+            : aiFailureReasonTitleKey(reasonCode);
   const title = titleKey ? t(titleKey) : (fallbackTitle ?? t('chat.errorPart.title'));
   const cloudMessage =
     code === 'account_disabled' || code === 'cloud_account_disabled'
@@ -129,28 +140,32 @@ export function AiFailureMessage({
       : undefined;
   const message = streamingRequired
     ? t('chat.errorPart.message.streamingRequired')
-    : cloudMessage
-      ? t(cloudMessage)
-      : (fallbackMessage ??
-        t(
-          code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
-            ? 'cloud.amd.activationRequired'
-            : code === 'amd_credential_invalid'
-              ? 'cloud.amd.checkStatus'
-              : code === 'amd_access_denied'
-                ? 'cloud.amd.accessDenied'
-                : rejectedRequest
-                  ? 'chat.errorPart.message.requestRejected'
-                  : streamDisconnected
-                    ? 'chat.errorPart.message.streamInterrupted'
-                    : providerName
-                      ? 'chat.errorPart.message.providerQuota'
-                      : (failureMessageKey ??
-                        (retryable === true
-                          ? 'chat.errorPart.retryable'
-                          : 'chat.errorPart.message')),
-          { provider: providerName },
-        ));
+    : outputLengthLimit
+      ? t('chat.errorPart.message.outputLengthLimit')
+      : webLookupFailed
+        ? t('chat.errorPart.message.webLookupFailed')
+        : cloudMessage
+          ? t(cloudMessage)
+          : (fallbackMessage ??
+            t(
+              code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
+                ? 'cloud.amd.activationRequired'
+                : code === 'amd_credential_invalid'
+                  ? 'cloud.amd.checkStatus'
+                  : code === 'amd_access_denied'
+                    ? 'cloud.amd.accessDenied'
+                    : rejectedRequest
+                      ? 'chat.errorPart.message.requestRejected'
+                      : streamDisconnected
+                        ? 'chat.errorPart.message.streamInterrupted'
+                        : providerName
+                          ? 'chat.errorPart.message.providerQuota'
+                          : (failureMessageKey ??
+                            (retryable === true
+                              ? 'chat.errorPart.retryable'
+                              : 'chat.errorPart.message')),
+              { provider: providerName },
+            ));
 
   const errorProps = {
     accessibilityHint: t('chat.errorPart.detail.hint'),
@@ -200,17 +215,17 @@ function CloudAiFailureMessage({
     (code === 'cloud_quota_exhausted' || code === 'quota_exhausted') &&
     isFreeCloudModel(cloudState, modelId);
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       <MessagePart.Error
         {...errorProps}
         message={isFreeQuota ? t('cloud.error.freeDailyLimit') : errorProps.message}
       />
       {action === 'subscription_required' ? (
-        <View className="flex-row">
+        <Inline align="stretch">
           <AiFailureUpgradeButton cloudState={cloudState} modelId={modelId} />
-        </View>
+        </Inline>
       ) : (
-        <View className="flex-row flex-wrap gap-2">
+        <Inline align="stretch" gap="compact" wrap>
           {isFreeQuota ? <FreeQuotaRecovery cloudState={cloudState} modelId={modelId} /> : null}
           <Button
             onPress={() => router.push('/settings/usage')}
@@ -221,9 +236,9 @@ function CloudAiFailureMessage({
           >
             {t('cloud.error.viewUsage')}
           </Button>
-        </View>
+        </Inline>
       )}
-    </View>
+    </ContentStack>
   );
 }
 

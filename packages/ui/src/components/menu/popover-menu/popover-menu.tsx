@@ -43,7 +43,8 @@ export type PopoverMenuProps = {
   onHeaderPress?: () => void;
   preferredAlign?: 'start' | 'end';
   preferredPlacement?: 'above' | 'below';
-  preferredWidth?: number;
+  /** Allow space for the two-line identity header while respecting screen edges. */
+  preferredWidth?: number | 'identity';
   testID?: string;
 };
 
@@ -99,7 +100,7 @@ export function PopoverMenu({
           onHeaderPress={onHeaderPress}
           preferredAlign={preferredAlign}
           preferredPlacement={preferredPlacement}
-          preferredWidth={preferredWidth}
+          preferredWidth={preferredWidth === 'identity' ? 256 : preferredWidth}
         />
       ) : null}
     </>

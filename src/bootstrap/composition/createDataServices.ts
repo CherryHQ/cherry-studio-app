@@ -2,8 +2,6 @@ import type { CacheService } from '@/backend/data/CacheService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { agentService } from '@/backend/data/services/AgentService';
 
-export type DataServices = ReturnType<typeof createDataServices>;
-
 /**
  * Names the data-service singletons for the routing table.
  *

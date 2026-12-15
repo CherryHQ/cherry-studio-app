@@ -3,6 +3,22 @@ module.exports = function (api) {
 
   return {
     presets: ['babel-preset-expo'],
+    overrides: [
+      {
+        // Match Metro's inlineRequires in Jest. CherryUI composites share native
+        // controls across variants. Load each control only when its variant uses it.
+        // Function matcher avoids Babel's ConfigError when Metro calls loadPartialConfigSync() without a filename.
+        test: (filename) =>
+          typeof filename === 'string' &&
+          !filename.includes('__tests__') &&
+          /(?:^|\/)packages\/ui\/src\/(?:components\/.*\.tsx?|(?:motion|materials|layout|utils)\/index\.ts)$/.test(
+            filename.replace(/\\/g, '/'),
+          ),
+        env: {
+          test: { presets: [['babel-preset-expo', { lazyImports: () => true }]] },
+        },
+      },
+    ],
     plugins: [
       // Must precede class-property transforms. Legacy mode matches the desktop
       // lifecycle decorators, which pass every argument explicitly and therefore

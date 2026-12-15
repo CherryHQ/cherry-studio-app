@@ -1,7 +1,7 @@
-import { Button, ContentState, Spinner } from '@cherrystudio/ui/components';
+import { Button, ContentState, Spinner, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { AiUsageDetail } from '@/frontend/components/AiUsageDetail';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -67,19 +67,19 @@ export function LocalMessageUsageDetail({
           title={t('chat.messageUsage.loadError')}
         />
       ) : isLoading ? (
-        <View className="flex-row items-center gap-2">
+        <Inline gap="compact">
           <Spinner accessibilityLabel={t('chat.messageUsage.loading')} size="sm" />
-          <Text className="text-muted-foreground text-xs">{t('chat.messageUsage.loading')}</Text>
-        </View>
+          <Typography.Caption>{t('chat.messageUsage.loading')}</Typography.Caption>
+        </Inline>
       ) : records.length === 0 ? (
-        <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <Text className="min-w-0 shrink text-muted-foreground text-xs">
-            {t('chat.messageUsage.noRecords')}
-          </Text>
+        <Inline wrap justify="between" gap="wrapped">
+          <Typography.Caption fit="compress">{t('chat.messageUsage.noRecords')}</Typography.Caption>
           <Button onPress={() => void refresh()} size="inline" variant="ghost">
-            <Text className="font-medium text-foreground text-xs">{t('common.retry')}</Text>
+            <Typography.Caption emphasis="medium" tone="default">
+              {t('common.retry')}
+            </Typography.Caption>
           </Button>
-        </View>
+        </Inline>
       ) : null}
     </MessageUsageDetail>
   );

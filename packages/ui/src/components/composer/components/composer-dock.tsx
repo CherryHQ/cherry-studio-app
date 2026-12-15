@@ -2,13 +2,20 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   type PropsWithChildren,
   type RefObject,
+  use,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Pressable, View, type ViewInstance } from 'react-native';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   type SharedValue,
@@ -19,8 +26,12 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { ConversationEdgeContext } from '../../../materials/conversation-edge';
+import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { ProgressiveBlur } from '../../progressive-blur';
 import {
   composerHorizontalScreenInset,
+  previewBottomInset,
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '../utils/composer-dock-layout';
@@ -52,11 +63,11 @@ const DOCK_FADE_SURFACES = {
   'bg-chat-background': 'bg-chat-background/0',
 } as const;
 
-export type ComposerDockBackgroundClassName = keyof typeof DOCK_FADE_SURFACES;
+type ComposerDockBackgroundClassName = keyof typeof DOCK_FADE_SURFACES;
 
 export type ComposerDockProps = PropsWithChildren<{
   /** Paints a solid floor below the compact composer with a short soft fade into its bottom edge. */
-  backgroundClassName?: ComposerDockBackgroundClassName;
+  surface?: 'conversation' | 'page';
   containerRef?: RefObject<ViewInstance | null>;
   /** Expandable overlays publish contentInset instead of reserving parent flow space. */
   layoutMode?: 'floating' | 'flow' | 'expandable' | 'expandable-overlay';
@@ -73,7 +84,7 @@ export type ComposerDockProps = PropsWithChildren<{
 }>;
 
 export function ComposerDock({
-  backgroundClassName,
+  surface,
   children,
   containerRef,
   extraBottomOffset = 0,
@@ -84,6 +95,13 @@ export function ComposerDock({
   onLayout,
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
+  const edge = use(ConversationEdgeContext);
+  const backgroundClassName =
+    !surface || edge || supportsLiquidGlass()
+      ? undefined
+      : surface === 'conversation'
+        ? 'bg-chat-background'
+        : 'bg-background';
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const keyboardOffset = getComposerKeyboardStickyOffset(bottom);
   const bottomPadding = getComposerBottomPadding(bottom);
@@ -140,7 +158,6 @@ export function ComposerDock({
     (enabled) => {
       if (isExpandable) tracking?.set(enabled);
     },
-    [isExpandable, keyboardTracking, tracking],
   );
 
   // The list uses the settled compact footprint. Intermediate editor layout events only move
@@ -221,6 +238,15 @@ export function ComposerDock({
     >
       {isExpandable ? (
         <Animated.View pointerEvents="box-none" style={dockStyle}>
+          {edge === 'system' ? (
+            <ProgressiveBlur.EdgeContainer
+              edge="bottom"
+              effectStyle="soft"
+              enabled={!isPresented}
+              style={StyleSheet.absoluteFill}
+              testID="conversation-system-edge"
+            />
+          ) : null}
           {backgroundClassName ? (
             <ComposerDockFade
               backgroundClassName={backgroundClassName}
@@ -312,5 +338,64 @@ function ComposerDockFade({
         testID="composer-dock-floor"
       />
     </Animated.View>
+  );
+}
+
+const clearanceClasses = {
+  fill: 'flex-1',
+  greeting: 'flex-1 items-center justify-center px-6',
+  empty: 'flex-1 items-center justify-center px-8',
+  notice: 'flex-1 justify-center gap-3 px-8',
+} as const;
+
+type ComposerClearanceProps = PropsWithChildren<{
+  layout?: 'fill' | 'greeting' | 'empty' | 'notice';
+  /** Space kept above the floating composer's compact height. */
+  contentBottomInset?: number;
+}>;
+
+/** A centered state that stays above the floating composer without rerendering as it resizes. */
+export function ComposerClearance({
+  children,
+  layout = 'fill',
+  contentBottomInset = layout === 'empty' ? previewBottomInset : 0,
+}: ComposerClearanceProps) {
+  const composer = useComposerExpansion()?.meta;
+  const composerInset = composer?.contentInset;
+  const dockLift = composer?.dockLift;
+  const liveDockHeight = composer?.compactDockHeight;
+  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
+  const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
+  // Match the live dock top while holding layout padding steady through the editor morph.
+  const style = useAnimatedStyle(() => {
+    const settledHeight = composerInset?.get() ?? 0;
+    const lift =
+      dockLift?.get() ??
+      Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
+    const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
+    return {
+      paddingBottom: contentBottomInset + settledHeight,
+      transform: [{ translateY: -(lift + heightDelta) / 2 }],
+    };
+  });
+
+  return (
+    <Animated.View className={clearanceClasses[layout]} style={style}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** Continue a sheet's dark surface behind the composer without obscuring its expansion. */
+export function ComposerSheetBackdrop() {
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View
+      className="absolute -inset-x-4 top-6 bg-background dark:bg-popover"
+      pointerEvents="none"
+      style={{ bottom: -getComposerBottomPadding(bottom) }}
+    >
+      <View className="absolute inset-0 dark:bg-secondary" />
+    </View>
   );
 }

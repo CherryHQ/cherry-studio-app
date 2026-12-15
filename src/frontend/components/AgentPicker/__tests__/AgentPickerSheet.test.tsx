@@ -3,7 +3,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentPickerSheet, type AgentPickerSheetProps } from '../AgentPickerSheet';
 
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,
+
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BottomSheet: ({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) => (
     <>
       {children}
@@ -13,6 +22,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Button: Object.assign(({ children }: { children: React.ReactNode }) => children, {
     Label: () => null,
   }),
+  TactilePressable: jest.requireActual('react-native').Pressable,
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
 jest.mock('@/frontend/components/Policy', () => ({
@@ -68,7 +78,7 @@ describe('AgentPickerSheet dismissal', () => {
     expect(rowOrder()).toEqual(['Beta', 'Alpha', 'Gamma']);
     act(() => gamma().props.onPress());
     expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(props.onSelect).toHaveBeenCalledWith('gamma');
+    expect(props.onSelect).toHaveBeenCalledWith('gamma', catalog.items[2]);
 
     update({ open: false, currentAgentId: 'gamma' });
     expect(rowOrder()).toEqual(['Beta', 'Alpha', 'Gamma']);

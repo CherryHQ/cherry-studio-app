@@ -35,10 +35,9 @@ refresh every 15 seconds while foregrounded, and refresh when reopened or reconn
 groups, unfocused task pages and a closed sidebar stop their respective polling. Local catalogs
 retain their event-driven behavior.
 
-Mobile consumes the Task-list contracts and Session task filter directly from the published
-`@cherrystudio/remote-protocol@0.10.0` package through `agentMethods`; no local schema supplement is
-needed. The frontend-facing task capability remains limited to task lists and conversation reads;
-task details, run history and mutations are not exposed.
+Mobile uses `agentMethods` from the [shared protocol package](./README.md#shared-packages)
+for Task lists and the Session task filter. The frontend can list tasks and read related
+conversations. Task details, run history and mutations remain on desktop.
 
 The desktop owns execution, persistence and visibility. Mobile never substitutes a generated result
 or bypasses desktop authorization. Mock-desktop device previews establish mobile presentation;

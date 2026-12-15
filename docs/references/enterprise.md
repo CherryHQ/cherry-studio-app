@@ -204,6 +204,10 @@ profile, only a community session counts as signed in.
   the user or server identity. A single sign-on session has no refresh token, so its 401 asks the
   user to sign in again. Sign-out waits for pending rotation and deletes that profile's
   credentials; cloud sessions remain independent.
+- **Team execution:** `Backend.teamAgent` consumes the current enterprise context through an injected
+  adapter. Team Agents execute on the server; their personal conversations and memory-only mobile
+  views are separate from organization-delivered local Agents. Reauthentication retires old Team
+  requests and caches even when the profile stays open. See [Team Agent](./team-agent.md).
 - **Expiry:** a refused session, an Accounts Portal `signed_out`, or a session that no longer
   matches hides the restricted content and opens `/login` for reauthentication (`AccountSessionGate`).
   The root navigator and its pages remain mounted, preserving unsent drafts and staged attachment
@@ -397,7 +401,7 @@ unresolved authorization references and are disabled until the user authorizes t
 ## Code Placement
 
 Enterprise implementation lives in `src/backend/services/enterprise`. Only bootstrap and
-`serviceRegistry.ts` import it (ESLint `enterpriseIsolation`). Shared rules live with their owners:
+`serviceRegistry.ts` import it (Oxlint `enterpriseIsolation`). Shared rules live with their owners:
 the column in the core schemas, the rule table in `src/shared/data/managedPolicy.ts`, its enforcement
 in data services, and its UI application in `src/frontend/components/Policy`.
 `CODEOWNERS` names the enterprise implementation and the installation profile bootstrap.

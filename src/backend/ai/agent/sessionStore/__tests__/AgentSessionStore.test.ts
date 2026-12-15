@@ -242,6 +242,128 @@ describe('SqliteAgentSessionStore conformance', () => {
     }
   });
 
+  test('migrates legacy Pi artifact logical IDs on incremental recovery without relaxing overlap checks', async () => {
+    const session = await harness.createEmptySession({ agentId });
+    const { turnId, assistantMessage } = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'u1', type: 'text', state: 'done', text: 'Run script' }],
+    });
+    const partRows = harness.raw.prepare(
+      'SELECT id, seq FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const toolPart: AgentMessagePart = {
+      id: 'pi:2:block:0',
+      type: 'dynamic-tool',
+      toolCallId: 'call-codemode',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      toolName: 'codemode',
+      title: 'Run JS',
+      state: 'output-available',
+      input: { code: 'return 1;' },
+      output: { value: { output: 'ok' }, artifacts: [] },
+    };
+    const legacyArtifact = {
+      id: 'pi:5:artifact:file-1',
+      type: 'file',
+      fileEntryId: 'file-1',
+      mediaType: 'text/csv',
+      filename: 'draft.csv',
+      purpose: 'artifact',
+    } as const;
+
+    // Simulate an in-flight v0.7.1 save that persisted the artifact under the tool result entry ID.
+    await store.saveCompletedMessageParts({
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId,
+      entries: [
+        { seq: 0, part: toolPart },
+        { seq: 1, part: legacyArtifact },
+      ],
+      updatedAt: 10,
+    });
+    const beforeRows = partRows.all(assistantMessage.id) as { id: string; seq: number }[];
+    expect(beforeRows).toHaveLength(2);
+
+    // After upgrade, incremental recovery projects the same artifact under the earlier receipt ID.
+    const receiptArtifact = {
+      ...legacyArtifact,
+      id: 'pi:3:artifact:file-1',
+      filename: 'report.csv',
+    } as const;
+    const mcpPart: AgentMessagePart = {
+      ...toolPart,
+      id: 'pi:4:mcp-result',
+      toolCallId: 'call-mcp-1',
+      parentToolCallId: 'call-codemode',
+    };
+    await store.saveCompletedMessageParts({
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId,
+      entries: [
+        { seq: 0, part: toolPart },
+        { seq: 1, part: receiptArtifact },
+        { seq: 2, part: mcpPart },
+      ],
+      updatedAt: 20,
+    });
+    const afterRecoveryRows = partRows.all(assistantMessage.id) as { id: string; seq: number }[];
+    expect(afterRecoveryRows.slice(0, 2)).toEqual(beforeRows);
+    expect(afterRecoveryRows).toHaveLength(3);
+    expect((await store.getMessage(session.id, assistantMessage.id))?.parts).toEqual([
+      toolPart,
+      receiptArtifact,
+      mcpPart,
+    ]);
+
+    // Ambiguous duplicate legacy rows for the same managed file must still fail overlap checks.
+    const duplicateA = {
+      id: 'pi:6:artifact:file-dup',
+      type: 'file',
+      fileEntryId: 'file-dup',
+      mediaType: 'text/plain',
+      filename: 'dup.txt',
+      purpose: 'artifact',
+    } as const;
+    const duplicateB = { ...duplicateA, id: 'pi:7:artifact:file-dup' } as const;
+    await store.saveCompletedMessageParts({
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId,
+      entries: [
+        { seq: 3, part: duplicateA },
+        { seq: 4, part: duplicateB },
+      ],
+      updatedAt: 30,
+    });
+    await expect(
+      store.saveCompletedMessageParts({
+        sessionId: session.id,
+        messageId: assistantMessage.id,
+        turnId,
+        entries: [{ seq: 3, part: { ...duplicateA, id: 'pi:8:artifact:file-dup' } }],
+        updatedAt: 40,
+      }),
+    ).rejects.toThrow('Incremental write overlaps an untouched part');
+
+    // Final settlement still replaces cleanly and preserves the migrated artifact row ID.
+    await store.finalizeAssistantMessage({
+      assistantMessageId: assistantMessage.id,
+      turnId,
+      status: 'success',
+      parts: [toolPart, receiptArtifact, mcpPart],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming(Date.now() + 100) },
+    });
+    const finalRows = partRows.all(assistantMessage.id) as { id: string; seq: number }[];
+    expect(finalRows.map((row) => row.id)).toEqual(afterRecoveryRows.map((row) => row.id));
+  });
+
   test.each(['success', 'error', 'cancelled', 'interrupted'] as const)(
     'ignores a late completed-part write for a %s assistant',
     async (status) => {
@@ -1083,6 +1205,34 @@ describe('SqliteAgentSessionStore conformance', () => {
     const transcript = await store.listMessages(session.id);
     expect(transcript[1]).toEqual(finalized);
     expect(await store.getLatestContextCheckpoint(session.id)).toBeNull();
+
+    // Explicit opt-in persists a bounded checkpoint atomically alongside a non-success status.
+    const cancelled = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'input-1', type: 'text', text: 'Follow-up', state: 'done' }],
+    });
+    const atomicCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: cancelled.turnId,
+      payload: { compacted: true },
+    };
+    await store.finalizeAssistantMessage({
+      assistantMessageId: cancelled.assistantMessage.id,
+      turnId: cancelled.turnId,
+      status: 'cancelled',
+      parts: [],
+      usage: null,
+      error: null,
+      contextCheckpoint: atomicCheckpoint,
+      persistNonSuccessCheckpoint: true,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    expect(await store.getLatestContextCheckpoint(session.id)).toEqual({
+      assistantMessageId: cancelled.assistantMessage.id,
+      checkpoint: atomicCheckpoint,
+    });
     await expect(
       store.finalizeAssistantMessage({
         assistantMessageId: 'missing',

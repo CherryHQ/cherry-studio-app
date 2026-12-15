@@ -4,11 +4,12 @@ import {
   MODALITY,
   MODEL_CAPABILITY,
 } from '@cherrystudio/provider-registry';
-import { isRealtimeModel } from '@cherrystudio/universal/utils/model';
 
 import type { Model } from '@/shared/data/types/model';
 
-export { isRealtimeModel };
+export function isRealtimeModel(model: Model): boolean {
+  return model.capabilities.includes(MODEL_CAPABILITY.REALTIME);
+}
 
 export function isTextGenerationModel(model: Model): boolean {
   return !isNonTextGenerationModel(model);

@@ -17,7 +17,9 @@ Android:
 - `isApkInstallationEnabled` reads the immutable Android manifest flag and embedded Expo channel.
 - `canInstallPackages` reads the system's install-source authorization.
 - `installApk` accepts no path or URL. It validates the app-owned `cache/app-updates/update.apk`,
-  including package, signer set and increasing build number, then opens Android's installer.
+  including package, signer set and increasing build number, then opens Android's installer. It
+  returns `'missingPackage'` when the cached file is evicted, `'invalidPackage'` when unreadable,
+  and `'incompatiblePackage'` when package ID, build number, or signing certificate does not match.
 
 `scripts/withAppUpdates.js` owns build-time installation permission policy. The private
 FileProvider exposes only the update cache. JavaScript owns download/checksum handling; the

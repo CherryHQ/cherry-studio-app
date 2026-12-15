@@ -35,6 +35,24 @@ afterAll(() => {
 });
 
 describe('changedChecks path guardrail', () => {
+  it('selects each tracked test as a target when edited on its own', () => {
+    const files = execFileSync('git', ['ls-files', '-z', '*.test.*'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((file) => /\.test\.[cm]?[jt]sx?$/.test(file));
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.filter((file) => {
+        const { app, aiRuntime } = planChangedChecks([{ path: file, exists: true }]).tests;
+        return file.startsWith('packages/ai-runtime/')
+          ? !aiRuntime.targets.includes(file)
+          : !app.relatedTargets.includes(file);
+      }),
+    ).toEqual([]);
+  });
+
   it('references only existing explicit test files', () => {
     expect(EXPLICIT_NON_IMPORT_TEST_PATHS.length).toBeGreaterThan(0);
     const missing = EXPLICIT_NON_IMPORT_TEST_PATHS.filter(
@@ -45,6 +63,65 @@ describe('changedChecks path guardrail', () => {
 });
 
 describe('planChangedChecks', () => {
+  it.each([
+    ['index.ts', 'entry.test.ts'],
+    ['metro.config.js', 'entry.test.ts'],
+    ['.rnstorybook/main.ts', 'entry.test.ts'],
+    ['.rnstorybook/storybook.requires.ts', 'entry.test.ts'],
+    ['packages/ui/stories/foundations/colors.stories.tsx', 'tokens.test.ts'],
+    ['packages/design-tokens/src/styles/native.css', 'composer.test.tsx'],
+    ['packages/design-tokens/src/styles/native.css', 'tokens.test.ts'],
+    ['src/frontend/styles/global.css', 'typographyVariables.test.ts'],
+    ['src/frontend/styles/global.css', 'tokens.test.ts'],
+    ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
+    ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
+    ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
+    [
+      'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
+      'speechPlaybackNativeContract.test.ts',
+    ],
+  ])('selects the file reader for %s (%s)', (file, suite) => {
+    const { tests } = planChangedChecks([{ path: file, exists: true }]);
+    expect(tests.app.explicitTests.map((target) => path.basename(target))).toContain(suite);
+  });
+
+  it('selects both billing contracts even when the native source is deleted', () => {
+    const file =
+      'modules/store-billing/android/src/main/java/expo/modules/storebilling/StoreBillingModule.kt';
+    const plan = planChangedChecks([{ path: file, exists: false }]);
+    expect(buildExecutionCommands(plan).test[0]?.args).toEqual([
+      'exec',
+      'jest',
+      '--runTestsByPath',
+      'modules/store-billing/__tests__/playLifecycleSafety.test.ts',
+      'modules/store-billing/__tests__/playOfferSelection.test.ts',
+    ]);
+  });
+
+  it('targets the Storybook fixture and skips unrelated native files', () => {
+    const file = '.rnstorybook/stories/messages/messageFixtures.ts';
+    expect(planChangedChecks([{ path: file, exists: true }]).tests.app.relatedTargets).toEqual([
+      file,
+    ]);
+    expect(
+      planChangedChecks([{ path: 'modules/voice-input/ios/Other.swift', exists: true }]).tests.app
+        .mode,
+    ).toBe('skip');
+  });
+
+  it('selects suites that use the private CherryUI test aliases when their map changes', () => {
+    const change = { path: 'packages/ui/jest-adapters.cjs', exists: true };
+    const suites = planChangedChecks([change]).tests.app.explicitTests;
+    expect(suites).toContain(
+      'src/frontend/appShell/speechPlayback/__tests__/SpeechPlaybackBar.test.tsx',
+    );
+    expect(suites).toContain(
+      'src/frontend/appShell/navigationShell/__tests__/WideNavRail.test.tsx',
+    );
+    expect(suites).not.toContain('scripts/__tests__/changedChecks.test.ts');
+    expect(planChangedChecks([change], { noTests: true }).tests.app.mode).toBe('skip');
+  });
+
   it('runs only docsLinks for documentation-only changes', () => {
     const plan = planChangedChecks([{ path: 'docs/guides/foo.md', exists: true }]);
 
@@ -140,8 +217,6 @@ describe('planChangedChecks', () => {
     expect(plan.lint).toEqual({
       mode: 'incremental',
       oxlintFiles: ['src/frontend/features/chat/Foo.tsx'],
-      expoLintFiles: ['src/frontend/features/chat/Foo.tsx'],
-      todoLintFiles: [],
     });
     expect(plan.format).toEqual({
       mode: 'incremental',
@@ -159,6 +234,18 @@ describe('planChangedChecks', () => {
       features: true,
       skills: false,
     });
+    expect(buildExecutionCommands(plan).lint.slice(0, 2)).toEqual([
+      {
+        label: 'Incremental oxlint (1 file(s))',
+        command: 'pnpm',
+        args: ['exec', 'oxlint', 'src/frontend/features/chat/Foo.tsx'],
+      },
+      {
+        label: 'Incremental mandatory comment check (1 file(s))',
+        command: 'node',
+        args: ['scripts/oxlint/checkMandatoryComments.mts', 'src/frontend/features/chat/Foo.tsx'],
+      },
+    ]);
   });
 
   it('handles packages/ai-runtime/src changes across Vitest, Jest, typecheck, and boundaries', () => {
@@ -185,8 +272,6 @@ describe('planChangedChecks', () => {
     expect(plan.lint).toEqual({
       mode: 'incremental',
       oxlintFiles: ['packages/ai-runtime/src/provider/endpoint.ts'],
-      expoLintFiles: [],
-      todoLintFiles: ['packages/ai-runtime/src/provider/endpoint.ts'],
     });
     expect(plan.specialized.aiRuntimeBoundaries).toBe(true);
     expect(plan.specialized.uiBoundaries).toBe(false);
@@ -221,6 +306,23 @@ describe('planChangedChecks', () => {
     ]);
   });
 
+  it.each([
+    { path: 'packages/universal/src/utils/new.tsx', exists: true },
+    { path: 'packages/universal/src/utils/url.ts', exists: false },
+  ])('checks the universal inventory for $path (exists: $exists)', (change) => {
+    const plan = planChangedChecks([change]);
+    expect(buildExecutionCommands(plan).test.flatMap((step) => step.args)).toContain(
+      'scripts/__tests__/codeOrganizationContracts.test.ts',
+    );
+  });
+
+  it('excludes universal tests from the production inventory trigger', () => {
+    const plan = planChangedChecks([
+      { path: 'packages/universal/src/utils/__tests__/url.test.ts', exists: true },
+    ]);
+    expect(plan.tests.app.explicitTests).toEqual([]);
+  });
+
   it('fans out packages/universal/src changes to both Vitest and Jest', () => {
     const plan = planChangedChecks([
       { path: 'packages/universal/src/ai/reasoning.ts', exists: true },
@@ -234,7 +336,7 @@ describe('planChangedChecks', () => {
     expect(plan.tests.app).toEqual({
       mode: 'incremental',
       relatedTargets: ['packages/universal/src/ai/reasoning.ts'],
-      explicitTests: [],
+      explicitTests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
     });
     expect(plan.typecheck).toEqual({
       aiRuntime: true,
@@ -242,8 +344,7 @@ describe('planChangedChecks', () => {
       mermaidWebview: false,
       app: true,
     });
-    expect(plan.lint.expoLintFiles).toEqual(['packages/universal/src/ai/reasoning.ts']);
-    expect(plan.lint.todoLintFiles).toEqual(['packages/universal/src/ai/reasoning.ts']);
+    expect(plan.lint.oxlintFiles).toEqual(['packages/universal/src/ai/reasoning.ts']);
 
     expect(buildExecutionCommands(plan).test[0]).toEqual({
       label: 'Incremental @cherrystudio/ai-runtime Vitest (1 target(s))',
@@ -261,16 +362,20 @@ describe('planChangedChecks', () => {
     });
   });
 
-  it('includes packages/ui/src source files in expoLintFiles while skipping ignored generated icons', () => {
+  it('includes packages/ui/src hand-written files in oxlintFiles while skipping ignored generated icons', () => {
     const plan = planChangedChecks([
       { path: 'packages/ui/src/components/button/button.tsx', exists: true },
+      { path: 'packages/ui/src/icons-webp/provider-aliases.ts', exists: true },
+      { path: 'packages/design-tokens/scripts/theme-contract.ts', exists: true },
       { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
     ]);
 
     expect(plan.lint.mode).toBe('incremental');
-    expect(plan.lint.oxlintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
-    expect(plan.lint.expoLintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
-    expect(plan.lint.todoLintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
+    expect(plan.lint.oxlintFiles).toEqual([
+      'packages/design-tokens/scripts/theme-contract.ts',
+      'packages/ui/src/components/button/button.tsx',
+      'packages/ui/src/icons-webp/provider-aliases.ts',
+    ]);
   });
 
   it('maps specific patches to their guard suites without triggering full tests', () => {
@@ -367,16 +472,52 @@ describe('planChangedChecks', () => {
   );
 
   it('falls back to full lint or format only when their respective configs change', () => {
-    const lintPlan = planChangedChecks([{ path: 'eslint.config.js', exists: true }]);
+    const lintPlan = planChangedChecks([{ path: 'oxlint.config.mts', exists: true }]);
     expect(lintPlan.lint.mode).toBe('full');
     expect(lintPlan.format.mode).toBe('incremental');
     expect(lintPlan.tests.app.explicitTests).toEqual([
       'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ]);
 
     const formatPlan = planChangedChecks([{ path: '.oxfmtrc.json', exists: true }]);
     expect(formatPlan.format.mode).toBe('full');
     expect(formatPlan.lint.mode).toBe('skip');
+  });
+
+  it('rechecks feature selectors when theme modes change', () => {
+    const plan = planChangedChecks([
+      { path: 'src/shared/data/preference/preferenceTypes.ts', exists: true },
+    ]);
+    expect(plan.specialized.features).toBe(true);
+  });
+
+  it('runs the UI boundary check for a capabilities reference edit', () => {
+    const plan = planChangedChecks([{ path: 'docs/references/ui-capabilities.md', exists: true }]);
+
+    expect(plan.specialized.uiBoundaries).toBe(true);
+    expect(buildExecutionCommands(plan).lint).toContainEqual({
+      label: 'UI boundary check',
+      command: 'pnpm',
+      args: ['ui:check-boundaries'],
+    });
+  });
+
+  it('runs the full lint command for an Oxlint rule change', () => {
+    const plan = planChangedChecks([{ path: 'scripts/oxlint/cherryUiPlugin.cjs', exists: true }]);
+
+    expect(plan.lint.mode).toBe('full');
+    expect(plan.tests.app.explicitTests).toEqual([
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ]);
+    expect(buildExecutionCommands(plan).lint).toContainEqual({
+      label: 'Full lint (oxlint)',
+      command: 'pnpm',
+      args: ['lint'],
+    });
   });
 
   it('handles deleted and ignored files safely', () => {
@@ -388,8 +529,6 @@ describe('planChangedChecks', () => {
     ]);
 
     expect(plan.lint.oxlintFiles).toEqual(['packages/remote-protocol/foo.ts']);
-    expect(plan.lint.expoLintFiles).toEqual([]);
-    expect(plan.lint.todoLintFiles).toEqual(['packages/remote-protocol/foo.ts']);
     expect(plan.format.files).toEqual([]);
     expect(plan.specialized.docsLinks).toBe(true);
     expect(plan.typecheck.app).toBe(true);
@@ -425,7 +564,7 @@ describe('planChangedChecks', () => {
       ],
       lint: [
         {
-          label: 'Full lint (oxlint + expo lint + todo eslint)',
+          label: 'Full lint (oxlint)',
           command: 'pnpm',
           args: ['lint'],
         },

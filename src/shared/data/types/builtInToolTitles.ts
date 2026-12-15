@@ -88,6 +88,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   health_list_workouts: 'chat.builtinTool.health.listWorkouts',
   edit_file: 'chat.builtinTool.file.edit',
   read_file: 'chat.builtinTool.file.read',
+  search_file_content: 'chat.builtinTool.file.searchContent',
   write_file: 'chat.builtinTool.file.write',
   transcribe_audio: 'chat.builtinTool.media.transcribeAudio',
   download_file: 'chat.builtinTool.file.download',

@@ -48,7 +48,7 @@ export function BottomTabBar<TValue extends string>({
       ref={containerRef}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="tablist"
-      className="h-[48px] w-full flex-row items-center px-6"
+      className="h-12 w-full flex-row items-center px-6"
       onLayout={onLayout}
       pointerEvents={interactive ? 'auto' : 'none'}
       style={style}
@@ -83,7 +83,7 @@ export function BottomTabBar<TValue extends string>({
           return (
             <View
               key={item.value}
-              className="h-[48px] flex-1 items-center justify-center"
+              className="h-12 flex-1 items-center justify-center"
               testID={testID ? `${testID}-preview-${item.value}` : undefined}
             >
               <View
@@ -126,7 +126,7 @@ export function BottomTabBar<TValue extends string>({
         );
 
         return (
-          <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
+          <View key={item.value} className="h-12 flex-1 items-center justify-center">
             {renderItemWrapper ? renderItemWrapper(item, button) : button}
           </View>
         );

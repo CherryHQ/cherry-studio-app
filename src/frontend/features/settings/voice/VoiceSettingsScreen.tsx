@@ -42,7 +42,7 @@ export default function VoiceSettingsScreen() {
   const cloudModels = useCloudVoiceModels();
 
   return (
-    <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.voice.title') }}>
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.voice.title') }}>
       <VoiceEngineSection
         capability="dictation"
         cloudModels={cloudModels.dictation}

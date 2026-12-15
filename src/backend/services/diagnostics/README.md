@@ -211,10 +211,12 @@ implementation or restore credentials. The `diagnosticRecording` leaf is the pub
 and `appUpdate/runningUpdate` supplies the optional native update identity without loading update services.
 Lifecycle events retain separate records without repetition aggregation, preserving retry timings.
 They share a bounded 64 KiB buffer and append together after 100 ms, before crossing a UTC day or
-the buffer limit, or on explicit flush. Database stages run synchronously and would block the
-timer, so each flushes its start before running. Warning/error writes first drain preceding startup events
-in the same append, so fatal exceptions remain synchronous. File inspection and history pruning
-start with the first flush, outside the ordinary startup logging call path.
+the buffer limit, or on explicit flush. [Database startup](../../data/db/DbService.ts) records
+stage starts and outcomes in the same batch queue. Synchronous work can delay the timer, so a
+missing start record after an abrupt exit does not rule out entry into that stage. Warning/error
+writes drain preceding startup events in the same append, so fatal exceptions remain synchronous.
+File inspection and history pruning start with the first flush, outside the ordinary startup
+logging call path.
 The first matching error is written immediately. Within a 30-second window, repeated records with
 matching level/module/template and stable error/context facts are summarized.
 Identity, account state and version changes always split groups. Request/turn/message

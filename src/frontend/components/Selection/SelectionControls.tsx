@@ -38,20 +38,41 @@ export function SelectionControls({
       return;
     }
 
-    alert.confirm({
-      confirmLabel: t('common.delete'),
-      description: t(source.copy.deleteMessage, { count: ids.length }),
-      onConfirm: () => {
-        beginDeletion(scope, ids);
-        void source
-          .deleteSelected(ids)
-          .catch(() => {
-            toast.show({ label: t(source.copy.deleteFailed), variant: 'danger' });
-          })
-          .finally(() => finishDeletion(scope, ids));
-      },
-      role: 'destructive',
-      title: t(source.copy.deleteTitle),
+    const runWithGuard = (proceed: () => void) => {
+      const allowed = source.canDeleteSelected?.(ids);
+      if (allowed === false) return;
+      if (allowed === undefined || allowed === true) {
+        proceed();
+        return;
+      }
+      void allowed.then(
+        (ok) => {
+          if (ok) proceed();
+        },
+        () => {
+          toast.show({ label: t(source.copy.deleteFailed), variant: 'danger' });
+        },
+      );
+    };
+
+    runWithGuard(() => {
+      alert.confirm({
+        confirmLabel: t('common.delete'),
+        description: t(source.copy.deleteMessage, { count: ids.length }),
+        onConfirm: () => {
+          runWithGuard(() => {
+            beginDeletion(scope, ids);
+            void source
+              .deleteSelected(ids)
+              .catch(() => {
+                toast.show({ label: t(source.copy.deleteFailed), variant: 'danger' });
+              })
+              .finally(() => finishDeletion(scope, ids));
+          });
+        },
+        role: 'destructive',
+        title: t(source.copy.deleteTitle),
+      });
     });
   }, [alert, beginDeletion, finishDeletion, scope, selectedIds, source, t, toast]);
 

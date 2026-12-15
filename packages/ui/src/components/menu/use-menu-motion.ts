@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'react';
-import {
-  cancelAnimation,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import { cancelAnimation, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { menuCloseMotion, menuOpenMotion } from './menu-motion';
 
 /** Closing disables rows immediately and retains the surface through its exit. */
 export function useMenuMotion(isOpen: boolean, isMeasured = true) {
   const progress = useSharedValue(0);
-  const isReducedMotion = useReducedMotion();
+  const isReducedMotion = useLiveReducedMotion();
   const [hasExited, setHasExited] = useState(!isOpen);
 
   // A new open starts a new presentation before children commit. Only the

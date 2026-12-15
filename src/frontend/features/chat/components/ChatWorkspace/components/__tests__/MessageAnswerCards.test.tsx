@@ -13,9 +13,27 @@ const mockRenderMarkdown = jest.fn();
 let mockActions: Record<string, jest.Mock | undefined> = {};
 let mockAnswers = new Map<string, MessageListItem>();
 
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/shimmer-text', () =>
+  jest.requireActual('@test/cherry-ui').forward('ShimmerText'),
+);
+jest.mock('@test/cherry-ui/skeleton', () =>
+  jest.requireActual('@test/cherry-ui').forward('Skeleton'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    AnswerCarousel: jest.requireActual('@cherrystudio/ui/components').AnswerCarousel,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     ShimmerText: (props: object) => createElement('ShimmerText', props),
     Skeleton: () => createElement('Skeleton'),
@@ -23,13 +41,22 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
+jest.mock('@test/cherry-ui/answer-reader', () => ({
+  AnswerReader: () => null,
+}));
+jest.mock('@test/cherry-ui/answer-transcript', () => ({
+  AnswerTranscript: () => null,
+}));
+jest.mock('@test/cherry-ui/answer-navigation', () => ({
+  AnswerNavigation: () => null,
+}));
 
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+jest.mock('@test/cherry-ui/edge-guard', () => ({
+  EdgeGuard: { FoldedCard: () => null },
+}));
 
-jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(0, 0, 0, 0)' }),
 }));

@@ -188,11 +188,17 @@ export const fileContent = {
       provenance: FileEntryProvenance;
       aiContentLabel?: AiContentLabel | null;
       aiOperation?: AiContentOperation;
+      onPreparedText?: (text: string) => void;
     },
     signal?: AbortSignal,
   ) => {
-    const validated = createTextEntryInputSchema.parse(input);
-    return createInternalEntry(fileEntryService, { ...validated, source: 'text' }, signal);
+    const { onPreparedText, ...request } = input;
+    const validated = createTextEntryInputSchema.parse(request);
+    return createInternalEntry(
+      fileEntryService,
+      { ...validated, onPreparedText, source: 'text' },
+      signal,
+    );
   },
   /**
    * Copies a finished local file, such as a generated document, into a new managed entry through
@@ -291,6 +297,7 @@ export const fileContent = {
       workspaceFolderId?: string | null;
       baseUpdatedAt?: number;
       aiOperation?: AiContentOperation;
+      onPreparedText?: (text: string) => void;
     },
     signal?: AbortSignal,
   ) =>

@@ -92,10 +92,7 @@ export default function NotificationSettingsScreen() {
   };
 
   return (
-    <SettingsScrollPage
-      contentClassName="gap-6"
-      headerProps={{ title: t('settings.notifications.title') }}
-    >
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.notifications.title') }}>
       <Section title={t('backgroundRun.title')} footer={t('backgroundRun.description')}>
         <Section.Item label={t('backgroundRun.status')} description={t(STATUS_KEYS[status])} />
         <Section.Item

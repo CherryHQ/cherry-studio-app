@@ -107,6 +107,7 @@ export type PersistCacheSchema = {
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
   'remote_agent.drafts': Record<string, string>;
+  'remote_agent.active_drafts': Record<string, { draftId: string; agentId?: string }>;
   'remote_agent.draft_models': Record<string, { agentId: string; model: RemoteModelOption }>;
   /** Bounded phone-owned remote reading aids, keyed by source/message/revision/content hash. */
   'remote_agent.translations': Record<string, MessageTranslations>;
@@ -115,6 +116,8 @@ export type PersistCacheSchema = {
   // Local chat Session to restore on cold launch only if its turn was running when
   // backgrounded or settled before the user viewed it in the active foreground.
   'chat.interrupted_session_id': string | null;
+  /** Recent local answer controls by scoped program digest, reconstructed on cache miss. */
+  'chat.interactive_inputs': Record<string, string | Record<string, number | boolean | number[]>>;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
   // Persist-layer self-test key: exercises the typed persist API and round-trip
@@ -130,10 +133,12 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},
+  'remote_agent.active_drafts': {},
   'remote_agent.draft_models': {},
   'remote_agent.translations': {},
   'chat.last_agent_id': null,
   'chat.interrupted_session_id': null,
+  'chat.interactive_inputs': {},
   'chat.reasoning_efforts': {},
   'internal.persist_probe': 0,
 };

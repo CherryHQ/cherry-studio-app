@@ -1,6 +1,6 @@
+import { MessageListLiveTailProvider } from '@cherrystudio/ui/layout';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MessageListLiveTailProvider } from '../../list/MessageListLiveTailContext';
 import { MessageSelectionActionProvider } from '../MessageSelectionActionContext';
 import { PartMarkdown } from '../PartMarkdown';
 

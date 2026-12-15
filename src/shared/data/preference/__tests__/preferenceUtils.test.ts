@@ -166,3 +166,12 @@ test('new cloud speech and realtime preferences preserve opt-in on existing inst
   expect(getDefaultValue('feature.voice.realtime_audio_route')).toBe('speaker');
   expect(getDefaultValue('feature.voice.realtime_delegate_work')).toBe(false);
 });
+
+test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
+  '%s stays local to its device and profile',
+  (key) => {
+    expect(getDefaultValue(key)).toBeNull();
+    expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+    expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+  },
+);

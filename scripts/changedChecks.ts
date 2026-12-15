@@ -37,8 +37,6 @@ export type ChangedChecksPlan = {
   lint: {
     mode: SuiteMode;
     oxlintFiles: string[];
-    expoLintFiles: string[];
-    todoLintFiles: string[];
   };
   format: {
     mode: SuiteMode;
@@ -116,29 +114,33 @@ const OXLINT_IGNORED_PREFIXES = [
   'packages/ai-sdk-provider/',
   'packages/lucide-uniwind/src/icons/',
   'packages/design-tokens/src/styles/',
-  'packages/ui/src/icons-webp/',
+  'packages/ui/src/icons-webp/general/',
+  'packages/ui/src/icons-webp/models/',
+  'packages/ui/src/icons-webp/providers/',
 ] as const;
 
 const OXLINT_IGNORED_EXACT = new Set([
   '.rnstorybook/storybook.requires.ts',
   'packages/lucide-uniwind/src/index.ts',
-  'packages/design-tokens/scripts/theme-contract.ts',
   'packages/ui/src/icons/desktop-routing.ts',
   'src/types/uniwind-types.d.ts',
 ]);
 
 const OXFMT_IGNORED_PREFIXES = [
   ...OXLINT_IGNORED_PREFIXES,
+  'packages/ui/src/icons-webp/',
   'packages/remote-protocol/',
   'packages/remote-transport/',
 ] as const;
 
-const OXFMT_IGNORED_EXACT = OXLINT_IGNORED_EXACT;
+const OXFMT_IGNORED_EXACT = new Set([
+  ...OXLINT_IGNORED_EXACT,
+  'packages/design-tokens/scripts/theme-contract.ts',
+]);
 
 const JS_TS_FILE_RE = /\.(js|jsx|ts|tsx|cjs|mjs|cts|mts)$/;
-const EXPO_LINT_FILE_RE = /\.(js|jsx|ts|tsx|mjs|cjs)$/;
 const FORMATTABLE_FILE_RE = /\.(js|jsx|ts|tsx|cjs|mjs|cts|mts|json|jsonc|css)$/;
-const JEST_SOURCE_OR_CONFIG_RE = /\.(ts|tsx|js|jsx|mjs|cjs|json)$/;
+const JEST_SOURCE_OR_CONFIG_RE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json)$/;
 const TS_SOURCE_RE = /\.(ts|tsx|mts|cts)$/;
 const TSX_OR_TS_RE = /\.tsx?$/;
 
@@ -162,7 +164,7 @@ const AI_RUNTIME_VITEST_FULL_FILES = new Set([
   'packages/universal/package.json',
 ]);
 
-const LINT_FULL_FILES = new Set(['eslint.config.js', 'eslint.todo.config.js', '.oxlintrc.json']);
+const LINT_FULL_FILES = new Set(['oxlint.config.mts']);
 const FORMAT_FULL_FILES = new Set(['.oxfmtrc.json']);
 
 const ROOT_JEST_RELATED_FILES = new Set([
@@ -170,8 +172,7 @@ const ROOT_JEST_RELATED_FILES = new Set([
   'app.json',
   'metro.config.js',
   'fingerprint.config.js',
-  'eslint.config.js',
-  'eslint.todo.config.js',
+  'oxlint.config.mts',
   'index.ts',
 ]);
 
@@ -189,6 +190,85 @@ export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
+  {
+    description: 'Storybook entry wiring',
+    matches: (filePath) =>
+      [
+        'index.ts',
+        'metro.config.js',
+        '.rnstorybook/main.ts',
+        '.rnstorybook/storybook.requires.ts',
+      ].includes(filePath),
+    tests: ['.rnstorybook/__tests__/entry.test.ts'],
+  },
+  {
+    description: 'Storybook foundation variables',
+    matches: (filePath) =>
+      filePath === 'src/frontend/styles/global.css' ||
+      filePath === 'packages/design-tokens/src/styles/native.css' ||
+      /^packages\/ui\/stories\/foundations\/[^/]+\.tsx$/.test(filePath),
+    tests: ['packages/ui/stories/foundations/__tests__/tokens.test.ts'],
+  },
+  {
+    description: 'Composer placeholder contrast',
+    matches: (filePath) => filePath === 'packages/design-tokens/src/styles/native.css',
+    tests: ['packages/ui/src/components/composer/__tests__/composer.test.tsx'],
+  },
+  {
+    description: 'Initial typography variables',
+    matches: (filePath) => filePath === 'src/frontend/styles/global.css',
+    tests: ['src/frontend/styles/__tests__/typographyVariables.test.ts'],
+  },
+  {
+    description: 'Native crash reporting gates',
+    matches: (filePath) =>
+      [
+        'modules/crash-reporting/android/src/main/AndroidManifest.xml',
+        'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/CrashReportingModule.kt',
+        'modules/crash-reporting/android/src/main/java/expo/modules/crashreporting/CrashReportingPackage.kt',
+        'modules/crash-reporting/ios/CrashReportingModule.swift',
+      ].includes(filePath),
+    tests: ['modules/crash-reporting/__tests__/reportingGates.test.ts'],
+  },
+  {
+    description: 'Native crash reporting SDK versions',
+    matches: (filePath) =>
+      filePath === 'modules/crash-reporting/android/build.gradle' ||
+      filePath === 'modules/crash-reporting/ios/CrashReporting.podspec',
+    tests: ['modules/crash-reporting/__tests__/sdkVersions.test.ts'],
+  },
+  {
+    description: 'Play billing lifecycle and offers',
+    matches: (filePath) =>
+      filePath ===
+      'modules/store-billing/android/src/main/java/expo/modules/storebilling/StoreBillingModule.kt',
+    tests: [
+      'modules/store-billing/__tests__/playLifecycleSafety.test.ts',
+      'modules/store-billing/__tests__/playOfferSelection.test.ts',
+    ],
+  },
+  {
+    description: 'iOS continued processing',
+    matches: (filePath) =>
+      filePath === 'modules/system-integration/ios/ContinuedProcessing.swift' ||
+      filePath === 'modules/system-integration/ios/SystemIntegrationModule.swift',
+    tests: ['modules/system-integration/__tests__/continuedProcessing.test.ts'],
+  },
+  {
+    description: 'Native speech playback',
+    matches: (filePath) =>
+      [
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/SpeechPlaybackService.kt',
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+        'modules/voice-input/android/src/main/res/drawable/ic_voice_pause.xml',
+        'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
+        'modules/voice-input/android/src/main/res/drawable/ic_voice_stop.xml',
+        'modules/voice-input/ios/SpeechPlaybackControls.swift',
+        'modules/voice-input/ios/VoiceInputModule.swift',
+        'modules/voice-input/ios/VoiceInput.podspec',
+      ].includes(filePath),
+    tests: ['src/backend/services/voice/__tests__/speechPlaybackNativeContract.test.ts'],
+  },
   {
     description: 'accounts-portal patch',
     matches: (filePath) => filePath.startsWith('patches/@cherryinternal__accounts-portal@'),
@@ -353,6 +433,14 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
   },
   {
+    description: 'Frozen universal production modules',
+    matches: (filePath) =>
+      filePath.startsWith('packages/universal/src/') &&
+      TSX_OR_TS_RE.test(filePath) &&
+      !isTestPath(filePath),
+    tests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
+  },
+  {
     description: 'database migrations',
     matches: (filePath) => filePath.startsWith('migrations/'),
     tests: [
@@ -381,9 +469,15 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ],
   },
   {
-    description: 'ESLint boundary config',
-    matches: (filePath) => filePath === 'eslint.config.js' || filePath === 'eslint.todo.config.js',
-    tests: ['scripts/__tests__/architectureBoundaries.test.ts'],
+    description: 'Oxlint boundary and CherryUI config',
+    matches: (filePath) =>
+      filePath === 'oxlint.config.mts' ||
+      (filePath.startsWith('scripts/oxlint/') && !isTestPath(filePath)),
+    tests: [
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ],
   },
   {
     description: 'Metro config',
@@ -650,6 +744,7 @@ function isAppJestRelatedTarget(filePath: string): boolean {
   if (ROOT_JEST_RELATED_FILES.has(filePath)) return true;
   if (
     filePath.startsWith('src/') ||
+    filePath.startsWith('.rnstorybook/') ||
     filePath.startsWith('modules/') ||
     filePath.startsWith('plugins/')
   ) {
@@ -707,9 +802,30 @@ function isAppTypecheckTrigger(filePath: string): boolean {
   return TS_SOURCE_RE.test(filePath);
 }
 
+// Jest resolves the alias in its config, so the adapter map is absent from the import graph.
+function cherryUiAdapterSuites(rootDir: string): string[] {
+  const result = runGit(rootDir, [
+    'grep',
+    '--untracked',
+    '-l',
+    '-z',
+    '-F',
+    '@test/cherry-ui',
+    '--',
+    '*.test.*',
+  ]);
+  if (!result.ok && result.stderr) throw new Error(result.stderr);
+  return splitNullSeparatedPaths(result.stdout).filter(isAppJestRelatedTarget);
+}
+
 export function planChangedChecks(
   rawFiles: readonly ChangedFile[],
-  options: { full?: boolean; noTests?: boolean; fallbackReasons?: readonly string[] } = {},
+  options: {
+    rootDir?: string;
+    full?: boolean;
+    noTests?: boolean;
+    fallbackReasons?: readonly string[];
+  } = {},
 ): ChangedChecksPlan {
   const noTests = Boolean(options.noTests);
   const deduped = new Map<string, ChangedFile>();
@@ -753,7 +869,9 @@ export function planChangedChecks(
     }
   }
 
-  const lintTriggers = paths.filter((p) => LINT_FULL_FILES.has(p));
+  const lintTriggers = paths.filter(
+    (p) => LINT_FULL_FILES.has(p) || (p.startsWith('scripts/oxlint/') && !isTestPath(p)),
+  );
   for (const trigger of lintTriggers) {
     fullReasons.push(`lint config changed: ${trigger}`);
   }
@@ -819,11 +937,14 @@ export function planChangedChecks(
       .filter((file) => file.exists && isAppJestRelatedTarget(file.path))
       .map((file) => file.path);
     const explicitTests = [
-      ...new Set(
-        NON_IMPORT_APP_RULES.filter((rule) => paths.some((p) => rule.matches(p))).flatMap(
+      ...new Set([
+        ...NON_IMPORT_APP_RULES.filter((rule) => paths.some((p) => rule.matches(p))).flatMap(
           (rule) => [...rule.tests],
         ),
-      ),
+        ...(paths.includes('packages/ui/jest-adapters.cjs')
+          ? cherryUiAdapterSuites(options.rootDir ?? process.cwd())
+          : []),
+      ]),
     ].sort();
     const mode: SuiteMode =
       relatedTargets.length > 0 || explicitTests.length > 0 ? 'incremental' : 'skip';
@@ -854,7 +975,7 @@ export function planChangedChecks(
   const lintFull = forcedFull || lintTriggers.length > 0;
   let lintPlan: ChangedChecksPlan['lint'];
   if (lintFull) {
-    lintPlan = { mode: 'full', oxlintFiles: [], expoLintFiles: [], todoLintFiles: [] };
+    lintPlan = { mode: 'full', oxlintFiles: [] };
   } else {
     const nonIgnoredJsTs = changedFiles
       .filter(
@@ -864,18 +985,8 @@ export function planChangedChecks(
           !isIgnoredByList(file.path, OXLINT_IGNORED_PREFIXES, OXLINT_IGNORED_EXACT),
       )
       .map((file) => file.path);
-    const expoLintFiles = nonIgnoredJsTs.filter(
-      (filePath) =>
-        EXPO_LINT_FILE_RE.test(filePath) &&
-        (filePath.startsWith('src/') ||
-          filePath.startsWith('packages/universal/src/') ||
-          filePath.startsWith('packages/ui/src/')),
-    );
-    const todoLintFiles = nonIgnoredJsTs.filter(
-      (filePath) => filePath.startsWith('packages/') || filePath.startsWith('scripts/'),
-    );
     const mode: SuiteMode = nonIgnoredJsTs.length > 0 ? 'incremental' : 'skip';
-    lintPlan = { mode, oxlintFiles: nonIgnoredJsTs, expoLintFiles, todoLintFiles };
+    lintPlan = { mode, oxlintFiles: nonIgnoredJsTs };
   }
 
   // Format
@@ -906,6 +1017,7 @@ export function planChangedChecks(
       forcedFull ||
       paths.some(
         (p) =>
+          p === 'docs/references/ui-capabilities.md' ||
           p.startsWith('packages/ui/') ||
           (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
       ),
@@ -950,6 +1062,7 @@ export function planChangedChecks(
           p.startsWith('docs/features/') ||
           p.startsWith('.maestro/flows/') ||
           p === 'scripts/deviceVerify.ts' ||
+          p === 'src/shared/data/preference/preferenceTypes.ts' ||
           (!isTestPath(p) &&
             TSX_OR_TS_RE.test(p) &&
             (p.startsWith('src/frontend/') || p.startsWith('packages/ui/src/'))),
@@ -1146,41 +1259,23 @@ export function buildExecutionCommands(
   // Lint, format & specialized checks
   if (plan.lint.mode === 'full') {
     lintCommands.push({
-      label: 'Full lint (oxlint + expo lint + todo eslint)',
+      label: 'Full lint (oxlint)',
       command: 'pnpm',
       args: ['lint'],
     });
-  } else if (plan.lint.mode === 'incremental') {
-    if (plan.lint.oxlintFiles.length > 0) {
-      lintCommands.push({
+  } else if (plan.lint.mode === 'incremental' && plan.lint.oxlintFiles.length > 0) {
+    lintCommands.push(
+      {
         label: `Incremental oxlint (${plan.lint.oxlintFiles.length} file(s))`,
         command: 'pnpm',
         args: ['exec', 'oxlint', ...plan.lint.oxlintFiles],
-      });
-    }
-    if (plan.lint.expoLintFiles.length > 0) {
-      lintCommands.push({
-        label: `Incremental expo lint (${plan.lint.expoLintFiles.length} file(s))`,
-        command: 'pnpm',
-        args: ['exec', 'expo', 'lint', ...plan.lint.expoLintFiles],
-      });
-    }
-    if (plan.lint.todoLintFiles.length > 0) {
-      lintCommands.push({
-        label: `Incremental TODO eslint (${plan.lint.todoLintFiles.length} file(s))`,
-        command: 'pnpm',
-        args: [
-          'exec',
-          'eslint',
-          '--no-inline-config',
-          '--quiet',
-          '--no-warn-ignored',
-          '--config',
-          'eslint.todo.config.js',
-          ...plan.lint.todoLintFiles,
-        ],
-      });
-    }
+      },
+      {
+        label: `Incremental mandatory comment check (${plan.lint.oxlintFiles.length} file(s))`,
+        command: 'node',
+        args: ['scripts/oxlint/checkMandatoryComments.mts', ...plan.lint.oxlintFiles],
+      },
+    );
   }
 
   if (plan.format.mode === 'full') {
@@ -1398,6 +1493,7 @@ export function runCli(argv: readonly string[], rootDir = defaultRepoRoot()): nu
   }
 
   const plan = planChangedChecks(collected.files, {
+    rootDir,
     full: parsed.full || collected.fallbackFull,
     noTests: parsed.noTests,
     fallbackReasons: collected.fallbackReasons,

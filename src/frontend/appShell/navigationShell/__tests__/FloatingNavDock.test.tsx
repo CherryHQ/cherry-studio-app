@@ -80,7 +80,7 @@ function readAnimatedStyle(style: unknown): Record<string, unknown> {
   return {};
 }
 
-jest.mock('@cherrystudio/ui/components', () => {
+jest.mock('@test/cherry-ui/bottom-tab-bar', () => {
   const { createElement, Fragment } = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
@@ -128,11 +128,19 @@ jest.mock('@cherrystudio/ui/components', () => {
           );
         }),
       ),
+  };
+});
+
+jest.mock('@test/cherry-ui/surface', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
 });
-
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
+  TactilePressable: 'TactilePressable',
+}));
 jest.mock('react-native-gesture-handler', () => {
   const { createElement } = jest.requireActual('react');
   return {
@@ -147,25 +155,21 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   },
 }));
 
-jest.mock('expo-linear-gradient', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    LinearGradient: (props: object) => createElement('LinearGradient', props),
-  };
-});
+jest.mock('expo-linear-gradient', () => ({
+  LinearGradient: 'LinearGradient',
+}));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
   duration: { fast: 200 },
   easing: { settle: 'settle' },
 }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
-  const transition = {
-    duration: () => transition,
-    easing: () => transition,
-    reduceMotion: () => transition,
-  };
   return {
     __esModule: true,
     default: {
@@ -174,11 +178,7 @@ jest.mock('react-native-reanimated', () => {
         return createElement(View, props);
       },
     },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
-    ReduceMotion: { System: 'system' },
-    ZoomIn: transition,
+    ReduceMotion: { Never: 'never', System: 'system' },
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};
       mockAnimatedStyles.set(style, factory);
@@ -201,15 +201,13 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
+  useCSSVariable: (tokens: string[]) => tokens.map((token) => token.replace('--color-', '')),
+  useResolveClassNames: (token: string) => ({ backgroundColor: token }),
+  withUniwind: (component: unknown) => component,
 }));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens,
 }));
 
 jest.mock('../NavIcon', () => {
@@ -270,27 +268,29 @@ describe('FloatingNavDock', () => {
     renderer = undefined;
   });
 
-  test('keeps the borderless dock and toggles mounted surface backdrops without remounting LinearGradient', () => {
+  test('keeps one non-interactive gradient mounted and lets the chat photo show through it', () => {
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
     const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
     expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
     const gradient = dock.findByType('LinearGradient' as never);
-    const chatBackdrop = dock.findByProps({ className: 'absolute inset-0 bg-chat-background' });
-    expect(gradient.props.pointerEvents).toBe('none');
-    expect(gradient.props.style).toMatchObject({ opacity: 1 });
-    expect(chatBackdrop.props.pointerEvents).toBe('none');
-    expect(chatBackdrop.props.style).toEqual({ opacity: 0 });
+    expect(gradient.props).toMatchObject({
+      colors: ['bg-background/0', 'bg-background', 'bg-background'],
+      pointerEvents: 'none',
+    });
 
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
     act(() => renderer!.update(<FloatingNavDock />));
     expect(dock.findByType('LinearGradient' as never)).toBe(gradient);
-    expect(gradient.props.style).toMatchObject({ opacity: 0 });
-    expect(
-      dock.findByProps({ className: 'absolute inset-0 bg-chat-background' }).props.style,
-    ).toEqual({ opacity: 1 });
+    expect(gradient.props).toMatchObject({
+      colors: ['bg-chat-background/0', 'bg-chat-background/70', 'bg-chat-background'],
+      pointerEvents: 'none',
+    });
+    expect(dock.findAllByProps({ className: 'absolute inset-0 bg-chat-background' })).toHaveLength(
+      0,
+    );
   });
 
   test('animates slot layouts only while dragging', () => {
@@ -300,7 +300,7 @@ describe('FloatingNavDock', () => {
 
     const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
     const slots = () =>
-      row.findAllByType(View).filter((view) => view.props.className?.includes('max-w-[100px]'));
+      row.findAllByType(View).filter((view) => view.props.className?.includes('max-w-25'));
     expect(slots().length).toBeGreaterThan(0);
     expect(slots().every((slot) => slot.props.layout === undefined)).toBe(true);
 
@@ -371,13 +371,13 @@ describe('FloatingNavDock', () => {
       .findAllByType(View)
       .find(
         (view) =>
-          view.props.className?.split(' ').includes('h-[46px]') &&
+          view.props.className?.split(' ').includes('h-11.5') &&
           view.findAllByProps({ testID: 'floating-nav-tab-more' }).length > 0,
       );
     expect(activeClip).toBeDefined();
     expect(activeClip!.props.collapsable).toBe(false);
     expect(activeClip!.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['h-[46px]', 'w-full', 'overflow-hidden', 'rounded-full']),
+      expect.arrayContaining(['h-11.5', 'w-full', 'overflow-hidden', 'rounded-full']),
     );
     expect(activeClip!.props.className).not.toMatch(/border/);
 
@@ -385,11 +385,11 @@ describe('FloatingNavDock', () => {
       .findAllByType(View)
       .find(
         (view) =>
-          view.props.className?.split(' ').includes('max-w-[100px]') &&
+          view.props.className?.split(' ').includes('max-w-25') &&
           view.findAllByProps({ testID: 'floating-nav-tab-more' }).length > 0,
       );
     expect(activeSlotWrapper?.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['flex-1', 'max-w-[100px]']),
+      expect.arrayContaining(['flex-1', 'max-w-25']),
     );
 
     const activePill = renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' });
@@ -430,7 +430,7 @@ describe('FloatingNavDock', () => {
     const preview = renderer!.root.findByProps({ testID: 'floating-nav-preview-drawings' });
     const previewCapsule = preview
       .findAllByType(View)
-      .find((view) => view.props.className?.split(' ').includes('h-[46px]'));
+      .find((view) => view.props.className?.split(' ').includes('h-11.5'));
     expect(previewCapsule?.props.collapsable).toBe(false);
     expect(previewCapsule?.props.className.split(' ')).toEqual(
       expect.arrayContaining(['rounded-full', 'bg-secondary', 'dark:bg-secondary-active']),

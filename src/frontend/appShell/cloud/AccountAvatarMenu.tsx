@@ -1,15 +1,21 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round';
-import LogInIcon from '@cherrystudio/app-icons/icons/log-in';
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
+import {
+  PopoverMenu,
+  type PopoverMenuItem,
+  Typography,
+  Glyph,
+  AvatarTrigger,
+  Badge,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
-import { type PropsWithChildren, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, AppState, Platform, Text, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { AppState, Platform } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
@@ -21,10 +27,7 @@ import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/
 import { canShowCloudUpgradeEntries } from './billingChannel';
 import { CloudAvatarRing } from './CloudAvatarRing';
 import { formatQuotaPercent, formatQuotaWindow } from './cloudQuotaFormatting';
-import {
-  type CloudQuotaWindowEntry,
-  selectCloudSubscriptionSummary,
-} from './cloudSubscriptionSummary';
+import { selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
 import { openSubscriptionSheet, type SubscriptionSheetSource } from './subscriptionSheetStore';
 
 export type AccountAvatarMenuProps = {
@@ -100,7 +103,23 @@ export function AccountAvatarMenu({
   });
   const quotas = summary.activeQuotaWindows;
   const displayName = userName.trim() || t('settings.profile.title');
-  const avatarImage = <ProfileAvatarImage accessibilityLabel={displayName} size={36} />;
+  const avatarImage = (
+    <ProfileAvatarImage accessibilityLabel={displayName} size={avatarMetrics.menu.image} />
+  );
+
+  if (!isSignedIn) {
+    const signInDisabled = disabled || account.isBusy;
+    return (
+      <AvatarTrigger.Action
+        accessibilityLabel={t('account.login.signIn')}
+        disabled={signInDisabled}
+        onPress={() => openSignIn()}
+        testID={testID}
+      >
+        {avatarImage}
+      </AvatarTrigger.Action>
+    );
+  }
 
   const DetailIcon =
     organization?.kind === 'organization'
@@ -110,11 +129,9 @@ export function AccountAvatarMenu({
         : null;
   const subtitle = organization
     ? organization.label
-    : isSignedIn
-      ? account.name || account.maskedIdentifier || t('account.signedIn')
-      : t('account.notSignedIn');
+    : account.name || account.maskedIdentifier || t('account.signedIn');
 
-  const isSubscribed = isSignedIn && !account.isEnterprise && summary.isSubscribed;
+  const isSubscribed = !account.isEnterprise && summary.isSubscribed;
   const showCloudRow =
     !account.isEnterprise &&
     (isSubscribed ||
@@ -138,18 +155,14 @@ export function AccountAvatarMenu({
 
   const subscriptionTrailing = isSubscribed ? (
     primaryQuota ? (
-      <Text className="text-xs text-muted-foreground tabular-nums" numberOfLines={1}>
+      <Typography.Caption format="numeric" numberOfLines={1}>
         {t('cloud.remainingPercentShort', {
           percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
         })}
-      </Text>
+      </Typography.Caption>
     ) : undefined
   ) : (
-    <View className="rounded-full bg-foreground px-2 py-0.5">
-      <Text className="font-semibold text-xs text-background" numberOfLines={1}>
-        {t('cloud.upgrade')}
-      </Text>
-    </View>
+    <Badge.Action>{t('cloud.upgrade')}</Badge.Action>
   );
 
   const items: PopoverMenuItem[] = [];
@@ -172,7 +185,7 @@ export function AccountAvatarMenu({
   if (showCloudRow) {
     items.push({
       accessibilityValue: { text: subscriptionA11yLabel },
-      icon: <SparklesIcon className="size-4 text-popover-foreground" />,
+      icon: <Glyph icon={SparklesIcon} tone="popover" />,
       id: 'subscription',
       label: isSubscribed ? planLabel : t('cloud.subscription'),
       onPress: () => {
@@ -187,68 +200,57 @@ export function AccountAvatarMenu({
     });
   }
 
-  if (!isSignedIn) {
+  if (canSwitchOrganization) {
     items.push({
       disabled: account.isBusy,
-      icon: <LogInIcon className="size-4 text-popover-foreground" />,
-      id: 'sign-in',
-      label: t('account.login.signIn'),
-      onPress: () => openSignIn(),
-      testID: 'account-menu-sign-in',
-    });
-  } else {
-    if (canSwitchOrganization) {
-      items.push({
-        disabled: account.isBusy,
-        icon: <Building2Icon className="size-4 text-popover-foreground" />,
-        id: 'switch-organization',
-        label: t('account.switchOrganization'),
-        onPress: () => switchOrganization(),
-        testID: 'account-menu-switch-organization',
-      });
-    }
-
-    items.push({
-      disabled: account.isBusy,
-      icon: <CircleUserRoundIcon className="size-4 text-popover-foreground" />,
-      id: 'switch-account',
-      label: t('account.switch'),
-      onPress: () => openSignIn(),
-      testID: 'account-menu-switch-account',
-    });
-
-    items.push({
-      destructive: true,
-      disabled: account.isBusy,
-      icon: <LogOutIcon className="size-4 text-destructive" />,
-      id: 'sign-out',
-      label: t('account.signOut'),
-      onPress: requestSignOut,
-      testID: 'account-menu-sign-out',
+      icon: <Glyph icon={Building2Icon} tone="popover" />,
+      id: 'switch-organization',
+      label: t('account.switchOrganization'),
+      onPress: () => switchOrganization(),
+      testID: 'account-menu-switch-organization',
     });
   }
 
+  items.push({
+    disabled: account.isBusy,
+    icon: <Glyph icon={CircleUserRoundIcon} tone="popover" />,
+    id: 'switch-account',
+    label: t('account.switch'),
+    onPress: () => openSignIn(),
+    testID: 'account-menu-switch-account',
+  });
+
+  items.push({
+    destructive: true,
+    disabled: account.isBusy,
+    icon: <Glyph icon={LogOutIcon} tone="destructive" />,
+    id: 'sign-out',
+    label: t('account.signOut'),
+    onPress: requestSignOut,
+    testID: 'account-menu-sign-out',
+  });
+
   const header = (
-    <View className="flex-row items-center gap-2.5">
+    <Inline gap="control">
       {isSubscribed ? (
-        <CloudAvatarRing active={false} ratio={undefined} size={42}>
+        <CloudAvatarRing active={false} ratio={undefined} size={avatarMetrics.menu.ring}>
           {avatarImage}
         </CloudAvatarRing>
       ) : (
         avatarImage
       )}
-      <View className="min-w-0 flex-1">
-        <Text className="font-semibold text-sm text-popover-foreground" numberOfLines={1}>
+      <ContentStack size="remaining">
+        <Typography.Compact emphasis="strong" tone="popover" numberOfLines={1}>
           {displayName}
-        </Text>
-        <View className="flex-row items-center gap-1">
-          {DetailIcon ? <DetailIcon className="size-3 shrink-0 text-muted-foreground" /> : null}
-          <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+        </Typography.Compact>
+        <Inline gap="tight">
+          {DetailIcon ? <Glyph icon={DetailIcon} size="indicator" tone="muted" fixed /> : null}
+          <Typography.Caption fit="shrink" numberOfLines={1}>
             {subtitle}
-          </Text>
-        </View>
-      </View>
-    </View>
+          </Typography.Caption>
+        </Inline>
+      </ContentStack>
+    </Inline>
   );
 
   const accessibilityValue = [
@@ -277,16 +279,16 @@ export function AccountAvatarMenu({
       onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
       preferredAlign={preferredAlign}
       preferredPlacement="above"
-      preferredWidth={256}
+      preferredWidth="identity"
       testID={testID}
     >
-      <AccountTriggerAvatar
+      <AvatarTrigger
         active={active && !disabled}
-        isSubscribed={isSubscribed}
-        quotas={quotas}
+        ring={isSubscribed ? CloudAvatarRing : undefined}
+        ratios={quotas.map((quota) => quota.ratio)}
       >
         {avatarImage}
-      </AccountTriggerAvatar>
+      </AvatarTrigger>
     </PopoverMenu>
   );
 }
@@ -311,61 +313,4 @@ function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) =>
     subscription.remove();
     clearTimeout(timer);
   };
-}
-
-function AccountTriggerAvatar({
-  active,
-  children,
-  isSubscribed,
-  quotas,
-}: PropsWithChildren<{
-  active: boolean;
-  isSubscribed: boolean;
-  quotas: readonly CloudQuotaWindowEntry[];
-}>) {
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
-  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
-
-  useEffect(() => {
-    const foreground = AppState.addEventListener('change', (status) => {
-      setIsForeground(status === 'active');
-    });
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
-    return () => {
-      foreground.remove();
-      motion.remove();
-    };
-  }, []);
-
-  const ringActive = active && isForeground && !reducedMotion;
-  // Frame 0 renders the rainbow subscription rim; subsequent frames step through quota windows.
-  const [activeIndex, setActiveIndex] = useState(0);
-  const frameCount = quotas.length + 1;
-  const rotating = Boolean(isSubscribed && ringActive && quotas.length);
-  if (!rotating && activeIndex !== 0) setActiveIndex(0);
-  const index = activeIndex % frameCount;
-
-  useEffect(() => {
-    if (!rotating) return;
-    const timer = setTimeout(
-      () => setActiveIndex((current) => (current + 1) % frameCount),
-      index === 0 ? 4000 : 3000,
-    );
-    return () => clearTimeout(timer);
-  }, [frameCount, index, rotating]);
-
-  const activeQuota = reducedMotion ? quotas[0] : quotas[index - 1];
-
-  return isSubscribed ? (
-    <View className="size-11 items-center justify-center">
-      <CloudAvatarRing active={ringActive} ratio={activeQuota?.ratio}>
-        {children}
-      </CloudAvatarRing>
-    </View>
-  ) : (
-    <Surface interactive shape="circle">
-      <View className="size-11 items-center justify-center">{children}</View>
-    </Surface>
-  );
 }

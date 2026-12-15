@@ -1,6 +1,7 @@
+import { applyTheme } from '@cherrystudio/ui/utils';
+
 import type { BackendServices } from '@/bootstrap/composition/createBackendServices';
 import i18n, { initI18n } from '@/frontend/i18n';
-import { applyThemePreferences } from '@/frontend/utils/theme';
 import { measureStartupStage, startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 
 const bootPreferenceKeys = {
@@ -26,7 +27,7 @@ export async function initializeAppRuntime(services: BackendServices) {
   // last so native appearance updates as close to splash dismissal as possible.
   const finishTheme = startStartupStage('startup.theme');
   try {
-    applyThemePreferences(preferences.themeMode, preferences.fontSizeStep);
+    applyTheme(preferences.themeMode, preferences.fontSizeStep);
     finishTheme();
   } catch (error) {
     finishTheme('failed');
