@@ -5,46 +5,12 @@ import {
   fitPiOutputTokensToContext,
   resolvePiConversationOutputBudget,
   resolvePiOutputPolicy,
-  resolvePiOutputReservation,
 } from '../piOutputReservation';
 
 test('defines the default request reservation and Anthropic protocol fallback', () => {
   expect(DEFAULT_PI_OUTPUT_RESERVATION_TOKENS).toBe(65_536);
   expect(DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS).toBe(32_000);
 });
-
-test.each([
-  [1_048_576, 1_048_576, 65_536],
-  [1_048_576, 500_000, 65_536],
-  [128_000, 1_048_576, 128_000],
-  [127_999, 128_000, 127_999],
-  [8_192, 8_192, 8_192],
-  [64_000, 64_000, 64_000],
-  [65_536, 65_536, 65_536],
-])('resolves ceiling %s and window %s to %s', (ceiling, window, expected) => {
-  expect(resolvePiOutputReservation(ceiling, window)).toBe(expected);
-});
-
-test.each([undefined, 0, -1, NaN, Infinity, -Infinity, 1.5])(
-  'preserves the candidate for an unusable window %s',
-  (window) => {
-    expect(resolvePiOutputReservation(1_048_576, window)).toBe(1_048_576);
-  },
-);
-
-test.each([0, -1, NaN, Infinity, -Infinity, 100_000.5])(
-  'leaves invalid ceiling %s to existing validation',
-  (ceiling) => {
-    expect(resolvePiOutputReservation(ceiling, 8_192)).toBe(ceiling);
-  },
-);
-
-test.each([512, 65_536, 131_072, 0, -1, NaN, Infinity, 1.5])(
-  'preserves explicit budget %s without applying the default',
-  (explicit) => {
-    expect(resolvePiOutputReservation(1_048_576, 1_048_576, explicit)).toBe(explicit);
-  },
-);
 
 test('computes local compaction headroom independently from wire output limits', () => {
   expect(resolvePiConversationOutputBudget(128_000, 128_000)).toBe(32_000);
@@ -75,6 +41,49 @@ describe('resolvePiOutputPolicy', () => {
       source: 'anthropic-fallback',
     });
   });
+
+  test.each([
+    [1_048_576, 1_048_576, 65_536, 'reservation'],
+    [1_048_576, 500_000, 65_536, 'reservation'],
+    [127_999, 128_000, 127_999, 'catalog'],
+    [65_536, 65_536, 65_536, 'catalog'],
+    [8_192, 8_192, 8_192, 'catalog'],
+  ] as const)(
+    'resolves a catalog cap of %i in a %i-token window',
+    (configuredMaxOutputTokens, configuredContextWindow, maxTokens, source) => {
+      expect(
+        resolvePiOutputPolicy({
+          api: 'openai-completions',
+          configuredMaxOutputTokens,
+          configuredContextWindow,
+          maxOutputTokensSource: 'catalog',
+        }),
+      ).toEqual({ mode: 'limit', maxTokens, source });
+    },
+  );
+
+  test.each([undefined, 0, -1, NaN, Infinity, -Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'ignores an unusable window, model cap or request of %s',
+    (invalid) => {
+      expect(
+        resolvePiOutputPolicy({
+          api: 'openai-completions',
+          configuredContextWindow: invalid,
+          configuredMaxOutputTokens: 128_000,
+          maxOutputTokensSource: 'catalog',
+          requestedMaxTokens: invalid,
+        }),
+      ).toEqual({ mode: 'limit', maxTokens: 128_000, source: 'catalog' });
+
+      expect(
+        resolvePiOutputPolicy({
+          api: 'openai-completions',
+          configuredContextWindow: 8_192,
+          configuredMaxOutputTokens: invalid,
+        }),
+      ).toEqual({ mode: 'omit' });
+    },
+  );
 
   test('preserves explicit request budgets without clamping to unknown defaults', () => {
     expect(
