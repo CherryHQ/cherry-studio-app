@@ -44,6 +44,7 @@ export type ChangedChecksPlan = {
   };
   specialized: {
     actionlint: boolean;
+    organization: boolean;
     migrations: boolean;
     i18n: boolean;
     uiBoundaries: boolean;
@@ -165,7 +166,7 @@ const AI_RUNTIME_VITEST_FULL_FILES = new Set([
   'packages/universal/package.json',
 ]);
 
-const LINT_FULL_FILES = new Set(['oxlint.config.mts']);
+const LINT_FULL_FILES = new Set(['oxlint.config.mts', 'tsconfig.json']);
 const FORMAT_FULL_FILES = new Set(['.oxfmtrc.json']);
 
 const ROOT_JEST_RELATED_FILES = new Set([
@@ -432,14 +433,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     description: 'react-native-drawer-layout patch',
     matches: (filePath) => filePath.startsWith('patches/react-native-drawer-layout@'),
     tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
-  },
-  {
-    description: 'Frozen universal production modules',
-    matches: (filePath) =>
-      filePath.startsWith('packages/universal/src/') &&
-      TSX_OR_TS_RE.test(filePath) &&
-      !isTestPath(filePath),
-    tests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
   },
   {
     description: 'database migrations',
@@ -1020,6 +1013,16 @@ export function planChangedChecks(
     actionlint:
       forcedFull ||
       paths.some((p) => p.startsWith('.github/workflows/') || p === '.github/actionlint.yaml'),
+    organization:
+      forcedFull ||
+      paths.some(
+        (p) =>
+          p === 'scripts/checkCodeOrganization.ts' ||
+          p === 'jest.config.js' ||
+          p === 'packages/ui/jest-adapters.cjs' ||
+          p === 'tsconfig.json' ||
+          (p.startsWith('packages/universal/src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
+      ),
     migrations:
       forcedFull || paths.some((p) => isMigrationInput(p) || p === 'scripts/checkMigrations.ts'),
     i18n: forcedFull || paths.some((p) => isI18nSourceFile(p)),
@@ -1100,16 +1103,7 @@ export function planChangedChecks(
   const runNodeLint =
     lintPlan.mode !== 'skip' ||
     formatPlan.mode !== 'skip' ||
-    specialized.migrations ||
-    specialized.i18n ||
-    specialized.uiBoundaries ||
-    specialized.aiRuntimeBoundaries ||
-    specialized.designTokens ||
-    specialized.appTheme ||
-    specialized.icons ||
-    specialized.docsLinks ||
-    specialized.features ||
-    specialized.skills;
+    Object.entries(specialized).some(([name, enabled]) => name !== 'actionlint' && enabled);
 
   return {
     mode: planMode,
@@ -1304,6 +1298,13 @@ export function buildExecutionCommands(
   }
 
   const { specialized } = plan;
+  if (specialized.organization) {
+    lintCommands.push({
+      label: 'Code organization check',
+      command: 'node',
+      args: ['scripts/checkCodeOrganization.ts'],
+    });
+  }
   if (specialized.migrations) {
     lintCommands.push({
       label: 'Migration integrity check',

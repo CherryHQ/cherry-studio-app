@@ -726,6 +726,29 @@ export function createOxlintConfig(options?: {
         rules: { 'cherry-boundaries/no-export-all': 'error' },
       },
       {
+        files: ['src/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-boundaries/no-self-index': ['error', { basePath: projectRoot, resolveRoot }],
+        },
+      },
+      {
+        files: ['src/backend/data/db/schemas/**/*.ts'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.ts'],
+        rules: { 'cherry-boundaries/require-table-row-types': 'error' },
+      },
+      {
+        files: [
+          'src/bootstrap/composition/createBackend.ts',
+          'src/bootstrap/composition/createDataServices.ts',
+          'src/backend/data/api/handlers/apiHandlers.ts',
+        ],
+        rules: {
+          'typescript/no-require-imports': 'off',
+          'cherry-boundaries/typed-lazy-require': 'error',
+        },
+      },
+      {
         files: appSourceFiles,
         rules: { 'cherry-boundaries/no-parent-relative-assets': 'error' },
       },

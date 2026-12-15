@@ -152,6 +152,125 @@ function resolveRelativeToRoot(resolved, basePath, resolveRoot) {
   return undefined;
 }
 
+function fileResolver(filename, basePath, resolveRoot) {
+  const relFile = toPosix(path.relative(basePath, filename));
+  const resolver = getResolver(resolveRoot);
+
+  return function resolveWithRoot(specifier) {
+    const direct = resolver.sync(path.dirname(filename), specifier).path;
+    if (direct) return { resolvedPath: direct, ownerRoot: basePath };
+    if (resolveRoot !== basePath) {
+      const mirroredDir = path.dirname(path.join(resolveRoot, relFile));
+      const mirrored = resolver.sync(mirroredDir, specifier).path;
+      if (mirrored) return { resolvedPath: mirrored, ownerRoot: resolveRoot };
+    }
+    return undefined;
+  };
+}
+
+function isLazyLoad(context, node) {
+  const binding = node.parent;
+  const query = binding.id?.typeAnnotation?.typeAnnotation;
+  const type = query?.exprName;
+  const source = staticString(node.arguments[0]);
+  if (
+    node.arguments.length !== 1 ||
+    !source ||
+    node.arguments[0].type !== 'Literal' ||
+    node.optional ||
+    binding.type !== 'VariableDeclarator' ||
+    binding.init !== node ||
+    binding.parent.kind !== 'const' ||
+    query?.type !== 'TSTypeQuery' ||
+    type?.type !== 'TSImportType' ||
+    type.qualifier ||
+    staticString(type.source ?? type.argument?.literal) !== source
+  )
+    return false;
+
+  const functions = context.sourceCode
+    .getAncestors(node)
+    .filter((parent) =>
+      ['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'].includes(
+        parent.type,
+      ),
+    );
+  if (functions.length !== 2) return false;
+  const [factory, callback] = functions;
+  const owner = callback.parent;
+  const file = path.basename(context.filename, '.ts');
+  if (file === 'apiHandlers') {
+    return (
+      factory.id?.name === 'createLazyDataApiRoutes' &&
+      owner.type === 'Property' &&
+      owner.key.name === 'load' &&
+      !owner.computed &&
+      owner.kind === 'init' &&
+      owner.parent.parent.type === 'ArrayExpression' &&
+      owner.parent.parent.parent.key?.name === 'lazyGroups'
+    );
+  }
+  if (factory.id?.name !== file) return false;
+  if (owner.type === 'Property' && owner.kind === 'get') {
+    const container = owner.parent.parent;
+    return file === 'createDataServices'
+      ? container.type === 'ReturnStatement'
+      : container.type === 'Property' &&
+          !container.computed &&
+          ['backend', 'dataApiDependencies'].includes(container.key.name) &&
+          container.parent.parent.type === 'ReturnStatement';
+  }
+  return (
+    file === 'createBackend' &&
+    owner.type === 'CallExpression' &&
+    owner.callee.type === 'Identifier' &&
+    owner.callee.name === 'deferModule' &&
+    owner.arguments[0] === callback
+  );
+}
+
+function checkRowTypes(context, program) {
+  const tables = [];
+  const types = new Map();
+  for (const statement of program.body) {
+    if (statement.type !== 'ExportNamedDeclaration') continue;
+    const declaration = statement.declaration;
+    if (declaration?.type === 'TSTypeAliasDeclaration') {
+      types.set(declaration.id.name, declaration.typeAnnotation);
+    } else if (declaration?.type === 'VariableDeclaration') {
+      for (const { id, init } of declaration.declarations) {
+        if (
+          id.type === 'Identifier' &&
+          init?.type === 'CallExpression' &&
+          init.callee.name === 'sqliteTable'
+        )
+          tables.push(id);
+      }
+    }
+  }
+  for (const table of tables) {
+    const stem = table.name[0].toUpperCase() + table.name.slice(1).replace(/Table$/, '');
+    for (const [name, property] of [
+      [`${stem}Row`, '$inferSelect'],
+      [`Insert${stem}Row`, '$inferInsert'],
+    ]) {
+      const query = types.get(name);
+      const target = query?.exprName;
+      if (
+        query?.type === 'TSTypeQuery' &&
+        target.type === 'TSQualifiedName' &&
+        target.left.name === table.name &&
+        target.right.name === property
+      )
+        continue;
+      context.report({
+        node: table,
+        message: `Export ${name} as typeof ${table.name}.${property}`,
+      });
+    }
+  }
+}
+
 function findCaseMismatch(resolvedPath, rootDir) {
   const realRoot = getRealRoot(rootDir);
   const rel = toPosix(path.relative(rootDir, resolvedPath));
@@ -177,6 +296,66 @@ function findCaseMismatch(resolvedPath, rootDir) {
 module.exports = {
   meta: { name: 'cherry-boundaries' },
   rules: {
+    'typed-lazy-require': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const report = (node) =>
+          context.report({
+            node,
+            message:
+              'Use a const with a matching typeof import() in a deferred backend factory, service getter or route loader.',
+          });
+        return {
+          CallExpression(node) {
+            if (
+              node.callee.type === 'Identifier' &&
+              node.callee.name === 'require' &&
+              !isLazyLoad(context, node)
+            )
+              report(node);
+          },
+          TSImportEqualsDeclaration(node) {
+            if (node.moduleReference.type === 'TSExternalModuleReference') report(node);
+          },
+        };
+      },
+    },
+    'require-table-row-types': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return { Program: (program) => checkRowTypes(context, program) };
+      },
+    },
+    'no-self-index': {
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: { basePath: { type: 'string' }, resolveRoot: { type: 'string' } },
+            additionalProperties: false,
+          },
+        ],
+      },
+      create(context) {
+        const { basePath = process.cwd(), resolveRoot = basePath } = context.options[0] ?? {};
+        const relative = toPosix(path.relative(basePath, context.filename));
+        const resolve = fileResolver(context.filename, basePath, resolveRoot);
+        return createModuleLoadVisitors((node, specifier) => {
+          if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) return;
+          const match = resolve(specifier);
+          if (!match || path.basename(match.resolvedPath) !== 'index.ts') return;
+          const target = resolveRelativeToRoot(match.resolvedPath, basePath, resolveRoot);
+          if (target && isInsideOrEqual(relative, path.posix.dirname(target))) {
+            context.report({
+              node,
+              message:
+                'Import the owning file directly inside this module instead of using its own index.ts.',
+            });
+          }
+        });
+      },
+    },
     'no-export-all': {
       meta: { type: 'problem', schema: [] },
       create(context) {
@@ -225,19 +404,7 @@ module.exports = {
         const resolveRoot = option.resolveRoot ? path.resolve(option.resolveRoot) : basePath;
         const assetsOnly = Boolean(option.assetsOnly);
         const filename = context.filename;
-        const relFile = toPosix(path.relative(basePath, filename));
-        const resolver = getResolver(resolveRoot);
-
-        function resolveWithRoot(specifier) {
-          const direct = resolver.sync(path.dirname(filename), specifier).path;
-          if (direct) return { resolvedPath: direct, ownerRoot: basePath };
-          if (resolveRoot !== basePath) {
-            const mirroredDir = path.dirname(path.join(resolveRoot, relFile));
-            const mirrored = resolver.sync(mirroredDir, specifier).path;
-            if (mirrored) return { resolvedPath: mirrored, ownerRoot: resolveRoot };
-          }
-          return undefined;
-        }
+        const resolveWithRoot = fileResolver(filename, basePath, resolveRoot);
 
         return createModuleLoadVisitors((node, specifier) => {
           if (!specifier || isBuiltin(specifier) || /^(?:https?|data|file):/.test(specifier)) {
@@ -300,10 +467,11 @@ module.exports = {
           return targets.some((target) => matchesTargetOrFrom(relFile, target));
         });
 
-        const resolver = matchingZones.length > 0 ? getResolver(resolveRoot) : undefined;
+        const resolve =
+          matchingZones.length > 0 ? fileResolver(filename, basePath, resolveRoot) : undefined;
 
         function resolveModulePath(specifier) {
-          if (!resolver) return undefined;
+          if (!resolve) return undefined;
           const isPathLike =
             specifier.startsWith('.') ||
             specifier.startsWith('@/') ||
@@ -312,14 +480,8 @@ module.exports = {
             specifier.startsWith('@cherrystudio/');
           if (!isPathLike) return undefined;
 
-          const direct = resolver.sync(path.dirname(filename), specifier).path;
-          if (direct) return resolveRelativeToRoot(direct, basePath, resolveRoot);
-
-          if (resolveRoot !== basePath) {
-            const mirroredDir = path.dirname(path.join(resolveRoot, relFile));
-            const mirrored = resolver.sync(mirroredDir, specifier).path;
-            if (mirrored) return resolveRelativeToRoot(mirrored, basePath, resolveRoot);
-          }
+          const match = resolve(specifier);
+          if (match) return resolveRelativeToRoot(match.resolvedPath, basePath, resolveRoot);
 
           // Relative targets may refer to directories or non-existent probe siblings.
           if (specifier.startsWith('.')) {

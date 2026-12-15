@@ -140,6 +140,7 @@ describe('planChangedChecks', () => {
     expect(plan.format.mode).toBe('skip');
     expect(plan.specialized).toEqual({
       actionlint: false,
+      organization: false,
       migrations: false,
       i18n: false,
       uiBoundaries: false,
@@ -225,6 +226,7 @@ describe('planChangedChecks', () => {
     });
     expect(plan.specialized).toEqual({
       actionlint: false,
+      organization: false,
       migrations: false,
       i18n: true,
       uiBoundaries: true,
@@ -309,12 +311,17 @@ describe('planChangedChecks', () => {
   });
 
   it.each([
+    { path: 'jest.config.js', exists: true },
+    { path: 'tsconfig.json', exists: true },
+    { path: 'packages/ui/jest-adapters.cjs', exists: true },
+    { path: 'scripts/checkCodeOrganization.ts', exists: true },
     { path: 'packages/universal/src/utils/new.tsx', exists: true },
     { path: 'packages/universal/src/utils/url.ts', exists: false },
-  ])('checks the universal inventory for $path (exists: $exists)', (change) => {
-    const plan = planChangedChecks([change]);
-    expect(buildExecutionCommands(plan).test.flatMap((step) => step.args)).toContain(
-      'scripts/__tests__/codeOrganizationContracts.test.ts',
+  ])('checks repository contracts without Jest for $path (exists: $exists)', (change) => {
+    const plan = planChangedChecks([change], { noTests: true });
+    expect(plan.outputs.run_node_lint).toBe(true);
+    expect(buildExecutionCommands(plan).lint).toContainEqual(
+      expect.objectContaining({ command: 'node', args: ['scripts/checkCodeOrganization.ts'] }),
     );
   });
 
@@ -322,7 +329,7 @@ describe('planChangedChecks', () => {
     const plan = planChangedChecks([
       { path: 'packages/universal/src/utils/__tests__/url.test.ts', exists: true },
     ]);
-    expect(plan.tests.app.explicitTests).toEqual([]);
+    expect(plan.specialized.organization).toBe(false);
   });
 
   it('fans out packages/universal/src changes to both Vitest and Jest', () => {
@@ -338,7 +345,7 @@ describe('planChangedChecks', () => {
     expect(plan.tests.app).toEqual({
       mode: 'incremental',
       relatedTargets: ['packages/universal/src/ai/reasoning.ts'],
-      explicitTests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
+      explicitTests: [],
     });
     expect(plan.typecheck).toEqual({
       aiRuntime: true,
@@ -581,6 +588,7 @@ describe('planChangedChecks', () => {
     expect(lint.map(({ command, args }) => [command, ...args])).toEqual([
       ['pnpm', 'lint'],
       ['pnpm', 'format:check'],
+      ['node', 'scripts/checkCodeOrganization.ts'],
       ['node', 'scripts/checkMigrations.ts'],
       ['pnpm', 'i18n:check'],
       ['pnpm', 'ui:check-boundaries'],
