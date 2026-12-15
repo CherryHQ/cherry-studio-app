@@ -11,7 +11,7 @@ const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git', 'build', 'coverage'
 const MARKDOWN_LINK_RE = /!?\[[^\]]*\]\(([^)]+)\)/g;
 // Project guides also name concrete app files as repository-relative code spans.
 const APP_SOURCE_RE =
-  /`(src\/(?:app|backend|bootstrap|frontend|shared)\/[\w./()[\]-]+\.[cm]?[jt]sx?)`/gu;
+  /`(src\/(?:app|backend|bootstrap|frontend|shared)\/[\w./+()[\]-]+\.[cm]?[jt]sx?)`/gu;
 
 // Preserve this optional upstream reference verbatim. This Expo app uses upgrading-expo instead;
 // required dependencies are declared in .agents/skills/README.md and are never exempted.
