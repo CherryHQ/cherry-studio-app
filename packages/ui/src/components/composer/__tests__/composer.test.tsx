@@ -222,7 +222,7 @@ describe('Composer', () => {
       [container.props.entering, 1, 1],
       [container.props.exiting, 0, 0.9],
     ] as const) {
-      transition();
+      expect(transition().animations).toEqual({ opacity, transform: [{ scale }] });
       expect(withTiming).toHaveBeenLastCalledWith(opacity, {
         duration: duration.fast,
         easing: easing.settle,
