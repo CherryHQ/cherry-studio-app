@@ -1564,16 +1564,22 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             });
             const filtered = await omitRejectedInlinePdfs(request.messages, api, context);
             if (!initial.retryInstructions) return filtered;
-            return {
-              messages: [
-                {
-                  role: 'system' as const,
-                  content: initial.retryInstructions,
-                  timestamp: initial.createdAt,
-                },
-                ...(filtered?.messages ?? request.messages),
-              ],
-            };
+            // Addition-only transports read initial tool declarations from the leading message.
+            const messages = [...(filtered?.messages ?? request.messages)];
+            const first = messages[0];
+            if (first?.role === 'system') {
+              messages[0] = {
+                ...first,
+                sections: { ...first.sections, 'cherry-answer-retry': initial.retryInstructions },
+              };
+            } else {
+              messages.unshift({
+                role: 'system',
+                content: initial.retryInstructions,
+                timestamp: initial.createdAt,
+              });
+            }
+            return { messages };
           },
           afterResponse: (message, api) => {
             if (
