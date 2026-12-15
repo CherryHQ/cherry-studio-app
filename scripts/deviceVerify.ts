@@ -2,6 +2,12 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import {
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
+} from '../src/frontend/appShell/navigationShell/dockTabs';
+import { ThemeMode } from '../src/shared/data/preference/preferenceTypes';
+
 export type MobilePlatform = 'ios' | 'android';
 export type VerificationStatus = 'pass' | 'fail' | 'inconclusive';
 
@@ -282,6 +288,12 @@ export function renderEvidenceMarkdown(receipt: EvidenceReceipt): string {
   return `${lines.join('\n')}\n`;
 }
 
+const testIdOptions = new Map<string, readonly string[]>([
+  ['theme-preview-', Object.values(ThemeMode)],
+  ['more-module-card-', MORE_MODULE_IDS],
+  ['wide-rail-tab-', WIDE_RAIL_DESTINATIONS],
+]);
+
 function collectSourceTestIds(rootDir: string): Set<string> {
   const ids = new Set<string>();
   const roots = [
@@ -299,8 +311,14 @@ function collectSourceTestIds(rootDir: string): Set<string> {
       } else if (/\.(ts|tsx)$/u.test(entry.name) && !/\.test\.(ts|tsx)$/u.test(entry.name)) {
         const content = fs.readFileSync(fullPath, 'utf8');
         const addToken = (raw: string) => {
-          const prefix = raw.includes('${') ? raw.slice(0, raw.indexOf('${')) : raw;
-          if (prefix) ids.add(prefix);
+          const [prefix, expression] = raw.split('${', 2);
+          if (!prefix) return;
+          const options = expression === undefined ? undefined : testIdOptions.get(prefix);
+          if (options) {
+            for (const value of options) ids.add(prefix + value);
+          } else {
+            ids.add(prefix);
+          }
         };
         for (const match of content.matchAll(
           /\b(?:[a-z][A-Za-z0-9]*TestID|testID)\s*(?:=|:)\s*(?:\{\s*)?['"`]([A-Za-z0-9_.:/${}-]+)['"`]/gu,

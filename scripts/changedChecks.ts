@@ -950,6 +950,7 @@ export function planChangedChecks(
           p.startsWith('docs/features/') ||
           p.startsWith('.maestro/flows/') ||
           p === 'scripts/deviceVerify.ts' ||
+          p === 'src/shared/data/preference/preferenceTypes.ts' ||
           (!isTestPath(p) &&
             TSX_OR_TS_RE.test(p) &&
             (p.startsWith('src/frontend/') || p.startsWith('packages/ui/src/'))),

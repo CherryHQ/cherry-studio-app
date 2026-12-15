@@ -221,6 +221,47 @@ describe('deviceVerify CLI helpers', () => {
     expect(spawnSync).toHaveBeenCalledWith('agent-device', expect.any(Array), { encoding: 'utf8' });
   });
 
+  it('checks finite selector suffixes in feature pages and Maestro flows', () => {
+    const root = makeTempDir();
+    const source = path.join(root, 'src/frontend');
+    const docs = path.join(root, 'docs/features');
+    const flows = path.join(root, '.maestro/flows');
+    for (const dir of [source, docs, flows]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(source, 'Controls.tsx'),
+      [
+        '<View testID={`theme-preview-${theme}`} />',
+        '<View testID="theme-preview-section-item" />',
+        '<View testID={`wide-rail-tab-${dest}`} />',
+        '<View testID={`more-module-card-${id}`} />',
+      ].join('\n'),
+    );
+    fs.writeFileSync(path.join(docs, 'README.md'), '[Controls](./controls.md)');
+    fs.writeFileSync(
+      path.join(docs, 'controls.md'),
+      [
+        '## User Entry',
+        '`testID:theme-preview-dark` `testID:theme-preview-section-item`',
+        '`testID:wide-rail-tab-chat` `testID:more-module-card-files`',
+        '`testID:wide-rail-tab-unknown` `testID:more-module-card-chat`',
+        '## Verification Driver',
+        '## Observable Acceptance',
+        '## Known Pitfalls',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(flows, 'theme.yaml'),
+      '- tapOn:\n    id: theme-preview-light\n- tapOn:\n    id: theme-preview-dakr\n',
+    );
+
+    const { issues } = checkFeatureMap(root);
+    expect(issues).toMatchObject([
+      { kind: 'missing-testid', detail: expect.stringContaining('wide-rail-tab-unknown') },
+      { kind: 'missing-testid', detail: expect.stringContaining('more-module-card-chat') },
+      { kind: 'missing-maestro-testid', detail: expect.stringContaining('theme-preview-dakr') },
+    ]);
+  });
+
   it('validates feature map pages, testIDs, Maestro flow paths, and index links', () => {
     const root = makeTempDir();
     fs.mkdirSync(path.join(root, 'src', 'frontend', 'features', 'chat'), { recursive: true });
