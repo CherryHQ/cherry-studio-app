@@ -112,9 +112,6 @@ const OXLINT_IGNORED_PREFIXES = [
   'patches/',
   'dist/',
   'web-build/',
-  'packages/ai-core/',
-  'packages/ai-sdk-provider/',
-  'packages/lucide-uniwind/src/icons/',
   'packages/design-tokens/src/styles/',
   'packages/ui/src/icons-webp/general/',
   'packages/ui/src/icons-webp/models/',
@@ -123,17 +120,11 @@ const OXLINT_IGNORED_PREFIXES = [
 
 const OXLINT_IGNORED_EXACT = new Set([
   '.rnstorybook/storybook.requires.ts',
-  'packages/lucide-uniwind/src/index.ts',
   'packages/ui/src/icons/desktop-routing.ts',
   'src/types/uniwind-types.d.ts',
 ]);
 
-const OXFMT_IGNORED_PREFIXES = [
-  ...OXLINT_IGNORED_PREFIXES,
-  'packages/ui/src/icons-webp/',
-  'packages/remote-protocol/',
-  'packages/remote-transport/',
-] as const;
+const OXFMT_IGNORED_PREFIXES = [...OXLINT_IGNORED_PREFIXES, 'packages/ui/src/icons-webp/'] as const;
 
 const OXFMT_IGNORED_EXACT = new Set([
   ...OXLINT_IGNORED_EXACT,
@@ -762,15 +753,58 @@ function isMigrationInput(filePath: string): boolean {
   );
 }
 
-function isI18nSourceFile(filePath: string): boolean {
-  if (filePath.startsWith('src/frontend/i18n/')) return true;
-  if (filePath === 'src/shared/utils/languages.ts') return true;
-  if (filePath.startsWith('scripts/i18n')) return true;
+type SourceRule = (file: string) => 'full' | 'file' | undefined;
+
+const i18nScope: SourceRule = (file) => {
+  if (
+    file.startsWith('src/frontend/i18n/') ||
+    file === 'src/shared/utils/languages.ts' ||
+    file.startsWith('scripts/i18n')
+  )
+    return 'full';
+  if (
+    file.startsWith('src/') &&
+    TSX_OR_TS_RE.test(file) &&
+    !isTestPath(file) &&
+    !/\/(?:i18n|node_modules)\//.test(file) &&
+    !/\.(stories|d)\.tsx?$/.test(file)
+  )
+    return 'file';
+};
+
+const uiScope: SourceRule = (file) => {
+  if (file === 'docs/references/ui-capabilities.md' || file === 'packages/ui/package.json')
+    return 'full';
+  if (!TSX_OR_TS_RE.test(file) || isTestPath(file)) return;
+  if (file.startsWith('src/')) return 'file';
+  if (!file.startsWith('packages/ui/src/')) return;
+  // Public exports and platform adapter families affect other files and the capabilities reference.
+  if (
+    file.startsWith('packages/ui/src/scripts/') ||
+    /^packages\/ui\/src\/[^/]+$/.test(file) ||
+    /(?:\/index|\.(?:ios|android|types))\.tsx?$/.test(file)
+  )
+    return 'full';
+  return 'file';
+};
+
+const themeScope: SourceRule = (file) => {
+  if (file.startsWith('packages/design-tokens/') || file === 'src/frontend/styles/global.css')
+    return 'full';
+  if (
+    TSX_OR_TS_RE.test(file) &&
+    (file.startsWith('src/') ||
+      file.startsWith('packages/ui/src/') ||
+      file.startsWith('packages/ui/stories/'))
+  )
+    return 'file';
+};
+
+function fullSourceCheck(file: string) {
   return (
-    filePath.startsWith('src/') &&
-    TSX_OR_TS_RE.test(filePath) &&
-    !isTestPath(filePath) &&
-    !/\.(stories|d)\.tsx?$/.test(filePath)
+    GLOBAL_BOTH_FULL_FILES.has(file) ||
+    file === 'tsconfig.json' ||
+    file === 'scripts/changedChecks.ts'
   );
 }
 
@@ -1009,6 +1043,8 @@ export function planChangedChecks(
 
   // Specialized checks
   const hasDeletedFile = changedFiles.some((file) => !file.exists);
+  const needsSourceCheck = (rule: SourceRule) =>
+    forcedFull || paths.some((file) => fullSourceCheck(file) || rule(file));
   const specialized = {
     actionlint:
       forcedFull ||
@@ -1025,29 +1061,11 @@ export function planChangedChecks(
       ),
     migrations:
       forcedFull || paths.some((p) => isMigrationInput(p) || p === 'scripts/checkMigrations.ts'),
-    i18n: forcedFull || paths.some((p) => isI18nSourceFile(p)),
-    uiBoundaries:
-      forcedFull ||
-      paths.some(
-        (p) =>
-          p === 'docs/references/ui-capabilities.md' ||
-          p.startsWith('packages/ui/') ||
-          (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
-      ),
+    i18n: needsSourceCheck(i18nScope),
+    uiBoundaries: needsSourceCheck(uiScope),
     aiRuntimeBoundaries: forcedFull || paths.some((p) => p.startsWith('packages/ai-runtime/')),
     designTokens: forcedFull || paths.some((p) => p.startsWith('packages/design-tokens/')),
-    appTheme:
-      forcedFull ||
-      paths.some(
-        (p) =>
-          p.startsWith('packages/design-tokens/') ||
-          p === 'src/frontend/styles/global.css' ||
-          p === 'pnpm-workspace.yaml' ||
-          (TSX_OR_TS_RE.test(p) &&
-            (p.startsWith('src/') ||
-              p.startsWith('packages/ui/src/') ||
-              p.startsWith('packages/ui/stories/'))),
-      ),
+    appTheme: needsSourceCheck(themeScope),
     icons:
       forcedFull ||
       paths.some(
@@ -1297,6 +1315,18 @@ export function buildExecutionCommands(
     });
   }
 
+  // No arguments requests the complete check. Git reports a rename as deletion plus addition.
+  const sourceArgs = (scope: SourceRule) => {
+    if (plan.mode === 'full') return [];
+    const files: string[] = [];
+    for (const file of plan.changedFiles) {
+      const selected = scope(file.path);
+      if (fullSourceCheck(file.path) || selected === 'full' || (selected && !file.exists))
+        return [];
+      if (selected) files.push(file.path);
+    }
+    return files;
+  };
   const { specialized } = plan;
   if (specialized.organization) {
     lintCommands.push({
@@ -1313,13 +1343,17 @@ export function buildExecutionCommands(
     });
   }
   if (specialized.i18n) {
-    lintCommands.push({ label: 'Translation check', command: 'pnpm', args: ['i18n:check'] });
+    lintCommands.push({
+      label: 'Translation check',
+      command: 'pnpm',
+      args: ['i18n:check', ...sourceArgs(i18nScope)],
+    });
   }
   if (specialized.uiBoundaries) {
     lintCommands.push({
       label: 'UI boundary check',
       command: 'pnpm',
-      args: ['ui:check-boundaries'],
+      args: ['ui:check-boundaries', ...sourceArgs(uiScope)],
     });
   }
   if (specialized.aiRuntimeBoundaries) {
@@ -1347,7 +1381,12 @@ export function buildExecutionCommands(
       lintCommands.push({
         label: 'App theme check',
         command: 'pnpm',
-        args: ['exec', 'tsx', 'packages/design-tokens/scripts/check-app-theme.ts'],
+        args: [
+          'exec',
+          'tsx',
+          'packages/design-tokens/scripts/check-app-theme.ts',
+          ...sourceArgs(themeScope),
+        ],
       });
     }
     if (specialized.icons) {

@@ -241,13 +241,13 @@ async function readPublicUiImports(): Promise<Set<string>> {
   );
 }
 
-async function checkAppImports() {
+async function checkAppImports(targets?: string[]) {
   const publicUiImports = await readPublicUiImports();
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
 
-  for (const file of await listTypeScriptFiles(appSourceRoot)) {
-    const relativePath = path.relative(repoRoot, file);
+  for (const file of targets ?? (await listTypeScriptFiles(appSourceRoot))) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
     if (isTestFile(relativePath)) continue;
 
     const source = await readFile(file, 'utf8');
@@ -296,10 +296,12 @@ async function checkAppImports() {
   }
 
   const staleExemptions = Object.entries(platformImportExemptions).flatMap(
-    ([relativePath, imports]) =>
-      Object.keys(imports)
+    ([relativePath, imports]) => {
+      if (targets && !targets.includes(path.join(repoRoot, relativePath))) return [];
+      return Object.keys(imports)
         .filter((specifier) => !usedExemptions.has(`${relativePath}:${specifier}`))
-        .map((specifier) => `${relativePath}: ${specifier}`),
+        .map((specifier) => `${relativePath}: ${specifier}`);
+    },
   );
   if (staleExemptions.length > 0) {
     throw new Error(
@@ -308,8 +310,8 @@ async function checkAppImports() {
   }
 }
 
-async function checkPrivateAdapters() {
-  const files = await listTypeScriptFiles(uiSourceRoot);
+async function checkPrivateAdapters(targets?: string[]) {
+  const files = targets ?? (await listTypeScriptFiles(uiSourceRoot));
   const productionFiles = files.filter((file) => !isTestFile(path.relative(repoRoot, file)));
   const fileSet = new Set(productionFiles);
   const adapterFamilies = new Map<string, string[]>();
@@ -477,9 +479,19 @@ async function checkUiCapabilities() {
 }
 
 async function main() {
-  await checkAppImports();
-  await checkPrivateAdapters();
-  await checkUiCapabilities();
+  const targets = process.argv.slice(2).map((file) => path.resolve(repoRoot, file));
+  if (targets.length) {
+    const app = targets.filter((file) => isInside(file, appSourceRoot));
+    const ui = targets.filter((file) => isInside(file, uiSourceRoot));
+    if (app.length + ui.length !== targets.length)
+      throw new Error('Expected source paths in src or packages/ui/src');
+    if (app.length) await checkAppImports(app);
+    if (ui.length) await checkPrivateAdapters(ui);
+  } else {
+    await checkAppImports();
+    await checkPrivateAdapters();
+    await checkUiCapabilities();
+  }
   process.stdout.write('UI platform boundaries are current.\n');
 }
 

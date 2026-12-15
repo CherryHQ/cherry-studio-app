@@ -82,13 +82,32 @@ function stripComments(source: string): string {
 }
 
 async function main() {
+  const targets = process.argv.slice(2);
+  const files = targets.length
+    ? targets.map((file) => path.resolve(repoRoot, file))
+    : (
+        await Promise.all(
+          themeConsumerRoots.map((root) => listTypeScriptFiles(path.join(repoRoot, root))),
+        )
+      ).flat();
   const retiredViolations: string[] = [];
-  for (const root of themeConsumerRoots) {
-    for (const file of await listTypeScriptFiles(path.join(repoRoot, root))) {
-      const source = await readFile(file, 'utf8');
-      if (forbiddenPatterns.some((pattern) => pattern.test(source))) {
-        retiredViolations.push(path.relative(repoRoot, file));
-      }
+  const literalViolations: string[] = [];
+  const usedExemptions = new Set<string>();
+  for (const file of files) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
+    const source = await readFile(file, 'utf8');
+    if (forbiddenPatterns.some((pattern) => pattern.test(source)))
+      retiredViolations.push(relativePath);
+    if (
+      isTestFile(relativePath) ||
+      !colorLiteralRoots.some((root) => relativePath.startsWith(root + '/'))
+    )
+      continue;
+    if (!colorLiteralPattern.test(stripComments(source))) continue;
+    if (relativePath in colorLiteralAllowlist) {
+      usedExemptions.add(relativePath);
+    } else {
+      literalViolations.push(relativePath);
     }
   }
   if (retiredViolations.length > 0) {
@@ -96,29 +115,14 @@ async function main() {
       `[design-tokens] app source uses retired theme utilities:\n${retiredViolations.join('\n')}`,
     );
   }
-
-  const literalViolations: string[] = [];
-  const usedExemptions = new Set<string>();
-  for (const root of colorLiteralRoots) {
-    for (const file of await listTypeScriptFiles(path.join(repoRoot, root))) {
-      const relativePath = path.relative(repoRoot, file);
-      if (isTestFile(relativePath)) continue;
-      const source = stripComments(await readFile(file, 'utf8'));
-      if (!colorLiteralPattern.test(source)) continue;
-      if (relativePath in colorLiteralAllowlist) {
-        usedExemptions.add(relativePath);
-      } else {
-        literalViolations.push(relativePath);
-      }
-    }
-  }
   if (literalViolations.length > 0) {
     throw new Error(
       `[design-tokens] colour literals outside the token contract (fix, or register a DESIGN.md exemption in check-app-theme.ts):\n${literalViolations.join('\n')}`,
     );
   }
   const staleExemptions = Object.keys(colorLiteralAllowlist).filter(
-    (file) => !usedExemptions.has(file),
+    (file) =>
+      (!targets.length || files.includes(path.join(repoRoot, file))) && !usedExemptions.has(file),
   );
   if (staleExemptions.length > 0) {
     throw new Error(

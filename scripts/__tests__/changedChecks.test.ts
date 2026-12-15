@@ -509,6 +509,39 @@ describe('planChangedChecks', () => {
     expect(formatPlan.lint.mode).toBe('skip');
   });
 
+  it('passes only applicable source files to each specialized check', () => {
+    const app = 'src/backend/data/db/backupDatabase.ts';
+    const ui = 'packages/ui/src/components/button/button.tsx';
+    const story = 'packages/ui/stories/components/button.stories.tsx';
+    const test = 'src/backend/data/db/__tests__/backupDatabase.test.ts';
+    const plan = planChangedChecks([app, ui, story, test].map((path) => ({ path, exists: true })));
+    expect(buildExecutionCommands(plan).lint.map((step) => step.args)).toEqual(
+      expect.arrayContaining([
+        ['i18n:check', app],
+        ['ui:check-boundaries', ui, app],
+        ['exec', 'tsx', 'packages/design-tokens/scripts/check-app-theme.ts', ui, story, test, app],
+      ]),
+    );
+  });
+
+  it.each([
+    ['src/frontend/i18n/locales/en-US.json', 'i18n:check'],
+    ['scripts/i18nCatalog.ts', 'i18n:check'],
+    ['packages/ui/src/components/index.ts', 'ui:check-boundaries'],
+    ['packages/ui/src/components/x/x-control.ios.tsx', 'ui:check-boundaries'],
+    ['packages/ui/package.json', 'ui:check-boundaries'],
+    ['src/frontend/styles/global.css', 'packages/design-tokens/scripts/check-app-theme.ts'],
+  ])('keeps the full scan for %s even with a changed source', (input, check) => {
+    const plan = planChangedChecks(
+      [input, 'src/backend/example.ts'].map((path) => ({ path, exists: true })),
+    );
+    expect(
+      buildExecutionCommands(plan)
+        .lint.find(({ args }) => args.includes(check))
+        ?.args.at(-1),
+    ).toBe(check);
+  });
+
   it('rechecks feature selectors when theme modes change', () => {
     const plan = planChangedChecks([
       { path: 'src/shared/data/preference/preferenceTypes.ts', exists: true },
@@ -548,11 +581,19 @@ describe('planChangedChecks', () => {
       { path: 'src/frontend/utils/removed.ts', exists: false },
       { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
       { path: '.rnstorybook/storybook.requires.ts', exists: true },
-      { path: 'packages/remote-protocol/foo.ts', exists: true },
+      { path: 'packages/universal/src/example.ts', exists: true },
     ]);
 
-    expect(plan.lint.oxlintFiles).toEqual(['packages/remote-protocol/foo.ts']);
-    expect(plan.format.files).toEqual([]);
+    expect(plan.lint.oxlintFiles).toEqual(['packages/universal/src/example.ts']);
+    expect(plan.format.files).toEqual(['packages/universal/src/example.ts']);
+    const commands = buildExecutionCommands(plan).lint.map((step) => step.args);
+    expect(commands).toEqual(
+      expect.arrayContaining([
+        ['i18n:check'],
+        ['ui:check-boundaries'],
+        ['exec', 'tsx', 'packages/design-tokens/scripts/check-app-theme.ts'],
+      ]),
+    );
     expect(plan.specialized.docsLinks).toBe(true);
     expect(plan.typecheck.app).toBe(true);
 
