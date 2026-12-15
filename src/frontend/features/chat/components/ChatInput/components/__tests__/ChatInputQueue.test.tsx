@@ -72,7 +72,6 @@ jest.mock('../../../../quotes/ChatQuoteContext', () => ({
     getFields: () => mockQuoteFields,
     restoreQuote: mockRestoreQuote,
   }),
-  useChatQuoteState: () => ({ fields: mockQuoteFields, isBusy: false }),
 }));
 const mockQueueListeners = new Set<() => void>();
 jest.mock('../../../../runtime', () => ({
