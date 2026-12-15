@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 
 import { packageRoot } from './css-contract';
 
