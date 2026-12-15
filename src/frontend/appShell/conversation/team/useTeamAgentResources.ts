@@ -7,10 +7,11 @@ import {
   useState,
 } from 'react';
 
-import type {
-  TeamAgentDetail,
-  TeamAgentModule,
-  TeamSubmission,
+import {
+  stripRestoredTeamDraft,
+  type TeamAgentDetail,
+  type TeamAgentModule,
+  type TeamSubmission,
 } from '@/shared/contracts/teamAgent';
 
 /** Refreshes the Team Agent directory when the active enterprise context changes. */
@@ -79,19 +80,6 @@ export function useTeamAgentDetail(
   };
 }
 
-function stripRestoredDraft(current: string, input: string): string {
-  const expected = input.trim();
-  if (!expected) return current;
-  if (current.trim() === expected) return '';
-  if (current.startsWith(`${input}\n`)) return current.slice(input.length + 1);
-  if (current.startsWith(`${expected}\n`)) return current.slice(expected.length + 1);
-  const newline = current.indexOf('\n');
-  if (newline >= 0 && current.slice(0, newline).trim() === expected) {
-    return current.slice(newline + 1);
-  }
-  return current;
-}
-
 /** Synchronizes the in-memory Team draft buffer and tracks mount lifetime for submissions. */
 export function useTeamComposerDraft({
   module,
@@ -145,7 +133,7 @@ export function useTeamComposerDraft({
       const alreadySynced = draftSyncedFromModule.current;
       draftSyncedFromModule.current = false;
       if (!alreadySynced) {
-        setDraft((current) => stripRestoredDraft(current, accepted.input));
+        setDraft((current) => stripRestoredTeamDraft(current, accepted.input));
       }
     }
   }, [accepted, hasUnknown, setDraft]);
