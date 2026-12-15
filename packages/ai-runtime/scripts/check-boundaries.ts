@@ -3,7 +3,7 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 
 const DEFAULT_PACKAGE_ROOT = path.resolve(__dirname, '..');
 const FORBIDDEN_PREFIXES = ['@/', '@shared', '@logger'] as const;

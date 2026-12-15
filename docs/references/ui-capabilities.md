@@ -51,7 +51,7 @@ imports here remain available alongside the dedicated entry points below.
 | Overlay host and navigation | `Portal`, `OverlayNavigationProvider`, `useOverlayNavigation` |
 | Transient outcome or undo feedback | `Toast`, `useToast` |
 | Scroll and tap arbitration | `ScrollInteractionBoundary` |
-| Scroll edge fades and blur (also in Materials) | `ScrollShadow`, `ProgressiveBlur` |
+| Scroll edge fades and blur (also in Materials) | `ScrollShadow`, `ProgressiveBlur`, `useProgressiveBlurRescan` |
 | Return-to-bottom action and layout size | `ScrollToBottomButton`, `scrollToBottomButtonSize` |
 | Expandable content (unmounts when closed) and chevron | `DisclosureContent`, `DisclosureChevron` |
 | Inline anchor drawer (keeps subtree state mounted while closed) with optional bounce pulse | `AnchoredDrawer` |
@@ -124,6 +124,7 @@ imports here remain available alongside the dedicated entry points below.
 | Frame a scanner, display a selectable verification code and summarize step progress | `Verification` |
 | Display an offer with optional consent, an order summary and comparative usage | `Offer`, `Order`, `Usage` |
 | Render nonnegative series, including stacks, gaps and controlled selection | `BarChart` |
+| Show the trend of one ordered series with accessible values | `LineChart` |
 | Present coordinated trends, composition, ranked shares, sample metrics and selectable measurements | `Analytics` |
 | Docked query and paginated search results | `SearchPanel` |
 | Identity rows with a separate secondary action, reordering or locked selection | `IdentityList` |
@@ -174,7 +175,7 @@ custom gradients. CherryUI owns glass availability, material rendering, and fall
 | Use case | Public exports |
 | --- | --- |
 | Token-backed surface with optional iOS glass | `Surface` |
-| Progressive edge blur and scroll shadows | `ProgressiveBlur`, `ScrollShadow` |
+| Progressive edge blur and scroll shadows | `ProgressiveBlur`, `useProgressiveBlurRescan`, `ScrollShadow` |
 | Directional fade or explicit gradient stops, with touches passing through by default | `EdgeScrim` |
 | Backdrop blur and the Android target that wraps the sampled content | `BlurBackdrop`, `BlurTargetView` |
 | Check both system support and effect API availability | `supportsLiquidGlass` |

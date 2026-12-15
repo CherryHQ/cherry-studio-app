@@ -2,16 +2,15 @@ import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useUniwind } from 'uniwind';
 
 import { drawerMetrics, resolveSidebarHeaderTop } from '../../layout/drawer-metrics';
 import { EdgeGuard } from '../../materials/edge-guard';
-import { getSidebarSurface } from '../../materials/sidebar-surface';
-import { useThemeColor } from '../../utils/use-theme-color';
+import { ProgressiveBlur } from '../progressive-blur';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
-import { ScrollShadow } from '../scroll-shadow';
 import { DrawerBranchScrollView, type RenderDrawerViewport } from './branch-viewport';
 import { useDockMetrics } from './use-dock-metrics';
+
+const DRAWER_HEADER_FADE_TAIL = 22;
 
 function useHeader(headerHeight: number) {
   const { top, left } = useSafeAreaInsets();
@@ -31,20 +30,40 @@ export function DrawerHeader({
   children: ReactNode;
 }) {
   const { rowTop, left, headerInset } = useHeader(headerHeight);
+  const rowBottom = rowTop + drawerMetrics.headerRowHeight;
+  const backdropHeight = headerInset + DRAWER_HEADER_FADE_TAIL;
+  const solidFraction =
+    backdropHeight > 0 ? Math.min(0.72, Math.max(0.46, (rowBottom - 4) / backdropHeight)) : 0.62;
   return (
     <View className="absolute top-0 right-0 left-0" pointerEvents="box-none">
-      {/* Match the body's top inset so the first resting row stays outside the fade. */}
-      <EdgeGuard.Sidebar edge="top" height={headerInset} fadeHeight={drawerMetrics.headerGapY} />
-      <View
-        className="absolute right-0 left-0 flex-row items-center gap-2 px-5"
+      <View pointerEvents="none" style={{ height: backdropHeight }}>
+        <ProgressiveBlur
+          edge="top"
+          solidFraction={solidFraction}
+          surface="sidebar"
+          testID="sidebar-header-blur"
+          tintStrength="regular"
+        />
+      </View>
+      <ProgressiveBlur.EdgeContainer
+        edge="top"
+        effectStyle="soft"
         style={{
           height: drawerMetrics.headerRowHeight,
-          paddingLeft: 20 + left,
+          left: 0,
+          position: 'absolute',
+          right: 0,
           top: rowTop,
         }}
+        testID="sidebar-header-edge-container"
       >
-        {children}
-      </View>
+        <View
+          className="flex-1 flex-row items-center gap-2 px-5"
+          style={{ paddingLeft: 20 + left }}
+        >
+          {children}
+        </View>
+      </ProgressiveBlur.EdgeContainer>
     </View>
   );
 }
@@ -63,15 +82,13 @@ export function DrawerBody({
 }) {
   const insets = useSafeAreaInsets();
   const { headerInset } = useHeader(headerHeight);
-  const { theme } = useUniwind();
-  const backgroundColor = useThemeColor(getSidebarSurface(theme).token);
   const { bottomPadding: dockBottomPadding } = useDockMetrics();
   const bodyBottomPadding =
     dockHeight === undefined
       ? insets.bottom + 12
       : dockBottomPadding + dockHeight + drawerMetrics.headerGapY;
   return (
-    <ScrollShadow className="flex-1" color={backgroundColor} size={headerInset} visibility="top">
+    <ProgressiveBlur.Target className="bg-background dark:bg-sidebar">
       <ScrollInteractionBoundary>
         {(scrollHandlers) =>
           children((header, list) => (
@@ -94,7 +111,7 @@ export function DrawerBody({
           ))
         }
       </ScrollInteractionBoundary>
-    </ScrollShadow>
+    </ProgressiveBlur.Target>
   );
 }
 

@@ -1,10 +1,5 @@
 import * as z from 'zod';
 
-import {
-  DEFAULT_MODEL_CONTEXT_WINDOW,
-  DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
-} from '@/shared/utils/modelTokenLimits';
-
 import type { CloudDistributionChannel } from './cloudDistributionChannel';
 
 export type { CloudDistributionChannel } from './cloudDistributionChannel';
@@ -347,8 +342,8 @@ export const CloudModelSchema = z
       .enum([CLOUD_DEFAULT_CHAT_ENDPOINT, 'openai-chat-completions'])
       .catch(CLOUD_DEFAULT_CHAT_ENDPOINT),
     display_name: z.string().trim().catch(''),
-    context_window: z.number().int().positive().catch(DEFAULT_MODEL_CONTEXT_WINDOW),
-    max_output_tokens: z.number().int().positive().catch(DEFAULT_MODEL_MAX_OUTPUT_TOKENS),
+    context_window: z.number().int().positive().nullable().catch(null),
+    max_output_tokens: z.number().int().positive().nullable().catch(null),
     capabilities: ModelStringListSchema,
     available_features: ModelStringListSchema,
     requires_login: z.boolean().catch(true),

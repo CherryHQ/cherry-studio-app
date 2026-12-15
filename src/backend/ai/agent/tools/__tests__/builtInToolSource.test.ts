@@ -153,6 +153,7 @@ describe('createSystemCapabilitySource', () => {
       'library_list_trash',
       'library_restore_item',
       'read_file',
+      'search_file_content',
       'write_file',
     ]);
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
@@ -272,12 +273,13 @@ describe('createSystemCapabilitySource', () => {
       });
   });
 
-  test('defers file tools without changing their read/mutation approval', async () => {
+  test('offers frequent file tools directly and defers library management with its approval policy', async () => {
     const tools = await resolve({});
     const files = [
       'library_search_files',
       'library_read_file',
       'read_file',
+      'search_file_content',
       'write_file',
       'edit_file',
     ];
@@ -295,8 +297,9 @@ describe('createSystemCapabilitySource', () => {
       expect(tool).toMatchObject({
         approval: 'auto',
         autoApprovalEligible: true,
-        deferred: true,
       });
+      expect(Boolean(tool?.deferred)).toBe(name.startsWith('library_'));
+      if (name === 'search_file_content') expect(tool?.effect).toBe('read');
     }
     for (const [name, approval] of Object.entries(management)) {
       expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
@@ -315,7 +318,7 @@ describe('createSystemCapabilitySource', () => {
     ['builtin', false],
     ['deepseek', false],
   ] as const)(
-    'keeps each deferred reader self-contained for parser %s and image support %s',
+    'keeps each file reader self-contained for parser %s and image support %s',
     async (documentParserMode, acceptsImages) => {
       const tools = await resolve({}, { documentParserMode, acceptsImages });
       for (const name of ['read_file', 'library_read_file']) {
@@ -405,7 +408,9 @@ describe('createSystemCapabilitySource', () => {
       'file-library folder "项目资料"',
     );
     for (const name of ['list_workspace', 'find_workspace_files', 'create_workspace_folder']) {
-      expect(linked.find((tool) => tool.providerName === name)?.deferred).toBe(true);
+      expect(Boolean(linked.find((tool) => tool.providerName === name)?.deferred)).toBe(
+        name !== 'list_workspace',
+      );
     }
 
     folder.mockClear();
@@ -476,6 +481,7 @@ describe('createSystemCapabilitySource', () => {
       'library_list_trash',
       'library_restore_item',
       'read_file',
+      'search_file_content',
       'write_file',
     ]);
 

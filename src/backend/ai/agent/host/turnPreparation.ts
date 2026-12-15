@@ -754,66 +754,74 @@ export async function prepareResolvedTurn(
           signal,
         ),
       );
-    try {
-      const dispatchedDesktopSessions = await raceAbort(
-        dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ?? [],
-        signal,
-      ).catch((error: unknown) => {
-        signal.throwIfAborted();
-        logger.warn('Failed to restore dispatched desktop sessions', error as Error);
-        return [];
-      });
-      systemTools = await raceAbort(
-        dependencies.systemCapabilities.getTools({
-          sessionId: parsed.sessionId,
-          workspaceFolderId: session.workspaceFolderId ?? null,
-          agentId: agent.id,
-          askUser: dependencies.askUser,
-          model: agent.model,
-          acceptsImages: modelPreflight.inputModalities.includes('image'),
-          resources,
-          dispatchedDesktopSessions,
-          documentParserMode,
-          resolveUsageAttribution: usageAttribution.resolve,
-        }),
-        signal,
-      );
-    } catch (error) {
-      signal.throwIfAborted();
-      systemCapabilitiesAll = true;
-      logger.warn('Failed to resolve system capabilities; continuing without them', error as Error);
-    }
-    try {
-      // The turn signal reaches live MCP discovery so cancelling the send
-      // stops the network request rather than only abandoning its result.
-      const configured = await raceAbort(
-        dependencies.runtimeTools.resolve(
-          agent.id,
-          (warning) => {
-            if (!signal.aborted) toolDiscoveryWarnings.push(warning);
-          },
+    const resolveSystemTools = async () => {
+      try {
+        const dispatchedDesktopSessions = await raceAbort(
+          dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ?? [],
           signal,
-          session.workspaceFolderId ?? null,
-        ),
-        signal,
-      );
-      configuredTools = configured.tools;
-      mcpNamespaces = configured.mcpNamespaces ?? [];
-      for (const serverId of configured.unavailableServerIds ?? []) {
-        failedMcpServerIds.add(serverId);
+        ).catch((error: unknown) => {
+          signal.throwIfAborted();
+          logger.warn('Failed to restore dispatched desktop sessions', error as Error);
+          return [];
+        });
+        systemTools = await raceAbort(
+          dependencies.systemCapabilities.getTools({
+            sessionId: parsed.sessionId,
+            workspaceFolderId: session.workspaceFolderId ?? null,
+            agentId: agent.id,
+            askUser: dependencies.askUser,
+            model: agent.model,
+            acceptsImages: modelPreflight.inputModalities.includes('image'),
+            resources,
+            dispatchedDesktopSessions,
+            documentParserMode,
+            resolveUsageAttribution: usageAttribution.resolve,
+          }),
+          signal,
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        systemCapabilitiesAll = true;
+        logger.warn(
+          'Failed to resolve system capabilities; continuing without them',
+          error as Error,
+        );
       }
-      if (canUseSkills) pluginGuides = configured.pluginGuides;
-    } catch (error) {
-      signal.throwIfAborted();
-      if (!scope.recovering) {
-        fail('EXECUTION_UNAVAILABLE', 'The configured Agent tools are unavailable.');
+    };
+    const resolveConfiguredTools = async () => {
+      try {
+        // The turn signal reaches live MCP discovery so cancelling the send
+        // stops the network request rather than only abandoning its result.
+        const configured = await raceAbort(
+          dependencies.runtimeTools.resolve(
+            agent.id,
+            (warning) => {
+              if (!signal.aborted) toolDiscoveryWarnings.push(warning);
+            },
+            signal,
+            session.workspaceFolderId ?? null,
+          ),
+          signal,
+        );
+        configuredTools = configured.tools;
+        mcpNamespaces = configured.mcpNamespaces ?? [];
+        for (const serverId of configured.unavailableServerIds ?? []) {
+          failedMcpServerIds.add(serverId);
+        }
+        if (canUseSkills) pluginGuides = configured.pluginGuides;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!scope.recovering) {
+          fail('EXECUTION_UNAVAILABLE', 'The configured Agent tools are unavailable.');
+        }
+        mcpCapabilitiesAll = true;
+        logger.warn(
+          'Failed to resolve configured Agent tools during recovery; continuing without them',
+          error as Error,
+        );
       }
-      mcpCapabilitiesAll = true;
-      logger.warn(
-        'Failed to resolve configured Agent tools during recovery; continuing without them',
-        error as Error,
-      );
-    }
+    };
+    await Promise.all([resolveSystemTools(), resolveConfiguredTools()]);
   }
   if (canUseSkills) {
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);

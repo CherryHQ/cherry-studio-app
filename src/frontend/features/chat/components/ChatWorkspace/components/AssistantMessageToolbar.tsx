@@ -105,7 +105,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   }
 
   const copy = (notifySuccess?: true) =>
-    copyAssistantMessage({
+    void copyAssistantMessage({
       messageId: message.id,
       text: copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources),
       ...(notifySuccess ? { notifySuccess } : {}),

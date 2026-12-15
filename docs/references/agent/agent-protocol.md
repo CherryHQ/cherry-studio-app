@@ -1057,3 +1057,10 @@ signal (`ToolPark` / `UserQuestionAnswerSignal`) across process restarts until a
 while in-turn confirmation flows such as `adapt_skill` use Host memory-only waiters (resetting under
 ordinary interrupted-tool reconciliation after restart); both paths enforce the same single-pending-
 question limit across the conversation.
+
+Local questions may include a `control` with `selection: "single"`, empty `options` and no
+`textChanges`. An `integer` or `slider` needs integer bounds `0 <= min < max <= 1000000`.
+A `switch` represents a boolean preference. The existing answer stores canonical decimal digits
+or `"true"` / `"false"` in `text`, with no selected IDs. Skipping clears the text. Merely viewing
+a control leaves it unanswered. Next or Submit confirms its displayed value. The same validator
+checks live responses, resumed tool calls and history. These controls grant no execution rights.

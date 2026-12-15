@@ -79,6 +79,7 @@ describe('writeFileTool', () => {
   });
 
   test.each([
+    ['svg', 'image/svg+xml'],
     ['csv', 'text/csv'],
     ['html', 'text/html'],
     ['json', 'application/json'],
@@ -192,6 +193,7 @@ describe('writeFileTool', () => {
       type: 'object',
       properties: {
         content: expect.objectContaining({ type: 'string' }),
+        mode: expect.objectContaining({ enum: ['create', 'overwrite', 'append'] }),
         filename: expect.objectContaining({ type: 'string' }),
         base_file_entry_id: expect.objectContaining({ type: 'string' }),
         base_revision: expect.objectContaining({ type: 'integer' }),

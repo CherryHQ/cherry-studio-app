@@ -3,6 +3,7 @@ import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
+import { INLINE_SCROLL_INSETS } from '../../layout/spacing';
 import { TactilePressable } from '../tactile-pressable';
 
 type CardPreviewProps = {
@@ -94,9 +95,11 @@ export function CardPreview({
       {expanded ? (
         <ScrollView
           className="min-h-0 max-h-56 shrink"
-          contentContainerClassName={isBlocks ? 'gap-3 px-3 pb-3' : 'gap-3 pt-1'}
+          contentContainerClassName={isBlocks ? 'gap-3 pb-3' : 'gap-3 pt-1'}
+          contentContainerStyle={INLINE_SCROLL_INSETS.content}
           nestedScrollEnabled
           showsVerticalScrollIndicator
+          style={isBlocks ? undefined : INLINE_SCROLL_INSETS.viewport}
           testID="interaction-dock-inline-detail"
         >
           {detail.render()}

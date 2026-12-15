@@ -281,28 +281,109 @@ test('does not resolve credentials for a pre-aborted request', async () => {
   expect(resolveModel).not.toHaveBeenCalled();
 });
 
+test.each([undefined, 512, 65_536, 131_072])(
+  'forwards only explicit maxOutputTokens (%s) without fabricating a default cap',
+  async (explicit) => {
+    const { dependencies, request, resolution, streamFn, source, message } = setup();
+    resolution.model.maxTokens = 1_048_576;
+    resolution.model.contextWindow = 1_048_576;
+    source.push({ type: 'done', reason: 'stop', message: message('OK') });
+    await generatePiText(dependencies, {
+      ...request,
+      options: { ...request.options, maxOutputTokens: explicit },
+    });
+    const sentOptions = streamFn.mock.calls[0]?.[2];
+    if (explicit === undefined) {
+      expect(sentOptions).not.toHaveProperty('maxTokens');
+    } else {
+      expect(sentOptions).toEqual(expect.objectContaining({ maxTokens: explicit }));
+    }
+  },
+);
+
 test.each([
-  [1_048_576, undefined, 65_536],
-  [1_048_576, 512, 512],
-  [1_048_576, 65_536, 65_536],
-  [1_048_576, 131_072, 131_072],
-  [1_048_576, 2_000_000, 1_048_576],
-  [64_000, undefined, 64_000],
-])('reserves text output for ceiling %i and explicit %s', async (ceiling, explicit, expected) => {
-  const { dependencies, request, resolution, streamFn, source, message } = setup();
-  resolution.model.maxTokens = ceiling;
-  resolution.model.contextWindow = 1_048_576;
-  source.push({ type: 'done', reason: 'stop', message: message('OK') });
-  await generatePiText(dependencies, {
-    ...request,
-    options: { ...request.options, maxOutputTokens: explicit },
-  });
-  expect(streamFn).toHaveBeenCalledWith(
-    resolution.model,
-    expect.anything(),
-    expect.objectContaining({ maxTokens: expected }),
-  );
-});
+  {
+    name: 'omits wire max_tokens when output capability is unknown and caller leaves it unset',
+    outputLimits: {
+      configuredContextWindow: undefined,
+      contextWindowSource: 'unknown' as const,
+      configuredMaxOutputTokens: undefined,
+      maxOutputTokensSource: 'unknown' as const,
+      isOpenRouter: false,
+    },
+    explicit: undefined,
+    expectedWireMaxTokens: undefined,
+  },
+  {
+    name: 'applies window-sized 65536 reservation when model limit equals context window',
+    outputLimits: {
+      configuredContextWindow: 1_048_576,
+      contextWindowSource: 'catalog' as const,
+      configuredMaxOutputTokens: 1_048_576,
+      maxOutputTokensSource: 'catalog' as const,
+      isOpenRouter: false,
+    },
+    explicit: undefined,
+    expectedWireMaxTokens: 65_536,
+  },
+  {
+    name: 'clamps explicit request above known capability to the known ceiling',
+    outputLimits: {
+      configuredContextWindow: 1_048_576,
+      contextWindowSource: 'catalog' as const,
+      configuredMaxOutputTokens: 64_000,
+      maxOutputTokensSource: 'catalog' as const,
+      isOpenRouter: false,
+    },
+    explicit: 131_072,
+    expectedWireMaxTokens: 64_000,
+  },
+])(
+  'delegates wire output cap policy to bindPiStream: $name',
+  async ({ outputLimits, explicit, expectedWireMaxTokens }) => {
+    const { dependencies, request, resolveModel, resolution } = setup();
+    const model = {
+      ...resolution.model,
+      api: 'openai-completions' as const,
+      contextWindow: outputLimits.configuredContextWindow ?? 128_000,
+      maxTokens: outputLimits.configuredMaxOutputTokens ?? 8_192,
+    };
+    const fetch = jest.fn(
+      async (_input: unknown, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const streamFn = await bindPiStream(
+      {
+        ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS),
+        loadStreamSimple: async () =>
+          jest.requireActual('@earendil-works/pi-ai/api/openai-completions').streamSimple,
+      },
+      {
+        shouldStream: false,
+        apiKey: 'key',
+        fetch,
+        headers: {},
+        maxRetries: 0,
+        outputLimits,
+      },
+    );
+    resolveModel.mockResolvedValue({ ...resolution, model, streamFn, shouldStream: false });
+    await expect(
+      generatePiText(dependencies, {
+        ...request,
+        options: { ...request.options, maxOutputTokens: explicit },
+      }),
+    ).resolves.toEqual({ text: 'OK', finishReason: 'stop' });
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(body.max_completion_tokens ?? body.max_tokens).toBe(expectedWireMaxTokens);
+  },
+);
 
 test('generates title text in finite mode with one text publication and one usage record', async () => {
   const { dependencies, request, resolveModel, resolution } = setup();

@@ -63,7 +63,8 @@ import { BackupError } from '@/shared/contracts/backup';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
-import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
+import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
+import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { PluginTextReference } from '@/shared/data/types/plugin';
 import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
@@ -2075,8 +2076,9 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private configuration(plan: TurnPlan): RuntimeConversationSeed['configuration'] {
+    const kind = plan.imageGeneration ? 'image' : 'language';
     return {
-      kind: plan.imageGeneration ? 'image' : 'language',
+      kind,
       model: plan.agent.model,
       options: plan.agent.options,
       tools: plan.imageGeneration
@@ -2092,6 +2094,7 @@ export class DurableAgentHost implements AgentProtocol {
           ? [...buildInitialSkillInstructions(plan.skills), ...plan.workflowInstructions]
           : [],
       instructions: buildAgentSystemPrompt({
+        kind,
         agentInstructions: plan.agent.instructions,
         mode: plan.agent.mode,
         appLanguage: this.ports.appLanguage(),
@@ -3028,8 +3031,20 @@ export class DurableAgentHost implements AgentProtocol {
     this.admittedArtifactFiles.delete(key);
   }
 
-  private async writeInOrder<T>(key: string, signal: AbortSignal, write: () => Promise<T>) {
-    const previous = this.workspaceWrites.get(key) ?? Promise.resolve();
+  private async writeInOrder<T>(
+    { scope, resources }: WriteTarget,
+    signal: AbortSignal,
+    write: () => Promise<T>,
+  ) {
+    // A structural write waits for all active resources and becomes a barrier for future ones.
+    const keys = resources.length ? resources.map((resource) => scope + ':' + resource) : [scope];
+    const previous = Promise.all(
+      resources.length
+        ? [scope, ...keys].map((key) => this.workspaceWrites.get(key))
+        : [...this.workspaceWrites].flatMap(([key, tail]) =>
+            key === scope || key.startsWith(scope + ':') ? [tail] : [],
+          ),
+    );
     const result = previous.then(() => {
       signal.throwIfAborted();
       return write();
@@ -3038,11 +3053,12 @@ export class DurableAgentHost implements AgentProtocol {
       () => {},
       () => {},
     );
-    this.workspaceWrites.set(key, settled);
+    for (const key of keys) this.workspaceWrites.set(key, settled);
     try {
       return await result;
     } finally {
-      if (this.workspaceWrites.get(key) === settled) this.workspaceWrites.delete(key);
+      for (const key of keys)
+        if (this.workspaceWrites.get(key) === settled) this.workspaceWrites.delete(key);
     }
   }
 
@@ -3179,14 +3195,10 @@ export class DurableAgentHost implements AgentProtocol {
         );
         try {
           // Nested Code Mode calls acquire their own slot. Never hold a slot while waiting for them.
-          const output =
-            !call.run &&
-            this.subagents &&
-            (tool.effect === 'write' || (tool.ref.source === 'mcp' && tool.effect !== 'read'))
-              ? await this.writeInOrder(plan.workspaceFolderId ?? plan.agent.id, call.signal, () =>
-                  tool.execute(call),
-                )
-              : await tool.execute(call);
+          const target = !call.run && resolveWriteTarget(plan, tool, call.input);
+          const output = target
+            ? await this.writeInOrder(target, call.signal, () => tool.execute(call))
+            : await tool.execute(call);
           if (span) {
             const diagnostic = toolResultDiagnostics(tool.ref, output);
             span.end(diagnostic.status, diagnostic.attributes);
@@ -5189,6 +5201,61 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
     if (b[key] !== undefined) rightKeys += 1;
   }
   return leftKeys === rightKeys;
+}
+
+type WriteTarget = { scope: string; resources: string[] };
+
+const fileOutputExtensions = new Map([
+  ['write_file', 'txt'],
+  ['create_document', 'docx'],
+  ['edit_document', 'docx'],
+  ['create_workbook', 'xlsx'],
+  ['edit_workbook', 'xlsx'],
+  ['create_presentation', 'pptx'],
+  ['edit_presentation', 'pptx'],
+]);
+
+function resolveWriteTarget(
+  plan: TurnPlan,
+  { ref, effect }: RuntimeTool,
+  input: RuntimeJsonValue,
+): WriteTarget | undefined {
+  if (effect === 'read') return undefined;
+  if (ref.source === 'mcp') return { scope: 'mcp:' + plan.agent.id, resources: [ref.serverId] };
+  if (effect !== 'write') return undefined;
+
+  const scope = plan.workspaceFolderId ?? plan.agent.id;
+  const resources: string[] = [];
+  const id = ref.capabilityId;
+  const independent =
+    id === 'download_file' || id === 'generate_image' || id === 'transcribe_audio';
+  const suffix = fileOutputExtensions.get(id);
+  if (!independent && !suffix && id !== 'edit_file' && id !== 'run_office_script')
+    return { scope, resources };
+
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const path = input.filename ?? input.path ?? (id === 'download_file' ? input.name : undefined);
+    if (typeof path === 'string' && path.trim()) {
+      try {
+        const name = id === 'write_file' ? path.trim().replace(/[\s.]+$/, '') : path.trim();
+        const parts = workspacePathSegments(name);
+        const filename = parts.at(-1);
+        if (filename) {
+          const extension = suffix && !filenameExtension(filename) ? '.' + suffix : '';
+          resources.push('path:' + fileNameKey(parts.join('/') + extension));
+        }
+      } catch {
+        // Invalid paths are serialized conservatively. The tool owns the error response.
+        return { scope, resources: [] };
+      }
+    }
+    if (!independent) {
+      const entry = input.file_entry_id ?? input.base_file_entry_id;
+      if (typeof entry === 'string' && entry) resources.push('entry:' + entry);
+    }
+  }
+  if (independent && !resources.length) return undefined;
+  return { scope, resources };
 }
 
 function sameRef(left: RuntimeToolRef, right: RuntimeToolRef) {

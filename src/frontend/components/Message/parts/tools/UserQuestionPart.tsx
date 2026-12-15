@@ -48,7 +48,9 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
                 ...question.options
                   .filter((option) => answer.selectedOptionIds.includes(option.id))
                   .map((option) => option.label),
-                answer.text,
+                question.control?.kind === 'switch'
+                  ? t(answer.text === 'true' ? 'chat.interactive.on' : 'chat.interactive.off')
+                  : answer.text,
               ]
                 .filter(Boolean)
                 .join('\n')

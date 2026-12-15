@@ -25,7 +25,7 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
 }));
 jest.mock('expo-file-system', () => {
   class Entry {
-    readonly uri: string;
+    uri: string;
     constructor(...parts: (string | { uri: string })[]) {
       this.uri = parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
     }
@@ -49,6 +49,14 @@ jest.mock('expo-file-system', () => {
       if (content === undefined) throw new Error('File does not exist');
       if (destination.exists && !options?.overwrite) throw new Error('Destination already exists');
       await destination.write(content);
+    }
+    async move(destination: Entry, options?: { overwrite?: boolean }) {
+      const content = mockContents.get(this.uri);
+      if (content === undefined) throw new Error('File does not exist');
+      if (destination.exists && !options?.overwrite) throw new Error('Destination already exists');
+      await destination.write(content);
+      this.delete();
+      this.uri = destination.uri;
     }
     get size() {
       return new TextEncoder().encode(mockContents.get(this.uri) ?? '').byteLength;
@@ -302,18 +310,18 @@ test('a queued deletion prevents a later draft edit from changing the recoverabl
 
 test('an admitted draft edit commits matching metadata before the queued deletion', async () => {
   sqlite.prepare("UPDATE file_entry SET provenance = 'generated' WHERE id = ?").run(fileId);
-  const copying = Promise.withResolvers<void>();
-  const finishCopy = Promise.withResolvers<void>();
-  const copy = File.prototype.copy;
-  jest.spyOn(File.prototype, 'copy').mockImplementationOnce(async function (this: File, ...args) {
-    copying.resolve();
-    await finishCopy.promise;
-    await copy.call(this, ...args);
+  const moving = Promise.withResolvers<void>();
+  const finishMove = Promise.withResolvers<void>();
+  const move = File.prototype.move;
+  jest.spyOn(File.prototype, 'move').mockImplementationOnce(async function (this: File, ...args) {
+    moving.resolve();
+    await finishMove.promise;
+    await move.call(this, ...args);
   });
   const editing = rewriteInternalTextEntry(files, { id: fileId, data: 'changed' });
-  await copying.promise;
+  await moving.promise;
   const deleting = runtime.trashFile(fileId);
-  finishCopy.resolve();
+  finishMove.resolve();
   await Promise.all([editing, deleting]);
   await runtime.restore('file', fileId);
   expect(mockContents.get(bytes)).toBe('changed');

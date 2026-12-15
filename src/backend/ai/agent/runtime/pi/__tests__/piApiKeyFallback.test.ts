@@ -106,6 +106,18 @@ describe('Pi API key failover', () => {
   test.each([
     new PiNonStreamingResponseError('invalid_response'),
     new PiNonStreamingUnsupportedError('openai-codex-responses'),
+    {
+      code: 'context_length_exceeded',
+      message: 'Estimated input leaves insufficient room.',
+      status: 400,
+      retryable: false,
+    },
+    {
+      code: 'unsupported_value',
+      message: 'Invalid max_output_tokens (8): must be at least 16.',
+      status: 400,
+      retryable: false,
+    },
   ])('preserves a locally identified terminal failure without rotating keys: %p', async (error) => {
     const terminal = providerErrorEvent(message(), error).error;
     delete terminal.diagnostics!.at(-1)!.details!.retryable;

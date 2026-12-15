@@ -24,6 +24,7 @@ export type {
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
 export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
+export { LineChart, type LineChartProps } from './line-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
@@ -242,11 +243,16 @@ export type {
 } from './option-picker-bottom-sheet';
 export { OverlayNavigationProvider, Portal, useOverlayNavigation } from './portal';
 export type { PortalProps } from './portal';
-export { ProgressiveBlur } from './progressive-blur';
+export { ProgressiveBlur, useProgressiveBlurRescan } from './progressive-blur';
 export type {
-  ProgressiveBlurBand,
   ProgressiveBlurEdge,
+  ProgressiveBlurEdgeContainerProps,
+  ProgressiveBlurEffectStyle,
   ProgressiveBlurProps,
+  ProgressiveBlurScopeProps,
+  ProgressiveBlurSurface,
+  ProgressiveBlurTargetProps,
+  ProgressiveBlurTintStrength,
 } from './progressive-blur';
 export { RadioGroup } from './radio-group';
 export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';

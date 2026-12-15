@@ -13,6 +13,7 @@ import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backe
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import type { OrderRequest } from '@/shared/data/api/schemas/endpointHelpers';
 import type {
@@ -458,6 +459,28 @@ async function assertModelEndpointWrites(
   }
 }
 
+export type ModelLimitSource = 'configured' | 'catalog' | 'unknown';
+
+export type ResolvedModelLimitSources = {
+  contextWindow: ModelLimitSource;
+  maxOutputTokens: ModelLimitSource;
+};
+
+export type ResolvedStoredModel = {
+  model: Model;
+  limitSources: ResolvedModelLimitSources;
+};
+
+function resolveStoredLimitSource(
+  row: UserModelRow,
+  storedValue: number | null,
+  resolvedValue: number | undefined,
+): ModelLimitSource {
+  if (resolvedValue === undefined) return 'unknown';
+  if (row.providerId === CLOUD_PROVIDER_ID) return 'catalog';
+  return storedValue !== null ? 'configured' : 'catalog';
+}
+
 export class ModelService {
   /**
    * Resolved per call rather than injected once, so the instance holds no
@@ -560,6 +583,21 @@ export class ModelService {
       db.select().from(userModelTable).where(eq(userModelTable.id, id)).limit(1),
     );
     return row ? (await this.enrichModels([row]))[0] : null;
+  }
+
+  async getResolvedById(id: string): Promise<ResolvedStoredModel | null> {
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(userModelTable).where(eq(userModelTable.id, id)).limit(1),
+    );
+    if (!row) return null;
+    const model = (await this.enrichModels([row]))[0];
+    return {
+      model,
+      limitSources: {
+        contextWindow: resolveStoredLimitSource(row, row.contextWindow, model.contextWindow),
+        maxOutputTokens: resolveStoredLimitSource(row, row.maxOutputTokens, model.maxOutputTokens),
+      },
+    };
   }
 
   async getByKey(providerId: string, modelId: string): Promise<Model> {

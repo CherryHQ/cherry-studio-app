@@ -132,6 +132,8 @@ jest.mock('@cherrystudio/ui/components', () => {
           createElement(Text, null, title),
         ),
     },
+    Slider: 'Slider',
+    Input: jest.requireActual('react-native').TextInput,
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
         onPress: () => props.onValueChange(!props.value),
@@ -1074,6 +1076,7 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
 });
 
 it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const onComposerHiddenChange = jest.fn();
   const unregisterHideDock = jest.fn();
   const registerHideDock = jest.fn(() => unregisterHideDock);
   const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
@@ -1088,6 +1091,7 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
           <QueryClientProvider client={queryClient}>
             <ConversationInteractionHost
               composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              onComposerHiddenChange={onComposerHiddenChange}
               isSheet={isSheet}
               sessionId={sessionId}
               snapshot={test.snapshot}
@@ -1110,10 +1114,12 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
   test.update({ ...test.snapshot, interactions: pendingInteractions });
   await renderWithNavShell();
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(true);
   expect(registerHideDock).toHaveBeenCalledTimes(1);
   expect(unregisterHideDock).not.toHaveBeenCalled();
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(false);
   expect(unregisterHideDock).toHaveBeenCalledTimes(1);
 
   await act(async () => findByTestID('interaction-dock-expand').props.onPress());
@@ -1343,4 +1349,60 @@ it('defaults an unloaded cached interaction to collapsed and keeps the fallback 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});
+
+it('submits a mixed local control batch through the existing question response', async () => {
+  const test = fixture();
+  const base = { selection: 'single' as const, options: [] };
+  const questions = [
+    {
+      ...base,
+      id: 'days',
+      question: 'Days',
+      control: { kind: 'slider' as const, min: 1, max: 14 },
+    },
+    {
+      ...base,
+      id: 'guests',
+      question: 'Guests',
+      control: { kind: 'integer' as const, min: 1, max: 1000000 },
+    },
+    { ...base, id: 'extras', question: 'Extras', control: { kind: 'switch' as const } },
+  ];
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        id: 'plan',
+        kind: 'question',
+        input: { kind: 'inline', value: { kind: 'user-question', question: { questions } } },
+      },
+    ],
+  });
+  await renderHost(test);
+  const advance = () => findByTestID('user-question-action').props.onPress();
+  act(() => renderer.root.findByType('Slider').props.onValueChange(7));
+  act(advance);
+  const integer = () => renderer.root.findByType(TextInput).props;
+  act(() => integer().onChangeText('10000000'.slice(0, integer().maxLength)));
+  expect(integer().value).toBe('10000000');
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('1000001'));
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('2'));
+  act(advance);
+  act(() => findByTestID('interaction-switch').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => advance());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        { questionId: 'days', text: '7', selectedOptionIds: [], skipped: false },
+        { questionId: 'guests', text: '2', selectedOptionIds: [], skipped: false },
+        { questionId: 'extras', text: 'true', selectedOptionIds: [], skipped: false },
+      ],
+    },
+  });
 });

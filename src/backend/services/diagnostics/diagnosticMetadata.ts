@@ -1,5 +1,7 @@
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
 import {
+  readModelLimitSource,
+  readOutputBudgetSource,
   readPiCompactionDecision,
   readTraceByteCount,
   traceErrorAttributes,
@@ -138,10 +140,14 @@ const TRACE_FIELDS = new Set([
   'plugin.auth.method',
   'plugin.stage',
   'plugin.state',
+  'gen_ai.model.context_window_source',
+  'gen_ai.model.max_output_tokens_source',
   'gen_ai.request.model',
   'gen_ai.request.model_omitted',
   'gen_ai.request.message_roles',
   'gen_ai.request.estimate_source',
+  'gen_ai.request.output_budget_source',
+  'gen_ai.request.output_context_clamped',
   'gen_ai.request.max_tokens_field',
   'gen_ai.request.payload_bytes',
   'gen_ai.provider.id',
@@ -190,6 +196,14 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
     return value === 'automatic' || value === 'user' ? value : undefined;
   if (key === 'gen_ai.request.estimate_source')
     return value === 'pi_estimate' || value === 'pi_usage_and_estimate' ? value : undefined;
+  if (
+    key === 'gen_ai.model.context_window_source' ||
+    key === 'gen_ai.model.max_output_tokens_source'
+  )
+    return readModelLimitSource(value);
+  if (key === 'gen_ai.request.output_budget_source') return readOutputBudgetSource(value);
+  if (key === 'gen_ai.request.output_context_clamped')
+    return typeof value === 'boolean' ? value : undefined;
   if (key === 'gen_ai.request.max_tokens_field')
     return typeof value === 'string' &&
       [

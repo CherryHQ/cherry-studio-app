@@ -3,11 +3,18 @@ import {
   type FileLibraryService,
 } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
+import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { AiContentOperation } from '@/shared/data/types/aiContent';
 import { FileEntryIdSchema, type FileEntry, type FileEntryId } from '@/shared/data/types/file';
+import { aiContentTextType } from '@/shared/utils/aiContentText';
 
-import type { TurnToolResources } from '../resources/managedFileResolver';
+import {
+  managedFileResolver,
+  type ManagedFileResolver,
+  type TurnToolResources,
+} from '../resources/managedFileResolver';
+import { WRITE_FILE_MAX_CONTENT_BYTES } from './writeFileTool';
 
 export type FileToolReference = {
   file_entry_id?: string;
@@ -15,7 +22,13 @@ export type FileToolReference = {
   base_file_entry_id?: string;
   base_revision?: number;
 };
-type TextInput = { data: string; name: string; mediaType: string; baseUpdatedAt?: number };
+type TextInput = {
+  onPreparedText?: (text: string) => void;
+  data: string;
+  name: string;
+  mediaType: string;
+  baseUpdatedAt?: number;
+};
 
 /** One turn captures a folder reference; every operation rechecks its live availability. */
 export class WorkspaceFileAccess {
@@ -29,6 +42,10 @@ export class WorkspaceFileAccess {
       typeof fileContent,
       'createTextEntry' | 'rewriteTextEntry'
     > = fileContent,
+    private readonly files: Pick<
+      ManagedFileResolver,
+      'readAsBytes' | 'resolveAvailable'
+    > = managedFileResolver,
   ) {}
 
   async resolveRead(input: FileToolReference): Promise<FileEntryId> {
@@ -73,11 +90,21 @@ export class WorkspaceFileAccess {
   }
 
   async write(
-    input: TextInput & { path?: string; baseFileEntryId?: string },
+    input: TextInput & {
+      path?: string;
+      baseFileEntryId?: string;
+      mode?: 'create' | 'append' | 'overwrite';
+    },
     signal: AbortSignal,
   ): Promise<FileEntry> {
+    signal.throwIfAborted();
     if (!this.folderId) {
-      if (input.path?.includes('/') || input.baseFileEntryId)
+      if (
+        input.path?.includes('/') ||
+        input.baseFileEntryId ||
+        input.mode === 'overwrite' ||
+        input.mode === 'append'
+      )
         throw DataApiErrorFactory.invalidOperation(
           'write_file',
           'Select a workspace to write by path. Use edit_file to revise a referenced file.',
@@ -94,31 +121,73 @@ export class WorkspaceFileAccess {
       );
     }
     const target = await this.library.resolvePath(this.folderId, input.path ?? input.name);
+    let data = input.data;
+    let mediaType = input.mediaType;
+    const aiOperation = input.mode === 'append' ? 'edit' : 'generate';
+    let onPreparedText: TextInput['onPreparedText'];
     if (target.file) {
-      if (input.baseFileEntryId !== target.file.currentEntryId || input.baseUpdatedAt === undefined)
+      if (
+        input.mode === 'create' ||
+        input.baseFileEntryId !== target.file.currentEntryId ||
+        input.baseUpdatedAt === undefined
+      )
         throw DataApiErrorFactory.conflict(
           'This path already exists. Read it and supply its current base_file_entry_id and base_revision.',
         );
+      if (input.mode === 'append') {
+        const id = FileEntryIdSchema.parse(target.file.currentEntryId);
+        const file = (await this.files.resolveAvailable([id])).get(id);
+        if (!file || file.revision !== input.baseUpdatedAt)
+          throw DataApiErrorFactory.conflict('The file changed. Read it again before appending.');
+        if (file.size > WRITE_FILE_MAX_CONTENT_BYTES)
+          throw DataApiErrorFactory.invalidOperation('write_file', 'File exceeds 1 MiB.');
+        signal.throwIfAborted();
+        const bytes = await this.files.readAsBytes(file, signal);
+        signal.throwIfAborted();
+        if (!bytes) throw DataApiErrorFactory.notFound('FileEntry', id);
+        const decoded = decodeManagedUtf8(bytes, WRITE_FILE_MAX_CONTENT_BYTES);
+        data = (decoded.hasBom ? '\uFEFF' : '') + decoded.text + input.data;
+        if (
+          data.includes('\0') ||
+          new TextEncoder().encode(data).length > WRITE_FILE_MAX_CONTENT_BYTES
+        )
+          throw DataApiErrorFactory.invalidOperation(
+            'write_file',
+            'Appended text must fit 1 MiB without NUL.',
+          );
+        mediaType = file.mediaType;
+        // Relabeling can add a header to a previously unlabeled file.
+        if (aiContentTextType(mediaType))
+          onPreparedText = (text) => {
+            if (new TextEncoder().encode(text).length > WRITE_FILE_MAX_CONTENT_BYTES)
+              throw DataApiErrorFactory.invalidOperation(
+                'write_file',
+                'Labeled file exceeds 1 MiB.',
+              );
+          };
+      }
       if (this.resources.draftFileEntryIds.has(target.file.currentEntryId))
         return this.rewrite(
           {
-            data: input.data,
+            data,
             id: target.file.currentEntryId,
             baseUpdatedAt: input.baseUpdatedAt,
-            aiOperation: 'generate',
+            aiOperation,
+            onPreparedText,
           },
           signal,
         );
-    } else if (input.baseFileEntryId) {
+    } else if (input.baseFileEntryId || input.mode === 'append' || input.mode === 'overwrite') {
       throw DataApiErrorFactory.conflict('The path no longer names the version you read.');
     }
     return this.content.createTextEntry(
       {
-        data: input.data,
-        mediaType: input.mediaType,
+        data,
+        mediaType,
         name: target.file?.name ?? target.name,
         provenance: 'generated',
-        aiOperation: 'generate',
+        aiOperation,
+        onPreparedText,
         folderId: target.folderId,
         baseFileEntryId: target.file?.currentEntryId,
         baseUpdatedAt: input.baseUpdatedAt,
@@ -159,6 +228,7 @@ export class WorkspaceFileAccess {
       data: string;
       id: FileEntryId;
       baseUpdatedAt?: number;
+      onPreparedText?: (text: string) => void;
       /** A write_file replacement generates; edit_file edits. */
       aiOperation?: AiContentOperation;
     },

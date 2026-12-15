@@ -48,6 +48,7 @@ type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 
 type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
+  onComposerHiddenChange?: (hidden: boolean) => void;
   isSheet?: boolean;
   sessionId?: string;
   snapshot: ConversationInteractionSnapshot;
@@ -129,6 +130,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   children,
   composerDockProps,
   isSheet = false,
+  onComposerHiddenChange,
   sessionId,
   snapshot,
 }: ConversationInteractionHostProps) {
@@ -167,6 +169,9 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
 
   useHideFloatingDock(!isSheet && showExpandedDock);
+  useLayoutEffect(() => {
+    onComposerHiddenChange?.(showExpandedDock);
+  }, [onComposerHiddenChange, showExpandedDock]);
 
   const expansion = useComposerExpansion();
   const composerHeightRef = useRef(0);
