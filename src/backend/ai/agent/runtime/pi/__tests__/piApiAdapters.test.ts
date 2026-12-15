@@ -29,6 +29,7 @@ import {
   type PiLanguageEndpointType,
   type SupportedPiApi,
 } from '../piApiAdapters';
+import { withPiApiKeyFallback } from '../piApiKeyFallback';
 import { piModelPayloadAttributes } from '../piModelDiagnostics';
 import { createPiModelResolver } from '../piModelResolver';
 import type { PiStreamFn } from '../piModelTypes';
@@ -1623,6 +1624,7 @@ describe('Pi API adapters', () => {
 
     async function captureWireRequest<TApi extends SupportedPiApi>({
       endpoint,
+      adapterFamily,
       api,
       sdkModule,
       modelOverrides,
@@ -1634,6 +1636,7 @@ describe('Pi API adapters', () => {
       bindingOverrides,
     }: {
       endpoint: PiLanguageEndpointType;
+      adapterFamily?: string;
       api: TApi;
       sdkModule: string;
       modelOverrides?: Partial<PiModel<TApi>>;
@@ -1656,7 +1659,7 @@ describe('Pi API adapters', () => {
       const fetch = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
         async () => new Response(JSON.stringify({ error: { message: 'stop' } }), { status: 400 }),
       );
-      const baseAdapter = resolvePiApiAdapter(endpoint);
+      const baseAdapter = resolvePiApiAdapter(endpoint, adapterFamily);
       const streamSimple = jest.requireActual(sdkModule).streamSimple as PiStreamFn;
       const streamFn = await bindPiStream(
         { ...baseAdapter, loadStreamSimple: async () => streamSimple },
@@ -1973,6 +1976,192 @@ describe('Pi API adapters', () => {
         callOptions: { maxTokens: 8 },
       });
       expect(fetch).not.toHaveBeenCalled();
+      expect(result.stopReason).toBe('error');
+      expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
+    });
+
+    test.each(['configured', 'catalog'] as const)(
+      'rejects a %s Responses output limit below 16 locally instead of silently widening to 16',
+      async (source) => {
+        const { fetch, result } = await captureWireRequest({
+          endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+          api: 'openai-responses',
+          sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+          modelOverrides: { maxTokens: 8 },
+          outputLimits: {
+            configuredContextWindow: 128_000,
+            configuredMaxOutputTokens: 8,
+            maxOutputTokensSource: source,
+            isOpenRouter: false,
+          },
+        });
+        expect(fetch).not.toHaveBeenCalled();
+        expect(result.stopReason).toBe('error');
+        expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
+        expect(result.diagnostics?.at(-1)?.details).toMatchObject({
+          status: 400,
+          retryable: false,
+        });
+      },
+    );
+
+    test('allows a configured Responses output limit of exactly 16 tokens', async () => {
+      const { body, fetch } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        api: 'openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+        modelOverrides: { maxTokens: 16 },
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 16,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(body?.max_output_tokens).toBe(16);
+    });
+
+    test('preserves SDK omission when configured output limit is below 16 and compat disables max_output_tokens', async () => {
+      const { body, fetch } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        api: 'openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+        modelOverrides: { maxTokens: 8, compat: { supportsMaxOutputTokens: false } },
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 8,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(body).not.toHaveProperty('max_output_tokens');
+    });
+
+    test('preserves ChatGPT sign-in SDK omission on openai-responses when configured output limit is below 16', async () => {
+      const { body, fetch } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        api: 'openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-responses',
+        modelOverrides: {
+          provider: 'openai',
+          baseUrl: 'https://api.openai.com/v1',
+          maxTokens: 8,
+        },
+        bindingOverrides: { apiKey: 'chatgpt-oauth-access-token' },
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 8,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(body).not.toHaveProperty('max_output_tokens');
+    });
+
+    test('rejects configured output limit below 16 on openai-codex-responses when max_output_tokens is serialized', async () => {
+      const codexToken = `header.${Buffer.from(
+        JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'test-account' } }),
+      ).toString('base64')}.signature`;
+      const { fetch, result } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        adapterFamily: 'openai-codex',
+        api: 'openai-codex-responses',
+        sdkModule: '@earendil-works/pi-ai/api/openai-codex-responses',
+        modelOverrides: {
+          provider: 'openai-codex',
+          baseUrl: 'https://chatgpt.com/backend-api',
+          maxTokens: 8,
+        },
+        bindingOverrides: { apiKey: codexToken },
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 8,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result.stopReason).toBe('error');
+      expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
+    });
+
+    test('rejects configured output limit below 16 on azure-openai-responses', async () => {
+      const { fetch, result } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        adapterFamily: 'azure-responses',
+        api: 'azure-openai-responses',
+        sdkModule: '@earendil-works/pi-ai/api/azure-openai-responses',
+        modelOverrides: {
+          provider: 'azure',
+          baseUrl: 'https://resource.openai.azure.com/openai/v1',
+          maxTokens: 8,
+        },
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 8,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result.stopReason).toBe('error');
+      expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
+    });
+
+    test('continues sending configured output limit below 16 on openai-completions', async () => {
+      const { body, fetch } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        api: 'openai-completions',
+        sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+        modelOverrides: { maxTokens: 8 },
+        outputLimits: {
+          configuredContextWindow: 128_000,
+          configuredMaxOutputTokens: 8,
+          maxOutputTokensSource: 'configured',
+          isOpenRouter: false,
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(body?.max_completion_tokens ?? body?.max_tokens).toBe(8);
+    });
+
+    test('does not rotate API keys when wire-stage Responses min-output validation rejects', async () => {
+      const fetch = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
+        async () => new Response(JSON.stringify({ error: { message: 'stop' } }), { status: 400 }),
+      );
+      const baseAdapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+      const streamSimple = jest.requireActual('@earendil-works/pi-ai/api/openai-responses')
+        .streamSimple as PiStreamFn;
+      const primary = await bindPiStream(
+        { ...baseAdapter, loadStreamSimple: async () => streamSimple },
+        {
+          shouldStream: true,
+          apiKey: 'sk-key-1',
+          fetch,
+          headers: {},
+          maxRetries: 0,
+          outputLimits: {
+            configuredContextWindow: 128_000,
+            contextWindowSource: 'catalog',
+            configuredMaxOutputTokens: 8,
+            maxOutputTokensSource: 'configured',
+            isOpenRouter: false,
+          },
+        },
+      );
+      const fallbackFactory = jest.fn(async () => primary);
+      const ring = withPiApiKeyFallback([async () => primary, fallbackFactory]);
+      const model = makeWireModel('openai-responses', { maxTokens: 8 });
+      const stream = await ring(
+        model,
+        normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 1 }] }),
+      );
+      const result = await stream.result();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(fallbackFactory).not.toHaveBeenCalled();
       expect(result.stopReason).toBe('error');
       expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
     });

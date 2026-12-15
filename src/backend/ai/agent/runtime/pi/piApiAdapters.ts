@@ -410,6 +410,23 @@ async function* classifyRequestRejections(
   }
 }
 
+function createResponsesMinOutputTokensError(maxTokens: number): Error & {
+  code: 'unsupported_value';
+  status: 400;
+  retryable: false;
+} {
+  return Object.assign(
+    new Error(
+      `Invalid max_output_tokens (${maxTokens}): must be at least ${OPENAI_RESPONSES_MIN_OUTPUT_TOKENS}.`,
+    ),
+    {
+      code: 'unsupported_value' as const,
+      status: 400 as const,
+      retryable: false as const,
+    },
+  );
+}
+
 function applyPiWireOutputLimit(
   payload: unknown,
   api: SupportedPiApi,
@@ -475,9 +492,11 @@ function applyPiWireOutputLimit(
   if (isPiResponsesApi(api)) {
     // Respect SDK omissions for endpoints/accounts that reject max_output_tokens.
     if (body.max_output_tokens === undefined) return payload;
-    const wireTokens = Math.max(effectiveMaxTokens, OPENAI_RESPONSES_MIN_OUTPUT_TOKENS);
-    if (body.max_output_tokens === wireTokens) return payload;
-    return { ...body, max_output_tokens: wireTokens };
+    if (effectiveMaxTokens < OPENAI_RESPONSES_MIN_OUTPUT_TOKENS) {
+      throw createResponsesMinOutputTokensError(effectiveMaxTokens);
+    }
+    if (body.max_output_tokens === effectiveMaxTokens) return payload;
+    return { ...body, max_output_tokens: effectiveMaxTokens };
   }
   if (api === 'openai-completions') {
     if (body.max_completion_tokens !== undefined) {
@@ -577,12 +596,10 @@ export async function bindPiStream(
     ) {
       return lazyStream(model, async () =>
         (async function* () {
-          yield providerErrorEvent(emptyAssistantMessage(model), {
-            code: 'unsupported_value',
-            message: `Invalid max_output_tokens (${outputPolicy.maxTokens}): must be at least ${OPENAI_RESPONSES_MIN_OUTPUT_TOKENS}.`,
-            status: 400,
-            retryable: false,
-          });
+          yield providerErrorEvent(
+            emptyAssistantMessage(model),
+            createResponsesMinOutputTokensError(outputPolicy.maxTokens),
+          );
         })(),
       );
     }
