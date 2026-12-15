@@ -1,8 +1,7 @@
 # Splash Screen And Startup Readiness
 
-> Updated: 2026-12-01
->
-> Dependency baseline updated 2026-09-11: Expo `57.0.21`, `expo-splash-screen` `57.0.8`, iOS 17.0+, Android API 26+
+See [app.json](../../app.json) for the native launch configuration and platform targets.
+[package.json](../../package.json) declares the Expo and splash plugin versions.
 
 ## Current Contract
 
@@ -12,7 +11,7 @@ Cherry uses only the OS-owned native launch screen during cold start:
 | --- | --- | --- | --- |
 | Native launch screen | `expo-splash-screen` config plugin | System Light/Dark | Bootstrap and initial content are ready (or the 3 s content fallback expires) |
 
-The native surface uses the desktop-aligned `assets/icon.png` at 96 dp on `#FFFFFF` in Light
+The native surface uses the desktop-aligned [app icon](../../assets/icon.png) at 96 dp on `#FFFFFF` in Light
 appearance and `#000000` in Dark appearance, with no attribution, JS startup cover, artificial
 minimum display hold, or exit animation.
 
