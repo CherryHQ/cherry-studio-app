@@ -81,16 +81,16 @@ function NativeCard({
       },
       usage: (limit) =>
         messages
+          .filter((m) => m.role === 'assistant' && m.status === 'success')
+          .slice(-limit)
           .flatMap((m) => {
-            if (m.role !== 'assistant' || m.status !== 'success') return [];
             const totalTokens =
               getMessageTokenUsage(m.stats).totalTokens ??
               (m.usage
                 ? getMessageTokenUsage({ totalTokens: m.usage.totalTokens }).totalTokens
                 : undefined);
             return totalTokens !== undefined ? [totalTokens] : [];
-          })
-          .slice(-limit),
+          }),
       previous: () => previousCard(messages, sessionId, messageId),
     }),
     [copyAssistantMessage, shareAssistantMessage, messages, sessionId, messageId],

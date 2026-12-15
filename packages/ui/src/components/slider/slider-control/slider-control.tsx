@@ -3,17 +3,21 @@ import {
   type AccessibilityActionEvent,
   I18nManager,
   type LayoutChangeEvent,
+  Platform,
   View,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { cn, useCommittedCallback } from '../../../utils';
 import type { SliderControlProps } from './slider-control.types';
 
 const ACCESSIBILITY_ACTIONS = [{ name: 'decrement' }, { name: 'increment' }] as const;
 const THUMB_SIZE = 24;
-// Claim horizontal scrubs before the sidebar drawer's 16dp swipe threshold while
-// yielding vertical drags to parent scroll views.
+// Resolve pan ownership at 8dp (before the sidebar drawer's 16dp threshold) by
+// dominant axis so horizontal-leaning drags claim the scrub while vertical-leaning
+// drags fail immediately and yield to parent scroll views.
 const PAN_SLOP = 8;
 
 function clamp(value: number, min: number, max: number) {
@@ -65,7 +69,13 @@ export function SliderControl({
   value,
 }: SliderControlProps) {
   const [trackWidth, setTrackWidth] = useState(0);
+  const isWeb = Platform.OS === 'web';
   const lastEmittedRef = useRef(value);
+  const dragOrigin = useSharedValue<{ x: number; y: number } | null>(null);
+  const panResolved = useSharedValue(false);
+  const panActive = useSharedValue(false);
+  const activationX = useSharedValue<number | null>(null);
+  const liftX = useSharedValue<number | null>(null);
 
   useLayoutEffect(() => {
     lastEmittedRef.current = value;
@@ -112,30 +122,139 @@ export function SliderControl({
   };
 
   const gesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .enabled(!disabled)
-      .runOnJS(true)
-      .maxPointers(1)
-      .activeOffsetX([-PAN_SLOP, PAN_SLOP])
-      .failOffsetY([-PAN_SLOP, PAN_SLOP])
-      .onStart(({ x }) => emitFromX(x))
-      .onUpdate(({ x }) => emitFromX(x))
-      .onFinalize(() => resetLastEmitted());
+    const panBase = Gesture.Pan().enabled(!disabled).maxPointers(1);
+    // On Web, out-of-bounds moves only reach onTouchesMove after activation, so use
+    // built-in directional offsets (vertical page scroll is owned by touchAction="pan-y").
+    // On Android, resolve ownership manually by dominant axis at 8dp so horizontal-leaning
+    // drags beat the 16dp sidebar drawer while vertical-leaning drags yield to scroll views.
+    const pan = (
+      isWeb
+        ? panBase.activeOffsetX([-PAN_SLOP, PAN_SLOP]).failOffsetY([-PAN_SLOP, PAN_SLOP])
+        : panBase
+            .manualActivation(true)
+            .onTouchesDown((event, stateManager) => {
+              'worklet';
+              if (event.numberOfTouches !== 1) {
+                if (!panActive.get()) {
+                  dragOrigin.set(null);
+                  panResolved.set(true);
+                  stateManager.fail();
+                }
+                return;
+              }
+              const touch = event.changedTouches[0] ?? event.allTouches[0];
+              dragOrigin.set(touch ? { x: touch.absoluteX, y: touch.absoluteY } : null);
+              panResolved.set(false);
+              panActive.set(false);
+              activationX.set(null);
+              liftX.set(null);
+            })
+            .onTouchesMove((event, stateManager) => {
+              'worklet';
+              if (panResolved.get()) {
+                return;
+              }
+              if (event.numberOfTouches !== 1) {
+                dragOrigin.set(null);
+                panResolved.set(true);
+                stateManager.fail();
+                return;
+              }
+              const origin = dragOrigin.get();
+              const touch = event.changedTouches[0] ?? event.allTouches[0];
+              if (!origin || !touch) {
+                return;
+              }
+              const dx = Math.abs(touch.absoluteX - origin.x);
+              const dy = Math.abs(touch.absoluteY - origin.y);
+              if (Math.max(dx, dy) < PAN_SLOP) {
+                return;
+              }
+              panResolved.set(true);
+              if (dx >= dy) {
+                panActive.set(true);
+                activationX.set(touch.x);
+                stateManager.activate();
+              } else {
+                dragOrigin.set(null);
+                stateManager.fail();
+              }
+            })
+    )
+      .onTouchesUp((event) => {
+        'worklet';
+        if (!panActive.get() || event.numberOfTouches !== 0) {
+          return;
+        }
+        const touch = event.changedTouches[0];
+        if (touch) {
+          liftX.set(touch.x);
+        }
+      })
+      .onStart((event) => {
+        'worklet';
+        panActive.set(true);
+        const startX = activationX.get();
+        activationX.set(null);
+        scheduleOnRN(emitFromX, startX ?? event.x);
+      })
+      .onUpdate((event) => {
+        'worklet';
+        scheduleOnRN(emitFromX, event.x);
+      })
+      .onEnd((event, success) => {
+        'worklet';
+        if (success) {
+          scheduleOnRN(emitFromX, liftX.get() ?? event.x);
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        dragOrigin.set(null);
+        panResolved.set(false);
+        panActive.set(false);
+        activationX.set(null);
+        liftX.set(null);
+        scheduleOnRN(resetLastEmitted);
+      });
 
     const tap = Gesture.Tap()
       .enabled(!disabled)
-      .runOnJS(true)
-      .maxDistance(PAN_SLOP)
-      .onEnd(({ x }, success) => {
+      .maxDistance(PAN_SLOP - 1)
+      .onTouchesDown((event, stateManager) => {
+        'worklet';
+        if (event.numberOfTouches > 1) {
+          stateManager.fail();
+        }
+      })
+      .onTouchesUp((event, stateManager) => {
+        'worklet';
+        if (event.numberOfTouches > 0) {
+          stateManager.fail();
+        }
+      })
+      .onEnd((event, success) => {
+        'worklet';
         if (success) {
-          emitFromX(x);
+          scheduleOnRN(emitFromX, event.x);
         }
       });
 
     return Gesture.Race(pan, tap);
-  }, [disabled, emitFromX, resetLastEmitted]);
+  }, [
+    activationX,
+    disabled,
+    dragOrigin,
+    emitFromX,
+    isWeb,
+    liftX,
+    panActive,
+    panResolved,
+    resetLastEmitted,
+  ]);
 
   const percent = max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
+  const percentNow = Math.round(percent * 100);
   const effectiveTrackWidth = Math.max(0, trackWidth - THUMB_SIZE);
   const thumbOffset = percent * effectiveTrackWidth;
   const fillStyle =
@@ -144,7 +263,7 @@ export function SliderControl({
       : ({ width: `${percent * 100}%` } as const);
 
   return (
-    <GestureDetector gesture={gesture}>
+    <GestureDetector gesture={gesture} touchAction="pan-y">
       <View
         accessibilityActions={disabled ? undefined : ACCESSIBILITY_ACTIONS}
         accessibilityLabel={accessibilityLabel}
@@ -153,10 +272,15 @@ export function SliderControl({
         accessibilityValue={{
           min: 0,
           max: 100,
-          now: Math.round(percent * 100),
+          now: percentNow,
           text: String(value),
         }}
         accessible
+        aria-disabled={disabled}
+        aria-valuemax={isWeb ? max : 100}
+        aria-valuemin={isWeb ? min : 0}
+        aria-valuenow={isWeb ? value : percentNow}
+        aria-valuetext={String(value)}
         className={cn('min-h-12 justify-center', disabled && 'opacity-50')}
         onAccessibilityAction={disabled ? undefined : handleAccessibilityAction}
         onLayout={handleLayout}

@@ -23,8 +23,13 @@ function chart(name: 'LineChart' | 'BarChart') {
     ...cardComponents[name],
     component: function Chart({ props: { title, labels, values } }) {
       const [index, setIndex] = useState<number>();
-      if (!labels?.length || !values?.length || values.some((n) => n === undefined)) return null;
-      if (labels.length !== values.length) throw new Error('Invalid series');
+      if (
+        !labels?.length ||
+        !values?.length ||
+        labels.length !== values.length ||
+        values.some((n) => n === undefined)
+      )
+        return null;
       const points = labels.map((label, i) => ({
         key: String(i),
         label: String(label),

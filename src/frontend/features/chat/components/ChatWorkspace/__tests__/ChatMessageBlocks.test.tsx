@@ -125,3 +125,25 @@ test('usage reads known token totals from local assistant message stats oldest f
   expect(host?.usage(2)).toEqual([0, 3400]);
   act(() => renderer.unmount());
 });
+
+test('usage scopes to the last limit completed replies without backfilling older totals', async () => {
+  mockCard.mockClear();
+  let renderer!: ReactTestRenderer;
+  const messages = [
+    { id: 'a1', role: 'assistant', status: 'success', data: {}, stats: { totalTokens: 1200 } },
+    { id: 'a2', role: 'assistant', status: 'success', data: {}, stats: { inputTokens: 300 } },
+    { id: 'a3', role: 'assistant', status: 'pending', data: {}, stats: { totalTokens: 5000 } },
+  ] as const;
+  act(() => {
+    renderer = create(
+      <ChatMessageBlocks messages={messages} sessionId="s">
+        <Answer complete />
+      </ChatMessageBlocks>,
+    );
+  });
+  await act(async () => {});
+  const host = mockCard.mock.lastCall?.[0].host;
+  expect(host?.usage(1)).toEqual([]);
+  expect(host?.usage(2)).toEqual([1200]);
+  act(() => renderer.unmount());
+});

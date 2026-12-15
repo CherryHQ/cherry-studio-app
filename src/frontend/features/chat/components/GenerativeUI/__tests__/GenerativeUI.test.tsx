@@ -918,3 +918,129 @@ test('still rejects state references or cyclic references used as static input o
     readProgram('root = Card("Bad", [RadioGroup("Pick", $pick, opts)])\n$pick = 0\nopts = opts'),
   ).toBeNull();
 });
+
+test('rejects shared data expressions whose expanded evaluation exceeds budget or depth', () => {
+  const exponentialDag = [
+    'root = Card("Cost", [Metric("Total", d10)])',
+    'd0 = 1',
+    'd1 = d0 + d0',
+    'd2 = d1 + d1',
+    'd3 = d2 + d2',
+    'd4 = d3 + d3',
+    'd5 = d4 + d4',
+    'd6 = d5 + d5',
+    'd7 = d6 + d6',
+    'd8 = d7 + d7',
+    'd9 = d8 + d8',
+    'd10 = d9 + d9',
+  ].join('\n');
+  expect(readProgram(exponentialDag)).toBeNull();
+
+  const deepChain = [
+    'root = Card("Deep", [Metric("Shallow", c0), Stack([Stack([Stack([Stack([Metric("Deep", c0)])])])])])',
+    'c0 = c1',
+    'c1 = c2',
+    'c2 = c3',
+    'c3 = c4',
+    'c4 = c5',
+    'c5 = c6',
+    'c6 = c7',
+    'c7 = c8',
+    'c8 = c9',
+    'c9 = c10',
+    'c10 = c11',
+    'c11 = c12',
+    'c12 = c13',
+    'c13 = c14',
+    'c14 = 1',
+  ].join('\n');
+  expect(readProgram(deepChain)).toBeNull();
+
+  // A Query referencing an @Each iterator variable must not pass when also referenced outside @Each.
+  const leakedIteratorTool = [
+    'root = Card("Leak", [Stack(@Each(rows, "item", Text(q.totals))), Metric("Out", @Count(q.totals))])',
+    'rows = [1]',
+    'q = Query("usage", {limit: item}, {totals: []})',
+  ].join('\n');
+  expect(readProgram(leakedIteratorTool)).toBeNull();
+
+  // Static title and container-children reference chains enforce the same 18-level depth cap.
+  const deepTitle = [
+    'root = Card(t1, [Text("OK")])',
+    ...Array.from({ length: 18 }, (_, i) => `t${i + 1} = t${i + 2}`),
+    't19 = "Title"',
+  ].join('\n');
+  expect(readProgram(deepTitle)).toBeNull();
+
+  const deepChildren = [
+    'root = Card("Depth", a1)',
+    ...Array.from({ length: 16 }, (_, i) => `a${i + 1} = a${i + 2}`),
+    'a17 = [Text("OK")]',
+  ].join('\n');
+  expect(readProgram(deepChildren)).toBeNull();
+
+  // Nested static refs in field options/rules accumulate depth across both hops.
+  const nestedSelectOptions = [
+    'root = Card("Nested", [Select("Pick", $p, o1)])',
+    '$p = 0',
+    ...Array.from({ length: 8 }, (_, i) => `o${i + 1} = o${i + 2}`),
+    'o9 = [l1, "B"]',
+    ...Array.from({ length: 8 }, (_, i) => `l${i + 1} = l${i + 2}`),
+    'l9 = "A"',
+  ].join('\n');
+  expect(readProgram(nestedSelectOptions)).toBeNull();
+
+  // Cached Query maxDepth includes its interval ref chain depth on deeper reuse.
+  const deepQueryInterval = [
+    'root = Card("Q", [Text(@Count(q.totals)), Stack([Text(@Count(q.totals))])])',
+    'q = Query("usage", {limit: 2}, {totals: []}, i1)',
+    ...Array.from({ length: 13 }, (_, i) => `i${i + 1} = i${i + 2}`),
+    'i14 = 30',
+  ].join('\n');
+  expect(readProgram(deepQueryInterval)).toBeNull();
+});
+
+test('does not double-charge budget for @Each child references or title references', () => {
+  const sumExpr = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1)).join(' + ');
+  const makeCard = (extraTerms: number) =>
+    [
+      'root = Card(title, [m1, m2, m3, m4, m5, m6, m7, Stack(items)])',
+      'title = "Sales"',
+      'rows = [{amount: 10}, {amount: 20}]',
+      `m1 = Metric("M1", @Round(${sumExpr(24)}))`,
+      `m2 = Metric("M2", @Round(${sumExpr(24)}))`,
+      `m3 = Metric("M3", @Round(${sumExpr(24)}))`,
+      `m4 = Metric("M4", @Round(${sumExpr(24)}))`,
+      `m5 = Metric("M5", @Round(${sumExpr(24)}))`,
+      `m6 = Metric("M6", @Round(${sumExpr(24)}))`,
+      `m7 = Metric("M7", @Round(${sumExpr(16 + extraTerms)}))`,
+      'items = @Each(rows, "r", Text(@Round(r.amount)))',
+    ].join('\n');
+  // Find the exact boundary and confirm adding one more binary term (+2 nodes) flips to null.
+  let maxPassing = -1;
+  for (let extra = 0; extra <= 10; extra++) {
+    if (readProgram(makeCard(extra))) maxPassing = extra;
+  }
+  expect(maxPassing).toBeGreaterThanOrEqual(0);
+  const boundary = readProgram(makeCard(maxPassing));
+  expect(boundary?.title).toBe('Sales');
+  expect(readProgram(makeCard(maxPassing + 1))).toBeNull();
+  // Replacing inline "Sales" with a single title ref consumes only 1 node (not 2).
+  const inlineTitle = makeCard(maxPassing)
+    .replace('Card(title,', 'Card("Sales",')
+    .replace('title = "Sales"\n', '');
+  expect(readProgram(inlineTitle)).not.toBeNull();
+});
+
+test('hides a dynamic chart with mismatched query length instead of crashing the card', async () => {
+  host.usage.mockReturnValueOnce([1200, 1500]);
+  const { root } = await interactive(
+    'root = Card("Usage", [days, chart])\n$days = 2\ndays = Slider("Days", $days, 1, 3)\ndata = Query("usage", {limit: $days}, {totals: []})\nchart = BarChart("Tokens", ["A", "B", "C"], data.totals)',
+  );
+  expect(root.findAllByType('BarChart')).toHaveLength(0);
+  expect(root.findByType('Slider').props.value).toBe(2);
+
+  host.usage.mockReturnValueOnce([1200, 1500, 1800]);
+  await act(async () => root.findByType('Slider').props.onValueChange(3));
+  expect(root.findByType('BarChart').props.points).toHaveLength(3);
+});
