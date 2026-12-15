@@ -16,6 +16,8 @@ describe('Enriched Markdown input measurement patch', () => {
     );
     expect(state).not.toContain('viewRef_');
     expect(state).toContain('measurementText_(std::move(measurementText))');
+    expect(state).toContain('struct EnrichedMarkdownTextInputMeasuredBounds');
+    expect(node).toContain('bounds->store(layoutConstraints.maximumSize.height, clampedHeight)');
   });
 
   test('initial layout reuses input parsing and formatting without constructing a view', () => {
@@ -33,7 +35,11 @@ describe('Enriched Markdown input measurement patch', () => {
       'ENRMInputMeasurementText(ENRMGetAttributedText(_textView), _textView.typingAttributes)',
     );
     expect(view).toContain(
-      'EnrichedMarkdownTextInputState(++_heightUpdateCounter, wrapManagedObject(text))',
+      'EnrichedMarkdownTextInputState(++_heightUpdateCounter, wrapManagedObject(text), _measuredBounds)',
+    );
+    expect(view).toContain('[self syncMeasuredBounds];');
+    expect(view).toContain(
+      '[self didMeasureWithMaxHeight:(CGFloat)maxHeight measuredHeight:(CGFloat)measuredHeight];',
     );
     expect(view).toContain('styleChanged || writingDirectionChanged || importedDefaultValue');
     expect(view).not.toContain('ENRMRequestHeightUpdate<EnrichedMarkdownTextInputState>');

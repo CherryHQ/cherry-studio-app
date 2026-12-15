@@ -201,13 +201,15 @@ defaults:
 `CodeBlock` presents one complete standalone source with a title, optional language, and one copy
 action. It shares Markdown's native highlighting, theme, and typography via the CommonMark code
 renderer (no duplicate native header or copy menu) inside a 192-point bounded `ScrollView` with
-`nestedScrollEnabled`. Short blocks keep their natural height; longer blocks scroll vertically
-without clipping. It passes the original `code` to `onCopy`, retaining trailing newlines and text
-beyond the visible viewport; callers own clipboard writes, labels, and feedback. Native scroll
-recognition owns drags; standalone blocks disable competing text selection and block context menus
-so the shared accessible button is the sole whole-code copy owner. Ordinary Markdown code blocks
-keep their upstream GFM controls, including line-wrap toggle and copy actions. Mount large detail
-content only while its host is open.
+`nestedScrollEnabled` (adding a matching 14-point trailing inset on Android where CommonMark's
+`LeadingMarginSpan` pads only the start edge). Short blocks keep their natural height; longer
+blocks scroll vertically without clipping. It passes the original `code` to `onCopy`, retaining
+trailing newlines and text beyond the visible viewport; callers own clipboard writes, labels, and
+feedback. Native scroll recognition owns drags; standalone blocks disable competing text selection
+and block context menus so the shared accessible button is the sole whole-code copy owner. Ordinary
+Markdown code blocks keep their upstream GFM controls, including line-wrap toggle (localized via
+`accessibilityLabels.codeBlock`) and copy actions. Mount large detail content only while its host
+is open.
 
 `createCodeBlockMarkdown` from `@cherrystudio/ui/markdown` wraps raw source in a safe fence. It is a
 pure helper shared by code presentation, message copying/translation, and Agent input formatting.

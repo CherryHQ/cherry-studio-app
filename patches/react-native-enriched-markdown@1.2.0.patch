@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-index 6e970c2..b936d53 100644
+index 6e970c2..7e75271 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 @@ -56,6 +56,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitTextPressEvent
@@ -37,31 +37,34 @@ index 6e970c2..b936d53 100644
        // The streaming filter only applies while this is on, so re-render to
        // show or hide the content it holds back.
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -106,6 +118,7 @@ class EnrichedMarkdown(
+@@ -106,6 +118,8 @@ class EnrichedMarkdown(
      set(value) {
        if (field == value) return
        field = value
 +      MeasurementStore.clearSplitHeight(id)
++      streamingGeneration++
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
        renderPending = true
      }
-@@ -113,6 +126,7 @@ class EnrichedMarkdown(
+@@ -113,6 +127,8 @@ class EnrichedMarkdown(
      set(value) {
        if (field == value) return
        field = value
 +      MeasurementStore.clearSplitHeight(id)
++      streamingGeneration++
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
        renderPending = true
      }
-@@ -120,6 +134,7 @@ class EnrichedMarkdown(
+@@ -120,6 +136,8 @@ class EnrichedMarkdown(
      set(value) {
        if (field == value) return
        field = value
 +      MeasurementStore.clearSplitHeight(id)
++      streamingGeneration++
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
        renderPending = true
      }
-@@ -132,6 +147,7 @@ class EnrichedMarkdown(
+@@ -132,6 +150,7 @@ class EnrichedMarkdown(
      private set
  
    private var markdownStyleMap: ReadableMap? = null
@@ -69,60 +72,73 @@ index 6e970c2..b936d53 100644
    private var lastKnownFontScale: Float = context.resources.configuration.fontScale
  
    var md4cFlags: Md4cFlags = Md4cFlags.DEFAULT
-@@ -268,6 +284,8 @@ class EnrichedMarkdown(
+@@ -268,6 +287,9 @@ class EnrichedMarkdown(
      newConfig?.imageSourceOverrides = imageSourceOverrides
      newConfig?.linkPillContent = linkPillContent
      if (markdownStyle == newConfig) return
 +    styleFingerprint = MeasurementStore.computeLayoutStyleFingerprint(style)
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      markdownStyle = newConfig
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -277,6 +295,7 @@ class EnrichedMarkdown(
+@@ -277,7 +299,9 @@ class EnrichedMarkdown(
    fun setImageRequestHeaders(headers: Map<String, String>) {
      if (imageRequestHeaders == headers) return
      imageRequestHeaders = headers
+-    markdownStyle?.imageRequestHeaders = headers
 +    MeasurementStore.clearSplitHeight(id)
-     markdownStyle?.imageRequestHeaders = headers
++    streamingGeneration++
++    recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      renderPending = true
-@@ -285,6 +304,7 @@ class EnrichedMarkdown(
+   }
+@@ -285,7 +309,9 @@ class EnrichedMarkdown(
    fun setImageSources(sources: Map<String, ImageSourceOverride>) {
      if (imageSourceOverrides == sources) return
      imageSourceOverrides = sources
+-    markdownStyle?.imageSourceOverrides = sources
 +    MeasurementStore.clearSplitHeight(id)
-     markdownStyle?.imageSourceOverrides = sources
++    streamingGeneration++
++    recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      renderPending = true
-@@ -307,6 +327,7 @@ class EnrichedMarkdown(
+   }
+@@ -307,6 +333,8 @@ class EnrichedMarkdown(
      // is gone, or measurement fell back) leaves the native block in place.
      if (activeBlockSlotIds != placements.placed) {
        activeBlockSlotIds = placements.placed
 +      MeasurementStore.clearSplitHeight(id)
++      streamingGeneration++
        // Rendered now, in this commit, not in commitProps nor one executor hop later.
        renderPending = false
        renderSynchronously()
-@@ -316,6 +337,7 @@ class EnrichedMarkdown(
+@@ -316,7 +344,9 @@ class EnrichedMarkdown(
    fun setLinkPillContent(content: Map<String, LinkPillContent>) {
      if (linkPillContent == content) return
      linkPillContent = content
+-    markdownStyle?.linkPillContent = content
 +    MeasurementStore.clearSplitHeight(id)
-     markdownStyle?.linkPillContent = content
++    streamingGeneration++
++    recreateStyleConfig()
      // A label can change the pill's width and so the wrapped height.
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -338,6 +360,7 @@ class EnrichedMarkdown(
+     dirtyFlags += DirtyFlag.FORCE_HEIGHT
+@@ -338,6 +368,8 @@ class EnrichedMarkdown(
      val newFontScale = newConfig.fontScale
      if (newFontScale != lastKnownFontScale) {
        lastKnownFontScale = newFontScale
 +      MeasurementStore.clearSplitHeight(id)
++      streamingGeneration++
        recreateStyleConfig()
        dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -348,30 +371,35 @@ class EnrichedMarkdown(
+@@ -348,30 +380,40 @@ class EnrichedMarkdown(
    fun setLinkRegex(config: LinkRegexConfig?) {
      if (linkRegex == config) return
      linkRegex = config
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      renderPending = true
    }
  
@@ -130,6 +146,7 @@ index 6e970c2..b936d53 100644
      if (inlineCodeLinkRegex == config) return
      inlineCodeLinkRegex = config
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      renderPending = true
    }
  
@@ -137,6 +154,7 @@ index 6e970c2..b936d53 100644
      if (md4cFlags == flags) return
      md4cFlags = flags
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      renderPending = true
    }
  
@@ -144,6 +162,7 @@ index 6e970c2..b936d53 100644
      if (isGFM == value) return
      isGFM = value
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      renderPending = true
    }
  
@@ -151,34 +170,38 @@ index 6e970c2..b936d53 100644
      if (allowFontScaling == allow) return
      allowFontScaling = allow
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
      recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -382,6 +410,7 @@ class EnrichedMarkdown(
+@@ -382,6 +424,8 @@ class EnrichedMarkdown(
    fun setMaxFontSizeMultiplier(multiplier: Float) {
      if (maxFontSizeMultiplier == multiplier) return
      maxFontSizeMultiplier = multiplier
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
      recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -392,6 +421,7 @@ class EnrichedMarkdown(
+@@ -392,6 +436,8 @@ class EnrichedMarkdown(
    fun setAllowTrailingMargin(allow: Boolean) {
      if (trailingMarginEnabled == allow) return
      trailingMarginEnabled = allow
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
      renderPending = true
-@@ -420,6 +450,7 @@ class EnrichedMarkdown(
+@@ -420,6 +466,8 @@ class EnrichedMarkdown(
    fun setTextBreakStrategy(strategy: String) {
      if (textBreakStrategy == strategy) return
      textBreakStrategy = strategy
 +    MeasurementStore.clearSplitHeight(id)
++    streamingGeneration++
      MeasurementStore.updateBreakStrategy(id, strategy)
      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
        val resolved = BreakStrategyUtils.resolveBreakStrategy(strategy)
-@@ -501,6 +532,8 @@ class EnrichedMarkdown(
+@@ -501,6 +549,8 @@ class EnrichedMarkdown(
      selectionMenuConfig = config
      dynamicProps.copyLabel = config.copyLabel
      dynamicProps.copyAsMarkdownLabel = config.copyAsMarkdownLabel
@@ -187,7 +210,7 @@ index 6e970c2..b936d53 100644
      segmentViews.filterIsInstance<EnrichedMarkdownInternalText>().forEach {
        it.selectionMenuConfig = config
      }
-@@ -559,14 +592,17 @@ class EnrichedMarkdown(
+@@ -559,37 +609,50 @@ class EnrichedMarkdown(
    }
  
    private fun scheduleRenderIfNeeded() {
@@ -206,10 +229,13 @@ index 6e970c2..b936d53 100644
      val tableMode: TableStreamingMode,
      val codeBlockMode: CodeBlockStreamingMode,
      val mediaMode: MediaStreamingMode,
-@@ -574,15 +610,19 @@ class EnrichedMarkdown(
+     val textLinkRegex: LinkRegexConfig?,
      val codeLinkRegex: LinkRegexConfig?,
      val slotIds: Set<String>,
-     val annotateImages: Boolean,
+-    val annotateImages: Boolean,
++    val imageRequestHeaders: Map<String, String>,
++    val imageSources: Map<String, ImageSourceOverride>,
++    val linkPillContent: Map<String, LinkPillContent>,
 +    val linkPress: ((String) -> Unit)?,
 +    val linkLongPress: ((String) -> Unit)?,
    )
@@ -228,16 +254,19 @@ index 6e970c2..b936d53 100644
        tableStreamingMode,
        codeBlockStreamingMode,
        mediaStreamingMode,
-@@ -590,6 +630,8 @@ class EnrichedMarkdown(
+       linkRegex,
        inlineCodeLinkRegex,
        activeBlockSlotIds,
-       imageSourceOverrides.isNotEmpty(),
+-      imageSourceOverrides.isNotEmpty(),
++      imageRequestHeaders,
++      imageSourceOverrides,
++      linkPillContent,
 +      onLinkPressCallback,
 +      onLinkLongPressCallback,
      )
    }
  
-@@ -603,18 +645,18 @@ class EnrichedMarkdown(
+@@ -603,18 +666,18 @@ class EnrichedMarkdown(
        }
      val renderableMarkdown = filtered?.markdown ?: job.markdown
      val hasPendingCodeBlock = filtered?.endsInsideOpenCodeFence ?: false
@@ -254,13 +283,14 @@ index 6e970c2..b936d53 100644
          job.textLinkRegex,
          job.codeLinkRegex,
          job.slotIds,
-         job.annotateImages,
+-        job.annotateImages,
 -      ) ?: return emptyList<RenderedSegment>() to false
++        job.imageSources.isNotEmpty(),
 +      ) ?: return emptyList<RenderedSegment>() to hasPendingCodeBlock
  
      val segments = splitASTIntoSegments(ast)
      val renderedSegments =
-@@ -622,8 +664,8 @@ class EnrichedMarkdown(
+@@ -622,8 +685,8 @@ class EnrichedMarkdown(
          segments,
          job.style,
          context,
@@ -271,7 +301,7 @@ index 6e970c2..b936d53 100644
          onLatexError = latexErrorReporter,
        )
      return renderedSegments to hasPendingCodeBlock
-@@ -631,17 +673,48 @@ class EnrichedMarkdown(
+@@ -631,17 +694,51 @@ class EnrichedMarkdown(
  
    private fun scheduleRender() {
      if (isDisposed) return
@@ -317,7 +347,10 @@ index 6e970c2..b936d53 100644
 +              tableStreamingMode == job.tableMode && codeBlockStreamingMode == job.codeBlockMode &&
 +              mediaStreamingMode == job.mediaMode &&
 +              linkRegex == job.textLinkRegex && inlineCodeLinkRegex == job.codeLinkRegex &&
-+              activeBlockSlotIds == job.slotIds && imageSourceOverrides.isNotEmpty() == job.annotateImages
++              activeBlockSlotIds == job.slotIds &&
++              imageRequestHeaders == job.imageRequestHeaders &&
++              imageSourceOverrides == job.imageSources &&
++              linkPillContent == job.linkPillContent
 +          if (job.generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {
 +            applyRenderedSegments(renderedSegments, hasPendingCodeBlock, renderId)
 +          }
@@ -328,7 +361,7 @@ index 6e970c2..b936d53 100644
      }
    }
  
-@@ -651,15 +724,16 @@ class EnrichedMarkdown(
+@@ -651,15 +748,16 @@ class EnrichedMarkdown(
    private fun renderSynchronously() {
      if (isDisposed) return
      val job = renderJob() ?: return
@@ -348,7 +381,7 @@ index 6e970c2..b936d53 100644
    }
  
    // Trailing code block whose closing fence hasn't streamed in yet, if any.
-@@ -668,6 +742,7 @@ class EnrichedMarkdown(
+@@ -668,6 +766,7 @@ class EnrichedMarkdown(
    private fun applyRenderedSegments(
      renderedSegments: List<RenderedSegment>,
      hasPendingCodeBlock: Boolean,
@@ -356,7 +389,7 @@ index 6e970c2..b936d53 100644
    ) {
      pendingCodeBlockSegment =
        if (hasPendingCodeBlock) renderedSegments.lastOrNull() as? RenderedSegment.CodeBlock else null
-@@ -678,6 +753,7 @@ class EnrichedMarkdown(
+@@ -678,6 +777,7 @@ class EnrichedMarkdown(
      dirtyFlags.clear()
  
      val topologyChanged = applySegments(renderedSegments, reset)
@@ -364,7 +397,7 @@ index 6e970c2..b936d53 100644
      updateBlockSlotHeights(blockSlotHeights)
  
      // A just-closed block has unchanged content, so the reconciler reuses it
-@@ -689,21 +765,26 @@ class EnrichedMarkdown(
+@@ -689,21 +789,26 @@ class EnrichedMarkdown(
      }
      codeBlockWrapState.sync()
  
@@ -396,7 +429,7 @@ index 6e970c2..b936d53 100644
      if (remeasure) onImageLayoutChanged()
    }
  
-@@ -810,7 +891,7 @@ class EnrichedMarkdown(
+@@ -810,7 +915,7 @@ class EnrichedMarkdown(
            val tableView = view as TableContainerView
            val previousRowCount = tableView.rowCount
            tableView.applyTableNode(segment.node)
@@ -405,7 +438,7 @@ index 6e970c2..b936d53 100644
              tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
            }
          }
-@@ -844,7 +925,7 @@ class EnrichedMarkdown(
+@@ -844,7 +949,7 @@ class EnrichedMarkdown(
        view: View,
        segment: RenderedSegment,
      ) {
@@ -414,7 +447,7 @@ index 6e970c2..b936d53 100644
        when (segment) {
          is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
  
-@@ -861,18 +942,23 @@ class EnrichedMarkdown(
+@@ -861,18 +966,23 @@ class EnrichedMarkdown(
      }
    }
  
@@ -440,7 +473,7 @@ index 6e970c2..b936d53 100644
      if (isReducedMotionEnabled(context)) return
      view.alpha = 0f
      view
-@@ -882,15 +968,6 @@ class EnrichedMarkdown(
+@@ -882,15 +992,6 @@ class EnrichedMarkdown(
        .start()
    }
  
@@ -456,7 +489,7 @@ index 6e970c2..b936d53 100644
    override fun onLayout(
      changed: Boolean,
      l: Int,
-@@ -900,12 +977,13 @@ class EnrichedMarkdown(
+@@ -900,12 +1001,13 @@ class EnrichedMarkdown(
    ) {
      layoutSegments()
      slotLayer.layout(0, 0, width, height)
@@ -471,7 +504,7 @@ index 6e970c2..b936d53 100644
      applyBlockSlotReveal()
      return changed
    }
-@@ -920,17 +998,71 @@ class EnrichedMarkdown(
+@@ -920,17 +1022,71 @@ class EnrichedMarkdown(
      if (width > 0) layoutSegments()
    }
  
@@ -547,7 +580,7 @@ index 6e970c2..b936d53 100644
    }
  
    // Shutting the executor down does not cancel results it already posted, nor a
-@@ -938,7 +1070,9 @@ class EnrichedMarkdown(
+@@ -938,7 +1094,9 @@ class EnrichedMarkdown(
    // and refuse further work instead of applying it to a view React has dropped.
    fun cleanup() {
      isDisposed = true
@@ -557,7 +590,7 @@ index 6e970c2..b936d53 100644
      blockSlotReveal.reset()
      executor.shutdownNow()
      mainHandler.removeCallbacksAndMessages(null)
-@@ -948,5 +1082,6 @@ class EnrichedMarkdown(
+@@ -948,5 +1106,6 @@ class EnrichedMarkdown(
    companion object {
      private const val TAG = "EnrichedMarkdown"
      private const val BLOCK_FADE_DURATION_MS = 200L
@@ -1256,6 +1289,45 @@ index 9348db6..88ed594 100644
    }
  
    private fun measureMathOnMainThread(
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt b/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
+index 96c022b..9457bc9 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
+@@ -11,7 +11,8 @@ import com.swmansion.enriched.markdown.spans.LinkPillSpan
+ import com.swmansion.enriched.markdown.utils.text.span.prepareWidthAwareSpans
+ import com.swmansion.enriched.markdown.utils.text.view.OnSelectionCopy
+ import com.swmansion.enriched.markdown.utils.text.view.SelectionCopyFormat
+-import com.swmansion.enriched.markdown.utils.text.view.copySelection
++import com.swmansion.enriched.markdown.utils.text.view.SelectionCopyResult
++import com.swmansion.enriched.markdown.utils.text.view.copySelectionResult
+ 
+ /** AppCompatTextView with built-in TalkBack support via MarkdownAccessibilityHelper. */
+ abstract class AccessibleMarkdownTextView
+@@ -30,12 +31,19 @@ abstract class AccessibleMarkdownTextView
+     // The selection menu's Copy ends up here, and Ctrl+C (and TalkBack's copy action) call this directly.
+     override fun onTextContextMenuItem(id: Int): Boolean {
+       if (id == android.R.id.copy) {
+-        // The platform's copy is what tells the user when the clipboard refuses the clip.
+-        if (!copySelection(SelectionCopyFormat.PLAIN, onSelectionCopyCallback)) {
+-          return super.onTextContextMenuItem(id)
++        return when (copySelectionResult(SelectionCopyFormat.PLAIN, onSelectionCopyCallback)) {
++          is SelectionCopyResult.Copied -> {
++            selectionActionMode?.finish()
++            true
++          }
++
++          // Clipboard writes already fell back to plain text and notified JS; consume
++          // without falling through to TextView's uncaught API 26-27 clipboard write
++          // and keep the selection active so the user can narrow it.
++          SelectionCopyResult.Failed -> true
++
++          SelectionCopyResult.Empty -> super.onTextContextMenuItem(id)
+         }
+-        selectionActionMode?.finish()
+-        return true
+       }
+       return super.onTextContextMenuItem(id)
+     }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputManager.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputManager.kt
 index ead1cdd..c3c5970 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputManager.kt
@@ -1299,7 +1371,7 @@ index ead1cdd..c3c5970 100644
    override fun setMultiline(
      view: EnrichedMarkdownTextInputView?,
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt
-index fae0ff8..3158e07 100644
+index fae0ff8..22b005a 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt
 @@ -5,6 +5,8 @@ import android.content.Context
@@ -1462,19 +1534,6 @@ index fae0ff8..3158e07 100644
          throw e
        }
        Log.w(TAG, "Absorbed framework NPE in performLongClick (issue #728)", e)
-@@ -543,6 +621,12 @@ class EnrichedMarkdownTextInputView(
-       postAdjust(editable)
-       lastProcessedText = editable.toString()
-       applyFormattingAndEmit()
-+      // The text watcher is suppressed for the whole edit phase entered above, so
-+      // the layout invalidation it normally issues on a text change never runs.
-+      // Without this, paste and every programmatic insert — mentions, links, the
-+      // mention indicator — change the text while Fabric keeps measuring the old
-+      // one, and the field stays at the height it had before the insert.
-+      layoutManager.invalidateLayout()
-       eventEmitter.emitChangeText()
-     }
-     // The scope above suppresses the text watcher, so the pipeline's own hint
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/events/OnLinkPressEvent.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/events/OnLinkPressEvent.kt
 new file mode 100644
 index 0000000..4861416
@@ -2432,7 +2491,7 @@ index f1b9c3a..2b9c250 100644
  
    // Pass null as base typeface - this matches React Native Text behavior
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
-index 75a5281..1bf0887 100644
+index 75a5281..0bbe9a3 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
 @@ -3,6 +3,8 @@ package com.swmansion.enriched.markdown.utils.text.view
@@ -2461,7 +2520,85 @@ index 75a5281..1bf0887 100644
    val copyImageUrlLabel: String = "",
    val copyImageUrlsLabel: String = "",
    // Plural templates indexed by image count (0..100). Empty when no pluralLabels
-@@ -228,12 +233,13 @@ private fun TextView.copyWithHTML(
+@@ -179,6 +184,16 @@ fun createSelectionActionModeCallback(
+     }
+   }
+ 
++internal sealed interface SelectionCopyResult {
++  data class Copied(
++    val text: String,
++  ) : SelectionCopyResult
++
++  data object Failed : SelectionCopyResult
++
++  data object Empty : SelectionCopyResult
++}
++
+ /**
+  * Copies the selection in [format] and reports it to [onSelectionCopy]. Shared by
+  * the selection menu's copy items and `onTextContextMenuItem(android.R.id.copy)`,
+@@ -188,18 +203,37 @@ fun createSelectionActionModeCallback(
+ fun TextView.copySelection(
+   format: SelectionCopyFormat,
+   onSelectionCopy: OnSelectionCopy?,
+-): Boolean {
++): Boolean = copySelectionResult(format, onSelectionCopy) is SelectionCopyResult.Copied
++
++internal fun TextView.copySelectionResult(
++  format: SelectionCopyFormat,
++  onSelectionCopy: OnSelectionCopy?,
++): SelectionCopyResult {
+   // A keyboard selection made backwards has its start after its end.
+   val start = minOf(selectionStart, selectionEnd)
+   val end = maxOf(selectionStart, selectionEnd)
+-  val copied =
++  val result =
+     when (format) {
+       SelectionCopyFormat.PLAIN -> copyWithHTML(start, end)
+       SelectionCopyFormat.MARKDOWN -> copyMarkdownToClipboard()
+       SelectionCopyFormat.IMAGE_URLS -> copyImageUrlsToClipboard()
+-    } ?: return false
+-  onSelectionCopy?.invoke(copied, format, start, end)
+-  return true
++    }
++  if (result is SelectionCopyResult.Copied) {
++    onSelectionCopy?.invoke(result.text, format, start, end)
++  }
++  return result
++}
++
++private fun TextView.notifyClipboardWriteFailed() {
++  var reactContext: Context? = context
++  while (reactContext is ContextWrapper && reactContext !is ReactContext) {
++    val baseContext = reactContext.baseContext
++    if (baseContext === reactContext) break
++    reactContext = baseContext
++  }
++  if (reactContext is ReactContext && reactContext.hasActiveReactInstance()) {
++    reactContext.emitDeviceEvent("enrichedMarkdownClipboardWriteFailed")
++  }
+ }
+ 
+ /** The clipboard service throws on a clip over the binder limit, so a large selection can fail. */
+@@ -214,26 +248,27 @@ private fun TextView.writeClip(clip: ClipData): Boolean {
+   }
+ }
+ 
+-/** Copies selection as both plain text and HTML with inline styles. Returns the plain text. */
++/** Copies selection as both plain text and HTML with inline styles. */
+ private fun TextView.copyWithHTML(
+   start: Int,
+   end: Int,
+-): String? {
+-  if (start < 0 || start >= end) return null
++): SelectionCopyResult {
++  if (start < 0 || start >= end) return SelectionCopyResult.Empty
+ 
+-  val spannable = text as? Spannable ?: return null
++  val spannable = text as? Spannable ?: return SelectionCopyResult.Empty
+   val selectedText = spannable.subSequence(start, end)
+   val plainText = selectedText.toString()
+ 
    val styleConfig =
      (this as? EnrichedMarkdownText)?.markdownStyle
        ?: findParentMarkdownStyle()
@@ -2480,7 +2617,7 @@ index 75a5281..1bf0887 100644
        HTMLGenerator.generateHTML(
          selectedText,
          styleConfig,
-@@ -241,10 +247,39 @@ private fun TextView.copyWithHTML(
+@@ -241,15 +276,46 @@ private fun TextView.copyWithHTML(
          displayMetrics.density,
          isRTL,
        )
@@ -2489,17 +2626,11 @@ index 75a5281..1bf0887 100644
 +    } else {
 +      null
 +    }
-+  if (copySelection(plainText, html, clipboard::setPrimaryClip)) return plainText
-+  var reactContext: Context? = context
-+  while (reactContext is ContextWrapper && reactContext !is ReactContext) {
-+    val baseContext = reactContext.baseContext
-+    if (baseContext === reactContext) break
-+    reactContext = baseContext
++  if (copySelection(plainText, html, clipboard::setPrimaryClip)) {
++    return SelectionCopyResult.Copied(plainText)
 +  }
-+  if (reactContext is ReactContext && reactContext.hasActiveReactInstance()) {
-+    reactContext.emitDeviceEvent("enrichedMarkdownClipboardWriteFailed")
-+  }
-+  return null
++  notifyClipboardWriteFailed()
++  return SelectionCopyResult.Failed
 +}
 +
 +internal fun copySelection(
@@ -2508,12 +2639,16 @@ index 75a5281..1bf0887 100644
 +  write: (ClipData) -> Unit,
 +): Boolean {
 +  fun tryWrite(clip: ClipData): Boolean {
-+    try {
++    return try {
 +      write(clip)
-+      return true
++      true
 +    } catch (error: Exception) {
-+      if (generateSequence<Throwable>(error) { it.cause }.none { it is TransactionTooLargeException }) throw error
-+      return false
++      val isClipboardFailure =
++        error is RuntimeException ||
++          generateSequence<Throwable>(error) { it.cause }.any { it is TransactionTooLargeException }
++      if (!isClipboardFailure) throw error
++      Log.w(TAG, "Failed to copy to the clipboard", error)
++      false
 +    }
    }
 -  return plainText.takeIf { writeClip(ClipData.newPlainText("Text", plainText)) }
@@ -2522,7 +2657,39 @@ index 75a5281..1bf0887 100644
 +  return tryWrite(ClipData.newPlainText("Text", text))
  }
  
- private fun TextView.copyMarkdownToClipboard(): String? {
+-private fun TextView.copyMarkdownToClipboard(): String? {
+-  val markdown = MarkdownExtractor.getMarkdownForSelection(this) ?: return null
+-  return markdown.takeIf { writeClip(ClipData.newPlainText("Markdown", markdown)) }
++private fun TextView.copyMarkdownToClipboard(): SelectionCopyResult {
++  val markdown = MarkdownExtractor.getMarkdownForSelection(this) ?: return SelectionCopyResult.Empty
++  if (writeClip(ClipData.newPlainText("Markdown", markdown))) {
++    return SelectionCopyResult.Copied(markdown)
++  }
++  notifyClipboardWriteFailed()
++  return SelectionCopyResult.Failed
+ }
+ 
+ /** Returns remote image URLs (http/https only) from the current selection. */
+@@ -265,12 +331,16 @@ private fun TextView.getImageUrlsInSelection(): List<String> {
+     .filter { it.startsWith("http://") || it.startsWith("https://") }
+ }
+ 
+-private fun TextView.copyImageUrlsToClipboard(): String? {
++private fun TextView.copyImageUrlsToClipboard(): SelectionCopyResult {
+   val urls = getImageUrlsInSelection()
+-  if (urls.isEmpty()) return null
++  if (urls.isEmpty()) return SelectionCopyResult.Empty
+ 
+   val joined = urls.joinToString("\n")
+-  return joined.takeIf { writeClip(ClipData.newPlainText("Image URLs", joined)) }
++  if (writeClip(ClipData.newPlainText("Image URLs", joined))) {
++    return SelectionCopyResult.Copied(joined)
++  }
++  notifyClipboardWriteFailed()
++  return SelectionCopyResult.Failed
+ }
+ 
+ private fun TextView.findParentMarkdownStyle(): StyleConfig? {
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
 index 9fc14b1..038cdf3 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
@@ -3832,7 +3999,7 @@ index 8a35c18..b960143 100644
  - (void)replaceSelectedTextWith:(NSString *)text formattingRanges:(NSArray *)ranges;
  - (void)scheduleRelayoutIfNeeded;
 diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdownTextInput.mm
-index 3e928f2..dbd1c1f 100644
+index 3e928f2..71d23c2 100644
 --- a/ios/input/EnrichedMarkdownTextInput.mm
 +++ b/ios/input/EnrichedMarkdownTextInput.mm
 @@ -13,6 +13,7 @@
@@ -3860,7 +4027,23 @@ index 3e928f2..dbd1c1f 100644
                                           ENRMEditPipelineHost, ENRMInputEventEmitterDataSource,
                                           ENRMInputTypingAttributesDataSource>
  #else
-@@ -252,6 +253,11 @@ - (void)setupTextView
+@@ -85,6 +86,7 @@ @implementation EnrichedMarkdownTextInput {
+   CGFloat _measureMaxHeight;
+   CGFloat _measuredHeight;
+   CGFloat _laidOutHeight; // NAN while the committed layout matches the last measure
++  std::shared_ptr<EnrichedMarkdownTextInputMeasuredBounds> _measuredBounds;
+ 
+   ENRMPlaceholderLabel *_placeholderLabel;
+   NSString *_placeholderText;
+@@ -176,6 +178,7 @@ - (instancetype)initWithFrame:(CGRect)frame
+         .bold = YES, .italic = YES, .underline = YES, .strikethrough = YES, .spoiler = YES, .link = YES};
+ 
+     _laidOutHeight = NAN;
++    _measuredBounds = std::make_shared<EnrichedMarkdownTextInputMeasuredBounds>();
+     [self setupTextView];
+     _editSession = [[ENRMEditSession alloc] initWithTextView:_textView];
+     _typingController = [[ENRMInputTypingAttributesController alloc] initWithTextView:_textView
+@@ -252,6 +255,11 @@ - (void)setupTextView
  
  #if !TARGET_OS_OSX
    self.contentView = _textView;
@@ -3872,7 +4055,7 @@ index 3e928f2..dbd1c1f 100644
  #else
    _textView.selectable = YES;
  
-@@ -282,6 +288,46 @@ - (void)setupTextView
+@@ -282,6 +290,46 @@ - (void)setupTextView
    [self resetBaseTypingAttributes];
  }
  
@@ -3919,7 +4102,7 @@ index 3e928f2..dbd1c1f 100644
  #if !TARGET_OS_OSX
  #pragma mark - Accessibility
  
-@@ -326,7 +372,11 @@ - (void)updateState:(const facebook::react::State::Shared &)state
+@@ -326,7 +374,20 @@ - (void)updateState:(const facebook::react::State::Shared &)state
  
  - (void)requestHeightUpdate
  {
@@ -3928,11 +4111,28 @@ index 3e928f2..dbd1c1f 100644
 +  // UIKit owns editing on main. Publish an immutable measurement snapshot in
 +  // Fabric state so background layout never has to synchronously call us back.
 +  NSAttributedString *text = ENRMInputMeasurementText(ENRMGetAttributedText(_textView), _textView.typingAttributes);
-+  _state->updateState(EnrichedMarkdownTextInputState(++_heightUpdateCounter, wrapManagedObject(text)));
++  _state->updateState(EnrichedMarkdownTextInputState(++_heightUpdateCounter, wrapManagedObject(text), _measuredBounds));
++}
++
++- (void)syncMeasuredBounds
++{
++  double maxHeight = INFINITY;
++  double measuredHeight = 0.0;
++  if (_measuredBounds && _measuredBounds->load(maxHeight, measuredHeight)) {
++    [self didMeasureWithMaxHeight:(CGFloat)maxHeight measuredHeight:(CGFloat)measuredHeight];
++  }
  }
  
  /// Yoga-resolved direction inherited from any ancestor `direction` style.
-@@ -355,6 +405,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+@@ -336,6 +397,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+            oldLayoutMetrics:(const LayoutMetrics &)oldLayoutMetrics
+ {
+   [super updateLayoutMetrics:layoutMetrics oldLayoutMetrics:oldLayoutMetrics];
++  [self syncMeasuredBounds];
+ 
+   // When the committed height doesn't match the last measure, Yoga sized the
+   // view on its own (a fixed or stretched height) and won't measure again until
+@@ -355,6 +417,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
      _resolvedLayoutDirection = resolved;
      if (_writingDirectionMode == ENRMWritingDirectionModeFirstStrong && _textView.textStorage.length > 0) {
        [self applyFormatting];
@@ -3940,7 +4140,13 @@ index 3e928f2..dbd1c1f 100644
      }
    }
  }
-@@ -379,23 +430,8 @@ - (CGFloat)maxContentHeight
+@@ -374,28 +437,14 @@ - (void)didMeasureWithMaxHeight:(CGFloat)maxHeight measuredHeight:(CGFloat)measu
+ 
+ - (CGFloat)maxContentHeight
+ {
++  [self syncMeasuredBounds];
+   return isnan(_laidOutHeight) ? _measureMaxHeight : _laidOutHeight;
+ }
  
  - (CGSize)measureSize:(CGFloat)maxWidth
  {
@@ -3966,7 +4172,7 @@ index 3e928f2..dbd1c1f 100644
  }
  
  #pragma mark - Props
-@@ -460,6 +496,13 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -460,6 +509,13 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      ENRMApplySelectionColor(_textView, newViewProps.selectionColor);
    }
  
@@ -3980,7 +4186,7 @@ index 3e928f2..dbd1c1f 100644
    _inputEventEmitter.emitMarkdown = newViewProps.isOnChangeMarkdownSet;
  
    {
-@@ -541,10 +584,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -541,10 +597,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      writingDirectionChanged = YES;
    }
  
@@ -3993,7 +4199,7 @@ index 3e928f2..dbd1c1f 100644
      }
    }
  
-@@ -553,11 +598,14 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -553,11 +611,14 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
  
      [self resetBaseTypingAttributes];
      [self applyFormatting];
@@ -4009,7 +4215,7 @@ index 3e928f2..dbd1c1f 100644
    [super updateProps:props oldProps:oldProps];
  }
  
-@@ -774,6 +822,7 @@ - (void)replaceTextInRange:(NSRange)selection
+@@ -774,6 +835,7 @@ - (void)replaceTextInRange:(NSRange)selection
    [_detectorPipeline processTextChange:plainText modificationRange:NSMakeRange(editLocation, text.length)];
  
    [self updatePlaceholderVisibility];
@@ -4017,7 +4223,7 @@ index 3e928f2..dbd1c1f 100644
    [_inputEventEmitter emitOnChangeText];
    [_inputEventEmitter emitOnChangeSelection];
    [_inputEventEmitter emitFormattingChanged];
-@@ -1895,8 +1944,23 @@ - (void)manageSelectionBasedChanges
+@@ -1895,8 +1957,23 @@ - (void)manageSelectionBasedChanges
    }
  }
  
@@ -4041,7 +4247,7 @@ index 3e928f2..dbd1c1f 100644
    [_inputEventEmitter emitOnKeyPress:text];
    if ([self deleteLinkForReplacementRange:range replacementText:text]) {
      return NO;
-@@ -2017,6 +2081,7 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
+@@ -2017,6 +2094,7 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
    }
  
    if (_editSession.isComposing) {
@@ -4108,7 +4314,7 @@ index 45c80f9..e1562fb 100644
  
  } // namespace facebook::react
 diff --git a/ios/input/internals/EnrichedMarkdownTextInputShadowNode.mm b/ios/input/internals/EnrichedMarkdownTextInputShadowNode.mm
-index f44a6ea..6e98934 100644
+index f44a6ea..edb8d4d 100644
 --- a/ios/input/internals/EnrichedMarkdownTextInputShadowNode.mm
 +++ b/ios/input/internals/EnrichedMarkdownTextInputShadowNode.mm
 @@ -1,6 +1,9 @@
@@ -4123,7 +4329,7 @@ index f44a6ea..6e98934 100644
  #import <react/utils/ManagedObjectWrapper.h>
  #import <yoga/Yoga.h>
  
-@@ -33,57 +36,50 @@
+@@ -33,57 +36,53 @@
    }
  }
  
@@ -4207,6 +4413,9 @@ index f44a6ea..6e98934 100644
 -    measureBlock();
 -  } else {
 -    dispatch_sync(dispatch_get_main_queue(), measureBlock);
++    if (auto bounds = getStateData().getMeasuredBounds()) {
++      bounds->store(layoutConstraints.maximumSize.height, clampedHeight);
++    }
 +    return {clampedWidth, clampedHeight};
    }
 -
@@ -4215,22 +4424,52 @@ index f44a6ea..6e98934 100644
  
  } // namespace facebook::react
 diff --git a/ios/input/internals/EnrichedMarkdownTextInputState.h b/ios/input/internals/EnrichedMarkdownTextInputState.h
-index b64edb5..2424887 100644
+index b64edb5..9c96b45 100644
 --- a/ios/input/internals/EnrichedMarkdownTextInputState.h
 +++ b/ios/input/internals/EnrichedMarkdownTextInputState.h
-@@ -1,26 +1,29 @@
+@@ -1,26 +1,64 @@
  #pragma once
++#include <cmath>
  #include <memory>
++#include <mutex>
 +#include <utility>
  
  namespace facebook::react {
  
++struct EnrichedMarkdownTextInputMeasuredBounds {
++  void store(double maxHeight, double measuredHeight) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    maxHeight_ = maxHeight;
++    measuredHeight_ = measuredHeight;
++    hasValue_ = true;
++  }
++
++  bool load(double &maxHeight, double &measuredHeight) const {
++    std::lock_guard<std::mutex> lock(mutex_);
++    if (!hasValue_) return false;
++    maxHeight = maxHeight_;
++    measuredHeight = measuredHeight_;
++    return true;
++  }
++
++private:
++  mutable std::mutex mutex_;
++  double maxHeight_{INFINITY};
++  double measuredHeight_{0.0};
++  bool hasValue_{false};
++};
++
  class EnrichedMarkdownTextInputState {
  public:
    EnrichedMarkdownTextInputState() = default;
 -  EnrichedMarkdownTextInputState(int counter, std::shared_ptr<void> ref) : counter_(counter), viewRef_(ref) {}
-+  EnrichedMarkdownTextInputState(int counter, std::shared_ptr<void> measurementText)
-+      : counter_(counter), measurementText_(std::move(measurementText)) {}
++  EnrichedMarkdownTextInputState(
++      int counter,
++      std::shared_ptr<void> measurementText,
++      std::shared_ptr<EnrichedMarkdownTextInputMeasuredBounds> measuredBounds = nullptr)
++      : counter_(counter),
++        measurementText_(std::move(measurementText)),
++        measuredBounds_(std::move(measuredBounds)) {}
  
    int getHeightRecalculationCounter() const {
      return counter_;
@@ -4239,18 +4478,23 @@ index b64edb5..2424887 100644
 -    return viewRef_;
 +  std::shared_ptr<void> getMeasurementText() const {
 +    return measurementText_;
++  }
++  std::shared_ptr<EnrichedMarkdownTextInputMeasuredBounds> getMeasuredBounds() const {
++    return measuredBounds_;
    }
 -  EnrichedMarkdownTextInputState withHeightRecalculationCounter(int counter, std::shared_ptr<void> ref) const {
 -    return EnrichedMarkdownTextInputState(counter, ref);
-+  EnrichedMarkdownTextInputState withHeightRecalculationCounter(int counter,
-+                                                                std::shared_ptr<void> measurementText) const {
-+    return EnrichedMarkdownTextInputState(counter, std::move(measurementText));
++  EnrichedMarkdownTextInputState withHeightRecalculationCounter(
++      int counter,
++      std::shared_ptr<void> measurementText) const {
++    return EnrichedMarkdownTextInputState(counter, std::move(measurementText), measuredBounds_);
    }
  
  private:
    int counter_{0};
 -  std::shared_ptr<void> viewRef_{nullptr};
 +  std::shared_ptr<void> measurementText_{nullptr};
++  std::shared_ptr<EnrichedMarkdownTextInputMeasuredBounds> measuredBounds_{nullptr};
  };
  
  } // namespace facebook::react
@@ -4368,10 +4612,19 @@ index abf4ab3..fd3715d 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/ios/segments/ENRMTableIOSGridView.m b/ios/segments/ENRMTableIOSGridView.m
-index 7a49023..f51e131 100644
+index 7a49023..2e0dede 100644
 --- a/ios/segments/ENRMTableIOSGridView.m
 +++ b/ios/segments/ENRMTableIOSGridView.m
-@@ -12,6 +12,9 @@ @implementation ENRMTableIOSItemHit
+@@ -3,15 +3,15 @@
+ 
+ #if !TARGET_OS_OSX
+ 
+-@interface ENRMTableIOSGridView () <UIGestureRecognizerDelegate>
+-@end
+-
+ @implementation ENRMTableIOSItemHit
+ @end
+ 
  @implementation ENRMTableIOSRowData
  @end
  
@@ -4381,7 +4634,7 @@ index 7a49023..f51e131 100644
  @implementation ENRMTableIOSGridView {
    NSArray<ENRMTableIOSRowData *> *_tableRows;
    NSArray<NSNumber *> *_columnWidths;
-@@ -33,6 +36,7 @@ - (instancetype)initWithFrame:(CGRect)frame
+@@ -33,6 +33,7 @@ - (instancetype)initWithFrame:(CGRect)frame
      self.accessibilityElementsHidden = YES;
  
      UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
@@ -4389,19 +4642,29 @@ index 7a49023..f51e131 100644
      [self addGestureRecognizer:tap];
  
      UILongPressGestureRecognizer *longPress =
-@@ -232,6 +236,12 @@ - (ENRMTableIOSItemHit *)linkAtPoint:(CGPoint)point
+@@ -258,11 +259,19 @@ - (void)handleTap:(UITapGestureRecognizer *)recognizer
  
- #pragma mark - Gesture handlers
- 
-+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
-+{
-+  // Plain cells have no link action and must leave scrolling eligible.
-+  return [self linkURLAtPoint:[touch locationInView:self]] != nil;
-+}
-+
- - (void)handleLinkGesture:(UIGestureRecognizer *)recognizer block:(ENRMTableIOSLinkBlock)block
+ - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
  {
-   CGPoint point = [recognizer locationInView:self];
++  CGPoint point = [touch locationInView:self];
++  if ([gestureRecognizer isKindOfClass:[UITapGestureRecognizer class]]) {
++    // Plain cells have no tap action and must leave scrolling eligible.
++    return [self itemAtPoint:point] != nil;
++  }
+   if (![gestureRecognizer isKindOfClass:[UILongPressGestureRecognizer class]])
+     return YES;
+-  // Reject before recognition so the context-menu interaction can own this touch.
+-  NSString *url = [self linkAtPoint:[touch locationInView:self]].url;
+-  return !(url && self.hasLinkContextMenu && self.hasLinkContextMenu(url));
++  // Plain cells have no link action; reject before recognition so scrolling
++  // and the context-menu interaction can own this touch.
++  NSString *url = [self linkAtPoint:point].url;
++  if (!url)
++    return NO;
++  return !(self.hasLinkContextMenu && self.hasLinkContextMenu(url));
+ }
+ 
+ - (void)handleLongPress:(UILongPressGestureRecognizer *)recognizer
 diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
 index 1499704..8c6efc9 100644
 --- a/ios/segments/TableContainerView.m

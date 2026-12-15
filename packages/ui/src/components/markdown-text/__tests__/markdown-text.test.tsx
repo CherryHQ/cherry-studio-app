@@ -45,11 +45,19 @@ describe('MarkdownText', () => {
   ] as const)('uses %s text selection colors from the theme', (platform, expected) => {
     jest.replaceProperty(Platform, 'OS', platform);
     const renderer = render(
-      <MarkdownText fontSizeStep={0} markdown="Select this text" onLinkPress={jest.fn()} />,
+      <MarkdownText
+        accessibilityLabels={{ codeBlock: { unwrap: 'Disable wrap', wrap: 'Wrap lines' } }}
+        fontSizeStep={0}
+        markdown="Select this text"
+        onLinkPress={jest.fn()}
+      />,
     );
-    const { markdownStyle, selectionColor, selectionHandleColor } =
+    const { accessibilityLabels, markdownStyle, selectionColor, selectionHandleColor } =
       renderer.root.findByType('EnrichedMarkdownText').props;
 
+    expect(accessibilityLabels).toEqual({
+      codeBlock: { unwrap: 'Disable wrap', wrap: 'Wrap lines' },
+    });
     expect(selectionColor).toBe(expected);
     expect(selectionHandleColor).toBe('muted-foreground');
     expect(markdownStyle.table.headerBackgroundColor).toBe('secondary');

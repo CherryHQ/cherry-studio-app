@@ -1,5 +1,5 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { ScrollView } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 
 import { createCodeBlockMarkdown } from '../../../markdown';
 import type { TypographySizeStep } from '../../../utils/typography-scale';
@@ -46,6 +46,9 @@ export function CodeBlock({
     >
       <ScrollView
         className="max-h-48 rounded-xl bg-code-block"
+        // Android CommonMark CodeBlockSpan uses LeadingMarginSpan (start edge only);
+        // add the matching 14pt trailing inset so wrapping and padding match iOS.
+        contentContainerClassName={Platform.OS === 'android' ? 'pe-3.5' : undefined}
         nestedScrollEnabled
         showsVerticalScrollIndicator
       >

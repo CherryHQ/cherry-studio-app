@@ -36,6 +36,12 @@ describe('MarkdownText adapter', () => {
 
     expect(mockCherryMarkdownText).toHaveBeenCalledWith(
       expect.objectContaining({
+        accessibilityLabels: {
+          codeBlock: {
+            unwrap: 'translated:common.disableLineWrap',
+            wrap: 'translated:common.wrapLines',
+          },
+        },
         citationLinkPrefix: 'cite:',
         fontSizeStep: 1,
         isStreaming: false,

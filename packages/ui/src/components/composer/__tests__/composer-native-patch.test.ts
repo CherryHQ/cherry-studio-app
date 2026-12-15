@@ -105,17 +105,21 @@ describe('react-native-enriched-markdown Android input patch', () => {
     expect(longPress).toMatch(/Log\.w\([^\n]+\)\s*true\s*\}/);
   });
 
-  test('re-measures the field after an insert that suppresses the text watcher', () => {
+  test('re-measures the field once via upstream applyFormatting after an insert that suppresses the text watcher', () => {
     const replaceRange = input
       .split('private inline fun replaceTextInRange(')[1]
       ?.split('fun applyFormatting()')[0];
+    const applyFormatting = input
+      .split('fun applyFormatting() {')[1]
+      ?.split('private fun updateMinimumFontMetrics()')[0];
+    const applyFormattingAndEmit = input
+      .split('private fun applyFormattingAndEmit() {')[1]
+      ?.split('private fun emitSelectionIfChanged()')[0];
 
-    // Paste and every programmatic insert run inside an edit phase, where the
-    // watcher's own invalidation never fires. Without this call the field keeps
-    // the height it had before the insert.
-    expect(replaceRange).toMatch(
-      /applyFormattingAndEmit\(\)\s*(?:\/\/[^\n]*\n\s*)*layoutManager\.invalidateLayout\(\)/,
-    );
+    expect(replaceRange).toContain('applyFormattingAndEmit()');
+    expect(replaceRange).not.toContain('layoutManager.invalidateLayout()');
+    expect(applyFormattingAndEmit).toContain('applyFormatting()');
+    expect(applyFormatting).toContain('layoutManager.invalidateLayout()');
   });
 
   test('measures an immutable snapshot instead of the live Editable', () => {

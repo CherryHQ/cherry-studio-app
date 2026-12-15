@@ -54,6 +54,13 @@ export type MarkdownSelectionMenuLabels = {
   copyRow?: string;
 };
 
+export type MarkdownAccessibilityLabels = {
+  codeBlock?: {
+    unwrap: string;
+    wrap: string;
+  };
+};
+
 /** One app action shown beside Copy in the native menu of selected text. */
 export type MarkdownSelectionAction = {
   label: string;
@@ -61,6 +68,7 @@ export type MarkdownSelectionAction = {
 };
 
 export type MarkdownTextProps = {
+  accessibilityLabels?: MarkdownAccessibilityLabels;
   /**
    * URL prefix of inline citation markers. Citations annotate the answer rather
    * than navigate away from it, so they render in a low-emphasis neutral instead
@@ -365,6 +373,7 @@ function StandaloneMarkdownContent(props: MarkdownContentProps) {
 }
 
 function ThemedMarkdownContent({
+  accessibilityLabels,
   citationLinkPrefix,
   enableBlockContextMenu,
   flavor = 'github',
@@ -433,6 +442,7 @@ function ThemedMarkdownContent({
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
     <MarkdownRenderer
       key={`${sharedTheme.theme}:${key}`}
+      accessibilityLabels={accessibilityLabels}
       allowTrailingMargin={false}
       contextMenuItems={contextMenuItems}
       enableBlockContextMenu={enableBlockContextMenu}

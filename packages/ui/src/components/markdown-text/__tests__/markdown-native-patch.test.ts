@@ -125,9 +125,24 @@ describe('native Markdown table interaction patch', () => {
     );
   });
 
-  test('preserves the upstream iOS table copy menu and restricts link gestures to links', () => {
+  test('preserves the upstream iOS table copy menu and restricts gestures without duplicate delegates', () => {
+    const grid = readFileSync(
+      'node_modules/react-native-enriched-markdown/ios/segments/ENRMTableIOSGridView.m',
+      'utf8',
+    );
     expect(patch).not.toContain('-  [_gridContainer addInteraction:contextMenu];');
-    expect(patch).toContain('+  return [self linkURLAtPoint:[touch locationInView:self]] != nil;');
+    expect(
+      grid.match(/@interface ENRMTableIOSGridView \(\) <UIGestureRecognizerDelegate>/g),
+    ).toHaveLength(1);
+    expect(
+      grid.match(
+        /- \(BOOL\)gestureRecognizer:\(UIGestureRecognizer \*\)gestureRecognizer shouldReceiveTouch:\(UITouch \*\)touch/g,
+      ),
+    ).toHaveLength(1);
+    expect(grid).not.toContain('linkURLAtPoint:');
+    expect(grid).toContain('return [self itemAtPoint:point] != nil;');
+    expect(grid).toContain('NSString *url = [self linkAtPoint:point].url;');
+    expect(grid).toContain('return !(self.hasLinkContextMenu && self.hasLinkContextMenu(url));');
   });
 
   test('adds Android copy actions for the pressed cell and its row', () => {
@@ -326,6 +341,24 @@ describe('native Markdown streaming work patch', () => {
     expect(streamingPatch).toContain('+    wrapper.updateState(state)');
   });
 
+  test('invalidates in-flight streaming jobs and recreates StyleConfig when dynamic style maps change', () => {
+    const view = readFileSync(
+      'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt',
+      'utf8',
+    );
+    for (const setter of ['setImageRequestHeaders', 'setImageSources', 'setLinkPillContent']) {
+      const body = view.split(`fun ${setter}(`)[1]?.split('\n  fun ')[0];
+      expect(body).toContain('streamingGeneration++');
+      expect(body).toContain('recreateStyleConfig()');
+      expect(body).not.toMatch(
+        /markdownStyle\?\.(?:imageRequestHeaders|imageSourceOverrides|linkPillContent)\s*=/,
+      );
+    }
+    expect(view).toContain('imageRequestHeaders == job.imageRequestHeaders');
+    expect(view).toContain('imageSourceOverrides == job.imageSources');
+    expect(view).toContain('linkPillContent == job.linkPillContent');
+  });
+
   test('limits animation without disabling native streaming parsing', () => {
     expect(streamingPatch).toContain(
       '+    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024',
@@ -372,13 +405,27 @@ test('ships Android split measurement with the same text layout inputs as the re
   );
 });
 
-test('ships the Android rich-text clipboard fallback in the selected-text copy action', () => {
-  const selection = readFileSync(
-    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt',
+test('ships the Android rich-text clipboard fallback without falling back to TextView after failure', () => {
+  const androidRoot =
+    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown';
+  const selection = readFileSync(`${androidRoot}/utils/text/view/SelectionActionMode.kt`, 'utf8');
+  const textView = readFileSync(
+    `${androidRoot}/accessibility/AccessibleMarkdownTextView.kt`,
     'utf8',
   );
+
   expect(selection).toContain('SelectionCopyFormat.PLAIN -> copyWithHTML(start, end)');
-  expect(selection).toContain(
-    'if (copySelection(plainText, html, clipboard::setPrimaryClip)) return plainText',
+  expect(selection).toContain('if (copySelection(plainText, html, clipboard::setPrimaryClip))');
+  expect(selection).toContain('error is RuntimeException');
+  expect(selection).toContain('notifyClipboardWriteFailed()');
+  expect(selection).toContain('return SelectionCopyResult.Failed');
+
+  const menuItem = textView
+    .split('override fun onTextContextMenuItem(id: Int): Boolean {')[1]
+    ?.split('override fun setText(')[0];
+  expect(menuItem).toContain(
+    'when (copySelectionResult(SelectionCopyFormat.PLAIN, onSelectionCopyCallback))',
   );
+  expect(menuItem).toContain('SelectionCopyResult.Failed -> true');
+  expect(menuItem).toContain('SelectionCopyResult.Empty -> super.onTextContextMenuItem(id)');
 });

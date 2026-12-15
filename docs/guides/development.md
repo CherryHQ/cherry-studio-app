@@ -70,7 +70,7 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 85
+`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 86
 files of native code, build-time vendoring scripts, and matching JavaScript and TypeScript (upstream
 1.2.0 generates native codegen files at build time from `src/*NativeComponent.ts` instead of
 shipping `ios/generated` or `android/generated`). An upgrade re-ports every native block below and
@@ -80,9 +80,8 @@ upstream ships an equivalent.
 
 | Block | Kind | Source | Upstream | Remove when |
 | --- | --- | --- | --- | --- |
-| Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.2.0 sends the full selection and its HTML in one clipboard transaction | Upstream retries an oversized rich copy as plain text and keeps the selection on failure |
+| Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.2.0 retries plain text via `writeClip()`, but falls back to `super.onTextContextMenuItem()` when both fail (crashing API 26–27) and does not notify JS | Upstream consumes failed oversized copies without falling back to `TextView`, keeps the selection, and reports clipboard failures |
 | Android input null and long-press guards | Bug fix | #973, #1015 | 1.2.0 guards only `Editor.performLongClick`; touch and drag paths are not upstream | Upstream guards the same Sentry crashes |
-| Android input height invalidation after programmatic inserts | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
 | Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.2.0 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
 | Android GFM checkbox touches release parent interception | Bug fix | Refs #2200 | 1.2.0 releases link interception in `LinkLongPressMovementMethod`, but checkbox touches leave parent interception locked | Upstream releases the lock acquired by checkbox gestures |
@@ -130,11 +129,13 @@ This patch requires a new development client. Device acceptance must cover taps 
 short and wrapped quotes, keyboard open/closed, scrolling and cancelled taps, long-press selection,
 atomic deletion, undo, and draft restoration on iOS and Android.
 
-The iOS input publishes immutable text and layout attributes in Fabric state. Its layout node
-measures the snapshot at the current width without calling the live view; before the first native
-mount it uses the same input parser and formatter on detached storage. Snapshot runs carry a private
-attribute so Foundation cannot intern their copied paragraph styles with equal, mutable styles in
-the live editor. Attachments carry only bounds and are materialized per measurement.
+The iOS input publishes immutable text and layout attributes in Fabric state alongside a
+thread-safe `EnrichedMarkdownTextInputMeasuredBounds` handle. Its layout node measures the snapshot
+at the current width without calling the live view and stores the measured/max heights back into
+that handle for `updateLayoutMetrics` and `maxContentHeight`; before the first native mount it uses
+the same input parser and formatter on detached storage. Snapshot runs carry a private attribute so
+Foundation cannot intern their copied paragraph styles with equal, mutable styles in the live
+editor. Attachments carry only bounds and are materialized per measurement.
 
 The [native input regression](../../scripts/__tests__/fixtures/enrichedMarkdownInputMeasurement.mm)
 checks measurement while main is blocked, empty and trailing-newline heights, CJK/RTL/emoji,
