@@ -56,7 +56,7 @@ export function ProviderValueSheet({
   placeholder?: string;
   secondaryAction?: ProviderValueSheetAction;
   submitDisabled?: boolean;
-  testID?: string;
+  testID: string;
   title: string;
   value: string;
 }) {
