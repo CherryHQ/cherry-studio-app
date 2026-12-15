@@ -16,6 +16,7 @@ import { ToolPartRenderer } from './tools/ToolPartRenderer';
 import { isToolMessagePart, isWebSearchToolPart } from './tools/toolPartState';
 import { TranslationPart } from './TranslationPart';
 import { UnknownPart } from './UnknownPart';
+import { VoiceConversationPart } from './VoiceConversationPart';
 
 type MessagePartRendererProps = {
   sessionId?: string;
@@ -83,6 +84,8 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
       return <ErrorPart messageId={messageId} part={part} />;
     case 'data-translation':
       return <TranslationPart isStreaming={isStreaming} part={part} />;
+    case 'data-voice-conversation':
+      return <VoiceConversationPart part={part} />;
     case 'data-video':
       return null;
     case 'file':

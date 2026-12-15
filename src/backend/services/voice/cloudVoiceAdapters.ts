@@ -9,6 +9,7 @@ import {
   createOpenAiSttBatchAdapter,
   createOpenAiTtsAdapter,
   createVolcengineTtsAdapter,
+  normalizeVoiceBaseUrl,
 } from '@cherrystudio/voice-runtime/adapters';
 import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
 import {
@@ -169,7 +170,17 @@ export function createCloudVoiceAdapters({
         !appId)
     )
       return undefined;
-    return { provider, vendor, modelId, baseUrl, configuredHeaders, headers, appId, accessToken };
+    return {
+      provider,
+      vendor,
+      modelId,
+      modelName: model.name,
+      baseUrl,
+      configuredHeaders,
+      headers,
+      appId,
+      accessToken,
+    };
   }
 
   async function connect(id: UniqueModelId, capability: CloudVoiceCapability, signal: AbortSignal) {
@@ -177,18 +188,31 @@ export function createCloudVoiceAdapters({
     if (!target) {
       throw new VoiceError('provider-not-configured', 'The selected voice model is unavailable.');
     }
-    const { provider, vendor, modelId, baseUrl, configuredHeaders, headers, appId, accessToken } =
-      target;
+    const {
+      provider,
+      vendor,
+      modelId,
+      modelName,
+      baseUrl,
+      configuredHeaders,
+      headers,
+      appId,
+      accessToken,
+    } = target;
     const apiKey = (await providers.getRotatedApiKey(provider.id)).trim();
     signal.throwIfAborted();
+    const normalizedBaseUrl =
+      vendor === 'openai' && capability === 'realtime'
+        ? normalizeVoiceBaseUrl(baseUrl, getVoiceVendor(vendor).defaultBaseUrl, vendor)
+        : baseUrl;
     const credential: VoiceCredential = {
       apiKey,
       baseUrl:
         vendor === 'elevenlabs' || vendor === 'minimax'
-          ? withoutTrailingApiVersion(baseUrl)
+          ? withoutTrailingApiVersion(normalizedBaseUrl)
           : (vendor === 'openai' || vendor === 'openai-compatible'
-              ? formatApiHost(baseUrl)
-              : baseUrl
+              ? formatApiHost(normalizedBaseUrl)
+              : normalizedBaseUrl
             ).replace(/#$/, ''),
       headers: configuredHeaders,
       ...(vendor === 'volcengine' && {
@@ -200,7 +224,7 @@ export function createCloudVoiceAdapters({
           (capability === 'speech' && modelId === 'seed-tts-2.0' ? modelId : undefined),
       }),
     };
-    return { vendor, modelId, credential };
+    return { vendor, modelId, modelName, credential };
   }
 
   async function status(

@@ -292,7 +292,13 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         {
           id: input.messageId,
           type: 'data-voice-conversation',
-          data: { turns: input.turns },
+          data: {
+            turns: input.turns,
+            ...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
+            ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {}),
+            ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+            ...(input.modelName ? { modelName: input.modelName } : {}),
+          },
         },
       ];
       const [position] = await advanceAgentSessionPositionTx(tx, session.id, 1);

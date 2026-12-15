@@ -20,6 +20,8 @@ import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profi
 import {
   DEFAULT_SPEECH_PLAYBACK_RATE,
   type RealtimeAudioRoute,
+  type RealtimeNoiseReduction,
+  type RealtimeVadEagerness,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   type VoiceEngineId,
@@ -138,6 +140,10 @@ export interface PreferenceSchema {
   'feature.voice.realtime_voice_id': string;
   'feature.voice.realtime_audio_route': RealtimeAudioRoute;
   'feature.voice.realtime_delegate_work': boolean;
+  /** Empty follows the app language; `'auto'` lets the provider detect. */
+  'feature.voice.realtime_language': string;
+  'feature.voice.realtime_vad_eagerness': RealtimeVadEagerness;
+  'feature.voice.realtime_noise_reduction': RealtimeNoiseReduction;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
   /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
@@ -215,6 +221,9 @@ export const PreferenceDefaults = {
   'feature.voice.realtime_voice_id': '',
   'feature.voice.realtime_audio_route': 'speaker',
   'feature.voice.realtime_delegate_work': false,
+  'feature.voice.realtime_language': '',
+  'feature.voice.realtime_vad_eagerness': 'auto',
+  'feature.voice.realtime_noise_reduction': 'near_field',
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': 'stella',
@@ -289,6 +298,9 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.realtime_voice_id',
   'feature.voice.realtime_audio_route',
   'feature.voice.realtime_delegate_work',
+  'feature.voice.realtime_language',
+  'feature.voice.realtime_vad_eagerness',
+  'feature.voice.realtime_noise_reduction',
   'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',

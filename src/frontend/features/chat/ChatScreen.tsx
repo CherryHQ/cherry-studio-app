@@ -75,7 +75,6 @@ import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/Chat
 import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import type { ChatShareTarget } from './share/chatShareTarget';
-import { RealtimeVoiceFeedback } from './voice/RealtimeVoiceFeedback';
 
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
 
@@ -457,7 +456,6 @@ function ResolvedChatContent({
 
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
-      {!isPreview ? <RealtimeVoiceFeedback /> : null}
       <ChatScreenFocusObserver isPreview={isPreview} onFocusChange={focusSource.set} />
       <ComposerSessionProvider
         workspaceSessionId={sessionId}

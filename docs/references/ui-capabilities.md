@@ -100,6 +100,7 @@ imports here remain available alongside the dedicated entry points below.
 | Display removable attachment previews and pending imports with native drag feedback | `AttachmentTray` |
 | Switch the primary action between send and recording, including live level, status and cancellation | `RecordingControl` |
 | Live audio voice visualizer and full-screen dictation overlay | `VoiceVisualizer` |
+| Full-screen realtime voice call stage, draggable minimized call pill, and post-call transcript card | `RealtimeVoice` |
 | Display pending input order, preview and mutually exclusive submit and removal states | `InputQueue` |
 | Browse a collection, select attachments or choose folders | `FileCollection`, `FileTree` |
 | Jump within paginated history from a scroll-linked index | `TurnDirectory`, `useTurnDirectory` |

@@ -85,6 +85,10 @@ export const AgentRecordExternalContextInputSchema = z.strictObject({
   sessionId: z.string().min(1),
   messageId: z.string().min(1),
   turns: z.array(VoiceConversationTurnSchema).min(1),
+  startedAt: z.number().int().nonnegative().optional(),
+  endedAt: z.number().int().nonnegative().optional(),
+  durationMs: z.number().int().nonnegative().optional(),
+  modelName: z.string().min(1).optional(),
 });
 export type AgentRecordExternalContextInput = z.infer<typeof AgentRecordExternalContextInputSchema>;
 

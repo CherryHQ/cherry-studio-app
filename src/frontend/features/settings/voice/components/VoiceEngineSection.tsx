@@ -2,7 +2,7 @@ import { BottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, ScrollView } from 'react-native';
+import { Platform } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { useBackendModule, useMultiplePreferences, usePreference } from '@/frontend/data';
@@ -182,36 +182,34 @@ export function VoiceEngineSection({
         size={hasCloudModels ? 'medium' : 'compact'}
         title={engineLabel}
       >
-        <ScrollView contentContainerClassName="px-2 pb-4">
-          <Section
-            title={hasCloudModels ? t('settings.voice.engine.local') : undefined}
-            variant="plain"
-          >
-            {capability === 'dictation' ? (
-              <Section.RadioItem
-                label={t('settings.voice.engine.off')}
-                onPress={() => select(null)}
-                selected={effectiveEngine === null}
-                testID="settings-voice-dictation-off"
-              />
-            ) : null}
-            {localOptions.map(renderEngineOption)}
-          </Section>
-          {hasCloudModels ? (
-            <Section title={t('settings.voice.engine.cloud')} variant="plain">
-              {renderEngineOption('deepseek')}
-              {cloudModels.map((model) => (
-                <Section.RadioItem
-                  description={model.description}
-                  key={model.value}
-                  label={model.label}
-                  onPress={() => select(model.value)}
-                  selected={effectiveEngine === model.value}
-                />
-              ))}
-            </Section>
+        <Section
+          title={hasCloudModels ? t('settings.voice.engine.local') : undefined}
+          variant="plain"
+        >
+          {capability === 'dictation' ? (
+            <Section.RadioItem
+              label={t('settings.voice.engine.off')}
+              onPress={() => select(null)}
+              selected={effectiveEngine === null}
+              testID="settings-voice-dictation-off"
+            />
           ) : null}
-        </ScrollView>
+          {localOptions.map(renderEngineOption)}
+        </Section>
+        {hasCloudModels ? (
+          <Section title={t('settings.voice.engine.cloud')} variant="plain">
+            {renderEngineOption('deepseek')}
+            {cloudModels.map((model) => (
+              <Section.RadioItem
+                description={model.description}
+                key={model.value}
+                label={model.label}
+                onPress={() => select(model.value)}
+                selected={effectiveEngine === model.value}
+              />
+            ))}
+          </Section>
+        ) : null}
       </BottomSheet>
     </>
   );

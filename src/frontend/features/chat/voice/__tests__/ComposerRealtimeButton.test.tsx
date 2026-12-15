@@ -15,6 +15,7 @@ const mockToast = jest.fn();
 
 jest.mock('@cherrystudio/ui/components', () => ({
   Composer: { Action: jest.requireActual('react-native').Pressable },
+  Glyph: () => null,
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

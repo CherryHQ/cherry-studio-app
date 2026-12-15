@@ -1,3 +1,5 @@
+import type { VoiceVendorId } from '@cherrystudio/voice-runtime/contracts';
+
 import { useModels, useProviders } from '@/frontend/hooks/chat';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -12,6 +14,7 @@ export type CloudVoiceModelOption = {
   value: UniqueModelId;
   label: string;
   description: string;
+  vendor: VoiceVendorId;
 };
 
 export function cloudVoiceModelOptions(
@@ -24,20 +27,20 @@ export function cloudVoiceModelOptions(
   );
   return models.flatMap((model) => {
     const provider = byId.get(model.providerId);
+    const vendor = provider
+      ? capability === 'realtime'
+        ? getRealtimeVoiceVendor(provider)
+        : getProviderVoiceVendor(provider)
+      : undefined;
     if (
       !provider ||
+      !vendor ||
       !model.isEnabled ||
       model.isHidden ||
-      !supportsCloudVoiceModel(
-        capability === 'realtime'
-          ? getRealtimeVoiceVendor(provider)
-          : getProviderVoiceVendor(provider),
-        model,
-        capability,
-      )
+      !supportsCloudVoiceModel(vendor, model, capability)
     )
       return [];
-    return [{ value: model.id, label: model.name, description: provider.name }];
+    return [{ value: model.id, label: model.name, description: provider.name, vendor }];
   });
 }
 

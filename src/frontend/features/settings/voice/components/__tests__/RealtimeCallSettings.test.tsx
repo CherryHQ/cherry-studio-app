@@ -14,14 +14,20 @@ import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provide
 import { cloudVoiceModelOptions } from '../../hooks/useCloudVoiceModels';
 import { RealtimeCallSettings } from '../RealtimeCallSettings';
 
+let mockPrefs = {
+  model: 'openai::gpt-realtime' as string | null,
+  voice: 'marin',
+  route: 'speaker' as const,
+  delegate: false,
+  language: '',
+  vad: 'auto' as const,
+  noiseReduction: 'near_field' as const,
+};
 const mockSave = jest.fn(async () => {});
 const mockListVoices = jest.fn(async () => [{ id: 'marin', name: 'Marin' }]);
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ listVoices: mockListVoices }),
-  useMultiplePreferences: () => [
-    { model: 'openai::gpt-realtime', voice: 'marin', route: 'speaker', delegate: false },
-    mockSave,
-  ],
+  useMultiplePreferences: () => [mockPrefs, mockSave],
 }));
 jest.mock('@/frontend/hooks/chat', () => ({ useModels: jest.fn(), useProviders: jest.fn() }));
 jest.mock('@tanstack/react-query', () => ({
@@ -114,22 +120,44 @@ test('voice pickers use enabled provider/model pairs and reject unsupported prot
   ]);
 });
 
-test('changing the realtime model resets its voice in the same write and persists call controls', () => {
+test('changing the realtime model resets its voice and scopes preferences by vendor capabilities', () => {
+  mockPrefs = {
+    model: 'openai::gpt-realtime',
+    voice: 'marin',
+    route: 'speaker',
+    delegate: false,
+    language: '',
+    vad: 'auto',
+    noiseReduction: 'near_field',
+  };
+  const catalog = {
+    realtime: [
+      {
+        value: 'openai::gpt-realtime' as const,
+        label: 'GPT Realtime',
+        description: 'OpenAI',
+        vendor: 'openai' as const,
+      },
+      {
+        value: 'gemini::live' as const,
+        label: 'Gemini Live',
+        description: 'Gemini',
+        vendor: 'gemini' as const,
+      },
+      {
+        value: 'volcengine-speech::doubao-realtime' as const,
+        label: 'Doubao Realtime',
+        description: 'Volcengine',
+        vendor: 'volcengine' as const,
+      },
+    ],
+    loading: false,
+    error: false,
+    refresh: jest.fn(),
+  };
   let renderer!: ReactTestRenderer;
   act(() => {
-    renderer = create(
-      <RealtimeCallSettings
-        catalog={{
-          realtime: [
-            { value: 'openai::gpt-realtime', label: 'GPT Realtime', description: 'OpenAI' },
-            { value: 'gemini::live', label: 'Gemini Live', description: 'Gemini' },
-          ],
-          loading: false,
-          error: false,
-          refresh: jest.fn(),
-        }}
-      />,
-    );
+    renderer = create(<RealtimeCallSettings catalog={catalog} />);
   });
   try {
     expect(mockListVoices).toHaveBeenCalledWith('openai::gpt-realtime', {
@@ -137,6 +165,10 @@ test('changing the realtime model resets its voice in the same write and persist
       signal: expect.any(AbortSignal),
     });
     const rows = renderer.root.findAllByType(Section.SelectItem);
+    const ids = rows.map((row) => row.props.testID);
+    expect(ids).toContain('settings-voice-realtime-language');
+    expect(ids).toContain('settings-voice-realtime-vad');
+    expect(ids).toContain('settings-voice-realtime-noise');
     expect(
       rows.find((row) => row.props.testID === 'settings-voice-realtime-voice')?.props.value,
     ).toBe('Marin');
@@ -153,8 +185,31 @@ test('changing the realtime model resets its voice in the same write and persist
         .props.onValueChange('earpiece'),
     );
     expect(mockSave).toHaveBeenCalledWith({ route: 'earpiece' });
+    act(() =>
+      sheets
+        .find((sheet) => sheet.props.title === 'settings.voice.realtime.noiseReduction')!
+        .props.onValueChange('far_field'),
+    );
+    expect(mockSave).toHaveBeenCalledWith({ noiseReduction: 'far_field' });
     act(() => renderer.root.findByType(Section.SwitchItem).props.onValueChange(true));
     expect(mockSave).toHaveBeenCalledWith({ delegate: true });
+
+    // Gemini exposes language only; Volcengine hides all three.
+    mockPrefs = { ...mockPrefs, model: 'gemini::live' };
+    act(() => renderer.update(<RealtimeCallSettings catalog={catalog} />));
+    const geminiIds = renderer.root
+      .findAllByType(Section.SelectItem)
+      .map((row) => row.props.testID);
+    expect(geminiIds).toContain('settings-voice-realtime-language');
+    expect(geminiIds).not.toContain('settings-voice-realtime-vad');
+    expect(geminiIds).not.toContain('settings-voice-realtime-noise');
+
+    mockPrefs = { ...mockPrefs, model: 'volcengine-speech::doubao-realtime' };
+    act(() => renderer.update(<RealtimeCallSettings catalog={catalog} />));
+    const volcIds = renderer.root.findAllByType(Section.SelectItem).map((row) => row.props.testID);
+    expect(volcIds).not.toContain('settings-voice-realtime-language');
+    expect(volcIds).not.toContain('settings-voice-realtime-vad');
+    expect(volcIds).not.toContain('settings-voice-realtime-noise');
   } finally {
     act(() => renderer.unmount());
   }

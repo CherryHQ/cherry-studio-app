@@ -9,6 +9,8 @@ import type { AgentProtocol } from '@/shared/contracts/agent';
 import {
   type AudioTranscriptionOptions,
   type RealtimeAudioRoute,
+  type RealtimeNoiseReduction,
+  type RealtimeVadEagerness,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   VoiceError,
@@ -44,11 +46,14 @@ type VoicePreferences = {
     key:
       | 'feature.voice.system_voice'
       | 'feature.voice.deepseek_voice'
-      | 'feature.voice.realtime_voice_id',
+      | 'feature.voice.realtime_voice_id'
+      | 'feature.voice.realtime_language',
   ): Promise<string>;
   get(key: 'feature.voice.realtime_model_id'): Promise<UniqueModelId | null>;
   get(key: 'feature.voice.realtime_audio_route'): Promise<RealtimeAudioRoute>;
   get(key: 'feature.voice.realtime_delegate_work'): Promise<boolean>;
+  get(key: 'feature.voice.realtime_vad_eagerness'): Promise<RealtimeVadEagerness>;
+  get(key: 'feature.voice.realtime_noise_reduction'): Promise<RealtimeNoiseReduction>;
   readCached(key: 'feature.voice.background_reading'): boolean;
   readCached(key: 'feature.voice.speech_engine'): VoiceSelectionId | null;
   readCached(key: 'feature.voice.speech_voice_id'): string;
@@ -247,14 +252,30 @@ export function createVoice({
     async resolveSelection(signal) {
       if (!isNativeDuplexAudioAvailable())
         throw new VoiceError('unsupported', 'Realtime calls require native duplex audio.');
-      const [id, voiceId, route, delegate] = await Promise.all([
-        preference.get('feature.voice.realtime_model_id'),
-        preference.get('feature.voice.realtime_voice_id'),
-        preference.get('feature.voice.realtime_audio_route'),
-        preference.get('feature.voice.realtime_delegate_work'),
-      ]);
+      const [id, voiceId, route, delegate, savedLanguage, vadEagerness, noiseReduction] =
+        await Promise.all([
+          preference.get('feature.voice.realtime_model_id'),
+          preference.get('feature.voice.realtime_voice_id'),
+          preference.get('feature.voice.realtime_audio_route'),
+          preference.get('feature.voice.realtime_delegate_work'),
+          preference.get('feature.voice.realtime_language'),
+          preference.get('feature.voice.realtime_vad_eagerness'),
+          preference.get('feature.voice.realtime_noise_reduction'),
+        ]);
       if (!id) throw new VoiceError('not-configured', 'Select a realtime voice model first.');
-      return { ...(await cloud.resolveRealtime(id, signal)), voiceId, route, delegate };
+      const resolvedLanguage =
+        savedLanguage === 'auto'
+          ? undefined
+          : savedLanguage || language().split('-')[0] || undefined;
+      return {
+        ...(await cloud.resolveRealtime(id, signal)),
+        voiceId,
+        route,
+        delegate,
+        language: resolvedLanguage,
+        vadEagerness,
+        noiseReduction,
+      };
     },
     requestMicrophone: (signal) =>
       requireAccess(

@@ -1,5 +1,5 @@
 import AudioLinesIcon from '@cherrystudio/app-icons/icons/audio-lines';
-import { Composer, useToast } from '@cherrystudio/ui/components';
+import { Composer, Glyph, useToast } from '@cherrystudio/ui/components';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -69,12 +69,12 @@ function RealtimeStartAction({
   return (
     <Composer.Action
       accessibilityLabel={t('voice.realtime.start')}
-      className="bg-transparent"
       disabled={disabled || starting || callOpen}
       onPress={() => void start()}
       testID="chat-composer-realtime"
+      transparent
     >
-      <AudioLinesIcon className="size-5 text-foreground" />
+      <Glyph icon={AudioLinesIcon} size="control" />
     </Composer.Action>
   );
 }

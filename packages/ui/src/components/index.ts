@@ -570,3 +570,14 @@ export type {
   VoiceVisualRendererProps,
   VoiceVisualTokens,
 } from './voice-visualizer';
+export { RealtimeVoice } from './realtime-voice';
+export type {
+  RealtimeVoiceAudioRoute,
+  RealtimeVoiceCallOverlayLabels,
+  RealtimeVoiceCallOverlayProps,
+  RealtimeVoiceCallPhase,
+  RealtimeVoiceFloatingPillProps,
+  RealtimeVoiceTranscriptCardProps,
+  RealtimeVoiceTranscriptTurn,
+  RealtimeVoiceWorkBanner,
+} from './realtime-voice';

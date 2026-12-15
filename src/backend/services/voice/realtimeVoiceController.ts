@@ -3,6 +3,7 @@ import {
   createOpenAiRealtimeSession,
   createVolcengineRealtimeSession,
 } from '@cherrystudio/voice-runtime/adapters';
+import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
 import {
   VoiceRuntimeError,
   type RealtimeVoiceEvent,
@@ -16,6 +17,8 @@ import type { AgentProtocol } from '@/shared/contracts/agent';
 import {
   VoiceError,
   type RealtimeAudioRoute,
+  type RealtimeNoiseReduction,
+  type RealtimeVadEagerness,
   type RealtimeVoiceModule,
   type VoiceErrorCode,
 } from '@/shared/contracts/voice';
@@ -41,10 +44,14 @@ import type { createVoiceRuntime } from './VoiceRuntime';
 const logger = loggerService.withContext('RealtimeVoice');
 const CONNECT_TIMEOUT_MS = 15_000;
 
-type Selection = Awaited<ReturnType<CloudVoiceAdapters['resolveRealtime']>> & {
+type Selection = Omit<Awaited<ReturnType<CloudVoiceAdapters['resolveRealtime']>>, 'modelName'> & {
+  modelName?: string;
   route: RealtimeAudioRoute;
   voiceId: string;
   delegate: boolean;
+  language?: string;
+  vadEagerness?: RealtimeVadEagerness;
+  noiseReduction?: RealtimeNoiseReduction;
 };
 type Lease = ReturnType<ReturnType<typeof createVoiceRuntime>['claimRealtime']>;
 type CallOwner = {
@@ -67,13 +74,24 @@ type SessionHooks = {
 };
 
 function createProviderSession(
-  { vendor, credential, modelId, voiceId, delegate }: Selection,
+  {
+    vendor,
+    credential,
+    modelId,
+    voiceId,
+    delegate,
+    language,
+    vadEagerness,
+    noiseReduction,
+  }: Selection,
   hooks: SessionHooks,
 ) {
+  const capabilities = getVoiceVendor(vendor).realtimeCapabilities;
   const options = {
     credential: credential satisfies VoiceCredential,
     model: modelId,
     voiceId: voiceId || undefined,
+    ...(capabilities?.supportsLanguage && language ? { language } : {}),
     ...(delegate
       ? {
           tools: REALTIME_AGENT_TOOLS,
@@ -85,13 +103,20 @@ function createProviderSession(
   const deps = { createWebSocket: createRealtimeSocket };
   switch (vendor) {
     case 'openai': {
-      const session = createOpenAiRealtimeSession(options, {
-        createWebSocket(url, config) {
-          const socket = createRealtimeSocket(url, config);
-          hooks.addCleanup(observeOpenAiInputTranscripts(socket, hooks.onOpenAiInput));
-          return socket;
+      const session = createOpenAiRealtimeSession(
+        {
+          ...options,
+          ...(capabilities?.supportsVadEagerness && vadEagerness ? { vadEagerness } : {}),
+          ...(capabilities?.supportsNoiseReduction && noiseReduction ? { noiseReduction } : {}),
         },
-      });
+        {
+          createWebSocket(url, config) {
+            const socket = createRealtimeSocket(url, config);
+            hooks.addCleanup(observeOpenAiInputTranscripts(socket, hooks.onOpenAiInput));
+            return socket;
+          },
+        },
+      );
       return {
         ...session,
         subscribe: (listener: Parameters<RealtimeVoiceSession['subscribe']>[0]) =>
@@ -153,13 +178,23 @@ export function createRealtimeVoiceController({
 
       store.settleTranscript();
       const call = store.getCall()!;
+      const endedAt = Date.now();
+      const durationMs =
+        call.startedAt !== null ? Math.max(0, endedAt - call.startedAt) : undefined;
       let persistence: { transcriptMessageId?: string; persistFailed?: true } = {};
       if (call.transcript.length) {
         try {
           const message = await getAgent().recordExternalContext({
             sessionId: call.sessionId,
             messageId: call.id,
-            turns: call.transcript.map(({ id, role, text }) => ({ id, role, text })),
+            turns: call.transcript.map(({ id, role, text, interrupted }) => ({
+              id,
+              role,
+              text,
+              ...(interrupted ? { interrupted: true } : {}),
+            })),
+            ...(call.startedAt !== null ? { startedAt: call.startedAt, endedAt, durationMs } : {}),
+            ...(call.modelName ? { modelName: call.modelName } : {}),
           });
           persistence = { transcriptMessageId: message.id };
         } catch {
@@ -187,10 +222,17 @@ export function createRealtimeVoiceController({
     await owner.lease.ready;
     signal.throwIfAborted();
     const selection = await raceAbort(resolveSelection(signal), signal);
-    const canDelegate = selection.delegate && selection.vendor !== 'volcengine';
+    const canDelegate =
+      selection.delegate &&
+      Boolean(getVoiceVendor(selection.vendor).realtimeCapabilities?.supportsTools);
     await requestMicrophone(signal);
     signal.throwIfAborted();
-    store.update({ route: selection.route });
+    store.update({
+      route: selection.route,
+      vendorId: selection.vendor,
+      modelName: selection.modelName ?? selection.modelId,
+      canDelegate,
+    });
 
     const session = (owner.session = createSession(
       { ...selection, delegate: canDelegate },
@@ -264,7 +306,7 @@ export function createRealtimeVoiceController({
       generation++;
       hasPlayback = false;
       store.setLevels({ output: 0 });
-      store.settleTranscript('assistant', heardText);
+      store.settleTranscript('assistant', { heardText, interrupted: true });
       return audio.sink.flush();
     }
 
@@ -439,6 +481,7 @@ export function createRealtimeVoiceController({
       startedAt: null,
       route: 'speaker',
       muted: false,
+      minimized: false,
       transcript: [],
       work: null,
     });
@@ -457,6 +500,14 @@ export function createRealtimeVoiceController({
     subscribeLevels: store.subscribeLevels,
     start,
     end: () => (current ? end(current) : Promise.resolve()),
+    dismiss() {
+      if (store.getCall()?.phase === 'closed') store.replace(null);
+    },
+    setMinimized(minimized) {
+      if (store.getCall() && store.getCall()?.phase !== 'closed') {
+        store.update({ minimized });
+      }
+    },
     async reconnect() {
       const call = store.getCall();
       if (!call) return;

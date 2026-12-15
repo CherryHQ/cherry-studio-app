@@ -181,12 +181,18 @@ test('captures PCM, plays PCM, flushes immediately on interrupt, and saves text 
   expect(f.agent.recordExternalContext).toHaveBeenCalledWith({
     sessionId: 'session',
     messageId: callId,
+    startedAt: expect.any(Number),
+    endedAt: expect.any(Number),
+    durationMs: expect.any(Number),
+    modelName: 'model',
     turns: [
       { id: draftId, role: 'user', text: 'Question?' },
-      { id: expect.any(String), role: 'assistant', text: 'An answer' },
+      { id: expect.any(String), role: 'assistant', text: 'An answer', interrupted: true },
     ],
   });
   expect(f.realtime.getCall()).toMatchObject({ phase: 'closed', transcriptMessageId: callId });
+  f.realtime.dismiss();
+  expect(f.realtime.getCall()).toBeNull();
   expect(f.runtime.module.getActivity()).toEqual({ kind: 'idle' });
 });
 
@@ -259,6 +265,10 @@ test('reports failed persistence on unexpected disconnect and reconnects with a 
   });
   await f.realtime.reconnect();
   expect(f.openAudio).toHaveBeenCalledTimes(2);
+  f.realtime.setMinimized(true);
+  expect(f.realtime.getCall()?.minimized).toBe(true);
+  f.realtime.setMinimized(false);
+  expect(f.realtime.getCall()?.minimized).toBe(false);
   await f.realtime.sendToSession('Continue after the call');
   await f.realtime.end();
   expect(f.agent.cancelTurn).not.toHaveBeenCalled();

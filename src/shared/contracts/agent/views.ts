@@ -428,7 +428,13 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
   z.strictObject({
     id: z.string().min(1),
     type: z.literal('data-voice-conversation'),
-    data: z.strictObject({ turns: z.array(VoiceConversationTurnSchema).min(1) }),
+    data: z.strictObject({
+      turns: z.array(VoiceConversationTurnSchema).min(1),
+      startedAt: z.number().int().nonnegative().optional(),
+      endedAt: z.number().int().nonnegative().optional(),
+      durationMs: z.number().int().nonnegative().optional(),
+      modelName: z.string().min(1).optional(),
+    }),
   }),
   z.strictObject({
     id: z.string().min(1),

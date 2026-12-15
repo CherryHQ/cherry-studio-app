@@ -10,7 +10,7 @@ export function createRealtimeVoiceStore() {
   const listeners = new Set<() => void>();
   const levelListeners = new Set<(levels: RealtimeAudioLevels) => void>();
 
-  function replace(next: RealtimeVoiceCall) {
+  function replace(next: RealtimeVoiceCall | null) {
     call = next;
     for (const listener of listeners) listener();
   }
@@ -54,13 +54,25 @@ export function createRealtimeVoiceStore() {
     });
   }
 
-  function settleTranscript(role?: RealtimeVoiceTurn['role'], heardText?: string) {
+  function settleTranscript(
+    role?: RealtimeVoiceTurn['role'],
+    options?: { heardText?: string; interrupted?: boolean },
+  ) {
     if (!call?.transcript.some((line) => line.isDraft && (!role || line.role === role))) return;
     update({
       transcript: call.transcript.flatMap((line) => {
         if (!line.isDraft || (role && line.role !== role)) return [line];
-        const text = line.role === 'assistant' ? (heardText ?? line.text) : line.text;
-        return text.trim() ? [{ ...line, text, isDraft: false }] : [];
+        const text = line.role === 'assistant' ? (options?.heardText ?? line.text) : line.text;
+        return text.trim()
+          ? [
+              {
+                ...line,
+                text,
+                isDraft: false,
+                ...(line.role === 'assistant' && options?.interrupted ? { interrupted: true } : {}),
+              },
+            ]
+          : [];
       }),
     });
   }

@@ -1,3 +1,5 @@
+import type { VoiceVendorId } from '@cherrystudio/voice-runtime/contracts';
+
 import type { AgentSessionStatus } from '@/shared/contracts/agent';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -8,6 +10,8 @@ export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
 export type VoiceSelectionId = VoiceEngineId | UniqueModelId;
 export type RealtimeAudioRoute = 'earpiece' | 'speaker';
+export type RealtimeVadEagerness = 'low' | 'auto' | 'high';
+export type RealtimeNoiseReduction = 'near_field' | 'far_field';
 
 export type RealtimeVoicePhase =
   | 'connecting'
@@ -32,7 +36,11 @@ export type RealtimeVoiceCall = {
   phase: RealtimeVoicePhase;
   startedAt: number | null;
   muted: boolean;
+  minimized: boolean;
   route: RealtimeAudioRoute;
+  vendorId?: VoiceVendorId;
+  modelName?: string;
+  canDelegate?: boolean;
   transcript: readonly (RealtimeVoiceTurn & { isDraft: boolean })[];
   work: RealtimeVoiceWork | null;
   error?: VoiceErrorCode;
@@ -46,6 +54,8 @@ export interface RealtimeVoiceModule {
   start(sessionId: string): Promise<void>;
   end(): Promise<void>;
   reconnect(): Promise<void>;
+  dismiss(): void;
+  setMinimized(minimized: boolean): void;
   setMuted(muted: boolean): Promise<void>;
   setRoute(route: RealtimeAudioRoute): Promise<void>;
   interrupt(): Promise<void>;
