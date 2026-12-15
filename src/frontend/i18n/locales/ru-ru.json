@@ -479,6 +479,7 @@
   "chat.builtinTool.file.readDone": "Файл прочитан",
   "chat.builtinTool.file.recognizing": "Распознавание {{completed}}/{{total}} стр.",
   "chat.builtinTool.file.replacements": "Заменено",
+  "chat.builtinTool.file.searchContent": "Поиск по содержимому файлов",
   "chat.builtinTool.file.size": "Размер",
   "chat.builtinTool.file.write": "Записать файл",
   "chat.builtinTool.file.writing": "Запись файла",

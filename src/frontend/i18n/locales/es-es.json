@@ -477,6 +477,7 @@
   "chat.builtinTool.file.readDone": "Archivo leído",
   "chat.builtinTool.file.recognizing": "Reconociendo texto {{completed}}/{{total}}",
   "chat.builtinTool.file.replacements": "Reemplazado",
+  "chat.builtinTool.file.searchContent": "Buscar en el contenido de los archivos",
   "chat.builtinTool.file.size": "Tamaño",
   "chat.builtinTool.file.write": "Escribir archivo",
   "chat.builtinTool.file.writing": "Escribiendo archivo",

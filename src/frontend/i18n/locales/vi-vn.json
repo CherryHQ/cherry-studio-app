@@ -473,6 +473,7 @@
   "chat.builtinTool.file.readDone": "Tệp đã đọc",
   "chat.builtinTool.file.recognizing": "Nhận dạng văn bản {{completed}}/{{total}} trang",
   "chat.builtinTool.file.replacements": "Đã thay thế",
+  "chat.builtinTool.file.searchContent": "Tìm trong nội dung tệp",
   "chat.builtinTool.file.size": "Kích thước",
   "chat.builtinTool.file.write": "Ghi tập tin",
   "chat.builtinTool.file.writing": "Viết tập tin",
