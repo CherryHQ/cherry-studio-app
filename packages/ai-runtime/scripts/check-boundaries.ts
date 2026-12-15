@@ -3,7 +3,7 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import ts from '@typescript/typescript6';
+import { parseSync, Visitor } from 'oxc-parser';
 
 const DEFAULT_PACKAGE_ROOT = path.resolve(__dirname, '..');
 const FORBIDDEN_PREFIXES = ['@/', '@shared', '@logger'] as const;
@@ -27,28 +27,29 @@ async function sourceFiles(directory: string): Promise<string[]> {
 }
 
 function importedSpecifiers(source: string, file: string): string[] {
-  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const { program } = parseSync(file, source);
   const imports: string[] = [];
-  parsed.forEachChild((node) => {
+  for (const node of program.body) {
     if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
+      (node.type === 'ImportDeclaration' ||
+        node.type === 'ExportNamedDeclaration' ||
+        node.type === 'ExportAllDeclaration') &&
+      node.source
     ) {
-      imports.push(node.moduleSpecifier.text);
+      imports.push(node.source.value);
     }
-  });
+  }
   return imports;
 }
 
 function referencedForbiddenGlobals(source: string, file: string): string[] {
-  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const { program } = parseSync(file, source);
   const globals = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && FORBIDDEN_GLOBALS.has(node.text)) globals.add(node.text);
-    ts.forEachChild(node, visit);
-  };
-  visit(parsed);
+  new Visitor({
+    Identifier(node) {
+      if (FORBIDDEN_GLOBALS.has(node.name)) globals.add(node.name);
+    },
+  }).visit(program);
   return [...globals].sort();
 }
 

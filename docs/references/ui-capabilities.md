@@ -369,7 +369,7 @@ caller when multiple rows need to subscribe to the same action.
   The rule permits `0` and `9999`. Use `rounded-*` classes or `useResolveClassNames(...)` for
   style props. Resolve `font-medium` and `font-semibold` the same way for native text weights.
 - `cherry-motion/no-inline-motion-config` checks both product code and CherryUI. The
-  [layout clip boundary](../../scripts/eslint/cherryUiConfig.cjs) applies only to
+  [layout clip boundary](../../scripts/oxlint/cherryUiConfig.mts) applies only to
   `cherry-motion/no-layout-animated-style` in the listed CherryUI primitives.
 
 `pnpm ui:check-boundaries` keeps `expo-blur`, `expo-linear-gradient`, and `expo-glass-effect` inside

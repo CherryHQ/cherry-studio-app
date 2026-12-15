@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import ts from '@typescript/typescript6';
+import { parseSync, type TSType } from 'oxc-parser';
+import { ResolverFactory } from 'oxc-resolver';
 
 const root = path.resolve(__dirname, '../..');
 const srcRoot = path.join(root, 'src');
@@ -62,22 +63,37 @@ const frozenUniversalFiles = new Set([
 
 describe('code organization contracts', () => {
   it('uses direct imports inside a module instead of importing its own index.ts', () => {
-    const { options } = ts.convertCompilerOptionsFromJson(compilerOptions, root);
-    const resolutionCache = ts.createModuleResolutionCache(root, (file) => file, options);
+    const resolver = new ResolverFactory({
+      conditionNames: ['react-native', 'import', 'require', 'default'],
+      extensions: [
+        '.ios.ts',
+        '.ios.tsx',
+        '.android.ts',
+        '.android.tsx',
+        '.native.ts',
+        '.native.tsx',
+        '.ts',
+        '.tsx',
+        '.js',
+        '.jsx',
+        '.json',
+      ],
+      tsconfig: { configFile: path.join(root, 'tsconfig.json') },
+    });
     const selfBarrelImports: string[] = [];
 
     for (const file of productionFiles(srcRoot, /\.tsx?$/)) {
-      const { importedFiles } = ts.preProcessFile(fs.readFileSync(file, 'utf8'), true, true);
-      for (const { fileName: specifier } of importedFiles) {
+      const source = fs.readFileSync(file, 'utf8');
+      const { module } = parseSync(file, source);
+      const specifiers = [
+        ...module.staticImports.map((entry) => entry.moduleRequest.value),
+        ...module.staticExports.flatMap((entry) =>
+          entry.entries.flatMap((item) => (item.moduleRequest ? [item.moduleRequest.value] : [])),
+        ),
+      ];
+      for (const specifier of new Set(specifiers)) {
         if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) continue;
-        const { resolvedModule } = ts.resolveModuleName(
-          specifier,
-          file,
-          options,
-          ts.sys,
-          resolutionCache,
-        );
-        const target = resolvedModule?.resolvedFileName;
+        const target = resolver.sync(path.dirname(file), specifier).path;
         if (
           target &&
           path.basename(target) === 'index.ts' &&
@@ -95,38 +111,34 @@ describe('code organization contracts', () => {
     const missingRowTypes: string[] = [];
 
     for (const file of productionFiles(schemaRoot, /\.ts$/)) {
-      const source = ts.createSourceFile(
-        file,
-        fs.readFileSync(file, 'utf8'),
-        ts.ScriptTarget.Latest,
-      );
-      const exportedStatements = source.statements.filter(
-        (statement) =>
-          ts.canHaveModifiers(statement) &&
-          ts
-            .getModifiers(statement)
-            ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
-      );
-      const exportedTypes = new Map(
-        exportedStatements
-          .filter(ts.isTypeAliasDeclaration)
-          .map(({ name, type }) => [name.text, type]),
-      );
+      const source = fs.readFileSync(file, 'utf8');
+      const { program } = parseSync(file, source);
+      const exportedTypes = new Map<string, TSType>();
+      const exportedVariables = [];
 
-      for (const statement of exportedStatements.filter(ts.isVariableStatement)) {
-        for (const { name, initializer } of statement.declarationList.declarations) {
+      for (const statement of program.body) {
+        if (statement.type !== 'ExportNamedDeclaration' || !statement.declaration) continue;
+        if (statement.declaration.type === 'TSTypeAliasDeclaration') {
+          exportedTypes.set(statement.declaration.id.name, statement.declaration.typeAnnotation);
+        } else if (statement.declaration.type === 'VariableDeclaration') {
+          exportedVariables.push(statement.declaration);
+        }
+      }
+
+      for (const statement of exportedVariables) {
+        for (const { id, init } of statement.declarations) {
           if (
-            !ts.isIdentifier(name) ||
-            !name.text.endsWith('Table') ||
-            !initializer ||
-            !ts.isCallExpression(initializer) ||
-            !ts.isIdentifier(initializer.expression) ||
-            initializer.expression.text !== 'sqliteTable'
+            id.type !== 'Identifier' ||
+            !id.name.endsWith('Table') ||
+            !init ||
+            init.type !== 'CallExpression' ||
+            init.callee.type !== 'Identifier' ||
+            init.callee.name !== 'sqliteTable'
           ) {
             continue;
           }
 
-          const stem = name.text[0].toUpperCase() + name.text.slice(1, -'Table'.length);
+          const stem = id.name[0].toUpperCase() + id.name.slice(1, -'Table'.length);
           for (const [typeName, property] of [
             [`${stem}Row`, '$inferSelect'],
             [`Insert${stem}Row`, '$inferInsert'],
@@ -134,8 +146,8 @@ describe('code organization contracts', () => {
             const type = exportedTypes.get(typeName);
             if (
               !type ||
-              !ts.isTypeQueryNode(type) ||
-              type.exprName.getText(source) !== `${name.text}.${property}`
+              type.type !== 'TSTypeQuery' ||
+              source.slice(type.exprName.start, type.exprName.end) !== `${id.name}.${property}`
             ) {
               missingRowTypes.push(`${path.relative(root, file)}: ${typeName}`);
             }

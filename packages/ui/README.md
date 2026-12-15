@@ -2074,7 +2074,7 @@ The app resolves `@cherrystudio/ui` through the workspace package and tsconfig
 paths.
 
 Generated icon directories are excluded from lint and format checks in
-`.oxlintrc.json` and `.oxfmtrc.json`. Run those against hand-written package
+`oxlint.config.mts` and `.oxfmtrc.json`. Run those against hand-written package
 files instead of generated icon output.
 
 ## Validation
