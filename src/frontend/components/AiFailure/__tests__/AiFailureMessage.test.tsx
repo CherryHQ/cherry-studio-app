@@ -90,6 +90,187 @@ describe('AiFailureMessage', () => {
     },
   );
 
+  describe.each([
+    {
+      code: 'chat_completions_disabled',
+      statusCode: 400,
+      reasonCode: 'unknown',
+      alternateReason: 'invalid_input',
+      key: 'chatCompletionsDisabled',
+      copy: {
+        'en-US': {
+          title: 'Chat Completions is disabled',
+          message:
+            'The provider rejected this request (HTTP 400 · chat_completions_disabled) because the Chat Completions endpoint is disabled. Check which protocols this provider supports and switch the calling protocol (for example, to OpenAI Responses if supported) before retrying.',
+        },
+        'zh-CN': {
+          title: 'Chat Completions 接口已停用',
+          message:
+            '服务商拒绝了此次请求（HTTP 400 · chat_completions_disabled），因为其已停用 Chat Completions 接口。请确认该服务商支持的协议，在设置中切换为允许的调用协议（例如在支持的情况下改用 OpenAI Responses）后再重试。',
+        },
+      },
+    },
+    {
+      code: 'client_not_allowed',
+      statusCode: 403,
+      reasonCode: 'permission',
+      alternateReason: 'region',
+      key: 'clientNotAllowed',
+      copy: {
+        'en-US': {
+          title: 'Client access was denied',
+          message:
+            'The provider denied access for this client (HTTP 403 · client_not_allowed). Check the provider’s client access restrictions and API key permissions before retrying.',
+        },
+        'zh-CN': {
+          title: '客户端访问被拒绝',
+          message:
+            '服务商拒绝了当前客户端的访问（HTTP 403 · client_not_allowed）。重试前请检查该服务商的客户端访问限制与 API 密钥权限。',
+        },
+      },
+    },
+  ])(
+    'provider guidance for $code',
+    ({ code, statusCode, reasonCode, alternateReason, key, copy }) => {
+      const source = { layer: 'provider', code };
+      const context = { statusCode };
+      test.each([
+        ...APP_LANGUAGES.flatMap(({ value: language }) =>
+          [true, false].map((retryable) => ({ language, retryable, reasonCode, source })),
+        ),
+        {
+          language: DEFAULT_APP_LANGUAGE,
+          retryable: true,
+          reasonCode,
+          source: { ...source, code: code.toUpperCase() },
+        },
+        { language: DEFAULT_APP_LANGUAGE, retryable: true, reasonCode: alternateReason, source },
+      ])(
+        'shows $source.code in $language ($reasonCode, retryable: $retryable)',
+        async (scenario) => {
+          const { language, retryable } = scenario;
+          const catalog = loadLocaleCatalog(language);
+          const i18n = await createTestI18n(language, catalog);
+          const diagnostic = 'Private provider diagnostic\n    at example (private.ts:1:1)';
+          const fallback = scenario.reasonCode === alternateReason ? diagnostic : undefined;
+          let renderer!: ReturnType<typeof create>;
+          act(() => {
+            renderer = create(
+              <I18nextProvider i18n={i18n}>
+                <AiFailureMessage
+                  data={{
+                    code: 'EXECUTION_FAILED',
+                    reasonCode: scenario.reasonCode,
+                    retryable,
+                    message: diagnostic,
+                    source: scenario.source,
+                    context,
+                  }}
+                  title={fallback}
+                  message={fallback}
+                />
+              </I18nextProvider>,
+            );
+          });
+          const { title, message } = renderer.root.findByType('MessagePartError').props;
+          act(() => renderer.unmount());
+
+          const titleKey = `chat.errorPart.reason.${key}`;
+          const messageKey = `chat.errorPart.message.${key}`;
+          const error = `HTTP ${statusCode} · ${code}`;
+          expect({ title, message }).toEqual({
+            title: catalog[titleKey],
+            message: catalog[messageKey].replace('{{error}}', error),
+          });
+          expect(message).toContain(error);
+          for (const text of [title, message]) {
+            expect(text).not.toMatch(/Private provider diagnostic|at example|private\.ts/);
+          }
+          if (language === 'en-US' || language === 'zh-CN')
+            expect({ title, message }).toEqual(copy[language]);
+          if (language !== 'en-US') {
+            expect(catalog[titleKey]).not.toBe(englishCatalog[titleKey]);
+            expect(catalog[messageKey]).not.toBe(englishCatalog[messageKey]);
+          }
+        },
+      );
+
+      test.each([
+        ['missing status', { source }],
+        ['string status', { source, context: { statusCode: String(statusCode) } }],
+        ['mismatched status', { source, context: { statusCode: statusCode === 400 ? 403 : 400 } }],
+        ['host', { source: { layer: 'host', code }, context }],
+        ['runtime', { source: { layer: 'runtime', code }, context }],
+        ['tool', { source: { layer: 'tool', code }, context }],
+        ['top-level code only', { code, source: { layer: 'provider' }, context }],
+        [
+          'response body only',
+          {
+            source: { layer: 'provider' },
+            context: { statusCode, responseBody: JSON.stringify({ error: { code } }) },
+          },
+        ],
+        [
+          'prose only',
+          { source: { layer: 'provider' }, context, message: `Provider reported ${code}` },
+        ],
+      ] as const)('keeps permission guidance for %s', async (_, data) => {
+        const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+        let renderer!: ReturnType<typeof create>;
+        act(() => {
+          renderer = create(
+            <I18nextProvider i18n={i18n}>
+              <AiFailureMessage
+                data={{
+                  code: 'EXECUTION_FAILED',
+                  reasonCode: 'permission',
+                  retryable: true,
+                  ...data,
+                }}
+              />
+            </I18nextProvider>,
+          );
+        });
+        const { title, message } = renderer.root.findByType('MessagePartError').props;
+        act(() => renderer.unmount());
+        expect(title).toBe(englishCatalog['chat.errorPart.reason.permission']);
+        expect(message).toBe(englishCatalog['chat.errorPart.message.permission']);
+      });
+    },
+  );
+
+  test.each([
+    ['invalid_request_error', 400, 'unknown', 'requestRejected'],
+    ['invalid_request_error', undefined, 'unknown', 'requestRejected'],
+    ['permission_denied', 403, 'permission', 'permission'],
+    ['forbidden', 403, 'permission', 'permission'],
+  ] as const)(
+    'preserves generic guidance for %s with status %s',
+    async (code, statusCode, reasonCode, key) => {
+      const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                reasonCode,
+                retryable: true,
+                source: { layer: 'provider', code },
+                context: { statusCode },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const { title, message } = renderer.root.findByType('MessagePartError').props;
+      act(() => renderer.unmount());
+      expect(title).toBe(englishCatalog[`chat.errorPart.reason.${key}`]);
+      expect(message).toBe(englishCatalog[`chat.errorPart.message.${key}`]);
+    },
+  );
+
   test.each(APP_LANGUAGES.map(({ value }) => value))(
     'shows the localized streaming recovery inline for %s',
     async (language) => {
