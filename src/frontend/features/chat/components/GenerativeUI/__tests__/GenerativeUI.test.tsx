@@ -825,3 +825,66 @@ test('one tap cannot combine two external actions', async () => {
   expect(send).not.toHaveBeenCalled();
   expect(host.share).not.toHaveBeenCalled();
 });
+
+test('reusing one Query across derived metrics, copy mutation, and refresh stays within tool limits', async () => {
+  const source = `root = Card("Token usage", [limitSlider, metricsRow, listStack, emptyHint, refreshBtn, copyBtn])
+$limit = 3
+usage = Query("usage", {limit: $limit}, {totals: []})
+limitSlider = Slider("Window", $limit, 1, 8)
+cnt = @Count(usage.totals)
+sumAll = @Sum(usage.totals)
+peakAll = cnt > 0 ? @Max(usage.totals) : 0
+avgAll = cnt > 0 ? @Round(sumAll / cnt) : 0
+mTotal = Metric("Total", sumAll)
+mAvg = Metric("Average", avgAll)
+mPeak = Metric("Peak", peakAll)
+metricsRow = Row([mTotal, mAvg, mPeak])
+listText = @Each(usage.totals, "t", Text("· " + t))
+listStack = Stack(listText)
+emptyHint = cnt == 0 ? Text("No data") : Text("Turns: " + cnt)
+copyStr = "Turns: " + cnt + ", total: " + sumAll + ", avg: " + avgAll
+copyRes = Mutation("copyText", {text: copyStr})
+copyBtn = Button("Copy summary", @Run(copyRes))
+refreshBtn = Button("Refresh", Action([@Run(usage)]), "secondary")`;
+  expect(readProgram(source)).not.toBeNull();
+  const { root, press } = await interactive(source);
+  expect(root.findAllByType('Result').map((node) => node.props.children)).toEqual([60, 20, 30]);
+  expect(root.findAllByType('Body').map((node) => node.props.children)).toContain('Turns: 3');
+  await press('common.copy');
+  expect(host.copy).toHaveBeenCalledWith('Turns: 3, total: 60, avg: 20');
+  await press('Refresh');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+});
+
+test('still rejects programs with more than 8 distinct tools, cyclic data, or actions used as data', () => {
+  const nineQueries = [
+    'root = Card("Too many", [Metric("Sum", ' +
+      Array.from({ length: 9 }, (_, i) => `@Sum(q${i}.totals)`).join(' + ') +
+      ')])',
+    ...Array.from({ length: 9 }, (_, i) => `q${i} = Query("usage", {limit: 1}, {totals: []})`),
+  ].join('\n');
+  expect(readProgram(nineQueries)).toBeNull();
+
+  expect(readProgram('root = Card("Cycle", [Metric("A", a)])\na = b + 1\nb = a + 1')).toBeNull();
+
+  expect(
+    readProgram(
+      'root = Card("Leak", [Button("Open", act), Text(act)])\nact = @OpenUrl("https://example.com")',
+    ),
+  ).toBeNull();
+});
+
+test('empty @First and @Last results do not crash a card before Query data loads', async () => {
+  const source = `root = Card("Latest", [Text("Summary"), Metric("Last", @Last(usage.totals)), Text(@First(usage.totals)), Badge(@Last(usage.totals))])
+usage = Query("usage", {limit: 3}, {totals: []})`;
+  host.usage.mockReturnValueOnce([]);
+  const empty = await interactive(source);
+  expect(empty.root.findAllByType('Body').map((node) => node.props.children)).toEqual(['Summary']);
+  expect(empty.root.findAllByType('Result')).toHaveLength(0);
+  act(() => renderer.unmount());
+
+  const { root } = await interactive(source);
+  expect(root.findByType('Result').props.children).toBe(30);
+  expect(root.findAllByType('Body').map((node) => node.props.children)).toEqual(['Summary', 10]);
+  expect(root.findByType('Label').props.children).toBe(30);
+});

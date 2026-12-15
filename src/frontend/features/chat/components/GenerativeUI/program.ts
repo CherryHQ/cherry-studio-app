@@ -177,10 +177,14 @@ export function readProgram(source: string, streaming = false) {
     check(root?.k === 'Comp' && root.name === 'Card');
     const fields = new Map<string, Field>();
     const used = new Set(['root']);
+    const active = new Set(['root']);
+    const validatedData = new Set<string>();
+    const validatedActions = new Set<string>();
+    const validatedState = new Set<string>();
+    const seenTools = new Set<ASTNode>();
     let budget = 384;
     let components = 0;
     let hasContinuation = false;
-    let tools = 0;
 
     function reference(
       id: string,
@@ -194,9 +198,21 @@ export function readProgram(source: string, streaming = false) {
         check(/^[a-zA-Z]\w{0,39}$/.test(id) && !(id in Object.prototype));
         return;
       }
-      check(target);
+      check(target && !active.has(id));
       used.add(id);
+      if (
+        (kind === 'data' && validatedData.has(id)) ||
+        (kind === 'action' && (validatedData.has(id) || validatedActions.has(id)))
+      ) {
+        return;
+      }
+      active.add(id);
       visit(target, depth + 1, kind, iterator);
+      active.delete(id);
+      if (!iterator) {
+        if (kind === 'data') validatedData.add(id);
+        else if (kind === 'action') validatedActions.add(id);
+      }
     }
     function visit(
       node: ASTNode,
@@ -266,8 +282,10 @@ export function readProgram(source: string, streaming = false) {
         return;
       }
       if (node.k === 'Comp' && (node.name === 'Query' || node.name === 'Mutation')) {
+        if (seenTools.has(node)) return;
+        seenTools.add(node);
         const [tool, params, defaults, interval] = node.args;
-        check(++tools <= 8 && tool.k === 'Str' && params.k === 'Obj');
+        check(seenTools.size <= 8 && tool.k === 'Str' && params.k === 'Obj');
         if (node.name === 'Query') {
           check(tool.v === 'usage' && defaults?.k === 'Obj' && node.args.length <= 4);
           if (interval) check(number(interval) >= 30);
@@ -284,11 +302,14 @@ export function readProgram(source: string, streaming = false) {
           case 'StateRef': {
             const initial = declarations.get(child.n);
             check(initial);
-            walkAST(initial, (n) => {
-              check(--budget >= 0 && ['Num', 'Bool', 'Str', 'Arr', 'Obj', 'Null'].includes(n.k));
-              if (n.k === 'Arr') check(n.els.length <= 12);
-              if (n.k === 'Obj') check(n.entries.every(([k]) => !(k in Object.prototype)));
-            });
+            if (!validatedState.has(child.n)) {
+              walkAST(initial, (n) => {
+                check(--budget >= 0 && ['Num', 'Bool', 'Str', 'Arr', 'Obj', 'Null'].includes(n.k));
+                if (n.k === 'Arr') check(n.els.length <= 12);
+                if (n.k === 'Obj') check(n.entries.every(([k]) => !(k in Object.prototype)));
+              });
+              validatedState.add(child.n);
+            }
             used.add(child.n);
             return;
           }

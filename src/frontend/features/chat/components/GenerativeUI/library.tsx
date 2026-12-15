@@ -83,15 +83,13 @@ const content = {
     name: 'Text',
     ...cardComponents.Text,
     component: ({ props }) =>
-      props.text === undefined ? null : (
-        <Typography.Body>{value.parse(props.text)}</Typography.Body>
-      ),
+      props.text == null ? null : <Typography.Body>{value.parse(props.text)}</Typography.Body>,
   }),
   Badge: defineComponent({
     name: 'Badge',
     ...cardComponents.Badge,
     component: ({ props }) =>
-      props.text === undefined ? null : (
+      props.text == null ? null : (
         <Inline>
           <Chip.Tag>
             <Chip.Label>{value.parse(props.text)}</Chip.Label>
@@ -103,7 +101,7 @@ const content = {
     name: 'Metric',
     ...cardComponents.Metric,
     component: ({ props }) =>
-      props.value === undefined ? null : (
+      props.label == null || props.value == null ? null : (
         <ContentStack gap="tight">
           <Typography.Description>{props.label}</Typography.Description>
           <Typography.SubsectionTitle format="numeric">
