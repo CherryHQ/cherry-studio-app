@@ -6,12 +6,6 @@
  * mapping, and error classification live in `webLookup`.
  */
 
-import {
-  WEB_FETCH_TOOL_NAME,
-  webFetchInputSchema,
-  WEB_SEARCH_TOOL_NAME,
-  webSearchInputSchema,
-} from '@cherrystudio/universal/ai/builtinTools';
 import * as z from 'zod';
 
 import { boundWebFetchResults } from '@/backend/services/webSearch/postProcessing';
@@ -19,6 +13,7 @@ import type {
   WebSearchService,
   WebSearchServiceIdentity,
 } from '@/backend/services/webSearch/WebSearchService';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -40,6 +35,7 @@ import {
   type WebLookupResult,
   webLookupToolResult,
 } from './webLookup';
+import { webFetchInputSchema, webSearchInputSchema } from './webToolInput';
 
 export type WebSearchToolDependencies = {
   webSearch: Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;

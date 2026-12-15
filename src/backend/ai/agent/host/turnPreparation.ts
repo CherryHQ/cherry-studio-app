@@ -8,8 +8,6 @@
  * and the stage is testable without a Host instance.
  */
 
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
-
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
@@ -25,6 +23,7 @@ import {
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,

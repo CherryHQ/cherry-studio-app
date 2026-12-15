@@ -1,11 +1,14 @@
-import { GENERATE_IMAGE_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
-
 import type {
   AgentMessageToolRef,
   AgentToolInputPreview,
   AgentToolProgress,
   DeferredToolResultRef,
 } from '@/shared/contracts/agent';
+import {
+  GENERATE_IMAGE_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 export type ToolMessagePart = Extract<
@@ -33,8 +36,8 @@ export type ToolPartDetailProps = {
 };
 
 const WEB_SEARCH_TOOL_NAMES = new Set([
-  'web_search',
-  'web_fetch',
+  WEB_SEARCH_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
   'builtin_web_search',
   'builtin_web_search_preview',
 ]);

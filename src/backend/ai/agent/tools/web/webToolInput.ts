@@ -1,18 +1,5 @@
-import { isHttpUrl } from '@shared/utils/url';
+import { isHttpUrl } from '@cherrystudio/universal/utils/url';
 import * as z from 'zod';
-
-/**
- * Wire contracts for builtin agent tools.
- *
- * Single source of truth for input/output shapes the model sees and the
- * renderer renders, so a shape change in one place is a compile error in the
- * other.
- */
-
-// ── web_search ───────────────────────────────────────────────────
-
-export const WEB_SEARCH_TOOL_NAME = 'web_search';
-export const WEB_FETCH_TOOL_NAME = 'web_fetch';
 
 const searchQuery = z
   .string()
@@ -40,20 +27,6 @@ export const webSearchInputSchema = z
     'Provide either query or queries.',
   );
 
-export const webSearchOutputItemSchema = z.object({
-  // Citation id the model echoes back as `[cite:id]`. New results use a per-call
-  // random-prefixed string ("3f2a1b9c-2") so ids stay unique across multiple lookup
-  // calls in one message; number is kept so older persisted results still parse.
-  id: z.union([z.string(), z.number().int().positive()]),
-  title: z.string(),
-  url: z.string(),
-  content: z.string(),
-  // Optional so existing stored tool results remain valid.
-  truncated: z.boolean().optional(),
-});
-
-export const webSearchOutputSchema = z.array(webSearchOutputItemSchema);
-
 export const webFetchInputSchema = z.object({
   // `.refine()` rather than `.url()`: WebFetchTool runs with `strict: true`, and `.url()` emits
   // `format: "uri"`, which strict OpenAI-compatible providers reject outright — the whole request
@@ -78,20 +51,3 @@ export const webFetchInputSchema = z.object({
       'Absolute http(s) web page URLs to fetch and summarize. Use web_search first when you do not know the URL.',
     ),
 });
-
-export const webFetchOutputSchema = webSearchOutputSchema;
-
-export type WebSearchInput = z.infer<typeof webSearchInputSchema>;
-export type WebSearchOutputItem = z.infer<typeof webSearchOutputItemSchema>;
-export type WebSearchOutput = z.infer<typeof webSearchOutputSchema>;
-export type WebFetchInput = z.infer<typeof webFetchInputSchema>;
-export type WebFetchOutput = z.infer<typeof webFetchOutputSchema>;
-
-// ── generate_image ───────────────────────────────────────────────
-
-export type { GenerateImageOutput, GenerateImageOutputItem } from './generateImageTool';
-export {
-  GENERATE_IMAGE_TOOL_NAME,
-  generateImageOutputItemSchema,
-  generateImageOutputSchema,
-} from './generateImageTool';
