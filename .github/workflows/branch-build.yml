@@ -50,6 +50,8 @@ jobs:
       - name: Build package
         id: build
         env:
+          CHERRY_DISABLE_XCODE_CAS: ${{ vars.CHERRY_DISABLE_XCODE_CAS }}
+          CHERRY_DISABLE_ANDROID_CCACHE: ${{ vars.CHERRY_DISABLE_ANDROID_CCACHE }}
           BUILD_TARGET: ${{ inputs.target }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP: '1'
