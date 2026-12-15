@@ -1,3 +1,5 @@
+import { installLogWriter, type LogRecord } from '@logger';
+
 import { LifecycleState } from '@/backend/core/lifecycle';
 import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
@@ -112,6 +114,30 @@ describe('DbService connection lifecycle', () => {
 
     await expect(failingService._doInit()).rejects.toThrow('SQLITE_FULL');
     expect(failEvents).toEqual([{ completed: 1, total: 1, done: true }]);
+  });
+
+  test('records database stages in order without forcing log writes during startup', async () => {
+    const stages: string[] = [];
+    const writer = Object.assign(
+      (record: LogRecord) => {
+        if (record.module === 'Startup') stages.push(`${record.operation}:${record.outcome}`);
+      },
+      { flush: jest.fn() },
+    );
+    const dispose = installLogWriter(writer);
+    try {
+      await new DbService()._doInit();
+
+      expect(stages).toEqual(
+        ['open', 'configure', 'migrate', 'custom_migrate', 'seed'].flatMap((stage) => [
+          `startup.database.${stage}:started`,
+          `startup.database.${stage}:completed`,
+        ]),
+      );
+      expect(writer.flush).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
   });
 
   test('opens without the pre-close finalize walk that double-frees FTS5 statements', async () => {

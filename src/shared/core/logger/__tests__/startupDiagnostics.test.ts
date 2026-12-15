@@ -2,7 +2,6 @@ import { installLogWriter, type LogRecord } from '../LoggerService';
 import {
   measureStartupStage,
   recordJavaScriptEntry,
-  startBlockingStartupStage,
   startStartupStage,
 } from '../startupDiagnostics';
 
@@ -68,23 +67,6 @@ test('only the JS entry event carries the entry clock reading', () => {
         jsEntryStartMs: expect.any(Number),
       }),
     ]);
-  } finally {
-    dispose();
-  }
-});
-
-test('a blocking stage persists its start before the synchronous step runs', () => {
-  const events: string[] = [];
-  const writer = Object.assign((record: LogRecord) => events.push(String(record.outcome)), {
-    flush: () => events.push('flush'),
-  });
-  const dispose = installLogWriter(writer);
-  try {
-    events.length = 0;
-    const finish = startBlockingStartupStage('startup.database.open');
-    expect(events).toEqual(['started', 'flush']);
-    finish();
-    expect(events).toEqual(['started', 'flush', 'completed']);
   } finally {
     dispose();
   }
