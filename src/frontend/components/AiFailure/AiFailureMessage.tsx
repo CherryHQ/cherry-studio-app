@@ -57,11 +57,21 @@ export function AiFailureMessage({
   const { reasonCode, retryable } = data;
 
   const source = data.source;
-  const code =
+  const sourceCode =
     source && typeof source === 'object' && 'code' in source && typeof source.code === 'string'
       ? source.code.toLowerCase()
-      : data.code?.toLowerCase();
+      : undefined;
+  const code = sourceCode ?? data.code?.toLowerCase();
+  const isProviderSource =
+    source && typeof source === 'object' && 'layer' in source && source.layer === 'provider';
   const context = data.context;
+  const statusCode =
+    context &&
+    typeof context === 'object' &&
+    'statusCode' in context &&
+    typeof context.statusCode === 'number'
+      ? context.statusCode
+      : undefined;
   const providerId =
     context && typeof context === 'object' && 'providerId' in context
       ? context.providerId
@@ -86,6 +96,13 @@ export function AiFailureMessage({
     reasonCode === 'quota' && typeof providerId === 'string'
       ? providers?.find((provider) => provider.id === providerId)?.name
       : undefined;
+  const providerRejection = isProviderSource
+    ? sourceCode === 'chat_completions_disabled' && statusCode === 400
+      ? 'chat_completions_disabled'
+      : sourceCode === 'client_not_allowed' && statusCode === 403
+        ? 'client_not_allowed'
+        : undefined
+    : undefined;
   const rejectedRequest = isAiProviderRequestRejected(data);
   const streamDisconnected =
     code === 'stream_disconnected' &&
@@ -107,7 +124,16 @@ export function AiFailureMessage({
         : streamDisconnected
           ? aiFailureReasonTitleKey('stream_interrupted')
           : aiFailureReasonTitleKey(reasonCode);
-  const title = titleKey ? t(titleKey) : (fallbackTitle ?? t('chat.errorPart.title'));
+  const title =
+    providerRejection !== undefined
+      ? t(
+          providerRejection === 'chat_completions_disabled'
+            ? 'chat.errorPart.reason.chatCompletionsDisabled'
+            : 'chat.errorPart.reason.clientNotAllowed',
+        )
+      : titleKey
+        ? t(titleKey)
+        : (fallbackTitle ?? t('chat.errorPart.title'));
   const cloudMessage =
     code === 'account_disabled' || code === 'cloud_account_disabled'
       ? 'cloud.accountDisabled'
@@ -131,32 +157,45 @@ export function AiFailureMessage({
     : isAiFailureReason(reasonCode)
       ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
       : undefined;
-  const message = streamingRequired
-    ? t('chat.errorPart.message.streamingRequired')
-    : outputLengthLimit
-      ? t('chat.errorPart.message.outputLengthLimit')
-      : cloudMessage
-        ? t(cloudMessage)
-        : (fallbackMessage ??
-          t(
-            code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
-              ? 'cloud.amd.activationRequired'
-              : code === 'amd_credential_invalid'
-                ? 'cloud.amd.checkStatus'
-                : code === 'amd_access_denied'
-                  ? 'cloud.amd.accessDenied'
-                  : rejectedRequest
-                    ? 'chat.errorPart.message.requestRejected'
-                    : streamDisconnected
-                      ? 'chat.errorPart.message.streamInterrupted'
-                      : providerName
-                        ? 'chat.errorPart.message.providerQuota'
-                        : (failureMessageKey ??
-                          (retryable === true
-                            ? 'chat.errorPart.retryable'
-                            : 'chat.errorPart.message')),
-            { provider: providerName },
-          ));
+  const message =
+    providerRejection !== undefined
+      ? t(
+          providerRejection === 'chat_completions_disabled'
+            ? 'chat.errorPart.message.chatCompletionsDisabled'
+            : 'chat.errorPart.message.clientNotAllowed',
+          {
+            error:
+              providerRejection === 'chat_completions_disabled'
+                ? 'HTTP 400 · chat_completions_disabled'
+                : 'HTTP 403 · client_not_allowed',
+          },
+        )
+      : streamingRequired
+        ? t('chat.errorPart.message.streamingRequired')
+        : outputLengthLimit
+          ? t('chat.errorPart.message.outputLengthLimit')
+          : cloudMessage
+            ? t(cloudMessage)
+            : (fallbackMessage ??
+              t(
+                code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
+                  ? 'cloud.amd.activationRequired'
+                  : code === 'amd_credential_invalid'
+                    ? 'cloud.amd.checkStatus'
+                    : code === 'amd_access_denied'
+                      ? 'cloud.amd.accessDenied'
+                      : rejectedRequest
+                        ? 'chat.errorPart.message.requestRejected'
+                        : streamDisconnected
+                          ? 'chat.errorPart.message.streamInterrupted'
+                          : providerName
+                            ? 'chat.errorPart.message.providerQuota'
+                            : (failureMessageKey ??
+                              (retryable === true
+                                ? 'chat.errorPart.retryable'
+                                : 'chat.errorPart.message')),
+                { provider: providerName },
+              ));
 
   const errorProps = {
     accessibilityHint: t('chat.errorPart.detail.hint'),
