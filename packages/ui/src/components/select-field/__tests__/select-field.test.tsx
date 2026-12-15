@@ -48,10 +48,18 @@ describe('SelectField', () => {
     const value = renderer!.root.find(
       (node) => node.type === Text && node.props.children === 'Claude',
     );
+    const valueContainer = renderer!.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('justify-end'),
+    );
 
     expect(field.props.accessibilityLabel).toBe('Select model');
     expect(field.props.accessibilityRole).toBe('button');
     expect(field.props.className).toContain('border-border bg-field');
+    expect(valueContainer.props.className).not.toContain('flex-1');
+    expect(valueContainer.props.className).toContain('grow shrink');
     expect(value.props.className).toContain('text-right text-base text-foreground');
     expect(renderer!.root.findByProps({ testID: 'model-icon' })).toBeDefined();
     expect(renderer!.root.findByProps({ testID: 'select-chevron' })).toBeDefined();

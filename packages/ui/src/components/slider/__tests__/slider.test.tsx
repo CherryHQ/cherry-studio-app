@@ -1,6 +1,9 @@
+import type { ReactNode } from 'react';
 import { Text } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { drawerMetrics } from '../../../layout/drawer-metrics';
 import { Slider } from '../slider';
 
 jest.mock('../slider-control/slider-control', () => {
@@ -13,25 +16,36 @@ jest.mock('../slider-control/slider-control', () => {
   };
 });
 
-jest.mock('heroui-native/slider', () => {
-  const React = jest.requireActual('react');
-  const { View } = jest.requireActual('react-native');
+jest.mock('heroui-native/utils', () => ({
+  cn: (...values: (string | false | null | undefined)[]) => values.filter(Boolean).join(' '),
+}));
 
-  function Root(props: object) {
-    return React.createElement(View, { ...props, mockComponent: 'hero-slider' });
+jest.mock('react-native-gesture-handler', () => {
+  function build() {
+    const handlers: Record<string, unknown> = {};
+    const gesture = new Proxy(
+      {},
+      {
+        get: (_, name: string) =>
+          name === 'handlers'
+            ? handlers
+            : (arg: unknown) => {
+                handlers[name] = arg;
+                return gesture;
+              },
+      },
+    );
+    return gesture;
   }
 
-  Root.Track = function SliderTrack(props: object) {
-    return React.createElement(View, { ...props, testID: 'track' });
+  return {
+    Gesture: {
+      Pan: build,
+      Race: (pan: object, tap: object) => ({ pan, tap }),
+      Tap: build,
+    },
+    GestureDetector: ({ children }: { children: ReactNode }) => children,
   };
-  Root.Fill = function SliderFill(props: object) {
-    return React.createElement(View, { ...props, testID: 'fill' });
-  };
-  Root.Thumb = function SliderThumb(props: object) {
-    return React.createElement(View, { ...props, testID: 'thumb' });
-  };
-
-  return { Slider: Root };
 });
 
 const { SliderControl: FallbackSliderControl } = jest.requireActual(
@@ -39,6 +53,20 @@ const { SliderControl: FallbackSliderControl } = jest.requireActual(
 ) as {
   SliderControl: (typeof import('../slider-control/slider-control'))['SliderControl'];
 };
+
+function getSliderParts(renderer: ReactTestRenderer) {
+  const detector = renderer.root.findByType(GestureDetector);
+  const track = detector.props.children;
+  const gesture = detector.props.gesture as {
+    pan: { handlers: Record<string, unknown> };
+    tap: { handlers: Record<string, unknown> };
+  };
+  return {
+    pan: gesture.pan.handlers,
+    tap: gesture.tap.handlers,
+    track,
+  };
+}
 
 describe('Slider', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -48,37 +76,75 @@ describe('Slider', () => {
     renderer = undefined;
   });
 
-  test('renders the shared anatomy and maps scalar and array value changes', () => {
+  test('claims horizontal track drags before the drawer threshold and maps scrub and tap coordinates', () => {
     const onValueChange = jest.fn();
 
     act(() => {
       renderer = create(
         <FallbackSliderControl
           accessibilityLabel="Volume"
+          max={20}
+          min={1}
           onValueChange={onValueChange}
-          value={40}
+          step={1}
+          testID="volume-slider"
+          value={2}
         />,
       );
     });
 
-    const root = renderer!.root.findByProps({ mockComponent: 'hero-slider' });
+    const { pan, tap, track } = getSliderParts(renderer!);
+    const activeOffsetX = pan.activeOffsetX as [number, number];
+    const failOffsetY = pan.failOffsetY as [number, number];
 
-    expect(root.props.isDisabled).toBe(false);
-    expect(root.props.minValue).toBe(0);
-    expect(root.props.maxValue).toBe(100);
-    expect(root.props.step).toBe(1);
-    expect(root.props.accessibilityLabel).toBeUndefined();
-    expect(renderer!.root.findByProps({ testID: 'track' })).toBeDefined();
-    expect(renderer!.root.findByProps({ testID: 'fill' })).toBeDefined();
-    expect(renderer!.root.findByProps({ testID: 'thumb' }).props).toMatchObject({
+    expect(pan).toMatchObject({
+      enabled: true,
+      maxPointers: 1,
+      runOnJS: true,
+    });
+    expect(Math.abs(activeOffsetX[0])).toBeLessThan(drawerMetrics.swipeActivationDistance);
+    expect(activeOffsetX[1]).toBeLessThan(drawerMetrics.swipeActivationDistance);
+    expect(failOffsetY[0]).toBeLessThan(0);
+    expect(failOffsetY[1]).toBeGreaterThan(0);
+    expect(tap).toMatchObject({
+      enabled: true,
+      maxDistance: activeOffsetX[1],
+      runOnJS: true,
+    });
+    expect(track.props).toMatchObject({
       accessibilityActions: [{ name: 'decrement' }, { name: 'increment' }],
       accessibilityLabel: 'Volume',
+      accessibilityRole: 'adjustable',
+      accessibilityState: { disabled: false },
+      accessibilityValue: { max: 100, min: 0, now: 5, text: '2' },
+      accessible: true,
+      testID: 'volume-slider',
     });
 
-    act(() => root.props.onChange(45));
-    act(() => root.props.onChange([48]));
-    expect(onValueChange).toHaveBeenNthCalledWith(1, 45);
-    expect(onValueChange).toHaveBeenNthCalledWith(2, 48);
+    // Width 214dp -> effective travel 190dp (10dp per step over 1..20).
+    act(() => track.props.onLayout({ nativeEvent: { layout: { width: 214 } } }));
+
+    // Drag starting on the track maps directly to snapped values and deduplicates within a step.
+    const onStart = pan.onStart as (event: { x: number }) => void;
+    const onUpdate = pan.onUpdate as (event: { x: number }) => void;
+    const onFinalize = pan.onFinalize as () => void;
+    act(() => {
+      onStart({ x: 112 }); // (112 - 12) / 190 * 19 + 1 = 11
+      onUpdate({ x: 114 }); // still snaps to 11 -> deduplicated
+      onUpdate({ x: 162 }); // (162 - 12) / 190 * 19 + 1 = 16
+      onUpdate({ x: 300 }); // clamped to max 20
+      onFinalize();
+    });
+    expect(onValueChange.mock.calls).toEqual([[11], [16], [20]]);
+
+    // Tap-to-seek snaps cleanly and ignores unsuccessful taps.
+    const onTapEnd = tap.onEnd as (event: { x: number }, success: boolean) => void;
+    act(() => {
+      onTapEnd({ x: 62 }, false);
+      onTapEnd({ x: 62 }, true); // (62 - 12) / 190 * 19 + 1 = 6
+      onTapEnd({ x: 0 }, true); // clamped to min 1
+    });
+    expect(onValueChange.mock.calls).toEqual([[11], [16], [20], [6], [1]]);
   });
 
   test('steps through accessibility actions without floating-point drift', () => {
@@ -97,11 +163,11 @@ describe('Slider', () => {
       );
     });
 
-    const thumb = renderer!.root.findByProps({ testID: 'thumb' });
+    const { track } = getSliderParts(renderer!);
 
-    act(() => thumb.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
-    act(() => thumb.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
-    act(() => thumb.props.onAccessibilityAction({ nativeEvent: { actionName: 'escape' } }));
+    act(() => track.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    act(() => track.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    act(() => track.props.onAccessibilityAction({ nativeEvent: { actionName: 'escape' } }));
 
     expect(onValueChange).toHaveBeenNthCalledWith(1, 0.4);
     expect(onValueChange).toHaveBeenNthCalledWith(2, 0.2);
@@ -127,11 +193,8 @@ describe('Slider', () => {
       );
     });
 
-    act(() =>
-      renderer!.root
-        .findByProps({ testID: 'thumb' })
-        .props.onAccessibilityAction({ nativeEvent: { actionName } }),
-    );
+    const { track } = getSliderParts(renderer!);
+    act(() => track.props.onAccessibilityAction({ nativeEvent: { actionName } }));
 
     expect(onValueChange).not.toHaveBeenCalled();
   });
@@ -153,17 +216,19 @@ describe('Slider', () => {
       );
     });
 
-    const root = renderer!.root.findByProps({ mockComponent: 'hero-slider' });
+    const { pan, tap, track } = getSliderParts(renderer!);
 
-    expect(root.props).toMatchObject({
-      isDisabled: true,
-      maxValue: 1,
-      minValue: 0.1,
-      step: 0.1,
+    expect(pan.enabled).toBe(false);
+    expect(tap.enabled).toBe(false);
+    expect(track.props.accessibilityState).toEqual({ disabled: true });
+    expect(track.props.accessibilityActions).toBeUndefined();
+    expect(track.props.onAccessibilityAction).toBeUndefined();
+
+    act(() => track.props.onLayout({ nativeEvent: { layout: { width: 204 } } }));
+    act(() => {
+      (pan.onStart as (event: { x: number }) => void)({ x: 100 });
+      (tap.onEnd as (event: { x: number }, success: boolean) => void)({ x: 150 }, true);
     });
-    const thumb = renderer!.root.findByProps({ testID: 'thumb' });
-    expect(thumb.props.accessibilityActions).toBeUndefined();
-    expect(thumb.props.onAccessibilityAction).toBeUndefined();
     expect(onValueChange).not.toHaveBeenCalled();
   });
 

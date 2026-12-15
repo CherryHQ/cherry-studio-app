@@ -23,37 +23,57 @@ export type Field = {
   accepts: (value: unknown) => value is FieldValue;
 };
 
+type Resolver = (node: ASTNode) => ASTNode;
+const identity: Resolver = (node) => node;
+
 function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('Unsupported OpenUI program');
 }
 
-function label(node: ASTNode) {
+function label(node: ASTNode, resolve: Resolver = identity) {
+  const resolved = resolve(node);
   check(
-    node.k === 'Str' && node.v.trim() && node.v.length <= 120 && !/[\u0000-\u001f]/u.test(node.v),
+    resolved.k === 'Str' &&
+      resolved.v.trim() &&
+      resolved.v.length <= 120 &&
+      !/[\u0000-\u001f]/u.test(resolved.v),
   );
-  return node.v;
+  return resolved.v;
 }
 
-function number(node: ASTNode) {
-  check(node.k === 'Num' && Number.isInteger(node.v) && node.v >= 0 && node.v <= 1_000_000);
-  return node.v;
+function number(node: ASTNode, resolve: Resolver = identity) {
+  const resolved = resolve(node);
+  check(
+    resolved.k === 'Num' &&
+      Number.isInteger(resolved.v) &&
+      resolved.v >= 0 &&
+      resolved.v <= 1_000_000,
+  );
+  return resolved.v;
 }
 
-function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>): Field {
+function field(
+  name: string,
+  args: ASTNode[],
+  declarations: Map<string, ASTNode>,
+  resolve: Resolver,
+): Field {
   const [title, binding, lower, upper] = args;
   check(binding.k === 'StateRef');
   const key = binding.n;
   const node = declarations.get(key);
   check(node);
-  const base = { key, label: label(title) };
+  const base = { key, label: label(title, resolve) };
   if (name === 'TextField') {
     check(node.k === 'Str' && node.v.length <= 512);
     if (lower) {
-      check(lower.k === 'Obj');
+      const resolved = resolve(lower);
+      check(resolved.k === 'Obj');
       const rules = Object.fromEntries(
-        lower.entries.map(([key, arg]) => {
-          check(arg.k === 'Bool' || arg.k === 'Num');
-          return [key, arg.v];
+        resolved.entries.map(([key, arg]) => {
+          const entry = resolve(arg);
+          check(entry.k === 'Bool' || entry.k === 'Num');
+          return [key, entry.v];
         }),
       );
       cardComponents.TextField.props.shape.rules.parse(rules);
@@ -69,8 +89,8 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
     return { ...base, initial: node.v, accepts: (v): v is boolean => typeof v === 'boolean' };
   }
   if (name === 'Slider' || name === 'Input') {
-    const min = number(lower);
-    const max = number(upper);
+    const min = number(lower, resolve);
+    const max = number(upper, resolve);
     check(min < max);
     return {
       ...base,
@@ -79,8 +99,13 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
         typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max,
     };
   }
-  check(lower.k === 'Arr' && lower.els.length >= 2 && lower.els.length <= 8);
-  const options = lower.els.map(label);
+  const resolvedOptions = resolve(lower);
+  check(
+    resolvedOptions.k === 'Arr' &&
+      resolvedOptions.els.length >= 2 &&
+      resolvedOptions.els.length <= 8,
+  );
+  const options = resolvedOptions.els.map((option) => label(option, resolve));
   check(new Set(options).size === options.length);
   const index = (v: unknown): v is number =>
     typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < options.length;
@@ -89,7 +114,7 @@ function field(name: string, args: ASTNode[], declarations: Map<string, ASTNode>
     return {
       ...base,
       options,
-      initial: node.els.map(number),
+      initial: node.els.map((item) => number(item)),
       accepts: (v): v is number[] =>
         Array.isArray(v) &&
         v.length <= options.length &&
@@ -186,6 +211,20 @@ export function readProgram(source: string, streaming = false) {
     let components = 0;
     let hasContinuation = false;
 
+    function resolve(node: ASTNode): ASTNode {
+      const seen = new Set<string>();
+      let current = node;
+      while (current.k === 'Ref') {
+        check(!seen.has(current.n) && !active.has(current.n));
+        seen.add(current.n);
+        const target = declarations.get(current.n);
+        check(target);
+        used.add(current.n);
+        current = target;
+      }
+      return current;
+    }
+
     function reference(
       id: string,
       depth: number,
@@ -244,10 +283,31 @@ export function readProgram(source: string, streaming = false) {
         const props = Object.values(shape);
         check(args.length <= props.length && props.slice(args.length).every((p) => p.isOptional()));
         if (name === 'Card' || name === 'Row' || name === 'Stack') {
-          if (name === 'Card') check(depth === 0 && label(args[0]));
+          if (name === 'Card') check(depth === 0 && label(args[0], resolve));
           const children = args[args.length - 1];
-          if (children.k === 'Ref' || (children.k === 'Comp' && children.name === 'Each'))
+          if (children.k === 'Comp' && children.name === 'Each')
             return visit(children, depth + 1, kind, iterator);
+          if (children.k === 'Ref') {
+            const refs: string[] = [];
+            let current: ASTNode = children;
+            while (current.k === 'Ref') {
+              check(!refs.includes(current.n) && !active.has(current.n));
+              const target = declarations.get(current.n);
+              if (streaming && !target) return reference(current.n, depth, kind, iterator);
+              check(target);
+              refs.push(current.n);
+              used.add(current.n);
+              current = target;
+            }
+            if (current.k === 'Arr') {
+              check(current.els.length && current.els.length <= 12);
+              for (const ref of refs) active.add(ref);
+              for (const child of current.els) visit(child, depth + 1, kind, iterator);
+              for (const ref of refs) active.delete(ref);
+              return;
+            }
+            return visit(children, depth + 1, kind, iterator);
+          }
           check(children.k === 'Arr' && children.els.length && children.els.length <= 12);
           for (const child of children.els) visit(child, depth + 1, kind, iterator);
         } else if (name === 'Button') {
@@ -257,7 +317,7 @@ export function readProgram(source: string, streaming = false) {
             check(args[1].k === 'Comp' || args[1].k === 'Ref');
             visit(args[1], depth + 1, 'action', iterator);
           }
-          if (args[2]) cardComponents.Button.props.shape.variant.parse(label(args[2]));
+          if (args[2]) cardComponents.Button.props.shape.variant.parse(label(args[2], resolve));
         } else if (name === 'BarChart' || name === 'LineChart') {
           const [, labels, values] = args;
           if (labels.k === 'Arr' && values.k === 'Arr')
@@ -270,7 +330,7 @@ export function readProgram(source: string, streaming = false) {
         } else if (name === 'Metric' || name === 'Text' || name === 'Badge') args.forEach(data);
         else {
           check(!iterator);
-          const input = field(name, args, declarations);
+          const input = field(name, args, declarations, resolve);
           check(
             input.accepts(input.initial) &&
               !fields.has(input.key) &&
@@ -288,7 +348,7 @@ export function readProgram(source: string, streaming = false) {
         check(seenTools.size <= 8 && tool.k === 'Str' && params.k === 'Obj');
         if (node.name === 'Query') {
           check(tool.v === 'usage' && defaults?.k === 'Obj' && node.args.length <= 4);
-          if (interval) check(number(interval) >= 30);
+          if (interval) check(number(interval, resolve) >= 30);
           data(defaults);
         } else check(tool.v === 'copyText' && node.args.length === 2);
         data(params);
@@ -350,7 +410,7 @@ export function readProgram(source: string, streaming = false) {
             .join('');
     return {
       ids: used,
-      title: label(root.args[0]),
+      title: label(root.args[0], resolve),
       fields: [...fields.values()],
       response,
       hasContinuation,

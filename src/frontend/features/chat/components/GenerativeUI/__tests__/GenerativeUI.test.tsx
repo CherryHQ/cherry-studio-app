@@ -888,3 +888,33 @@ usage = Query("usage", {limit: 3}, {totals: []})`;
   expect(root.findAllByType('Body').map((node) => node.props.children)).toEqual(['Summary', 10]);
   expect(root.findByType('Label').props.children).toBe(30);
 });
+
+test('resolves constant declaration references passed to inputs and container children', async () => {
+  const source = `root = Card("Feedback", formItems)
+$name = ""
+$severity = 1
+sevOptions = ["Low", "Medium", "High"]
+nameRules = {required: true, maxLength: 30}
+sevLabel = sevOptions[$severity]
+nameField = TextField("Name", $name, nameRules)
+severityField = RadioGroup("Severity", $severity, sevOptions)
+submitBtn = Button("Submit", Action([@ToAssistant("Submit", {name: $name, severity: sevLabel})]), "primary")
+formItems = [nameField, severityField, submitBtn]`;
+  expect(readProgram(source)).not.toBeNull();
+  const { root, press } = await interactive(source);
+  act(() => root.findByType('Input').props.onChangeText('Alice'));
+  await press('Submit');
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('Severity = Medium'));
+  expect(send).toHaveBeenCalledWith(expect.stringContaining('"severity":"Medium"'));
+});
+
+test('still rejects state references or cyclic references used as static input options', () => {
+  expect(
+    readProgram(
+      'root = Card("Bad", [RadioGroup("Pick", $pick, $opts)])\n$pick = 0\n$opts = ["A", "B"]',
+    ),
+  ).toBeNull();
+  expect(
+    readProgram('root = Card("Bad", [RadioGroup("Pick", $pick, opts)])\n$pick = 0\nopts = opts'),
+  ).toBeNull();
+});
