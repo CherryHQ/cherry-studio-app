@@ -118,10 +118,12 @@ export function createEnterpriseTeamAdapter(
       const sessions = new Map<string, EmployeeSession[]>();
       const transcripts = new Map<string, EmployeeTranscript>();
       const streamVersions = new Map<string, number>();
+      const readVersions = new Map<string, number>();
       const freshSessions = new Set<string>();
       const clearTranscript = (key: string) => {
         transcripts.delete(key);
         streamVersions.delete(key);
+        readVersions.delete(key);
         freshSessions.delete(key);
       };
       const portraits = new Map<string, { key: string; uri: string | undefined }>();
@@ -298,7 +300,10 @@ export function createEnterpriseTeamAdapter(
               maxResponseBytes: MAX_RESPONSE_BYTES,
             });
             const created = sessionSchema.parse(response.data);
-            if (created.channel !== true) {
+            const canSendInitial =
+              created.channel === false ||
+              (employee.runtimeKind === 'hermes' && created.channel === undefined);
+            if (canSendInitial) {
               freshSessions.add(sessionMapKey({ agentId: id, sessionId: created.id }));
             }
             if (created.channel !== undefined || employee.runtimeKind === 'hermes') {
@@ -312,7 +317,10 @@ export function createEnterpriseTeamAdapter(
             } else {
               sessions.delete(id);
             }
-            return sessionValue(id, created);
+            return {
+              ...sessionValue(id, created),
+              ...(canSendInitial ? { canSendInitial: true } : {}),
+            };
           }),
         deleteSession: (target, signal) =>
           read(async () => {
@@ -387,9 +395,14 @@ export function createEnterpriseTeamAdapter(
         readView: async (target, signal) => {
           const key = sessionMapKey(target);
           const streamVersion = streamVersions.get(key) ?? 0;
+          const readVersion = (readVersions.get(key) ?? 0) + 1;
+          readVersions.set(key, readVersion);
           const { view, meta } = await loadView(target, signal);
           signal.throwIfAborted();
           const current = transcripts.get(key);
+          if ((readVersions.get(key) ?? 0) !== readVersion) {
+            return employeeView(current ?? view, meta.employee, meta.agentId, meta.session);
+          }
           if (current) {
             const rewoundCursor =
               current.cursor !== undefined &&
@@ -675,10 +688,20 @@ export function createEnterpriseTeamAdapter(
               assertSubmitting();
               run = runSchema.parse(response.data);
               if (run.state === 'missing' && employee.runtimeKind === 'astra') {
-                const idempotentSubmit =
-                  view?.idempotentSubmit ?? (await loadView(target, signal)).view.idempotentSubmit;
-                assertSubmitting();
-                if (idempotentSubmit) run = await postRun(target, submission, signal);
+                let canRetry = Boolean(view?.idempotentSubmit);
+                if (!view) {
+                  const loaded = await loadView(target, signal);
+                  assertSubmitting();
+                  const loadedView = employeeView(
+                    loaded.view,
+                    loaded.meta.employee,
+                    loaded.meta.agentId,
+                    loaded.meta.session,
+                  );
+                  if (!loadedView.canSend) return 'rejected';
+                  canRetry = loaded.view.idempotentSubmit;
+                }
+                if (canRetry) run = await postRun(target, submission, signal);
               }
             } catch {
               assertSubmitting();

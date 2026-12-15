@@ -344,4 +344,42 @@ it('synthesizes a stable pending assistant placeholder while running after a use
     'Agent',
   );
   expect(awaitingApproval.liveMessages).toHaveLength(1);
+
+  // Hermes can emit [u0, a1 (streaming), queued-<reqId> (user)]: never synthesize a duplicate
+  // pending assistant row when a streaming assistant is already present.
+  const hermesQueued = project(
+    {
+      ...runningState,
+      view: {
+        ...runningState.view!,
+        messages: [
+          user,
+          {
+            id: 'a1',
+            role: 'assistant',
+            status: 'streaming',
+            parts: [{ id: 'a1:0', type: 'text', text: 'Hello', state: 'streaming' }],
+            tools: [],
+          },
+          {
+            id: 'queued-req-2',
+            role: 'user',
+            requestId: 'req-2',
+            status: 'success',
+            parts: [{ id: 'q:0', type: 'text', text: 'Next question', state: 'done' }],
+            tools: [],
+          },
+        ],
+      },
+    },
+    conversation,
+    'agent',
+    'Agent',
+  );
+  expect(hermesQueued.liveMessages).toHaveLength(3);
+  expect(hermesQueued.liveMessages.map((m) => m.display.role)).toEqual([
+    'user',
+    'assistant',
+    'user',
+  ]);
 });

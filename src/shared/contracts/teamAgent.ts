@@ -44,6 +44,8 @@ export type TeamSession = TeamSessionRef & {
   title?: string;
   createdAt?: string;
   canDelete: boolean;
+  /** True only when session creation already proved the new session can accept a first send. */
+  canSendInitial?: boolean;
 };
 export type TeamRun = {
   id: string;
@@ -141,4 +143,5 @@ export interface TeamAgentModule {
   observe(target: TeamSessionRef): TeamConversation;
   readDraft(key: string): string;
   writeDraft(key: string, text: string): void;
+  subscribeDraft?(key: string, listener: () => void): () => void;
 }

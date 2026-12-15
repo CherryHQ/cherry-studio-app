@@ -5,7 +5,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { startTeamSessionAndSend } from '@/frontend/appShell/conversation/team';
 import { ComposerSurface } from '@/frontend/components/Composer';
-import type { TeamAgentModule, TeamChatView, TeamConversation } from '@/shared/contracts/teamAgent';
+import {
+  TeamAgentError,
+  type TeamAgentModule,
+  type TeamChatView,
+  type TeamConversation,
+} from '@/shared/contracts/teamAgent';
 
 import { TeamComposer } from '../TeamComposer';
 
@@ -320,4 +325,219 @@ it('restores unsent draft in module when an in-flight send fails after unmount',
   sendDeferred.resolve('rejected');
   await expect(pendingSend).rejects.toMatchObject({ name: 'AbortError' });
   expect(writeDraft).toHaveBeenCalledWith('draft', 'unsent text');
+});
+
+it('syncs restored draft to a newly mounted composer on A → B → A return, ignores retired errors, and strips only recovered unknown prefixes', async () => {
+  const drafts = new Map<string, string>();
+  const listeners = new Map<string, Set<() => void>>();
+  const reactiveModule = {
+    getState: () => ({
+      context: { bindingId: 'enterprise', key: 'account' },
+      phase: 'ready',
+      agents: [],
+    }),
+    readDraft: (key: string) => drafts.get(key) ?? '',
+    writeDraft: (key: string, text: string) => {
+      const previous = drafts.get(key) ?? '';
+      if (previous === text) return;
+      if (text) drafts.set(key, text);
+      else drafts.delete(key);
+      for (const listener of listeners.get(key) ?? []) listener();
+    },
+    subscribeDraft: (key: string, listener: () => void) => {
+      const set = listeners.get(key) ?? new Set();
+      set.add(listener);
+      listeners.set(key, set);
+      return () => set.delete(listener);
+    },
+  } as unknown as TeamAgentModule;
+
+  // 1) Send on A -> unmount A -> remount A (empty) -> old send rejects -> new A receives restored text.
+  const firstDeferred = Promise.withResolvers<'accepted' | 'rejected' | 'unknown'>();
+  const send = jest.fn(() => firstDeferred.promise);
+  mockDraft = '';
+  let rendererA1!: ReactTestRenderer;
+  act(() => {
+    rendererA1 = create(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{ phase: 'current', view: { ...readonlyView, canSend: true }, submitting: false }}
+      />,
+    );
+  });
+  const pending = rendererA1.root
+    .findByType(ComposerSurface)
+    .props.onSend({ text: 'recover me', attachments: [] });
+  act(() => rendererA1.unmount());
+
+  let rendererA2!: ReactTestRenderer;
+  act(() => {
+    rendererA2 = create(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{ phase: 'current', view: { ...readonlyView, canSend: true }, submitting: false }}
+      />,
+    );
+  });
+  expect(mockDraft).toBe('');
+
+  firstDeferred.resolve('rejected');
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockDraft).toBe('recover me');
+
+  // 2) Normal accepted send never clears newly typed identical text.
+  mockDraft = 'same';
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{
+          phase: 'current',
+          view: { ...readonlyView, canSend: true },
+          submitting: false,
+          accepted: { requestId: 'r-normal', input: 'same' },
+        }}
+      />,
+    );
+  });
+  expect(mockDraft).toBe('same');
+
+  // 3) Unknown send confirmed later strips only restored "A\n" prefix and preserves new "B".
+  mockDraft = 'A\nB';
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{
+          phase: 'current',
+          view: { ...readonlyView, canSend: true },
+          submitting: false,
+          unknown: { requestId: 'r-unk', input: 'A' },
+        }}
+      />,
+    );
+  });
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{
+          phase: 'current',
+          view: { ...readonlyView, canSend: true },
+          submitting: false,
+          unknown: undefined,
+          accepted: { requestId: 'r-unk', input: 'A' },
+        }}
+      />,
+    );
+  });
+  expect(mockDraft).toBe('B');
+
+  // 3b) When runtime subscription already stripped "A\n" from "A\nA", the accepted effect does not double-strip.
+  mockDraft = 'A\nA';
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{
+          phase: 'current',
+          view: { ...readonlyView, canSend: true },
+          submitting: false,
+          unknown: { requestId: 'r-unk-2', input: 'A' },
+        }}
+      />,
+    );
+  });
+  act(() => {
+    reactiveModule.writeDraft('draft', 'A');
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{
+          phase: 'current',
+          view: { ...readonlyView, canSend: true },
+          submitting: false,
+          unknown: undefined,
+          accepted: { requestId: 'r-unk-2', input: 'A' },
+        }}
+      />,
+    );
+  });
+  expect(mockDraft).toBe('A');
+
+  // 3c) Draft -> Session handoff transfers in-flight typing without wiping it via old draftKey subscription.
+  mockDraft = 'in-flight typing';
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        draftKey="draft-origin"
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget={false}
+        state={{ phase: 'current', view: { ...readonlyView, canSend: true }, submitting: false }}
+      />,
+    );
+  });
+  expect(drafts.get('draft-origin')).toBe('in-flight typing');
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        draftKey="session-target"
+        module={reactiveModule}
+        conversation={{ send } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{ phase: 'current', view: { ...readonlyView, canSend: true }, submitting: false }}
+      />,
+    );
+  });
+  expect(mockDraft).toBe('in-flight typing');
+  expect(drafts.get('draft-origin')).toBeUndefined();
+  expect(drafts.get('session-target')).toBe('in-flight typing');
+
+  // 4) Unmounted send rejected with retired does NOT resurrect deleted/withdrawn drafts.
+  const retiredDeferred = Promise.withResolvers<'accepted' | 'rejected' | 'unknown'>();
+  const retiredSend = jest.fn(() => retiredDeferred.promise);
+  mockDraft = '';
+  drafts.clear();
+  act(() => {
+    rendererA2.update(
+      <TeamComposer
+        {...composerProps}
+        module={reactiveModule}
+        conversation={{ send: retiredSend } as unknown as TeamConversation}
+        hasSessionTarget
+        state={{ phase: 'current', view: { ...readonlyView, canSend: true }, submitting: false }}
+      />,
+    );
+  });
+  const retiredPending = rendererA2.root
+    .findByType(ComposerSurface)
+    .props.onSend({ text: 'deleted session text', attachments: [] });
+  act(() => rendererA2.unmount());
+  retiredDeferred.reject(new TeamAgentError('retired'));
+  await expect(retiredPending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(drafts.get('draft')).toBeUndefined();
 });

@@ -12,27 +12,38 @@ export type TeamDraftHandoff = {
   matchedRoute: boolean;
 };
 
+function isPermanentlyRetired(conversation: TeamConversation): boolean {
+  const state = conversation.getState();
+  return state.phase === 'retired' || (state.phase === 'error' && state.failure === 'not-visible');
+}
+
 /**
  * Retains a freshly created Team conversation handle and its draft identity across the
- * Draft → Session route transition, disposing the lease once the route moves elsewhere or unmounts.
+ * Draft → Session route transition, disposing every claimed lease when replaced, retired,
+ * invalidated by navigation/visibility changes, or unmounted.
  */
 export function useTeamDraftHandoff({
   contextKey,
   routeKey,
   targetSessionId,
   hasSession,
+  agentVisible,
 }: {
   contextKey: string;
   routeKey: string;
   targetSessionId?: string;
   hasSession: boolean;
+  agentVisible: boolean;
 }) {
   const [draftGeneration, setDraftGeneration] = useState(0);
   const [handoff, setHandoff] = useState<TeamDraftHandoff | undefined>(undefined);
-  const handoffRef = useRef<TeamDraftHandoff | undefined>(undefined);
+  const mountedRef = useRef(false);
+  const ownedConversationsRef = useRef(new Set<TeamConversation>());
 
   const isHandoffActive = Boolean(
     handoff &&
+    agentVisible &&
+    !isPermanentlyRetired(handoff.conversation) &&
     handoff.contextKey === contextKey &&
     (targetSessionId
       ? targetSessionId === handoff.sessionId
@@ -52,17 +63,34 @@ export function useTeamDraftHandoff({
   }
 
   useEffect(() => {
-    const previous = handoffRef.current;
-    if (previous && previous.conversation !== activeHandoff?.conversation) {
-      previous.conversation.dispose();
+    const owned = ownedConversationsRef.current;
+    for (const conversation of [...owned]) {
+      if (conversation !== activeHandoff?.conversation) {
+        owned.delete(conversation);
+        conversation.dispose();
+      }
     }
-    handoffRef.current = activeHandoff;
   }, [activeHandoff]);
 
   useEffect(() => {
+    if (!activeHandoff) return;
+    const { conversation } = activeHandoff;
+    return conversation.subscribe(() => {
+      if (isPermanentlyRetired(conversation)) {
+        setHandoff((current) => (current?.conversation === conversation ? undefined : current));
+      }
+    });
+  }, [activeHandoff]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const owned = ownedConversationsRef.current;
     return () => {
-      handoffRef.current?.conversation.dispose();
-      handoffRef.current = undefined;
+      mountedRef.current = false;
+      for (const conversation of [...owned]) {
+        owned.delete(conversation);
+        conversation.dispose();
+      }
     };
   }, []);
 
@@ -70,8 +98,11 @@ export function useTeamDraftHandoff({
     activeHandoff?.stableKey ??
     (hasSession ? routeKey : JSON.stringify([routeKey, draftGeneration]));
 
-  const beginHandoff = (next: Omit<TeamDraftHandoff, 'matchedRoute'>) => {
+  const beginHandoff = (next: Omit<TeamDraftHandoff, 'matchedRoute'>): boolean => {
+    if (!mountedRef.current) return false;
+    ownedConversationsRef.current.add(next.conversation);
     setHandoff({ ...next, matchedRoute: false });
+    return true;
   };
 
   return {

@@ -38,12 +38,28 @@ export async function startTeamSessionAndSend({
   onSessionCreated(session: TeamSession, conversation: TeamConversation): boolean | void;
 }): Promise<StartTeamSessionResult> {
   if (module.getState().context?.key !== contextKey) throw new TeamAgentError('retired');
-  const created = await module.createSession(agentId);
+  const initialDraft = module.readDraft(draftKey);
+  let draftChanged = false;
+  const unsubscribeDraft = module.subscribeDraft?.(draftKey, () => {
+    draftChanged = true;
+  });
+  let created: TeamSession;
+  try {
+    created = await module.createSession(agentId);
+  } finally {
+    unsubscribeDraft?.();
+  }
   if (module.getState().context?.key !== contextKey) throw new TeamAgentError('retired');
 
   const nextDraftKey = teamDraftKey(contextKey, created);
   module.writeDraft(nextDraftKey, text);
-  if (module.readDraft(draftKey).trim() === text.trim()) module.writeDraft(draftKey, '');
+  if (
+    !draftChanged &&
+    initialDraft.trim() === text.trim() &&
+    module.readDraft(draftKey).trim() === text.trim()
+  ) {
+    module.writeDraft(draftKey, '');
+  }
 
   const conversation = module.observe(created);
   let handedOff = false;

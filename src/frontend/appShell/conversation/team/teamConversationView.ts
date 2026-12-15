@@ -37,28 +37,29 @@ export function createTeamConversationProjector(
     TeamConversation,
     WeakMap<TeamMessage, ConversationMessage>
   >();
-  const pendingAssistantByRun = new Map<string, ConversationMessage>();
+  let cachedPendingAssistant: { runId: string; message: ConversationMessage } | undefined;
   const id = (value: string) => JSON.stringify([scope, value]);
   const pendingAssistantMessage = (runId: string): ConversationMessage => {
-    let message = pendingAssistantByRun.get(runId);
-    if (!message) {
+    if (cachedPendingAssistant?.runId !== runId) {
       const key = id(`pending-assistant:${runId}`);
-      message = {
-        key,
-        state: 'streaming',
-        completeness: 'partial',
-        display: {
-          id: key,
-          role: 'assistant',
-          status: 'pending',
-          data: { parts: [] },
+      cachedPendingAssistant = {
+        runId,
+        message: {
+          key,
+          state: 'streaming',
+          completeness: 'partial',
+          display: {
+            id: key,
+            role: 'assistant',
+            status: 'pending',
+            data: { parts: [] },
+          },
+          actions: {},
+          tools: [],
         },
-        actions: {},
-        tools: [],
       };
-      pendingAssistantByRun.set(runId, message);
     }
-    return message;
+    return cachedPendingAssistant.message;
   };
   const projectMessage = (
     cache: WeakMap<TeamMessage, ConversationMessage>,
@@ -159,15 +160,22 @@ export function createTeamConversationProjector(
     const view = state.view;
     const projectedMessages =
       view?.messages.map((item) => projectMessage(cache, conversation, item)) ?? [];
-    // Show the standard pending assistant placeholder while a run has started and no assistant
-    // reply or live stream chunk has arrived yet.
-    const liveMessages =
+    const hasStreamingAssistant = Boolean(
+      view?.messages.some((item) => item.role === 'assistant' && item.status === 'streaming'),
+    );
+    // Show the standard pending assistant placeholder while a run has started and no streaming
+    // assistant reply or pending interaction is present yet (avoiding duplicates when Hermes
+    // appends queued user messages after an already-streaming assistant reply).
+    const showPendingAssistant =
       !state.pendingSubmission &&
       view?.run?.state === 'running' &&
       view.pending.length === 0 &&
-      view.messages.at(-1)?.role === 'user'
-        ? [...projectedMessages, pendingAssistantMessage(view.run.id)]
-        : projectedMessages;
+      !hasStreamingAssistant &&
+      view.messages.at(-1)?.role === 'user';
+    if (!showPendingAssistant) cachedPendingAssistant = undefined;
+    const liveMessages = showPendingAssistant
+      ? [...projectedMessages, pendingAssistantMessage(view.run!.id)]
+      : projectedMessages;
     const availability: Availability =
       state.phase === 'current'
         ? { state: 'enabled' }

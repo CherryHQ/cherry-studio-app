@@ -30,6 +30,14 @@ const READ_ONLY_LABELS = {
   'awaiting-response': 'teamAgent.awaitingApproval',
 } as const;
 
+function isTerminalTargetError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof TeamAgentError &&
+      ['retired', 'not-visible', 'signed-out'].includes(error.code))
+  );
+}
+
 function restoreDraftInModule(
   module: TeamAgentModule,
   contextKey: string,
@@ -63,9 +71,13 @@ export function TeamComposer({
   state: TeamConversationState;
   agent?: TeamAgent;
   draftSubmitting?: boolean;
-  onDraftSendStart?(submission: TeamSubmission): void;
+  onDraftSendStart?(submission: TeamSubmission): number | void;
   onDraftSendEnd?(requestId: string): void;
-  onSessionCreated(session: TeamSession, conversation: TeamConversation): boolean | void;
+  onSessionCreated(
+    session: TeamSession,
+    conversation: TeamConversation,
+    sendToken?: number,
+  ): boolean | void;
 }) {
   const { t } = useTranslation();
   const { alert } = useAlert();
@@ -78,6 +90,7 @@ export function TeamComposer({
     draft,
     setDraft,
     accepted: state.accepted,
+    hasUnknown: Boolean(state.unknown),
   });
   const tooLong = agent?.maxInputLength !== undefined && draft.length > agent.maxInputLength;
   const ready = conversation
@@ -120,13 +133,17 @@ export function TeamComposer({
                 toast.show({ label: t('remoteAgent.sendFailed'), variant: 'danger' });
             }
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             if (!lifetime.current) {
-              restoreDraftInModule(module, contextKey, draftKey, rawDraft);
+              if (!isTerminalTargetError(error)) {
+                restoreDraftInModule(module, contextKey, draftKey, rawDraft);
+              }
               return;
             }
-            setDraft((current) => (current ? [rawDraft, current].join('\n') : rawDraft));
-            toast.show({ label: t('teamAgent.unavailable'), variant: 'danger' });
+            if (!isTerminalTargetError(error)) {
+              setDraft((current) => (current ? [rawDraft, current].join('\n') : rawDraft));
+              toast.show({ label: t('teamAgent.unavailable'), variant: 'danger' });
+            }
           });
       },
     });
@@ -171,7 +188,7 @@ export function TeamComposer({
                 throw new TeamAgentError(result === 'unknown' ? 'busy' : 'unavailable');
             } catch (error) {
               if (!lifetime.current) {
-                if (!(error instanceof DOMException && error.name === 'AbortError')) {
+                if (!isTerminalTargetError(error)) {
                   restoreDraftInModule(module, contextKey, draftKey, text);
                 }
                 throw new DOMException('Observation ended', 'AbortError');
@@ -183,7 +200,7 @@ export function TeamComposer({
           if (!agent?.canCreateSession) throw new TeamAgentError('unavailable');
           const requestId = uuid();
           let sessionCreated = false;
-          onDraftSendStart?.({ requestId, input: text });
+          const sendToken = onDraftSendStart?.({ requestId, input: text });
           try {
             const { status } = await startTeamSessionAndSend({
               module,
@@ -194,7 +211,11 @@ export function TeamComposer({
               requestId,
               onSessionCreated: (created, createdConversation) => {
                 sessionCreated = true;
-                return onSessionCreated(created, createdConversation);
+                return onSessionCreated(
+                  created,
+                  createdConversation,
+                  typeof sendToken === 'number' ? sendToken : undefined,
+                );
               },
             });
             if (status === 'accepted') return;
@@ -202,7 +223,9 @@ export function TeamComposer({
             throw new TeamAgentError(status === 'unknown' ? 'busy' : 'unavailable');
           } catch (error) {
             if (!lifetime.current) {
-              if (!sessionCreated) restoreDraftInModule(module, contextKey, draftKey, text);
+              if (!sessionCreated && !isTerminalTargetError(error)) {
+                restoreDraftInModule(module, contextKey, draftKey, text);
+              }
               throw new DOMException('Observation ended', 'AbortError');
             }
             throw error;

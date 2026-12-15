@@ -30,6 +30,7 @@ function createFakeModule({
   send?: (input: string) => Promise<TeamSubmitResult>;
 } = {}) {
   const drafts = new Map<string, string>();
+  const draftListeners = new Map<string, Set<() => void>>();
   const draftKey = teamAgentDraftKey(contextKey ?? 'ctx-1', 'agent-1');
   if (initialDraft) drafts.set(draftKey, initialDraft);
   const dispose = jest.fn();
@@ -72,8 +73,17 @@ function createFakeModule({
     observe: jest.fn(() => conversation),
     readDraft: (key) => drafts.get(key) ?? '',
     writeDraft: (key, text) => {
+      const previous = drafts.get(key) ?? '';
+      if (previous === text) return;
       if (text) drafts.set(key, text);
       else drafts.delete(key);
+      for (const listener of draftListeners.get(key) ?? []) listener();
+    },
+    subscribeDraft: (key, listener) => {
+      const set = draftListeners.get(key) ?? new Set();
+      set.add(listener);
+      draftListeners.set(key, set);
+      return () => set.delete(listener);
     },
   };
   return {
@@ -230,6 +240,30 @@ describe('startTeamSessionAndSend', () => {
 
     expect(fake.module.readDraft(teamDraftKey('ctx-1', session))).toBe('A');
     expect(fake.module.readDraft(fake.draftKey)).toBe('B');
+  });
+
+  it('keeps newly typed identical draft text when optimistic send clears the origin draft before or during createSession', async () => {
+    const created = Promise.withResolvers<TeamSession>();
+    const fake = createFakeModule({
+      initialDraft: 'same text',
+      createSession: () => created.promise,
+      send: async () => 'accepted',
+    });
+    const pending = startTeamSessionAndSend({
+      module: fake.module,
+      contextKey: 'ctx-1',
+      agentId: 'agent-1',
+      text: 'same text',
+      draftKey: fake.draftKey,
+      onSessionCreated: jest.fn(),
+    });
+    // Optimistic clear effect flushes after send starts, then user returns and types the same text again.
+    fake.module.writeDraft(fake.draftKey, '');
+    fake.module.writeDraft(fake.draftKey, 'same text');
+    created.resolve({ agentId: 'agent-1', sessionId: 'session-1', canDelete: true });
+    await pending;
+
+    expect(fake.module.readDraft(fake.draftKey)).toBe('same text');
   });
 
   it('switches to the created session and preserves the draft when refresh fails after session creation', async () => {

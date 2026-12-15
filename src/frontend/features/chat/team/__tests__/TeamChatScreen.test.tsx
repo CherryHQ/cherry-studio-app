@@ -315,6 +315,7 @@ describe('TeamChatScreen', () => {
 
     const handedOffConversation = {
       dispose: jest.fn(),
+      subscribe: () => () => {},
       getState: () => ({
         phase: 'current',
         view: {
@@ -356,15 +357,17 @@ describe('TeamChatScreen', () => {
       const onDraftSendStart = capturedComposerProps!.onDraftSendStart as (sub: {
         requestId: string;
         input: string;
-      }) => void;
+      }) => number;
       const onDraftSendEnd = capturedComposerProps!.onDraftSendEnd as (requestId: string) => void;
       const onSessionCreated = capturedComposerProps!.onSessionCreated as (
         session: { agentId: string; sessionId: string; canDelete: boolean },
         conversation: unknown,
+        sendToken?: number,
       ) => boolean;
 
+      let sendToken = 0;
       await act(async () => {
-        onDraftSendStart({ requestId: 'req-first', input: 'Hello team' });
+        sendToken = onDraftSendStart({ requestId: 'req-first', input: 'Hello team' });
       });
 
       expect(renderer!.root.findAllByProps({ testID: 'team-empty' })).toHaveLength(0);
@@ -391,6 +394,7 @@ describe('TeamChatScreen', () => {
         claimed = onSessionCreated(
           { agentId: 'agent-1', sessionId: 's-1', canDelete: true },
           handedOffConversation,
+          sendToken,
         );
         onDraftSendEnd('req-first');
       });
@@ -427,6 +431,50 @@ describe('TeamChatScreen', () => {
         renderer!.update(<TeamChatScreen />);
       });
       expect(handedOffConversation.dispose).toHaveBeenCalledTimes(1);
+
+      // Returning to the same agent draft after leaving invalidates an earlier sendToken so a
+      // late first-message completion cannot hijack navigation.
+      let staleToken = 0;
+      await act(async () => {
+        staleToken = (
+          capturedComposerProps!.onDraftSendStart as (sub: {
+            requestId: string;
+            input: string;
+          }) => number
+        )({ requestId: 'req-stale', input: 'old draft' });
+      });
+      routeParams = { bindingId: 'enterprise', agentId: 'agent-2' };
+      mockDirectoryState = {
+        ...mockDirectoryState,
+        agents: [
+          ...mockDirectoryState.agents,
+          { id: 'agent-2', name: 'Second Agent', status: 'ready', canCreateSession: true },
+        ],
+      };
+      await act(async () => {
+        renderer!.update(<TeamChatScreen />);
+      });
+      routeParams = { bindingId: 'enterprise', agentId: 'agent-1' };
+      await act(async () => {
+        renderer!.update(<TeamChatScreen />);
+      });
+      mockOpenTeam.mockClear();
+      let staleClaimed = true;
+      await act(async () => {
+        staleClaimed = (
+          capturedComposerProps!.onSessionCreated as (
+            session: { agentId: string; sessionId: string; canDelete: boolean },
+            conversation: unknown,
+            token?: number,
+          ) => boolean
+        )(
+          { agentId: 'agent-1', sessionId: 's-stale', canDelete: true },
+          handedOffConversation,
+          staleToken,
+        );
+      });
+      expect(staleClaimed).toBe(false);
+      expect(mockOpenTeam).not.toHaveBeenCalled();
     } finally {
       routerMock.useLocalSearchParams = originalParams;
     }

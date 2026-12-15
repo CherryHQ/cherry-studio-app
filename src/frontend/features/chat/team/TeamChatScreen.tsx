@@ -197,22 +197,30 @@ function TeamChatContent({
       ? teamAgentDraftKey(context.key, agentId)
       : JSON.stringify([context.key, 'catalog']);
   const [draftPending, setDraftPending] = useState<DraftPendingSubmission | undefined>(undefined);
+  if (
+    draftPending &&
+    (draftPending.contextKey !== context.key || draftPending.originKey !== routeKey)
+  ) {
+    setDraftPending(undefined);
+  }
   const { activeHandoff, stableKey, beginHandoff } = useTeamDraftHandoff({
     contextKey: context.key,
     routeKey,
     targetSessionId: target.sessionId,
     hasSession: Boolean(session),
+    agentVisible: Boolean(agent),
   });
 
   const effectiveSession = session ?? activeHandoff?.session;
   const effectiveDraftKey = effectiveSession
     ? teamDraftKey(context.key, effectiveSession)
     : routeKey;
-  const navigationKey = useRef<string | undefined>(undefined);
+  const navigationState = useRef<{ key?: string; token: number }>({ token: 0 });
   useLayoutEffect(() => {
-    navigationKey.current = routeKey;
+    const token = navigationState.current.token + 1;
+    navigationState.current = { key: routeKey, token };
     return () => {
-      navigationKey.current = undefined;
+      navigationState.current = { key: undefined, token: navigationState.current.token + 1 };
     };
   }, [routeKey]);
   const observationKey = JSON.stringify([stableKey, agent !== undefined]);
@@ -311,18 +319,26 @@ function TeamChatContent({
   };
   const onDraftSendStart = (submission: TeamSubmission) => {
     setDraftPending({ contextKey: context.key, originKey: routeKey, submission });
+    return navigationState.current.token;
   };
   const onDraftSendEnd = (requestId: string) => {
     setDraftPending((current) =>
       current?.submission.requestId === requestId ? undefined : current,
     );
   };
-  const onSessionCreated = (created: TeamSession, createdConversation: TeamConversation) => {
-    if (module.getState().context?.key !== context.key || navigationKey.current !== routeKey)
+  const onSessionCreated = (
+    created: TeamSession,
+    createdConversation: TeamConversation,
+    sendToken?: number,
+  ) => {
+    if (
+      module.getState().context?.key !== context.key ||
+      navigationState.current.key !== routeKey ||
+      (sendToken !== undefined && navigationState.current.token !== sendToken)
+    )
       return false;
     const encodedSessionId = teamSessionId(created);
-    if (module.readDraft(routeKey)) module.writeDraft(routeKey, '');
-    beginHandoff({
+    const claimed = beginHandoff({
       contextKey: context.key,
       originKey: routeKey,
       stableKey,
@@ -330,6 +346,7 @@ function TeamChatContent({
       session: { agentId: created.agentId, sessionId: created.sessionId },
       conversation: createdConversation,
     });
+    if (!claimed) return false;
     openTeam({ bindingId: context.bindingId, sessionId: encodedSessionId });
     return true;
   };
