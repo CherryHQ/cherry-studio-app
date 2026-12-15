@@ -42,6 +42,8 @@ const LOG_MESSAGES = new Set([
   'Trace storage operation failed',
   'Device tool failed',
   'Agent operation failed',
+  'Agent storage busy',
+  'Pi working copy retirement refused',
   'Agent cancellation requested',
   'Agent listener failed',
   'Agent status listener failed',
@@ -62,6 +64,7 @@ const LOG_MESSAGES = new Set([
 const LOG_STRING_FIELDS = new Set([
   'code',
   'reasonCode',
+  'blockedReasons',
   'operation',
   'capabilityId',
   'modelId',
@@ -105,7 +108,20 @@ const LOG_NUMBER_FIELDS = new Set([
   'rnStartupStartMs',
   'rnRuntimeStartMs',
   'rnBundleEntryStartMs',
+  'recoveryFailures',
+  'admissions',
+  'pendingWrites',
+  'activeLive',
+  'boundLanes',
+  'unboundConversations',
+  'unfinishedTasks',
+  'blockedTasks',
+  'sleepingTasks',
+  'queuedInputs',
+  'queuedWrites',
+  'placedInputs',
 ]);
+const LOG_BOOLEAN_FIELDS = new Set(['retryable', 'isFatal', 'blocking', 'accepting']);
 const TRACE_NUMBER_FIELDS = new Set([
   'gen_ai.model.context_window',
   'gen_ai.model.max_input_tokens',
@@ -115,6 +131,13 @@ const TRACE_NUMBER_FIELDS = new Set([
   'gen_ai.request.message_count',
   'gen_ai.request.tool_count',
   'gen_ai.request.max_tokens',
+  'agent.recovery.unbound_conversation_count',
+  'agent.recovery.task_count',
+  'agent.recovery.blocked_task_count',
+  'agent.recovery.sleeping_task_count',
+  'agent.recovery.queued_input_count',
+  'agent.recovery.queued_write_count',
+  'agent.recovery.placed_input_count',
 ]);
 const TRACE_FIELDS = new Set([
   ...TRACE_NUMBER_FIELDS,
@@ -170,6 +193,7 @@ const TRACE_FIELDS = new Set([
   'agent.queue.length',
   'agent.recovery.session_count',
   'agent.recovery.unfinished_count',
+  'agent.recovery.blocked_reasons',
 ]);
 
 function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
@@ -279,10 +303,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
       if (identifier) facts[key] = identifier;
     } else if (LOG_NUMBER_FIELDS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
       facts[key] = value;
-    } else if (
-      (key === 'retryable' || key === 'isFatal' || key === 'blocking') &&
-      typeof value === 'boolean'
-    ) {
+    } else if (LOG_BOOLEAN_FIELDS.has(key) && typeof value === 'boolean') {
       facts[key] = value;
     }
   }
@@ -295,9 +316,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
         !TRACE_FIELDS.has(key) &&
         !LOG_STRING_FIELDS.has(key) &&
         !LOG_NUMBER_FIELDS.has(key) &&
-        key !== 'retryable' &&
-        key !== 'isFatal' &&
-        key !== 'blocking'
+        !LOG_BOOLEAN_FIELDS.has(key)
       )
         continue;
       const safe = metadataValue(key, value);

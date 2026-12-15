@@ -15,6 +15,7 @@ import {
   type Cursor,
   type EntryId,
   type Extension,
+  type HarnessInspection,
   type HookApi,
   type JsonObject,
   type Registry,
@@ -51,6 +52,7 @@ import {
   type RuntimeExecutionPorts,
   type RuntimeLane,
   type RuntimeSqlDatabase,
+  type RuntimeUnfinishedWork,
   type RuntimeUsageOwner,
 } from '../durableTypes';
 import type { RuntimeDescriptor, RuntimeTool, RuntimeUsageReport } from '../types';
@@ -425,6 +427,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           );
         })
         .catch((error) => logger.warn('Could not report runtime closure', { error }));
+      // Older versions could retire a binding while the summary write was still queued.
+      await opened.reconcileStrandedWork();
+      signal?.throwIfAborted();
       // Stored history needs no registry code. Rebuild only unfinished owners before any resume.
       for (const lane of await this.unfinishedLanes()) {
         if (ports.shouldRestoreLane?.(lane) === false) continue;
@@ -574,8 +579,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   }
 
   async unfinishedLanes() {
-    const runtime = this.requireRuntime();
-    const inspection = await runtime.inspect();
+    const inspection = await this.requireRuntime().inspect();
     for (const task of inspection.tasks) {
       if (task.state.kind === 'blocked')
         logger.warn('Pi durable task blocked', {
@@ -583,19 +587,49 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           taskId: Number(task.record.id),
           taskKind: task.record.kind,
           reasonCode: task.state.reason,
-          error: task.state.error,
         });
     }
+    return (await this.unfinishedOwners(inspection)).lanes;
+  }
+
+  private async unfinishedOwners(inspection: HarnessInspection) {
     const conversations = new Set([
       ...inspection.tasks.map((task) => task.record.conversationId),
       ...inspection.submissions.map((submission) => submission.conversationId),
     ]);
-    return (await runtime.sessions())
-      .filter(
-        ({ binding }) =>
-          binding.conversationId !== null && conversations.has(binding.conversationId),
-      )
-      .map(({ sessionId }) => parseLaneKey(sessionId));
+    const unbound = new Set(conversations);
+    const lanes: RuntimeLane[] = [];
+    for (const { sessionId, binding } of await this.requireRuntime().sessions()) {
+      if (binding.conversationId === null || !conversations.has(binding.conversationId)) continue;
+      lanes.push(parseLaneKey(sessionId));
+      unbound.delete(binding.conversationId);
+    }
+    return { lanes, unboundConversations: unbound.size };
+  }
+
+  async describeUnfinishedWork(): Promise<RuntimeUnfinishedWork> {
+    const inspection = await this.requireRuntime().inspect();
+    const { tasks, submissions } = inspection;
+    const owners =
+      tasks.length || submissions.length ? await this.unfinishedOwners(inspection) : undefined;
+    const blockedReasons = tasks.flatMap(({ state }) =>
+      state.kind === 'blocked' ? [state.reason] : [],
+    );
+    return {
+      boundLanes: owners?.lanes.length ?? 0,
+      unboundConversations: owners?.unboundConversations ?? 0,
+      tasks: {
+        total: tasks.length,
+        blocked: blockedReasons.length,
+        sleeping: tasks.filter(({ state }) => state.kind === 'sleeping').length,
+        blockedReasons: [...new Set(blockedReasons)].sort(),
+      },
+      submissions: {
+        queuedInputs: submissions.filter((s) => s.status === 'queued' && s.type === 'input').length,
+        queuedWrites: submissions.filter((s) => s.status === 'queued' && s.type === 'write').length,
+        placedInputs: submissions.filter((s) => s.status === 'placed').length,
+      },
+    };
   }
 
   private wrapCorruptLaneError(error: unknown, lane?: RuntimeLane): unknown {
@@ -1055,8 +1089,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         operation: 'pi.usage_delivery',
       });
     });
-    this.taskPayloadLimits.delete(key);
     await this.rebinding(lane, () => runtime.retireSession(key));
+    this.taskPayloadLimits.delete(key);
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
       if (sameLane(owner, lane)) this.providerOwners.delete(providerId);
@@ -1087,6 +1121,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       throw this.wrapCorruptLaneError(error, lane);
     }
   }
+  reconcileStrandedWork() {
+    return this.requireRuntime().reconcileStrandedWork();
+  }
+
   async hasUnfinishedWork() {
     const state = await this.requireRuntime().inspect();
     return state.tasks.length > 0 || state.submissions.length > 0;

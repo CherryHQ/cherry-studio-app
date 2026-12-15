@@ -63,19 +63,6 @@ overrides:
   expo-modules-core: 58.0.29
   react-native-svg: 15.16.0
 
-# Upstream tools that still invoke the legacy TypeScript JS compiler API via peerDependencies
-# receive Microsoft's official TS 6 compatibility package from their direct owners until they adopt TS 7.
-packageExtensions:
-  eslint-config-expo:
-    dependencies:
-      typescript: npm:@typescript/typescript6@6.0.2
-  '@storybook/react-native':
-    dependencies:
-      typescript: npm:@typescript/typescript6@6.0.2
-  '@expo/config@55':
-    dependencies:
-      typescript: npm:@typescript/typescript6@6.0.2
-
 allowBuilds:
   # Downloads published Sherpa native libraries; does not compile unless explicitly requested.
   '@siteed/sherpa-onnx.rn': true
@@ -126,7 +113,7 @@ patchedDependencies:
   ai@6.0.185: patches/ai@6.0.185.patch
   react-native-keyboard-controller@1.23.1: patches/react-native-keyboard-controller@1.23.1.patch
   expo-router@58.0.29: patches/expo-router@58.0.29.patch
-  react-native-enriched-markdown@1.1.1: patches/react-native-enriched-markdown@1.1.1.patch
+  react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
   react-native-drawer-layout@4.2.12: patches/react-native-drawer-layout@4.2.12.patch
   expo-calendar@58.0.6: patches/expo-calendar@58.0.6.patch
   expo-modules-core@58.0.29: patches/expo-modules-core@58.0.29.patch

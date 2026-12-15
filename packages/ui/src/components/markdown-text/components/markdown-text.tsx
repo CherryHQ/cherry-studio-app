@@ -58,6 +58,13 @@ export type MarkdownSelectionMenuLabels = {
   copyRow?: string;
 };
 
+export type MarkdownAccessibilityLabels = {
+  codeBlock?: {
+    unwrap: string;
+    wrap: string;
+  };
+};
+
 /** One app action shown beside Copy in the native menu of selected text. */
 export type MarkdownSelectionAction = {
   label: string;
@@ -77,6 +84,7 @@ export type MarkdownBlockRenderer = ((block: {
 };
 
 export type MarkdownTextProps = {
+  accessibilityLabels?: MarkdownAccessibilityLabels;
   /**
    * URL prefix of inline citation markers. Citations annotate the answer rather
    * than navigate away from it, so they render in a low-emphasis neutral instead
@@ -267,7 +275,6 @@ function getMarkdownStyle(
   sharedTheme: MarkdownTheme,
   fontSizeStep: TypographySizeStep,
   citationLinkPrefix: string | undefined,
-  externalCodeBlockControls: boolean,
 ): MarkdownStyle {
   const {
     background,
@@ -290,7 +297,7 @@ function getMarkdownStyle(
     styleCache = new Map();
     markdownStyleCache.set(sharedTheme, styleCache);
   }
-  const key = `${fontSizeStep}|${citationLinkPrefix ?? ''}|${externalCodeBlockControls ? '1' : '0'}`;
+  const key = `${fontSizeStep}|${citationLinkPrefix ?? ''}`;
   const cached = styleCache.get(key);
   if (cached) return cached;
 
@@ -325,7 +332,6 @@ function getMarkdownStyle(
     },
     codeBlock: {
       ...typography.codeBlock,
-      externalControls: externalCodeBlockControls,
       backgroundColor: codeBlock,
       borderColor: border,
       color: foreground,
@@ -374,7 +380,10 @@ function getMarkdownStyle(
   return style;
 }
 
-type MarkdownContentProps = MarkdownTextProps & { externalCodeBlockControls?: boolean };
+type MarkdownContentProps = MarkdownTextProps & {
+  enableBlockContextMenu?: boolean;
+  flavor?: 'commonmark' | 'github';
+};
 
 /** Private shared renderer. Standalone CodeBlock owns its header and exact-source copy. */
 export function MarkdownContent(props: MarkdownContentProps) {
@@ -392,8 +401,10 @@ function StandaloneMarkdownContent(props: MarkdownContentProps) {
 }
 
 function ThemedMarkdownContent({
+  accessibilityLabels,
   citationLinkPrefix,
-  externalCodeBlockControls = false,
+  enableBlockContextMenu,
+  flavor = 'github',
   fontSizeStep,
   isStreaming = false,
   markdown,
@@ -441,12 +452,7 @@ function ThemedMarkdownContent({
       ],
     [selectionAction],
   );
-  const markdownStyle = getMarkdownStyle(
-    sharedTheme,
-    fontSizeStep,
-    citationLinkPrefix,
-    externalCodeBlockControls,
-  );
+  const markdownStyle = getMarkdownStyle(sharedTheme, fontSizeStep, citationLinkPrefix);
   const { mutedForeground, secondary, selectionHighlight } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
@@ -469,9 +475,11 @@ function ThemedMarkdownContent({
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
     <MarkdownRenderer
       key={`${sharedTheme.theme}:${key}`}
+      accessibilityLabels={accessibilityLabels}
       allowTrailingMargin={false}
       contextMenuItems={contextMenuItems}
-      flavor="github"
+      enableBlockContextMenu={enableBlockContextMenu}
+      flavor={flavor}
       markdown={markdown}
       markdownStyle={markdownStyle}
       md4cFlags={MD4C_FLAGS}

@@ -74,6 +74,7 @@ import type { TraceContext } from '@/shared/data/types/trace';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
 import { deepEqual } from '@/shared/utils/deepEqual';
+import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
@@ -388,6 +389,44 @@ export class DurableAgentHost implements AgentProtocol {
       this.pendingWrites.size > 0
     );
   }
+
+  private async unfinishedWorkDiagnostics() {
+    try {
+      const work = await this.conversations.describeUnfinishedWork?.();
+      if (!work) return;
+      return {
+        boundLanes: work.boundLanes,
+        unboundConversations: work.unboundConversations,
+        unfinishedTasks: work.tasks.total,
+        blockedTasks: work.tasks.blocked,
+        sleepingTasks: work.tasks.sleeping,
+        blockedReasons:
+          work.tasks.blockedReasons.filter(diagnosticIdentifier).join('|') || undefined,
+        queuedInputs: work.submissions.queuedInputs,
+        queuedWrites: work.submissions.queuedWrites,
+        placedInputs: work.submissions.placedInputs,
+      };
+    } catch {
+      // An optional diagnostic read must not change recovery or mask the busy rejection.
+      return undefined;
+    }
+  }
+
+  private async storageBusy(): Promise<never> {
+    logger.warn('Agent storage busy', {
+      operation: 'ai.quiesce',
+      reasonCode: 'busy',
+      accepting: this.accepting,
+      recoveryFailures: this.recoveryFailures.size,
+      admissions: this.admissions.size,
+      pendingWrites: this.pendingWrites.size,
+      activeLive: [...this.live.values()].filter((state) => state.active || state.queue.length)
+        .length,
+      ...(this.accepting && (await this.unfinishedWorkDiagnostics())),
+    });
+    throw new BackupError('busy');
+  }
+
   async quiesce() {
     if (
       !this.accepting ||
@@ -397,16 +436,18 @@ export class DurableAgentHost implements AgentProtocol {
       this.admissions.size ||
       [...this.live.values()].some((state) => state.active || state.queue.length)
     )
-      throw new BackupError('busy');
+      return this.storageBusy();
     await Promise.all([...this.settlements.values()]);
     await this.reconcileUnsettled();
+    if (this.hasPendingStorageWork()) return this.storageBusy();
+    await this.conversations.reconcileStrandedWork?.();
     if (this.hasPendingStorageWork() || (await this.conversations.hasUnfinishedWork()))
-      throw new BackupError('busy');
+      return this.storageBusy();
     await this.conversations.drainUsage();
     await this.captureCheckpoints();
     await this.naming.drain();
     if (this.hasPendingStorageWork() || (await this.conversations.hasUnfinishedWork()))
-      throw new BackupError('busy');
+      return this.storageBusy();
   }
   async getWorkingStorageSize(): Promise<number> {
     return this.ports.durableStorage?.size() ?? 0;
@@ -427,7 +468,7 @@ export class DurableAgentHost implements AgentProtocol {
         (await this.conversations.hasUnfinishedWork()) ||
         (await this.conversations.hasPendingUsage?.())
       )
-        throw new BackupError('busy');
+        return this.storageBusy();
       if (!this.ports.durableStorage) return;
       suspended = true;
       this.suspension = this.suspend(new Error('Clearing the Agent working storage.')).then(() =>
@@ -732,10 +773,19 @@ export class DurableAgentHost implements AgentProtocol {
       // Upstream abort enables scheduling too. Attach current owners before retiring stale copies.
       // Every unfinished copy is observed from here on, so later reads need no engine-wide scan.
       const unfinished = await runGlobalDurableStorage(() => this.conversations.unfinishedLanes());
+      const diagnostics = recovery && (await this.unfinishedWorkDiagnostics());
       this.controller.signal.throwIfAborted();
       recovery?.setAttributes({
         'agent.recovery.session_count': copies.length,
         'agent.recovery.unfinished_count': unfinished.length,
+        'agent.recovery.unbound_conversation_count': diagnostics?.unboundConversations,
+        'agent.recovery.task_count': diagnostics?.unfinishedTasks,
+        'agent.recovery.blocked_task_count': diagnostics?.blockedTasks,
+        'agent.recovery.sleeping_task_count': diagnostics?.sleepingTasks,
+        'agent.recovery.blocked_reasons': diagnostics?.blockedReasons,
+        'agent.recovery.queued_input_count': diagnostics?.queuedInputs,
+        'agent.recovery.queued_write_count': diagnostics?.queuedWrites,
+        'agent.recovery.placed_input_count': diagnostics?.placedInputs,
       });
       for (const lane of unfinished) {
         if (this.recoveryFailures.has(lane.sessionId)) continue;

@@ -427,6 +427,19 @@ export type RuntimeConversationEvent =
   | { type: 'approvals.updated'; approvals: readonly RuntimePendingApproval[] }
   | { type: 'question.updated'; question: RuntimePendingQuestion | null };
 
+/** Global recovery diagnostics. Only aggregate counts and scheduler reason codes leave the runtime. */
+export type RuntimeUnfinishedWork = {
+  boundLanes: number;
+  unboundConversations: number;
+  tasks: {
+    total: number;
+    blocked: number;
+    sleeping: number;
+    blockedReasons: readonly string[];
+  };
+  submissions: { queuedInputs: number; queuedWrites: number; placedInputs: number };
+};
+
 /** Persistent execution working copies. Cherry owns the user transcript and its lifecycle. */
 export interface DurableAgentRuntime {
   /** Inspect existing storage without opening it, scheduling tasks or resuming work. */
@@ -571,5 +584,9 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     requestId: string,
   ): Promise<'aborted' | 'already-placed' | 'settled' | 'not-found'>;
+  /** Withdraw only proven stranded writes, including those without a bound lane. */
+  reconcileStrandedWork?(): Promise<number>;
+  /** Read-only diagnostics. The global idleness check remains authoritative. */
+  describeUnfinishedWork?(): Promise<RuntimeUnfinishedWork>;
   hasUnfinishedWork(): Promise<boolean>;
 }

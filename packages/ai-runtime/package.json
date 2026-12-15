@@ -67,7 +67,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.7.0",
-    "@typescript/typescript6": "~6.0.2",
+    "oxc-parser": "^0.162.0",
     "tsx": "^4.20.6",
     "typescript": "~7.0.2",
     "vite": "8.4.2",

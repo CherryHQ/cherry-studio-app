@@ -464,14 +464,17 @@ defaults:
 ```
 
 `CodeBlock` presents one complete standalone source with a title, optional language, and one copy
-action. It shares Markdown's native highlighting, theme, typography, and two-axis scroll viewport.
-It passes the original `code` to `onCopy`, retaining trailing newlines and text beyond the visible
-viewport; callers own clipboard writes, labels, and feedback. It never clips the source. The native
-adapter's `codeBlock.externalControls` mode removes its header, copy menus, and accessibility copy
-action so the shared accessible button is the sole whole-code copy owner. Ordinary Markdown code
-blocks keep their native controls. Native scroll recognition continues to own drags; standalone
-blocks do not install a competing text-selection or long-press copy action. This mode requires an
-updated development client. Mount large detail content only while its host is open.
+action. It shares Markdown's native highlighting, theme, and typography via the CommonMark code
+renderer (no duplicate native header or copy menu) inside a 192-point bounded `ScrollView` with
+`nestedScrollEnabled` (adding a matching 14-point trailing inset on Android where CommonMark's
+`LeadingMarginSpan` pads only the start edge). Short blocks keep their natural height; longer
+blocks scroll vertically without clipping. It passes the original `code` to `onCopy`, retaining
+trailing newlines and text beyond the visible viewport; callers own clipboard writes, labels, and
+feedback. Native scroll recognition owns drags; standalone blocks disable competing text selection
+and block context menus so the shared accessible button is the sole whole-code copy owner. Ordinary
+Markdown code blocks keep their upstream GFM controls, including line-wrap toggle (localized via
+`accessibilityLabels.codeBlock`) and copy actions. Mount large detail content only while its host
+is open.
 
 `createCodeBlockMarkdown` from `@cherrystudio/ui/markdown` wraps raw source in a safe fence. It is a
 pure helper shared by code presentation, message copying/translation, and Agent input formatting.
@@ -507,17 +510,10 @@ The native coalescer relies on Streamdown's generation key for source replacemen
 streaming callers that bypass Streamdown must key their native renderer by source generation.
 
 The enriched-renderer patch also keeps overflowing tables horizontally scrollable across layout
-updates and exposes native scroll indicators. Tables retain the upstream native copy menu;
-whole-message copy stays with the message actions. Standalone code blocks have a 192-point maximum
-height, including their header, in both native layout and shadow measurement. Short blocks keep their
-natural height; longer blocks keep their complete content in a native vertical scroll viewport
-with horizontal scrolling for long lines. The limit applies during streaming and after completion,
-including reasoning and final answers. Code-pane drags use native scroll recognition and cancel
-text long presses; Android gives an overflowing code pane priority over the outer message list
-for that touch sequence. Before opening its code menu, Android also cancels ancestor gesture
-recognizers, including for short blocks that do not scroll. These behaviors are native and require a development-client rebuild
-after changing the patch. The upstream `codeBlock` style has no `maxHeight` property; limiting
-the outer Markdown view would constrain the whole message instead of each code block.
+updates, exposes native scroll indicators, and adds localized cell and tab-separated row copy to
+the table context menu alongside whole-table copy. Whole-message copy stays with the message
+actions. Before opening its code-block context menu, Android cancels ancestor gesture recognizers.
+These behaviors are native and require a development-client rebuild after changing the patch.
 
 When rendering selectable content inside a scroll surface, follow the selection and
 scroll-cancellation contract in
@@ -2074,7 +2070,7 @@ The app resolves `@cherrystudio/ui` through the workspace package and tsconfig
 paths.
 
 Generated icon directories are excluded from lint and format checks in
-`.oxlintrc.json` and `.oxfmtrc.json`. Run those against hand-written package
+`oxlint.config.mts` and `.oxfmtrc.json`. Run those against hand-written package
 files instead of generated icon output.
 
 ## Validation

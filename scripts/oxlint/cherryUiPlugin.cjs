@@ -1,7 +1,13 @@
 const path = require('node:path');
 
-const motionTokenFile = path.resolve(__dirname, '../../packages/ui/src/motion/tokens.ts');
-const hapticsModule = path.resolve(__dirname, '../../packages/ui/src/haptics');
+const defaultRepoRoot = path.resolve(__dirname, '../..');
+
+function isRepoRelativeMatch(context, resolvedPath, relativeTarget) {
+  return (
+    resolvedPath === path.resolve(defaultRepoRoot, relativeTarget) ||
+    resolvedPath === path.resolve(context.cwd, relativeTarget)
+  );
+}
 
 function propertyName(node) {
   if (node.type !== 'Property') return undefined;
@@ -210,7 +216,11 @@ function isHapticTrigger(context, node) {
   return (
     api.source === '@cherrystudio/ui/haptics' ||
     (api.source.startsWith('.') &&
-      path.resolve(path.dirname(context.physicalFilename), api.source) === hapticsModule)
+      isRepoRelativeMatch(
+        context,
+        path.resolve(path.dirname(context.physicalFilename), api.source),
+        'packages/ui/src/haptics',
+      ))
   );
 }
 
@@ -755,7 +765,14 @@ module.exports = {
         },
       },
       create(context) {
-        if (path.resolve(context.physicalFilename) === motionTokenFile) return {};
+        if (
+          isRepoRelativeMatch(
+            context,
+            path.resolve(context.physicalFilename),
+            'packages/ui/src/motion/tokens.ts',
+          )
+        )
+          return {};
         const reported = new Set();
         return {
           CallExpression(node) {
@@ -790,7 +807,10 @@ module.exports = {
       },
       create(context) {
         const file = path.resolve(context.physicalFilename);
-        if (file === motionTokenFile || /(?:^|[\\/])__tests__[\\/]|\.test\.tsx?$/.test(file))
+        if (
+          isRepoRelativeMatch(context, file, 'packages/ui/src/motion/tokens.ts') ||
+          /(?:^|[\\/])__tests__[\\/]|\.test\.tsx?$/.test(file)
+        )
           return {};
 
         const { sourceCode } = context;

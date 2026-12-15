@@ -40,6 +40,12 @@ describe('MarkdownText adapter', () => {
 
     expect(mockCherryMarkdownText).toHaveBeenCalledWith(
       expect.objectContaining({
+        accessibilityLabels: {
+          codeBlock: {
+            unwrap: 'translated:common.disableLineWrap',
+            wrap: 'translated:common.wrapLines',
+          },
+        },
         blockRenderers: { mermaid: expect.any(Function) },
         citationLinkPrefix: 'cite:',
         fontSizeStep: 1,
