@@ -128,6 +128,7 @@ function GalleryContent() {
             label="Slide to confirm action"
             onConfirm={handleSlideConfirm}
             pendingLabel="Applying changes..."
+            retryAccessibilityLabel="Retry confirming action"
             state={slideState}
             successLabel="Confirmed"
           />

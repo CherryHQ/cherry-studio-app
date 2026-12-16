@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Accordion } from '../accordion';
@@ -196,12 +196,16 @@ describe('Accordion', () => {
     });
     expect(mockSelectionHaptic).not.toHaveBeenCalled();
 
-    // Switching to item B collapses item A while preserving trigger mount identity.
+    // Switching to item B collapses item A while preserving trigger mount identity and full-fill glass backdrop geometry.
     act(() => {
       triggerB().props.onPress();
     });
     expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
     expect(renderer!.root.findByProps({ testID: 'stateful-label' }).props.children).toBe('mount:1');
     expect(mountCount).toBe(1);
+    expect(
+      renderer!.root.findByProps({ testID: 'item-a' }).find((node) => node.props.tone === 'chrome')
+        .props.style,
+    ).toBe(StyleSheet.absoluteFill);
   });
 });

@@ -23,18 +23,33 @@ import { Spinner } from '../loading/spinner';
 
 export type SlideToConfirmState = 'idle' | 'pending' | 'success' | 'error';
 
-export type SlideToConfirmProps = {
+type SlideToConfirmBaseProps = {
   label: string;
   confirmAccessibilityLabel: string;
   onConfirm: () => void;
   disabled?: boolean;
   tone?: 'default' | 'destructive';
-  state?: SlideToConfirmState;
-  pendingLabel?: string;
-  successLabel?: string;
-  errorLabel?: string;
   testID?: string;
 };
+
+export type SlideToConfirmProps = SlideToConfirmBaseProps &
+  (
+    | {
+        state?: undefined;
+        pendingLabel?: never;
+        successLabel?: never;
+        errorLabel?: never;
+        retryAccessibilityLabel?: never;
+      }
+    | {
+        state: SlideToConfirmState;
+        pendingLabel: string;
+        successLabel: string;
+        errorLabel: string;
+        /** Gesture-free action label used by Screen Readers and Reduced Motion retry buttons. */
+        retryAccessibilityLabel?: string;
+      }
+  );
 
 const CONFIRM_THRESHOLD = 0.8;
 const PAN_SLOP = 8;
@@ -50,7 +65,7 @@ const THUMB_CLASSES =
 /**
  * Queues confirmation and haptics once per drag at the first threshold crossing.
  * Supports controlled async `pending | success | error` states: `pending` and `success` lock the
- * control and expose result accessibility labels, while `error` keeps slide/tap retry active.
+ * control and require explicit result labels, while `error` keeps slide, tap, and a11y retry active.
  */
 export function SlideToConfirm({
   label,
@@ -62,6 +77,7 @@ export function SlideToConfirm({
   pendingLabel,
   successLabel,
   errorLabel,
+  retryAccessibilityLabel,
   testID,
 }: SlideToConfirmProps) {
   const reducedMotion = useLiveReducedMotion({ pendingValue: false });
@@ -163,13 +179,16 @@ export function SlideToConfirm({
   const trackText = reducedMotion && isInteractiveState ? foreground : 'text-foreground';
   const iconStyle = { transform: [{ scaleX: direction }] };
   const activate = isInteractive ? confirm : undefined;
+  const resolvedRetryAccessibilityLabel = retryAccessibilityLabel ?? confirmAccessibilityLabel;
   const activeLabel =
     state === 'pending'
       ? (pendingLabel ?? label)
       : state === 'success'
         ? (successLabel ?? label)
         : state === 'error'
-          ? (errorLabel ?? label)
+          ? reducedMotion
+            ? resolvedRetryAccessibilityLabel
+            : (errorLabel ?? label)
           : reducedMotion
             ? confirmAccessibilityLabel
             : label;
@@ -179,7 +198,7 @@ export function SlideToConfirm({
       : state === 'success'
         ? (successLabel ?? confirmAccessibilityLabel)
         : state === 'error'
-          ? (errorLabel ?? confirmAccessibilityLabel)
+          ? resolvedRetryAccessibilityLabel
           : confirmAccessibilityLabel;
 
   return (

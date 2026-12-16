@@ -39,6 +39,9 @@ function InteractiveSlider({
           label={tone === 'destructive' ? 'Slide to erase local cache' : 'Slide to confirm deploy'}
           onConfirm={handleConfirm}
           pendingLabel="Processing..."
+          retryAccessibilityLabel={
+            tone === 'destructive' ? 'Retry erasing local cache' : 'Retry confirming deploy'
+          }
           state={state}
           successLabel="Confirmed"
           tone={tone}

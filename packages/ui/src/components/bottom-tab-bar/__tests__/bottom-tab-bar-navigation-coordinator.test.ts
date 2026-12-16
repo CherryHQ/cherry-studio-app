@@ -21,8 +21,13 @@ describe('createTabBarNavigationCoordinator', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(coordinator.getEffectiveValue()).toBe('agents');
 
-    // Host rejects the switch so syncCommittedValue('agents') is never called.
-    jest.advanceTimersByTime(320);
+    // Repeating tap on the already-dispatched target within 320ms must preserve the rollback timer.
+    jest.advanceTimersByTime(150);
+    coordinator.scheduleNavigation('agents', run, { immediate: true, isTabSwitch: false });
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // Rollback timer still fires at 320ms from initial dispatch.
+    jest.advanceTimersByTime(170);
     expect(onReconcile).toHaveBeenCalledWith('chat');
     expect(coordinator.getEffectiveValue()).toBe('chat');
 
@@ -34,6 +39,37 @@ describe('createTabBarNavigationCoordinator', () => {
     coordinator.syncCommittedValue('agents');
     jest.advanceTimersByTime(500);
     expect(onReconcile).toHaveBeenCalledTimes(1);
+    coordinator.cancel();
+  });
+
+  it('terminates A -> B (dispatched) -> A transitions cleanly even when a late B commit arrives', () => {
+    const onReconcile = jest.fn();
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat', {
+      onReconcile,
+      reconcileMs: 320,
+    });
+    const runAgents = jest.fn();
+    const runChat = jest.fn();
+
+    // Step 1: A -> B dispatched, host has not committed yet.
+    coordinator.scheduleNavigation('agents', runAgents, { immediate: true, isTabSwitch: true });
+    expect(runAgents).toHaveBeenCalledTimes(1);
+
+    // Step 2: Rapidly tap back to A ('chat') while currentValue is still 'chat'.
+    jest.advanceTimersByTime(50);
+    coordinator.scheduleNavigation('chat', runChat, { immediate: true, isTabSwitch: true });
+    expect(runChat).toHaveBeenCalledTimes(1);
+    expect(coordinator.getEffectiveValue()).toBe('chat');
+
+    // Step 3: Late 'agents' commit arrives as superseded staleCommit.
+    coordinator.syncCommittedValue('agents');
+    expect(coordinator.isStaleCommit()).toBe(true);
+
+    // Deterministically reconciles back to 'agents' / clears pending & superseded state after 320ms.
+    jest.advanceTimersByTime(320);
+    expect(onReconcile).toHaveBeenCalledWith('agents');
+    expect(coordinator.isStaleCommit()).toBe(false);
+    expect(coordinator.getEffectiveValue()).toBe('agents');
     coordinator.cancel();
   });
 });

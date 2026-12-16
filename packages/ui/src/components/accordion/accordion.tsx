@@ -153,7 +153,7 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
         >
           {!expanded ? (
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <Surface className="flex-1" shape="rounded" tone="chrome" />
+              <Surface shape="rounded" style={StyleSheet.absoluteFill} tone="chrome" />
             </View>
           ) : null}
           {children}

@@ -36,14 +36,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   const reconcileMs = coordinatorOptions.reconcileMs ?? DEFAULT_RECONCILE_MS;
   let onReconcile = coordinatorOptions.onReconcile;
 
-  const clearReconcile = () => {
-    if (reconcileTimeout !== null) {
-      clearTimeout(reconcileTimeout);
-      reconcileTimeout = null;
-    }
-  };
-
-  const cancel = () => {
+  const cancelScheduledDispatch = () => {
     if (pendingRaf !== null) {
       cancelAnimationFrame(pendingRaf);
       pendingRaf = null;
@@ -52,7 +45,36 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       clearTimeout(pendingTimeout);
       pendingTimeout = null;
     }
+  };
+
+  const clearReconcile = () => {
+    if (reconcileTimeout !== null) {
+      clearTimeout(reconcileTimeout);
+      reconcileTimeout = null;
+    }
+  };
+
+  const cancel = () => {
+    cancelScheduledDispatch();
     clearReconcile();
+  };
+
+  const scheduleReconcile = (targetValue: TValue) => {
+    clearReconcile();
+    reconcileTimeout = setTimeout(() => {
+      reconcileTimeout = null;
+      if (
+        pendingTargetValue === targetValue ||
+        dispatchedTargetValue === targetValue ||
+        supersededValues.size > 0
+      ) {
+        pendingTargetValue = undefined;
+        dispatchedTargetValue = undefined;
+        supersededValues.clear();
+        staleCommit = false;
+        onReconcile?.(currentValue);
+      }
+    }, reconcileMs);
   };
 
   return {
@@ -76,9 +98,6 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       run: () => void,
       options: ScheduleNavigationOptions,
     ) => {
-      const hadPendingNavigation = pendingRaf !== null || pendingTimeout !== null;
-      cancel();
-
       const dispatch = () => {
         dispatchedTargetValue = nextValue;
         run();
@@ -87,28 +106,27 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
           dispatchedTargetValue = undefined;
           return;
         }
-        if (nextValue !== currentValue) {
-          reconcileTimeout = setTimeout(() => {
-            reconcileTimeout = null;
-            if (dispatchedTargetValue === nextValue && currentValue !== nextValue) {
-              pendingTargetValue = undefined;
-              dispatchedTargetValue = undefined;
-              supersededValues.clear();
-              staleCommit = false;
-              onReconcile?.(currentValue);
-            }
-          }, reconcileMs);
-        }
+        scheduleReconcile(nextValue);
       };
 
       if (!options.isTabSwitch) {
         if (pendingTargetValue === undefined) {
+          cancelScheduledDispatch();
           run();
         } else if (pendingTargetValue === nextValue && dispatchedTargetValue !== nextValue) {
+          cancelScheduledDispatch();
           dispatch();
+        } else if (pendingTargetValue === nextValue && dispatchedTargetValue === nextValue) {
+          // Preserve or ensure active rollback timing if the host rejects repeat taps on the pending tab.
+          if (reconcileTimeout === null) {
+            scheduleReconcile(nextValue);
+          }
         }
         return;
       }
+
+      const hadPendingNavigation = pendingRaf !== null || pendingTimeout !== null;
+      cancel();
 
       const now = Date.now();
       const hasInFlightDispatch =
@@ -173,6 +191,9 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
           dispatchedTargetValue = undefined;
         }
         staleCommit = true;
+        if (pendingTargetValue !== undefined && reconcileTimeout === null) {
+          scheduleReconcile(pendingTargetValue);
+        }
         return;
       }
 

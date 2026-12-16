@@ -270,15 +270,16 @@ describe('SlideToConfirm', () => {
     expect(pan().enabled).toBe(true);
   });
 
-  it('exposes accurate accessibility labels, locks pending/success, and allows error retry', async () => {
+  it('exposes accurate accessibility labels, locks pending/success, and allows drag, tap, and a11y error retry', async () => {
     await act(async () => {
       renderer = create(
         <SlideToConfirm
-          confirmAccessibilityLabel="Confirm"
+          confirmAccessibilityLabel="Erase local cache"
           errorLabel="Slide to retry"
           label="Slide to confirm"
           onConfirm={onConfirm}
           pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
           state="pending"
           successLabel="Done"
         />,
@@ -295,11 +296,12 @@ describe('SlideToConfirm', () => {
     await act(async () => {
       renderer!.update(
         <SlideToConfirm
-          confirmAccessibilityLabel="Confirm"
+          confirmAccessibilityLabel="Erase local cache"
           errorLabel="Slide to retry"
           label="Slide to confirm"
           onConfirm={onConfirm}
           pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
           state="success"
           successLabel="Done"
         />,
@@ -315,11 +317,12 @@ describe('SlideToConfirm', () => {
     await act(async () => {
       renderer!.update(
         <SlideToConfirm
-          confirmAccessibilityLabel="Confirm"
+          confirmAccessibilityLabel="Erase local cache"
           errorLabel="Slide to retry"
           label="Slide to confirm"
           onConfirm={onConfirm}
           pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
           state="error"
           successLabel="Done"
         />,
@@ -327,14 +330,54 @@ describe('SlideToConfirm', () => {
     });
     expect(pan().enabled).toBe(true);
     expect(track().props.disabled).toBe(false);
-    expect(track().props.accessibilityLabel).toBe('Slide to retry');
+    expect(track().props.accessibilityLabel).toBe('Retry erasing local cache');
+    expect(track().props.accessibilityActions).toEqual([
+      { name: 'activate', label: 'Retry erasing local cache' },
+    ]);
     expect(track().props.accessibilityState).toEqual({ busy: false, disabled: false });
     expect(renderer!.root.findByType(Text).props.children).toBe('Slide to retry');
     expect(renderer!.root.findByProps({ testID: 'slide-alert-icon' })).toBeDefined();
 
+    // Drag threshold retry fires confirmation once.
     startDrag();
     act(() => {
       pan().onUpdate({ translationX: 160 });
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    // Screen reader activation on error state triggers confirmation cleanly.
+    act(() => {
+      track().props.onAccessibilityAction();
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses gesture-free retry label and press retry when Reduce Motion is enabled in error state', async () => {
+    mockReducedMotion = true;
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+
+    await act(async () => {
+      renderer = create(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Erase local cache"
+          errorLabel="Slide to retry"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
+          state="error"
+          successLabel="Done"
+        />,
+      );
+    });
+
+    expect(pan().enabled).toBe(false);
+    expect(renderer!.root.findByType(Text).props.children).toBe('Retry erasing local cache');
+    expect(track().props.accessibilityLabel).toBe('Retry erasing local cache');
+    expect(typeof track().props.onPress).toBe('function');
+
+    act(() => {
+      track().props.onPress();
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
