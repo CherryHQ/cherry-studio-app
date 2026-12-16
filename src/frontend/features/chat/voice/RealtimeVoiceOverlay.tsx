@@ -10,7 +10,7 @@ import {
   type VoiceVisualPhase,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
+import { getRealtimeCapabilities } from '@cherrystudio/voice-runtime/catalog';
 import { usePathname, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -223,7 +223,7 @@ function ActiveRealtimeVoiceCall({
         ? t('voice.realtime.hint.muted')
         : t(PHASE_LABEL[call.phase]);
   const capabilities = call.vendorId
-    ? getVoiceVendor(call.vendorId).realtimeCapabilities
+    ? getRealtimeCapabilities(call.vendorId, call.modelId)
     : undefined;
   const hasVendorPrefs = Boolean(
     capabilities &&

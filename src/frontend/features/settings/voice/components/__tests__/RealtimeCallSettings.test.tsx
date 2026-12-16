@@ -139,8 +139,14 @@ test('changing the realtime model resets its voice and scopes preferences by ven
         vendor: 'openai' as const,
       },
       {
-        value: 'gemini::live' as const,
-        label: 'Gemini Live',
+        value: 'gemini::gemini-3.8-live' as const,
+        label: 'Gemini 3.8 Live',
+        description: 'Gemini',
+        vendor: 'gemini' as const,
+      },
+      {
+        value: 'gemini::gemini-2.5-flash-native-audio-preview-12-2025' as const,
+        label: 'Gemini 2.5 Native Audio',
         description: 'Gemini',
         vendor: 'gemini' as const,
       },
@@ -176,9 +182,9 @@ test('changing the realtime model resets its voice and scopes preferences by ven
     act(() =>
       sheets
         .find((sheet) => sheet.props.title === 'settings.voice.realtime.model')!
-        .props.onValueChange('gemini::live'),
+        .props.onValueChange('gemini::gemini-3.8-live'),
     );
-    expect(mockSave).toHaveBeenCalledWith({ model: 'gemini::live', voice: '' });
+    expect(mockSave).toHaveBeenCalledWith({ model: 'gemini::gemini-3.8-live', voice: '' });
     act(() =>
       sheets
         .find((sheet) => sheet.props.title === 'settings.voice.realtime.audioRoute')!
@@ -194,8 +200,8 @@ test('changing the realtime model resets its voice and scopes preferences by ven
     act(() => renderer.root.findByType(Section.SwitchItem).props.onValueChange(true));
     expect(mockSave).toHaveBeenCalledWith({ delegate: true });
 
-    // Gemini exposes language only; Volcengine hides all three.
-    mockPrefs = { ...mockPrefs, model: 'gemini::live' };
+    // Gemini 3.8 Live exposes language only; Gemini 2.5 Native Audio and Volcengine hide all three.
+    mockPrefs = { ...mockPrefs, model: 'gemini::gemini-3.8-live' };
     act(() => renderer.update(<RealtimeCallSettings catalog={catalog} />));
     const geminiIds = renderer.root
       .findAllByType(Section.SelectItem)
@@ -203,6 +209,13 @@ test('changing the realtime model resets its voice and scopes preferences by ven
     expect(geminiIds).toContain('settings-voice-realtime-language');
     expect(geminiIds).not.toContain('settings-voice-realtime-vad');
     expect(geminiIds).not.toContain('settings-voice-realtime-noise');
+
+    mockPrefs = { ...mockPrefs, model: 'gemini::gemini-2.5-flash-native-audio-preview-12-2025' };
+    act(() => renderer.update(<RealtimeCallSettings catalog={catalog} />));
+    const gemini25Ids = renderer.root
+      .findAllByType(Section.SelectItem)
+      .map((row) => row.props.testID);
+    expect(gemini25Ids).not.toContain('settings-voice-realtime-language');
 
     mockPrefs = { ...mockPrefs, model: 'volcengine-speech::doubao-realtime' };
     act(() => renderer.update(<RealtimeCallSettings catalog={catalog} />));

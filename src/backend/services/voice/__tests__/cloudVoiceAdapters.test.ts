@@ -133,7 +133,7 @@ test('records a WAV and uploads to the provider STT endpoint with the wire model
     MODEL_CAPABILITY.AUDIO_TRANSCRIPT,
     'whisper-1',
   );
-  fetch.mockResolvedValue(new Response(JSON.stringify({ text: 'hello' })));
+  fetch.mockResolvedValue(Response.json({ text: 'hello' }));
   const signal = new AbortController().signal;
   const onText = jest.fn();
   const session = await adapters.dictation(model.id).start({
@@ -266,15 +266,16 @@ test('applies the current rate on start, adjusts live audio in place and waits f
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-test('selects the Volcengine Seed 2.0 speech resource for PCM synthesis', async () => {
+test('selects the Volcengine Seed 2.0 speech resource for PCM synthesis and supports legacy X-Api-App-Key', async () => {
   const { model, adapters, fetch } = setup(
     MODEL_CAPABILITY.AUDIO_GENERATION,
-    'seed-tts-2.0',
+    'doubao-tts-bigmodel',
     'volcengine-speech',
     {
       endpointConfigs: {
         [ENDPOINT_TYPE.OPENAI_TEXT_TO_SPEECH]: { baseUrl: 'https://openspeech.bytedance.com' },
       },
+      settings: { extraHeaders: { 'X-Api-App-Key': 'legacy-app-id' } },
     },
   );
   fetch.mockResolvedValue(new Response('{"code":0,"data":"DCI="}\n'));
@@ -287,8 +288,10 @@ test('selects the Volcengine Seed 2.0 speech resource for PCM synthesis', async 
   expect(fetch).toHaveBeenCalledWith(
     'https://openspeech.bytedance.com/api/v3/tts/unidirectional',
     expect.objectContaining({
+      redirect: 'error',
       headers: expect.objectContaining({
-        'X-Api-Key': 'selected-key',
+        'X-Api-App-Id': 'legacy-app-id',
+        'X-Api-Access-Key': 'selected-key',
         'X-Api-Resource-Id': 'seed-tts-2.0',
       }),
     }),

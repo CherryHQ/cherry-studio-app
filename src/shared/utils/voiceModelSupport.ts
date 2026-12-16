@@ -1,5 +1,8 @@
 import type { VoiceVendorId } from '@cherrystudio/voice-runtime/contracts';
-import { classifyVoiceModel } from '@cherrystudio/voice-runtime/discovery';
+import {
+  classifyVoiceModel,
+  isUnsupportedRealtimeModel,
+} from '@cherrystudio/voice-runtime/discovery';
 
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { MODALITY, MODEL_CAPABILITY, type Model } from '@/shared/data/types/model';
@@ -59,7 +62,7 @@ export function supportsCloudVoiceModel(
     case 'dictation':
       return (
         (vendor === 'openai' || vendor === 'openai-compatible') &&
-        !(vendor === 'openai' && /^gpt-live-transcribe(?:$|-)/.test(id)) &&
+        !isUnsupportedRealtimeModel(id) &&
         !isRealtimeModel(model) &&
         isSpeechToTextModel(model)
       );
@@ -74,8 +77,7 @@ export function supportsCloudVoiceModel(
     case 'realtime':
       return (
         (vendor === 'openai' || vendor === 'gemini' || vendor === 'volcengine') &&
-        !/^gpt-realtime-(?:whisper|translate)(?:$|-)/.test(id) &&
-        !/^gemini-[\w.-]+-transcribe-live(?:$|-)/.test(id) &&
+        !isUnsupportedRealtimeModel(id) &&
         isRealtimeModel(model)
       );
   }

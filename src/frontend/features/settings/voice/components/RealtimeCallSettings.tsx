@@ -1,5 +1,5 @@
 import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
-import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
+import { getRealtimeCapabilities } from '@cherrystudio/voice-runtime/catalog';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -45,7 +45,9 @@ export function RealtimeCallSettings({
   >(null);
   const modelId = settings.model;
   const model = catalog.realtime.find((option) => option.value === modelId);
-  const capabilities = model ? getVoiceVendor(model.vendor).realtimeCapabilities : undefined;
+  const capabilities = model
+    ? getRealtimeCapabilities(model.vendor, parseUniqueModelId(model.value).modelId)
+    : undefined;
   const voices = useQuery({
     queryKey: ['voice', 'realtime-voices', modelId],
     queryFn: ({ signal }) =>

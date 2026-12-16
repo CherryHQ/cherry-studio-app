@@ -230,6 +230,7 @@ export function createRealtimeVoiceController({
     store.update({
       route: selection.route,
       vendorId: selection.vendor,
+      modelId: selection.modelId,
       modelName: selection.modelName ?? selection.modelId,
       canDelegate,
     });

@@ -11,7 +11,7 @@ import {
   createVolcengineTtsAdapter,
   normalizeVoiceBaseUrl,
 } from '@cherrystudio/voice-runtime/adapters';
-import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
+import { getVoiceVendor, supportsSpeechVoice } from '@cherrystudio/voice-runtime/catalog';
 import {
   VoiceRuntimeError,
   type VoiceCredential,
@@ -155,7 +155,7 @@ export function createCloudVoiceAdapters({
             ? ENDPOINT_TYPE.OPENAI_TEXT_TO_SPEECH
             : undefined;
     const baseUrl = getBaseUrl(provider, endpoint).trim();
-    const appId = headers.get('x-api-app-id') ?? undefined;
+    const appId = headers.get('x-api-app-id') ?? headers.get('x-api-app-key') ?? undefined;
     const accessToken = headers.get('x-api-access-key') ?? headers.get('x-api-key') ?? undefined;
     const hasEnabledKey = provider.apiKeys.some((key) => key.isEnabled);
     if (
@@ -221,7 +221,10 @@ export function createCloudVoiceAdapters({
         // The v3 endpoint selects Seed 2.0 by resource header, independent of the model ID.
         resourceId:
           headers.get('x-api-resource-id') ??
-          (capability === 'speech' && modelId === 'seed-tts-2.0' ? modelId : undefined),
+          (capability === 'speech' &&
+          (modelId === 'seed-tts-2.0' || modelId === 'doubao-tts-bigmodel')
+            ? 'seed-tts-2.0'
+            : undefined),
       }),
     };
     return { vendor, modelId, modelName, credential };
@@ -247,9 +250,8 @@ export function createCloudVoiceAdapters({
       signal.throwIfAborted();
       return voices
         .filter((voice) => {
-          // The original OpenAI TTS models share a smaller voice set.
-          if (vendor === 'openai' && /^tts-1(?:$|-)/i.test(modelId)) {
-            return ['alloy', 'echo', 'shimmer'].includes(voice.id);
+          if (capability === 'speech' && !supportsSpeechVoice(vendor, modelId, voice.id)) {
+            return false;
           }
           if (!voice.capabilities) return true;
           return capability === 'realtime'

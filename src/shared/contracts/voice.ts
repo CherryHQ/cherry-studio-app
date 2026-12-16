@@ -39,6 +39,7 @@ export type RealtimeVoiceCall = {
   minimized: boolean;
   route: RealtimeAudioRoute;
   vendorId?: VoiceVendorId;
+  modelId?: string;
   modelName?: string;
   canDelegate?: boolean;
   transcript: readonly (RealtimeVoiceTurn & { isDraft: boolean })[];
