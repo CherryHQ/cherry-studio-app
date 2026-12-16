@@ -222,6 +222,9 @@ describe('buildAgentSystemPrompt', () => {
     const write = prompt([tool('write_file')]);
     expect(write).toContain('Preserve the workspace directory');
     expect(write).toContain('draft_updated');
+    expect(write).toContain('named source file');
+    expect(write).toContain('inline examples in chat');
+    expect(write).toContain('without repeating the contents');
     expect(write).not.toContain('call `edit_file`');
     expect(prompt([{ ...tool('write_file'), approval: 'deny' }])).not.toContain('## Managed Files');
   });
@@ -235,6 +238,17 @@ describe('buildAgentSystemPrompt', () => {
     expect(paired).toContain('await tools.write_file({filename, content})');
     expect(paired).toContain('line_ending');
     expect(paired).toContain('all required checks');
+    expect(paired).not.toContain('nextPart');
+    const segmented = {
+      ...write,
+      inputSchema: { type: 'object', properties: { part: { type: 'integer' } } },
+    };
+    const sections = prompt([segmented, compute]);
+    expect(sections).toContain('nextPart');
+    expect(sections).toContain('finish');
+    expect(sections).toContain('one script');
+    expect(sections).toContain('TextEncoder');
+    expect(prompt([segmented, { ...compute, approval: 'deny' }])).not.toContain('nextPart');
     const denied = prompt([write, { ...compute, approval: 'deny' }]);
     expect(denied).not.toContain('## JavaScript Sandbox');
     for (const text of [
