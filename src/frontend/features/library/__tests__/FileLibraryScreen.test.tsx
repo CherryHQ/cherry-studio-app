@@ -9,8 +9,6 @@ const mockUseFocusedBackPress = jest.fn();
 const mockUseLocalEdgeBack = jest.fn();
 const mockExitEditing = jest.fn();
 const mockOpenLibraryFile = jest.fn();
-const mockOpenLibrarySearch = jest.fn();
-const mockUseFileLibrarySearch = jest.fn((..._args: unknown[]) => mockOpenLibrarySearch);
 let mockIsEditing = false;
 const mockFolders: FileFolder[] = [
   {
@@ -101,6 +99,13 @@ jest.mock('@/frontend/components/FileFolderPicker', () => ({
   useCreateFileFolder: () => ({ isCreating: false, requestCreate: jest.fn() }),
 }));
 
+jest.mock('@/frontend/components/InlineSearch', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    InlineSearch: (props: object) => createElement('InlineSearch', props),
+  };
+});
+
 jest.mock('@/frontend/components/Selection', () => ({
   SelectionProvider: ({ children }: { children?: ReactNode }) => children,
   useSelectionActions: () => ({ enterEditing: jest.fn(), exitEditing: mockExitEditing }),
@@ -140,10 +145,6 @@ jest.mock('../hooks/useOpenLibraryFile', () => ({
   useOpenLibraryFile: () => mockOpenLibraryFile,
 }));
 
-jest.mock('../hooks/useFileLibrarySearch', () => ({
-  useFileLibrarySearch: (...args: unknown[]) => mockUseFileLibrarySearch(...args),
-}));
-
 describe('FileLibraryScreen', () => {
   let renderer: ReactTestRenderer | undefined;
 
@@ -155,6 +156,7 @@ describe('FileLibraryScreen', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.useRealTimers();
   });
 
   it('registers Android back press only when browsing nested folders and pops parent folders step by step', () => {
@@ -216,23 +218,106 @@ describe('FileLibraryScreen', () => {
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
   });
 
-  it('shares one file opener across the library list and full-library search action', () => {
+  it('renders in-page search instead of a header button, debounces queries, and clears on back or clear', () => {
+    jest.useFakeTimers();
     act(() => {
       renderer = create(<FileLibraryScreen />);
     });
 
     const rightActions = renderer!.root.findByType('RouteHeader' as never).props.rightActions as {
       key: string;
-      onPress?: () => void;
     }[];
-    const searchAction = rightActions.find((action) => action.key === 'library-search');
-    expect(searchAction).toBeDefined();
-    expect(mockUseFileLibrarySearch).toHaveBeenLastCalledWith(expect.any(Map), mockOpenLibraryFile);
+    expect(rightActions.map((action) => action.key)).toEqual(['library-actions']);
     expect(renderer!.root.findByType('FileLibraryList' as never).props.openLibraryFile).toBe(
       mockOpenLibraryFile,
     );
 
-    act(() => searchAction?.onPress?.());
-    expect(mockOpenLibrarySearch).toHaveBeenCalledTimes(1);
+    const searchInput = () => renderer!.root.findByType('InlineSearch' as never);
+    expect(searchInput().props).toMatchObject({
+      layout: 'embedded',
+      maxLength: 255,
+      placeholder: 'library.search',
+      testID: 'file-library-search',
+      value: '',
+    });
+
+    // Switch into a nested folder first so we verify full-library search supersedes folder scope
+    // and clearing restores it cleanly.
+    act(() => {
+      renderer!.root.findByType('Tabs' as never).props.onValueChange('folders');
+    });
+    act(() => {
+      renderer!.root.findByType('FileLibraryList' as never).props.directory.onOpen('folder-root');
+    });
+    expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
+
+    act(() => {
+      searchInput().props.onChangeText('report');
+    });
+    expect(mockExitEditing).toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('Tabs' as never)).toHaveLength(0);
+    expect(renderer!.root.findByType('RouteHeader' as never).props).toMatchObject({
+      onBack: undefined,
+      title: 'library.title',
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      directory: undefined,
+      folderId: undefined,
+      isSearching: true,
+      searchQuery: '',
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props.folderPaths).toBeInstanceOf(
+      Map,
+    );
+    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), true);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
+
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props.searchQuery).toBe('report');
+
+    // Editing mode unmounts InlineSearch along with the rest of FileCollection.Header.
+    mockIsEditing = true;
+    act(() => {
+      renderer!.update(<FileLibraryScreen />);
+    });
+    expect(renderer!.root.findAllByType('InlineSearch' as never)).toHaveLength(0);
+    mockIsEditing = false;
+    act(() => {
+      renderer!.update(<FileLibraryScreen />);
+    });
+
+    // Android back clears the search before popping the folder stack.
+    const backHandler = mockUseFocusedBackPress.mock.calls.at(-1)?.[0] as () => void;
+    act(() => {
+      backHandler();
+    });
+    expect(searchInput().props.value).toBe('');
+    expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      folderId: 'folder-root',
+      isSearching: false,
+      searchQuery: '',
+    });
+
+    // Submitting flushes immediately without waiting for debounce, and clearing resets both fields.
+    act(() => {
+      searchInput().props.onSubmit('budget');
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      isSearching: true,
+      searchQuery: 'budget',
+    });
+
+    act(() => {
+      searchInput().props.onClear();
+    });
+    expect(searchInput().props.value).toBe('');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      folderId: 'folder-root',
+      isSearching: false,
+      searchQuery: '',
+    });
   });
 });

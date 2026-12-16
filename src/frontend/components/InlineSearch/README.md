@@ -57,5 +57,5 @@ each platform draws it.
 ## Extension Boundary
 
 This is the persistent, in-place search for one screen's own content or a sheet/embedded picker.
-Transient single-selection search that opens its own view (such as conversations, installed skills,
-and the File Library) belongs to [Search Page](../../features/search/README.md).
+Transient single-selection search that opens its own view (such as conversations and installed
+skills) belongs to [Search Page](../../features/search/README.md).

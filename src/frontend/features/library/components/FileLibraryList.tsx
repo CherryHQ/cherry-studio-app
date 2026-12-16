@@ -44,7 +44,9 @@ type FileLibraryListProps = {
   folderPaths?: ReadonlyMap<string, string>;
   getMenuItems: (selection: LibrarySelection) => MenuItem[];
   filter: FileLibraryFilter;
+  isSearching?: boolean;
   openLibraryFile: (file: OpenLibraryFileTarget, options?: OpenLibraryFileOptions) => Promise<void>;
+  searchQuery?: string;
 };
 
 type FileLibraryListItem =
@@ -70,11 +72,14 @@ export function FileLibraryList({
   folderPaths,
   getMenuItems,
   filter,
+  isSearching = false,
   openLibraryFile,
+  searchQuery = '',
 }: FileLibraryListProps) {
   const { t, i18n } = useTranslation();
+  const isSearchPending = isSearching && !searchQuery;
   const listRef = useResetScrollOnChange<LegendListRef>(
-    JSON.stringify([Boolean(directory), folderId]),
+    JSON.stringify([Boolean(directory), folderId, searchQuery]),
   );
   const file = useBackendModule('file');
   const bottomInset = useListBottomInset();
@@ -82,8 +87,9 @@ export function FileLibraryList({
   const { toggleId } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
   const { entries, error, isLoading, isLoadingMore, loadMore, refresh } = useFileEntries(filter, {
-    enabled: true,
-    folderId,
+    enabled: !isSearchPending,
+    folderId: isSearching ? undefined : folderId,
+    search: searchQuery || undefined,
   });
   const visibleEntries = useMemo(
     () =>
@@ -98,9 +104,12 @@ export function FileLibraryList({
         kind: 'folder' as const,
         folder,
       })),
-      ...(isLoading ? [] : visibleEntries).map((file) => ({ kind: 'file' as const, file })),
+      ...(isSearchPending || isLoading ? [] : visibleEntries).map((file) => ({
+        kind: 'file' as const,
+        file,
+      })),
     ],
-    [directory?.folders, isLoading, visibleEntries],
+    [directory?.folders, isLoading, isSearchPending, visibleEntries],
   );
   const selectionSource = useMemo<SelectionSource>(
     () => ({
@@ -141,8 +150,8 @@ export function FileLibraryList({
     () => visibleEntries.map((item) => item.entry.id),
     [visibleEntries],
   );
-  const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter]);
-  useAutoSelectMasterFile(visibleFileIds, isLoading, listScopeKey);
+  const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter, searchQuery]);
+  useAutoSelectMasterFile(visibleFileIds, isSearchPending || isLoading, listScopeKey);
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
   const listExtraData = useMemo<FileLibraryListExtraData>(
@@ -182,19 +191,19 @@ export function FileLibraryList({
             title={t('library.loadFailed')}
           />
         </FileCollection.Feedback>
-      ) : isLoading || isLoadingMore ? (
+      ) : isSearchPending || isLoading || isLoadingMore ? (
         <FileCollection.Loading testID="file-library-skeleton" />
       ) : (
         <FileCollection.Feedback>
           <ContentState.Empty
-            icon={<EmptyIllustration scene="collection" />}
+            icon={<EmptyIllustration scene={isSearching ? 'search' : 'collection'} />}
             prominence="prominent"
             testID="file-library-empty"
-            title={t('library.empty')}
+            title={t(isSearching ? 'library.searchEmpty' : 'library.empty')}
           />
         </FileCollection.Feedback>
       ),
-    [error, isLoading, isLoadingMore, refresh, t],
+    [error, isLoading, isLoadingMore, isSearchPending, isSearching, refresh, t],
   );
   const listFooter = useMemo(
     () =>
@@ -223,7 +232,7 @@ export function FileLibraryList({
         ListEmptyComponent={listEmpty}
         ListFooterComponent={
           directory?.folders.length && visibleEntries.length === 0
-            ? error || isLoading || isLoadingMore
+            ? error || isSearchPending || isLoading || isLoadingMore
               ? listEmpty
               : null
             : listFooter
