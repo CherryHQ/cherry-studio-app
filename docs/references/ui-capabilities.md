@@ -29,6 +29,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Catalog, grouped directory, dense choices or identities | `Catalog`, `DirectoryList`, `CompactList`, `IdentityList` |
 | Theme samples and photo placement at conversation or drawer width | `ThemeChoices`, `ConversationPreview`, `SidebarPreview` |
 | Editable identity, animated Cherry IP avatar, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |
+| Animated multi-stage Agent creation wizard hero, entry, working, and result views | `AgentCreation` |
 | Conversation history, answer branches and selection | `TranscriptList`, `AnswerCarousel`, `TranscriptSelection` |
 | Message content and live task status | `MessageBubble`, `MessagePart`, `MarkdownText`, `TaskCard` |
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |

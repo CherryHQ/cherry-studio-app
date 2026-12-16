@@ -574,6 +574,40 @@ export function createBackend(
     });
   });
 
+  const getAgentAutoConfigure = deferModule(() => {
+    const {
+      createAgentAutoConfigureModule,
+    }: typeof import('@/backend/services/agents') = require('@/backend/services/agents');
+    return createAgentAutoConfigureModule({
+      ai: {
+        generateText: (request, options) =>
+          getLanguageServing().generateText(request, {
+            ...options,
+            onUsage: async (report) => {
+              try {
+                await services.aiUsageRecord.recordInvocation({
+                  ...report,
+                  context: { ...report.context, messageRef: null, source: null },
+                  modality: 'language',
+                });
+              } catch {
+                loggerService
+                  .withContext('AgentAutoConfigureModule')
+                  .warn('Failed to record agent auto-configure usage');
+              }
+            },
+          }),
+      },
+      cloud: {
+        getState: () => infrastructure.cloud.getState(),
+        refresh: (mode) => infrastructure.cloud.refresh(mode),
+      },
+      preference: services.preference,
+      models: services.model,
+      screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
+    });
+  });
+
   const getTranslation = deferModule(() => {
     const {
       createTranslationModule,
@@ -662,6 +696,8 @@ export function createBackend(
         return getSystemEntry().module;
       },
       agent,
+      agentAutoConfigure:
+        createLazyServicePort<Backend['agentAutoConfigure']>(getAgentAutoConfigure),
       agentTemplates: createLazyServicePort<Backend['agentTemplates']>(getAgentTemplates),
       remoteAgent,
       get desktopConnections() {
