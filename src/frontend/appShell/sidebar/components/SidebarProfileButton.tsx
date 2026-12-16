@@ -7,7 +7,7 @@ type SidebarProfileButtonProps = {
   disabled: boolean;
 };
 
-/** Sidebar-scoped wrapper around the shared pure-avatar Liquid Glass account menu. */
+/** Sidebar-scoped wrapper around the shared Liquid Glass account menu. */
 export function SidebarProfileButton({ disabled }: SidebarProfileButtonProps) {
   const presence = useSidebarPresence();
   const { openSettingsSubpage, prepareAccountNavigation } =
@@ -21,7 +21,9 @@ export function SidebarProfileButton({ disabled }: SidebarProfileButtonProps) {
       onOpenSettingsSubpage={openSettingsSubpage}
       preferredAlign="start"
       source="sidebar"
+      subscribeTestID="sidebar-account-menu-subscribe"
       testID="sidebar-account-menu"
+      triggerVariant="dock"
     />
   );
 }

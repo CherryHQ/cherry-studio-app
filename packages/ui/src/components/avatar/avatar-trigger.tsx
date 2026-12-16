@@ -6,6 +6,8 @@ import {
   useState,
 } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
+import { Pressable as GesturePressable } from 'react-native-gesture-handler';
+import { useResolveClassNames } from 'uniwind';
 
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
 import { Surface } from '../surface';
@@ -135,4 +137,65 @@ function Row({
   );
 }
 
-export const AvatarTrigger = Object.assign(Trigger, { Action, Target, Row });
+function CapsuleLeading({ children }: PropsWithChildren) {
+  return <View className="h-11 items-center justify-center pr-1.5 pl-1">{children}</View>;
+}
+
+function Capsule({
+  action,
+  actionAccessibilityLabel,
+  actionDisabled = false,
+  actionTestID,
+  children,
+  onActionPress,
+}: PropsWithChildren<{
+  action: ReactNode;
+  actionAccessibilityLabel: string;
+  actionDisabled?: boolean;
+  actionTestID?: string;
+  onActionPress: () => void;
+}>) {
+  const actionStyle = useResolveClassNames(
+    'h-11 shrink flex-row items-center justify-center gap-1.5 pl-2.5 pr-3.5',
+  );
+  const pressedStyle = useResolveClassNames('opacity-60');
+  const disabledStyle = useResolveClassNames('opacity-40');
+
+  return (
+    <View className="min-w-0 shrink">
+      <Surface interactive shape="pill">
+        <View className="h-11 flex-row items-center">
+          {children}
+          <View
+            accessibilityElementsHidden
+            className="h-4 w-px bg-border-subtle"
+            importantForAccessibility="no"
+            pointerEvents="none"
+          />
+          <GesturePressable
+            accessibilityLabel={actionAccessibilityLabel}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: actionDisabled }}
+            disabled={actionDisabled}
+            onPress={onActionPress}
+            style={({ pressed }) => [
+              actionStyle,
+              actionDisabled ? disabledStyle : pressed && pressedStyle,
+            ]}
+            testID={actionTestID}
+          >
+            {action}
+          </GesturePressable>
+        </View>
+      </Surface>
+    </View>
+  );
+}
+
+export const AvatarTrigger = Object.assign(Trigger, {
+  Action,
+  Capsule,
+  CapsuleLeading,
+  Target,
+  Row,
+});

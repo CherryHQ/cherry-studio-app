@@ -1,20 +1,32 @@
-import { type ReactElement, type ReactNode, useRef } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
+  Platform,
   Pressable,
+  ScrollView,
+  useWindowDimensions,
   View,
   type ViewInstance,
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
+import { KeyboardEvents } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cn } from '../../../utils';
-import { AnchoredMenuSurface } from '../anchored-menu-surface';
+import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
 import { type MenuInteractionValue, useMenuInteraction } from '../menu-interaction';
+import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
+import { MenuOverlay } from '../menu-overlay';
 import { MenuRow } from '../menu-row';
+import { MenuSurface } from '../menu-surface';
 import type { MenuAnchor } from '../menu.types';
+import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
+
+const POPOVER_MOTION = { closeMotion: popoverCloseMotion, openMotion: popoverOpenMotion } as const;
 
 export type PopoverMenuItem = Readonly<{
   accessibilityValue?: AccessibilityValue;
@@ -87,21 +99,23 @@ export function PopoverMenu({
         {children}
       </AnchoredTrigger>
       {anchor ? (
-        <PopoverMenuContent
-          anchor={anchor}
-          header={header}
-          headerAccessibilityLabel={headerAccessibilityLabel}
-          headerTestID={headerTestID}
-          isOpen={isOpen}
-          items={items}
-          menuTestID={menuTestID}
-          onClose={close}
-          onClosed={finishClose}
-          onHeaderPress={onHeaderPress}
-          preferredAlign={preferredAlign}
-          preferredPlacement={preferredPlacement}
-          preferredWidth={preferredWidth === 'identity' ? 256 : preferredWidth}
-        />
+        <View className="absolute">
+          <PopoverMenuContent
+            anchor={anchor}
+            header={header}
+            headerAccessibilityLabel={headerAccessibilityLabel}
+            headerTestID={headerTestID}
+            isOpen={isOpen}
+            items={items}
+            menuTestID={menuTestID}
+            onClose={close}
+            onClosed={finishClose}
+            onHeaderPress={onHeaderPress}
+            preferredAlign={preferredAlign}
+            preferredPlacement={preferredPlacement}
+            preferredWidth={preferredWidth === 'identity' ? 256 : preferredWidth}
+          />
+        </View>
       ) : null}
     </>
   );
@@ -149,49 +163,109 @@ function PopoverMenuContent({
   preferredPlacement: 'above' | 'below';
   preferredWidth: number;
 }) {
+  const insets = useSafeAreaInsets();
+  const { height, width } = useWindowDimensions();
+  const [panelHeight, setPanelHeight] = useState(0);
+  const { isVisible, progress } = useMenuMotion(isOpen, panelHeight > 0, POPOVER_MOTION);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isOpen) return;
+    // The keyboard can move the trigger without changing the window dimensions.
+    const subscriptions = (['keyboardWillShow', 'keyboardWillHide'] as const).map((event) =>
+      KeyboardEvents.addListener(event, () => onClose()),
+    );
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [isOpen, onClose]);
+
+  const {
+    left,
+    maxHeight,
+    opensAbove,
+    top,
+    width: menuWidth,
+  } = getAnchoredPanelLayout({
+    anchor,
+    height,
+    insets,
+    panelHeight,
+    preferredAlign,
+    preferredMaxHeight: 480,
+    preferredPlacement,
+    preferredWidth,
+    width,
+  });
+  const lift = opensAbove ? 6 : -6;
+  const panelStyle = useAnimatedStyle(() => {
+    const value = Math.min(1, Math.max(0, progress.value));
+    return {
+      opacity: value,
+      transform: [{ translateY: lift * (1 - value) }, { scale: 0.96 + 0.04 * value }],
+    };
+  });
   const itemGroups = groupPopoverItems(items);
 
   return (
-    <AnchoredMenuSurface
-      anchor={anchor}
+    <MenuOverlay
       isOpen={isOpen}
-      menuTestID={menuTestID}
+      isVisible={isVisible}
       onClose={onClose}
       onClosed={onClosed}
-      preferredAlign={preferredAlign}
-      preferredPlacement={preferredPlacement}
-      preferredWidth={preferredWidth}
+      testID={menuTestID}
     >
-      <View className="gap-1.5">
-        {header ? (
-          <PopoverMenuHeader
-            accessibilityLabel={headerAccessibilityLabel}
-            onPress={onHeaderPress}
-            testID={headerTestID}
+      <Animated.View
+        accessibilityElementsHidden={!isOpen}
+        className="absolute"
+        importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+        onLayout={({ nativeEvent }) => {
+          const nextHeight = Math.ceil(nativeEvent.layout.height);
+          setPanelHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
+        }}
+        pointerEvents={isOpen ? 'auto' : 'none'}
+        role="menu"
+        style={[{ left, maxHeight, top, width: menuWidth }, panelStyle]}
+        testID={menuTestID}
+      >
+        <MenuSurface>
+          <ScrollView
+            bounces={false}
+            className="shrink"
+            contentContainerClassName="gap-0.5 p-2"
+            keyboardShouldPersistTaps="handled"
+            style={{ maxHeight }}
           >
-            {header}
-          </PopoverMenuHeader>
-        ) : null}
-        {itemGroups.map((group) => (
-          <View className="gap-0.5" key={group[0].id}>
-            {group.map((item) => (
-              <MenuRow
-                accessibilityValue={item.accessibilityValue}
-                destructive={item.destructive}
-                disabled={item.disabled}
-                icon={item.icon}
-                key={item.id}
-                label={item.label}
-                onPress={item.onPress}
-                testID={item.testID}
-                trailing={item.trailing}
-                variant="compact"
-              />
-            ))}
-          </View>
-        ))}
-      </View>
-    </AnchoredMenuSurface>
+            <View className="gap-1.5">
+              {header ? (
+                <PopoverMenuHeader
+                  accessibilityLabel={headerAccessibilityLabel}
+                  onPress={onHeaderPress}
+                  testID={headerTestID}
+                >
+                  {header}
+                </PopoverMenuHeader>
+              ) : null}
+              {itemGroups.map((group) => (
+                <View className="gap-0.5" key={group[0].id}>
+                  {group.map((item) => (
+                    <MenuRow
+                      accessibilityValue={item.accessibilityValue}
+                      destructive={item.destructive}
+                      disabled={item.disabled}
+                      icon={item.icon}
+                      key={item.id}
+                      label={item.label}
+                      onPress={item.onPress}
+                      testID={item.testID}
+                      trailing={item.trailing}
+                      variant="compact"
+                    />
+                  ))}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </MenuSurface>
+      </Animated.View>
+    </MenuOverlay>
   );
 }
 

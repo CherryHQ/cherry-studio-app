@@ -21,7 +21,6 @@ import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { SidebarProfileButton } from './SidebarProfileButton';
-import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 
 // Floats over the session list while the body owns enough bottom padding to
 // keep its final row reachable.
@@ -107,7 +106,6 @@ export function SidebarFooter({
         </>
       }
     >
-      {!isWideRail ? <SidebarSubscriptionButton disabled={normalDisabled} /> : null}
       {!isWideRail ? (
         <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
       ) : null}

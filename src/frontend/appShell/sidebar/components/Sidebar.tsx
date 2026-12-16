@@ -224,7 +224,7 @@ function SidebarContent({
   }, [cancelPending, drawer]);
 
   const openSettingsSubpage = useCallback(
-    (target: '/settings/profile' | '/settings/usage') => {
+    (target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new') => {
       const route = routeRef.current;
       if (!route) return;
       const { page, isOnSettings, getPageIdentity, isOverlay, router } = route;

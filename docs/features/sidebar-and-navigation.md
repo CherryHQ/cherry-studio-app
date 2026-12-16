@@ -14,15 +14,15 @@ caller-preserving sign-in/setup return flows.
   `testID:app-search-close`) and device switcher `testID:sidebar-device-switcher`.
 - Sidebar destination entries: `testID:sidebar-scheduled-tasks`, `testID:sidebar-settings`, and
   new-conversation action `testID:sidebar-new-chat`.
-- The circular avatar (`testID:sidebar-account-menu`) opens sign-in directly when signed out.
-  When signed in, it opens the account popover with the profile header
-  (`testID:account-menu-profile`) and, for eligible accounts, the subscription/quota row
-  (`testID:account-menu-subscription`). An active paid subscription cycles the avatar rim through
-  the subscription and quota-window states.
+- When signed out (and upgrade entries are available), the sidebar dock fuses the avatar trigger
+  (`testID:sidebar-account-menu`) and subscription action (`testID:sidebar-account-menu-subscribe`)
+  into one rounded pill capsule. Tapping the avatar opens the account popover
+  (`testID:account-menu-profile`, `testID:account-menu-feedback`, `testID:account-menu-sign-in`),
+  while tapping Subscription opens the subscription sheet directly. Once signed in, the
+  subscription segment disappears and only the circular avatar remains, adding the merged
+  subscription/quota row (`testID:account-menu-subscription`) for eligible accounts and cycling the
+  avatar rim through the subscription and quota-window states.
   [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
-- The subscription pill button (`testID:sidebar-subscription`) sits to the left of Settings with a
-  visible label. It opens the subscription page for eligible non-subscribed accounts and signed-out
-  previews, and is hidden once the account has an active paid subscription.
 - Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
   Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a
   module card in More pins it to the bottom bar.
@@ -45,7 +45,7 @@ caller-preserving sign-in/setup return flows.
 
 - Focused Jest suites:
   - `pnpm test:app -- src/frontend/appShell/cloud/__tests__/AccountAvatarMenu.test.tsx --runInBand`
-  - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx src/frontend/appShell/sidebar/components/__tests__/SidebarSubscriptionButton.test.tsx --runInBand`
+  - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx --runInBand`
   - `pnpm test:app -- src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts --runInBand`
 - Device acceptance: `agent-device` round-trip opening `testID:sidebar`, switching destinations,
   verifying the avatar ring cycles an active quota frame while `testID:account-menu-subscription`

@@ -1,10 +1,19 @@
-import { Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { easing } from '../../../motion';
+import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
 import { PopoverMenu } from '../popover-menu/popover-menu';
 
 let mockShouldUseNativePresses = false;
 let mockAnchor = { height: 44, pageX: 16, pageY: 700, width: 44 };
+let mockProgress = 1;
+const mockUseMenuMotionCalls: {
+  isOpen: boolean;
+  isMeasured?: boolean;
+  motion?: { closeMotion?: unknown; openMotion?: unknown };
+}[] = [];
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => ({ fontScale: 1, height: 800, scale: 1, width: 400 }),
@@ -17,7 +26,14 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 
 jest.mock('../use-menu-motion', () => ({
-  useMenuMotion: () => ({ isVisible: true, progress: { value: 1 } }),
+  useMenuMotion: (
+    isOpen: boolean,
+    isMeasured?: boolean,
+    motion?: { closeMotion?: unknown; openMotion?: unknown },
+  ) => {
+    mockUseMenuMotionCalls.push({ isOpen, isMeasured, motion });
+    return { isVisible: true, progress: { value: mockProgress } };
+  },
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -25,17 +41,16 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View: MockView },
-    interpolate: (value: number, _input: number[], output: number[]) =>
-      output[0] + (output[1] - output[0]) * value,
+    Easing: { bezier: (...args: number[]) => ({ bezier: args }), linear: 'linear' },
     useAnimatedStyle: (factory: () => object) => factory(),
   };
 });
 
-jest.mock('../menu-panel', () => {
+jest.mock('../menu-surface', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
   return {
-    MenuPanel: ({ children, ...props }: { children?: React.ReactNode }) =>
+    MenuSurface: ({ children, ...props }: { children?: React.ReactNode }) =>
       React.createElement(MockView, props, children),
   };
 });
@@ -107,13 +122,17 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     mockShouldUseNativePresses = shouldUseNativePresses;
     mockAnchor = { height: 44, pageX: 16, pageY: 700, width: 44 };
+    mockProgress = 1;
+    mockUseMenuMotionCalls.length = 0;
   });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.restoreAllMocks();
   });
 
   it('opens above with start alignment, closes on header or item press, and invokes callbacks', () => {
@@ -192,5 +211,106 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     });
     expect(onSignOutPress).toHaveBeenCalledTimes(1);
     expect(onSubPress).not.toHaveBeenCalled();
+  });
+
+  it('uses monotonic GPU settle motion without layout resizing or overshoot jitter', () => {
+    const items = [{ id: 'sub', label: 'Subscription', onPress: jest.fn(), testID: 'row-sub' }];
+    const renderTree = () => (
+      <PopoverMenu
+        items={items}
+        menuTestID="account-popover"
+        preferredAlign="start"
+        preferredPlacement="above"
+        preferredWidth={256}
+        testID="avatar-trigger"
+      >
+        <View />
+      </PopoverMenu>
+    );
+
+    act(() => {
+      renderer = create(renderTree());
+    });
+    act(() => {
+      renderer!.root.findByType('AnchoredTriggerMock' as never).props.onPress();
+    });
+
+    const menuNode = () => renderer!.root.findByProps({ role: 'menu', testID: 'account-popover' });
+    const overlaySlot = renderer!.root
+      .findAllByType(View)
+      .find(
+        (node) =>
+          node.props.className === 'absolute' &&
+          node.findAllByProps({ role: 'menu', testID: 'account-popover' }).length > 0,
+      );
+    expect(overlaySlot).toBeTruthy();
+    expect(mockUseMenuMotionCalls.at(-1)).toEqual({
+      isOpen: true,
+      isMeasured: false,
+      motion: { closeMotion: popoverCloseMotion, openMotion: popoverOpenMotion },
+    });
+    expect(popoverOpenMotion.easing).toBe(easing.settle);
+    expect(popoverCloseMotion.easing).toBe(easing.settle);
+
+    act(() => {
+      menuNode().props.onLayout({ nativeEvent: { layout: { height: 180 } } });
+    });
+    expect(mockUseMenuMotionCalls.at(-1)).toMatchObject({ isOpen: true, isMeasured: true });
+
+    mockProgress = 1.2;
+    act(() => renderer!.update(renderTree()));
+    const settledStyle = StyleSheet.flatten(menuNode().props.style);
+    expect(settledStyle).toMatchObject({
+      left: 16,
+      maxHeight: 480,
+      opacity: 1,
+      top: 512,
+      transform: [{ translateY: 0 }, { scale: 1 }],
+      width: 256,
+    });
+    expect(settledStyle).not.toHaveProperty('height');
+
+    mockProgress = 0.5;
+    act(() => renderer!.update(renderTree()));
+    const midStyle = StyleSheet.flatten(menuNode().props.style);
+    expect(midStyle).toMatchObject({
+      left: 16,
+      opacity: 0.5,
+      top: 512,
+      transform: [{ translateY: 3 }, { scale: 0.98 }],
+      width: 256,
+    });
+    expect(midStyle).not.toHaveProperty('height');
+  });
+
+  it('dismisses the Android popover when the keyboard moves the trigger', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const remove = jest.fn();
+    const subscribe = jest
+      .spyOn(KeyboardEvents, 'addListener')
+      .mockImplementation(
+        () => ({ remove }) as unknown as ReturnType<typeof KeyboardEvents.addListener>,
+      );
+
+    act(() => {
+      renderer = create(
+        <PopoverMenu
+          items={[{ id: 'sub', label: 'Subscription', onPress: jest.fn(), testID: 'row-sub' }]}
+          menuTestID="account-popover"
+          testID="avatar-trigger"
+        >
+          <View />
+        </PopoverMenu>,
+      );
+    });
+    act(() => {
+      renderer!.root.findByType('AnchoredTriggerMock' as never).props.onPress();
+    });
+
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    const showListener = subscribe.mock.calls.find(([event]) => event === 'keyboardWillShow')?.[1];
+    act(() => showListener?.(KeyboardController.state()));
+    expect(renderer!.root.findAllByProps({ testID: 'account-popover' })).toHaveLength(0);
+    expect(remove).toHaveBeenCalledTimes(2);
   });
 });
