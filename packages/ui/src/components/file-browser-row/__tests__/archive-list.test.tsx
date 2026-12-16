@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -135,5 +135,24 @@ describe('ArchiveList', () => {
     expect(emptyWrapper.props.style).toEqual({
       minHeight: 844 - 98 - 34 - 120 - layoutSpacing.listBottomPadding,
     });
+  });
+
+  it('supports React.memo components passed as ListEmptyComponent', () => {
+    const MemoEmpty = memo(function MemoEmpty() {
+      return <Text testID="memo-empty">Memo Empty</Text>;
+    });
+
+    act(() => {
+      renderer = create(
+        <ArchiveList
+          data={[]}
+          ListEmptyComponent={MemoEmpty}
+          notice="Retention notice"
+          renderItem={() => <View />}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'memo-empty' }).props.children).toBe('Memo Empty');
   });
 });

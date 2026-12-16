@@ -230,7 +230,8 @@ describe('titled main tab stack layouts', () => {
       for (const [tab, childRoute] of [
         ['agents', '[agentId]/edit'],
         ['agents', 'new'],
-        ['plugins', 'mcp/oauth'],
+        ['plugins', 'mcp/[serverId]'],
+        ['plugins', 'ssh/[profileId]'],
         ['skills', 'templates/[templateId]'],
         ['skills', 'browse'],
         ['devices', 'scan'],
@@ -243,6 +244,14 @@ describe('titled main tab stack layouts', () => {
           contentStyle: { backgroundColor: '#ffffff' },
           headerStyle: headerBg,
           headerTransparent: false,
+        });
+      }
+
+      const pluginsStack = renderStackLayout('plugins', { glass, os });
+      for (const callbackRoute of ['mcp/oauth-callback', '[pluginId]/callback'] as const) {
+        expect(resolveScreenOptions(pluginsStack, callbackRoute)).toMatchObject({
+          animation: 'none',
+          headerShown: false,
         });
       }
     },

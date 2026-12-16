@@ -7,7 +7,10 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import {
+  useOptionalNavigationShell,
+  useRootNavigationDockClearance,
+} from '@/frontend/appShell/navigationShell/state';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -17,8 +20,9 @@ export function DeviceConnectionsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const shell = useOptionalNavigationShell();
-  const baseRoute =
-    shell?.activeDestination === 'devices' ? '/devices' : '/settings/device-connections';
+  const isDevicesTab = shell?.activeDestination === 'devices';
+  const baseRoute = isDevicesTab ? '/devices' : '/settings/device-connections';
+  const dockClearance = useRootNavigationDockClearance();
   const { connections, error, isLoading, refetch } = useDesktopConnections();
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
@@ -36,6 +40,7 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
+      bottomClearance={isDevicesTab ? dockClearance : 0}
       gap="section"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >

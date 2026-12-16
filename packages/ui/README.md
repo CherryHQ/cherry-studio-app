@@ -63,9 +63,10 @@ header and accessory heights. It yields to the native iOS scroll edge when avail
 ## Layout
 
 Use `ReadingFrame` as a stable screen layout. `useReadingWidthConstrained` compares the same
-limit with the window minus the two horizontal safe areas. `ScrollPage` consumes the bottom safe
-area and an optional `topClearance` for overlaid content. Set `fill` when an empty state with
-`layout="page"` should occupy the available space.
+limit with the window minus the two horizontal safe areas. `ScrollPage` applies bottom safe area on
+Android (yielding to iOS automatic insets), plus optional `bottomClearance` and `topClearance` for
+overlaid chrome. Wrap empty, loading, or error states in `StateRegion` instead of stretching the
+scroll container.
 
 `KeyboardForm` places its header above keyboard avoidance. Pass the measured `headerHeight`.
 Use `layout="column"` for an independent column or the default in a constrained parent. The

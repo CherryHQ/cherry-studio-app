@@ -37,8 +37,10 @@ const emptyTitleKeys = {
 
 export function TrashScreen({
   applyHorizontalInsets = true,
+  headerTransparent = true,
 }: {
   applyHorizontalInsets?: boolean;
+  headerTransparent?: boolean;
 } = {}) {
   const { t, i18n } = useTranslation();
   const focused = useIsFocused();
@@ -96,7 +98,7 @@ export function TrashScreen({
   ];
 
   const reportedTopInset = useHeaderInset(useHeaderHeight());
-  const topInset = supportsLiquidGlass() ? reportedTopInset : 0;
+  const topInset = headerTransparent && supportsLiquidGlass() ? reportedTopInset : 0;
 
   return (
     <>

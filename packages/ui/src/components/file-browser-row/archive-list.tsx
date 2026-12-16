@@ -1,7 +1,14 @@
 import FileIcon from '@cherrystudio/app-icons/icons/file';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { LegendList, type LegendListProps } from '@legendapp/list/react-native';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import {
+  createElement,
+  isValidElement,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
 import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -64,6 +71,11 @@ function List<T>({
     () => (emptyMinHeight !== undefined ? { minHeight: emptyMinHeight } : undefined),
     [emptyMinHeight],
   );
+  const emptyElement = isValidElement(ListEmptyComponent)
+    ? ListEmptyComponent
+    : ListEmptyComponent
+      ? createElement(ListEmptyComponent)
+      : null;
   return (
     <View className="flex-1" onLayout={onListLayout} style={containerStyle}>
       <LegendList
@@ -75,13 +87,9 @@ function List<T>({
         onEndReachedThreshold={0.5}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
-          ListEmptyComponent ? (
+          emptyElement ? (
             <View className="justify-center" style={emptyContainerStyle}>
-              {typeof ListEmptyComponent === 'function' ? (
-                <ListEmptyComponent />
-              ) : (
-                ListEmptyComponent
-              )}
+              {emptyElement}
             </View>
           ) : undefined
         }

@@ -34,7 +34,6 @@ export function useStackAppearance() {
       root: { ...home, headerStyle },
       main: { ...home, headerStyle, contentStyle },
       home,
-      page,
       moduleStack,
       // A constrained reading column owns a regular search row below its native header.
       constrained: {
