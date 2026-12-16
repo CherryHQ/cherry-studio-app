@@ -53,30 +53,114 @@ describe('private account protocol', () => {
     );
   });
 
-  const authorize = 'https://sso.example.com/login/oauth/authorize?client_id=app';
+  const pkce = { browserSso: { provider: 'casdoor', protocol: 'authorization-code-pkce' } };
   it.each([
-    [302, authorize, true],
-    [302, 'https://private.example.com/maintenance', false],
-    [401, undefined, false],
-    [404, undefined, false],
-  ])('reads single sign-on from a %i to %s', async (status, location, expected) => {
-    request.mockResolvedValue({ data: '', status, headers: location ? { location } : {} });
+    ['names PKCE', pkce, 'code'],
+    ['names no single sign-on', { browserSso: null }, null],
+  ])('reads single sign-on from a version that %s', async (_case, data, expected) => {
+    request.mockResolvedValue({ data, status: 200, headers: {} });
     const api = createPrivateAccountApi('https://private.example.com/api');
-    await expect(api.supportsSso()).resolves.toBe(expected);
+    await expect(api.readSignInMethods()).resolves.toEqual({ sso: expected });
+    expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
         method: 'GET',
-        path: '/auth/casdoor',
-        query: { client: 'web' },
+        path: '/client/version',
         credentials: 'omit',
-        redirect: 'manual',
+        redirect: 'error',
+      }),
+    );
+  });
+
+  const authorize = 'https://sso.example.com/login/oauth/authorize?client_id=app';
+  it.each([
+    ['omits it', { status: 200, data: { minClientVersion: '1.7.213' } }],
+    ['sends a malformed value', { status: 200, data: { browserSso: 'casdoor' } }],
+    ['names another protocol', { status: 200, data: { browserSso: { protocol: 'saml' } } }],
+    ['has no version endpoint', { status: 404, data: 'Not Found' }],
+  ])('probes the token sign-in page when the version %s', async (_case, version) => {
+    const probe = (status: number, location?: string) => {
+      request.mockReset();
+      request.mockResolvedValueOnce({ ...version, headers: {} });
+      request.mockResolvedValueOnce({ data: '', status, headers: location ? { location } : {} });
+    };
+    const api = createPrivateAccountApi('https://private.example.com/api');
+    for (const [status, location, expected] of [
+      [302, authorize, 'token'],
+      [302, 'https://private.example.com/maintenance', null],
+      [401, undefined, null],
+      [404, undefined, null],
+    ] as const) {
+      probe(status, location);
+      await expect(api.readSignInMethods()).resolves.toEqual({ sso: expected });
+      expect(request).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          method: 'GET',
+          path: '/auth/casdoor',
+          query: { client: 'web' },
+          credentials: 'omit',
+          redirect: 'manual',
+        }),
+      );
+    }
+  });
+
+  it('builds the PKCE single sign-on page that returns a code to the app', () => {
+    const api = createPrivateAccountApi('https://private.example.com/api');
+    const url = new URL(
+      api.codeSsoUrl({
+        redirectUri: 'cherrystudio://auth/private-callback/state-1',
+        state: 'state-1',
+        codeChallenge: 'challenge-1',
+      }),
+    );
+    expect(url.origin + url.pathname).toBe('https://private.example.com/api/auth/sso/start');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      redirect_uri: 'cherrystudio://auth/private-callback/state-1',
+      state: 'state-1',
+      code_challenge: 'challenge-1',
+      code_challenge_method: 'S256',
+    });
+  });
+
+  it('redeems a single sign-on code with its verifier for a refreshable session', async () => {
+    request.mockResolvedValue({
+      data: {
+        access_token: 'access',
+        refresh_token: 'refresh',
+        server_unique_id: 'server-1',
+        user: { id: 42, username: 'Ada' },
+      },
+      status: 200,
+      headers: {},
+    });
+    const api = createPrivateAccountApi('https://private.example.com/api');
+    const input = {
+      code: 'code-1',
+      state: 'state-1',
+      redirectUri: 'cherrystudio://auth/private-callback/state-1',
+      codeVerifier: 'verifier-1',
+    };
+    await expect(api.exchangeSsoCode(input)).resolves.toEqual({
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      serverUniqueId: 'server-1',
+      user: { id: '42', username: 'Ada' },
+    });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        path: '/auth/sso/exchange',
+        body: input,
+        credentials: 'omit',
+        redirect: 'error',
       }),
     );
   });
 
   it('builds the single sign-on page that returns its token to the app', () => {
     const api = createPrivateAccountApi('https://private.example.com/api');
-    const url = new URL(api.ssoUrl('cherrystudio://auth/private-callback/state-1'));
+    const url = new URL(api.tokenSsoUrl('cherrystudio://auth/private-callback/state-1'));
     expect(url.origin + url.pathname).toBe('https://private.example.com/api/auth/casdoor');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       client: 'web',

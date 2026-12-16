@@ -143,14 +143,24 @@ profile, only a community session counts as signed in.
   to address entry. An expired private session keeps its server and the server-returned username
   when known. A missing username remains editable; display names and user IDs never become login
   names.
-- **Private single sign-on:** the app reads whether a server offers single sign-on from
-  `GET /auth/casdoor`: a redirect to Casdoor's `/login/oauth/authorize` means it does. Sign-in opens
-  `/auth/casdoor?client=web&redirect_uri=<scheme>://auth/private-callback/<state>` in the auth
-  browser; the server returns its access token to that address. A callback must carry the state of
-  the open attempt and is redeemed once; after an app restart the attempt is gone and the user
-  signs in again. The token is verified through `/users/me` and `/configurations` like a password
-  sign-in. Single sign-on returns no refresh token, so its session ends when the access token
-  expires.
+- **Private single sign-on:** the app reads `GET /client/version` when the server is reached and
+  again when single sign-on starts. `browserSso.protocol: "authorization-code-pkce"` selects the
+  code flow; `browserSso: null` means the server has none. A server that names neither is probed at
+  `GET /auth/casdoor`, where a redirect to Casdoor's `/login/oauth/authorize` means it returns
+  tokens on the callback. Both flows return to
+  `<scheme>://auth/private-callback/<state>` in the auth browser.
+  - **Code flow:** sign-in opens `/auth/sso/start` with `redirect_uri`, `state` and an S256
+    `code_challenge` from `createPkceChallenge`. The callback must carry `code` and the same `state`
+    in its query; the app redeems it once with `POST /auth/sso/exchange`
+    (`code`, `state`, `redirectUri`, `codeVerifier`). The verifier exists only in memory for that
+    attempt. The exchange returns a refresh token, so the session rotates like a password session.
+  - **Token flow:** sign-in opens `/auth/casdoor?client=web&redirect_uri=…`; the server returns its
+    access token in the `token` query parameter. It returns no refresh token, so the session ends
+    when the access token expires. A code attempt never accepts a token callback.
+
+  A callback must carry the state of the open attempt and is redeemed once; after an app restart
+  the attempt is gone and the user signs in again. The resulting token is verified through
+  `/users/me` and `/configurations` like a password sign-in.
 - **Organization name:** cloud enterprise sign-in reads the organization's display name from the
   portal's profile list and records it in the registry; failing to read it never blocks sign-in.
 - **New installation:** `FirstUseGate` sends an eligible local installation to `/onboarding` and
