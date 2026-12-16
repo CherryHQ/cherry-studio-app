@@ -133,7 +133,6 @@ export function AvatarMirror({
   const mirrorBody = (
     <View className="relative rounded-full shadow-md" style={{ height, width }}>
       <Surface
-        className="border-border/40 bg-card/85 dark:bg-card/80"
         interactive={Boolean(onPress)}
         shape="circle"
         style={{ height, width }}
@@ -168,7 +167,7 @@ export function AvatarMirror({
 
           {/* Tap specular sweep */}
           <Animated.View
-            className="absolute -top-4 -bottom-4 w-7 bg-constant-white/25"
+            className="absolute -top-4 -bottom-4 w-7 bg-foreground/10 dark:bg-constant-white/25"
             pointerEvents="none"
             style={sheenAnimatedStyle}
           />

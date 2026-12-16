@@ -22,7 +22,7 @@ export function ToolbarTitle({
     <View
       style={
         hanging
-          ? { paddingTop: 20 }
+          ? { paddingTop: toolbarMetrics.hangingTitlePaddingTop }
           : { height: toolbarMetrics.rowHeight, justifyContent: 'center' }
       }
     >
@@ -128,7 +128,7 @@ export function OverlayToolbar({
         <View
           className="absolute inset-x-0 top-0 items-center"
           pointerEvents="box-none"
-          style={{ paddingTop: insets.top + 8 }}
+          style={{ paddingTop: insets.top + toolbarMetrics.hangingCenterTopOffset }}
         >
           {center}
         </View>

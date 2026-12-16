@@ -276,7 +276,8 @@ draws the content field. Android's own header search bar exists but arrives
 as a toolbar menu item, pinned right of the screen's actions and styled by the platform rather than
 by CherryUI, so it is deliberately not used. Agent list, model-service list, MCP server list, AI
 usage call details, marketplace browse screens, provider model pull, and file library search are
-all this shape.
+all this shape; file library keeps search embedded despite its filters and paged query because the
+library screen owns the category selection and renders results in place without opening `/search`.
 
 Search that has to leave the screen to find its answer — because results are paginated server-side,
 carry filters, or are not the rows the screen already draws — uses the root `/search` route. It is
