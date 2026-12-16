@@ -1,6 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,7 +32,7 @@ export function MarketplaceSkills({
 }: {
   browseHeader: ReactNode;
   query: string;
-  topHeader?: ReactNode;
+  topHeader?: ReactElement | null;
 }) {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
@@ -52,7 +52,7 @@ export function MarketplaceSkills({
         contentInsetAdjustmentBehavior="automatic"
         empty={<SkillDiscoveryState discovery={discoveries.cherryin} isSettling={isSettling} />}
         entries={isSettling ? [] : discoveries.cherryin.entries}
-        header={topHeader ? <>{topHeader}</> : null}
+        header={topHeader ?? null}
         testID="marketplace-skills"
       />
     );

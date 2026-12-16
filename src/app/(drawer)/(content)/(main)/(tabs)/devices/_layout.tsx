@@ -17,10 +17,15 @@ export default function DevicesStackLayout() {
       <DesktopPairingProvider>
         <Stack
           screenOptions={withCrossTabStackOptions(
-            getMainTabHeaderOptions({ backgroundColor, foregroundColor }),
+            getMainTabHeaderOptions({ backgroundColor, foregroundColor, opaque: true }),
           )}
           UNSTABLE_router={mainModuleStackRouterOverride}
-        />
+        >
+          <Stack.Screen
+            name="index"
+            options={getMainTabHeaderOptions({ backgroundColor, foregroundColor })}
+          />
+        </Stack>
       </DesktopPairingProvider>
     </NavRouteHeaderScope>
   );

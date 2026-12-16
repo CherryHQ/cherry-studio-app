@@ -5,6 +5,9 @@ import { getMainTabHeaderOptions } from '../mainTabHeaderOptions';
 import { NAV_DESTINATION_IDS, NAV_ROUTE_MANIFEST } from '../navRouteManifest';
 
 let mockIsLiquidGlassAvailable = true;
+let mockRootHeaderStyle: (backgroundColor: string) => { backgroundColor: string } | undefined = (
+  backgroundColor,
+) => ({ backgroundColor });
 
 jest.mock('@/frontend/utils/constants', () => ({
   get isLiquidGlassAvailable() {
@@ -20,18 +23,26 @@ jest.mock('@/frontend/appShell/header', () => ({
 }));
 
 jest.mock('@/frontend/appShell/navigation', () => ({
-  getRootHeaderStyle: (backgroundColor: string) => ({ backgroundColor }),
+  getRootHeaderStyle: (backgroundColor: string) => mockRootHeaderStyle(backgroundColor),
 }));
 
+const MULTI_SCREEN_STACK_ROUTES = new Set(['agents', 'plugins', 'skills', 'devices']);
+
 describe('getMainTabHeaderOptions', () => {
-  test('enables transparent Liquid Glass header and soft scroll edge effect by default', () => {
+  beforeEach(() => {
     mockIsLiquidGlassAvailable = true;
+    mockRootHeaderStyle = (backgroundColor) => ({ backgroundColor });
+  });
+
+  test('enables transparent Liquid Glass header and soft scroll edge effect on iOS', () => {
+    mockIsLiquidGlassAvailable = true;
+    mockRootHeaderStyle = () => undefined;
 
     expect(getMainTabHeaderOptions({ backgroundColor: '#fff', foregroundColor: '#000' })).toEqual({
       contentStyle: { backgroundColor: '#fff' },
       headerBackVisible: false,
       headerShadowVisible: false,
-      headerStyle: { backgroundColor: '#fff' },
+      headerStyle: undefined,
       headerTintColor: '#000',
       headerTransparent: true,
       scrollEdgeEffects: { top: 'soft' },
@@ -40,6 +51,7 @@ describe('getMainTabHeaderOptions', () => {
 
   test('supports opaque override while keeping automatic scroll edge effect when Liquid Glass is available', () => {
     mockIsLiquidGlassAvailable = true;
+    mockRootHeaderStyle = () => undefined;
 
     expect(
       getMainTabHeaderOptions({
@@ -51,14 +63,14 @@ describe('getMainTabHeaderOptions', () => {
       contentStyle: { backgroundColor: '#fff' },
       headerBackVisible: false,
       headerShadowVisible: false,
-      headerStyle: { backgroundColor: '#fff' },
+      headerStyle: undefined,
       headerTintColor: '#000',
       headerTransparent: false,
       scrollEdgeEffects: { top: 'automatic' },
     });
   });
 
-  test('disables headerTransparent and scrollEdgeEffects when Liquid Glass is unavailable', () => {
+  test('uses solid headerStyle and disables headerTransparent and scrollEdgeEffects when Liquid Glass is unavailable', () => {
     mockIsLiquidGlassAvailable = false;
 
     expect(getMainTabHeaderOptions({ backgroundColor: '#111', foregroundColor: '#eee' })).toEqual({
@@ -72,7 +84,7 @@ describe('getMainTabHeaderOptions', () => {
     });
   });
 
-  test('every titled top-level tab stack adopts getMainTabHeaderOptions and withCrossTabStackOptions', () => {
+  test('every titled top-level tab stack calls getMainTabHeaderOptions with cross-tab options and opaque child defaults', () => {
     const repoRoot = path.resolve(__dirname, '../../../../..');
     const titledDestinations = NAV_DESTINATION_IDS.filter(
       (id) => id !== 'chat' && id !== 'settings',
@@ -90,8 +102,11 @@ describe('getMainTabHeaderOptions', () => {
       );
       const source = readFileSync(layoutPath, 'utf8');
 
-      expect(source).toContain('getMainTabHeaderOptions');
-      expect(source).toContain('withCrossTabStackOptions');
+      expect(source).toContain('getMainTabHeaderOptions(');
+      expect(source).toContain('withCrossTabStackOptions(');
+      if (MULTI_SCREEN_STACK_ROUTES.has(stackRoute)) {
+        expect(source).toContain('opaque: true');
+      }
     }
   });
 });

@@ -1,6 +1,6 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,7 @@ export function AgentTemplateCatalog({
 }: {
   browseHeader: ReactNode;
   query: string;
-  topHeader?: ReactNode;
+  topHeader?: ReactElement | null;
 }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();

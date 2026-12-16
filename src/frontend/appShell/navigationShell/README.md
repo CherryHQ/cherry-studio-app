@@ -12,6 +12,8 @@ clearance hooks.
   helpers, and the public state hooks and layout constants. Raw React context objects stay omitted from the barrel.
 - [`mainTabsRouter.ts`](./mainTabsRouter.ts) owns tab history and cross-tab return behavior for
   both navigator variants.
+- [`getMainTabHeaderOptions`](./mainTabHeaderOptions.ts) provides shared native-stack header
+  options for titled top-level tab stacks (`(tabs)/*`).
 - `@/frontend/appShell/navigationShell/state` is the pure/hook sub-entry for features, shared
   components, sibling App Shell modules, and tests that read shell mode, route specs
   (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, focused local edge-back

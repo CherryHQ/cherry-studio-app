@@ -2,7 +2,7 @@ import { headerScreenOptions } from '@/frontend/appShell/header';
 import { getRootHeaderStyle } from '@/frontend/appShell/navigation';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
-export type MainTabHeaderOptionsInput = {
+type MainTabHeaderOptionsInput = {
   backgroundColor: string;
   foregroundColor: string;
   opaque?: boolean;
