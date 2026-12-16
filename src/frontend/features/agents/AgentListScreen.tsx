@@ -233,6 +233,7 @@ function AgentListScreenBody() {
         accessibilityLabel: t('agentMarket.title'),
         icon: NavMarketplaceIcon,
         key: 'agent-market',
+        nativeIcon: require('@/assets/header-toolbar/nav-marketplace.png'),
         onPress: openAgentMarket,
         testID: 'agent-list-market',
         type: 'icon',

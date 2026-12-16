@@ -1,45 +1,78 @@
 import type { ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, Text, View, type ViewProps } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { GestureType } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ColumnGrid } from '../../layout/column-grid';
 import { PageContainer } from '../../layout/page-container';
 import { layoutSpacing } from '../../layout/spacing';
+import { useLayoutWidth } from '../../layout/use-layout-width';
 import { DockDragHandle } from '../navigation-dock/drag-handle';
 import type { ScrollInteractionHandlers } from '../scroll-interaction';
 import { Typography } from '../typography';
 
+const THREE_COLUMN_MIN_CONTENT_WIDTH = 560;
+
+/** Resolves 2- or 3-column grid layout from actual host width, max column cap, and font scale. */
+export function resolveShortcutGridColumns({
+  containerWidth,
+  fontScale,
+  horizontalPadding,
+  maxColumns = 3,
+  wide,
+}: {
+  containerWidth: number;
+  fontScale: number;
+  horizontalPadding: number;
+  maxColumns?: 2 | 3;
+  wide: boolean;
+}): 2 | 3 {
+  if (maxColumns < 3) return 2;
+  if (containerWidth > 0) {
+    const effectiveWidth = (containerWidth - horizontalPadding) / Math.max(1, fontScale);
+    return effectiveWidth >= THREE_COLUMN_MIN_CONTENT_WIDTH ? 3 : 2;
+  }
+  return wide ? 3 : 2;
+}
+
 export type ShortcutGridProps = {
   children: ReactNode;
-  columns?: 2 | 3;
-  wide?: boolean;
+  maxColumns?: 2 | 3;
+  wide: boolean;
   bottomClearance: number;
   trailingClearance?: number;
   emptyLabel?: string;
   hint: string;
   hintTestID?: string;
-  onLayout?: ViewProps['onLayout'];
   scrollEnabled: boolean;
   scrollHandlers: ScrollInteractionHandlers;
 };
 
 function ShortcutGridRoot({
   children,
-  columns,
-  wide = false,
+  maxColumns = 3,
+  wide,
   bottomClearance,
   trailingClearance = 0,
   emptyLabel,
   hint,
   hintTestID,
-  onLayout,
   scrollEnabled,
   scrollHandlers,
 }: ShortcutGridProps) {
   const { bottom, left, right } = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const { onLayout, width: containerWidth } = useLayoutWidth();
   const safeBottom = Platform.OS === 'ios' ? 0 : bottom;
-  const resolvedColumns = columns ?? (wide ? 3 : 2);
+  const paddingLeft = left + layoutSpacing.pageGutter;
+  const paddingRight = Math.max(right, trailingClearance) + layoutSpacing.pageGutter;
+  const resolvedColumns = resolveShortcutGridColumns({
+    containerWidth,
+    fontScale,
+    horizontalPadding: paddingLeft + paddingRight,
+    maxColumns,
+    wide,
+  });
   return (
     <ScrollView
       {...scrollHandlers}
@@ -48,8 +81,8 @@ function ShortcutGridRoot({
       contentContainerClassName="pt-4"
       contentContainerStyle={{
         paddingBottom: safeBottom + bottomClearance + layoutSpacing.listBottomPadding,
-        paddingLeft: left + layoutSpacing.pageGutter,
-        paddingRight: Math.max(right, trailingClearance) + layoutSpacing.pageGutter,
+        paddingLeft,
+        paddingRight,
       }}
       contentInsetAdjustmentBehavior="automatic"
       onLayout={onLayout}
@@ -95,7 +128,7 @@ export type ShortcutTileProps = {
 const tileStates = {
   dragged: 'bg-secondary/40 border-border-strong border-dashed opacity-35',
   armed: 'bg-popover border-border-selected scale-[0.98] shadow-md',
-  idle: 'bg-card border-border-subtle active:scale-[0.98] active:opacity-85',
+  idle: 'bg-card border-border-subtle active:opacity-80',
 };
 
 function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: ShortcutTileProps) {
