@@ -171,6 +171,24 @@ export type ToolGroupSummary = {
   state: 'complete' | 'running';
 };
 
+/** An attempted write can be rejected even though the tool call and the reply completed. */
+export function hasFileWriteIssue(parts: readonly ToolMessagePart[]) {
+  return parts.some((part) => {
+    const name = getToolName(part);
+    if (name !== 'write_file' && name !== 'edit_file') return false;
+    const builtin = part.toolRef
+      ? part.toolRef.source === 'builtin' && part.toolRef.capabilityId === name
+      : getCherryToolType(part) === 'builtin';
+    return (
+      builtin &&
+      (part.state === 'output-error' ||
+        (part.state === 'output-available' &&
+          isRecord(part.output) &&
+          part.output.status === 'error'))
+    );
+  });
+}
+
 /** Derives process state and pending approvals without promoting tool failures to group failures. */
 export function deriveToolGroupSummary(parts: readonly ToolMessagePart[]): ToolGroupSummary {
   const approvalCount = parts.filter((part) => part.state === 'approval-requested').length;
