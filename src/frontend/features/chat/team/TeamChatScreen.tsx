@@ -1,10 +1,10 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Composer, ContentState, Typography, ComposerNotice } from '@cherrystudio/ui/components';
 import {
   ContentStack,
   StateRegion,
   useConversationLayout,
   useDockInsets,
-  avatarMetrics,
 } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -47,7 +47,6 @@ import {
   useOptionalNavigationShellLayout,
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
-import { AgentAvatar } from '@/frontend/components/Avatar';
 import { ComposerDismissArea, ComposerSessionProvider } from '@/frontend/components/Composer';
 import type { MessageListItem } from '@/frontend/components/Message';
 import {
@@ -105,9 +104,11 @@ function renderTeamUsage(item: MessageListItem) {
   );
 }
 function TeamHeader({
+  agentActivity,
   blurTarget,
   hidden,
 }: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
 }) {
@@ -116,6 +117,7 @@ function TeamHeader({
   const showAgentSwitch = layout?.shellMode === 'wide-rail';
   return (
     <MainHeaderView
+      agentActivity={agentActivity}
       blurTarget={blurTarget}
       hidden={hidden}
       agent={header?.agent}
@@ -449,15 +451,6 @@ function TeamChatContent({
                     <>
                       <ContentState.Empty
                         description={agent?.description ?? t('teamAgent.memoryNotice')}
-                        icon={
-                          agent ? (
-                            <AgentAvatar
-                              name={agent.name}
-                              size={avatarMetrics.featured}
-                              uri={avatarUri}
-                            />
-                          ) : undefined
-                        }
                         title={agent?.name ?? t('teamAgent.noAgents')}
                       />
                       {agent?.description ? (

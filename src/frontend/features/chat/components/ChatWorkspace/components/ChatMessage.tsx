@@ -1,4 +1,3 @@
-import { parseCherryIpAvatarSpec } from '@cherrystudio/cherry-avatar';
 import {
   BackgroundPressExclusion,
   Button,
@@ -20,7 +19,6 @@ import {
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
-import { useCherryIpMessageState } from '@/frontend/hooks/useCherryIpMessageState';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { MessageQuoteHighlight } from '../../../quotes/MessageQuoteHighlight';
@@ -56,38 +54,6 @@ type ChatMessageProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-/**
- * Leaf avatar that derives live task-stage state and holds the completion
- * animation ONLY when an assistant message uses a Cherry IP preset avatar.
- */
-function LiveCherryHeaderAvatar({
-  message,
-  presentation,
-  size,
-}: {
-  message: MessageListItem;
-  presentation: AssistantMessagePresentation;
-  size: number;
-}) {
-  const { animated, cherryState } = useCherryIpMessageState(
-    message.id,
-    message.status,
-    message.data.parts,
-  );
-
-  return (
-    <AgentAvatar
-      accessibilityLabel={presentation.name}
-      animated={animated}
-      avatar={presentation.avatar}
-      cherryState={cherryState}
-      emoji={presentation.emoji}
-      name={presentation.name}
-      size={size}
-      uri={presentation.avatarUri}
-    />
-  );
-}
 function AssistantMessageHeader({
   message,
   presentation,
@@ -99,32 +65,19 @@ function AssistantMessageHeader({
   const isSelecting = useIsChatShareSelecting();
   // Several answers name their models on their own cards instead.
   const model = message.branch ? undefined : message.model;
-  const isPresetAvatar =
-    !presentation.avatarUri &&
-    Boolean(
-      parseCherryIpAvatarSpec(presentation.emoji?.trim()) ??
-      parseCherryIpAvatarSpec(presentation.avatar ?? undefined),
-    );
 
   return (
     <MessageAuthor
       avatar={
-        isPresetAvatar ? (
-          <LiveCherryHeaderAvatar
-            message={message}
-            presentation={presentation}
-            size={avatarMetrics.author}
-          />
-        ) : (
-          <AgentAvatar
-            accessibilityLabel={presentation.name}
-            avatar={presentation.avatar}
-            emoji={presentation.emoji}
-            name={presentation.name}
-            size={avatarMetrics.author}
-            uri={presentation.avatarUri}
-          />
-        )
+        <AgentAvatar
+          accessibilityLabel={presentation.name}
+          avatar={presentation.avatar}
+          emoji={presentation.emoji}
+          name={presentation.name}
+          size={avatarMetrics.author}
+          uri={presentation.avatarUri}
+          variant="list"
+        />
       }
       isSelecting={isSelecting}
       name={presentation.name}

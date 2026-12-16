@@ -1,3 +1,4 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -82,6 +83,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
   );
 }
 function UnresolvedRemoteHeader(props: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
@@ -95,6 +97,7 @@ const HeaderContext = createContext<{
   navigation?: ReturnType<typeof useRemoteChatNavigation>;
 } | null>(null);
 function RemoteHeader(props: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };

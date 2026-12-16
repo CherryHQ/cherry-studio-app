@@ -678,6 +678,7 @@ function AgentEditForm({
                   name={form.name}
                   size={Profile.avatarSize}
                   uri={form.avatarUri}
+                  variant="detail"
                 />
               }
             >
@@ -698,6 +699,7 @@ function AgentEditForm({
                     name={form.name}
                     size={Profile.avatarSize}
                     uri={form.avatarUri}
+                    variant="detail"
                   />
                 </Profile.EditableAvatar>
               </TactilePressable>

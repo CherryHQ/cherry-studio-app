@@ -52,4 +52,26 @@ describe('OverlayToolbar', () => {
       shape: 'circle',
     });
   });
+
+  test('renders centered floating slot without wrapping it in an extra Surface pill', () => {
+    act(() => {
+      renderer = create(
+        <OverlayToolbar
+          accessory={<Text>Switch</Text>}
+          center={<Text testID="mirror-center">Mirror</Text>}
+          leading={null}
+          trailing={null}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'mirror-center' }).props.children).toBe('Mirror');
+    const surfaces = renderer!.root.findAllByType('Surface' as never);
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0].props).toMatchObject({
+      className: 'bg-card/70',
+      interactive: true,
+      shape: 'circle',
+    });
+  });
 });

@@ -12,12 +12,14 @@ import {
   type CherryIpRig,
   type CherryIpState,
   type CherryIpTransform,
+  clearCherryIpRigGaze,
   computeCherryIpFrame,
   createCherryIpRig,
   DEFAULT_CHERRY_IP_COLOR,
   type ExtraElementSpec,
   isCherryIpRigSettled,
   resolveCherryIpPalette,
+  setCherryIpRigGaze,
   setCherryIpRigOutfit,
   setCherryIpRigState,
 } from '@cherrystudio/cherry-avatar';
@@ -29,6 +31,7 @@ import { useUniwind } from 'uniwind';
 import { useAmbientMotion } from '../../motion-preferences';
 
 const FRAME_INTERVAL_MS = 33;
+const REACTION_GAZE_HOLD_MS = 1100;
 
 export interface CherryIpAvatarProps {
   outfit: CherryIpOutfitId;
@@ -36,6 +39,8 @@ export interface CherryIpAvatarProps {
   state?: CherryIpState;
   size?: number;
   animated?: boolean;
+  /** Increment to trigger a brief playful gaze nudge when animated. */
+  reactionTrigger?: number;
   testID?: string;
 }
 
@@ -136,6 +141,7 @@ export const CherryIpAvatar = memo(function CherryIpAvatar({
   state = 'idle',
   size = 40,
   animated = false,
+  reactionTrigger = 0,
   testID,
 }: CherryIpAvatarProps) {
   const { theme } = useUniwind();
@@ -170,6 +176,7 @@ export const CherryIpAvatar = memo(function CherryIpAvatar({
   const outfitRef = useRef(safeOutfit);
   const stateRef = useRef(state);
   const sizeRef = useRef(size);
+  const lastReactionTriggerRef = useRef(reactionTrigger);
   const wakeLoopRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -196,6 +203,42 @@ export const CherryIpAvatar = memo(function CherryIpAvatar({
     rig.dirty = true;
     wakeLoopRef.current?.();
   }, [effectiveAnimated, safeOutfit, state, palette, size]);
+
+  useEffect(() => {
+    if (!effectiveAnimated) {
+      lastReactionTriggerRef.current = reactionTrigger;
+      if (rigRef.current) {
+        clearCherryIpRigGaze(rigRef.current);
+        rigRef.current.dirty = true;
+      }
+      return;
+    }
+    if (reactionTrigger === lastReactionTriggerRef.current) return;
+    lastReactionTriggerRef.current = reactionTrigger;
+    if (!rigRef.current) return;
+
+    const rig = rigRef.current;
+    const nx = (Math.random() * 2 - 1) * 0.85;
+    const ny = Math.random() * 0.9 - 0.5;
+    setCherryIpRigGaze(rig, nx, ny);
+    rig.dirty = true;
+    wakeLoopRef.current?.();
+
+    const timer = setTimeout(() => {
+      if (rigRef.current !== rig) return;
+      clearCherryIpRigGaze(rig);
+      rig.dirty = true;
+      wakeLoopRef.current?.();
+    }, REACTION_GAZE_HOLD_MS);
+
+    return () => {
+      clearTimeout(timer);
+      if (rigRef.current === rig) {
+        clearCherryIpRigGaze(rig);
+        rig.dirty = true;
+      }
+    };
+  }, [effectiveAnimated, reactionTrigger]);
 
   useEffect(() => {
     if (!effectiveAnimated) {

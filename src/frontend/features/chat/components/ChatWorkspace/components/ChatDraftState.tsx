@@ -6,12 +6,11 @@ import {
   Button,
   Typography,
 } from '@cherrystudio/ui/components';
-import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
-import { AgentAvatar } from '@/frontend/components/Avatar';
 import {
   type ModelTypeFilter,
   useModelPickerData,
@@ -27,64 +26,25 @@ export type ChatDraftModelSetup = {
   returnTo: string;
 };
 
-type ChatDraftAvatarProps = {
-  assistantAvatar?: null | string;
-  assistantAvatarUri?: null | string;
-  assistantEmoji?: string;
-  assistantName?: string;
-};
-
-type ChatDraftStateProps = ChatDraftAvatarProps & {
+type ChatDraftStateProps = {
   contentBottomInset: number;
   modelSetup?: ChatDraftModelSetup;
 };
 
 /** Conversation state before the first message is sent. */
-export function ChatDraftState({
-  assistantAvatar,
-  assistantAvatarUri,
-  assistantEmoji,
-  assistantName,
-  contentBottomInset,
-  modelSetup,
-}: ChatDraftStateProps) {
-  const avatarProps: ChatDraftAvatarProps = {
-    assistantAvatar,
-    assistantAvatarUri,
-    assistantEmoji,
-    assistantName,
-  };
-
+export function ChatDraftState({ contentBottomInset, modelSetup }: ChatDraftStateProps) {
   return (
     <Composer.Clearance layout="greeting" contentBottomInset={contentBottomInset}>
-      {modelSetup ? (
-        <LocalDraftContent {...modelSetup} {...avatarProps} />
-      ) : (
-        <DraftGreeting {...avatarProps} />
-      )}
+      {modelSetup ? <LocalDraftContent {...modelSetup} /> : <DraftGreeting />}
     </Composer.Clearance>
   );
 }
 
-function DraftGreeting({
-  assistantAvatar,
-  assistantAvatarUri,
-  assistantEmoji,
-  assistantName,
-}: ChatDraftAvatarProps) {
+function DraftGreeting() {
   const { t } = useTranslation();
 
   return (
     <ContentStack size="narrow" align="center" gap="section">
-      {assistantName ? (
-        <AgentAvatar
-          avatar={assistantAvatar}
-          emoji={assistantEmoji}
-          name={assistantName}
-          size={avatarMetrics.featured}
-          uri={assistantAvatarUri}
-        />
-      ) : null}
       <Typography.SubsectionTitle align="center" emphasis="medium" numberOfLines={2}>
         {t('chat.draft.greeting')}
       </Typography.SubsectionTitle>
@@ -92,12 +52,7 @@ function DraftGreeting({
   );
 }
 
-function LocalDraftContent({
-  modelId,
-  modelType,
-  returnTo,
-  ...avatarProps
-}: ChatDraftModelSetup & ChatDraftAvatarProps) {
+function LocalDraftContent({ modelId, modelType, returnTo }: ChatDraftModelSetup) {
   const { t } = useTranslation();
   const router = useRouter();
   const { allowedModelIds } = useModelChoice();
@@ -125,7 +80,7 @@ function LocalDraftContent({
   const canAddProvider = capabilityPolicy('providerSettings').canEdit('providerSettings');
 
   if (hasAvailableModel) {
-    return <DraftGreeting {...avatarProps} />;
+    return <DraftGreeting />;
   }
 
   if (!canAddProvider) {
