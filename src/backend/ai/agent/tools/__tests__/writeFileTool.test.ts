@@ -184,11 +184,27 @@ describe('writeFileTool', () => {
     ]);
   });
 
+  test.each([
+    ['sizes.tsv', 'name\twidth\nA\t12"\nB\t27"\n', 'name\twidth\r\nA\t12"\r\nB\t27"\r\n'],
+    ['labels.tsv', '1\tbox,"red\n2\t"""x\ny"""\n', '1\tbox,"red\r\n2\t"""x\ny"""\r\n'],
+    ['labels.csv', '\uFEFF"first\nline",a\n2,x\t"\n', '\uFEFF"first\nline",a\r\n2,x\t"\r\n'],
+  ])('only opens a quoted field at a field boundary in %s', async (filename, content, expected) => {
+    const files = createFilesPort();
+    const output = await execute(createWriteFileTool(files), {
+      filename,
+      content,
+      line_ending: 'crlf',
+    });
+    expect(output.value).toMatchObject({ status: 'created' });
+    expect(files.createTextEntry.mock.calls[0][0].data).toBe(expected);
+  });
+
   test('does not save invalid or expanded oversized tables', async () => {
     const files = createFilesPort();
     const tool = createWriteFileTool(files);
     for (const input of [
       { filename: 'a.csv', content: 'a,"open\nb,2' },
+      { filename: 'b.tsv', content: 'a\t12"\nb\t"open\nc\t2' },
       { filename: 'a.md', content: 'Hello\n' },
     ]) {
       expect((await execute(tool, { ...input, line_ending: 'crlf' })).value).toMatchObject({

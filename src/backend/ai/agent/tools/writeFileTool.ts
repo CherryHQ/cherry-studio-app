@@ -301,7 +301,9 @@ export function createWriteFileTool(
         );
       }
 
-      const data = ending ? tableRecordEndings(content, ending) : content;
+      const data = ending
+        ? tableRecordEndings(content, ending, extension === 'tsv' ? '\t' : ',')
+        : content;
       if (data === undefined)
         return invalid(
           'invalid_tool_input',
@@ -342,17 +344,30 @@ export function createWriteFileTool(
   };
 }
 
-/** A doubled quote flips twice. Embedded line breaks are field data, including their original bytes. */
-function tableRecordEndings(text: string, ending: 'lf' | 'crlf'): string | undefined {
+/** Only field-opening quotes protect embedded line breaks. A measurement like 12" is plain text. */
+function tableRecordEndings(
+  text: string,
+  ending: 'lf' | 'crlf',
+  delimiter: ',' | '\t',
+): string | undefined {
   const separator = ending === 'crlf' ? '\r\n' : '\n';
   if (!text.includes('"')) return text.replace(/\r\n?|\n/g, separator);
+  const firstField = text.startsWith('\uFEFF') ? 1 : 0;
   let quoted = false;
-  const result = text.replace(/"|\r\n?|\n/g, (token) => {
-    if (token === '"') {
+  const result = text.replace(/"+|\r\n?|\n/g, (token, offset: number) => {
+    if (token[0] !== '"') return quoted ? token : separator;
+    // Pairs represent an escaped quote or an empty quoted field.
+    if (token.length % 2 === 0) return token;
+    const previous = text[offset - 1];
+    if (
+      quoted ||
+      offset === firstField ||
+      previous === delimiter ||
+      previous === '\r' ||
+      previous === '\n'
+    )
       quoted = !quoted;
-      return token;
-    }
-    return quoted ? token : separator;
+    return token;
   });
   return quoted ? undefined : result;
 }

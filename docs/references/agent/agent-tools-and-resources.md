@@ -753,7 +753,9 @@ the first write was empty. It checks the id, filename, root membership and revis
 
 For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
 specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks
-inside quoted fields and the presence or absence of a final separator. Both the original and
+inside quoted fields and the presence or absence of a final separator. A quote opens a field
+only at the start of a record or after the format's delimiter. A literal inch mark in a value
+such as `12"` leaves subsequent record boundaries intact. Both the original and
 converted text must fit the input limit. Appends, overwrites and staged writes require the
 caller to supply the exact text without this option.
 
