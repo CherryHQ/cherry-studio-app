@@ -137,24 +137,29 @@ function Row({
   );
 }
 
-function CapsuleLeading({ children }: PropsWithChildren) {
-  return <View className="h-11 items-center justify-center pr-1.5 pl-1">{children}</View>;
-}
-
 function Capsule({
+  accessibilityLabel,
   action,
   actionAccessibilityLabel,
   actionDisabled = false,
   actionTestID,
   children,
+  disabled = false,
   onActionPress,
+  onPress,
+  testID,
 }: PropsWithChildren<{
+  accessibilityLabel: string;
   action: ReactNode;
   actionAccessibilityLabel: string;
   actionDisabled?: boolean;
   actionTestID?: string;
+  disabled?: boolean;
   onActionPress: () => void;
+  onPress: () => void;
+  testID?: string;
 }>) {
+  const leadingStyle = useResolveClassNames('h-11 items-center justify-center pr-1.5 pl-1');
   const actionStyle = useResolveClassNames(
     'h-11 shrink flex-row items-center justify-center gap-1.5 pl-2.5 pr-3.5',
   );
@@ -165,7 +170,20 @@ function Capsule({
     <View className="min-w-0 shrink">
       <Surface interactive shape="pill">
         <View className="h-11 flex-row items-center">
-          {children}
+          <GesturePressable
+            accessibilityLabel={accessibilityLabel}
+            accessibilityRole="button"
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            onPress={onPress}
+            style={({ pressed }) => [
+              leadingStyle,
+              disabled ? disabledStyle : pressed && pressedStyle,
+            ]}
+            testID={testID}
+          >
+            {children}
+          </GesturePressable>
           <View
             accessibilityElementsHidden
             className="h-4 w-px bg-border-subtle"
@@ -195,7 +213,6 @@ function Capsule({
 export const AvatarTrigger = Object.assign(Trigger, {
   Action,
   Capsule,
-  CapsuleLeading,
   Target,
   Row,
 });

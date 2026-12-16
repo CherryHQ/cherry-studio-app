@@ -16,12 +16,12 @@ caller-preserving sign-in/setup return flows.
   new-conversation action `testID:sidebar-new-chat`.
 - When signed out (and upgrade entries are available), the sidebar dock fuses the avatar trigger
   (`testID:sidebar-account-menu`) and subscription action (`testID:sidebar-account-menu-subscribe`)
-  into one rounded pill capsule. Tapping the avatar opens the account popover
-  (`testID:account-menu-profile`, `testID:account-menu-feedback`, `testID:account-menu-sign-in`),
-  while tapping Subscription opens the subscription sheet directly. Once signed in, the
-  subscription segment disappears and only the circular avatar remains, adding the merged
-  subscription/quota row (`testID:account-menu-subscription`) for eligible accounts and cycling the
-  avatar rim through the subscription and quota-window states.
+  into one rounded pill capsule. Tapping the avatar opens sign-in directly, while tapping
+  Subscription opens the subscription sheet directly. Once signed in, the subscription segment
+  disappears and only the circular avatar remains, opening the account popover
+  (`testID:account-menu-profile`, `testID:account-menu-subscription`, `testID:account-menu-feedback`,
+  `testID:account-menu-switch-account`, `testID:account-menu-sign-out`) and cycling the avatar rim
+  through the subscription and quota-window states.
   [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
 - Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
   Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a

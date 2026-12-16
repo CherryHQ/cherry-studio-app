@@ -1,6 +1,5 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round';
-import LogInIcon from '@cherrystudio/app-icons/icons/log-in';
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
@@ -116,8 +115,33 @@ export function AccountAvatarMenu({
     <ProfileAvatarImage accessibilityLabel={displayName} size={avatarMetrics.menu.image} />
   );
 
-  if (!isSignedIn && triggerVariant === 'avatar') {
+  if (!isSignedIn) {
     const signInDisabled = disabled || account.isBusy;
+    if (triggerVariant === 'dock' && !account.isEnterprise && canShowUpgrade) {
+      return (
+        <AvatarTrigger.Capsule
+          accessibilityLabel={t('account.login.signIn')}
+          action={
+            <>
+              <Glyph icon={SparklesIcon} size="caption" fixed />
+              <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
+                {t('cloud.subscription')}
+              </Typography.Compact>
+            </>
+          }
+          actionAccessibilityLabel={t('cloud.subscription')}
+          actionDisabled={disabled}
+          actionTestID={subscribeTestID ?? `${testID}-subscribe`}
+          disabled={signInDisabled}
+          onActionPress={() => openSubscriptionSheet({ source })}
+          onPress={() => openSignIn()}
+          testID={testID}
+        >
+          {avatarImage}
+        </AvatarTrigger.Capsule>
+      );
+    }
+
     return (
       <AvatarTrigger.Action
         accessibilityLabel={t('account.login.signIn')}
@@ -138,13 +162,10 @@ export function AccountAvatarMenu({
         : null;
   const subtitle = organization
     ? organization.label
-    : isSignedIn
-      ? account.name || account.maskedIdentifier || t('account.signedIn')
-      : t('account.notSignedIn');
+    : account.name || account.maskedIdentifier || t('account.signedIn');
 
-  const isSubscribed = isSignedIn && !account.isEnterprise && summary.isSubscribed;
+  const isSubscribed = !account.isEnterprise && summary.isSubscribed;
   const showCloudRow =
-    isSignedIn &&
     !account.isEnterprise &&
     (isSubscribed ||
       (account.isSignedIn &&
@@ -222,46 +243,35 @@ export function AccountAvatarMenu({
     testID: 'account-menu-feedback',
   });
 
-  if (!isSignedIn) {
+  if (canSwitchOrganization) {
     items.push({
       disabled: account.isBusy,
-      icon: <Glyph icon={LogInIcon} tone="popover" />,
-      id: 'sign-in',
-      label: t('account.login.signIn'),
-      onPress: () => openSignIn(),
-      testID: 'account-menu-sign-in',
-    });
-  } else {
-    if (canSwitchOrganization) {
-      items.push({
-        disabled: account.isBusy,
-        icon: <Glyph icon={Building2Icon} tone="popover" />,
-        id: 'switch-organization',
-        label: t('account.switchOrganization'),
-        onPress: () => switchOrganization(),
-        testID: 'account-menu-switch-organization',
-      });
-    }
-
-    items.push({
-      disabled: account.isBusy,
-      icon: <Glyph icon={CircleUserRoundIcon} tone="popover" />,
-      id: 'switch-account',
-      label: t('account.switch'),
-      onPress: () => openSignIn(),
-      testID: 'account-menu-switch-account',
-    });
-
-    items.push({
-      destructive: true,
-      disabled: account.isBusy,
-      icon: <Glyph icon={LogOutIcon} tone="destructive" />,
-      id: 'sign-out',
-      label: t('account.signOut'),
-      onPress: requestSignOut,
-      testID: 'account-menu-sign-out',
+      icon: <Glyph icon={Building2Icon} tone="popover" />,
+      id: 'switch-organization',
+      label: t('account.switchOrganization'),
+      onPress: () => switchOrganization(),
+      testID: 'account-menu-switch-organization',
     });
   }
+
+  items.push({
+    disabled: account.isBusy,
+    icon: <Glyph icon={CircleUserRoundIcon} tone="popover" />,
+    id: 'switch-account',
+    label: t('account.switch'),
+    onPress: () => openSignIn(),
+    testID: 'account-menu-switch-account',
+  });
+
+  items.push({
+    destructive: true,
+    disabled: account.isBusy,
+    icon: <Glyph icon={LogOutIcon} tone="destructive" />,
+    id: 'sign-out',
+    label: t('account.signOut'),
+    onPress: requestSignOut,
+    testID: 'account-menu-sign-out',
+  });
 
   const header = (
     <Inline gap="control">
@@ -299,50 +309,22 @@ export function AccountAvatarMenu({
     .filter(Boolean)
     .join('; ');
 
-  const showSignedOutSubscription =
-    triggerVariant === 'dock' && !isSignedIn && !account.isEnterprise && canShowUpgrade;
-
-  const popoverMenuProps = {
-    accessibilityLabel: t('settings.profile.title'),
-    accessibilityValue: { text: accessibilityValue },
-    disabled,
-    header,
-    headerAccessibilityLabel: t('settings.profile.edit'),
-    headerTestID: 'account-menu-profile',
-    items,
-    menuTestID: `${testID}-popover`,
-    onHeaderPress: () => navigateToSettingsSubpage('/settings/profile'),
-    preferredAlign,
-    preferredPlacement: 'above' as const,
-    preferredWidth: 'identity' as const,
-    testID,
-  };
-
-  if (showSignedOutSubscription) {
-    return (
-      <AvatarTrigger.Capsule
-        action={
-          <>
-            <Glyph icon={SparklesIcon} size="caption" fixed />
-            <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
-              {t('cloud.subscription')}
-            </Typography.Compact>
-          </>
-        }
-        actionAccessibilityLabel={t('cloud.subscription')}
-        actionDisabled={disabled}
-        actionTestID={subscribeTestID ?? `${testID}-subscribe`}
-        onActionPress={() => openSubscriptionSheet({ source })}
-      >
-        <PopoverMenu {...popoverMenuProps}>
-          <AvatarTrigger.CapsuleLeading>{avatarImage}</AvatarTrigger.CapsuleLeading>
-        </PopoverMenu>
-      </AvatarTrigger.Capsule>
-    );
-  }
-
   return (
-    <PopoverMenu {...popoverMenuProps}>
+    <PopoverMenu
+      accessibilityLabel={t('settings.profile.title')}
+      accessibilityValue={{ text: accessibilityValue }}
+      disabled={disabled}
+      header={header}
+      headerAccessibilityLabel={t('settings.profile.edit')}
+      headerTestID="account-menu-profile"
+      items={items}
+      menuTestID={`${testID}-popover`}
+      onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
+      preferredAlign={preferredAlign}
+      preferredPlacement="above"
+      preferredWidth="identity"
+      testID={testID}
+    >
       <AvatarTrigger
         active={active && !disabled}
         ring={isSubscribed ? CloudAvatarRing : undefined}

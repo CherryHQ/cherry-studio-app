@@ -659,14 +659,34 @@ test('dock variant fuses signed-out avatar and subscription into one capsule and
   ).toHaveLength(0);
   act(() => avatarRenderer.unmount());
 
-  const { item, items, renderer } = renderMenu(true, 'dock');
-  expect(PopoverMenu).toHaveBeenCalled();
-  expect(items.map((entry) => entry.id)).toEqual(['feedback', 'sign-in']);
-  act(() => item('sign-in')!.onPress());
+  mockAccountState = { ...baseAccount, isBusy: true };
+  const { renderer: busyRenderer } = renderMenu(true, 'dock');
+  expect(
+    busyRenderer.root.findByProps({ testID: 'account-avatar-menu', accessibilityRole: 'button' })
+      .props,
+  ).toMatchObject({
+    disabled: true,
+    accessibilityState: { disabled: true },
+  });
+  expect(PopoverMenu).not.toHaveBeenCalled();
+  act(() => busyRenderer.unmount());
+
+  mockAccountState = { ...baseAccount, isBusy: false };
+  const { renderer } = renderMenu(true, 'dock');
+  expect(PopoverMenu).not.toHaveBeenCalled();
+
+  const avatarBtn = renderer.root.findByProps({
+    testID: 'account-avatar-menu',
+    accessibilityRole: 'button',
+  });
+  expect(avatarBtn.props).toMatchObject({
+    accessibilityLabel: 'account.login.signIn',
+    accessibilityState: { disabled: false },
+  });
+  act(() => avatarBtn.props.onPress());
   expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
 
   const subscribeBtn = renderer.root.findByProps({ testID: 'account-avatar-menu-subscribe' });
-  expect(renderer.root.findByProps({ testID: 'account-avatar-menu' })).toBeTruthy();
   act(() => subscribeBtn.props.onPress());
   expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'sidebar' });
 
@@ -678,6 +698,8 @@ test('dock variant fuses signed-out avatar and subscription into one capsule and
     ),
   );
   expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  expect(PopoverMenu).toHaveBeenCalled();
+  expect(lastPopoverProps!.items.map((entry) => entry.id)).toContain('feedback');
 
   mockAccountState = {
     ...baseAccount,
@@ -711,8 +733,14 @@ test('dock variant hides fused subscription trigger when Google Play billing can
       },
     },
   };
-  const { items, renderer } = renderMenu(true, 'dock');
+  const { renderer } = renderMenu(true, 'dock');
   expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
-  expect(items.map((entry) => entry.id)).toEqual(['feedback', 'sign-in']);
+  expect(PopoverMenu).not.toHaveBeenCalled();
+  act(() =>
+    renderer.root
+      .findByProps({ testID: 'account-avatar-menu', accessibilityRole: 'button' })
+      .props.onPress(),
+  );
+  expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
   act(() => renderer.unmount());
 });
