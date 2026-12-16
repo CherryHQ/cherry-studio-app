@@ -1081,7 +1081,10 @@ function createWorkspace(initial: string, draft: boolean) {
   const library = {
     contains: async () => true,
     fileForEntry: async () => ({ id: 'file-1', name: 'notes.md', folderId: 'folder-1' }),
-    resolvePath: jest.fn(async () => ({ file: { currentEntryId: current, name: 'notes.md' } })),
+    resolvePath: jest.fn(async () => ({
+      folderId: 'folder-1',
+      file: { currentEntryId: current, name: 'notes.md' },
+    })),
   };
   const storage = {
     createTextEntry: jest.fn(async (input: { data: string }) => {

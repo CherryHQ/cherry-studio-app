@@ -116,7 +116,7 @@ async function publishParts(
 
 /** The Host serializes calls by normalized path. Only complete, numbered segments count. */
 export function createFilePartHandler(getScope: () => WriteScope | undefined): FilePartHandler {
-  return async ({ mode, path, part, content }, signal, publish) => {
+  return async ({ mode, path, part, content }, signal, publish): ReturnType<FilePartHandler> => {
     signal.throwIfAborted();
     const scope = getScope();
     if (!scope) return failure('write_unavailable', 'No active conversation for this write.');
