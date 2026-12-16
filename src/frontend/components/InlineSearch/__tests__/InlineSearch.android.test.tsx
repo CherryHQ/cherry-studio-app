@@ -1,3 +1,4 @@
+import { Picker } from '@cherrystudio/ui/components';
 import { TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -32,7 +33,7 @@ describe('InlineSearch.android', () => {
       renderer = create(<InlineSearch onChangeText={onChangeText} value="abc" />);
     });
 
-    expect(renderer!.root.findByType(View).props.className).toBe('px-4 pb-2');
+    expect(renderer!.root.findByType(Picker.Search).props.placement).toBe('screen');
     expect(renderer!.root.findByType(TextInput).props.value).toBe('abc');
 
     act(() => renderer!.root.findByType(TextInput).props.onChangeText('typed'));

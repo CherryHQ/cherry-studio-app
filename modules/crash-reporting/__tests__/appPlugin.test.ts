@@ -39,7 +39,6 @@ jest.mock('expo/config-plugins', () => ({
 }));
 
 // Expo loads local config plugins as CommonJS.
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- match Expo's plugin loader
 const plugin = require('../app.plugin') as (config: NativeConfig) => NativeConfig;
 
 describe('native startup reporting configuration', () => {

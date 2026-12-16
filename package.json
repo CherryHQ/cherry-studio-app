@@ -71,6 +71,7 @@
     "ui:icons:generate:general": "tsx packages/ui/src/scripts/generate-icons.ts --type=general",
     "ui:icons:generate:models": "tsx packages/ui/src/scripts/generate-icons.ts --type=models",
     "ui:provider-icons:generate": "tsx packages/ui/src/scripts/generate-icons.ts --type=providers",
+    "analyze:webviews": "node scripts/analyzeWebviews.mjs",
     "ui:check-boundaries": "tsx packages/ui/src/scripts/check-platform-boundaries.ts",
     "design:build": "tsx packages/design-tokens/scripts/build-native-css.ts",
     "design:sync": "tsx packages/design-tokens/scripts/sync-desktop.ts",
@@ -97,6 +98,7 @@
     "typecheck:app": "tsc --noEmit",
     "typecheck:packages": "pnpm --filter @cherrystudio/ai-runtime typecheck && pnpm --filter @cherrystudio/file-preview-webview typecheck && pnpm --filter @cherrystudio/mermaid-webview typecheck",
     "lint": "oxlint && node scripts/oxlint/checkMandatoryComments.mts",
+    "lint:types": "oxlint -c oxlint.typed.config.mts",
     "lint:fix": "oxlint --fix && node scripts/oxlint/checkMandatoryComments.mts",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
@@ -298,6 +300,7 @@
     "react-test-renderer": "19.3.0",
     "sharp": "^0.35.5",
     "storybook": "10.6.9",
+    "tsrs": "7.1.0-rc.4",
     "tsx": "^4.20.6",
     "typescript": "~7.0.2"
   },

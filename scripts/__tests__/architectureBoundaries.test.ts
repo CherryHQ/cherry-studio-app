@@ -714,6 +714,27 @@ describe('resolved architecture boundaries', () => {
   });
 
   describe('Oxlint parity & harness regressions', () => {
+    it.each([
+      ['src/frontend/__tests__/probe.test.tsx', 'jest'],
+      ['packages/ai-runtime/src/__tests__/probe.test.ts', 'vitest'],
+    ])('applies only the relevant test runner checks to %s', (file, runner) => {
+      const diagnostics = lintSingleFile(
+        file,
+        `
+        it.only('duplicate', () => {});
+        it('duplicate', () => {});
+        it.skip('later', () => {});
+        it('conditional', () => { if (ready) expect(result).toBe(true); });
+      `,
+      );
+      const checks = diagnostics.filter(({ ruleId }) => /^(jest|vitest)\//.test(ruleId));
+      expect(checks.map(({ ruleId, severity }) => [ruleId, severity]).sort()).toEqual([
+        [`${runner}/no-disabled-tests`, 'error'],
+        [`${runner}/no-focused-tests`, 'error'],
+        [`${runner}/no-identical-title`, 'error'],
+      ]);
+    });
+
     it('blocks import = require() bypassing Pi isolation', () => {
       const [filePath, source] = oxlintRegressionCases.importEqualsPi;
       expect(boundaryErrors(filePath, source)).not.toHaveLength(0);

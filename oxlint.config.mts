@@ -471,8 +471,11 @@ export function createOxlintConfig(options?: {
     rules: restrictedBoundaryRules(patterns, zones),
   });
 
+  const plugins: OxlintConfig['plugins'] = ['react', 'typescript', 'import', 'unicorn', 'oxc'];
+
   return {
-    plugins: ['react', 'typescript', 'import', 'unicorn', 'oxc'],
+    options: { reportUnusedDisableDirectives: 'error' },
+    plugins,
     jsPlugins: [
       { name: 'cherry', specifier: path.join(pluginDir, 'cherry.cjs') },
       { name: 'cherry-boundaries', specifier: path.join(pluginDir, 'cherry-boundaries.cjs') },
@@ -694,6 +697,25 @@ export function createOxlintConfig(options?: {
         files: ['packages/ui/src/components/first-use/mark/logo-draw-animation.tsx'],
         rules: {
           'react/style-prop-object': ['warn', { allow: ['Path'] }],
+        },
+      },
+      {
+        files: ['**/*.test.*'],
+        excludeFiles: ['packages/ai-runtime/**'],
+        plugins: [...plugins, 'jest'],
+        rules: {
+          'jest/no-focused-tests': 'error',
+          'jest/no-disabled-tests': 'error',
+          'jest/no-identical-title': 'error',
+        },
+      },
+      {
+        files: ['packages/ai-runtime/**/*.test.*'],
+        plugins: [...plugins, 'vitest'],
+        rules: {
+          'vitest/no-focused-tests': 'error',
+          'vitest/no-disabled-tests': 'error',
+          'vitest/no-identical-title': 'error',
         },
       },
       {
