@@ -19,11 +19,14 @@
    the remaining release materials in the local version directory while CI and native builds run.
    - Derive App Store and Google Play notes for every existing store locale from the approved
      `release-notes-en.md` and `release-notes-zh-CN.md` (reconciling against the tagged commit if
-     anything changed).
+     anything changed), keeping **both** stores within **500 characters per locale** as plain,
+     store-safe text.
    - Draft the Feishu version page from the approved Chinese notes and add feature screenshots
-     directly to the Feishu version page (do not generate a separate operations update HTML).
-     Prepare any changed store assets, replies to prior rejections, and `release-status.md` in the
-     same window.
+     directly to the Feishu version page (do not generate a separate operations update HTML). The
+     Feishu page may also include core value highlights, verified key metrics, and internal
+     engineering or tooling highlights (keep purely internal engineering metrics out of the
+     end-user in-app update dialog). Prepare any changed store assets, replies to prior rejections,
+     and `release-status.md` in the same window.
 4. As soon as the tag is pushed, trigger GitCode pull-mirror synchronization from the
    maintainer workstation browser (GitCode's pull mirror cannot be triggered from GitHub Actions)
    with branch overwrites disabled, and verify that the release commit and tag resolve on GitCode
@@ -209,12 +212,19 @@ at the start of each release-notes file. Use `## Download and Installation` (Eng
 title and download section, so put all user-facing changes before that heading. Describe the same
 user-facing changes and upgrade guidance in both languages. Review the net diff since the previous
 release—combining follow-up optimizations and fixes for features introduced in the same cycle into
-a single entry—then curate the public notes in this outline. Use a module name and one concise
-sentence per item, and omit empty sections. GitCode uses `功能`, `修复`, `架构升级`, `升级提醒`, and ends
-with `## 下载安装`.
+a single entry—then curate the public notes in this outline. Major releases may lead with an
+optional `## Highlights & Key Metrics` (`## 版本亮点与核心数据`) section summarizing core
+user-facing value and verified metrics; omit it for small patch releases, and keep purely internal
+engineering or CI/tooling metrics for the Feishu version page rather than the end-user in-app update
+dialog. Use a module name and one concise sentence per item, and omit empty sections. GitCode uses
+`版本亮点与核心数据` (optional), `功能`, `修复`, `架构升级`, `升级提醒`, and ends with `## 下载安装`.
 
 ```markdown
 # Cherry Studio <version>
+
+## Highlights & Key Metrics
+
+<Optional summary of core user-facing value and verified metrics for major releases; omit otherwise.>
 
 ## Features
 
@@ -237,11 +247,13 @@ with `## 下载安装`.
 <APK, checksum, installation instructions, and independent store availability.>
 ```
 
-Translate App Store notes from the public release copy. For Google Play, shorten each translation
-to fit the store limit while retaining the main features and any required upgrade instructions.
-When the wording changes, update every affected channel, including
-notes that are already published (`pnpm release:publish --tag v<version> ...` can re-run to update
-GitHub and GitCode notes).
+Keep **both App Store and Google Play** release notes within **500 characters per locale** to
+reduce review friction. Write store notes in plain text (no Markdown formatting), retaining only top
+user-facing highlights and any required upgrade instructions while omitting sideload/APK downloads,
+external-payment notes, internal engineering/tooling details, and cross-platform references (for
+example, mentioning Android in App Store notes or iOS in Google Play notes). When the wording
+changes, update every affected channel, including notes that are already published
+(`pnpm release:publish --tag v<version> ...` can re-run to update GitHub and GitCode notes).
 
 ## Google Play
 
