@@ -38,12 +38,14 @@ describe('menu overlay native boundary', () => {
   let nextFrame: number;
   const close = jest.fn();
   const closed = jest.fn();
+  const shown = jest.fn();
   const render = (isOpen = true, isVisible = true) => (
     <MenuOverlay
       isOpen={isOpen}
       isVisible={isVisible}
       onClose={close}
       onClosed={closed}
+      onShow={shown}
       testID="menu"
     >
       <Item />
@@ -140,6 +142,7 @@ describe('menu overlay native boundary', () => {
 
   it('focuses the first registered item after presentation and cancels a pending focus when closing', () => {
     act(() => renderer.root.findByType(Modal).props.onShow());
+    expect(shown).toHaveBeenCalledTimes(1);
     expect(focusMenuTarget).not.toHaveBeenCalled();
     act(() => {
       const callbacks = [...frames.values()];
@@ -166,8 +169,16 @@ describe.each([
   const removeBack = jest.fn();
   const close = jest.fn();
   const closed = jest.fn();
+  const shown = jest.fn();
   const render = (isOpen = true, isVisible = true) => (
-    <Overlay isOpen={isOpen} isVisible={isVisible} onClose={close} onClosed={closed} testID="menu">
+    <Overlay
+      isOpen={isOpen}
+      isVisible={isVisible}
+      onClose={close}
+      onClosed={closed}
+      onShow={shown}
+      testID="menu"
+    >
       <Item />
     </Overlay>
   );
@@ -211,6 +222,7 @@ describe.each([
     expect(renderer.root.findAllByType(Modal)).toHaveLength(0);
     expect(renderer.root.findByType(OverKeyboardView).props.visible).toBe(true);
     flushFrame();
+    expect(shown).toHaveBeenCalledTimes(1);
     flushFrame();
     expect(focusMenuTarget).toHaveBeenCalledTimes(1);
     act(() => renderer.root.findByProps({ testID: 'menu-backdrop' }).props.onPress());

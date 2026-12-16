@@ -32,6 +32,7 @@ type MenuOverlayProps = {
   isVisible: boolean;
   onClose: MenuInteractionValue['close'];
   onClosed: () => void;
+  onShow?: () => void;
   testID?: string;
 };
 
@@ -67,6 +68,7 @@ function MenuOverlayRoot({
   isVisible,
   onClose,
   onClosed,
+  onShow,
   shouldUseNativePresses = false,
   testID,
 }: MenuOverlayProps & {
@@ -99,10 +101,11 @@ function MenuOverlayRoot({
     onClosed();
   }, [isOpen, onClosed]);
   const handleShow = useCallback(() => {
+    onShow?.();
     focusFrame.current = requestAnimationFrame(() => {
       if (isActive.current) focusMenuTarget(items.current.values().next().value ?? null);
     });
-  }, []);
+  }, [onShow]);
 
   useEffect(
     () => () => {
