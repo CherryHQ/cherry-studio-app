@@ -108,6 +108,31 @@ it('signs in with a password at the reached address and returns to address entry
   expect(current().address).toBe('private.example.com');
 });
 
+it('offers only single sign-on at a deployment that requires it', async () => {
+  mockAccount.inspectPrivateServer.mockResolvedValue({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: false,
+  });
+  await render();
+  act(() => current().switchMethod());
+  act(() => current().setAddress('private.example.com'));
+  await act(() => current().inspect());
+  act(() => {
+    current().setUsername('Ada');
+    current().setPassword('secret');
+  });
+  expect(current().canSignIn).toBe(false);
+  await expect(current().signIn()).resolves.toBe(false);
+  expect(mockAccount.signIn).not.toHaveBeenCalled();
+
+  await act(() => current().signInSso());
+  expect(mockAccount.signIn).toHaveBeenCalledWith({
+    method: 'sso',
+    address: 'https://private.example.com',
+  });
+});
+
 it('drops a server check that returns after leaving address entry', async () => {
   let finish!: (server: PrivateServer) => void;
   mockAccount.inspectPrivateServer.mockReturnValue(
@@ -171,6 +196,27 @@ it('keeps an expired deployment locked and offers its single sign-on once read',
 
   act(() => current().changeServer());
   expect(current().server).not.toBeNull();
+});
+
+it('drops the password form of an expired deployment once it reads as requiring single sign-on', async () => {
+  mockState = {
+    isBusy: false,
+    privateAddress: 'https://private.example.com',
+    privateUsername: 'Ada',
+  };
+  mockAccount.inspectPrivateServer.mockResolvedValue({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: false,
+  });
+  await render(true);
+  expect(current().server).toEqual({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: false,
+  });
+  act(() => current().setPassword('secret'));
+  expect(current().canSignIn).toBe(false);
 });
 
 it('keeps password sign-in for an expired deployment that cannot be reached', async () => {

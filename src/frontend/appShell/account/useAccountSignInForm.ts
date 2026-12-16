@@ -51,7 +51,8 @@ export function useAccountSignInForm({
   }, [account, lockedAddress]);
 
   const canContinue = !busy && isPrivate && !server && Boolean(address.trim());
-  const canSignIn = !busy && (!isPrivate || Boolean(server && username.trim() && password));
+  const canSignIn =
+    !busy && (!isPrivate || Boolean(server?.canUsePassword && username.trim() && password));
 
   const inspect = async () => {
     if (!canContinue) return;
