@@ -1531,6 +1531,69 @@ describe('Subagent tools', () => {
     }
   }
 
+  test.each([false, true])(
+    'keeps the assignment separate from parent context (fork=%s)',
+    async (fork) => {
+      const description = 'Build the web report';
+      const prompt = 'Write the report as report.html.';
+      const request =
+        'Delegate the web report and the presentation separately. Use corrected totals.';
+      const steps: { name: string; arguments: JsonObject }[][] = [
+        [{ name: 'subagent', arguments: { description, prompt, fork } }],
+        [],
+        [],
+      ];
+      const chat = delegatedChat(steps);
+      const { host, harness, sessionId, state } = chat;
+      try {
+        await host.initialize();
+        const done = chat.completed();
+        await host.startSession({
+          ...chat.input(),
+          agentId: chat.agentId,
+          parts: [{ type: 'text', text: request }],
+        });
+        await done;
+        const [child] = await host.subagents!.activity(sessionId);
+        expect(child?.state).toBe('completed');
+        const childMessages = state.requests[1]!.messages;
+        const context = fork ? [`[Parent context]\n${request}`] : [];
+        const assignment = `[Delegated task ${JSON.stringify(description)}]\n${prompt}`;
+        expect(childMessages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual([
+          ...context,
+          assignment,
+        ]);
+        const policy = getCurrentSystemPrompt(childMessages);
+        expect(policy).toContain('## Delegated Task');
+        expect(policy).not.toContain(description);
+        expect(policy).not.toContain('<agent_instructions>');
+        expect(getCurrentSystemPrompt(state.requests[0]!.messages)).not.toContain(
+          '## Delegated Task',
+        );
+        expect(JSON.stringify(state.requests[2]!.messages)).not.toContain('[Delegated task');
+        const follow = 'Update the heading.';
+        steps.push([{ name: 'message_subagent', arguments: { id: child!.id, message: follow } }]);
+        const next = chat.completed();
+        await host.submitMessage(chat.input());
+        await next;
+        expect(
+          state.requests[4]!.messages.filter((m) => m.role === 'user').map((m) => m.content),
+        ).toEqual([
+          ...context,
+          assignment,
+          `[Delegated task ${JSON.stringify(description)}]\n${follow}`,
+        ]);
+        const stored = await harness.store.listMessages(child!.id);
+        expect(stored.filter((m) => m.role === 'user').map((m) => m.parts)).toMatchObject([
+          [{ text: prompt }],
+          [{ text: follow }],
+        ]);
+      } finally {
+        await chat.close();
+      }
+    },
+  );
+
   test('new and continued child work uses the workspace captured by each parent answer', async () => {
     const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
     const chat = delegatedChat(steps);

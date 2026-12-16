@@ -31,12 +31,22 @@ import type {
 
 export type RuntimeAttachmentContents = ReadonlyMap<string, RuntimeInputPart>;
 
+export type DelegatedTask = { sessionId: string; description?: string };
+
+// Apply labels after expanding references. Persisted text and offsets must survive retry unchanged.
+function taskLabel(task: DelegatedTask, sessionId = task.sessionId): RuntimeInputPart {
+  if (sessionId !== task.sessionId) return { type: 'text', text: '[Parent context]' };
+  const title = task.description ? ' ' + JSON.stringify(task.description) : '';
+  return { type: 'text', text: `[Delegated task${title}]` };
+}
+
 export function toRuntimeInputParts(
   parts: AgentInputPart[],
   resources?: Pick<TurnResourceLedger, 'fileEntryIds'>,
   attachments?: RuntimeAttachmentContents,
+  task?: DelegatedTask,
 ): RuntimeInputPart[] {
-  return parts.flatMap((part): RuntimeInputPart[] => {
+  const input = parts.flatMap((part): RuntimeInputPart[] => {
     if (part.type === 'file') {
       if (!resources?.fileEntryIds.has(part.fileEntryId)) {
         throw new Error('Managed file input is outside the turn resource ledger.');
@@ -49,6 +59,8 @@ export function toRuntimeInputParts(
     }
     return [{ type: 'text', text: runtimeUserText(part) }];
   });
+  if (task) input.unshift(taskLabel(task));
+  return input;
 }
 
 /**
@@ -102,6 +114,7 @@ export function toRuntimeHistory(
   attachments: RuntimeAttachmentContents = new Map(),
   /** The turn's model: a context anchor measured by another model's tokenizer is not used. */
   anchorModelId?: string,
+  task?: DelegatedTask,
 ): RuntimeHistoryTurn[] {
   const history: RuntimeHistoryTurn[] = [];
   const anchor = contextAnchor(messages, anchorModelId);
@@ -215,6 +228,7 @@ export function toRuntimeHistory(
       history.push(runtimeTurn);
     }
     if (parts.length > 0) {
+      if (task && message.role === 'user') parts.unshift(taskLabel(task, message.sessionId));
       const runtimeMessage: RuntimeMessage = {
         role: message.role,
         parts,

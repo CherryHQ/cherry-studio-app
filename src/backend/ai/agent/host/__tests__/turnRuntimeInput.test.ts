@@ -279,6 +279,33 @@ describe('Turn Runtime input assembly', () => {
     expect(toRuntimeHistory([message], new Map([[fileEntryId, attachment]]))).toEqual([
       { turnId: 'turn-1', messages: [{ role: 'user', parts: [attachment] }] },
     ]);
+    const child = {
+      ...message,
+      sessionId: 'child',
+      turnId: 'turn-2',
+      parts: [
+        { type: 'text' as const, id: 'brief', text: 'Read the attachment', state: 'done' as const },
+      ],
+    };
+    const task = { sessionId: child.sessionId, description: 'Read notes' };
+    const rebuilt = toRuntimeHistory(
+      [message, child],
+      new Map([[fileEntryId, attachment]]),
+      undefined,
+      task,
+    );
+    expect(rebuilt[0]!.messages[0]!.parts).toEqual([
+      { type: 'text', text: '[Parent context]' },
+      attachment,
+    ]);
+    expect(rebuilt[1]!.messages[0]!.parts).toEqual(
+      toRuntimeInputParts(
+        [{ type: 'text', text: 'Read the attachment' }],
+        undefined,
+        undefined,
+        task,
+      ),
+    );
     expect(JSON.stringify(message)).not.toContain(attachment.text);
   });
 

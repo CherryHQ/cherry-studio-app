@@ -87,7 +87,7 @@ import {
   resolveManagedInput,
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
-import type { RuntimeAttachmentContents } from './turnRuntimeInput';
+import type { DelegatedTask, RuntimeAttachmentContents } from './turnRuntimeInput';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -144,6 +144,7 @@ export type TurnPlan = {
   inputParts: AgentInputPart[];
   modelPreflight: RuntimeModelPreflight | null;
   subagents?: boolean;
+  delegatedTask?: DelegatedTask;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;

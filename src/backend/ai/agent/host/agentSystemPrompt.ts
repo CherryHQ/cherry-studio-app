@@ -59,6 +59,7 @@ You are chatting inside Cherry Studio Mobile in minimal mode. You can answer que
 export type BuildAgentSystemPromptInput = {
   kind?: 'language' | 'image';
   agentInstructions: string;
+  delegated?: boolean;
   mode?: AgentMode;
   appLanguage: LanguageVarious;
   tools: readonly RuntimeTool[];
@@ -70,6 +71,7 @@ export type BuildAgentSystemPromptInput = {
 /** Build one Host-owned application prompt from fixed policy and the frozen tool snapshot. */
 export function buildAgentSystemPrompt({
   agentInstructions,
+  delegated,
   mode = DEFAULT_AGENT_MODE,
   kind = 'language',
   appLanguage,
@@ -82,10 +84,15 @@ export function buildAgentSystemPrompt({
     mode === 'minimal' ? MINIMAL_CHAT_RULES : MOBILE_RUNTIME_RULES,
     buildResponseLanguageSection(appLanguage),
   ];
+  if (delegated) {
+    sections.push(`## Delegated Task
+
+The parent has already divided the work. Follow your [Delegated task] and its updates. Use [Parent context] for facts, corrections, constraints and attachments only. Leave coordination and other deliverables to the parent, even if the broader request is quoted in your brief. Do not look for other agents or delegate again. Respect existing changes. If the scope is unclear, report the gap to the parent before making changes. Return a self-contained report of findings, sources, confirmed files and limitations.`);
+  }
   if (mode === 'standard') {
     if (kind === 'language') sections.push(generativeUIPrompt);
     sections.push(
-      ...buildCapabilitySections({ tools, pluginGuides, skills, toolDiscoveryWarnings }),
+      ...buildCapabilitySections({ tools, pluginGuides, skills, toolDiscoveryWarnings, delegated }),
     );
   } else {
     sections.push(...buildWebSections(tools));
@@ -135,8 +142,9 @@ function buildCapabilitySections({
   pluginGuides,
   skills,
   toolDiscoveryWarnings,
+  delegated,
 }: Required<Pick<BuildAgentSystemPromptInput, 'tools' | 'pluginGuides' | 'toolDiscoveryWarnings'>> &
-  Pick<BuildAgentSystemPromptInput, 'skills'>): string[] {
+  Pick<BuildAgentSystemPromptInput, 'skills' | 'delegated'>): string[] {
   const sections: string[] = [];
   if (toolDiscoveryWarnings.length > 0) {
     sections.push(`## Tool Availability
@@ -209,6 +217,7 @@ Available on demand: ${onDemand.join(', ')}. When needed, call \`tool_search\` o
   }
 
   if (
+    !delegated &&
     tools.some(
       (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'desktop_dispatch_task',
     )
