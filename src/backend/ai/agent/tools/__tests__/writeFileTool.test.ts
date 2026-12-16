@@ -161,6 +161,54 @@ describe('writeFileTool', () => {
     expect(files.createTextEntry).not.toHaveBeenCalled();
   });
 
+  test('normalizes only requested table record endings and keeps quoted field contents', async () => {
+    const files = createFilesPort();
+    const tool = createWriteFileTool(files);
+    const content = 'id,note\r\n1,"📦 ""blue""\nnext"\n2,ok\r3,end';
+    const expected = 'id,note\r\n1,"📦 ""blue""\nnext"\r\n2,ok\r\n3,end';
+    const output = await execute(tool, { filename: 'a.CSV', content, line_ending: 'crlf' });
+    expect(output.value).toMatchObject({
+      status: 'created',
+      size: new TextEncoder().encode(expected).length,
+    });
+    await execute(tool, { filename: 'b.csv', content });
+    await execute(tool, {
+      filename: 'c.tsv',
+      content: 'a\tb\r\n1\t"c\r\nd"\r\n',
+      line_ending: 'lf',
+    });
+    expect(files.createTextEntry.mock.calls.map(([input]) => input.data)).toEqual([
+      expected,
+      content,
+      'a\tb\n1\t"c\r\nd"\n',
+    ]);
+  });
+
+  test('does not save invalid or expanded oversized tables', async () => {
+    const files = createFilesPort();
+    const tool = createWriteFileTool(files);
+    for (const input of [
+      { filename: 'a.csv', content: 'a,"open\nb,2' },
+      { filename: 'a.md', content: 'Hello\n' },
+    ]) {
+      expect((await execute(tool, { ...input, line_ending: 'crlf' })).value).toMatchObject({
+        status: 'error',
+        code: 'invalid_tool_input',
+      });
+    }
+    const row = '茶'.repeat((WRITE_FILE_MAX_CONTENT_BYTES - 1) / 3);
+    for (const input of [
+      { content: row + '\n', line_ending: 'crlf' },
+      { content: row + '\r\n', line_ending: 'lf' },
+    ]) {
+      expect((await execute(tool, { filename: 'large.csv', ...input })).value).toMatchObject({
+        status: 'error',
+        code: 'file_too_large',
+      });
+    }
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+  });
+
   test('rejects unknown input keys', async () => {
     const files = createFilesPort();
 
@@ -279,6 +327,7 @@ describe('writeFileTool', () => {
     );
     for (const input of [
       { ...first, filename: 'report.docx' },
+      { ...first, filename: 'report.csv', line_ending: 'crlf' },
       { ...first, filename: '../outside.txt' },
       { ...first, content: 'abc\0' },
       { ...first, mode: 'create' },
@@ -306,6 +355,7 @@ describe('writeFileTool', () => {
       properties: {
         content: expect.objectContaining({ type: 'string' }),
         mode: expect.objectContaining({ enum: ['create'] }),
+        line_ending: expect.objectContaining({ enum: ['lf', 'crlf'] }),
         filename: expect.objectContaining({ type: 'string' }),
         exact_filename: expect.objectContaining({ type: 'boolean' }),
       },

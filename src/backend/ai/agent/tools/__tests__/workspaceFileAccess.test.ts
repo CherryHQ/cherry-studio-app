@@ -314,6 +314,19 @@ describe('turn workspace file access', () => {
     expect(content.rewriteTextEntry).not.toHaveBeenCalled();
   });
 
+  it('never converts table endings on append or workspace replacement', async () => {
+    const { access, content } = setup();
+    const tool = createWriteFileTool(content, access);
+    for (const mode of ['append', 'overwrite']) {
+      const input = { ...append, filename: 'notes.csv', mode, line_ending: 'crlf' };
+      await expect(tool.execute({ ...call, input })).resolves.toMatchObject({
+        value: { status: 'error', code: 'invalid_tool_input' },
+      });
+    }
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).not.toHaveBeenCalled();
+  });
+
   it('can append to a text file past the single-call limit', async () => {
     const { access, files, content } = setup();
     files.readAsBytes.mockResolvedValueOnce(new Uint8Array(1024 * 1024).fill(97));

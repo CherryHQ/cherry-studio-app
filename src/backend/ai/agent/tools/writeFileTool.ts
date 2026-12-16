@@ -84,6 +84,12 @@ const createSchema = z.strictObject({
   filename: z.string().trim().min(1).max(4096).describe('Plain filename at the file library root.'),
   content: z.string().describe('Full UTF-8 text, up to 1 MiB.'),
   mode: z.enum(['create']).optional(),
+  line_ending: z
+    .enum(['lf', 'crlf'])
+    .optional()
+    .describe(
+      'Only for new CSV/TSV in one call. Set for an explicit record ending, e.g. crlf for Windows. Omit to preserve.',
+    ),
   exact_filename: z
     .boolean()
     .optional()
@@ -256,6 +262,16 @@ export function createWriteFileTool(
         );
       }
 
+      const ending = parsed.data.line_ending;
+      if (
+        ending &&
+        (segmented || operation !== 'create' || (extension !== 'csv' && extension !== 'tsv'))
+      )
+        return invalid(
+          'invalid_tool_input',
+          'Use line_ending only when creating a CSV or TSV in one call.',
+        );
+
       const mediaType = mediaTypeForFilename(filename);
       const targetFile = {
         path,
@@ -285,15 +301,32 @@ export function createWriteFileTool(
         );
       }
 
+      const data = ending ? tableRecordEndings(content, ending) : content;
+      if (data === undefined)
+        return invalid(
+          'invalid_tool_input',
+          'Close the quoted field before converting record endings.',
+        );
+      if (
+        data.length > content.length &&
+        oversizedTextBytes(data, WRITE_FILE_MAX_CONTENT_BYTES) !== undefined
+      )
+        return invalid(
+          'file_too_large',
+          segmentedWrites
+            ? 'Converted table exceeds 1 MiB. Supply sections with the requested record endings.'
+            : 'Converted table exceeds 1 MiB. Shorten the text before retrying.',
+        );
+
       // Storage checks again after async work and before committing the entry.
       signal.throwIfAborted();
       let saved: TextWrite;
       if (access) {
-        saved = await access.write({ ...targetFile, data: content }, signal);
+        saved = await access.write({ ...targetFile, data }, signal);
       } else {
         const entry = await files.createTextEntry(
           {
-            data: content,
+            data,
             mediaType,
             name: filename,
             provenance: 'generated',
@@ -307,6 +340,21 @@ export function createWriteFileTool(
       return savedResult(saved, operation, base_file_entry_id, base_revision);
     },
   };
+}
+
+/** A doubled quote flips twice. Embedded line breaks are field data, including their original bytes. */
+function tableRecordEndings(text: string, ending: 'lf' | 'crlf'): string | undefined {
+  const separator = ending === 'crlf' ? '\r\n' : '\n';
+  if (!text.includes('"')) return text.replace(/\r\n?|\n/g, separator);
+  let quoted = false;
+  const result = text.replace(/"|\r\n?|\n/g, (token) => {
+    if (token === '"') {
+      quoted = !quoted;
+      return token;
+    }
+    return quoted ? token : separator;
+  });
+  return quoted ? undefined : result;
 }
 
 function savedResult(
