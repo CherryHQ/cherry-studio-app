@@ -62,10 +62,8 @@ type ComposerExpansionContextValue = {
     accessoriesCompactHeight: SharedValue<number>;
     /** Live accessories content height across compact and expanded states. */
     accessoriesLiveHeight: SharedValue<number>;
-    /** GPU downward translateY for the expanded dock container. */
+    /** GPU downward translateY for the expanded dock container (toolbar counters with -sheetOffset). */
     sheetOffset: SharedValue<number>;
-    /** GPU counter-translateY keeping the bottom toolbar anchored during the sheet slide. */
-    toolbarOffset: SharedValue<number>;
     /** GPU upward translateY aligning the text field with its compact start position at progress = 0. */
     accessoryLift: SharedValue<number>;
   };
@@ -117,7 +115,15 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
     keyboardOffsetSignal.set(keyboardOffset);
   }, [keyboardOffset, keyboardOffsetSignal, resolvedTopBoundary, topBoundary]);
 
-  const targetExtraHeight = useDerivedValue(() => {
+  const accessoriesDelta = useDerivedValue(() =>
+    hasAccessoriesRow.get()
+      ? Math.max(composerExpansionAccessorySlot, accessoriesLiveHeight.get()) -
+        accessoriesCompactHeight.get()
+      : 0,
+  );
+
+  const extraHeight = useDerivedValue(() => {
+    if (!isPresentedSignal.get()) return 0;
     const stickyTranslation = getCompactStickyTranslation(
       keyboardTrackingEnabled.get(),
       keyboardHeight.get(),
@@ -125,41 +131,26 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       keyboardOffsetSignal.get(),
       extraBottomOffset.get(),
     );
-    const accessoriesDelta = hasAccessoriesRow.get()
-      ? Math.max(composerExpansionAccessorySlot, accessoriesLiveHeight.get()) -
-        accessoriesCompactHeight.get()
-      : 0;
     const availableHeight = Math.max(
       0,
       viewportHeight.get() - topBoundary.get() + stickyTranslation,
     );
     return Math.max(
       0,
-      availableHeight - compactDockHeight.get() - accessoriesDelta - expandedContentDelta.get(),
+      availableHeight -
+        compactDockHeight.get() -
+        accessoriesDelta.get() -
+        expandedContentDelta.get(),
     );
   });
 
-  const extraHeight = useDerivedValue(() =>
-    isPresentedSignal.get() ? targetExtraHeight.get() : 0,
-  );
-
-  const slideDistance = useDerivedValue(() => {
+  const sheetOffset = useDerivedValue(() => {
     if (!isPresentedSignal.get()) return 0;
-    const accessoriesDelta = hasAccessoriesRow.get()
-      ? Math.max(composerExpansionAccessorySlot, accessoriesLiveHeight.get()) -
-        accessoriesCompactHeight.get()
-      : 0;
-    return Math.max(0, accessoriesDelta + expandedContentDelta.get() + targetExtraHeight.get());
-  });
-
-  const sheetOffset = useDerivedValue(() =>
-    isPresentedSignal.get() ? (1 - progress.get()) * slideDistance.get() : 0,
-  );
-
-  const toolbarOffset = useDerivedValue(() => {
-    if (!isPresentedSignal.get()) return 0;
-    const offset = -sheetOffset.get();
-    return offset === 0 ? 0 : offset;
+    const slideDistance = Math.max(
+      0,
+      accessoriesDelta.get() + expandedContentDelta.get() + extraHeight.get(),
+    );
+    return (1 - progress.get()) * slideDistance;
   });
 
   const accessoryLift = useDerivedValue(() => {
@@ -241,7 +232,6 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
         accessoriesCompactHeight,
         accessoriesLiveHeight,
         sheetOffset,
-        toolbarOffset,
         accessoryLift,
       },
     }),
@@ -263,7 +253,6 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       accessoriesCompactHeight,
       accessoriesLiveHeight,
       sheetOffset,
-      toolbarOffset,
       accessoryLift,
     ],
   );

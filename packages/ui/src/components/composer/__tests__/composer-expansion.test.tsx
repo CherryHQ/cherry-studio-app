@@ -127,21 +127,18 @@ describe('Composer expansion', () => {
     // availableHeight = 844 - (100 + 12) = 732; compactDockHeight = 180 (includes 30pt extraBottomOffset).
     // extraHeight stays fixed at 732 - 180 = 552 regardless of progress.
     expect(expansion.meta.extraHeight.get()).toBe(552);
-    // When mock progress jumps immediately to 1, sheetOffset / toolbarOffset settle at 0.
+    // When mock progress jumps immediately to 1, sheetOffset settles at 0.
     expect(expansion.meta.sheetOffset.get()).toBe(0);
-    expect(expansion.meta.toolbarOffset.get()).toBe(0);
 
-    // Mid-flight at progress = 0: GPU offsets align expanded sheet to compact top and stationary bottom anchor.
+    // Mid-flight at progress = 0: sheetOffset aligns expanded sheet top with compact top.
     expansion.meta.progress.set(0);
     expect(expansion.meta.extraHeight.get()).toBe(552);
     expect(expansion.meta.sheetOffset.get()).toBe(552);
-    expect(expansion.meta.toolbarOffset.get()).toBe(-552);
 
-    // Mid-flight at progress = 0.5: GPU offsets interpolate linearly without changing extraHeight.
+    // Mid-flight at progress = 0.5: sheetOffset interpolates linearly without changing extraHeight.
     expansion.meta.progress.set(0.5);
     expect(expansion.meta.extraHeight.get()).toBe(552);
     expect(expansion.meta.sheetOffset.get()).toBe(276);
-    expect(expansion.meta.toolbarOffset.get()).toBe(-276);
 
     // Live keyboard geometry reduces availableHeight only while this composer owns tracking.
     expansion.meta.progress.set(1);

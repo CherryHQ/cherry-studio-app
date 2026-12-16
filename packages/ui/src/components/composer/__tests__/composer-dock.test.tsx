@@ -155,7 +155,6 @@ function compactExpansion(
       keyboardTrackingEnabled: cell(true),
       progress,
       sheetOffset: cell(0),
-      toolbarOffset: cell(0),
       ...overrides,
     },
     state: { isExpanded: false, isPresented: false },

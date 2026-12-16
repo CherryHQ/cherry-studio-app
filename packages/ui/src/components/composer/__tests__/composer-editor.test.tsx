@@ -129,7 +129,7 @@ describe('Composer.Editor', () => {
     };
     const progress = cell(0);
     const accessoryLift = cell(-40);
-    const toolbarOffset = cell(-320);
+    const sheetOffset = cell(320);
     const extraHeight = cell(0);
     const hasAccessoriesRow = cell(false);
     const accessoriesCompactHeight = cell(0);
@@ -150,8 +150,7 @@ describe('Composer.Editor', () => {
         hasAccessoriesRow,
         keyboardTrackingEnabled: cell(true),
         progress,
-        sheetOffset: cell(0),
-        toolbarOffset,
+        sheetOffset,
       },
     };
     visible = true;
@@ -193,7 +192,7 @@ describe('Composer.Editor', () => {
     extraHeight.set(420);
     progress.set(0.5);
     accessoryLift.set(-20);
-    toolbarOffset.set(-160);
+    sheetOffset.set(160);
     act(() => renderer.update(renderWithAccessories()));
 
     expect(expandButtons()).toHaveLength(0);
@@ -221,6 +220,10 @@ describe('Composer.Editor', () => {
       );
     expect(toolbarAnimatedView?.props.style.read()).toEqual({
       transform: [{ translateY: -160 }],
+    });
+    sheetOffset.set(0);
+    expect(toolbarAnimatedView?.props.style.read()).toEqual({
+      transform: [{ translateY: 0 }],
     });
 
     const fieldAnimatedView = renderer.root

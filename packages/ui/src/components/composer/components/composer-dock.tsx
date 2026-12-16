@@ -185,9 +185,7 @@ export function ComposerDock({
   const stickyStyle = useAnimatedStyle(() => ({
     transform: [
       {
-        translateY:
-          compactStickyTranslation.get() +
-          (isPresented && expansion ? (sheetOffset?.get() ?? 0) : 0),
+        translateY: compactStickyTranslation.get() + (isPresented ? (sheetOffset?.get() ?? 0) : 0),
       },
     ],
   }));

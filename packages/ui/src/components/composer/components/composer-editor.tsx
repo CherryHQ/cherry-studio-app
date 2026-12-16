@@ -212,13 +212,16 @@ export function ComposerEditor({
   }));
   const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
   const accessoryLift = expansion?.meta.accessoryLift;
-  const toolbarOffset = expansion?.meta.toolbarOffset;
+  const sheetOffset = expansion?.meta.sheetOffset;
   const fieldLiftStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: accessoryLift?.get() ?? 0 }],
   }));
-  const toolbarRowStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: toolbarOffset?.get() ?? 0 }],
-  }));
+  const toolbarRowStyle = useAnimatedStyle(() => {
+    const offset = -(sheetOffset?.get() ?? 0);
+    return {
+      transform: [{ translateY: offset === 0 ? 0 : offset }],
+    };
+  });
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const nextHeight = Math.max(
@@ -227,14 +230,11 @@ export function ComposerEditor({
       );
       const previousHeight = lastMeasuredHeight.current;
       if (previousHeight === nextHeight) return;
-      if (expansion?.state.isPresented) {
-        expansion.actions.resizeContent(nextHeight - previousHeight);
-      }
       lastMeasuredHeight.current = nextHeight;
       naturalFieldHeight.set(nextHeight);
       publishFieldFocusRect();
     },
-    [expansion, naturalFieldHeight, publishFieldFocusRect],
+    [naturalFieldHeight, publishFieldFocusRect],
   );
 
   return (
