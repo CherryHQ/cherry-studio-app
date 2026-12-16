@@ -60,7 +60,9 @@ Branch Build and Test Build also honor both cache switches. Their local wrapper 
 by default. Check the job summary, `timings.json` or `build-manifest.json` for the selected cache,
 reason, Xcode build and Doctor setting. For CAS, `cacheHitRate` is a fraction of cacheable tasks.
 If the bounded Xcode log tails contain no summary, `cacheMetricsAvailable` is false and hit counts
-are omitted.
+are omitted. Compare new release or dry-run timings against the
+[verified compiler-cache baseline and regression triage](#verified-compiler-cache-baseline-and-regression-triage)
+table below before changing cache settings.
 
 ### Delivery
 
@@ -444,6 +446,41 @@ comparison, choose `ccache` (falls back to off when unavailable) or `off`. Andro
 defaults on via `android_ndk_ccache` and stays independent in `full` mode. Repository cache
 disables take precedence. Enable `xcode_cas_diagnostics` for compiler remarks when investigating
 cache misses. Each build consumes remote build numbers as shown above.
+
+### Verified compiler-cache baseline and regression triage
+
+Reference Mac Studio (`mac-studio`) measurements recorded after landing the Xcode 27 CAS and Android
+NDK `ccache` pipeline (PR #2495), compared against the last pre-change production release (`v0.7.1`):
+
+| Run | Profile / scope | Xcode | iOS native compile (`Gymfile → Bundle RN`) | iOS `RUN_FASTLANE` / total | `android-public` `RUN_GRADLEW` / total | `android-google-play` `RUN_GRADLEW` / total | Symbol / Sentry verification |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `48949690474` (`2026-12-12`, `v0.7.1`) | Production release, real Sentry, pre-CAS (`ccache`), no Android NDK `ccache` | `27.2` (`27B52`) | `4m28s` (`268s`) | `8m17s` / `12m03s` (pre-`START_BUILD` `50s`) | `9m57s` / `11m00s` | `5m46s` / `6m39s` | Real Sentry upload verified (3 iOS targets + Android symbols) |
+| `49537676120` (`2026-12-15`, `443202ee`) | Full dry-run, cold cache, `test_sentry_upload=false` | `27.3` (`27C47`) | `3m23s` (`203s`, CAS `495/7501` = `6.6%`) | `5m27s` / `8m11s` | `8m57s` / `9m48s` (cold NDK `ccache`) | `4m23s` / `5m08s` (warm NDK `ccache`) | `offlineIosSymbols` passed for all 3 targets |
+| `49705447734` (`2026-12-16`, `8ede826d`) | Full dry-run, warm cache, `test_sentry_upload=true` (preflight warned: load `14.68`, upload `3.07 MB/s`) | `27.3` (`27C47`) | **`1m38s` (`98s`, CAS `6693/6693` = `100%`)** | `6m32s` / `13m16s` (pre-`START_BUILD` `3m56s` due to proxy lag) | `9m01s` / `11m06s` (includes `98s` Sentry + `172s` Gradle startup/config under load) | **`4m57s` / `5m39s`** (warm NDK `ccache` + real Sentry) | iOS `download-verified` (`slices: 3`); Sentry server verified iOS `debug+symtab+unwind` and Android ELF + `sourcebundle` native sources |
+
+Use archived per-release `timings.json`, `build-manifest.json`, `gradle-profile-summary.json`, and
+`ios-symbol-verification.json` under `${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/`
+to diff future builds against this baseline:
+
+- **iOS `cacheHitRate` drops sharply on a warm runner**: check `xcodeBuild` in `timings.json` first
+  (an Xcode update starts a new `xcode-cas/v1/<Xcode-build>/<tier>` store, so one cold fill is
+  expected). If `xcodeBuild` is unchanged, check `nativeCompilerCache` / `cacheSelectionReason` for
+  fallback to `ccache` or `off`, or run a dry-run with `xcode_cas_diagnostics=true`.
+- **Total wall clock regresses while native compilation stays fast**: separate `easBuildMs` minus the
+  sum of `eas.*` entries in `stageTimingsMs` (pre-`START_BUILD` Expo/Apple API latency) and check
+  preflight's 25 MiB HTTP/2 upload probe and 1m load average. In run `49705447734`, slow proxy routing added `3m06s`
+  before `START_BUILD` on iOS even though Xcode CAS hit `100%`. On Android, check
+  `gradle-profile-summary.json`: warm NDK CMake modules stay at a few seconds (`Skia` ~`4s`,
+  `quick-crypto` ~`2.4s`, `reanimated` ~`9s`), while R8 (`~97–114s`), Metro/Hermes (`~86–103s`),
+  and Sentry uploads dominate total time.
+- **Benign Xcode 27 CAS `dsymutil` warnings**: `cannot copy parseable Swift interface /^toolchain/...`
+  and `/^src/sentry-xcframeworks/...` appear under CAS prefix mapping because LLDB `.swiftinterface`
+  copies are skipped for virtual prefix paths. Treat them as non-fatal as long as
+  `ios-symbol-verification.json` reports `download-verified` (or `offlineIosSymbols` passes all three
+  targets in dry-run).
+- **Isolating a suspected cache regression**: set repository variable `CHERRY_DISABLE_XCODE_CAS=1`
+  or `CHERRY_DISABLE_ANDROID_CCACHE=1` before starting a new dry-run or release build to compare
+  against the previous non-CAS / uncached path without changing code.
 
 ## Release Status
 
