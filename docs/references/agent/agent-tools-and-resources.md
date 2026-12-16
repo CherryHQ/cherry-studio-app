@@ -751,6 +751,14 @@ prefix when reusing the saved filename. Without a workspace the root permits dup
 Only `append` to a text draft granted in this turn is allowed there after creation, even when
 the first write was empty. It checks the id, filename, root membership and revision.
 
+For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
+specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks
+inside quoted fields and the presence or absence of a final separator. A quote opens a field
+only at the start of a record or after the format's delimiter. A literal inch mark in a value
+such as `12"` leaves subsequent record boundaries intact. Both the original and
+converted text must fit the input limit. Appends, overwrites and staged writes require the
+caller to supply the exact text without this option.
+
 A single create, overwrite or append accepts up to 1 MiB of UTF-8 input. Prefer one call
 when the response and the file fit. Markdown and HTML must leave room for generated metadata.
 For a long file,
