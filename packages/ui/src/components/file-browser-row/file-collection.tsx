@@ -10,7 +10,7 @@ import { Button } from '../button';
 import { Chip } from '../chip';
 import { FilePlaceholder } from '../file-preview/components/file-placeholder';
 import { ActionMenu, ContextMenu, type MenuItem } from '../menu';
-import { FileBrowserRow, FileBrowserRowBody, type FileBrowserRowProps } from './file-browser-row';
+import { FileBrowserRow, type FileBrowserRowProps } from './file-browser-row';
 import { CollectionList } from './file-lists';
 
 function Frame({
@@ -52,6 +52,7 @@ function Filters<T extends string>({
     <ScrollView
       accessibilityLabel={accessibilityLabel}
       horizontal
+      keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
     >
       <Inline gap="tight">
@@ -192,7 +193,6 @@ export const FileCollection = Object.assign(Frame, {
   Filters,
   List: CollectionList,
   Entry,
-  Result: FileBrowserRowBody,
   Feedback,
   Loading,
 });

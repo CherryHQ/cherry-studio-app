@@ -80,33 +80,25 @@ function FileLibraryScreenBody() {
     : submittedSearch === trimmedSearch
       ? submittedSearch
       : settledSearch;
+  const isSearchPending = isSearching && debouncedSearch !== trimmedSearch;
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
   const openLibraryFile = useOpenLibraryFile();
 
-  const handleSearchChange = useCallback(
-    (value: string) => {
-      exitEditing();
-      setSearchText(value);
-      setSubmittedSearch(null);
-    },
-    [exitEditing],
-  );
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchText(value);
+    setSubmittedSearch(null);
+  }, []);
 
   const handleSearchClear = useCallback(() => {
-    exitEditing();
     setSearchText('');
     setSubmittedSearch(null);
-  }, [exitEditing]);
+  }, []);
 
-  const handleSearchSubmit = useCallback(
-    (value: string) => {
-      exitEditing();
-      setSearchText(value);
-      setSubmittedSearch(value.trim() || null);
-    },
-    [exitEditing],
-  );
+  const handleSearchSubmit = useCallback((value: string) => {
+    setSearchText(value);
+    setSubmittedSearch(value.trim() || null);
+  }, []);
 
   const openFolder = useCallback(
     (id: string | null) => {
@@ -118,21 +110,10 @@ function FileLibraryScreenBody() {
   const navigateToParentFolder = useCallback(() => {
     openFolder(currentFolder?.parentId ?? null);
   }, [currentFolder?.parentId, openFolder]);
-  const handleFocusedBackPress = useCallback(() => {
-    if (isSearching) {
-      handleSearchClear();
-    } else {
-      navigateToParentFolder();
-    }
-  }, [handleSearchClear, isSearching, navigateToParentFolder]);
-  useFocusedBackPress(
-    handleFocusedBackPress,
-    isSearching || (isBrowsingFolders && Boolean(folderId)),
-  );
-  useLocalEdgeBack(
-    navigateToParentFolder,
-    !isSearching && isBrowsingFolders && Boolean(folderId) && !isEditing,
-  );
+  const hasLocalBack = isSearching || (isBrowsingFolders && Boolean(folderId));
+  const handleLocalBack = isSearching ? handleSearchClear : navigateToParentFolder;
+  useFocusedBackPress(handleLocalBack, hasLocalBack && !isEditing);
+  useLocalEdgeBack(handleLocalBack, hasLocalBack && !isEditing);
   const directory = useMemo(
     () =>
       !isSearching && isBrowsingFolders ? { folders: childFolders, onOpen: openFolder } : undefined,
@@ -172,7 +153,7 @@ function FileLibraryScreenBody() {
   return (
     <>
       <RouteHeader
-        onBack={!isSearching && isBrowsingFolders && folderId ? navigateToParentFolder : undefined}
+        onBack={hasLocalBack ? handleLocalBack : undefined}
         rightActions={rightActions}
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
         title={
@@ -188,7 +169,6 @@ function FileLibraryScreenBody() {
               layout="embedded"
               maxLength={fileLibrarySearchMaxLength}
               onChangeText={handleSearchChange}
-              onClear={handleSearchClear}
               onSubmit={handleSearchSubmit}
               placeholder={t('library.search')}
               testID="file-library-search"
@@ -255,8 +235,9 @@ function FileLibraryScreenBody() {
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
           isSearching={isSearching}
+          isSearchPending={isSearchPending}
           openLibraryFile={openLibraryFile}
-          searchQuery={debouncedSearch}
+          searchQuery={isSearchPending ? '' : debouncedSearch}
         />
       </FileCollection>
       {transcription.state ? (

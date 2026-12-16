@@ -28,6 +28,7 @@ import { MenuInteraction, type MenuInteractionValue } from './menu-interaction';
 
 type MenuOverlayProps = {
   children: ReactNode;
+  focusReady?: boolean;
   isOpen: boolean;
   isVisible: boolean;
   onClose: MenuInteractionValue['close'];
@@ -63,6 +64,7 @@ export function KeyboardMenuOverlay(props: MenuOverlayProps) {
 
 function MenuOverlayRoot({
   children,
+  focusReady = true,
   host: Host,
   isOpen,
   isVisible,
@@ -76,7 +78,9 @@ function MenuOverlayRoot({
   shouldUseNativePresses?: boolean;
 }) {
   const [isPresented, setIsPresented] = useState(isVisible);
+  const [showCount, setShowCount] = useState(0);
   if (isVisible && !isPresented) setIsPresented(true);
+  if (!isVisible && showCount !== 0) setShowCount(0);
   const items = useRef(new Set<ViewInstance>());
   const isActive = useRef(isOpen);
   const focusFrame = useRef<number | undefined>(undefined);
@@ -102,10 +106,21 @@ function MenuOverlayRoot({
   }, [isOpen, onClosed]);
   const handleShow = useCallback(() => {
     onShow?.();
+    setShowCount((count) => count + 1);
+  }, [onShow]);
+
+  useEffect(() => {
+    if (!isOpen || !focusReady || showCount === 0) return;
     focusFrame.current = requestAnimationFrame(() => {
       if (isActive.current) focusMenuTarget(items.current.values().next().value ?? null);
     });
-  }, [onShow]);
+    return () => {
+      if (focusFrame.current !== undefined) {
+        cancelAnimationFrame(focusFrame.current);
+        focusFrame.current = undefined;
+      }
+    };
+  }, [focusReady, isOpen, showCount]);
 
   useEffect(
     () => () => {

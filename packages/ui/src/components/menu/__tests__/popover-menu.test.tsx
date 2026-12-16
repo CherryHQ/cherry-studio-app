@@ -9,6 +9,7 @@ import { PopoverMenu } from '../popover-menu/popover-menu';
 let mockShouldUseNativePresses = false;
 let mockAnchor = { height: 44, pageX: 16, pageY: 700, width: 44 };
 let mockProgress = 1;
+let mockIsVisible = true;
 let mockSupportsLiquidGlass = true;
 let mockSurfaceMountCount = 0;
 let mockDeferDismiss = false;
@@ -40,7 +41,7 @@ jest.mock('../use-menu-motion', () => ({
     motion?: { closeMotion?: unknown; openMotion?: unknown },
   ) => {
     mockUseMenuMotionCalls.push({ isOpen, isMeasured, motion });
-    return { isVisible: true, progress: { value: mockProgress } };
+    return { isVisible: mockIsVisible, progress: { value: mockProgress } };
   },
 }));
 
@@ -143,6 +144,7 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     mockShouldUseNativePresses = shouldUseNativePresses;
     mockAnchor = { height: 44, pageX: 16, pageY: 700, width: 44 };
     mockProgress = 1;
+    mockIsVisible = true;
     mockSupportsLiquidGlass = true;
     mockSurfaceMountCount = 0;
     mockDeferDismiss = false;
@@ -287,11 +289,17 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
       measureView()!.props.onLayout({ nativeEvent: { layout: { height: 180 } } });
     });
     expect(renderer!.root.findAllByProps({ role: 'menu' })).toHaveLength(0);
+    expect(renderer!.root.findByProps({ testID: 'account-popover' }).props.focusReady).toBe(false);
     expect(mockUseMenuMotionCalls.at(-1)).toMatchObject({ isOpen: true, isMeasured: false });
 
     act(() => {
       latestOnShow?.();
     });
+    expect(
+      renderer!.root
+        .findAllByProps({ testID: 'account-popover' })
+        .some((node) => node.props.focusReady === true),
+    ).toBe(true);
     expect(mockUseMenuMotionCalls.at(-1)).toMatchObject({ isOpen: true, isMeasured: true });
     expect(mockSurfaceMountCount).toBe(1);
 
@@ -419,6 +427,28 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
       openTrigger().props.onPress();
     });
     expect(mockSurfaceMountCount).toBe(2);
+
+    // Completing exit (`isVisible: false`) must not remount the hidden measurement view, and
+    // reopening after `isVisible` became false must wait for `onShow` again before mounting GlassView.
+    mockProgress = 0;
+    mockIsVisible = false;
+    act(() => {
+      mockOverlay.props.onClose();
+    });
+    expect(measureView()).toBeUndefined();
+    expect(renderer!.root.findAllByProps({ role: 'menu' })).toHaveLength(0);
+
+    mockProgress = 1;
+    mockIsVisible = true;
+    act(() => {
+      openTrigger().props.onPress();
+    });
+    expect(renderer!.root.findAllByProps({ role: 'menu' })).toHaveLength(0);
+    act(() => {
+      latestOnShow?.();
+    });
+    expect(renderer!.root.findByProps({ role: 'menu' })).toBeTruthy();
+    expect(mockSurfaceMountCount).toBe(3);
   });
 
   it('dismisses the Android popover when the keyboard moves the trigger', () => {

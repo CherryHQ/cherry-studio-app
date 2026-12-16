@@ -90,4 +90,26 @@ describe('useAutoSelectMasterFile', () => {
     );
     expect(selectFile).toHaveBeenCalledWith('remaining-file');
   });
+
+  test('clears a stale selection when results are empty unless an out-of-list selection is active in the same scope', () => {
+    const selectFile = jest.fn();
+    renderProbe(
+      { isOutsideListSelection: false, selectFile, selectedFileId: 'folder-a-1' },
+      { isLoading: false, scopeKey: 'search:none', visibleFileIds: [] },
+    );
+    expect(selectFile).toHaveBeenCalledWith(null);
+
+    selectFile.mockClear();
+    renderProbe(
+      { isOutsideListSelection: true, selectFile, selectedFileId: 'transcript-1' },
+      { isLoading: false, scopeKey: 'search:none', visibleFileIds: [] },
+    );
+    expect(selectFile).not.toHaveBeenCalled();
+
+    renderProbe(
+      { isOutsideListSelection: true, selectFile, selectedFileId: 'transcript-1' },
+      { isLoading: false, scopeKey: 'folder-empty', visibleFileIds: [] },
+    );
+    expect(selectFile).toHaveBeenCalledWith(null);
+  });
 });

@@ -39,8 +39,9 @@ describe('menu overlay native boundary', () => {
   const close = jest.fn();
   const closed = jest.fn();
   const shown = jest.fn();
-  const render = (isOpen = true, isVisible = true) => (
+  const render = (isOpen = true, isVisible = true, focusReady = true) => (
     <MenuOverlay
+      focusReady={focusReady}
       isOpen={isOpen}
       isVisible={isVisible}
       onClose={close}
@@ -154,6 +155,22 @@ describe('menu overlay native boundary', () => {
     act(() => renderer.root.findByType(Modal).props.onShow());
     act(() => renderer.update(render(false)));
     expect(frames.size).toBe(0);
+  });
+
+  it('defers item focus until focusReady becomes true after presentation', () => {
+    act(() => renderer.update(render(true, true, false)));
+    act(() => renderer.root.findByType(Modal).props.onShow());
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(frames.size).toBe(0);
+
+    act(() => renderer.update(render(true, true, true)));
+    expect(frames.size).toBe(1);
+    act(() => {
+      const callbacks = [...frames.values()];
+      frames.clear();
+      callbacks.forEach((callback) => callback(0));
+    });
+    expect(focusMenuTarget).toHaveBeenCalledTimes(1);
   });
 });
 

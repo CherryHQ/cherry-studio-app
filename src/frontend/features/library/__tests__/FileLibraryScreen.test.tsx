@@ -189,16 +189,18 @@ describe('FileLibraryScreen', () => {
     });
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Specs');
 
-    // Selection editing disables local edge-back so editing exit remains distinct.
+    // Selection editing disables local back handlers so editing exit remains distinct.
     mockIsEditing = true;
     act(() => {
       renderer!.update(<FileLibraryScreen />);
     });
+    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
     mockIsEditing = false;
     act(() => {
       renderer!.update(<FileLibraryScreen />);
     });
+    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), true);
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), true);
 
     const popChild = mockUseFocusedBackPress.mock.calls.at(-1)?.[0] as () => void;
@@ -251,44 +253,67 @@ describe('FileLibraryScreen', () => {
     });
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
 
+    mockExitEditing.mockClear();
     act(() => {
       searchInput().props.onChangeText('report');
     });
-    expect(mockExitEditing).toHaveBeenCalled();
+    expect(mockExitEditing).not.toHaveBeenCalled();
     expect(renderer!.root.findAllByType('Tabs' as never)).toHaveLength(0);
-    expect(renderer!.root.findByType('RouteHeader' as never).props).toMatchObject({
-      onBack: undefined,
-      title: 'library.title',
-    });
+    const searchBack = renderer!.root.findByType('RouteHeader' as never).props.onBack;
+    expect(searchBack).toEqual(expect.any(Function));
+    expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('library.title');
     expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
       directory: undefined,
       folderId: undefined,
       isSearching: true,
+      isSearchPending: true,
       searchQuery: '',
     });
     expect(renderer!.root.findByType('FileLibraryList' as never).props.folderPaths).toBeInstanceOf(
       Map,
     );
-    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), true);
-    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(searchBack, true);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(searchBack, true);
 
     act(() => {
       jest.advanceTimersByTime(200);
     });
-    expect(renderer!.root.findByType('FileLibraryList' as never).props.searchQuery).toBe('report');
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      isSearchPending: false,
+      searchQuery: 'report',
+    });
 
-    // Editing mode unmounts InlineSearch along with the rest of FileCollection.Header.
+    // Updating query while results are shown marks the search pending until the new query settles.
+    act(() => {
+      searchInput().props.onChangeText('budget');
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      isSearching: true,
+      isSearchPending: true,
+      searchQuery: '',
+    });
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
+      isSearchPending: false,
+      searchQuery: 'budget',
+    });
+
+    // Editing mode unmounts InlineSearch and disables local back handlers.
     mockIsEditing = true;
     act(() => {
       renderer!.update(<FileLibraryScreen />);
     });
     expect(renderer!.root.findAllByType('InlineSearch' as never)).toHaveLength(0);
+    expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
     mockIsEditing = false;
     act(() => {
       renderer!.update(<FileLibraryScreen />);
     });
 
-    // Android back clears the search before popping the folder stack.
+    // Local back clears the search before popping the folder stack.
     const backHandler = mockUseFocusedBackPress.mock.calls.at(-1)?.[0] as () => void;
     act(() => {
       backHandler();
@@ -298,25 +323,28 @@ describe('FileLibraryScreen', () => {
     expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
       folderId: 'folder-root',
       isSearching: false,
+      isSearchPending: false,
       searchQuery: '',
     });
 
-    // Submitting flushes immediately without waiting for debounce, and clearing resets both fields.
+    // Submitting flushes immediately without waiting for debounce, and clearing via onChangeText('') resets.
     act(() => {
-      searchInput().props.onSubmit('budget');
+      searchInput().props.onSubmit('quarter');
     });
     expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
       isSearching: true,
-      searchQuery: 'budget',
+      isSearchPending: false,
+      searchQuery: 'quarter',
     });
 
     act(() => {
-      searchInput().props.onClear();
+      searchInput().props.onChangeText('');
     });
     expect(searchInput().props.value).toBe('');
     expect(renderer!.root.findByType('FileLibraryList' as never).props).toMatchObject({
       folderId: 'folder-root',
       isSearching: false,
+      isSearchPending: false,
       searchQuery: '',
     });
   });
