@@ -1100,3 +1100,51 @@ test('passes launch pending token into clearReturnPending when launch fails or i
   expect(markReturnPending).toHaveBeenCalledWith(purchase);
   expect(clearReturnPending).toHaveBeenCalledWith(token);
 });
+
+test('loadPendingPurchase resumes awaiting_payment order directly without calling getAlipayQuote', async () => {
+  const { cloud, controller } = setup();
+  const pending = { ...purchase, purchase_id: 'pending-direct' };
+  cloud.getAlipayPurchase.mockResolvedValueOnce(pending);
+
+  await expect(controller.loadPendingPurchase('plus', 'pending-direct')).resolves.toEqual({
+    status: 'resume',
+    purchase: pending,
+    flowId,
+  });
+  expect(cloud.getAlipayPurchase).toHaveBeenCalledWith('pending-direct');
+  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
+});
+
+test('loadPendingPurchase falls back to getAlipayQuote when order is closed or missing (404)', async () => {
+  const { cloud, controller } = setup();
+  cloud.getAlipayPurchase.mockResolvedValueOnce({ ...purchase, status: 'closed' });
+
+  await expect(controller.loadPendingPurchase('plus', 'closed-order')).resolves.toEqual({
+    status: 'quote',
+    quote,
+    flowId,
+  });
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', flowId);
+
+  cloud.getAlipayPurchase.mockRejectedValueOnce({
+    status: 404,
+    code: 'ALIPAY_PURCHASE_NOT_FOUND',
+  });
+  await expect(controller.loadPendingPurchase('plus', 'missing-order')).resolves.toEqual({
+    status: 'quote',
+    quote,
+    flowId: retryFlowId,
+  });
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', retryFlowId);
+});
+
+test('loadPendingPurchase returns paid outcome when the pending order is already paid', async () => {
+  const { cloud, controller } = setup();
+  cloud.getAlipayPurchase.mockResolvedValueOnce({ ...purchase, status: 'paid' });
+
+  await expect(controller.loadPendingPurchase('plus', 'paid-order')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'paid' },
+  });
+  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
+});

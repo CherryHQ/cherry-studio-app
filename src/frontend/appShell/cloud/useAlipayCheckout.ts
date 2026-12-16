@@ -9,7 +9,12 @@ import {
   readAlipayHttpError,
 } from './alipayCheckoutController';
 
-export type AlipayQuoteSelection = { planId: string; planTitle: string; flowId?: string };
+export type AlipayQuoteSelection = {
+  planId: string;
+  planTitle: string;
+  flowId?: string;
+  pendingPurchaseId?: string;
+};
 
 export type AlipayCheckoutView =
   | { type: 'loading' }
@@ -200,10 +205,17 @@ export function useAlipayCheckout({
   function begin(selection: AlipayQuoteSelection) {
     if (!canStart) return;
     run({ type: 'loading' }, async (signal) => {
-      const result = await createScopedController().loadQuote(selection.planId, {
-        flowId: selection.flowId,
-        signal,
-      });
+      const controller = createScopedController();
+      const result =
+        selection.pendingPurchaseId && cloud.getAlipayPurchase
+          ? await controller.loadPendingPurchase(selection.planId, selection.pendingPurchaseId, {
+              flowId: selection.flowId,
+              signal,
+            })
+          : await controller.loadQuote(selection.planId, {
+              flowId: selection.flowId,
+              signal,
+            });
       signal.throwIfAborted();
       return toQuoteOutcome(result, selection);
     });

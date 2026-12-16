@@ -2641,3 +2641,247 @@ test('opens the global subscription service agreement when resolved to the globa
     'https://cherryai.com/legal/flash/subscription-terms',
   );
 });
+
+const cnIntroOffer = {
+  currency: 'CNY',
+  first_cycle_amount_fen: 990,
+  recurring_amount_fen: 1990,
+  discounted_cycles: 1,
+  offer_version: '2026-12-cn-v1',
+};
+
+test('shows intro offer badge, first-month CTA, and renewal footnote for Android CN alipay_app', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, purchase_available: true, intro_offer: cnIntroOffer }],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · CN¥9.90 first month');
+  expect(primary.props.disabled).toBe(true);
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([en['cloud.sheet.limitedTimeOffer'], 'Then CN¥19.90/mo']),
+  );
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
+});
+
+test('shows intro offer badge, first-month CTA, and renewal footnote for Android CN alipay_web', async () => {
+  setupAlipayHost({ web: true });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/checkout',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, purchase_available: true, intro_offer: cnIntroOffer }],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · CN¥9.90 first month');
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([en['cloud.sheet.limitedTimeOffer'], 'Then CN¥19.90/mo']),
+  );
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/checkout');
+});
+
+test('resumes pending_purchase_id directly on Android CN alipay_app without quote call or consent gate', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/checkout',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  const pendingOrder = CloudAlipayPurchaseSchema.parse({
+    ...alipayPurchase,
+    purchase_id: 'pending-order-1',
+    plan_id: 'plus',
+    first_cycle_amount_fen: 990,
+    recurring_amount_fen: 1990,
+  });
+  cloud.getAlipayPurchase.mockResolvedValueOnce(pendingOrder);
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          intro_offer: cnIntroOffer,
+          pending_purchase_id: 'pending-order-1',
+        },
+      ],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
+  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
+  expect(root.findByProps({ testID: 'subscription-sheet-secondary-cta' })).toBeTruthy();
+  expect(allTextStrings(root)).toContain(en['cloud.alipay.resumeNotice']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
+
+  await act(async () => primary.props.onPress());
+  expect(cloud.getAlipayPurchase).toHaveBeenCalledWith('pending-order-1');
+  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
+  expect(allTextStrings(root)).toContain(en['cloud.alipay.resumeNotice']);
+});
+
+test('allows pending_purchase_id resume on Android CN alipay_web even when purchase_available is false', async () => {
+  setupAlipayHost({ web: true });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/resume-web',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          pending_purchase_id: 'pending-web-1',
+        },
+      ],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
+  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
+  expect(allTextStrings(root)).not.toContain(en['cloud.billing.planUnavailable']);
+
+  await act(async () => primary.props.onPress());
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/resume-web');
+});
+
+test.each([
+  { name: 'App Store', provider: 'app_store' as const, channel: 'production-ios' as const },
+  {
+    name: 'Google Play',
+    provider: 'google_play' as const,
+    channel: 'production-google-play' as const,
+  },
+])('ignores intro_offer and pending_purchase_id on $name store channels', async ({ provider }) => {
+  setupHost(provider);
+  mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: true,
+          intro_offer: cnIntroOffer,
+          pending_purchase_id: 'should-ignore',
+        },
+      ],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · 8,49 €');
+  expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
+  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeOrder']);
+});
+
+test('ignores intro_offer and pending_purchase_id on global stripe_web channel', async () => {
+  setupAlipayHost();
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: true,
+          intro_offer: cnIntroOffer,
+          pending_purchase_id: 'should-ignore-global',
+        },
+      ],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'stripe_web', provider: 'stripe', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
+  expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
+  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeOrder']);
+});

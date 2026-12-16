@@ -622,6 +622,96 @@ export function createAlipayCheckoutController({
     }
   }
 
+  async function resolveExistingPurchase<T>(
+    existing: CloudAlipayPurchase,
+    {
+      fallbackCode,
+      status,
+      requestId,
+      operation,
+      signal,
+      handleExisting,
+      retryAfterCancel: retryAfterClear,
+      onOutcome,
+    }: {
+      fallbackCode?: string;
+      status?: number;
+      requestId?: string;
+      operation: AlipayLogOperation;
+      signal?: AbortSignal;
+      handleExisting?: (existing: CloudAlipayPurchase) => Promise<T | undefined>;
+      retryAfterCancel?: (reason: 'already_closed' | 'cancelled') => Promise<T>;
+      onOutcome: (result: AlipayLaunchResult) => T;
+    },
+  ): Promise<T> {
+    const settled = await settleConflictedPurchase(existing, {
+      fallbackCode,
+      signal,
+      operation,
+    });
+    if (settled.kind === 'outcome') return onOutcome(settled.result);
+    if (settled.kind === 'retry') {
+      if (retryAfterClear) return await retryAfterClear('already_closed');
+      logAlipayFailure({
+        operation,
+        phase: 'settle_conflict',
+        reasonCode: 'retry_unavailable',
+        code: fallbackCode,
+        status,
+        requestId,
+      });
+      return onOutcome({ status: 'failed' });
+    }
+
+    const activePurchase = settled.purchase;
+    const handled = await handleExisting?.(activePurchase);
+    if (handled !== undefined) return handled;
+
+    if (activePurchase.can_cancel && cloud.cancelAlipayPurchase && retryAfterClear) {
+      let cancelled: CloudAlipayPurchase;
+      try {
+        cancelled = await cloud.cancelAlipayPurchase(activePurchase.purchase_id);
+        signal?.throwIfAborted();
+      } catch (cancelError) {
+        signal?.throwIfAborted();
+        return onOutcome(
+          await mapCaughtAlipayError(cancelError, {
+            fallbackCode,
+            operation,
+            phase: 'cancel_conflict',
+          }),
+        );
+      }
+      if (cancelled.status === 'paid') return onOutcome({ status: 'paid' });
+      if (isAlipayClosedForRetry(cancelled.status)) return await retryAfterClear('cancelled');
+      if (cancelled.recovery_pending || cancelled.reason === 'payment_verification_pending') {
+        return onOutcome(await alreadyActiveResult('payment_verification_pending'));
+      }
+      const handledCancelled = await handleExisting?.(cancelled);
+      if (handledCancelled !== undefined) return handledCancelled;
+      logAlipayFailure({
+        operation,
+        phase: 'cancel_conflict',
+        reasonCode: 'conflict_unresolved',
+        code: fallbackCode,
+        status,
+        requestId,
+        outcome: cancelled.status,
+      });
+      return onOutcome(failedResult(fallbackCode));
+    }
+    logAlipayFailure({
+      operation,
+      phase: 'cancel_conflict',
+      reasonCode: 'conflict_unresolved',
+      code: fallbackCode,
+      status,
+      requestId,
+      outcome: activePurchase.status,
+    });
+    return onOutcome(failedResult(fallbackCode));
+  }
+
   async function resolveError<T>({
     error,
     operation,
@@ -636,7 +726,7 @@ export function createAlipayCheckoutController({
     phase: AlipayLogPhase;
     signal?: AbortSignal;
     handleExisting?: (existing: CloudAlipayPurchase) => Promise<T | undefined>;
-    retryAfterCancel?: () => Promise<T>;
+    retryAfterCancel?: (reason: 'already_closed' | 'cancelled') => Promise<T>;
     onOutcome: (result: AlipayLaunchResult) => T;
   }): Promise<T> {
     const http = readAlipayHttpError(error);
@@ -662,72 +752,16 @@ export function createAlipayCheckoutController({
       }
       signal?.throwIfAborted();
 
-      const settled = await settleConflictedPurchase(existing, {
+      return resolveExistingPurchase(existing, {
         fallbackCode: http.code,
-        signal,
-        operation,
-      });
-      if (settled.kind === 'outcome') return onOutcome(settled.result);
-      if (settled.kind === 'retry') {
-        if (retryAfterClear) return await retryAfterClear();
-        logAlipayFailure({
-          operation,
-          phase: 'settle_conflict',
-          reasonCode: 'retry_unavailable',
-          code: http.code,
-          status: http.status,
-          requestId: http.requestId,
-        });
-        return onOutcome({ status: 'failed' });
-      }
-
-      const activePurchase = settled.purchase;
-      const handled = await handleExisting?.(activePurchase);
-      if (handled !== undefined) return handled;
-
-      if (activePurchase.can_cancel && cloud.cancelAlipayPurchase && retryAfterClear) {
-        let cancelled: CloudAlipayPurchase;
-        try {
-          cancelled = await cloud.cancelAlipayPurchase(activePurchase.purchase_id);
-          signal?.throwIfAborted();
-        } catch (cancelError) {
-          signal?.throwIfAborted();
-          return onOutcome(
-            await mapCaughtAlipayError(cancelError, {
-              fallbackCode: http.code,
-              operation,
-              phase: 'cancel_conflict',
-            }),
-          );
-        }
-        if (cancelled.status === 'paid') return onOutcome({ status: 'paid' });
-        if (isAlipayClosedForRetry(cancelled.status)) return await retryAfterClear();
-        if (cancelled.recovery_pending || cancelled.reason === 'payment_verification_pending') {
-          return onOutcome(await alreadyActiveResult('payment_verification_pending'));
-        }
-        const handledCancelled = await handleExisting?.(cancelled);
-        if (handledCancelled !== undefined) return handledCancelled;
-        logAlipayFailure({
-          operation,
-          phase: 'cancel_conflict',
-          reasonCode: 'conflict_unresolved',
-          code: http.code,
-          status: http.status,
-          requestId: http.requestId,
-          outcome: cancelled.status,
-        });
-        return onOutcome(failedResult(http.code));
-      }
-      logAlipayFailure({
-        operation,
-        phase: 'cancel_conflict',
-        reasonCode: 'conflict_unresolved',
-        code: http.code,
         status: http.status,
         requestId: http.requestId,
-        outcome: activePurchase.status,
+        operation,
+        signal,
+        handleExisting,
+        retryAfterCancel: retryAfterClear,
+        onOutcome,
       });
-      return onOutcome(failedResult(http.code));
     }
     logCaughtAlipayError({ error, http, operation, phase });
     return onOutcome(failedResult(http.code));
@@ -773,6 +807,54 @@ export function createAlipayCheckoutController({
         onOutcome: (result) => ({ status: 'outcome', result }),
       });
     }
+  }
+
+  async function loadPendingPurchaseAttempt(
+    planId: string,
+    purchaseId: string,
+    flowId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<AlipayLoadQuoteResult> {
+    signal?.throwIfAborted();
+    if (!cloud.getAlipayPurchase) {
+      return loadQuoteAttempt(planId, flowId, signal, true);
+    }
+    let existing: CloudAlipayPurchase;
+    try {
+      existing = await cloud.getAlipayPurchase(purchaseId);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const http = readAlipayHttpError(error);
+      if (http.status === 404) {
+        return loadQuoteAttempt(planId, flowId, signal, true);
+      }
+      return {
+        status: 'outcome',
+        result: await mapCaughtAlipayError(error, {
+          operation: 'alipay.resume',
+          phase: 'resume_purchase',
+        }),
+      };
+    }
+    signal?.throwIfAborted();
+
+    return resolveExistingPurchase(existing, {
+      fallbackCode: 'ALIPAY_PURCHASE_CONFLICT',
+      operation: 'alipay.resume',
+      signal,
+      handleExisting: async (activePurchase) =>
+        canResumePurchase(activePurchase, planId)
+          ? { status: 'resume', purchase: activePurchase, flowId }
+          : undefined,
+      retryAfterCancel: (reason) =>
+        loadQuoteAttempt(
+          planId,
+          reason === 'cancelled' ? newFlowId() : flowId,
+          signal,
+          reason === 'already_closed',
+        ),
+      onOutcome: (result) => ({ status: 'outcome', result }),
+    });
   }
 
   async function submitPurchaseAttempt(
@@ -959,6 +1041,13 @@ export function createAlipayCheckoutController({
       { flowId = newFlowId(), signal }: { flowId?: string; signal?: AbortSignal } = {},
     ): Promise<AlipayLoadQuoteResult> {
       return loadQuoteAttempt(planId, flowId, signal, true);
+    },
+    loadPendingPurchase(
+      planId: string,
+      purchaseId: string,
+      { flowId = newFlowId(), signal }: { flowId?: string; signal?: AbortSignal } = {},
+    ): Promise<AlipayLoadQuoteResult> {
+      return loadPendingPurchaseAttempt(planId, purchaseId, flowId, signal);
     },
     submitPurchase(params: {
       planId: string;
