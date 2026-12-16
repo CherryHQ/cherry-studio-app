@@ -1,7 +1,10 @@
+import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import { ArchiveList } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
+import { AgentAvatar } from '@/frontend/components/Avatar';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import type { TrashItem } from '@/shared/data/api/schemas/trash';
 
@@ -19,14 +22,28 @@ export function TrashEntryRow({
   onRestore: (item: TrashItem) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const title = item.title;
+  const title =
+    item.kind === 'session' && !item.title.trim() ? t('session.list.untitled') : item.title;
+  const metaParts: string[] = [];
+  if (item.kind === 'session') {
+    metaParts.push(item.subtitle?.trim() || t('trash.kind.session'));
+  } else if (item.kind === 'agent') {
+    metaParts.push(
+      item.sessionCount && item.sessionCount > 0
+        ? t('trash.agentSessions', { count: item.sessionCount })
+        : t('trash.kind.agent'),
+    );
+  }
+  metaParts.push(daysLeft);
+  const meta = metaParts.join(' · ');
+
   return (
     <ArchiveList.Item
       testID={`trash-entry-${item.kind}-${item.id}`}
       title={title}
-      description={daysLeft}
+      description={meta}
       disabled={isPending}
-      preview={<TrashThumbnail item={item} />}
+      preview={<TrashLeading item={item} title={title} />}
       actions={[
         {
           id: 'restore',
@@ -44,6 +61,25 @@ export function TrashEntryRow({
       ]}
     />
   );
+}
+
+function TrashLeading({ item, title }: { item: TrashItem; title: string }) {
+  if (item.kind === 'agent') {
+    return (
+      <ArchiveList.Preview>
+        <AgentAvatar
+          avatar={item.avatar}
+          name={title}
+          size={avatarMetrics.featured}
+          uri={item.avatarUri}
+        />
+      </ArchiveList.Preview>
+    );
+  }
+  if (item.kind === 'session') {
+    return <ArchiveList.Thumbnail icon={MessageSquareTextIcon} />;
+  }
+  return <TrashThumbnail item={item} />;
 }
 
 function TrashThumbnail({ item }: { item: TrashItem }) {

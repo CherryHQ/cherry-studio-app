@@ -1,9 +1,11 @@
 import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
+import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
 
 import { ProviderRequestUrl } from '../../../components/ProviderRequestUrl';
@@ -26,6 +28,7 @@ export function ProviderModelSyncTask({
   isConfiguredModelsLoading,
 }: ProviderModelTaskProps & { hasConfiguredModels: boolean; isConfiguredModelsLoading: boolean }) {
   const { t } = useTranslation();
+  const [searchText, setSearchText] = useState('');
   const confirmRemoval = useConfirmModelSyncRemoval();
   const modelListUrl =
     provider.presetProviderId == null &&
@@ -76,7 +79,10 @@ export function ProviderModelSyncTask({
         { count: selectedIds.size },
       );
   async function applySyncSelection() {
-    if (await applySelection()) await completeAfterSave();
+    if (await applySelection()) {
+      setSearchText('');
+      await completeAfterSave();
+    }
   }
   function handleSyncSubmit() {
     if (selectedIds.size === 0 || isApplying || isEnabling) return;
@@ -101,6 +107,8 @@ export function ProviderModelSyncTask({
           },
         ];
 
+  const showSetupCompletion = hasSavedModels && shouldEnableProvider;
+
   return (
     <>
       <RouteHeader
@@ -108,6 +116,14 @@ export function ProviderModelSyncTask({
         rightActions={rightActions}
         title={t('settings.provider.models.syncTitle')}
       />
+      {showSetupCompletion ? null : (
+        <InlineSearch
+          hideNavigationBar={false}
+          onChangeText={setSearchText}
+          placeholder={t('modelPicker.searchPlaceholder')}
+          value={searchText}
+        />
+      )}
       <ContentStack size="fill">
         {modelListUrl && !hasSavedModels ? (
           <StateRegion spacing="progress" gap="compact">
@@ -120,7 +136,7 @@ export function ProviderModelSyncTask({
             </Typography.Caption>
           </StateRegion>
         ) : null}
-        {hasSavedModels && shouldEnableProvider ? (
+        {showSetupCompletion ? (
           <ProviderModelSetupCompletion
             isEnabling={isEnabling}
             onComplete={completeFlow}
@@ -132,6 +148,7 @@ export function ProviderModelSyncTask({
             isApplying={isApplying}
             preview={preview}
             provider={provider}
+            searchText={searchText}
             selectedIds={selectedIds}
             toggleAll={toggleAllSyncModels}
             toggleModel={toggleSyncModel}

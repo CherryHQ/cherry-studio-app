@@ -88,8 +88,6 @@ const itemDensityStyles: Record<SectionItemDensity, string> = {
 };
 
 function SectionItem({
-  accessibilityActions,
-  accessibilityHint,
   accessibilityLabel,
   accessibilityRole,
   accessibilityState,
@@ -103,7 +101,6 @@ function SectionItem({
   leading,
   locked,
   marksItself = false,
-  onAccessibilityAction,
   onPress,
   onPressIn,
   onPressOut,
@@ -111,6 +108,7 @@ function SectionItem({
   showChevron,
   testID,
   trailing,
+  ...accessibilityProps
 }: InternalSectionItemProps) {
   // A scope locks only rows that edit something; rows without a press action just show a value.
   const isLocked = useLocked(locked) && (locked === true || onPress !== undefined);
@@ -168,7 +166,11 @@ function SectionItem({
 
   if (isLocked) {
     return (
-      <LockedTrigger accessibilityLabel={resolvedAccessibilityLabel} testID={testID}>
+      <LockedTrigger
+        accessibilityLabel={resolvedAccessibilityLabel}
+        accessibilityValue={accessibilityProps.accessibilityValue}
+        testID={testID}
+      >
         <View className={rowClassName}>{content}</View>
       </LockedTrigger>
     );
@@ -177,14 +179,12 @@ function SectionItem({
   if (onPress) {
     return (
       <Pressable
-        accessibilityActions={accessibilityActions}
-        accessibilityHint={accessibilityHint}
+        {...accessibilityProps}
         accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={resolvedAccessibilityState}
-        className={cn(rowClassName, 'active:bg-foreground/5')}
+        className={cn(rowClassName, 'active:bg-secondary')}
         disabled={disabled}
-        onAccessibilityAction={onAccessibilityAction}
         onPress={onPress}
         onPressIn={(event) => {
           onPressedChange?.(true);
@@ -203,7 +203,8 @@ function SectionItem({
 
   return (
     <View
-      accessibilityHint={accessibilityHint}
+      accessible={accessibilityProps.accessibilityValue ? true : undefined}
+      {...accessibilityProps}
       accessibilityLabel={resolvedAccessibilityLabel}
       accessibilityRole={accessibilityRole}
       accessibilityState={resolvedAccessibilityState}
@@ -276,6 +277,12 @@ function SectionSelectItem({
   return (
     <SectionItem
       {...props}
+      accessibilityValue={
+        props.accessibilityValue ??
+        (typeof value === 'string' || typeof value === 'number'
+          ? { text: String(value) }
+          : undefined)
+      }
       locked={isLocked}
       onPressedChange={onPressedChange}
       showChevron={false}
@@ -372,6 +379,7 @@ function SectionRoot({
   className,
   contentClassName,
   padded,
+  separators = true,
   footer,
   title,
   variant = 'grouped',
@@ -388,6 +396,7 @@ function SectionRoot({
   const hasLeading = rows.some(hasLeadingContent);
   // Inside a locked group the group's card holds every section, so a section adds only its rows.
   const nested = useIsInLockedGroup();
+  const showSeparators = variant === 'grouped' && separators && !padded;
 
   return (
     <View className={cn(nested ? 'pt-1' : 'gap-1', className)} {...viewProps}>
@@ -402,9 +411,8 @@ function SectionRoot({
             ? 'bg-transparent'
             : variant === 'grouped'
               ? 'overflow-hidden rounded-2xl bg-card'
-              : variant === 'card'
-                ? 'overflow-hidden rounded-2xl bg-card py-1'
-                : 'bg-transparent',
+              : 'bg-transparent',
+          !nested && variant === 'grouped' && !separators && !padded && 'py-1',
           padded && 'p-4',
           contentClassName,
         )}
@@ -415,7 +423,7 @@ function SectionRoot({
 
           return (
             <Fragment key={key}>
-              {variant === 'grouped' && index > 0 ? (
+              {showSeparators && index > 0 ? (
                 <SectionSeparator
                   hidden={pressedIndex === index || pressedIndex === index - 1}
                   inset={hasLeading ? 'leading' : 'content'}
@@ -502,7 +510,7 @@ function Note({ children, caption }: { children: ReactNode; caption?: boolean })
 }
 
 function Callout({ children }: { children: ReactNode }) {
-  return <View className="gap-3 rounded-2xl bg-secondary p-5">{children}</View>;
+  return <View className="gap-3 rounded-2xl border-continuous bg-secondary p-5">{children}</View>;
 }
 
 function LeadingImage({ source }: Pick<ImageProps, 'source'>) {

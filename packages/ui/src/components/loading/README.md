@@ -8,11 +8,9 @@ and text still.
 ## Spinner
 
 The shared `Spinner` contract keeps sizes (16/24/32 points), semantic or explicit colors, and
-caller-supplied accessibility labels. Its private Android adapter uses native indeterminate
-progress. Reanimated-driven rotation repeatedly triggered Fabric commit exhaustion during remote
-history loading on Android; native progress avoids per-frame ShadowTree commits. Reduced Motion
-uses a static indicator. iOS and the tooling/web fallback retain the existing HeroUI rendering.
-Platform selection stays inside CherryUI; local and remote screens use the same public component.
+caller-supplied accessibility labels. `SpinnerControl` renders the platform native
+`ActivityIndicator` across iOS and Android without per-frame ShadowTree commits, and Reduced Motion
+switches to a static indicator. Local and remote screens use the same public component.
 
 Use `color="foreground"` for an activity glyph taking the place of a toolbar icon. The token
 subscription only mounts with this variant.

@@ -1,13 +1,12 @@
 import type {
   PhoneControlActionRequest,
+  PhoneControlObservation,
   PhoneControlSensitiveActionKind,
   PhoneControlTakeoverReason,
   PhoneControlTransactionContext,
   PhoneControlUiTreeNode,
 } from '@/shared/contracts/phoneControl';
 import type { ActionRisk } from '@/shared/utils/actionRiskPolicy';
-
-import type { PhoneControlObservation } from './PhoneControlDriver';
 
 const BENIGN_CONTROL =
   /^(?:(?:tap|press|click|open) (?:on )?(?:the )?)?(?:(?:button|btn) )?(?:submit (?:the |a )?(?:search|query)|search submit|提交(?:搜索|查询))(?: (?:button|btn))?[.!]?$/i;

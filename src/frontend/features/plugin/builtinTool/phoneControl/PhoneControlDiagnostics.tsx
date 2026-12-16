@@ -1,4 +1,11 @@
-import { Button, DisclosureChevron, Section, Typography } from '@cherrystudio/ui/components';
+import {
+  Button,
+  DisclosureChevron,
+  Section,
+  type SectionItemPressProps,
+  type SectionItemProps,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,12 +17,41 @@ import {
 
 import type { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
+type Diagnostic = ReturnType<typeof usePhoneControlSelfCheck>;
+
+export function PhoneControlCheckItem({
+  check,
+  ready,
+  ...props
+}: SectionItemPressProps &
+  Pick<SectionItemProps, 'accessibilityHint' | 'density' | 'description' | 'onPress' | 'testID'> & {
+    check: Diagnostic;
+    label: string;
+    ready: boolean | null | undefined;
+  }) {
+  const { t } = useTranslation();
+  const status = check.isChecking
+    ? t('phoneControl.selfCheck.checking')
+    : check.failed || ready == null
+      ? t('phoneControl.selfCheck.unchecked')
+      : t(ready ? 'phoneControl.selfCheck.ready' : 'phoneControl.selfCheck.missing');
+
+  return (
+    <Section.Item
+      {...props}
+      accessibilityValue={{ text: status }}
+      trailing={<Typography.Description>{status}</Typography.Description>}
+    />
+  );
+}
+PhoneControlCheckItem.sectionItem = true as const;
+
 export function PhoneControlDiagnostics({
   selfCheck,
   check,
 }: {
   selfCheck: SelfCheck | null;
-  check: ReturnType<typeof usePhoneControlSelfCheck>;
+  check: Diagnostic;
 }) {
   const { t } = useTranslation();
   const { failed, isChecking, refresh } = check;
@@ -67,11 +103,6 @@ export function PhoneControlDiagnostics({
       ready: selfCheck?.canCaptureScreen,
     },
   ];
-  const statusLabel = (ready: boolean | null | undefined) => {
-    if (isChecking) return t('phoneControl.selfCheck.checking');
-    if (failed || ready == null) return t('phoneControl.selfCheck.unchecked');
-    return ready ? t('phoneControl.selfCheck.ready') : t('phoneControl.selfCheck.missing');
-  };
 
   return (
     <Section variant="plain">
@@ -92,11 +123,12 @@ export function PhoneControlDiagnostics({
             </PageContainer>
           ) : null}
           {rows.map(({ id, label, ready }) => (
-            <Section.Item
+            <PhoneControlCheckItem
+              check={check}
               density="compact"
               key={id}
               label={label}
-              trailing={<Typography.Description>{statusLabel(ready)}</Typography.Description>}
+              ready={ready}
             />
           ))}
           <Section.Fields>

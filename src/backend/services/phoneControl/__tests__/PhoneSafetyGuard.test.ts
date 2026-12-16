@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 
 import type {
   PhoneControlActionRequest,
+  PhoneControlObservation,
   PhoneControlSensitiveActionKind,
   PhoneControlTakeoverReason,
   PhoneControlUiTreeNode,
 } from '@/shared/contracts/phoneControl';
 
-import type { PhoneControlObservation } from '../PhoneControlDriver';
 import {
   actionTargets,
   classifyPhoneAction,

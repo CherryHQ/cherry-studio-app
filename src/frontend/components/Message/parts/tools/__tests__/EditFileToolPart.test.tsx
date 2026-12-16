@@ -57,6 +57,18 @@ describe('EditFileToolPart', () => {
     });
   });
 
+  it.each([
+    ['copy_created', 'chat.builtinTool.file.copyCreated'],
+    ['version_created', 'chat.builtinTool.file.versionCreated'],
+    ['draft_updated', 'chat.builtinTool.file.edited'],
+  ])('shows the confirmed save effect %s', (effect, key) => {
+    const renderer = render(
+      toolPart({ output: { status: 'edited', filename: 'notes.md', replacements: 1, effect } }),
+    );
+    expect(renderer.root.findByProps({ testID: 'edit-file-tool-part' }).props.statusText).toBe(key);
+    expect(renderer.root.findByType('ValueSection').props.title).toBe(key);
+  });
+
   it('surfaces a repairable edit rejection', () => {
     const renderer = render(
       toolPart({ output: { status: 'error', message: 'old_string was not found.' } }),

@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import ts from 'typescript';
+import { type Expression, parseSync, Visitor } from 'oxc-parser';
 
 import { packageRoot } from './css-contract';
 
@@ -129,24 +129,38 @@ async function syncDirectory(
   }
 }
 
-function extractInitializer(source: string, variableName: string): string {
-  const sourceFile = ts.createSourceFile(
-    'registry.ts',
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+function staticStringValue(node: Expression | null | undefined): string | undefined {
+  if (!node) return undefined;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? undefined;
+  }
+  return undefined;
+}
 
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
+function parseStrict(sourcePath: string, source: string) {
+  const result = parseSync(sourcePath, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`[design-sync] failed to parse ${sourcePath}: ${details}`);
+  }
+  return result.program;
+}
+
+function extractInitializer(source: string, variableName: string): string {
+  const program = parseStrict('registry.ts', source);
+
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+    if (!declaration || declaration.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
       if (
-        ts.isIdentifier(declaration.name) &&
-        declaration.name.text === variableName &&
-        declaration.initializer
+        declarator.id.type === 'Identifier' &&
+        declarator.id.name === variableName &&
+        declarator.init
       ) {
-        return declaration.initializer.getText(sourceFile);
+        return source.slice(declarator.init.start, declarator.init.end);
       }
     }
   }
@@ -173,31 +187,31 @@ export const PROVIDER_ID_ALIASES: Readonly<Record<string, string>> = ${aliases};
 }
 
 function extractJoinedDataUri(source: string, sourcePath: string): string {
-  const sourceFile = ts.createSourceFile(
-    sourcePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const program = parseStrict(sourcePath, source);
 
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const initializer = declaration.initializer;
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+    if (!declaration || declaration.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
+      const initializer = declarator.init;
       if (
         !initializer ||
-        !ts.isCallExpression(initializer) ||
-        !ts.isPropertyAccessExpression(initializer.expression) ||
-        initializer.expression.name.text !== 'join' ||
-        !ts.isArrayLiteralExpression(initializer.expression.expression)
+        initializer.type !== 'CallExpression' ||
+        initializer.callee.type !== 'MemberExpression' ||
+        initializer.callee.computed ||
+        initializer.callee.property.type !== 'Identifier' ||
+        initializer.callee.property.name !== 'join' ||
+        initializer.callee.object.type !== 'ArrayExpression'
       ) {
         continue;
       }
 
-      const parts = initializer.expression.expression.elements;
-      if (!parts.every(ts.isStringLiteralLike)) continue;
-      const value = parts.map((part) => (ts.isStringLiteralLike(part) ? part.text : '')).join('');
+      const parts = initializer.callee.object.elements.map((element) =>
+        element && element.type !== 'SpreadElement' ? staticStringValue(element) : undefined,
+      );
+      if (parts.some((part) => part === undefined)) continue;
+      const value = parts.join('');
       if (value.startsWith('data:image/png;base64,')) return value;
     }
   }
@@ -206,40 +220,33 @@ function extractJoinedDataUri(source: string, sourcePath: string): string {
 }
 
 function assertRadeonCloudVisualContract(source: string, sourcePath: string): void {
-  const sourceFile = ts.createSourceFile(
-    sourcePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const program = parseStrict(sourcePath, source);
   const tags = new Map<string, Map<string, string>>();
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isJsxSelfClosingElement(node) || ts.isJsxElement(node)) {
-      const opening = ts.isJsxElement(node) ? node.openingElement : node;
-      const tagName = opening.tagName.getText(sourceFile);
-      if (tagName === 'svg' || tagName === 'rect' || tagName === 'image') {
-        const attributes = new Map<string, string>();
-        for (const property of opening.attributes.properties) {
-          if (!ts.isJsxAttribute(property) || !property.initializer) continue;
-          const name = property.name.getText(sourceFile);
-          if (ts.isStringLiteral(property.initializer)) {
-            attributes.set(name, property.initializer.text);
-            continue;
-          }
-          if (!ts.isJsxExpression(property.initializer)) continue;
-          const expression = property.initializer.expression;
-          if (expression && (ts.isNumericLiteral(expression) || ts.isStringLiteral(expression))) {
-            attributes.set(name, expression.text);
-          }
+  new Visitor({
+    JSXOpeningElement(opening) {
+      const tagName = source.slice(opening.name.start, opening.name.end);
+      if (tagName !== 'svg' && tagName !== 'rect' && tagName !== 'image') return;
+      const attributes = new Map<string, string>();
+      for (const property of opening.attributes) {
+        if (property.type !== 'JSXAttribute' || !property.value) continue;
+        const name = source.slice(property.name.start, property.name.end);
+        if (property.value.type === 'Literal' && typeof property.value.value === 'string') {
+          attributes.set(name, property.value.value);
+          continue;
         }
-        tags.set(tagName, attributes);
+        if (property.value.type !== 'JSXExpressionContainer') continue;
+        const expression = property.value.expression;
+        if (
+          expression.type === 'Literal' &&
+          (typeof expression.value === 'number' || typeof expression.value === 'string')
+        ) {
+          attributes.set(name, String(expression.value));
+        }
       }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+      tags.set(tagName, attributes);
+    },
+  }).visit(program);
 
   const expected = {
     image: { height: '22', preserveAspectRatio: 'xMidYMid meet', width: '92', x: '14', y: '49' },

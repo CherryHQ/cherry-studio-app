@@ -7,7 +7,7 @@ import { Image } from '../image';
 const PREVIEW_WIDTH = 288;
 const PREVIEW_HEIGHT = 208;
 
-export type GestureTargetPoint = {
+type GestureTargetPoint = {
   x: number;
   y: number;
   displayWidth: number;
@@ -17,7 +17,6 @@ export type GestureTargetPoint = {
 export type GestureTargetPreviewProps = {
   accessibilityLabel: string;
   screenshotBase64: string;
-  aspectRatio?: number;
   start?: GestureTargetPoint;
   end?: GestureTargetPoint;
 };
@@ -25,11 +24,10 @@ export type GestureTargetPreviewProps = {
 export function GestureTargetPreview({
   accessibilityLabel,
   screenshotBase64,
-  aspectRatio,
   start,
   end,
 }: GestureTargetPreviewProps) {
-  const ratio = aspectRatio ?? (start && start.displayWidth / start.displayHeight);
+  const ratio = start && start.displayWidth / start.displayHeight;
   return (
     <View className="items-center rounded-lg border border-border bg-secondary p-3">
       <View
@@ -72,7 +70,12 @@ function GestureTarget({ start, end }: { start: GestureTargetPoint; end?: Gestur
     />
   );
   return (
-    <View className="absolute inset-0" pointerEvents="none">
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="absolute inset-0"
+      pointerEvents="none"
+    >
       <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
         {end ? (
           <>

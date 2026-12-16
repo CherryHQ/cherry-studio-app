@@ -285,7 +285,7 @@ test('scopes direct replies to the current pairing session and releases the broa
     /pairingRetryIntent\(context\)[\s\S]*?PendingIntent.getActivity[\s\S]*?FLAG_IMMUTABLE[\s\S]*?phone_control_pairing_retry[\s\S]*?setContentIntent\(retry\)[\s\S]*?notify\(READY_ID/,
   );
   expect(bridge).toMatch(
-    /Intent.ACTION_VIEW[\s\S]*?\/plugins\/tools\/phone-control\?pairing=retry[\s\S]*?setComponent\(launch.component\)/,
+    /Intent.ACTION_VIEW[\s\S]*?\/tools\/phone-control\?pairing=retry[\s\S]*?setComponent\(launch.component\)/,
   );
   const keys = [
     ...new Set(

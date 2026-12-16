@@ -39,8 +39,8 @@ export function SelectionActions({
         disabled={blocked || Boolean(toggleDisabled)}
         loading={selectingAll}
         onPress={onToggleAll}
-        variant="tonal"
-        size="footer"
+        variant="secondary"
+        size="lg"
         shape="pill"
       >
         {toggleLabel}
@@ -50,7 +50,7 @@ export function SelectionActions({
           disabled={disabled || blocked}
           loading={applying}
           onPress={onConfirm}
-          size="footer"
+          size="lg"
           shape="pill"
         >
           {confirmLabel}

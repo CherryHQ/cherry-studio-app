@@ -1,3 +1,13 @@
+export { Accordion } from './accordion';
+export type {
+  AccordionContentProps,
+  AccordionItemProps,
+  AccordionMultipleProps,
+  AccordionProps,
+  AccordionSingleProps,
+  AccordionTriggerProps,
+  AccordionVariant,
+} from './accordion';
 export { Alert, useAlert } from './alert';
 export type {
   AlertConfirmOptions,
@@ -13,6 +23,7 @@ export type {
 export { AnchoredDrawer } from './anchored-drawer';
 export type { AnchoredDrawerProps } from './anchored-drawer';
 export { Avatar } from './avatar';
+export { AvatarMirror, type AvatarMirrorContentKind, type AvatarMirrorProps } from './avatar';
 export type {
   AvatarBadgePlacement,
   AvatarBadgeProps,
@@ -24,6 +35,7 @@ export type {
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
 export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
+export { LineChart, type LineChartProps } from './line-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
@@ -46,8 +58,19 @@ export type {
   ButtonProps,
   ButtonShape,
   ButtonSize,
+  ButtonStatusLabels,
+  ButtonStatusProps,
+  ButtonStatusValue,
   ButtonVariant,
 } from './button';
+export { ButtonGroup } from './button-group';
+export type {
+  ButtonGroupItemProps,
+  ButtonGroupProps,
+  ButtonGroupSeparatorProps,
+  ButtonGroupShape,
+  ButtonGroupSize,
+} from './button-group';
 export { PageAction } from './button/page-action';
 export type { PageActionProps } from './button/page-action';
 export { CardStack } from './card-stack';
@@ -64,7 +87,7 @@ export type {
   CatalogPreviewProps,
 } from './catalog/catalog';
 export { Chip } from './chip';
-export type { ChipLabelProps, ChipRemovableProps, ChipSelectableProps, ChipTagProps } from './chip';
+export type { ChipLabelProps, ChipSelectableProps } from './chip';
 export {
   COMPOSER_MAX_TEXT_HEIGHT,
   Composer,
@@ -154,7 +177,7 @@ export type { ImageProps, ImageSource } from './image';
 export { ImageEditor } from './image-editor';
 export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
 export { GestureTargetPreview } from './gesture-target-preview';
-export type { GestureTargetPoint, GestureTargetPreviewProps } from './gesture-target-preview';
+export type { GestureTargetPreviewProps } from './gesture-target-preview';
 export { ImagePreviewToolbar } from './image-preview-toolbar';
 export { AnchoredInfoPopover, InfoPopover } from './info-popover';
 export type { InfoPopoverAnchor, InfoPopoverProps } from './info-popover';
@@ -187,6 +210,7 @@ export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
 export type {
   CodeBlockProps,
+  MarkdownAccessibilityLabels,
   MarkdownBlockRenderer,
   MarkdownSelectionAction,
   MarkdownTextProps,
@@ -244,11 +268,16 @@ export type {
 } from './option-picker-bottom-sheet';
 export { OverlayNavigationProvider, Portal, useOverlayNavigation } from './portal';
 export type { PortalProps } from './portal';
-export { ProgressiveBlur } from './progressive-blur';
+export { ProgressiveBlur, useProgressiveBlurRescan } from './progressive-blur';
 export type {
-  ProgressiveBlurBand,
   ProgressiveBlurEdge,
+  ProgressiveBlurEdgeContainerProps,
+  ProgressiveBlurEffectStyle,
   ProgressiveBlurProps,
+  ProgressiveBlurScopeProps,
+  ProgressiveBlurSurface,
+  ProgressiveBlurTargetProps,
+  ProgressiveBlurTintStrength,
 } from './progressive-blur';
 export { RadioGroup } from './radio-group';
 export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';
@@ -257,7 +286,7 @@ export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';
 export type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface';
 export { SearchField } from './search-field';
-export type { SearchFieldProps } from './search-field';
+export type { SearchFieldProps, SearchFieldVariant } from './search-field';
 export { ScrollInteractionBoundary } from './scroll-interaction';
 export type {
   ScrollInteractionBoundaryProps,
@@ -300,7 +329,7 @@ export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid/short
 export { Skeleton } from './skeleton';
 export type { SkeletonAnimation, SkeletonAnimationContextValue, SkeletonProps } from './skeleton';
 export { SlideToConfirm } from './slide-to-confirm';
-export type { SlideToConfirmProps } from './slide-to-confirm';
+export type { SlideToConfirmProps, SlideToConfirmState } from './slide-to-confirm';
 export { Stepper } from './slider/stepper';
 export type { StepperProps } from './slider/stepper';
 export { Slider } from './slider';
@@ -338,7 +367,7 @@ export type {
 export { Switch } from './switch';
 export type { SwitchProps, SwitchSize } from './switch';
 export { Tabs } from './tabs';
-export type { TabsItem, TabsItemState, TabsLayout, TabsProps } from './tabs';
+export type { TabsItem, TabsItemState, TabsLayout, TabsProps, TabsVariant } from './tabs';
 export { TactilePressable, useTactilePress, useTactilePressScale } from './tactile-pressable';
 export type { TactilePressableProps } from './tactile-pressable';
 export { TextAnimation } from './text-animation';
@@ -398,9 +427,20 @@ export { BrandAvatar } from './avatar/brand-avatar';
 export type { BrandAvatarProps, BrandTileProps } from './avatar/brand-avatar';
 export { IdentityAvatar } from './avatar/identity-avatar';
 export type { IdentityAvatarProps } from './avatar/identity-avatar';
+export { CherryIpAvatar } from './avatar/cherry-ip-avatar';
+export type { CherryIpAvatarProps } from './avatar/cherry-ip-avatar';
+export { AvatarPresetPickerSheet } from './avatar/avatar-preset-picker-sheet';
+export type {
+  AvatarPresetColorOption,
+  AvatarPresetOutfitOption,
+  AvatarPresetPickerSheetProps,
+} from './avatar/avatar-preset-picker-sheet';
 export { AvatarRing } from './avatar/avatar-ring';
 export type { AvatarRingProps } from './avatar/avatar-ring';
 export { SelectionExcerpt } from './selection-excerpt';
+export { ConversationPreview } from './conversation-preview';
+export type { ConversationPreviewProps } from './conversation-preview';
+export { SidebarPreview, type SidebarPreviewProps } from './sidebar-preview';
 export { ThemeChoices } from './theme-choices';
 export type { ThemeChoicesProps } from './theme-choices';
 export { ToolbarLabel } from './typography/toolbar-label';
@@ -451,10 +491,7 @@ export { TurnDirectory } from './turn-directory/turn-directory';
 export type { TurnDirectoryProps } from './turn-directory/turn-directory';
 export { useTurnDirectory } from './turn-directory/use-turn-directory';
 export { FloatingPreviewDock } from './floating-preview-dock';
-export type {
-  FloatingPreviewDockProps,
-  FloatingPreviewDockThumbnail,
-} from './floating-preview-dock';
+export type { FloatingPreviewDockProps } from './floating-preview-dock';
 export { DockedPanel } from './docked-panel/docked-panel';
 export type { DockedPanelProps } from './docked-panel/docked-panel';
 export { useDockedPanel } from './docked-panel/use-docked-panel';
@@ -554,6 +591,15 @@ export { SignInPage } from './first-use/sign-in-page';
 export type { SignInPageProps } from './first-use/sign-in-page';
 export { ProgressPage } from './progress/progress-page';
 export type { ProgressPageProps } from './progress/progress-page';
+export { AgentCreation } from './agent-creation';
+export type {
+  AgentCreateEntryProps,
+  AgentCreateResultProps,
+  AgentCreateSummaryRow,
+  AgentCreateWorkingProps,
+  AgentCreationHeroProps,
+  AgentCreationHeroVariant,
+} from './agent-creation';
 export { NavigationFrame } from './navigation-dock/frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {

@@ -626,7 +626,7 @@ describe('test build configuration and test-build.yml invariants', () => {
       env: { REPORTING_ENABLED: 'false' },
       android: {
         channel: 'test-apk',
-        env: { APK_UPDATES_ENABLED: 'false' },
+        env: { APK_UPDATES_ENABLED: 'false', PHONE_CONTROL_APK_ENABLED: 'true' },
       },
       ios: {
         channel: 'test-ios',
@@ -638,7 +638,7 @@ describe('test build configuration and test-build.yml invariants', () => {
       env: { REPORTING_ENABLED: 'false' },
       android: {
         channel: 'test-google-play',
-        env: { APK_UPDATES_ENABLED: 'false' },
+        env: { APK_UPDATES_ENABLED: 'false', PHONE_CONTROL_APK_ENABLED: 'false' },
       },
       ios: {
         channel: 'test-ios',

@@ -45,7 +45,7 @@ export function TreeList<T>({
 }
 
 function Separator() {
-  return <View className="h-px bg-border" />;
+  return <View className="h-px bg-border-subtle" />;
 }
 
 export function CollectionList<T>({
@@ -63,10 +63,13 @@ export function CollectionList<T>({
   return (
     <LegendList
       {...props}
+      alwaysBounceVertical={false}
       contentContainerStyle={contentContainerStyle}
       contentInsetAdjustmentBehavior="never"
       estimatedItemSize={rowEstimates.attachments}
       ItemSeparatorComponent={Separator}
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
       maintainVisibleContentPosition={false}
       onEndReachedThreshold={0.7}
       recycleItems

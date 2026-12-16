@@ -1,5 +1,3 @@
-import { PermissionsAndroid, Platform } from 'react-native';
-
 import {
   isHelperConnected,
   type PhoneControlModule,
@@ -24,20 +22,9 @@ export async function openGuidedPairingSettings(
     'startGuidedPairing' | 'stopGuidedPairing' | 'openWirelessDebuggingSettings'
   >,
   isCurrent: () => boolean,
+  requestNotifications: () => Promise<boolean>,
 ) {
-  let notificationsAllowed = true;
-  if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
-    const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-    try {
-      notificationsAllowed = await PermissionsAndroid.check(permission);
-      if (!notificationsAllowed && isCurrent()) {
-        notificationsAllowed =
-          (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
-      }
-    } catch {
-      notificationsAllowed = false;
-    }
-  }
+  const notificationsAllowed = await requestNotifications().catch(() => false);
   if (!isCurrent()) return;
   // Post the reply notification before Android backgrounds Cherry to show Settings.
   const started = await phone.startGuidedPairing?.().catch(() => false);

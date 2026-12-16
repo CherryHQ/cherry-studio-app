@@ -18,11 +18,6 @@ jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ borderRadius: 32 }),
 }));
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 describe('MenuSurface', () => {
   let renderer: ReactTestRenderer | undefined;
 
@@ -46,8 +41,22 @@ describe('MenuSurface', () => {
     expect(classes).toContain('bg-popover');
     expect(classes).not.toContain('dark:bg-secondary');
     expect(surfaceFrame.props.fallbackOverlayClassName).toBe('dark:bg-secondary');
+    expect(surfaceFrame.props.tintClassName).toBeUndefined();
     expect(surfaceFrame.props.tintColor).toBeUndefined();
     expect(surfaceFrame.props.cornerRadius).toBe(32);
+  });
+
+  it('forwards optional tintClassName to SurfaceFrame', () => {
+    act(() => {
+      renderer = create(
+        <MenuSurface tintClassName="bg-popover">
+          <Text>Item</Text>
+        </MenuSurface>,
+      );
+    });
+
+    const surfaceFrame = renderer!.root.findByProps({ testID: 'surface-frame' });
+    expect(surfaceFrame.props.tintClassName).toBe('bg-popover');
   });
 
   it('renders without SurfaceFrame when not elevated', () => {

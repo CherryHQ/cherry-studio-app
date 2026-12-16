@@ -39,14 +39,6 @@ jest.mock('../../loading/spinner', () => {
   };
 });
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ color: '#ffffff' }),
 }));
@@ -118,7 +110,7 @@ describe('ContentState', () => {
     expect(buttonViews).toHaveLength(2);
     expect(pressables).toHaveLength(2);
     expect(buttonViews[0]?.props.className).toContain('bg-foreground');
-    expect(buttonViews[1]?.props.className).toContain('bg-field');
+    expect(buttonViews[1]?.props.className).toContain('bg-secondary');
 
     act(() => pressables[0]?.props.onPress());
     act(() => pressables[1]?.props.onPress());
@@ -217,7 +209,7 @@ describe('ContentState', () => {
       .find((node) => typeof node.type === 'string');
 
     expect(button.props.className).toContain('rounded-xl');
-    expect(button.props.className).toContain('px-3 py-2');
+    expect(button.props.className).toContain('px-3.5 py-2');
     expect(title?.props.className).toContain('text-base');
   });
 

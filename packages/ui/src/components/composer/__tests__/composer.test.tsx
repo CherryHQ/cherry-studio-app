@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { TextInputWrapper } from 'expo-paste-input';
 import { createRef, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
@@ -8,11 +9,16 @@ import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { pressMotion, spring } from '../../../motion';
+import { duration, easing, pressMotion, spring } from '../../../motion';
 import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
+import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 
+jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
+  BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
+    jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
+}));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 
 let mockReducedMotion = false;
@@ -195,6 +201,39 @@ describe('Composer', () => {
       }
     },
   );
+
+  it('removes and restores the mounted recording cancel transitions with Reduce Motion', () => {
+    const cancel = () => <RecordingControl.Cancel label="Cancel" onCancel={jest.fn()} />;
+    act(() => {
+      renderer = create(cancel());
+    });
+    const container = renderer!.root.findByType(View);
+    expect(container.props.entering).toBeDefined();
+    expect(container.props.exiting).toBeDefined();
+
+    mockReducedMotion = true;
+    act(() => renderer!.update(cancel()));
+    expect(container.props.entering).toBeUndefined();
+    expect(container.props.exiting).toBeUndefined();
+
+    mockReducedMotion = false;
+    act(() => renderer!.update(cancel()));
+    for (const [transition, opacity, scale] of [
+      [container.props.entering, 1, 1],
+      [container.props.exiting, 0, 0.9],
+    ] as const) {
+      expect(transition().animations).toEqual({ opacity, transform: [{ scale }] });
+      expect(withTiming).toHaveBeenLastCalledWith(opacity, {
+        duration: duration.fast,
+        easing: easing.settle,
+        reduceMotion: ReduceMotion.Never,
+      });
+      expect(withSpring).toHaveBeenLastCalledWith(scale, {
+        ...spring.morph,
+        reduceMotion: ReduceMotion.Never,
+      });
+    }
+  });
 
   it.each([
     ['Action', false, false, pressMotion.scale],
@@ -617,5 +656,225 @@ describe('Composer', () => {
     expect(
       contrast(parseL(darkBlock, '--gray-100'), parseL(darkBlock, '--gray-900')),
     ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  const findFocusArea = (tree: ReactTestRenderer, testID = 'composer-field-focus-area') =>
+    tree.root
+      .findAllByType('NativeBackgroundPress' as never)
+      .find((node) => node.props.testID === testID)!;
+
+  const readOverlayStyle = (tree: ReactTestRenderer, testID = 'composer-field-focus-area') => {
+    const overlay = findFocusArea(tree, testID).parent!.parent!.parent!;
+    return StyleSheet.flatten(overlay.props.style);
+  };
+
+  it('focuses an external-ref Composer.Input from unused field space without re-focusing while already focused', () => {
+    const inputRef = createRef<ComposerInputHandle>();
+    const onFocus = jest.fn();
+    const onBlur = jest.fn();
+    const tree = render({
+      children: (
+        <Composer.Editor
+          active={false}
+          expandLabel="Expand"
+          field={
+            <Composer.Input
+              onBlur={onBlur}
+              onFocus={onFocus}
+              placeholder="Write a message"
+              ref={inputRef}
+            />
+          }
+        />
+      ),
+    });
+
+    const pressArea = findFocusArea(tree);
+    expect(pressArea.props.accessible).toBe(false);
+    expect(pressArea.props.enabled).toBe(true);
+    expect(pressArea.props.mode).toBe('background');
+    expect(pressArea.parent?.parent?.parent?.props).toMatchObject({
+      accessibilityElementsHidden: true,
+      importantForAccessibility: 'no-hide-descendants',
+    });
+
+    act(() => pressArea.props.onBackgroundPress());
+    expect(inputRef.current!.focus).toHaveBeenCalledTimes(1);
+
+    act(() => tree.root.findByType(EnrichedMarkdownTextInput).props.onFocus?.());
+    expect(onFocus).toHaveBeenCalledTimes(1);
+
+    act(() => pressArea.props.onBackgroundPress());
+    expect(inputRef.current!.focus).toHaveBeenCalledTimes(1);
+
+    act(() => tree.root.findByType(EnrichedMarkdownTextInput).props.onBlur?.());
+    expect(onBlur).toHaveBeenCalledTimes(1);
+
+    act(() => pressArea.props.onBackgroundPress());
+    expect(inputRef.current!.focus).toHaveBeenCalledTimes(2);
+  });
+
+  it('focuses an internal-ref Composer.Input and isolates registrations across sibling composers', () => {
+    const secondRef = createRef<ComposerInputHandle>();
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <>
+          <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="first" value="">
+            <Composer.Editor
+              active={false}
+              expandLabel="Expand"
+              field={<Composer.Input placeholder="First" />}
+            />
+          </Composer>
+          <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="second" value="">
+            <Composer.Editor
+              active={false}
+              expandLabel="Expand"
+              field={<Composer.Input placeholder="Second" ref={secondRef} />}
+            />
+          </Composer>
+        </>,
+      );
+    });
+    renderer = tree;
+
+    const inputs = tree.root.findAllByType(EnrichedMarkdownTextInput);
+    const firstInstance = inputs[0]!.props.ref.current as ComposerInputHandle;
+    const firstArea = findFocusArea(tree, 'first-field-focus-area');
+    const secondArea = findFocusArea(tree, 'second-field-focus-area');
+
+    act(() => firstArea.props.onBackgroundPress());
+    expect(firstInstance.focus).toHaveBeenCalledTimes(1);
+    expect(secondRef.current!.focus).not.toHaveBeenCalled();
+
+    act(() => secondArea.props.onBackgroundPress());
+    expect(firstInstance.focus).toHaveBeenCalledTimes(1);
+    expect(secondRef.current!.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let an unmounting old input clear a newly mounted replacement input registration', () => {
+    const firstRef = createRef<ComposerInputHandle>();
+    const secondRef = createRef<ComposerInputHandle>();
+    const renderInput = (key: string, ref: React.RefObject<ComposerInputHandle | null>) => (
+      <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="composer" value="">
+        <Composer.Input key={key} placeholder={key} ref={ref} />
+      </Composer>
+    );
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(renderInput('first', firstRef));
+    });
+    renderer = tree;
+    const firstHandle = firstRef.current!;
+
+    act(() => {
+      tree.update(renderInput('second', secondRef));
+    });
+    const secondHandle = secondRef.current!;
+    const pressArea = findFocusArea(tree);
+    act(() => pressArea.props.onBackgroundPress());
+
+    expect(firstHandle.focus).not.toHaveBeenCalled();
+    expect(secondHandle.focus).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      tree.update(
+        <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="composer" value="">
+          <Composer.Toolbar>
+            <Composer.Send />
+          </Composer.Toolbar>
+        </Composer>,
+      );
+    });
+    expect(() => act(() => findFocusArea(tree).props.onBackgroundPress())).not.toThrow();
+    expect(secondHandle.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds Composer.Editor focus geometry to unused field space across resting slots, accessories, and active mode', () => {
+    const renderEditor = (props: {
+      active: boolean;
+      compactAccessory?: React.ReactNode;
+      restingTrailingActionCount?: number;
+    }) => (
+      <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="composer" value="">
+        <Composer.Editor
+          active={props.active}
+          compactAccessory={props.compactAccessory}
+          expandLabel="Expand"
+          field={<Composer.Input placeholder="Write a message" />}
+          restingTrailingActionCount={props.restingTrailingActionCount}
+        />
+      </Composer>
+    );
+
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(renderEditor({ active: false, restingTrailingActionCount: 1 }));
+    });
+    renderer = tree;
+    // Resting pill: 32pt field + 9pt top + 9pt bottom = 50pt; clears leading (10+40) and trailing (10+40).
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 50, left: 50, right: 50, top: 0 });
+
+    act(() => {
+      tree.update(renderEditor({ active: false, restingTrailingActionCount: 2 }));
+    });
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 50, left: 50, right: 90, top: 0 });
+
+    act(() => {
+      tree.update(
+        renderEditor({
+          active: false,
+          compactAccessory: <View testID="compact-accessory" />,
+          restingTrailingActionCount: 1,
+        }),
+      );
+    });
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 50, left: 90, right: 50, top: 0 });
+
+    // Accessories mounted above the editor shift editor layout.y past surfacePaddingTop (9).
+    const editorContainer = tree.root
+      .findAllByType(View)
+      .find((node) => node.props.className === 'relative overflow-hidden' && node.props.onLayout);
+    act(() => {
+      editorContainer!.props.onLayout({ nativeEvent: { layout: { height: 32, y: 64 } } });
+    });
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 41, left: 90, right: 50, top: 64 });
+
+    // Active mode spans full field width without encroaching on the bottom toolbar row.
+    act(() => {
+      tree.update(renderEditor({ active: true, restingTrailingActionCount: 1 }));
+    });
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 32, left: 10, right: 10, top: 64 });
+  });
+
+  it('bounds standalone Composer.Input focus geometry without covering accessories or toolbar', () => {
+    const inputRef = createRef<ComposerInputHandle>();
+    const tree = render({
+      children: (
+        <>
+          <Composer.Input placeholder="Prompt" ref={inputRef} />
+          <Composer.Toolbar>
+            <Composer.Send />
+          </Composer.Toolbar>
+        </>
+      ),
+    });
+
+    const wrapper = tree.root.findByType(TextInputWrapper);
+    act(() => {
+      wrapper.props.onLayout?.({ nativeEvent: { layout: { height: 28, y: 9 } } });
+    });
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 37, left: 10, right: 10, top: 0 });
+
+    act(() => {
+      wrapper.props.onLayout?.({ nativeEvent: { layout: { height: 28, y: 52 } } });
+    });
+    expect(readOverlayStyle(tree)).toMatchObject({ height: 28, left: 10, right: 10, top: 52 });
+
+    act(() => {
+      findFocusArea(tree).props.onBackgroundPress();
+    });
+    expect(inputRef.current!.focus).toHaveBeenCalledTimes(1);
   });
 });

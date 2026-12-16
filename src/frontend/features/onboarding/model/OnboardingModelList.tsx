@@ -1,9 +1,8 @@
-import { SearchField } from '@cherrystudio/ui/components';
 import { ContentStack, PageContainer } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useInlineSearch } from '@/frontend/components/InlineSearch';
+import { SearchRow, useInlineSearch } from '@/frontend/components/InlineSearch';
 import {
   buildLocalModelPickerList,
   ModelPickerList,
@@ -53,12 +52,9 @@ export function OnboardingModelList({
   return (
     <ContentStack gap="compact" size="viewport" testID="onboarding-model-list">
       <PageContainer gutter="wide">
-        <SearchField
-          accessibilityLabel={t('modelPicker.searchPlaceholder')}
-          clearAccessibilityLabel={t('common.clear')}
+        <SearchRow
           disabled={disabled}
           onChangeText={setQuery}
-          onClear={() => setQuery('')}
           placeholder={t('modelPicker.searchPlaceholder')}
           testID="onboarding-model-search"
           value={query}

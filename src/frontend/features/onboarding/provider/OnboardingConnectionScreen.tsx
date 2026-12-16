@@ -16,6 +16,7 @@ export function OnboardingConnectionScreen({
   isSaving,
   onBack,
   onContinue,
+  retry,
   value,
 }: {
   canContinue: boolean;
@@ -25,6 +26,7 @@ export function OnboardingConnectionScreen({
   isSaving: boolean;
   onBack?: () => void;
   onContinue: () => void;
+  retry?: () => void;
   value?: ProviderConfigurationValue;
 }) {
   const { t } = useTranslation();
@@ -61,7 +63,9 @@ export function OnboardingConnectionScreen({
       {isError ? (
         <FirstUse.Group compact>
           <FirstUse.Message>{t('settings.provider.setup.loadFailed')}</FirstUse.Message>
-          <FirstUse.Button onPress={back}>{t('common.back')}</FirstUse.Button>
+          <FirstUse.Button onPress={retry ?? back}>
+            {t(retry ? 'common.retry' : 'common.back')}
+          </FirstUse.Button>
         </FirstUse.Group>
       ) : (
         children

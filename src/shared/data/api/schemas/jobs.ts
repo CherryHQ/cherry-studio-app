@@ -120,7 +120,6 @@ export const JOB_ERROR_CODES = {
   CANCELLED: 'JOB_CANCELLED',
   INTERRUPTED: 'JOB_INTERRUPTED',
 } as const;
-export type JobErrorCode = (typeof JOB_ERROR_CODES)[keyof typeof JOB_ERROR_CODES];
 
 // ============================================================================
 // API endpoint schemas

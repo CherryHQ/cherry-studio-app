@@ -22,8 +22,8 @@ function Control({
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={destructive ? undefined : { disabled }}
-      className="min-w-0 shrink active:opacity-60 disabled:opacity-35"
-      contentClassName="items-center justify-center rounded-full border border-border bg-field px-4 py-3 android:shadow-lg"
+      className="min-w-0 shrink active:opacity-60 disabled:opacity-40"
+      contentClassName="items-center justify-center rounded-full border border-border bg-card px-4 py-3 android:shadow-lg"
       disabled={disabled}
       onPress={onPress}
       testID={testID}

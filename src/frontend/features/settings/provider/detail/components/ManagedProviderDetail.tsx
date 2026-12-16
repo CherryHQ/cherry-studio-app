@@ -67,7 +67,16 @@ function ManagedProviderDetailView({
         titleElement={<ProviderDetailTabs onTabChange={handleTabChange} tab={activeTab} />}
       />
       {activeTab === 'configuration' ? (
-        <ProviderConfiguration testID="provider-configuration" value={configuration.value} />
+        configuration.isError ? (
+          <StateRegion placement="fill" spacing="row">
+            <ContentState.Error
+              title={t('settings.provider.detail.loadFailed')}
+              primaryAction={{ children: t('common.retry'), onPress: configuration.retry }}
+            />
+          </StateRegion>
+        ) : (
+          <ProviderConfiguration testID="provider-configuration" value={configuration.value} />
+        )
       ) : (
         <>
           <InlineSearch

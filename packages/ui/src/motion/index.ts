@@ -18,7 +18,7 @@ export type { MorphSlotProps } from '../components/morph-slot';
 export { RollingNumber } from '../components/rolling-number';
 export type { RollingNumberProps } from '../components/rolling-number';
 export { SlideToConfirm } from '../components/slide-to-confirm';
-export type { SlideToConfirmProps } from '../components/slide-to-confirm';
+export type { SlideToConfirmProps, SlideToConfirmState } from '../components/slide-to-confirm';
 export { TactilePressable, useTactilePress } from '../components/tactile-pressable';
 export type { TactilePressableProps } from '../components/tactile-pressable';
 export type { UseTactilePressOptions } from '../components/button/use-tactile-press';

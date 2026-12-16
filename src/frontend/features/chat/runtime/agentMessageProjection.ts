@@ -1,9 +1,3 @@
-import {
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  webSearchOutputSchema,
-} from '@cherrystudio/universal/ai/builtinTools';
-
 import type { MessageListItem, ToolMessagePart } from '@/frontend/components/Message';
 import { readToolResult, unwrapToolOutput } from '@/frontend/utils/agentToolOutput';
 import {
@@ -14,9 +8,11 @@ import {
   type DeferredToolOutput,
   isDeferredToolOutput,
 } from '@/shared/contracts/agent';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import { type FileEntryId, fileEntryUrl } from '@/shared/data/types/file';
 import type { CherryMessagePart, MessageStatus } from '@/shared/data/types/message';
 import { withCherryMeta } from '@/shared/data/types/uiParts';
+import { webSearchOutputSchema } from '@/shared/data/types/webToolOutput';
 import { classifyAgentFailureReason } from '@/shared/utils/agentFailure';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 
@@ -92,6 +88,7 @@ function toToolPart(
 ): CherryMessagePart {
   const metadata = deferred ?? result;
   const base = {
+    ...(part.toolRef.source === 'meta' ? { toolRef: part.toolRef } : {}),
     ...(part.toolRef.source === 'builtin'
       ? { toolMetadata: { cherry: { tool: { type: 'builtin' as const } } } }
       : {}),

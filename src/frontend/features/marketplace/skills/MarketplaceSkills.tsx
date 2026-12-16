@@ -2,6 +2,7 @@ import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/compo
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/skillFeedback';
@@ -23,10 +24,14 @@ export const SKILL_SOURCE_TITLES = {
 
 /** Each source previews as a section; a pasted link resolves to its package on its own. */
 export function MarketplaceSkills({
+  alwaysBounceVertical = false,
   browseHeader,
+  contentInsetAdjustmentBehavior = 'never',
   query,
 }: {
+  alwaysBounceVertical?: boolean;
   browseHeader: ReactNode;
+  contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
 }) {
   const router = useRouter();
@@ -42,6 +47,8 @@ export function MarketplaceSkills({
   if (isLink)
     return (
       <MarketplaceList
+        alwaysBounceVertical={alwaysBounceVertical}
+        contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
         empty={<SkillDiscoveryState discovery={discoveries.cherryin} isSettling={isSettling} />}
         entries={isSettling ? [] : discoveries.cherryin.entries}
         testID="marketplace-skills"
@@ -50,7 +57,9 @@ export function MarketplaceSkills({
 
   return (
     <Catalog.Browse
+      alwaysBounceVertical={alwaysBounceVertical}
       bottomClearance={dockClearance}
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
       header={browseHeader}
       testID="marketplace-skills"
     >
@@ -63,7 +72,7 @@ export function MarketplaceSkills({
           onOpen={() =>
             router.push({
               pathname: '/skills/browse',
-              params: { kind: 'skills', id: source, query: search },
+              params: { id: source, query: search },
             })
           }
           state={<SkillDiscoveryState discovery={discoveries[source]} isSettling={isSettling} />}

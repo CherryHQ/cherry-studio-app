@@ -27,7 +27,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
     { Label: 'Label' },
   ),
   DisclosureChevron: 'Chevron',
-  Chip: { Tag: 'Tag' },
+  Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
   Glyph: 'Glyph',
   Section: { Item: 'Item', Callout: 'Callout' },
   SheetContent: 'SheetContent',

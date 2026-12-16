@@ -1,3 +1,4 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { useLocalSearchParams } from 'expo-router';
 import { type RefObject, useState } from 'react';
 import { Keyboard, type ViewInstance } from 'react-native';
@@ -16,11 +17,13 @@ import { MainHeaderView } from './MainHeaderView/MainHeaderView';
 import { UnifiedAgentPicker } from './UnifiedAgentPicker';
 
 export function MainHeader({
+  agentActivity,
   blurTarget,
   hidden,
   actions,
   selection,
 }: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   actions?: readonly HeaderToolbarAction[];
@@ -37,6 +40,7 @@ export function MainHeader({
     <>
       <MainHeaderView
         agent={agent}
+        agentActivity={agentActivity}
         blurTarget={blurTarget}
         hidden={hidden}
         actions={actions}

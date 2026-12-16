@@ -165,9 +165,7 @@ it('delivers the signed PNG copy with a matching filename and MIME type', async 
   });
   await shareFile({ entry: imageEntry, uri: 'file:///managed/original.jpg' }, { watermark });
   expect(mockShare).toHaveBeenCalledWith(
-    expect.stringMatching(
-      new RegExp(`^file:///cache/FileExports/${entry.id}/2-[0-9a-f]{8}/作品\\.png$`),
-    ),
+    `file:///cache/FileExports/${entry.id}/2-53fe7cf4/作品.png`,
     {
       dialogTitle: '作品.png',
       mimeType: 'image/png',

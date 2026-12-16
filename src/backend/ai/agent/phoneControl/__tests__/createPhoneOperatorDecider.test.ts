@@ -1,4 +1,4 @@
-import type { PhoneControlScreenSnapshot } from '@/shared/contracts/phoneControl';
+import type { PhoneControlObservation } from '@/shared/contracts/phoneControl';
 
 import type {
   RuntimeEvent,
@@ -12,7 +12,7 @@ const turnModel = { providerId: 'chat', modelId: 'turn' };
 const preferredModel = { providerId: 'vision', modelId: 'preferred' };
 const complete = { type: 'complete', summary: 'Verified the requested screen' } as const;
 const screenshot = 'aW1hZ2U=';
-const observation: PhoneControlScreenSnapshot = {
+const observation: PhoneControlObservation = {
   packageName: 'com.example.notes',
   displayId: 0,
   width: 360,

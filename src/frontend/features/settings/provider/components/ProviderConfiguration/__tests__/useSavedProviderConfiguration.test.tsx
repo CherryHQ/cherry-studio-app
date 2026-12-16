@@ -33,6 +33,8 @@ const followingModel: Model = {
 };
 let mockModels: Model[] = [];
 let mockApiKeys: ApiKeyEntry[] = [];
+const mockRefetchKeys = jest.fn();
+let mockKeyReadFailed = false;
 const mockSave = jest.fn();
 const mockConfirm = jest.fn();
 const mockAlert = jest.fn();
@@ -62,13 +64,15 @@ jest.mock('@/frontend/data', () => ({
 }));
 jest.mock('../../../apiService/hooks/useProviderApiServiceQueries', () => ({
   useProviderApiServiceQueries: () => ({
-    apiKeys: mockApiKeys,
-    apiKeysQuery: { isError: false, isPending: false, refetch: jest.fn() },
-    authConfig: null,
-    authConfigQuery: { isError: false, isPending: false },
-    provider: mockProvider,
-    providerQuery: { isError: false, isPending: false },
-    saveProviderMutation: { mutateAsync: mockSave },
+    apiKeysQuery: {
+      data: mockKeyReadFailed ? undefined : mockApiKeys,
+      isError: mockKeyReadFailed,
+      isPending: false,
+      refetch: mockRefetchKeys,
+    },
+    authConfigQuery: { data: null, isError: false, isPending: false },
+    providerQuery: { data: mockProvider, isError: false, isPending: false },
+    saveProvider: mockSave,
   }),
 }));
 jest.mock('@/frontend/hooks/useProviderAvatar', () => ({
@@ -102,6 +106,7 @@ describe('saved provider configuration writes each change', () => {
     mockModels = [followingModel];
     mockApiKeys = [{ id: 'key', isEnabled: true, key: 'sk-test' }];
     mockCanSignIn = false;
+    mockKeyReadFailed = false;
     mockSave.mockResolvedValue(mockProvider);
     act(() => {
       renderer = create(<Probe />);
@@ -112,25 +117,85 @@ describe('saved provider configuration writes each change', () => {
     queryClient.clear();
   });
 
-  it('asks before moving the default endpoint that existing models follow', async () => {
-    await act(async () => {
-      await actions().setDefaultEndpoint(
-        ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
-        'https://example.com/anthropic',
-      );
-    });
-    expect(mockConfirm.mock.calls[0][0].description).toBe(
-      'settings.provider.apiService.defaultEndpointChangeMessage:1',
-    );
+  it.each([
+    { name: 'an empty list', keys: [] },
+    {
+      name: 'saved keys',
+      keys: [
+        { id: 'a', key: 'sk-a', isEnabled: true },
+        { id: 'b', key: 'sk-b', isEnabled: false, label: 'Backup' },
+      ],
+    },
+  ])('blocks edits on read failure and appends to $name after retry', async ({ keys }) => {
+    mockKeyReadFailed = true;
+    act(() => renderer.update(<Probe />));
+    expect(configuration.isError).toBe(true);
+    expect(configuration.canContinue).toBe(false);
+    expect(configuration.value).toBeUndefined();
+    configuration.retry();
+    expect(mockRefetchKeys).toHaveBeenCalledTimes(1);
     expect(mockSave).not.toHaveBeenCalled();
 
+    mockKeyReadFailed = false;
+    mockApiKeys = keys;
+    act(() => renderer.update(<Probe />));
+    const entry = { id: 'c', key: 'sk-c', isEnabled: true };
     await act(async () => {
-      mockConfirm.mock.calls[0][0].onConfirm();
+      await actions().addApiKey(entry);
     });
-    expect(mockSave).toHaveBeenCalledWith(
-      expect.objectContaining({ defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES }),
-    );
+    expect(mockSave).toHaveBeenCalledWith({ apiKeys: [...keys, entry] });
   });
+
+  it('keeps the first key field mounted until the first write succeeds', async () => {
+    mockApiKeys = [];
+    act(() => renderer.update(<Probe />));
+    let reject!: (error: Error) => void;
+    mockSave.mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = actions().addApiKey({ id: 'first', key: 'sk-first', isEnabled: true });
+    });
+    expect(configuration.value?.apiKeys).toEqual([]);
+    await act(async () => {
+      reject(new Error('write failed'));
+      expect(await pending).toBe(false);
+    });
+    expect(configuration.value?.apiKeys).toEqual([]);
+  });
+
+  it.each(['cancel', 'fail', 'save'])(
+    'waits for the endpoint decision and reports its write outcome (%s)',
+    async (decision) => {
+      const settled = jest.fn();
+      const result = actions()
+        .setDefaultEndpoint(ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'https://example.com/anthropic')
+        .then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      const dialog = mockConfirm.mock.calls[0][0];
+      expect(dialog.description).toBe(
+        'settings.provider.apiService.defaultEndpointChangeMessage:1',
+      );
+      expect(mockSave).not.toHaveBeenCalled();
+      if (decision === 'fail') mockSave.mockRejectedValueOnce(new Error('write failed'));
+      await act(async () => {
+        if (decision === 'cancel') dialog.onCancel();
+        else dialog.onConfirm();
+        await result;
+      });
+      expect(settled).toHaveBeenCalledWith(decision === 'save');
+      if (decision === 'cancel') expect(mockSave).not.toHaveBeenCalled();
+      else
+        expect(mockSave).toHaveBeenCalledWith(
+          expect.objectContaining({ defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES }),
+        );
+    },
+  );
 
   it('makes the edited address default together, not the stored one', async () => {
     mockModels = [];

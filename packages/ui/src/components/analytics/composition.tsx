@@ -17,7 +17,7 @@ type CompositionProps = {
 
 export function Composition({ header, groups, shares, children }: CompositionProps) {
   return (
-    <View className="gap-5 rounded-3xl bg-card p-5">
+    <View className="gap-5 rounded-3xl border-continuous bg-card p-5">
       {header}
       <Inline align="stretch" gap="section">
         {groups.map((group) => (

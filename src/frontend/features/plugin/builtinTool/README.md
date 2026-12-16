@@ -1,13 +1,14 @@
 # Built-In Tools
 
-This page branch owns `/plugins/tools/web-search`, `/plugins/tools/fetch-urls`,
-`/plugins/tools/document-parser` and `/plugins/tools/ocr`, the capability settings listed under
-Plugins → Built-in tools. It does not register additional Agent tools.
+This page branch owns `/tools` (`BuiltinToolListScreen`) and `/tools/web-search`, `/tools/fetch-urls`,
+`/tools/document-parser`, `/tools/ocr` and `/tools/phone-control` (Android APK), the capability
+settings listed under Built-in tools. Only Phone Control gates device-automation tools (`phone_*`).
 
 ## Public Interface
 
-- `index.ts` exports the four route screens, the `BUILTIN_TOOLS` definitions the Plugins page lists, and
-  `getWebSearchProviderDisplayName`, which names the provider serving each listed tool.
+- `index.ts` exports `BuiltinToolListScreen` and the five route screens, including `PhoneControlToolScreen`.
+- `components/BuiltinToolGroup.tsx` reads `BUILTIN_TOOLS` and `getWebSearchProviderDisplayName`
+  inside this branch. It mounts the Phone Control row only when the APK includes the native module.
 - API management components, context, hooks, and helpers remain private to this page branch.
 
 ## Organization

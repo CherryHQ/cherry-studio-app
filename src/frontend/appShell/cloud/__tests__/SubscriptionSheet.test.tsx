@@ -127,7 +127,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     Offer: jest.requireActual('@cherrystudio/ui/components').Offer,
     Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
-    Tabs: jest.requireActual('@test/cherry-ui/tabs-content').TabsContent,
+    Tabs: jest.requireActual('@cherrystudio/ui/components').Tabs,
     Order: jest.requireActual('@cherrystudio/ui/components').Order,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,

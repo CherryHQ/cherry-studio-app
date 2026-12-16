@@ -2,7 +2,6 @@ import {
   ReadingFrame,
   useReadingWidthConstrained,
   useStackAppearance,
-  routeOptions,
 } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
@@ -17,33 +16,26 @@ export default function AgentsStackLayout() {
   const appearance = useStackAppearance();
   const isReadingWidthConstrained = useReadingWidthConstrained();
 
-  // The editor is a form, not a list: nothing scrolls far enough for a floating
-  // header to be worth the glass, and an opaque one lets the native stack own the
-  // top inset. A transparent header hands that job to `useHeaderHeight()`, which
-  // reports an estimate until the native header measures itself — the content
-  // would settle into place a frame after the push finished. The provider form
-  // this screen is styled after already sits under an opaque header.
-  const formScreen = routeOptions.opaqueHeader;
-
-  // Every screen here keeps the ordinary page background, which the grouped
-  // cards of both the list and the editor sit on, as in settings.
+  // Child editors are forms, not lists: they inherit `appearance.form` (opaque header)
+  // so the native stack owns their top inset immediately, while `index` uses a transparent
+  // floating Liquid Glass header unless constrained width moves InlineSearch into content.
   return (
     <NavRouteHeaderScope destination="agents">
       <Stack
         screenLayout={ReadingFrame}
-        screenOptions={withCrossTabStackOptions(
-          isReadingWidthConstrained ? appearance.constrained : appearance.page,
-        )}
+        screenOptions={withCrossTabStackOptions(appearance.form)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
-        <Stack.Screen name="index" />
+        <Stack.Screen
+          name="index"
+          options={isReadingWidthConstrained ? appearance.constrained : appearance.moduleStack}
+        />
         <Stack.Screen
           // One editor per Agent, so a repeated tap reuses it instead of stacking a copy.
           getId={({ params }) => getSingleRouteParam(params?.agentId)}
           name="[agentId]/edit"
-          options={formScreen}
         />
-        <Stack.Screen name="new" options={formScreen} />
+        <Stack.Screen name="new" />
       </Stack>
     </NavRouteHeaderScope>
   );

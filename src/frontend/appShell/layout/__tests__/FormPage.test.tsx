@@ -8,8 +8,6 @@ jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 52 }))
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: mockBottom }),
 }));
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 describe('FormPage', () => {
   let renderer: ReactTestRenderer;
 

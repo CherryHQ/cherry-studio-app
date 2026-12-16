@@ -11,8 +11,12 @@ describe('resolveSidebarDestination', () => {
     ['/scheduled-tasks/pc/task/session', 'scheduled-tasks'],
     ['/drawings', 'paintings'],
     ['/paintings', 'paintings'],
-    ['/plugins/mcp/s1', 'plugins'],
+    ['/plugins/github', 'plugins'],
+    ['/mcp/s1', 'mcp'],
+    ['/tools/ocr', 'builtinTools'],
+    ['/ssh/p1', 'ssh'],
     ['/skills', 'skills'],
+    ['/agent-market/t1', 'agentMarket'],
     ['/trash', 'library'],
     ['/settings/provider/catalog', 'settings'],
   ] as const)('selects the entry that owns %s', (pathname, destination) => {

@@ -481,6 +481,39 @@ test('releases the listener after a refused start and can start pairing again', 
   await runtime.stopGuidedPairing();
 });
 
+test('a failed post-pairing check cannot leave a stale connected notification', async () => {
+  const { runtime, native, events } = setup();
+  await runtime.runSelfCheck();
+  await runtime.startGuidedPairing();
+  native.getSelfCheck.mockRejectedValueOnce(new Error('offline'));
+  const refreshed = Promise.withResolvers<void>();
+  const unsubscribe = runtime.subscribe(() => {
+    if (!runtime.getSnapshot().lastSelfCheck) refreshed.resolve();
+  });
+  events.emit('onPairingStatusChanged', { phase: 'connected', updatedAt: 3 });
+  await refreshed.promise;
+  unsubscribe();
+  expect(runtime.getSnapshot().pairingStatus).toBeNull();
+  await runtime.dispose();
+});
+
+test('only the latest self-check failure invalidates previously confirmed readiness', async () => {
+  const { runtime, native } = setup();
+  const previous = Promise.withResolvers<PhoneControlSelfCheck>();
+  native.getSelfCheck.mockReturnValueOnce(previous.promise);
+  const stale = runtime.runSelfCheck();
+  await runtime.runSelfCheck();
+  previous.reject(new Error('stale'));
+  await expect(stale).rejects.toThrow('stale');
+  expect(runtime.getSnapshot().lastSelfCheck?.helperConnected).toBe(true);
+  native.getSelfCheck.mockRejectedValueOnce(new Error('offline'));
+  await expect(runtime.runSelfCheck()).rejects.toThrow('offline');
+  expect(runtime.getSnapshot().lastSelfCheck).toBeNull();
+  await runtime.runSelfCheck();
+  expect(runtime.getSnapshot().lastSelfCheck?.helperConnected).toBe(true);
+  await runtime.dispose();
+});
+
 test('a delayed pre-pairing self-check cannot overwrite the connected helper status', async () => {
   const { runtime, native, events } = setup();
   const previous = Promise.withResolvers<PhoneControlSelfCheck>();

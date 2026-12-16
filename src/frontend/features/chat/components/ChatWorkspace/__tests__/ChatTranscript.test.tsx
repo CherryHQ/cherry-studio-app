@@ -9,10 +9,7 @@ let mockIsSelecting = false;
 let mockCoverVisible = false;
 let mockComposerPresented = false;
 const mockList = jest.fn((_props: { contentTopInset: number }) => null);
-const mockEdgeScrims = jest.fn(
-  (_props: { bottomAccessoryHeight?: unknown; contentTopInset: number; statusBarInset: number }) =>
-    null,
-);
+const mockEdgeScrims = jest.fn((_props: { bottomAccessoryHeight?: unknown }) => null);
 const mockTurnDirectory = jest.fn(
   (_props: { navigator: ChatTurnNavigator; scrollProgress: unknown; turnCount?: number }) => null,
 );
@@ -30,6 +27,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Transcript: jest.requireActual('@cherrystudio/ui/components').Transcript,
   useComposerExpansion: () =>
     mockComposerPresented ? { meta: {}, state: { isPresented: true } } : null,
+  useProgressiveBlurRescan: () => jest.fn(),
 }));
 
 jest.mock('../../../share/ChatShareDragSelection', () => ({
@@ -225,17 +223,12 @@ describe('ChatTranscript', () => {
     );
   });
 
-  test('renders top and bottom edge scrims only on default surface when composer is not presented', () => {
+  test('renders edge scrims only on default surface when composer is not presented', () => {
     mockHeaderHeight = 104;
     act(() => {
       renderer = create(transcript());
     });
-    expect(mockEdgeScrims).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        contentTopInset: 104,
-        statusBarInset: 0,
-      }),
-    );
+    expect(mockEdgeScrims).toHaveBeenCalledTimes(1);
 
     mockEdgeScrims.mockClear();
     act(() => renderer!.update(transcript({ surface: 'sheet' })));

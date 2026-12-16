@@ -1,13 +1,23 @@
 import { TextInputWrapper } from 'expo-paste-input';
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { type LayoutChangeEvent, Platform, StyleSheet } from 'react-native';
 import { type ContextMenuItem, EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { useCSSVariable, useResolveClassNames } from 'uniwind';
 
 import { useThemeColor } from '../../../utils/use-theme-color';
 import type { ComposerInputHandle, ComposerInputProps } from '../composer.types';
-import { useComposerActions, useComposerValue } from '../hooks/use-composer-context';
-import { pasteWrapperStyle, textInputBoxStyle } from '../utils/composer-layout';
+import {
+  type ComposerFieldFocusRect,
+  ComposerFocusContext,
+  useComposerActions,
+  useComposerValue,
+} from '../hooks/use-composer-context';
+import {
+  pasteWrapperStyle,
+  surfacePaddingHorizontal,
+  surfacePaddingTop,
+  textInputBoxStyle,
+} from '../utils/composer-layout';
 import { composerTextStyle } from '../utils/composer-text-style/composer-text-style';
 import { useComposerEditorInput } from './composer-editor';
 
@@ -47,6 +57,7 @@ export function ComposerInput({
 }: ComposerInputProps) {
   const value = useComposerValue('Composer.Input');
   const { changeText } = useComposerActions('Composer.Input');
+  const composerFocus = use(ComposerFocusContext);
   const editorInput = useComposerEditorInput(value.length > 0);
   const inputLayout = layout ?? editorInput?.layout ?? 'content';
   const editorInset = editorInput?.style;
@@ -84,6 +95,49 @@ export function ComposerInput({
         : selectionFallback;
   const fallbackRef = useRef<ComposerInputHandle | null>(null);
   const inputRef = ref ?? fallbackRef;
+  const isFocusedRef = useRef(false);
+  const focusOwnerRef = useRef({});
+  const handleFocus = useCallback<NonNullable<ComposerInputProps['onFocus']>>(() => {
+    isFocusedRef.current = true;
+    onFocus?.();
+  }, [onFocus]);
+  const handleBlur = useCallback(() => {
+    isFocusedRef.current = false;
+    onBlur?.();
+  }, [onBlur]);
+
+  useEffect(() => {
+    if (!composerFocus) return;
+    const unregister = composerFocus.registerInput(inputRef, isFocusedRef);
+    return () => {
+      isFocusedRef.current = false;
+      unregister();
+    };
+  }, [composerFocus, inputRef]);
+
+  const handleStandaloneWrapperLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      if (!composerFocus) return;
+      const { height, y } = event.nativeEvent.layout;
+      if (height <= 0) return;
+      const topInset = y <= surfacePaddingTop ? y : 0;
+      const rect: ComposerFieldFocusRect = {
+        height: height + topInset,
+        left: surfacePaddingHorizontal,
+        right: surfacePaddingHorizontal,
+        top: y - topInset,
+      };
+      composerFocus.setFieldFocusRect(focusOwnerRef.current, rect);
+    },
+    [composerFocus],
+  );
+
+  useEffect(
+    () => () => {
+      composerFocus?.clearFieldFocusRect(focusOwnerRef.current);
+    },
+    [composerFocus],
+  );
   const contextMenuItems = useMemo<ContextMenuItem[]>(
     () =>
       submitOnReturn && onReturnSubmit
@@ -166,6 +220,7 @@ export function ComposerInput({
     // the field's own view hierarchy depend on a callback, so a caller adding
     // paste support later would be debugging a layout change they didn't make.
     <TextInputWrapper
+      onLayout={editorInput === null && composerFocus ? handleStandaloneWrapperLayout : undefined}
       onPaste={onPaste}
       style={inputLayout === 'fill' ? fillWrapperStyle : pasteWrapperStyle}
     >
@@ -181,9 +236,9 @@ export function ComposerInput({
         linkRegex={null}
         markdownStyle={entityStyle}
         multiline
-        onBlur={onBlur}
+        onBlur={handleBlur}
         onChangeMarkdown={handleChangeMarkdown}
-        onFocus={onFocus}
+        onFocus={handleFocus}
         onLayout={onLayout}
         onLinkPress={onLinkPress ? handleLinkPress : undefined}
         onSubmit={submitOnReturn ? onReturnSubmit : undefined}

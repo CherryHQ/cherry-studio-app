@@ -185,4 +185,30 @@ describe('durable provider diagnostics', () => {
     ]);
     expect(JSON.stringify(events)).not.toContain('secret-key');
   });
+
+  test('bounds deeply nested diagnostic details without throwing RangeError', async () => {
+    let deep: Record<string, unknown> = { leaf: 'secret-value' };
+    for (let depth = 0; depth < 600; depth++) {
+      deep = { nested: deep };
+    }
+    const failed = {
+      ...emptyAssistantMessage(model),
+      stopReason: 'error' as const,
+      errorMessage: 'Provider error',
+      diagnostics: [
+        {
+          type: 'provider_response_failure',
+          timestamp: 1,
+          error: { message: 'Provider error' },
+          details: deep as never,
+        },
+      ],
+    };
+    const source = new AssistantMessageEventStream();
+    source.push({ type: 'error', reason: 'error', error: failed });
+    const events = await collect(protectPiDurableStream(source, model, ['secret-value']));
+    expect(events).toHaveLength(1);
+    expect(JSON.stringify(events)).toContain('[TRUNCATED]');
+    expect(JSON.stringify(events)).not.toContain('secret-value');
+  });
 });

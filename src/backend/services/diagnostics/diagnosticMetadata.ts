@@ -1,5 +1,7 @@
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
 import {
+  readModelLimitSource,
+  readOutputBudgetSource,
   readPiCompactionDecision,
   readTraceByteCount,
   traceErrorAttributes,
@@ -8,6 +10,7 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticGatewayRequestId,
   diagnosticMessageRoles,
@@ -39,12 +42,16 @@ const LOG_MESSAGES = new Set([
   'Trace storage operation failed',
   'Device tool failed',
   'Agent operation failed',
+  'Agent storage busy',
+  'Pi working copy retirement refused',
   'Agent cancellation requested',
   'Agent listener failed',
   'Agent status listener failed',
   'Agent projection failed',
   'Agent result remains in Pi until Cherry settlement can be retried',
   'Agent reservation recovered as interrupted',
+  'Agent context checkpoint skipped',
+  'Agent context checkpoint rejected; replaying full history',
   'Pi durable extension failed',
   'Pi durable runtime reported a failure',
   'Pi durable usage delivery failed',
@@ -57,6 +64,7 @@ const LOG_MESSAGES = new Set([
 const LOG_STRING_FIELDS = new Set([
   'code',
   'reasonCode',
+  'blockedReasons',
   'operation',
   'capabilityId',
   'modelId',
@@ -86,6 +94,8 @@ const LOG_NUMBER_FIELDS = new Set([
   'missingAttachments',
   'durationMs',
   'totalTokens',
+  'byteLength',
+  'messageCount',
   'writeFailures',
   'droppedRecords',
   'taskId',
@@ -98,7 +108,20 @@ const LOG_NUMBER_FIELDS = new Set([
   'rnStartupStartMs',
   'rnRuntimeStartMs',
   'rnBundleEntryStartMs',
+  'recoveryFailures',
+  'admissions',
+  'pendingWrites',
+  'activeLive',
+  'boundLanes',
+  'unboundConversations',
+  'unfinishedTasks',
+  'blockedTasks',
+  'sleepingTasks',
+  'queuedInputs',
+  'queuedWrites',
+  'placedInputs',
 ]);
+const LOG_BOOLEAN_FIELDS = new Set(['retryable', 'isFatal', 'blocking', 'accepting']);
 const TRACE_NUMBER_FIELDS = new Set([
   'gen_ai.model.context_window',
   'gen_ai.model.max_input_tokens',
@@ -108,6 +131,13 @@ const TRACE_NUMBER_FIELDS = new Set([
   'gen_ai.request.message_count',
   'gen_ai.request.tool_count',
   'gen_ai.request.max_tokens',
+  'agent.recovery.unbound_conversation_count',
+  'agent.recovery.task_count',
+  'agent.recovery.blocked_task_count',
+  'agent.recovery.sleeping_task_count',
+  'agent.recovery.queued_input_count',
+  'agent.recovery.queued_write_count',
+  'agent.recovery.placed_input_count',
 ]);
 const TRACE_FIELDS = new Set([
   ...TRACE_NUMBER_FIELDS,
@@ -118,6 +148,7 @@ const TRACE_FIELDS = new Set([
   'error.provider.code',
   'error.provider.type',
   'error.provider.param',
+  'error.schema.issue',
   'cherry.gateway.request_id',
   'error.product_reason',
   'error.origin',
@@ -132,10 +163,14 @@ const TRACE_FIELDS = new Set([
   'plugin.auth.method',
   'plugin.stage',
   'plugin.state',
+  'gen_ai.model.context_window_source',
+  'gen_ai.model.max_output_tokens_source',
   'gen_ai.request.model',
   'gen_ai.request.model_omitted',
   'gen_ai.request.message_roles',
   'gen_ai.request.estimate_source',
+  'gen_ai.request.output_budget_source',
+  'gen_ai.request.output_context_clamped',
   'gen_ai.request.max_tokens_field',
   'gen_ai.request.payload_bytes',
   'gen_ai.provider.id',
@@ -158,9 +193,11 @@ const TRACE_FIELDS = new Set([
   'agent.queue.length',
   'agent.recovery.session_count',
   'agent.recovery.unfinished_count',
+  'agent.recovery.blocked_reasons',
 ]);
 
 function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
+  if (key === 'error.schema.issue') return sanitizeDiagnosticSchemaIssue(value);
   if (key === 'error.provider.code' || key === 'error.provider.type')
     return diagnosticProviderCode(value);
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);
@@ -183,6 +220,14 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
     return value === 'automatic' || value === 'user' ? value : undefined;
   if (key === 'gen_ai.request.estimate_source')
     return value === 'pi_estimate' || value === 'pi_usage_and_estimate' ? value : undefined;
+  if (
+    key === 'gen_ai.model.context_window_source' ||
+    key === 'gen_ai.model.max_output_tokens_source'
+  )
+    return readModelLimitSource(value);
+  if (key === 'gen_ai.request.output_budget_source') return readOutputBudgetSource(value);
+  if (key === 'gen_ai.request.output_context_clamped')
+    return typeof value === 'boolean' ? value : undefined;
   if (key === 'gen_ai.request.max_tokens_field')
     return typeof value === 'string' &&
       [
@@ -258,10 +303,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
       if (identifier) facts[key] = identifier;
     } else if (LOG_NUMBER_FIELDS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
       facts[key] = value;
-    } else if (
-      (key === 'retryable' || key === 'isFatal' || key === 'blocking') &&
-      typeof value === 'boolean'
-    ) {
+    } else if (LOG_BOOLEAN_FIELDS.has(key) && typeof value === 'boolean') {
       facts[key] = value;
     }
   }
@@ -274,9 +316,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
         !TRACE_FIELDS.has(key) &&
         !LOG_STRING_FIELDS.has(key) &&
         !LOG_NUMBER_FIELDS.has(key) &&
-        key !== 'retryable' &&
-        key !== 'isFatal' &&
-        key !== 'blocking'
+        !LOG_BOOLEAN_FIELDS.has(key)
       )
         continue;
       const safe = metadataValue(key, value);

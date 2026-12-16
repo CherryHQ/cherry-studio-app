@@ -45,7 +45,7 @@ export function UserQuestionSheet({
         : 'chat.question.skip',
   );
   // Skipping is the quiet way out; an answer turns the action into the filled next step.
-  const actionVariant = form.action === 'skip' ? 'tonal' : 'default';
+  const actionVariant = form.action === 'skip' ? 'secondary' : 'default';
   const advance = () => {
     // Submitting ends typing at once rather than when the answered sheet closes.
     if (form.action === 'submit') void KeyboardController.dismiss();

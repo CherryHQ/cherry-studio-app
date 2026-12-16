@@ -187,7 +187,7 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                 </Typography.Description>
                 {disconnectResult.managementUrl ? (
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     onPress={() => void openExternalUrl(disconnectResult.managementUrl!)}
                   >
                     {t('plugins.authorization.manageAuthorization')}

@@ -1,18 +1,6 @@
-import { PermissionsAndroid, Platform } from 'react-native';
-
 import { getPairingPhase, openGuidedPairingSettings, pairingErrorKey } from '../guidedPairing';
 
-jest.mock('react-native', () => ({
-  Platform: { OS: 'android', Version: 33 },
-  PermissionsAndroid: {
-    PERMISSIONS: { POST_NOTIFICATIONS: 'android.permission.POST_NOTIFICATIONS' },
-    RESULTS: { GRANTED: 'granted' },
-    check: jest.fn(),
-    request: jest.fn(),
-  },
-}));
-
-const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+const requestNotifications = jest.fn(async () => true);
 const current = () => true;
 const openWirelessDebuggingSettings = jest.fn(async () => true);
 const startGuidedPairing = jest.fn(async () => true);
@@ -21,9 +9,7 @@ const phone = { startGuidedPairing, stopGuidedPairing, openWirelessDebuggingSett
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);
 });
-afterEach(() => jest.restoreAllMocks());
 
 test('opens Android settings only after notification pairing has started', async () => {
   let posted = false;
@@ -36,41 +22,45 @@ test('opens Android settings only after notification pairing has started', async
     expect(posted).toBe(true);
     return true;
   });
-  await expect(openGuidedPairingSettings(phone, current)).resolves.toEqual({
+  await expect(openGuidedPairingSettings(phone, current, requestNotifications)).resolves.toEqual({
     opened: true,
     needsManual: false,
   });
-  expect(PermissionsAndroid.check).toHaveBeenCalledWith(permission);
-  expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+  expect(requestNotifications).toHaveBeenCalledTimes(1);
 });
 
 test('denied notification access still starts discovery and leaves manual pairing available', async () => {
-  jest.mocked(PermissionsAndroid.check).mockResolvedValue(false);
-  jest.mocked(PermissionsAndroid.request).mockResolvedValue('denied');
-  await expect(openGuidedPairingSettings(phone, current)).resolves.toEqual({
+  requestNotifications.mockResolvedValueOnce(false);
+  await expect(openGuidedPairingSettings(phone, current, requestNotifications)).resolves.toEqual({
     opened: true,
     needsManual: true,
   });
-  expect(PermissionsAndroid.request).toHaveBeenCalledWith(permission);
+  expect(requestNotifications).toHaveBeenCalledTimes(1);
   expect(startGuidedPairing).toHaveBeenCalledTimes(1);
 });
 
-test('older Android opens settings without requesting notification access', async () => {
-  jest.replaceProperty(Platform, 'Version', 32);
+test('a failed notification permission check still allows manual pairing', async () => {
+  requestNotifications.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(openGuidedPairingSettings(phone, current, requestNotifications)).resolves.toEqual({
+    opened: true,
+    needsManual: true,
+  });
+});
+
+test('opens settings for manual pairing when guided discovery is unavailable', async () => {
   await expect(
-    openGuidedPairingSettings({ openWirelessDebuggingSettings }, current),
+    openGuidedPairingSettings({ openWirelessDebuggingSettings }, current, requestNotifications),
   ).resolves.toEqual({ opened: true, needsManual: true });
-  expect(PermissionsAndroid.check).not.toHaveBeenCalled();
+  expect(openWirelessDebuggingSettings).toHaveBeenCalledTimes(1);
 });
 
 test('dismissing during a permission request does not launch pairing', async () => {
   let open = true;
-  jest.mocked(PermissionsAndroid.check).mockResolvedValue(false);
-  jest.mocked(PermissionsAndroid.request).mockImplementationOnce(async () => {
+  requestNotifications.mockImplementationOnce(async () => {
     open = false;
-    return 'granted';
+    return true;
   });
-  await openGuidedPairingSettings(phone, () => open);
+  await openGuidedPairingSettings(phone, () => open, requestNotifications);
   expect(startGuidedPairing).not.toHaveBeenCalled();
   expect(openWirelessDebuggingSettings).not.toHaveBeenCalled();
 });
@@ -81,17 +71,21 @@ test('dismissing during pairing startup does not navigate away from Cherry', asy
     open = false;
     return true;
   });
-  await openGuidedPairingSettings(phone, () => open);
+  await openGuidedPairingSettings(phone, () => open, requestNotifications);
   expect(openWirelessDebuggingSettings).not.toHaveBeenCalled();
 });
 
 test('stops discovery and releases pairing protection if Settings cannot open', async () => {
   openWirelessDebuggingSettings.mockResolvedValueOnce(false);
-  await expect(openGuidedPairingSettings(phone, current)).resolves.toMatchObject({ opened: false });
+  await expect(
+    openGuidedPairingSettings(phone, current, requestNotifications),
+  ).resolves.toMatchObject({ opened: false });
   expect(stopGuidedPairing).toHaveBeenCalledTimes(1);
 
   openWirelessDebuggingSettings.mockRejectedValueOnce(new Error('Settings unavailable'));
-  await expect(openGuidedPairingSettings(phone, current)).rejects.toThrow('Settings unavailable');
+  await expect(openGuidedPairingSettings(phone, current, requestNotifications)).rejects.toThrow(
+    'Settings unavailable',
+  );
   expect(stopGuidedPairing).toHaveBeenCalledTimes(2);
 });
 

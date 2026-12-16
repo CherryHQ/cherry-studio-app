@@ -48,13 +48,16 @@ it('filters by name and package, keeping hidden blocked apps when changing a vis
   });
   try {
     await act(async () => {
-      renderer.root.findByProps({ testID: 'phone-control-blocked-apps' }).props.onPress();
+      const row = renderer.root.findByProps({ testID: 'phone-control-blocked-apps' });
+      expect(row.props.accessibilityValue).toEqual({ text: 'phoneControl.appAccess.count' });
+      row.props.onPress();
     });
     const filter = (query: string) => {
       act(() => renderer.root.findByProps({ layout: 'embedded' }).props.onChangeText(query));
     };
     filter('Notes');
     const notes = renderer.root.findByProps({ description: 'app.private' });
+    expect(notes.props.accessibilityLabel).toContain('app.private');
     expect(notes.props.value).toBe(true);
 
     filter('inbox');

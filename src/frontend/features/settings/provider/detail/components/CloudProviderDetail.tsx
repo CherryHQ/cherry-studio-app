@@ -168,7 +168,7 @@ export function CloudProviderDetail() {
               />
             </Section>
           ) : null}
-          <Section title={t('settings.provider.models.listTitle')} variant="card">
+          <Section separators={false} title={t('settings.provider.models.listTitle')}>
             {Array.from(offers.values(), (offer) => {
               const hideSubscriptionLock =
                 !canShowUpgrade && offer.reason === 'subscription_required';

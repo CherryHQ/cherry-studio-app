@@ -16,9 +16,9 @@ type ActionProps = {
 );
 
 const variants = {
-  destructive: 'destructive-outline',
+  destructive: 'destructive',
   primary: 'default',
-  secondary: 'outline',
+  secondary: 'secondary',
   quiet: 'ghost',
 } as const;
 

@@ -237,32 +237,6 @@ export type {
   PermissionsModule,
   SystemPermissionState,
 } from './permissions';
-export type {
-  PhoneControlActionRequest,
-  PhoneControlActionResult,
-  PhoneControlActionType,
-  PhoneControlAppInfo,
-  PhoneControlBlockedReason,
-  PhoneControlBounds,
-  PhoneControlCapsuleState,
-  PhoneControlHelperStatus,
-  PhoneControlMode,
-  PhoneControlModule,
-  PhoneControlOemFamily,
-  PhoneControlPairingOptions,
-  PhoneControlPairingResult,
-  PhoneControlPendingConfirmation,
-  PhoneControlPipState,
-  PhoneControlScreenSnapshot,
-  PhoneControlSelfCheck,
-  PhoneControlShellGrantResult,
-  PhoneControlSensitiveActionKind,
-  PhoneControlState,
-  PhoneControlTakeoverReason,
-  PhoneControlTaskStatus,
-  PhoneControlTaskStep,
-  PhoneControlUiTreeNode,
-} from './phoneControl';
 export type { ProfileModule } from './profile';
 export { ProviderConfigurationIssueSchema, ProviderSetupError } from './providers';
 export type {

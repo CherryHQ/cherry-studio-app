@@ -49,9 +49,9 @@ export function CardHeader({
                 accessibilityLabel={step.previous.label}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: Boolean(step.previous.disabled) }}
-                className="size-7 items-center justify-center rounded-full active:bg-secondary disabled:opacity-25"
+                className="size-7 items-center justify-center rounded-full active:bg-secondary disabled:opacity-40"
                 disabled={step.previous.disabled}
-                hitSlop={6}
+                hitSlop={8}
                 onPress={step.previous.onPress}
                 testID="interaction-dock-step-prev"
               >
@@ -70,9 +70,9 @@ export function CardHeader({
                 accessibilityLabel={step.next.label}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: Boolean(step.next.disabled) }}
-                className="size-7 items-center justify-center rounded-full active:bg-secondary disabled:opacity-25"
+                className="size-7 items-center justify-center rounded-full active:bg-secondary disabled:opacity-40"
                 disabled={step.next.disabled}
-                hitSlop={6}
+                hitSlop={8}
                 onPress={step.next.onPress}
                 testID="interaction-dock-step-next"
               >
@@ -85,7 +85,7 @@ export function CardHeader({
               accessibilityLabel={collapse.label}
               accessibilityRole="button"
               className="size-7 items-center justify-center rounded-full active:bg-secondary"
-              hitSlop={6}
+              hitSlop={8}
               onPress={collapse.onPress}
               testID="interaction-dock-collapse"
             >

@@ -17,15 +17,13 @@ import type {
 } from '@/shared/contracts/phoneControl';
 import { isAndroidApkPhoneControlEnabled } from '@/shared/utils/distributionCapabilities';
 
-export type * from '@/shared/contracts/phoneControl';
-
-export type PhoneControlVirtualDisplayStatus = {
+type PhoneControlVirtualDisplayStatus = {
   displayId: number | null;
   independentFocusSupported: boolean;
   imeIsolationSupported: boolean;
 };
 
-export type PhoneControlVirtualDisplayOptions = {
+type PhoneControlVirtualDisplayOptions = {
   width?: number;
   height?: number;
   densityDpi?: number;

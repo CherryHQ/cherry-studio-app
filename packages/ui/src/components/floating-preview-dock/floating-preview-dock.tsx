@@ -31,6 +31,7 @@ const styles = StyleSheet.create({
 type DockAnchor = {
   composerHeight?: SharedValue<number>;
   dockLift?: SharedValue<number>;
+  editorMorphing?: SharedValue<boolean>;
 };
 
 type CloseAction = {
@@ -38,7 +39,7 @@ type CloseAction = {
   onClose: () => void;
 };
 
-export type FloatingPreviewDockThumbnail = {
+type FloatingPreviewDockThumbnail = {
   screenshotBase64?: string | null;
   accessibilityLabel: string;
   unavailableLabel: string;
@@ -72,7 +73,7 @@ export type FloatingPreviewDockProps = DockAnchor & { testID?: string } & (
   );
 
 export function FloatingPreviewDock(props: FloatingPreviewDockProps) {
-  const { composerHeight, dockLift, variant } = props;
+  const { composerHeight, dockLift, editorMorphing, variant } = props;
   const { bottom } = useSafeAreaInsets();
   const { progress } = useReanimatedKeyboardAnimation();
   const [clearance, setClearance] = useState(0);
@@ -86,11 +87,11 @@ export function FloatingPreviewDock(props: FloatingPreviewDockProps) {
     transform: [{ translateY: -offset.get() }],
   }));
 
-  // Translation follows the dock every frame. Resize the scroll viewport only at rest
-  // so a long card keeps its header and actions reachable above the keyboard.
+  // Only translation tracks intermediate editor and keyboard frames. Resize the
+  // scroll viewport once both settle, keeping the header and actions reachable.
   useAnimatedReaction(
     () => {
-      if (variant !== 'expanded') return null;
+      if (variant !== 'expanded' || editorMorphing?.get()) return null;
       const keyboardProgress = progress.get();
       return keyboardProgress > 0 && keyboardProgress < 1 ? null : offset.get();
     },
@@ -100,7 +101,11 @@ export function FloatingPreviewDock(props: FloatingPreviewDockProps) {
   );
 
   return (
-    <View className="absolute inset-0 z-20" pointerEvents="box-none">
+    <View
+      accessibilityViewIsModal={variant === 'expanded'}
+      className="absolute inset-0 z-20"
+      pointerEvents="box-none"
+    >
       {props.variant === 'expanded' ? (
         <Pressable
           accessible={false}
@@ -152,6 +157,7 @@ function DockContent(props: FloatingPreviewDockProps) {
           className={warning ? 'border-warning shadow-sm' : 'border-border shadow-sm'}
         >
           <TactilePressable
+            accessibilityLabel={props.label}
             accessibilityRole="button"
             contentClassName="min-h-12 flex-row items-center gap-2 px-3 py-2"
             onPress={props.onPress}
@@ -180,7 +186,6 @@ function DockContent(props: FloatingPreviewDockProps) {
   );
   return (
     <BackgroundPressExclusion
-      accessibilityViewIsModal={expanded}
       className={
         expanded ? 'max-h-full w-56 max-w-full shrink self-center' : 'w-24 max-w-full self-end'
       }
@@ -244,6 +249,8 @@ function DockContent(props: FloatingPreviewDockProps) {
             <TactilePressable
               accessibilityLabel={props.expandLabel}
               accessibilityRole="button"
+              accessibilityState={{ expanded: false }}
+              accessibilityValue={{ text: props.countLabel }}
               onPress={props.onExpand}
               testID={props.testID}
             >

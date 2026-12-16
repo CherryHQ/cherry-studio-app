@@ -148,7 +148,7 @@ export function CloudUsageScreen() {
                     shape="pill"
                     size="sm"
                     testID="cloud-usage-manage-subscription"
-                    variant="tonal"
+                    variant="secondary"
                   >
                     {t('cloud.sheet.manageSubscription')}
                   </Button>
@@ -174,7 +174,7 @@ export function CloudUsageScreen() {
           </Section>
 
           {displayModels.length > 0 ? (
-            <Section title={t('cloud.usage.includedModels')} variant="card">
+            <Section separators={false} title={t('cloud.usage.includedModels')}>
               {displayModels.map((model) => {
                 const isLocked = !summary.isSubscribed && !model.is_free;
                 const canPromptUpgrade = isLocked && canShowUpgrade;

@@ -14,6 +14,7 @@ import { getSidebarSurface } from '../../materials/sidebar-surface';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { duration, easing } from '../../motion/tokens';
 import { useThemeColor } from '../../utils/use-theme-color';
+import { ProgressiveBlur } from '../progressive-blur';
 
 export function DrawerColumn({ width, children }: { width?: number; children: ReactNode }) {
   const isVisible = width !== undefined;
@@ -121,13 +122,15 @@ export function DrawerPanel({
       testID={testID}
     >
       {/* Search covers the sidebar instead of replacing it, so its list keeps its place. */}
-      <ContentStack
-        accessibilityElementsHidden={isSearching}
-        size="fill"
-        importantForAccessibility={isSearching ? 'no-hide-descendants' : 'auto'}
-      >
-        {children}
-      </ContentStack>
+      <ProgressiveBlur.Scope>
+        <ContentStack
+          accessibilityElementsHidden={isSearching}
+          size="fill"
+          importantForAccessibility={isSearching ? 'no-hide-descendants' : 'auto'}
+        >
+          {children}
+        </ContentStack>
+      </ProgressiveBlur.Scope>
       {isSearchVisible && search ? (
         <Animated.View
           accessibilityElementsHidden={!isSearching}

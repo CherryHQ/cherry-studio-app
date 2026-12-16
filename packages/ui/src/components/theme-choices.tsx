@@ -46,11 +46,11 @@ export function ThemeChoices<T extends ThemeMode>({
               <View
                 className={
                   selected
-                    ? 'overflow-hidden rounded-2xl border-2 border-foreground p-1'
-                    : 'overflow-hidden rounded-2xl border-2 border-transparent p-1'
+                    ? 'overflow-hidden rounded-2xl border-continuous border-2 border-foreground p-1'
+                    : 'overflow-hidden rounded-2xl border-continuous border-2 border-transparent p-1'
                 }
               >
-                <View className="overflow-hidden rounded-2xl">
+                <View className="overflow-hidden rounded-2xl border-continuous">
                   <ThemePreview mode={theme} />
                 </View>
               </View>
@@ -75,7 +75,7 @@ export function ThemeChoices<T extends ThemeMode>({
 function ThemePreview({ mode }: { mode: ThemeMode }) {
   if (mode === 'system') {
     return (
-      <View className="relative h-17.5 w-22 overflow-hidden rounded-2xl">
+      <View className="relative h-17.5 w-22 overflow-hidden rounded-2xl border-continuous">
         <ScopedTheme theme="light">
           <ThemePreviewCanvas />
         </ScopedTheme>

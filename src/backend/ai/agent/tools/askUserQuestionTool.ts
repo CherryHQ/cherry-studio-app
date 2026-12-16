@@ -44,7 +44,7 @@ export function createAskUserQuestionTool(ask: AskUserQuestion): RuntimeTool {
     providerName: ASK_USER_QUESTION_TOOL_NAME,
     displayName: 'Ask user',
     description:
-      'Ask 1–8 concise, related questions in the user’s language for consequential missing decisions. Use unique stable ids and at most 4 short options per question; options: [] allows free text only. Use single for one choice, multiple for several. Free text and skipping are always available. Batch related questions in one call, never parallel calls, and wait before dependent work. Do not ask for known information, routine choices or tool approval. Skipping is not consent: continue only without that decision or explain the block.',
+      'Ask 1–8 concise, related questions in the user’s language for consequential missing decisions. Use unique stable ids and at most 4 short options per question. Use single for one choice, multiple for several. For single with empty options, omit control for free text or set control to {kind: "integer" or "slider", min, max} with 0 <= min < max <= 1000000, or {kind: "switch"} for a boolean preference. Never combine controls with textChanges. Controlled answers return decimal integers or true/false in text. Every question may be skipped. Batch related questions in one call, never parallel calls, and wait before dependent work. Do not ask for known information, routine choices or tool approval. Skipping is not consent: continue only without that decision or explain the block.',
     inputSchema: toRuntimeInputSchema(AgentUserQuestionsSchema),
     approval: 'auto',
     parseQuestion: (input) => AgentUserQuestionsSchema.parse(input),

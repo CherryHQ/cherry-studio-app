@@ -11,10 +11,6 @@ export function formatElapsed(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/**
- * Stands in for the placeholder while dictation has no text in the draft: recording with its
- * duration, then transcription. It mounts when capture starts, so the clock starts there.
- */
 export function DictationStatus({
   state,
 }: {

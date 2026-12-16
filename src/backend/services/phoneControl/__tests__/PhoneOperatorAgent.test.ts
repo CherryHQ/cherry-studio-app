@@ -1,8 +1,11 @@
 import * as intentLauncher from 'expo-intent-launcher';
 
-import type { PhoneControlPendingConfirmation } from '@/shared/contracts/phoneControl';
+import type {
+  PhoneControlObservation,
+  PhoneControlPendingConfirmation,
+} from '@/shared/contracts/phoneControl';
 
-import { PhoneControlDriver, type PhoneControlObservation } from '../PhoneControlDriver';
+import { PhoneControlDriver } from '../PhoneControlDriver';
 import {
   PhoneOperatorAgent,
   type PhoneOperatorDecider,

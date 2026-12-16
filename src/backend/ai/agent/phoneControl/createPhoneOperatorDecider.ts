@@ -5,6 +5,7 @@ import {
   type PhoneOperatorDecider,
   type PreparePhoneOperatorDecider,
 } from '@/backend/services/phoneControl';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import {
   raceAbort,
@@ -48,11 +49,9 @@ function extractDecision(answer: string): unknown {
     else if (char === '}' || char === ']') {
       depth--;
       if (depth === 0 && answer[start] === '{') {
-        try {
-          return JSON.parse(answer.slice(start, i + 1));
-        } catch {
-          // Surrounding prose may itself contain a braced phrase.
-        }
+        // Surrounding prose may itself contain a braced phrase.
+        const parsed = safeParseJson(answer.slice(start, i + 1));
+        if (parsed.ok) return parsed.value;
       }
     }
   }

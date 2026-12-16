@@ -56,6 +56,7 @@ import {
   DEFAULT_API_FEATURES as DEFAULT_FEATURES,
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
 import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
@@ -615,7 +616,11 @@ export class ProviderService {
   }
 
   /** Select a serving key and capture its non-secret identity atomically. */
-  async resolveApiKey(providerId: string, override?: string): Promise<ResolvedProviderApiKey> {
+  async resolveApiKey(
+    providerId: string,
+    override?: string,
+    options?: { affinityKey?: string },
+  ): Promise<ResolvedProviderApiKey> {
     await assertEnterpriseSessionAdmitted();
     const row = await this.getRowByProviderId(providerId);
 
@@ -637,6 +642,20 @@ export class ProviderService {
 
     if (enabledKeys.length === 1) {
       return resolvedApiKey(enabledKeys[0].key, 'explicit', enabledKeys[0]);
+    }
+
+    if (options?.affinityKey) {
+      // Rendezvous hashing keeps unaffected sessions on the same key when another key disappears.
+      let selected = enabledKeys[0];
+      let highest = -1;
+      for (const key of enabledKeys) {
+        const score = fnv1a32(key.id + ':' + options.affinityKey);
+        if (score > highest || (score === highest && key.id < selected.id)) {
+          selected = key;
+          highest = score;
+        }
+      }
+      return resolvedApiKey(selected.key, 'explicit', selected);
     }
 
     const cacheKey = apiKeyRotationCacheKey(providerId);

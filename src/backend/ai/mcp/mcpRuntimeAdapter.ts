@@ -1,4 +1,3 @@
-import { fnv1a32 } from '@cherrystudio/universal/utils/fnv1a';
 import * as z from 'zod';
 
 import type {
@@ -12,6 +11,7 @@ import type {
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { projectMcpModelContent } from '@/shared/contracts/mcpContent';
 import type { PluginErrorReason } from '@/shared/contracts/plugins';
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 
 import type { TraceRecorder } from '../observability';
 import { endMcpTrace } from './endMcpTrace';

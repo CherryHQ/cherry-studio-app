@@ -14,13 +14,13 @@
 
 ## Plugins
 
-The chat drawer's **Plugins** page is the single entry for what Agents can reach. It has three
-groups: plugins; MCP, which lists user-added servers (each opening its editor at
-`/plugins/mcp/[serverId]`) and ends with a **Custom** entry that creates one; and built-in tools. Web
-search and URL fetch are built-in tools with their own pages under `/plugins/tools/*`, laid out like
-a plugin's page. Grouping changes no availability rule. The page manages plugin connected accounts
-and authorization. Connecting a plugin makes its permitted tools available to every Agent without
-further configuration. To explicitly
+Built-in integrations live across split navigation destinations for what Agents can reach: App
+Connections (`/plugins`), MCP (`/mcp`, which lists user-added servers, each opening its editor at
+`/mcp/[serverId]`, and ends with a **Custom** entry that creates one), and built-in tools
+(`/tools`). Web search and URL fetch are built-in tools with their own pages under `/tools/*`, laid
+out like a plugin's page. Grouping changes no availability rule. App Connections manages plugin
+connected accounts and authorization. Connecting a plugin makes its permitted tools available to
+every Agent without further configuration. To explicitly
 request a plugin for one message, choose **+ > Plugins** in the composer. The add menu closes before
 a compact plugin list appears above the input, keeping the keyboard and draft available. The list
 has no title, search field, or
@@ -261,8 +261,8 @@ not an installable physical-device IPA.
 | Tasks | `task_list`, `task_get`, `task_create`, `task_update`, `task_add_members` | List tasks assigned to the user; explicit member open IDs; complete/reopen the whole task |
 | Calendars | `calendar_list`, `calendar_get_primary`, `calendar_list_events`, `calendar_search_events`, `calendar_get_event`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_reply_event`, `calendar_get_freebusy`, `calendar_add_attendees` | Explicit calendar/event IDs; cancellation and personal invitation replies are separate writes; recurring instances use their own IDs |
 
-`plugins/feishu/feishuTools.ts` owns the combined policy and scope union. Each domain declaration
-owns its description, input schema, read/write classification, required scopes and fixed request
+[Feishu tool declarations](../../../src/backend/services/builtInMcp/plugins/feishu/feishuTools.ts) own
+the combined policy and scope union. Each domain declaration owns its description, input schema, read/write classification, required scopes and fixed request
 mapping. `createFeishuClient` filters discovery by the current grant and routes exact tool names.
 The hosted client initializes lazily. Its complete paginated discovery has a separate five-second
 deadline; failure preserves permitted local tools and reports a safe discovery warning. The combined

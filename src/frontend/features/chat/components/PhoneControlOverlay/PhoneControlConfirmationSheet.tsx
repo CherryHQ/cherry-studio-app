@@ -1,7 +1,7 @@
 import {
+  Badge,
   BottomSheet,
   Button,
-  Chip,
   GestureTargetPreview,
   SheetContent,
   Typography,
@@ -147,7 +147,7 @@ function ConfirmationSheet({
     >
       <SheetContent.Fields layout="editor">
         <Inline gap="compact" wrap>
-          <Chip.Note>{t(kindKey, kindLabel)}</Chip.Note>
+          <Badge accessible label={t(kindKey, kindLabel)} />
           <Typography.Description fit="shrink">
             {confirmation.appLabel ?? confirmation.packageName ?? appLabel}
           </Typography.Description>

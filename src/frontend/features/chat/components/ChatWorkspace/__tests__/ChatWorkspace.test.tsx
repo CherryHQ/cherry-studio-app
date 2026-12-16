@@ -92,9 +92,6 @@ let mockAgentChatSession: {
   status: 'ready';
 };
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('@cherrystudio/ui/shell', () => ({
   ContentState: { Error: () => null, Loading: () => null },
 }));
@@ -227,6 +224,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
+    useProgressiveBlurRescan: () => jest.fn(),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };
@@ -240,6 +238,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
+  MessageBlockContext: jest.requireActual('react').createContext(undefined),
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {
     const { createElement } = jest.requireActual('react');

@@ -17,6 +17,8 @@ import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk'
 
 import { DEFAULT_MAX_TOKENS } from '../constants';
 
+const MIN_ANTHROPIC_ANSWER_TOKENS = 1024;
+
 export type CanonicalReasoningSelection = ReasoningEffortOption;
 
 export type ResolvedReasoningKind = 'omit' | 'off' | 'auto' | 'effort' | 'budget';
@@ -118,6 +120,7 @@ function resolveModeBudget(
   model: Model,
   policy: Extract<ReasoningWireMode, { budget: unknown }>['budget'],
   maxTokens: number | undefined,
+  reserveAnswerTokens = false,
 ): number | undefined | null {
   let budget = selection === 'auto' ? policy.autoValue : undefined;
   budget ??= resolveBudgetTokens(selection, model.reasoning);
@@ -134,7 +137,8 @@ function resolveModeBudget(
   if (policy.clampToMaxTokens) {
     const minimum = policy.min ?? 1024;
     const outputLimit = maxTokens ?? DEFAULT_MAX_TOKENS;
-    const maximumBudget = outputLimit - 1;
+    const answerReserve = reserveAnswerTokens ? MIN_ANTHROPIC_ANSWER_TOKENS : 1;
+    const maximumBudget = outputLimit - answerReserve;
     if (maximumBudget < minimum) return null;
     budget = Math.min(Math.max(minimum, budget), maximumBudget);
   }
@@ -154,9 +158,19 @@ export function resolveReasoningInvocation(
   if (!mode) return { ...OMIT, selection };
 
   const effort = resolveModeEffort(selection, mode, input.model);
+  const reservesAnthropicAnswerRoom = mode.operations.some(
+    (operation) =>
+      operation.target === 'thinking.budgetTokens' && operation.value.source === 'budget',
+  );
   const budgetTokens =
     'budget' in mode
-      ? resolveModeBudget(selection, input.model, mode.budget, input.maxTokens)
+      ? resolveModeBudget(
+          selection,
+          input.model,
+          mode.budget,
+          input.maxTokens,
+          reservesAnthropicAnswerRoom,
+        )
       : undefined;
 
   // `null` means the output cap cannot satisfy the wire contract. Omit the whole mode instead of

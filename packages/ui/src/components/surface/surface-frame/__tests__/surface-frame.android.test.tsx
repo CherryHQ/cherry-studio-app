@@ -2,9 +2,37 @@ import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
+import {
+  LiquidBackdropScope,
+  LiquidBackdropTargetBoundary,
+} from '../../../../utils/liquid-backdrop-context';
 import { SurfaceFrame } from '../surface-frame.android';
 
-jest.mock('uniwind', () => ({ useResolveClassNames: jest.fn() }));
+let mockSupportsAndroidGpuMaterial = true;
+
+jest.mock('../../../../../../../modules/liquid-material', () => {
+  const React = jest.requireActual('react');
+  return {
+    LiquidGlassSurfaceView: (props: object) => React.createElement('LiquidGlassSurfaceView', props),
+    liquidMaterialCapabilities: {
+      supportsNativeScrollEdgeEffects: false,
+      get supportsAndroidGpuMaterial() {
+        return mockSupportsAndroidGpuMaterial;
+      },
+      get supportsAndroidAgsl() {
+        return mockSupportsAndroidGpuMaterial;
+      },
+    },
+    requestLiquidBackdropRescan: jest.fn(),
+  };
+});
+
+jest.mock('uniwind', () => ({
+  useResolveClassNames: jest.fn((className: string) => ({
+    backgroundColor: `resolved:${className}`,
+  })),
+  useUniwind: () => ({ theme: 'dark' }),
+}));
 
 describe('SurfaceFrame.android', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -12,9 +40,11 @@ describe('SurfaceFrame.android', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockSupportsAndroidGpuMaterial = true;
+    jest.clearAllMocks();
   });
 
-  it('renders the complete fallback style without glass dependencies', () => {
+  it('renders the complete fallback style outside a backdrop scope without resolving theme hooks', () => {
     act(() => {
       renderer = create(
         <SurfaceFrame
@@ -36,6 +66,55 @@ describe('SurfaceFrame.android', () => {
       overflow: 'hidden',
     });
     expect(useResolveClassNames).not.toHaveBeenCalled();
+  });
+
+  it('renders GPU LiquidGlassSurfaceView when positioned as a sibling overlay inside a backdrop scope', () => {
+    act(() => {
+      renderer = create(
+        <LiquidBackdropScope backdropId="chat-scope">
+          <SurfaceFrame
+            className="bg-card rounded-full"
+            cornerRadius={9999}
+            style={{ height: 40, width: 40 }}
+            testID="surface-frame"
+            tintClassName="bg-card"
+          >
+            <View testID="surface-content" />
+          </SurfaceFrame>
+        </LiquidBackdropScope>,
+      );
+    });
+
+    const glass = renderer!.root.findByType('LiquidGlassSurfaceView' as never);
+    expect(glass.props).toMatchObject({
+      backdropId: 'chat-scope',
+      blurRadius: 11,
+      cornerRadius: 9999,
+      isDark: true,
+      refractionStrength: 0.35,
+      specularColor: 'resolved:bg-constant-white',
+      testID: 'surface-frame',
+      tintColor: 'resolved:bg-card',
+    });
+  });
+
+  it('falls back to a plain View inside LiquidBackdropTargetBoundary to prevent RenderNode recursion', () => {
+    act(() => {
+      renderer = create(
+        <LiquidBackdropScope backdropId="chat-scope">
+          <LiquidBackdropTargetBoundary>
+            <SurfaceFrame
+              className="bg-card rounded-2xl"
+              cornerRadius={16}
+              testID="surface-frame"
+            />
+          </LiquidBackdropTargetBoundary>
+        </LiquidBackdropScope>,
+      );
+    });
+
+    expect(renderer!.root.findAllByType('LiquidGlassSurfaceView' as never)).toHaveLength(0);
+    expect(renderer!.root.findByType(View).props.testID).toBe('surface-frame');
   });
 
   it('renders a non-interactive fallback overlay before the surface content', () => {

@@ -68,7 +68,7 @@ function Panel({
             style={styles.fill}
             testID={inputTestID}
             value={value}
-            variant="filled"
+            variant="surface"
           />
           <Surface interactive shape="circle">
             <Button
@@ -185,13 +185,18 @@ function Result({
   disabled,
   onPress,
 }: ResultProps) {
+  const isItemDisabled = Boolean(disabled || accessibilityState?.disabled);
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ ...accessibilityState, selected }}
-      className="min-h-12 justify-center px-2"
-      disabled={disabled}
+      accessibilityState={{
+        ...accessibilityState,
+        disabled: isItemDisabled,
+        selected,
+      }}
+      className={cn('min-h-12 justify-center px-2', isItemDisabled && 'opacity-40')}
+      disabled={isItemDisabled}
       onPress={onPress}
     >
       {({ pressed }) => (

@@ -35,17 +35,6 @@ export type PhoneControlPauseDetail =
 export type PhoneControlPipState = 'collapsed' | 'expanded' | 'closed';
 export type PhoneControlCapsuleState = 'hidden' | 'edge' | 'ball' | 'pill' | 'card';
 
-export type PhoneControlActionType =
-  | 'tap'
-  | 'long_press'
-  | 'swipe'
-  | 'input_text'
-  | 'back'
-  | 'home'
-  | 'recents'
-  | 'launch_app'
-  | 'wait';
-
 export type PhoneControlSensitiveActionKind =
   | 'send'
   | 'pay'
@@ -65,7 +54,7 @@ export type PhoneControlOemFamily =
 
 export type PhoneControlBlockedReason = 'system_dialog' | 'protected_app' | 'keyguard';
 
-export type PhoneControlHelperStatus = 'connected' | 'disconnected' | 'unavailable';
+type PhoneControlHelperStatus = 'connected' | 'disconnected' | 'unavailable';
 
 export function isHelperConnected(
   check: Pick<PhoneControlSelfCheck, 'helperConnected' | 'helperStatus'> | null,
@@ -108,7 +97,7 @@ export interface PhoneControlAppInfo {
 
 type PhoneControlPoint = { x: number; y: number };
 
-export type PhoneControlBounds = { left: number; top: number; right: number; bottom: number };
+type PhoneControlBounds = { left: number; top: number; right: number; bottom: number };
 
 export interface PhoneControlUiTreeNode {
   index: number;
@@ -125,7 +114,7 @@ export interface PhoneControlUiTreeNode {
   focused?: boolean;
 }
 
-export interface PhoneControlScreenSnapshot {
+export interface PhoneControlObservation {
   displayId: number;
   /** Dimensions and node bounds use display pixels. A screenshot can be smaller. */
   width: number;
@@ -144,8 +133,6 @@ export interface PhoneControlScreenSnapshot {
   mimeType?: 'image/jpeg' | 'image/png';
   capturedAt: number;
 }
-
-export type PhoneControlObservation = PhoneControlScreenSnapshot;
 
 type PhoneControlAction =
   | { type: 'tap' | 'long_press'; x: number; y: number; durationMs?: number }
@@ -201,7 +188,7 @@ export interface PhoneControlPendingConfirmation {
 
 export interface PhoneControlTaskStep {
   stepIndex: number;
-  action: PhoneControlActionType;
+  action: PhoneControlAction['type'];
   detail?: string;
   failed?: boolean;
   timestamp: number;
@@ -284,8 +271,6 @@ export interface PhoneControlModule {
   openOverlaySettings(): Promise<boolean>;
   openWirelessDebuggingSettings(): Promise<boolean>;
   getHelperLaunchCommand(): Promise<string | null>;
-  openXiaomiAutostartSettings(): Promise<boolean>;
-  openXiaomiSecuritySettings(): Promise<boolean>;
   openAppDetailsSettings(): Promise<boolean>;
   openBatteryOptimizationSettings(): Promise<boolean>;
   openOemBackgroundSettings(): Promise<boolean>;

@@ -136,14 +136,41 @@ use ordinary JSON Schema, including its additional-property semantics. Final too
 complete JSON objects after supported string repairs. Truncated input fails validation with
 `argumentsError`, and unoffered tools cannot execute. Error results retain their diagnostics.
 
+## Subagents
+
+A supported standard single-model turn offers five model-only tools for starting, listing,
+messaging, stopping and retrying delegated work. The selected native web route can exclude
+function tools. A child gets its own normal Pi conversation, provider affinity, permission
+checks, managed files and usage attribution. Children cannot delegate.
+A fresh child sees the task prompt. A fork imports the origin branch through the question
+and uses the origin model. A live native continuation or a restored checkpoint already owns
+that history.
+
+Pi owns each new private conversation through the task that created it. A task memo
+keeps the Cherry Session ID and the two message IDs stable across a restart. On replay
+the Host reattaches to the child answer if it exists. If the call was interrupted
+before reservation, the Host can admit it while the parent answer is still open.
+The normal Pi replay policy applies to tools run by the child.
+
+Live controls track active attempts in memory. Independent children run concurrently,
+with no mobile limit on child count or tool rounds. Each follow-up or retry has its own
+answer ID. When Pi requests a continuation after a restart, the Host checks the owner
+and the original call on the current branch. Rebuilding model history from Cherry omits
+delegation calls and their results. There is no startup scan to resubmit past calls.
+
+Stopping an answer cancels its running and queued work, including preflight. Only the
+parent owns background presentation. Questions and approvals still resolve against
+the requesting private session.
+
+The task summary reads the child transcript and its ordinary usage projection. It returns
+the report and managed outputs without copying intermediate tools or billing the parent
+again. Session search and history hide child sessions. Private transcripts survive answer deletion
+and are removed when the parent Session is deleted.
+
 ## Deferred Pi Durable APIs
 
-- **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** A submission can notify a
-  waiting task in its settlement commit, and a nonblocking tool call returns a child task
-  handle the parent can park on. These are foundations for subagents. Mobile needs a product
-  contract for child ownership, cancellation, transcript and usage attribution, and permission
-  inheritance before admitting independently scheduled child work. Code Mode keeps its
-  existing nested-call lifecycle.
+- **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** Code Mode keeps its existing nested-call lifecycle.
+  The Host coordinates private sessions through the original parallel tool calls.
 - **`afterTools` and `onYield` `HookTask`.** These hooks can schedule work at tool-round or
   generation boundaries. Mobile already projects Pi's durable tool and turn results to Cherry.
   A boundary task would need a defined user-visible purpose and ownership for failure, replay,
@@ -189,17 +216,21 @@ results. File access is rebuilt from managed-file references in the Cherry trans
 even oversized history only appends entries: the next actual Pi turn owns compaction.
 
 The new `pi-durable-context-v1` checkpoint stores the public Pi `ContextView`'s retained messages,
-excluding system text supplied by current configuration. Its anchor is the completed Cherry turn,
+excluding system text supplied by current configuration. Its anchor is the settled Cherry turn,
 not an upstream entry id. This preserves partial-turn compaction and reset without translating Pi
-entry boundaries. Payloads above 256 KiB produce no checkpoint; the complete transcript remains
-available. Old `pi-context-compaction` summaries remain importable; a split offset they recorded
+entry boundaries. Oversized candidates strip non-web diagnostics and inline base64 images before
+giving up; payloads still above 1 MiB produce no checkpoint so unsummarized turns are never
+silently dropped and the complete transcript remains available. Old `pi-context-compaction` summaries remain importable; a split offset they recorded
 against a native replay retains the whole turn instead. Malformed checkpoint payloads are never
 silently treated as empty history. Retained messages may include image pixels when the checkpoint
 fits the limit; visible transcript file parts retain references only, so reconstruction without
 a usable checkpoint requires another `read_file` call when those pixels are needed.
 
-Settlement reads context at the completed answer. Before backup, the Host also captures current
-context to include background compaction that completed after the answer. There is no stored model
+Settlement exports context at the settled turn boundary (and commits it atomically with the
+terminal assistant status for both completed and non-completed turns that entered model context).
+When background compaction commits later on an idle lane, the Host captures the updated checkpoint
+under session serialization rather than waiting for backup. Before backup, the Host also captures
+current context to include any remaining background compaction. There is no stored model
 replay: the Pi working copy itself keeps signed content between launches, and Cherry keeps only the
 transcript. The pre-Pi MMKV replay cache is cleared once when the Host dependencies become ready.
 
@@ -276,14 +307,12 @@ new session creates an independent Pi conversation on its first submission.
 The Host remembers newly created forks in memory and triggers the existing title policy on their
 first admitted user message. This does not override a manual rename or persist workflow state.
 
-Regenerating any settled answer reserves a sibling answer to the same question in the same Session
-and submits the original input on its own working copy. Retrying a failed leaf answer retains its message
-ids, issues a new turn id, and rebuilds a fresh copy. A recorded completed-tool prefix is imported as
-history and a continuation input asks for the remaining answer; historical tools are not executed
-by import.
+[Manual answer retry](agent-protocol.md#manual-answer-retry) defines when to fork the answer,
+rebuild the working copy and import completed tool results.
 
-Deleting a session aborts native work, drains settlement/usage, hard-deletes Cherry rows with their
-messages, then retires the Pi binding through public APIs. Fork copies survive independently.
+Ordinary session deletion follows the [Trash lifecycle](../data/trash.md). Directly deleting
+an owned subagent removes it permanently. Both paths stop execution and retire affected Pi
+bindings. Independent forks survive.
 Deleting a settled turn removes both Cherry rows, clears checkpoints that may include it, and
 increments `runtimeRevision` in the same transaction. Retry increments this revision too. A stale
 copy is rejected after a crash even if retirement failed. A missing Cherry session never reappears.
@@ -292,7 +321,7 @@ For a question with alternative answers, the message-scoped delete removes only 
 subtree and selects a surviving continuation. The shared question and sibling answers remain.
 
 `retireDoc` detaches application bindings; the unreachable upstream entries stay in the Pi file.
-Deletion removes Cherry data immediately, while retired Pi bytes remain inside the app sandbox. The
+Retired Pi bytes remain inside the app sandbox. The
 file is never part of a backup, and switching or resetting storage deletes it with `cherry.db`.
 There is no raw SQL erasure, archive tombstone, hidden-turn document or descendant-reclamation chain.
 
@@ -432,13 +461,14 @@ surrogates before validation. Keys and request IDs reject empty and NUL-containi
 empty `key_value` is reserved as the internal singleton-document sentinel.
 
 Pi applies document and task format migrations separately during recovery. The active formats are
-`pi.live` v4, `pi.tool` v4 and `pi.generation` v3. Pi materializes an old `pi.live` v3 document as
+`pi.live` v4, `pi.tool` v5 and `pi.generation` v3. Pi materializes an old `pi.live` v3 document as
 v4 and persists v4 at the next write, setting `retry.from = retry.at` for earlier pending generation
 or compaction backoffs while new backoffs record their actual scheduling time. Mobile logs the
 generation retry delay from `retry.at - retry.from` and projects `retryAt` on the turn contract
 while a backoff is scheduled, clearing it when Pi starts the next request (retry countdown UI
-remains deferred). Recovery can migrate retained tool v3 inputs and checkpoints and generation v2
-tasks. An older Harness can block newer tasks as `task_too_old` or misinterpret a signal-only sleep
+remains deferred). Recovery migrates retained tool v3 and v4 inputs and checkpoints to v5,
+which adds an optional namespace and resolved tool name. Existing parked calls keep their
+checkpoints. Generation v2 tasks remain migratable. An older Harness can block newer tasks as `task_too_old` or misinterpret a signal-only sleep
 even if the SQLite schema was readable.
 
 Before a planned rollback, finish or explicitly stop active and queued work, settle Cherry receipts
@@ -452,6 +482,11 @@ A compatible Cherry backup excludes the Pi file. Keep unsettled or failed workin
 recovery under a compatible runtime. Upgrades never delete them automatically.
 
 ### Code Mode Replay
+
+Pi 1.10.0 adds pending namespaces to the native prelude arguments. Its changed driver
+fingerprint also prevents replay of an unfinished 1.9.1 script that recorded a fingerprint.
+Finish or explicitly stop scripts before upgrading, and check completed tool receipts before
+retrying interrupted scripts. Finish v5 tool tasks before downgrading to a v4 runtime.
 
 The native QuickJS bridge uses the Code Mode prelude and host protocol from `pi-codemode/native`.
 Mobile requests `inlineBudget: 0`; the upstream prompt lists namespaces and eligible tool names and
@@ -498,7 +533,7 @@ request. It uses `{ kind: "failure", failure, detail? }` alongside the upstream 
 `summary` tags, and blocking compaction and overflow recovery preserve structured provider failure
 detail (#2238).
 
-The [Pi Durable 1.9.1 patch](../../../patches/@earendil-works__pi-durable@1.9.1.patch) also retains
+The [Pi Durable 1.10.0 patch](../../../patches/@earendil-works__pi-durable@1.10.0.patch) also retains
 two-stage payload-overflow recovery. It selects how much prior history to keep by UTF-8 byte budget
 and protects the current run, including its input. If the rebuilt request still exceeds payload
 limits, a second pass can compact up to the protected boundary when eligible history remains.

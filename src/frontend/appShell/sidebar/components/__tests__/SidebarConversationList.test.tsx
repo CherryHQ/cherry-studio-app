@@ -76,6 +76,8 @@ jest.mock('@/frontend/appShell/conversation', () => {
   } = jest.requireActual<typeof import('react')>('react');
   const ScopeContext = createContext<ConversationSource | null>(null);
   return {
+    isReplyingListStatus: jest.requireActual('@/frontend/appShell/conversation/contracts')
+      .isReplyingListStatus,
     ConversationSourceScope: ({
       value,
       children,

@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { CONTENT_WIDTH_CLASSES } from '../../layout/content-width';
-import { Chip } from '../chip';
+import { cn } from '../../utils/cn';
 import { Image, type ImageProps } from '../image';
 import { Typography } from '../typography';
 
@@ -94,16 +94,23 @@ function Identity({
   centered?: boolean;
 }) {
   return (
-    <Chip.Tag className={centered ? 'gap-1.5 self-center' : 'gap-1.5'}>
+    <View
+      className={cn(
+        'min-w-0 flex-row items-center gap-1.5 rounded-full bg-secondary px-3.5 py-1.5',
+        centered ? 'self-center' : 'self-start',
+      )}
+    >
       {icon}
-      <Chip.Label numberOfLines={1}>{label}</Chip.Label>
+      <Typography.Compact className="min-w-0 shrink" emphasis="medium" numberOfLines={1}>
+        {label}
+      </Typography.Compact>
       {action ? (
         <>
           <View className="mx-1 h-3.5 w-px bg-border" />
           {action}
         </>
       ) : null}
-    </Chip.Tag>
+    </View>
   );
 }
 

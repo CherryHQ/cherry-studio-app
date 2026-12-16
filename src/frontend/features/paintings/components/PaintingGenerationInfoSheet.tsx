@@ -73,9 +73,9 @@ export function PaintingGenerationInfoSheet({
             <Button
               onPress={() => onUsePrompt(fullPrompt)}
               shape="pill"
-              size="footer"
+              size="lg"
               testID="painting-info-use-prompt"
-              variant="tonal"
+              variant="secondary"
             >
               <Button.Label>{t('painting.focus.info.usePrompt')}</Button.Label>
             </Button>
@@ -86,7 +86,7 @@ export function PaintingGenerationInfoSheet({
             <Button
               onPress={onRemix}
               shape="pill"
-              size="footer"
+              size="lg"
               testID="painting-info-remix"
               variant="default"
             >
@@ -122,7 +122,7 @@ export function PaintingGenerationInfoSheet({
                 shape="pill"
                 size="xs"
                 testID="painting-info-copy-prompt"
-                variant="tonal"
+                variant="secondary"
               >
                 <Button.Label>
                   {copied ? t('painting.focus.info.copied') : t('common.copy')}

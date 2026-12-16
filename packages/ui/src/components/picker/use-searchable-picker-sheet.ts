@@ -8,7 +8,7 @@ const sizes = ['medium', 'full'] as const;
 
 export type SearchablePickerSheetProps = {
   open: boolean;
-  title: string;
+  title?: string;
   onClose(): void;
   onReset(): void;
   headerAction?: ReactNode;

@@ -1,6 +1,6 @@
 import { RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { PropsWithChildren } from 'react';
+import { type PropsWithChildren, useEffect } from 'react';
 import { StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -11,6 +11,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
+import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
 
 const mockToast = jest.fn();
@@ -39,6 +40,31 @@ function createComposerExpansionMock() {
 
 let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
+
+const mockChild = {
+  id: 'child',
+  originId: 'parent-answer',
+  answerId: 'child-answer',
+  callId: 'delegate',
+  description: 'Read notes',
+  state: 'running' as const,
+  hasAnswer: true,
+};
+const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
+let mockChildSnapshot: ConversationSnapshot;
+jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@/frontend/components/Subagent', () => ({
+  ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
+  useSubagents: () => ({ waiting: mockChild }),
+}));
+jest.mock('../../../runtime', () => ({
+  useAgentChatClient: () => ({}),
+  useAgentSessionState: () => mockChildSnapshot,
+  useAgentAnswers: (id?: string) => mockAnswers(id),
+}));
+jest.mock('../../../runtime/localConversationView', () => ({
+  createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
+}));
 
 jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
@@ -73,7 +99,13 @@ jest.mock('@cherrystudio/ui/components', () => {
     InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
     RadioGroup: jest.requireActual('@cherrystudio/ui/components').RadioGroup,
     Button: jest.requireActual('@cherrystudio/ui/components').Button,
+    MessagePart: {
+      Detail: ({ children, footer }: PropsWithChildren<{ footer?: React.ReactNode }>) =>
+        createElement(View, null, children, footer),
+      Placeholder: ({ label }: { label: string }) => createElement(Text, null, label),
+    },
     ContentState: {
+      Empty: ({ title }: { title: string }) => createElement(Text, { testID: 'empty' }, title),
       Error: ({
         primaryAction,
         title,
@@ -100,6 +132,8 @@ jest.mock('@cherrystudio/ui/components', () => {
           createElement(Text, null, title),
         ),
     },
+    Slider: 'Slider',
+    Input: jest.requireActual('react-native').TextInput,
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
         onPress: () => props.onValueChange(!props.value),
@@ -164,7 +198,6 @@ let queryClient: QueryClient;
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function ComposerMarker() {
-  const { useEffect } = jest.requireActual<typeof import('react')>('react');
   useEffect(() => {
     composerMountCount += 1;
   }, []);
@@ -224,18 +257,21 @@ async function renderHost(
   sessionId: string | undefined = 'session-1',
   isSheet = false,
   onHeightChange?: (height: number) => void,
+  Host:
+    | typeof LocalInteractionHost
+    | typeof ConversationInteractionHost = ConversationInteractionHost,
 ) {
   await act(async () => {
     const tree = (
       <QueryClientProvider client={queryClient}>
-        <ConversationInteractionHost
+        <Host
           composerDockProps={{ layoutMode: 'expandable-overlay', onHeightChange }}
           isSheet={isSheet}
           sessionId={sessionId}
           snapshot={test.snapshot}
         >
           <ComposerMarker />
-        </ConversationInteractionHost>
+        </Host>
       </QueryClientProvider>
     );
     if (renderer) renderer.update(tree);
@@ -622,6 +658,134 @@ it('renders boolean switch and compact segmented select inside elicitation form'
   });
 });
 
+it('keeps the child question step and typed answers while both observations refresh', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockChildSnapshot = {
+    ...child.snapshot,
+    interactions: [
+      {
+        ...child.snapshot.interactions[0],
+        kind: 'question',
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'user-question',
+            question: {
+              questions: [
+                { id: 'format', question: 'Format?', selection: 'single', options: [] },
+                { id: 'notes', question: 'Notes?', selection: 'single', options: [] },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+  const show = async (freshness: ConversationSnapshot['freshness']) => {
+    parent.update({ ...parent.snapshot, freshness, interactions: [] });
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+  };
+  await show({ state: 'current' });
+  act(() => findByTestID('user-question-custom').props.onChangeText('Markdown'));
+  act(() => findByTestID('user-question-action').props.onPress());
+  act(() => findByTestID('user-question-custom').props.onChangeText('Keep this draft'));
+  await show({ state: 'loading' });
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => findByTestID('user-question-action').props.onPress());
+  expect(child.respond).not.toHaveBeenCalled();
+  mockChildSnapshot = { ...mockChildSnapshot, freshness: { state: 'loading' } };
+  await show({ state: 'current' });
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  mockChildSnapshot = { ...mockChildSnapshot, freshness: { state: 'current' } };
+  await show({ state: 'current' });
+  expect(findByTestID('user-question-custom').props.value).toBe('Keep this draft');
+  expect(findByTestID('user-question-action').props.disabled).toBe(false);
+  await act(async () => {
+    findByTestID('user-question-action').props.onPress();
+    await settle();
+  });
+  expect(child.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        expect.objectContaining({ questionId: 'format', text: 'Markdown' }),
+        expect.objectContaining({ questionId: 'notes', text: 'Keep this draft' }),
+      ],
+    },
+  });
+  expect(parent.respond).not.toHaveBeenCalled();
+  expect(composerMountCount).toBe(1);
+  await show({ state: 'retired' });
+  expect(queryByTestID('user-question-dock')).toHaveLength(0);
+});
+
+it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
+  const onClose = jest.fn();
+  const onStop = jest.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined);
+  await act(async () => {
+    renderer = create(<SubagentDetail task={mockChild} onClose={onClose} onStop={onStop} />);
+  });
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    const press = findPressableByTestID('subagent-stop').props.onPress;
+    press();
+    press();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(findByTestID('subagent-stop-error')).toBeDefined();
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(2);
+  expect(queryByTestID('subagent-stop-error')).toHaveLength(0);
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  expect(findByTestID('subagent-stop').props.disabled).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('allows stopping queued work before a private answer exists', async () => {
+  const onStop = jest.fn().mockResolvedValue(undefined);
+  const task = { ...mockChild, state: 'queued' as const, hasAnswer: false };
+  await act(async () => {
+    renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={onStop} />);
+  });
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+});
+
+it.each(['failed', 'stopped'] as const)(
+  'shows %s before admission without loading a missing chat',
+  async (state) => {
+    const task = { ...mockChild, state, hasAnswer: false };
+    await act(async () => {
+      renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={jest.fn()} />);
+    });
+    expect(queryByTestID('subagent-stop')).toHaveLength(0);
+    expect(mockAnswers).toHaveBeenLastCalledWith(undefined);
+    expect(findByTestID('empty')).toBeDefined();
+    expect(queryByTestID('interaction-error-state')).toHaveLength(0);
+    await act(async () => {
+      renderer.update(
+        <SubagentDetail
+          task={{ ...task, hasAnswer: true }}
+          onClose={jest.fn()}
+          onStop={jest.fn()}
+        />,
+      );
+    });
+    expect(mockAnswers).toHaveBeenLastCalledWith(task.id);
+    expect(findByTestID('interaction-retry-action')).toBeDefined();
+  },
+);
+
 it('keeps trailing question drafts while a priority local approval takes over and unlocks once cleared', async () => {
   const test = fixture();
   const localQuestion = {
@@ -772,6 +936,35 @@ it('keeps composer mounted and syncs expanded dock height to transcript clearanc
   expect(composerMountCount).toBe(1);
 });
 
+it('ignores expanded composer height samples and keeps compactDockHeight unchanged across composer collapse', async () => {
+  const test = fixture();
+  test.update({ ...test.snapshot, interactions: [] });
+  const onHeightChange = jest.fn();
+
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(84));
+  mockComposerExpansion.meta.compactDockHeight.set(84);
+  expect(onHeightChange).toHaveBeenLastCalledWith(84);
+
+  // Composer opens full-screen expansion and reports an expanded dock height (620).
+  mockComposerExpansion.state = { isExpanded: true, isPresented: true };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(620));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).not.toHaveBeenCalledWith(620);
+
+  // Mid-collapse (isExpanded=false, isPresented=true) and settled collapse keep compact height 84.
+  mockComposerExpansion.state = { isExpanded: false, isPresented: true };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(620));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).not.toHaveBeenCalledWith(620);
+
+  mockComposerExpansion.state = { isExpanded: false, isPresented: false };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+});
+
 it('unblocks the local composer when approval is collapsed and blocks it again on expand', async () => {
   const test = fixture();
   await renderHost(test);
@@ -911,6 +1104,7 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
 });
 
 it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const onComposerHiddenChange = jest.fn();
   const unregisterHideDock = jest.fn();
   const registerHideDock = jest.fn(() => unregisterHideDock);
   const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
@@ -925,6 +1119,7 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
           <QueryClientProvider client={queryClient}>
             <ConversationInteractionHost
               composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              onComposerHiddenChange={onComposerHiddenChange}
               isSheet={isSheet}
               sessionId={sessionId}
               snapshot={test.snapshot}
@@ -947,10 +1142,12 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
   test.update({ ...test.snapshot, interactions: pendingInteractions });
   await renderWithNavShell();
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(true);
   expect(registerHideDock).toHaveBeenCalledTimes(1);
   expect(unregisterHideDock).not.toHaveBeenCalled();
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(false);
   expect(unregisterHideDock).toHaveBeenCalledTimes(1);
 
   await act(async () => findByTestID('interaction-dock-expand').props.onPress());
@@ -1180,4 +1377,60 @@ it('defaults an unloaded cached interaction to collapsed and keeps the fallback 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});
+
+it('submits a mixed local control batch through the existing question response', async () => {
+  const test = fixture();
+  const base = { selection: 'single' as const, options: [] };
+  const questions = [
+    {
+      ...base,
+      id: 'days',
+      question: 'Days',
+      control: { kind: 'slider' as const, min: 1, max: 14 },
+    },
+    {
+      ...base,
+      id: 'guests',
+      question: 'Guests',
+      control: { kind: 'integer' as const, min: 1, max: 1000000 },
+    },
+    { ...base, id: 'extras', question: 'Extras', control: { kind: 'switch' as const } },
+  ];
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        id: 'plan',
+        kind: 'question',
+        input: { kind: 'inline', value: { kind: 'user-question', question: { questions } } },
+      },
+    ],
+  });
+  await renderHost(test);
+  const advance = () => findByTestID('user-question-action').props.onPress();
+  act(() => renderer.root.findByType('Slider').props.onValueChange(7));
+  act(advance);
+  const integer = () => renderer.root.findByType(TextInput).props;
+  act(() => integer().onChangeText('10000000'.slice(0, integer().maxLength)));
+  expect(integer().value).toBe('10000000');
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('1000001'));
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('2'));
+  act(advance);
+  act(() => findByTestID('interaction-switch').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => advance());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        { questionId: 'days', text: '7', selectedOptionIds: [], skipped: false },
+        { questionId: 'guests', text: '2', selectedOptionIds: [], skipped: false },
+        { questionId: 'extras', text: 'true', selectedOptionIds: [], skipped: false },
+      ],
+    },
+  });
 });

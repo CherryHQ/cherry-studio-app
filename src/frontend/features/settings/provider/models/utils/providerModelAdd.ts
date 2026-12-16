@@ -18,10 +18,6 @@ import {
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
-import {
-  DEFAULT_MODEL_CONTEXT_WINDOW,
-  DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
-} from '@/shared/utils/modelTokenLimits';
 import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
 
 import { buildModelPricing, type ModelPricingDraft } from './providerModelPricing';
@@ -339,9 +335,8 @@ export function buildProviderModelAddInput({
         errors[field] = 'settings.provider.models.addPositiveInteger';
       } else input[field] = Number(value);
     }
-    const context = input.contextWindow ?? baseline?.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW;
-    const output =
-      input.maxOutputTokens ?? baseline?.maxOutputTokens ?? DEFAULT_MODEL_MAX_OUTPUT_TOKENS;
+    const context = input.contextWindow ?? baseline?.contextWindow;
+    const output = input.maxOutputTokens ?? baseline?.maxOutputTokens;
     const maxInput = input.maxInputTokens ?? baseline?.maxInputTokens;
     if (
       getProviderModelPrimaryType(
@@ -349,9 +344,16 @@ export function buildProviderModelAddInput({
         baseline,
       ) === 'text'
     ) {
-      if (output >= context)
+      const outputOrContextEdited =
+        input.contextWindow !== undefined || input.maxOutputTokens !== undefined;
+      if (
+        outputOrContextEdited &&
+        context !== undefined &&
+        output !== undefined &&
+        output >= context
+      )
         errors.maxOutputTokens = 'settings.provider.models.addOutputLimitError';
-      if (maxInput !== undefined && maxInput > context)
+      if (context !== undefined && maxInput !== undefined && maxInput > context)
         errors.maxInputTokens = 'settings.provider.models.addInputLimitError';
     }
   }

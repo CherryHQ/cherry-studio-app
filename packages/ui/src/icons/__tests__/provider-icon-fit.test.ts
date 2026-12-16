@@ -53,7 +53,6 @@ describe('provider mark layout', () => {
       jest.doMock('../../icons-webp/general', () => ({ GENERAL_ICONS: generalIcons }));
       jest.doMock('../../icons-webp/models', () => ({ MODEL_ICONS: modelIcons }));
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated module mock test
       const lazyStyles = require('../provider-icon-fit') as typeof import('../provider-icon-fit');
       expect(anthropicGetter).not.toHaveBeenCalled();
       expect(openCodeGetter).not.toHaveBeenCalled();

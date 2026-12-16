@@ -16,6 +16,7 @@ export default function PluginsStackLayout() {
         screenOptions={withCrossTabStackOptions(appearance.form)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
+        <Stack.Screen name="index" options={appearance.moduleStack} />
         <Stack.Screen name="mcp/oauth-callback" options={routeOptions.instant} />
         <Stack.Screen name="[pluginId]/callback" options={routeOptions.instant} />
       </Stack>

@@ -10,7 +10,9 @@ import {
   agentSessionTable,
   agentTable,
   aiUsageRecordTable,
+  appStateTable,
   DEFAULT_PREFERENCE_SCOPE,
+  INITIAL_AGENT_RETIRED_KEY,
   creationBoardTable,
   creationTable,
   desktopConnectionTable,
@@ -330,6 +332,37 @@ describe('skips when default model, initial agent, or Cloud provider state disqu
 
     await expect(runAdopt()).resolves.toBe(false);
     expect(preference.readCached('agent.default_model_id')).toBeNull();
+  });
+
+  test('skips when the initial agent was permanently purged from trash even if another unset agent exists', async () => {
+    const [initialAgentRow] = await db.database
+      .select({ createdAt: agentTable.createdAt })
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    const secondAgentId = mockRandomUUID();
+    await db.database.insert(agentTable).values({
+      id: secondAgentId,
+      name: 'Second Agent',
+      model: null,
+      createdAt: initialAgentRow!.createdAt + 1000,
+      updatedAt: initialAgentRow!.createdAt + 1000,
+      orderKey: 'a1',
+    });
+    await db.database.delete(agentTable).where(eq(agentTable.id, initialAgentId));
+    await db.database.insert(appStateTable).values({
+      key: INITIAL_AGENT_RETIRED_KEY,
+      value: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+    const [second] = await db.database
+      .select({ model: agentTable.model })
+      .from(agentTable)
+      .where(eq(agentTable.id, secondAgentId));
+    expect(second?.model).toBeNull();
   });
 
   test('skips when no non-enterprise agent exists', async () => {

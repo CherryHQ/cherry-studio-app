@@ -1,0 +1,410 @@
+import {
+  advanceCherryIpRig,
+  CHERRY_IP_COLORS,
+  CHERRY_IP_SHAPES,
+  CHERRY_IP_STAR_PATH,
+  CHERRY_IP_VIEWBOX,
+  CHERRY_IP_X_EYE_LEFT_PATH,
+  CHERRY_IP_X_EYE_RIGHT_PATH,
+  type CherryIpColorId,
+  type CherryIpFrame,
+  type CherryIpOutfitId,
+  type CherryIpRig,
+  type CherryIpState,
+  type CherryIpTransform,
+  clearCherryIpRigGaze,
+  computeCherryIpFrame,
+  createCherryIpRig,
+  DEFAULT_CHERRY_IP_COLOR,
+  type ExtraElementSpec,
+  isCherryIpRigSettled,
+  resolveCherryIpPalette,
+  setCherryIpRigGaze,
+  setCherryIpRigOutfit,
+  setCherryIpRigState,
+} from '@cherrystudio/cherry-avatar';
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { View } from 'react-native';
+import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
+import { useUniwind } from 'uniwind';
+
+import { useAmbientMotion } from '../../motion-preferences';
+
+const FRAME_INTERVAL_MS = 33;
+const REACTION_GAZE_HOLD_MS = 1100;
+
+export interface CherryIpAvatarProps {
+  outfit: CherryIpOutfitId;
+  color?: CherryIpColorId;
+  state?: CherryIpState;
+  size?: number;
+  animated?: boolean;
+  /** Increment to trigger a brief playful gaze nudge when animated. */
+  reactionTrigger?: number;
+  testID?: string;
+}
+
+function toSvgTransformProps(t: CherryIpTransform | undefined) {
+  return {
+    originX: t?.pivotX ?? 0,
+    originY: t?.pivotY ?? 0,
+    rotation: t?.rotate ?? 0,
+    scaleX: t?.sx ?? 1,
+    scaleY: t?.sy ?? 1,
+    translateX: t?.tx ?? 0,
+    translateY: t?.ty ?? 0,
+  };
+}
+
+function renderExtraElement(spec: ExtraElementSpec, slot: number): ReactNode {
+  const { style } = spec;
+  let shape: ReactNode;
+
+  switch (spec.tag) {
+    case 'path':
+      shape = (
+        <Path
+          d={spec.d}
+          fill={style.fill ?? 'none'}
+          opacity={style.opacity}
+          stroke={style.stroke}
+          strokeLinecap={style.strokeLinecap}
+          strokeWidth={style.strokeWidth}
+        />
+      );
+      break;
+    case 'rect':
+      shape = (
+        <Rect
+          fill={style.fill ?? 'none'}
+          height={spec.height}
+          opacity={style.opacity}
+          rx={spec.rx}
+          stroke={style.stroke}
+          strokeLinecap={style.strokeLinecap}
+          strokeWidth={style.strokeWidth}
+          width={spec.width}
+          x={spec.x}
+          y={spec.y}
+        />
+      );
+      break;
+    case 'line':
+      shape = (
+        <Line
+          opacity={style.opacity}
+          stroke={style.stroke}
+          strokeLinecap={style.strokeLinecap}
+          strokeWidth={style.strokeWidth}
+          x1={spec.x1}
+          x2={spec.x2}
+          y1={spec.y1}
+          y2={spec.y2}
+        />
+      );
+      break;
+    case 'circle':
+      shape = (
+        <Circle
+          cx={spec.cx}
+          cy={spec.cy}
+          fill={style.fill ?? 'none'}
+          opacity={style.opacity}
+          r={spec.r}
+          stroke={style.stroke}
+          strokeLinecap={style.strokeLinecap}
+          strokeWidth={style.strokeWidth}
+        />
+      );
+      break;
+  }
+
+  if (!spec.transform) {
+    return <G key={slot}>{shape}</G>;
+  }
+
+  return (
+    <G key={slot} {...toSvgTransformProps(spec.transform)}>
+      {shape}
+    </G>
+  );
+}
+
+/**
+ * React Native SVG renderer for platform-independent Cherry IP avatars.
+ * Static by default (`animated = false`); when animated, runs a 30fps rAF loop
+ * that pauses on backgrounding, respects OS Reduce Motion, and stops once settled.
+ */
+export const CherryIpAvatar = memo(function CherryIpAvatar({
+  outfit,
+  color = DEFAULT_CHERRY_IP_COLOR,
+  state = 'idle',
+  size = 40,
+  animated = false,
+  reactionTrigger = 0,
+  testID,
+}: CherryIpAvatarProps) {
+  const { theme } = useUniwind();
+  const isDark = theme === 'dark';
+  const effectiveAnimated = useAmbientMotion(animated);
+
+  const safeOutfit: CherryIpOutfitId = CHERRY_IP_SHAPES[outfit] ? outfit : 'sprout';
+  const safeColor: CherryIpColorId = CHERRY_IP_COLORS[color] ? color : DEFAULT_CHERRY_IP_COLOR;
+  const palette = useMemo(() => resolveCherryIpPalette(safeColor, isDark), [safeColor, isDark]);
+
+  const staticFrame = useMemo(() => {
+    const staticRig = createCherryIpRig({
+      outfit: safeOutfit,
+      state,
+      numericSize: size,
+      trackMouse: false,
+      animated: false,
+    });
+    return computeCherryIpFrame(staticRig, palette, true);
+  }, [safeOutfit, state, size, palette]);
+
+  const [animatedFrame, setAnimatedFrame] = useState<CherryIpFrame>(() => staticFrame);
+  const [prevEffectiveAnimated, setPrevEffectiveAnimated] = useState(effectiveAnimated);
+  if (effectiveAnimated !== prevEffectiveAnimated) {
+    setPrevEffectiveAnimated(effectiveAnimated);
+    if (effectiveAnimated) {
+      setAnimatedFrame(staticFrame);
+    }
+  }
+  const rigRef = useRef<CherryIpRig | null>(null);
+  const paletteRef = useRef(palette);
+  const outfitRef = useRef(safeOutfit);
+  const stateRef = useRef(state);
+  const sizeRef = useRef(size);
+  const lastReactionTriggerRef = useRef(reactionTrigger);
+  const wakeLoopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    paletteRef.current = palette;
+    outfitRef.current = safeOutfit;
+    stateRef.current = state;
+    sizeRef.current = size;
+
+    if (!effectiveAnimated) return;
+
+    const rig =
+      rigRef.current ??
+      createCherryIpRig({
+        outfit: safeOutfit,
+        state,
+        numericSize: size,
+        trackMouse: false,
+        animated: true,
+      });
+    rigRef.current = rig;
+    rig.numericSize = size;
+    setCherryIpRigOutfit(rig, safeOutfit);
+    setCherryIpRigState(rig, state, true);
+    rig.dirty = true;
+    wakeLoopRef.current?.();
+  }, [effectiveAnimated, safeOutfit, state, palette, size]);
+
+  useEffect(() => {
+    if (!effectiveAnimated) {
+      lastReactionTriggerRef.current = reactionTrigger;
+      if (rigRef.current) {
+        clearCherryIpRigGaze(rigRef.current);
+        rigRef.current.dirty = true;
+      }
+      return;
+    }
+    if (reactionTrigger === lastReactionTriggerRef.current) return;
+    lastReactionTriggerRef.current = reactionTrigger;
+    if (!rigRef.current) return;
+
+    const rig = rigRef.current;
+    const nx = (Math.random() * 2 - 1) * 0.85;
+    const ny = Math.random() * 0.9 - 0.5;
+    setCherryIpRigGaze(rig, nx, ny);
+    rig.dirty = true;
+    wakeLoopRef.current?.();
+
+    const timer = setTimeout(() => {
+      if (rigRef.current !== rig) return;
+      clearCherryIpRigGaze(rig);
+      rig.dirty = true;
+      wakeLoopRef.current?.();
+    }, REACTION_GAZE_HOLD_MS);
+
+    return () => {
+      clearTimeout(timer);
+      if (rigRef.current === rig) {
+        clearCherryIpRigGaze(rig);
+        rig.dirty = true;
+      }
+    };
+  }, [effectiveAnimated, reactionTrigger]);
+
+  useEffect(() => {
+    if (!effectiveAnimated) {
+      wakeLoopRef.current = null;
+      return;
+    }
+
+    rigRef.current ??= createCherryIpRig({
+      outfit: outfitRef.current,
+      state: stateRef.current,
+      numericSize: sizeRef.current,
+      trackMouse: false,
+      animated: true,
+    });
+
+    let rafId = 0;
+    let lastAdvance = Date.now();
+    let lastPaint = 0;
+
+    const stopLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const tick = () => {
+      rafId = 0;
+      const rig = rigRef.current;
+      if (!rig) return;
+
+      const now = Date.now();
+      if (!rig.dirty && now - lastPaint < FRAME_INTERVAL_MS) {
+        if (!isCherryIpRigSettled(rig)) {
+          rafId = requestAnimationFrame(tick);
+        }
+        return;
+      }
+
+      const dt = (now - lastAdvance) / 1000;
+      lastAdvance = now;
+      lastPaint = now;
+
+      advanceCherryIpRig(rig, dt);
+      if (isCherryIpRigSettled(rig)) {
+        return;
+      }
+
+      rig.dirty = false;
+      setAnimatedFrame(computeCherryIpFrame(rig, paletteRef.current, false));
+
+      if (!isCherryIpRigSettled(rig)) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const startLoop = () => {
+      const rig = rigRef.current;
+      if (rafId || (rig && isCherryIpRigSettled(rig))) return;
+      lastAdvance = Date.now();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    wakeLoopRef.current = startLoop;
+    startLoop();
+
+    return () => {
+      wakeLoopRef.current = null;
+      stopLoop();
+    };
+  }, [effectiveAnimated]);
+
+  const frame = effectiveAnimated ? animatedFrame : staticFrame;
+  const [dotA, dotB] = frame.accents.dots;
+  const [starA, starB] = frame.accents.stars;
+  const [lineA, lineB] = frame.accents.lines;
+
+  return (
+    <View accessible={false} style={{ height: size, width: size }} testID={testID}>
+      <Svg height={size} viewBox={CHERRY_IP_VIEWBOX} width={size}>
+        <G {...toSvgTransformProps(frame.spiritTransform)}>
+          {frame.extra?.map(renderExtraElement)}
+          <Path d={frame.bodyPath} fill={palette.body} />
+          <Ellipse
+            cx={frame.blushL.cx}
+            cy={frame.blushL.cy}
+            fill={palette.blush}
+            opacity={frame.blushOpacity}
+            rx={8.5}
+            ry={4.8}
+          />
+          <Ellipse
+            cx={frame.blushR.cx}
+            cy={frame.blushR.cy}
+            fill={palette.blush}
+            opacity={frame.blushOpacity}
+            rx={8.5}
+            ry={4.8}
+          />
+          <Path d={frame.eyeLPath} fill={palette.eye} opacity={frame.eyeOpacity} />
+          <Path d={frame.eyeRPath} fill={palette.eye} opacity={frame.eyeOpacity} />
+          <G opacity={frame.xEyesOpacity} {...toSvgTransformProps(frame.xEyesTransform)}>
+            <Path
+              d={CHERRY_IP_X_EYE_LEFT_PATH}
+              fill="none"
+              stroke={palette.eye}
+              strokeLinecap="round"
+              strokeWidth={6}
+            />
+            <Path
+              d={CHERRY_IP_X_EYE_RIGHT_PATH}
+              fill="none"
+              stroke={palette.eye}
+              strokeLinecap="round"
+              strokeWidth={6}
+            />
+          </G>
+        </G>
+
+        {frame.accents.visible ? (
+          <G>
+            {dotA.opacity > 0 ? (
+              <G key="dot-a" {...toSvgTransformProps(dotA.transform)}>
+                <Circle cx={0} cy={0} fill={palette.prop} opacity={dotA.opacity} r={3.6} />
+              </G>
+            ) : null}
+            {dotB.opacity > 0 ? (
+              <G key="dot-b" {...toSvgTransformProps(dotB.transform)}>
+                <Circle cx={0} cy={0} fill={palette.prop} opacity={dotB.opacity} r={5.3} />
+              </G>
+            ) : null}
+            {starA.opacity > 0 ? (
+              <G key="star-a" {...toSvgTransformProps(starA.transform)}>
+                <Path d={CHERRY_IP_STAR_PATH} fill="#FFB62E" opacity={starA.opacity} />
+              </G>
+            ) : null}
+            {starB.opacity > 0 ? (
+              <G key="star-b" {...toSvgTransformProps(starB.transform)}>
+                <Path d={CHERRY_IP_STAR_PATH} fill="#FFB62E" opacity={starB.opacity} />
+              </G>
+            ) : null}
+            {lineA.opacity > 0 && lineA.d ? (
+              <Path
+                key="line-a"
+                d={lineA.d}
+                fill="none"
+                opacity={lineA.opacity}
+                stroke={palette.prop}
+                strokeLinecap="round"
+                strokeWidth={4.2}
+              />
+            ) : null}
+            {lineB.opacity > 0 && lineB.d ? (
+              <Path
+                key="line-b"
+                d={lineB.d}
+                fill="none"
+                opacity={lineB.opacity}
+                stroke={palette.prop}
+                strokeLinecap="round"
+                strokeWidth={4.2}
+              />
+            ) : null}
+          </G>
+        ) : null}
+      </Svg>
+    </View>
+  );
+});

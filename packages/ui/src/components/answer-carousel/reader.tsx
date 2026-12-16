@@ -353,9 +353,11 @@ export function AnswerReader({
                     style={{ paddingBottom: Math.max(insets.bottom, 12) }}
                   >
                     {actions || usage ? (
-                      <ContextMenuExclusion className="w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <ContextMenuExclusion className="min-h-7 w-full flex-row items-center gap-2">
                         {actions}
-                        <ContentStack size="contained">{usage}</ContentStack>
+                        <ContentStack align="end" size="remaining">
+                          {usage}
+                        </ContentStack>
                       </ContextMenuExclusion>
                     ) : null}
                   </View>

@@ -5,6 +5,7 @@ import type {
   PhoneControlActionRequest,
   PhoneControlActionResult,
   PhoneControlAppInfo,
+  PhoneControlObservation,
   PhoneControlTakeoverReason,
   PhoneControlTaskStep,
 } from '@/shared/contracts/phoneControl';
@@ -15,11 +16,7 @@ import {
 } from '@/shared/utils/actionRiskPolicy';
 
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
-import type {
-  PhoneControlDriver,
-  PhoneControlObservation,
-  PhoneControlSurface,
-} from './PhoneControlDriver';
+import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
 import {
   actionTargets,
   classifyPhoneAction,
@@ -217,8 +214,7 @@ export class PhoneOperatorAgent {
       };
       let attempts = 0;
       let captureFailures = 0;
-      let wantsScreenshot: boolean;
-      wantsScreenshot = true;
+      let wantsScreenshot = true;
       const retryCapture = async () => {
         wantsScreenshot = true;
         if (++captureFailures >= MAX_CAPTURE_ATTEMPTS) {

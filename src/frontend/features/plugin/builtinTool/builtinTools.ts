@@ -14,24 +14,24 @@ type BuiltinTool = {
   glyph: LucideIconComponent;
   nameKey: `plugins.builtinTools.${BuiltinToolId}.name`;
   pathname:
-    | '/plugins/tools/fetch-urls'
-    | '/plugins/tools/web-search'
-    | '/plugins/tools/document-parser'
-    | '/plugins/tools/ocr'
-    | '/plugins/tools/phone-control';
+    | '/tools/fetch-urls'
+    | '/tools/web-search'
+    | '/tools/document-parser'
+    | '/tools/ocr'
+    | '/tools/phone-control';
   providerLabelKey?:
     | 'settings.websearch.fetchUrlsProvider'
     | 'settings.websearch.provider.selection';
   summaryKey: `plugins.builtinTools.${BuiltinToolId}.summary`;
 };
 
-/** Application-owned capability settings listed beside installed plugins. */
+/** Application-owned capability settings listed as Built-in Tools. */
 export const BUILTIN_TOOLS = {
   webSearch: {
     capability: 'searchKeywords',
     glyph: SearchIcon,
     nameKey: 'plugins.builtinTools.webSearch.name',
-    pathname: '/plugins/tools/web-search',
+    pathname: '/tools/web-search',
     providerLabelKey: 'settings.websearch.provider.selection',
     summaryKey: 'plugins.builtinTools.webSearch.summary',
   },
@@ -39,26 +39,26 @@ export const BUILTIN_TOOLS = {
     capability: 'fetchUrls',
     glyph: LinkIcon,
     nameKey: 'plugins.builtinTools.fetchUrls.name',
-    pathname: '/plugins/tools/fetch-urls',
+    pathname: '/tools/fetch-urls',
     providerLabelKey: 'settings.websearch.fetchUrlsProvider',
     summaryKey: 'plugins.builtinTools.fetchUrls.summary',
   },
   documentParser: {
     glyph: FileTextIcon,
     nameKey: 'plugins.builtinTools.documentParser.name',
-    pathname: '/plugins/tools/document-parser',
+    pathname: '/tools/document-parser',
     summaryKey: 'plugins.builtinTools.documentParser.summary',
   },
   ocr: {
     glyph: ImageIcon,
     nameKey: 'plugins.builtinTools.ocr.name',
-    pathname: '/plugins/tools/ocr',
+    pathname: '/tools/ocr',
     summaryKey: 'plugins.builtinTools.ocr.summary',
   },
   phoneControl: {
     glyph: NavDevicesIcon,
     nameKey: 'plugins.builtinTools.phoneControl.name',
-    pathname: '/plugins/tools/phone-control',
+    pathname: '/tools/phone-control',
     summaryKey: 'plugins.builtinTools.phoneControl.summary',
   },
 } as const satisfies Record<BuiltinToolId, BuiltinTool>;

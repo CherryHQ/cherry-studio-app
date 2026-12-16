@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const patchPath = 'patches/react-native-enriched-markdown@1.1.1.patch';
+const patchPath = 'patches/react-native-enriched-markdown@1.2.0.patch';
 const patch = readFileSync(patchPath, 'utf8');
 const attachmentFile = 'ios/attachments/ENRMMathInlineAttachment.m';
 const attachmentHeaderFile = 'ios/attachments/ENRMMathInlineAttachment.h';
@@ -30,7 +30,7 @@ describe('Enriched Markdown iOS math width patch', () => {
   test('pins the patch with its current lockfile digest', () => {
     const hash = createHash('sha256').update(patch).digest('hex');
     const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
-    const lockedHash = /^ {2}react-native-enriched-markdown@1\.1\.1: ([a-f0-9]{64})$/m.exec(
+    const lockedHash = /^ {2}react-native-enriched-markdown@1\.2\.0: ([a-f0-9]{64})$/m.exec(
       lockfile,
     )?.[1];
     expect(lockedHash).toBe(hash);
@@ -163,7 +163,7 @@ int main(void)
         'utf8',
       ),
     );
-    expect(source).toContain('if(lineHeightConfig>0){style.minimumLineHeight=lineHeightConfig;}');
+    expect(source).toContain('if(lineHeight>0){style.minimumLineHeight=lineHeight;}');
     expect(source).not.toContain('maximumLineHeight');
   });
 
@@ -227,14 +227,20 @@ describe('Enriched Markdown Android math width patch', () => {
       view.indexOf('super.onMeasure(widthMeasureSpec,heightMeasureSpec)'),
     );
 
-    for (const file of ['MeasurementStore.kt', 'segments/SegmentHeightMeasurer.kt']) {
-      const measurement = afterSide(`${mainRoot}/${file}`);
-      expect(measurement).toContain('.fitMathSpansToWidth(widthPx)');
-      expect(measurement).toContain('.obtain(fittedText,0,fittedText.length,paint,widthPx)');
-    }
-    expect(afterSide(`${mainRoot}/MeasurementStore.kt`)).toContain(
-      '.fitMathSpansToWidth(safeWidth.takeIf{maxWidth>0f})',
-    );
+    const segmentMeasurer = afterSide(`${mainRoot}/segments/SegmentHeightMeasurer.kt`);
+    expect(segmentMeasurer).toContain('.fitMathSpansToWidth(widthPx)');
+    expect(segmentMeasurer).toContain('.obtain(fittedText,0,fittedText.length,paint,widthPx)');
+
+    const measurementStore = afterSide(`${mainRoot}/MeasurementStore.kt`);
+    expect(measurementStore).toContain('.fitMathSpansToWidth(safeWidth.takeIf{maxWidth>0f})');
+    expect(
+      compact(
+        readFileSync(
+          `node_modules/react-native-enriched-markdown/${mainRoot}/MeasurementStore.kt`,
+          'utf8',
+        ),
+      ),
+    ).toContain('SegmentHeightMeasurer.measureRootStack(');
   });
 
   test('uses the same width and baseline scale for math measurement and drawing', () => {

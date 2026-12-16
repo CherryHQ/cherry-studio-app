@@ -20,7 +20,7 @@ independent consumer creates a broader owner.
 | Backend persistence and Data API implementation | `src/backend/data` |
 | Backend workflow, platform, and external capability | `src/backend/services` |
 | Mobile-native pure contract or helper used by frontend and backend | `src/shared` |
-| Desktop-mirrored portable AI contract or helper | `packages/universal` (dissolving; do not add new modules) |
+| Existing contracts required by the AI runtime package | [`packages/universal`](./universal-package.md) (frozen) |
 | Reusable platform-neutral product interaction component | `packages/ui` |
 | Web page bundled into the app and rendered in a WebView | `packages/<name>` with its own web toolchain |
 | Global or generated declaration | `src/types` |
@@ -64,7 +64,7 @@ Repeated bucket names express different owners:
 | `src/frontend/utils` | Pure helpers used by independent frontend domains |
 | `src/backend/utils` | Pure helpers used by independent backend domains |
 | `src/shared/utils` | Mobile-native pure helpers used by frontend and backend |
-| `packages/universal/src/utils` | Desktop-mirrored portable helpers |
+| `packages/universal/src/utils` | Model and URL helpers consumed by the AI runtime package |
 | `src/frontend/types`, `src/backend/types` | Declarations owned by one layer |
 | `src/types` | Global environment and generated declarations only |
 
@@ -115,23 +115,20 @@ When choosing between `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `M
 
 ## Automated dependency boundaries
 
-ESLint applies layer restrictions to resolved import targets as well as alias spellings. Relative
-imports and `@src` aliases follow the same rules. Independent `frontend/features/<name>` page trees
-cannot import each other, including through root barrels or type-only imports. Shared frontend
-owners cannot import page trees. Frontend cannot import AI SDK or database implementation packages;
-`shared/contracts`, `shared/data`, and `shared/utils` remain React- and platform-independent.
-Package restrictions also cover `import()` and `require()` with string literals or template literals
-without substitutions, using the same package patterns as static imports.
+[Oxlint](../../oxlint.config.mts) checks resolved dependencies, imports through a module's own
+index and [inferred table types](./naming-conventions.md). The
+[boundary plugin](../../scripts/oxlint/plugins/cherry-boundaries.cjs) also checks that deferred
+backend loads use the same module for their type and runtime value. Layer rules still apply.
 
-The frontend data owner exposes imperative `useApiClient` from `@/frontend/data`; consumers do not
-reach into `DataApiProvider`. ModelPicker consumers use its root or declared `badges` sub-entry.
-ESLint protects these public boundaries as well as the layer rules. Add equivalent restrictions
-when a module declares a private surface, preserving any documented pure-logic entry.
+Declare private surfaces and exceptions in the config. Keep the frontend data client public
+through `@/frontend/data` and the ModelPicker badge entry independent of its full UI.
+`backend/core/application/serviceRegistry.ts` may name service implementations.
+`piModelResolver.ts` connects runtime-neutral requests to persisted configuration and native transport.
 
-The existing composition exceptions remain explicit: `backend/core/application/serviceRegistry.ts`
-may name service implementations, and `piModelResolver.ts` bridges runtime-neutral requests to
-persisted configuration and native transport. Boundary regression cases live in
-`scripts/__tests__/architectureBoundaries.test.ts` and run in both local Jest and PR CI.
+[Cross-file checks](../../scripts/checkCodeOrganization.ts) compare Jest aliases with TypeScript
+and enforce the [universal inventory](./universal-package.md). These run in the static PR checks.
+[Boundary fixtures](../../scripts/__tests__/architectureBoundaries.test.ts) run in targeted Jest
+and full CI.
 
 Enterprise implementation lives under `backend/services/enterprise`. Common backend modules cannot
 import it; bootstrap and `serviceRegistry.ts` assemble it. See [Enterprise Edition](./enterprise.md).

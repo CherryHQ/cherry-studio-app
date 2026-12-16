@@ -1,4 +1,4 @@
-import { DisclosureChevron, Section, Typography, useToast } from '@cherrystudio/ui/components';
+import { DisclosureChevron, Section, useToast } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
@@ -8,7 +8,7 @@ import type { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isHelperConnected, type PhoneControlOemFamily } from '@/shared/contracts/phoneControl';
 
-import { PhoneControlDiagnostics } from './PhoneControlDiagnostics';
+import { PhoneControlCheckItem, PhoneControlDiagnostics } from './PhoneControlDiagnostics';
 import { needsOemSecurityGuidance } from './phoneControlReadiness';
 import type { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
@@ -82,15 +82,6 @@ export function PhoneControlAdvancedSettings({
     });
   };
   const oemSettings = getOemBackgroundItem(check?.oemFamily, t);
-  const permission = (ready: boolean | undefined) => (
-    <Typography.Description>
-      {ready === undefined
-        ? t('phoneControl.selfCheck.unchecked')
-        : ready
-          ? t('phoneControl.selfCheck.ready')
-          : t('phoneControl.selfCheck.missing')}
-    </Typography.Description>
-  );
 
   return (
     <ContentStack gap="item">
@@ -105,18 +96,20 @@ export function PhoneControlAdvancedSettings({
       {expanded ? (
         <>
           <Section title={t('phoneControl.settings.permissions')}>
-            <Section.Item
+            <PhoneControlCheckItem
+              check={diagnostic}
               description={t('phoneControl.setup.capsule.description')}
               label={t('phoneControl.selfCheck.overlay')}
               onPress={() => openSettings(phone.openOverlaySettings)}
               testID="phone-control-open-overlay"
-              trailing={permission(check?.overlayPermissionGranted)}
+              ready={check?.overlayPermissionGranted}
             />
-            <Section.Item
+            <PhoneControlCheckItem
+              check={diagnostic}
               label={t('phoneControl.setup.battery.open')}
               onPress={() => openSettings(phone.openBatteryOptimizationSettings)}
               testID="phone-control-open-battery-optimization"
-              trailing={permission(check?.batteryOptimizationIgnored)}
+              ready={check?.batteryOptimizationIgnored}
             />
             {check &&
             isHelperConnected(check) &&

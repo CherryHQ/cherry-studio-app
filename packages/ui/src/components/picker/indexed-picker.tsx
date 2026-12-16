@@ -72,8 +72,11 @@ function List<T, A extends Target>({
     }
 
     hasScrolledToSelectedRef.current = true;
+    if (selectedIndex <= 2) {
+      return;
+    }
     const frame = requestAnimationFrame(() => {
-      listRef.current?.scrollToIndex({
+      void listRef.current?.scrollToIndex({
         animated: false,
         index: selectedIndex,
         viewPosition: 0.35,

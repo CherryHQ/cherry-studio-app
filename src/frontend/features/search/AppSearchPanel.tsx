@@ -1,4 +1,4 @@
-import { ContentState, SearchPanel } from '@cherrystudio/ui/components';
+import { ContentState, RecoveryNotice, SearchPanel } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { createContext, use, useCallback, useMemo } from 'react';
@@ -12,7 +12,10 @@ import {
 } from '@/frontend/appShell/search';
 
 const SearchPaginationContext = createContext<
-  | (Pick<ReturnType<typeof useAppSearchResults>, 'loadingGroupKey' | 'loadMore'> & {
+  | (Pick<
+      ReturnType<typeof useAppSearchResults>,
+      'loadingGroupKey' | 'loadMore' | 'failedGroupKeys'
+    > & {
       canLoadMore: boolean;
     })
   | null
@@ -23,7 +26,7 @@ type StoredSearchRequest = AppSearchRequest<unknown, unknown, unknown>;
 type AppSearchListItem =
   | { key: string; title: string; type: 'header' }
   | { item: unknown; key: string; type: 'result' }
-  | { groupKey: string; hasResults: boolean; key: string; type: 'more' };
+  | { groupKey?: string; hasResults: boolean; key: string; type: 'more' };
 
 /**
  * The search view: a result list over a bottom query field and close button. The `/search` route
@@ -40,6 +43,7 @@ export function AppSearchPanel<TItem>({
   const {
     changeFilters: handleFiltersChange,
     changeQuery: handleQueryChange,
+    failedGroupKeys,
     filters,
     groups,
     loadingGroupKey,
@@ -52,10 +56,15 @@ export function AppSearchPanel<TItem>({
   } = useAppSearchResults(request);
   const canLoadMore = phase === 'ready';
   const pagination = useMemo(
-    () => ({ canLoadMore, loadingGroupKey, loadMore }),
-    [canLoadMore, loadingGroupKey, loadMore],
+    () => ({ canLoadMore, failedGroupKeys, loadingGroupKey, loadMore }),
+    [canLoadMore, failedGroupKeys, loadingGroupKey, loadMore],
   );
-  const listItems = useMemo(() => buildListItems(groups, request), [groups, request]);
+  const pageFailed = failedGroupKeys.includes(null);
+  const listItems = useMemo(() => {
+    const items = buildListItems(groups, request);
+    if (pageFailed) items.push({ type: 'more', key: 'retry', hasResults: true });
+    return items;
+  }, [groups, pageFailed, request]);
   const isRefreshing = phase === 'loading' && listItems.length > 0;
   const listExtraData = useMemo(
     () => ({ isRefreshing, isSelected, matchedQuery }),
@@ -65,10 +74,10 @@ export function AppSearchPanel<TItem>({
   const handleEndReached = useCallback(() => loadMore(), [loadMore]);
   const handleSelect = useCallback(
     (item: unknown) => {
-      if (isRefreshing) return;
+      if (isRefreshing || request.isItemDisabled?.(item)) return;
       onSelect(item as TItem);
     },
-    [isRefreshing, onSelect],
+    [isRefreshing, onSelect, request],
   );
   const renderItem = useCallback(
     ({ item }: LegendListRenderItemProps<AppSearchListItem>) => {
@@ -81,12 +90,17 @@ export function AppSearchPanel<TItem>({
       }
 
       const selected = isSelected?.(item.item as TItem) ?? false;
+      const itemDisabled = request.isItemDisabled?.(item.item) ?? false;
+      const baseAccessibilityState = request.getAccessibilityState?.(item.item);
+      const accessibilityState = itemDisabled
+        ? { ...baseAccessibilityState, disabled: true }
+        : baseAccessibilityState;
       return (
         <SearchPanel.Result
           accessibilityLabel={request.getAccessibilityLabel(item.item)}
-          accessibilityState={request.getAccessibilityState?.(item.item)}
+          accessibilityState={accessibilityState}
           selected={selected}
-          disabled={isRefreshing || undefined}
+          disabled={isRefreshing || itemDisabled || undefined}
           onPress={() => handleSelect(item.item)}
         >
           {request.renderItem(item.item, { query: matchedQuery })}
@@ -141,12 +155,12 @@ export function AppSearchPanel<TItem>({
             getItemType={getListItemType}
             keyExtractor={listKeyExtractor}
             refreshing={isRefreshing}
-            loadingMore={loadingGroupKey === null}
+            loadingMore={loadingGroupKey === null && !pageFailed}
             loadingLabel={t('appSearch.loading')}
             empty={
               query.trim() ? { description: request.emptyText, icon: request.emptyIcon } : undefined
             }
-            onEndReached={handleEndReached}
+            onEndReached={pageFailed ? undefined : handleEndReached}
             renderItem={renderItem}
           />
         )}
@@ -159,18 +173,27 @@ function SearchGroupContinuation({
   groupKey,
   hasResults,
 }: {
-  groupKey: string;
+  groupKey?: string;
   hasResults: boolean;
 }) {
   const { t } = useTranslation();
   const pagination = use(SearchPaginationContext);
   if (!pagination) return null;
+  const key = groupKey ?? null;
+  const loading = pagination.loadingGroupKey === key;
+  const disabled = !pagination.canLoadMore || pagination.loadingGroupKey !== undefined;
+  const onPress = () => pagination.loadMore(groupKey);
+  if (pagination.failedGroupKeys.includes(key)) {
+    return (
+      <RecoveryNotice
+        variant="inline"
+        message={t('appSearch.loadFailed')}
+        retry={disabled && !loading ? undefined : { label: t('appSearch.retry'), loading, onPress }}
+      />
+    );
+  }
   return (
-    <SearchPanel.More
-      disabled={!pagination.canLoadMore || pagination.loadingGroupKey !== undefined}
-      loading={pagination.loadingGroupKey === groupKey}
-      onPress={() => pagination.loadMore(groupKey)}
-    >
+    <SearchPanel.More disabled={disabled} loading={loading} onPress={onPress}>
       {t(hasResults ? 'appSearch.loadMore' : 'appSearch.continueSearch')}
     </SearchPanel.More>
   );
@@ -180,9 +203,9 @@ function buildListItems(
   groups: readonly AppSearchGroup<unknown>[],
   request: StoredSearchRequest,
 ): AppSearchListItem[] {
-  return groups
-    .filter((group) => group.items.length > 0 || group.nextCursor)
-    .flatMap((group) => [
+  return groups.flatMap((group) => {
+    if (group.items.length === 0 && !group.nextCursor) return [];
+    return [
       ...(group.title
         ? [{ key: `header:${group.key}`, title: group.title, type: 'header' as const }]
         : []),
@@ -201,7 +224,8 @@ function buildListItems(
             },
           ]
         : []),
-    ]);
+    ];
+  });
 }
 
 function listKeyExtractor(item: AppSearchListItem) {

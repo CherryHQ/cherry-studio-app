@@ -52,7 +52,12 @@ export function TeamAgentDetailSheet({
     >
       <Profile.Details>
         <Profile.Header>
-          <AgentAvatar name={agent.name} size={Profile.avatarSize} uri={avatarUri} />
+          <AgentAvatar
+            name={agent.name}
+            size={Profile.avatarSize}
+            uri={avatarUri}
+            variant="detail"
+          />
           <Profile.Identity>
             <Profile.Title mark={<CloudMark />}>{agent.name}</Profile.Title>
             <Profile.Subtitle group={groupLabel} status={statusLabel} description={description} />

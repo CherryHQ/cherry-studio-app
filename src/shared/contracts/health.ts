@@ -1108,7 +1108,6 @@ export const HEALTH_TYPE_CATALOG = {
 } as const;
 
 export type HealthDataType = keyof typeof HEALTH_TYPE_CATALOG;
-export type HealthTypeKind = (typeof HEALTH_TYPE_CATALOG)[HealthDataType]['kind'];
 export const HEALTH_DATA_TYPES = Object.keys(HEALTH_TYPE_CATALOG) as HealthDataType[];
 
 /** The object type whose selection controls access to these records. */

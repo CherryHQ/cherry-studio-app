@@ -1,4 +1,4 @@
-import { Chip, Section, Typography } from '@cherrystudio/ui/components';
+import { Badge, Section, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 import { useState } from 'react';
@@ -19,6 +19,7 @@ import {
 import { getProviderModelEndpointLabelKey } from '../../../models/utils/providerModelAdd';
 import { ProviderRequestUrl } from '../../ProviderRequestUrl';
 import { ProviderValueSheet } from '../../ProviderValueSheet';
+import { useProviderSheetSave } from '../hooks/useProviderSheetSave';
 
 const CUSTOM_ENDPOINT_LABEL_KEYS = {
   'anthropic-messages': 'settings.provider.apiService.endpointAnthropic',
@@ -42,17 +43,20 @@ function displayHost(url: string): string {
 export function ProviderAddressSection({ value }: { value: ProviderConfigurationValue }) {
   const { t } = useTranslation();
   const [edit, setEdit] = useState<AddressEdit | null>(null);
-  const { address } = value;
+  const closeEdit = () => setEdit((current) => current && { ...current, open: false });
+  const save = useProviderSheetSave(closeEdit);
+  const { address, actions } = value;
   if (address.kind === 'none') return null;
 
   const issue = edit?.text.trim() ? getProviderBaseUrlIssue(edit.text) : null;
-  const closeEdit = () => setEdit((current) => current && { ...current, open: false });
   const submitEdit = () => {
-    if (!edit || issue) return;
-    void (address.kind === 'primary'
-      ? value.actions.setBaseUrl(edit.text.trim())
-      : value.actions.setEndpointUrl(edit.endpoint, edit.text.trim()));
-    closeEdit();
+    if (!edit?.open || issue || value.isBusy) return;
+    const url = edit.text.trim();
+    save.submit(() =>
+      address.kind === 'primary'
+        ? actions.setBaseUrl(url)
+        : actions.setEndpointUrl(edit.endpoint, url),
+    );
   };
   const requestPreview =
     value.provider?.authType !== 'iam-gcp' &&
@@ -74,6 +78,7 @@ export function ProviderAddressSection({ value }: { value: ProviderConfiguration
             )
           : undefined
       }
+      isSaving={value.isBusy || save.isSaving}
       keyboardType="url"
       label={t('settings.provider.config.apiAddress')}
       onChangeText={(text) => setEdit((current) => current && { ...current, text })}
@@ -95,10 +100,8 @@ export function ProviderAddressSection({ value }: { value: ProviderConfiguration
             ? {
                 label: t('settings.provider.apiService.setDefaultEndpoint'),
                 // The address in the field is the one made default, even if it was just edited.
-                onPress: () => {
-                  void value.actions.setDefaultEndpoint(edit.endpoint, edit.text.trim());
-                  closeEdit();
-                },
+                onPress: () =>
+                  save.submit(() => actions.setDefaultEndpoint(edit.endpoint, edit.text.trim())),
               }
             : undefined
       }
@@ -186,7 +189,7 @@ function CustomAddressRows({
               <Inline gap="compact">
                 <Typography.Body fit="shrink">{label}</Typography.Body>
                 {url && endpoint === address.defaultChatEndpoint ? (
-                  <Chip.Note>{t('settings.provider.apiService.defaultEndpoint')}</Chip.Note>
+                  <Badge label={t('settings.provider.apiService.defaultEndpoint')} />
                 ) : null}
               </Inline>
             }

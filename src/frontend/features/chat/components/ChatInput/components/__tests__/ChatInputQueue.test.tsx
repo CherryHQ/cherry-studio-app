@@ -72,7 +72,6 @@ jest.mock('../../../../quotes/ChatQuoteContext', () => ({
     getFields: () => mockQuoteFields,
     restoreQuote: mockRestoreQuote,
   }),
-  useChatQuoteState: () => ({ fields: mockQuoteFields, isBusy: false }),
 }));
 const mockQueueListeners = new Set<() => void>();
 jest.mock('../../../../runtime', () => ({
@@ -117,9 +116,6 @@ jest.mock('@/frontend/data/hooks', () => ({
 }));
 jest.mock('../../../../voice/ChatInputPrimaryAction', () => ({
   ChatInputPrimaryAction: () => null,
-}));
-jest.mock('../../../../voice/DictationCancelAction', () => ({
-  DictationCancelAction: () => null,
 }));
 jest.mock('../../../../voice/DictationStatus', () => ({ DictationStatus: () => null }));
 jest.mock('../../../../voice/useDictation', () => ({ useDictation: jest.fn() }));
@@ -279,6 +275,8 @@ function createInputHandle(): EnrichedMarkdownTextInputInstance {
     startMention: jest.fn(),
     removeLink: jest.fn(),
     copyToClipboard: jest.fn(),
+    undo: jest.fn(),
+    redo: jest.fn(),
     getMarkdown: jest.fn(() => Promise.resolve('')),
     getCaretRect: jest.fn(() => Promise.resolve({ x: 0, y: 0, width: 0, height: 0 })),
   };

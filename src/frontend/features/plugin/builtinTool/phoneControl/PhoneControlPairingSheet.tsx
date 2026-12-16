@@ -1,11 +1,11 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import {
+  Badge,
   BottomSheet,
   Button,
   DisclosureChevron,
   Section,
   Spinner,
-  Chip,
   Glyph,
   SheetContent,
   Typography,
@@ -54,6 +54,7 @@ export function PhoneControlPairingSheet({
   const [needsManual, setNeedsManual] = useState(false);
   const { cancel, run, isRunning } = useAsyncAction();
   const phone = useBackendModule('phoneControl');
+  const permissions = useBackendModule('permissions');
   const phase = getPairingPhase(state.pairingStatus, state.lastSelfCheck);
   const connected = phase === 'connected';
   const message = state.pairingStatus?.message;
@@ -82,10 +83,12 @@ export function PhoneControlPairingSheet({
   );
 
   const start = async () => {
-    const outcome = await run(async ({ isCurrent }) => {
+    const outcome = await run(async ({ isCurrent, signal }) => {
       if (connected)
         return { opened: await phone.openWirelessDebuggingSettings(), needsManual: false };
-      return openGuidedPairingSettings(phone, isCurrent);
+      return openGuidedPairingSettings(phone, isCurrent, () =>
+        permissions.requestAndroidNotificationAccess(signal),
+      );
     });
     if (outcome.status === 'completed' && outcome.value) setNeedsManual(outcome.value.needsManual);
     if (
@@ -218,9 +221,13 @@ function PairingStep({
   return (
     <CardContainer>
       <Inline align="start" gap="item">
-        <Chip.Tag>{number}</Chip.Tag>
+        <Badge label={String(number)} />
         <ContentStack gap="compact" size="remaining">
-          <Typography.Body accessibilityRole="header" emphasis="strong">
+          <Typography.Body
+            accessibilityLabel={`${number}. ${title}`}
+            accessibilityRole="header"
+            emphasis="strong"
+          >
             {title}
           </Typography.Body>
           {children}

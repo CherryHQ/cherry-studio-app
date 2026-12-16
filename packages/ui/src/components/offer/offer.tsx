@@ -32,7 +32,7 @@ function Page({ children, footer, title, close }: PageProps) {
           shape="pill"
           size="lg"
           testID={close.testID}
-          variant="tonal"
+          variant="secondary"
         />
         <Text
           accessibilityRole="header"

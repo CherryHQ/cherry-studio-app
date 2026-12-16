@@ -118,7 +118,6 @@ export function DrawerInset({
 const captions = {
   selection: 'text-right text-sidebar-foreground text-sm',
   cancel: 'font-medium text-[15px] text-sidebar-foreground',
-  offer: 'shrink font-medium text-sm text-sidebar-foreground',
   notice: 'px-5 text-muted-foreground text-sm',
   hint: 'px-3 pb-2 text-muted-foreground text-sm',
 };
@@ -129,18 +128,13 @@ export function DrawerCaption({
   children: ReactNode;
   role: keyof typeof captions;
 }) {
-  return (
-    <Text className={captions[role]} numberOfLines={role === 'offer' ? 1 : undefined}>
-      {children}
-    </Text>
-  );
+  return <Text className={captions[role]}>{children}</Text>;
 }
 
 const glyphTone = {
   default: 'size-5 text-sidebar-foreground',
   danger: 'size-5 text-error',
   muted: 'size-5 text-muted-foreground',
-  compact: 'size-4 shrink-0 text-sidebar-foreground',
 };
 
 export function DrawerGlyph({

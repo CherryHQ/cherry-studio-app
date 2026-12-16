@@ -17,6 +17,7 @@ import {
   supportsBoundRuntimeLanguageModel,
 } from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers';
 import type { CacheService } from '@/backend/data/CacheService';
 import { DataApiService } from '@/backend/data/DataApiService';
@@ -287,7 +288,15 @@ export function createAppBootstrapRuntime(
     return (configuredRemoteAgent = remoteAgent);
   }
   const getSsh = () => host.container.get<SshRuntime>('SshRuntime');
-  const getTrash = () => host.container.get<TrashRuntime>('TrashRuntime');
+  let configuredTrash: TrashRuntime | undefined;
+  const getTrash = () => {
+    if (configuredTrash) return configuredTrash;
+    const trash = host.container.get<TrashRuntime>('TrashRuntime');
+    trash.configure({
+      quiesceAgent: (agentId, operation) => resolveAgent().withQuiescedAgent(agentId, operation),
+    });
+    return (configuredTrash = trash);
+  };
   const getProviderCatalog = () =>
     host.container.get<ProviderCatalogRuntime>('ProviderCatalogRuntime');
   const account = installationAccount();
@@ -465,6 +474,9 @@ export function createAppBootstrapRuntime(
             .warn('Could not interrupt Agent work after the session was refused', error as Error),
         );
   });
+  const unsubscribeStorageGate = storageMutationGate.subscribeThaw(() => {
+    void services.jobRuntime.pump({ reason: 'timer' });
+  });
   backup.configure(
     () =>
       resolveAgent().hasPendingStorageWork() ||
@@ -477,9 +489,7 @@ export function createAppBootstrapRuntime(
       getEnterpriseSync().hasPendingStorageWork() ||
       getCloud().hasPendingStorageWork() ||
       getTrash().hasPendingStorageWork(),
-    () => {
-      void services.jobRuntime.pump({ reason: 'timer' });
-    },
+    () => {},
     () => resolveAgent().quiesce(),
   );
   let disposePromise: Promise<void> | undefined;
@@ -487,6 +497,7 @@ export function createAppBootstrapRuntime(
     createLazyDataApiRoutes({
       trash: createLazyServicePort(() => getTrash().entries),
       trashMutations: {
+        trashAgent: (id) => getTrash().trashAgent(id),
         trashFolder: (id) => getTrash().trashFolder(id),
         delete: (kind, id) => getTrash().delete(kind, id),
         empty: () => getTrash().empty(),
@@ -581,6 +592,7 @@ export function createAppBootstrapRuntime(
       // Drain callers, diagnostic sessions, Skill writes, and voice activity before host resources.
       // Host-owned JobRuntime still settles through reverse dependency teardown.
       disposePromise ??= (async () => {
+        unsubscribeStorageGate();
         unsubscribeVisibleTask();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();

@@ -46,6 +46,8 @@ export interface PermissionsModule {
   openSystemSettings(permission?: DevicePermission): Promise<void>;
   /** Best-effort iOS prompt preparation when supported; completion is not a permission grant. */
   requestLocalNetworkAccess(signal?: AbortSignal): Promise<void>;
+  /** Android versions before API 33 do not require a notification runtime permission. */
+  requestAndroidNotificationAccess(signal?: AbortSignal): Promise<boolean>;
   /** Cancellation skips queued and subsequent prompts; an open system sheet must still settle. */
   request(
     scopes: readonly DevicePermissionScope[],

@@ -77,7 +77,8 @@ import {
   createFileLibraryManagementTools,
   type FileLibraryTrashAccess,
 } from './fileLibraryManagementTools';
-import { createFileLibraryTools } from './fileLibraryTools';
+import { createSearchFileContentTool, createFileLibraryTools } from './fileLibraryTools';
+import { createFilePartHandler } from './fileWriteParts';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
 import { officeFiles } from './officeFiles';
@@ -231,13 +232,16 @@ export function createSystemCapabilitySource(
         return [];
       }
 
-      const scope = await resolveScope(deps);
+      const [scope, phoneControl] = await Promise.all([
+        resolveScope(deps),
+        resolvePhoneControl(deps),
+      ]);
       const fileAccess = new WorkspaceFileAccess(workspaceFolderId ?? null, resources);
       const workspaceName = workspaceFolderId
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
         : undefined;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
-      const catalog = await createCatalog(
+      const catalog = createCatalog(
         deps,
         scope,
         resources,
@@ -249,10 +253,16 @@ export function createSystemCapabilitySource(
         workspaceName,
         acceptsImages,
         transcriptionEngine ?? null,
-        model,
         sessionId,
-        provenance,
       );
+      if (phoneControl) {
+        for (const tool of [
+          createPhoneListAppsTool(phoneControl),
+          createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
+        ]) {
+          catalog.set(tool.providerName, tool);
+        }
+      }
       if (services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
           catalog.set(tool.providerName, tool);
@@ -363,7 +373,7 @@ function isPlatformSupported(descriptor: BuiltInToolDescriptor, platform: string
  * `generate_image` bakes the resolved drawing model into its input schema, so
  * the catalog cannot be a module constant.
  */
-async function createCatalog(
+function createCatalog(
   deps: SystemCapabilitySourceDependencies,
   scope: BuiltInToolScope,
   resources: TurnToolResources,
@@ -375,20 +385,8 @@ async function createCatalog(
   workspaceName: string | undefined,
   acceptsImages: boolean,
   transcriptionEngine: VoiceEngineId | null,
-  model: RuntimeModel,
-  sessionId: string | undefined,
-  provenance: ActionRunProvenance,
-): Promise<Map<string, RuntimeTool>> {
-  const phoneControl =
-    deps.platform === 'android' &&
-    deps.phoneControl &&
-    isPhoneControlAvailable() &&
-    (await deps.preference.get('feature.phone_control.enabled').catch((error: unknown) => {
-      logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
-      return false;
-    })) === true
-      ? deps.phoneControl
-      : undefined;
+  sessionId?: string,
+): Map<string, RuntimeTool> {
   const deviceDeps: DeviceToolDependencies = { devicePermissions: deps.devicePermissions };
   const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
   const tools = [
@@ -416,7 +414,19 @@ async function createCatalog(
       acceptsImages,
       readContent,
     ),
-    createWriteFileTool(fileContent, fileAccess),
+    createSearchFileContentTool(fileAccess, managedFileResolver, readContent),
+    createWriteFileTool(
+      fileContent,
+      fileAccess,
+      sessionId && resolveUsageAttribution
+        ? createFilePartHandler(() => {
+            const message = resolveUsageAttribution().messageRef;
+            return message?.kind === 'agent-session'
+              ? { sessionId, messageId: message.id, workspaceFolderId: fileAccess.folderId }
+              : undefined;
+          })
+        : undefined,
+    ),
     ...(transcriptionEngine && deps.voice
       ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]
       : []),
@@ -439,12 +449,6 @@ async function createCatalog(
     ...createLocationTools(deviceDeps),
     ...createWebTools({ webSearch: deps.webSearch, serviceIdentities: scope.serviceIdentities }),
     createHttpRequestTool(),
-    ...(phoneControl
-      ? [
-          createPhoneListAppsTool(phoneControl),
-          createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
-        ]
-      : []),
     createDownloadFileTool(fileAccess.folderId),
     createGenerateImageTool(
       {
@@ -505,6 +509,17 @@ function bindTurnResources(tool: RuntimeTool, resources: TurnToolResources): Run
       return output;
     },
   };
+}
+
+async function resolvePhoneControl(deps: SystemCapabilitySourceDependencies) {
+  if (deps.platform !== 'android' || !deps.phoneControl || !isPhoneControlAvailable()) return;
+  const enabled = await deps.preference
+    .get('feature.phone_control.enabled')
+    .catch((error: unknown) => {
+      logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
+      return false;
+    });
+  return enabled === true ? deps.phoneControl : undefined;
 }
 
 async function resolveScope(deps: SystemCapabilitySourceDependencies): Promise<BuiltInToolScope> {

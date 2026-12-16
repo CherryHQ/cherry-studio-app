@@ -50,6 +50,8 @@ export function Records<T>({ identity, ...props }: RecordsProps<T>) {
       recycleItems
       ItemSeparatorComponent={RecordSeparator}
       contentContainerStyle={content}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
       onEndReachedThreshold={0.3}
     />
@@ -57,7 +59,7 @@ export function Records<T>({ identity, ...props }: RecordsProps<T>) {
 }
 
 export function RecordHeader({ children }: { children: ReactNode }) {
-  return <View className="gap-3 pb-3">{children}</View>;
+  return <View className="gap-3 pt-2 pb-3">{children}</View>;
 }
 export function RecordFooter({ children }: { children: ReactNode }) {
   return <View className="py-4">{children}</View>;

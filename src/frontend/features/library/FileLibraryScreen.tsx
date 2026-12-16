@@ -14,19 +14,22 @@ import {
   fileFolderAncestors,
 } from '@/frontend/components/FileFolderBreadcrumbs';
 import { FileFolderPicker, useCreateFileFolder } from '@/frontend/components/FileFolderPicker';
+import { InlineSearch } from '@/frontend/components/InlineSearch';
 import {
   SelectionProvider,
   useSelectionActions,
   useSelectionState,
 } from '@/frontend/components/Selection';
 import { useQuery } from '@/frontend/data/hooks';
+import { useDebouncedValue } from '@/frontend/hooks/useDebouncedValue';
 
 import { AudioTranscriptionSheet } from './components/AudioTranscriptionSheet';
 import { FileLibraryList } from './components/FileLibraryList';
 import { useAudioTranscription } from './hooks/useAudioTranscription';
 import type { FileLibraryFilter } from './hooks/useFileEntries';
 import { useFileLibraryItemActions } from './hooks/useFileLibraryItemActions';
-import type { FileLibraryBrowseMode } from './utils/constants';
+import { useOpenLibraryFile } from './hooks/useOpenLibraryFile';
+import { fileLibrarySearchMaxLength, type FileLibraryBrowseMode } from './utils/constants';
 
 const filterOrder: readonly FileLibraryFilter[] = ['all', 'image', 'document', 'sharing'];
 const filterLabelKeys: Record<FileLibraryFilter, string> = {
@@ -67,8 +70,35 @@ function FileLibraryScreenBody() {
   }, [folders.data]);
 
   const [filter, setFilter] = useState<FileLibraryFilter>('all');
+  const [searchText, setSearchText] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState<string | null>(null);
+  const trimmedSearch = searchText.trim();
+  const isSearching = trimmedSearch.length > 0;
+  const settledSearch = useDebouncedValue(trimmedSearch, 200);
+  const debouncedSearch = !trimmedSearch
+    ? ''
+    : submittedSearch === trimmedSearch
+      ? submittedSearch
+      : settledSearch;
+  const isSearchPending = isSearching && debouncedSearch !== trimmedSearch;
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
+  const openLibraryFile = useOpenLibraryFile();
+
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchText(value);
+    setSubmittedSearch(null);
+  }, []);
+
+  const handleSearchClear = useCallback(() => {
+    setSearchText('');
+    setSubmittedSearch(null);
+  }, []);
+
+  const handleSearchSubmit = useCallback((value: string) => {
+    setSearchText(value);
+    setSubmittedSearch(value.trim() || null);
+  }, []);
 
   const openFolder = useCallback(
     (id: string | null) => {
@@ -80,11 +110,14 @@ function FileLibraryScreenBody() {
   const navigateToParentFolder = useCallback(() => {
     openFolder(currentFolder?.parentId ?? null);
   }, [currentFolder?.parentId, openFolder]);
-  useFocusedBackPress(navigateToParentFolder, isBrowsingFolders && Boolean(folderId));
-  useLocalEdgeBack(navigateToParentFolder, isBrowsingFolders && Boolean(folderId) && !isEditing);
+  const hasLocalBack = isSearching || (isBrowsingFolders && Boolean(folderId));
+  const handleLocalBack = isSearching ? handleSearchClear : navigateToParentFolder;
+  useFocusedBackPress(handleLocalBack, hasLocalBack && !isEditing);
+  useLocalEdgeBack(handleLocalBack, hasLocalBack && !isEditing);
   const directory = useMemo(
-    () => (isBrowsingFolders ? { folders: childFolders, onOpen: openFolder } : undefined),
-    [childFolders, isBrowsingFolders, openFolder],
+    () =>
+      !isSearching && isBrowsingFolders ? { folders: childFolders, onOpen: openFolder } : undefined,
+    [childFolders, isBrowsingFolders, isSearching, openFolder],
   );
 
   const rightActions = useMemo<HeaderToolbarAction[]>(
@@ -94,7 +127,7 @@ function FileLibraryScreenBody() {
         icon: EllipsisIcon,
         items: [
           { id: 'library-select', label: t('library.selection.start'), onPress: enterEditing },
-          ...(isBrowsingFolders
+          ...(!isSearching && isBrowsingFolders
             ? [
                 {
                   id: 'library-new-folder',
@@ -115,40 +148,55 @@ function FileLibraryScreenBody() {
         type: 'menu',
       },
     ],
-    [enterEditing, isBrowsingFolders, isCreating, requestCreate, router, t],
+    [enterEditing, isBrowsingFolders, isCreating, isSearching, requestCreate, router, t],
   );
   return (
     <>
       <RouteHeader
-        onBack={isBrowsingFolders && folderId ? navigateToParentFolder : undefined}
+        onBack={hasLocalBack ? handleLocalBack : undefined}
         rightActions={rightActions}
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
-        title={isBrowsingFolders ? (currentFolder?.name ?? t('library.title')) : t('library.title')}
+        title={
+          !isSearching && isBrowsingFolders
+            ? (currentFolder?.name ?? t('library.title'))
+            : t('library.title')
+        }
       />
       <FileCollection topInset={contentTopInset}>
         {isEditing ? null : (
           <FileCollection.Header>
-            <Tabs
-              accessibilityLabel={t('library.browse.label')}
-              items={[
-                {
-                  label: t('library.browse.recent'),
-                  value: 'recent',
-                  testID: 'file-library-recent',
-                },
-                {
-                  label: t('library.browse.folders'),
-                  value: 'folders',
-                  testID: 'file-library-folders',
-                },
-              ]}
-              onValueChange={(value) => {
-                exitEditing();
-                setBrowseMode(value);
-              }}
-              testID="file-library-browse"
-              value={browseMode}
+            <InlineSearch
+              layout="embedded"
+              maxLength={fileLibrarySearchMaxLength}
+              onChangeText={handleSearchChange}
+              onSubmit={handleSearchSubmit}
+              placeholder={t('library.search')}
+              testID="file-library-search"
+              value={searchText}
             />
+            {isSearching ? null : (
+              <Tabs
+                accessibilityLabel={t('library.browse.label')}
+                items={[
+                  {
+                    label: t('library.browse.recent'),
+                    value: 'recent',
+                    testID: 'file-library-recent',
+                  },
+                  {
+                    label: t('library.browse.folders'),
+                    value: 'folders',
+                    testID: 'file-library-folders',
+                  },
+                ]}
+                onValueChange={(value) => {
+                  exitEditing();
+                  setBrowseMode(value);
+                }}
+                testID="file-library-browse"
+                value={browseMode}
+              />
+            )}
             <FileCollection.Filters
               accessibilityLabel={t('library.filter.label')}
               value={filter}
@@ -162,7 +210,7 @@ function FileLibraryScreenBody() {
                 setFilter(value);
               }}
             />
-            {isBrowsingFolders && folderId ? (
+            {!isSearching && isBrowsingFolders && folderId ? (
               <FileFolderBreadcrumbs
                 folderId={folderId}
                 folders={folders.data ?? []}
@@ -182,10 +230,14 @@ function FileLibraryScreenBody() {
         )}
         <FileLibraryList
           directory={directory}
-          folderId={isBrowsingFolders ? folderId : undefined}
-          folderPaths={isBrowsingFolders ? undefined : folderPaths}
+          folderId={isSearching || !isBrowsingFolders ? undefined : folderId}
+          folderPaths={isSearching || !isBrowsingFolders ? folderPaths : undefined}
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
+          isSearching={isSearching}
+          isSearchPending={isSearchPending}
+          openLibraryFile={openLibraryFile}
+          searchQuery={isSearchPending ? '' : debouncedSearch}
         />
       </FileCollection>
       {transcription.state ? (

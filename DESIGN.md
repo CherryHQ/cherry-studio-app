@@ -2,7 +2,7 @@
 
 Rules for visual decisions: where colour comes from, how hierarchy is built, when a surface or border is allowed, and where literal values are still permitted.
 
-Cherry Studio Mobile pairs **warm, calm monochrome reading surfaces** with **lightweight floating capsule chrome**, **gentle breathing AI activity moments**, and **physically responsive touch interactions**. Reading stays quiet and legible while interactive controls feel direct, fluid, and unmistakably alive.
+Cherry Studio Mobile pairs **pure, crisp monochrome reading surfaces** (ChatGPT / Vercel Geist neutral clarity) with **lightweight floating capsule chrome**, **gentle breathing AI activity moments**, and **physically responsive touch interactions**. Reading stays quiet and legible while interactive controls feel direct, fluid, and unmistakably alive.
 
 Interaction component ownership is in [UI Components](docs/references/ui-components.md). The target
 contract for competing tap, long-press, scroll, pan, and text-selection interactions is in
@@ -56,14 +56,14 @@ const [primary, primaryForeground] = useThemeColor(['primary', 'primary-foregrou
 
 `useThemeColor` takes contract names without the `--color-` prefix. A string returns a string; an array returns a tuple of the same length.
 
-Three shadcn names are **HeroUI-reserved and not part of either entry point**: `muted`, `accent`, and `accent-foreground`. HeroUI 1.x uses `accent` for its brand role and `muted` for its secondary-text role, so the app host remaps `--color-accent` and `--color-muted` in `global.css`. The contract variables stay declared for the HeroUI bridge, but there is no `bg-muted` / `bg-accent` utility and `useThemeColor` rejects the names at typecheck. For the meanings Cherry intends, use `secondary` (overlay fill) and `muted-foreground` (secondary text), which remain public.
+Three shadcn names remain **excluded from either entry point**: `muted`, `accent`, and `accent-foreground`. CherryUI standardizes on unambiguous semantic names: use `secondary` (neutral control/overlay fill) and `muted-foreground` (secondary text), both of which remain public. `heroui-native` has been retired completely — `packages/ui` owns pure React Native + Reanimated + Uniwind primitives directly over the single-source token contract.
 
 ### Adding A Token
 
 First answer: **does this role already have a name?** Among the 47 product tokens it usually does. If it genuinely does not:
 
 1. Declare the value in `product.css`, pointing at a palette step (`var(--green-900)`), not an oklch literal — unless it must not follow the theme, see below.
-2. Add the name to `CHERRY_PRODUCT_VARIABLE_TOKENS` in `scripts/theme-contract.ts`.
+2. Add the name to `CHERRY_PRODUCT_VARIABLE_TOKENS` in [the theme contract](./packages/design-tokens/scripts/theme-contract.ts).
 3. Run `pnpm design:build` to regenerate `native.css`, then `pnpm design:check`.
 4. If it is worth seeing, add it to `packages/ui/stories/foundations/tokens.ts`.
 
@@ -113,8 +113,7 @@ splash, notification and Live Activity artwork stay unchanged.
 
 Use `control-active` for switch fills, `primary` for emphasized actions and adjustable progress,
 `link` for links and tool mentions,
-and neutral `secondary` / `border-selected` for ordinary selection. Default buttons remain neutral.
-HeroUI's `accent` adapter follows `primary`; the underlying Shadcn `accent` remains a neutral overlay.
+and neutral `secondary` / `border-selected` for ordinary selection. Default primary buttons use high-contrast neutral ink (`bg-foreground` / `text-background`).
 
 Mobile currently exposes no custom action-color setting. Keep defaults in the token package;
 introduce runtime color inputs together with a real setting and its paired foreground.
@@ -184,6 +183,14 @@ The interface is one continuous surface by default. **A surface or border must e
 Do not wrap every section in a card or nest cards. The four border tiers (`border-subtle` < `border` < `border-strong` < `border-selected`) are monotonic in both themes; choose by meaning, not by eye.
 
 In dark mode, temporary drawers use `sidebar` above `background`, and bottom sheets use `popover` with a `secondary` overlay and matching sheet footer fill. Scroll fades match their host surface. A full-screen single-image stage (such as the painting template stage) may blur that image behind a `background` scrim so `foreground` text stays readable; do not put it behind lists, forms, or other screens.
+
+A personal photo is optional on the chat canvas. Keep the default plain. In a new chat,
+protect the greeting and controls with the current light or dark surface. When the first message
+appears, keep the same photo and crop faintly visible throughout the conversation, including
+behind long replies. Preserve the local fills of bubbles and code blocks. Sheets, forms, shared
+transcripts and exports keep their own backgrounds. Use a single native sampling target for the
+scrolling content, with header and composer outside it. Keep a solid fallback and respect reduced
+transparency without changing the saved photo.
 
 #### Optical Material Constitution
 
@@ -333,7 +340,7 @@ Before requesting review, run targeted tests and `pnpm check:changed` as describ
 
 **Plus: look at it in both light and dark on a device or simulator.** Structural verification is not the same as having seen it — contrast, hierarchy, and how a colour reads against real content only show up on screen.
 
-`pnpm design:sync` syncs icons only. `packages/design-tokens/src/styles/` and `scripts/theme-contract.ts` are mobile-owned in both names and values: no token name is ever serialized between the two apps, so there is no contract to align — only a presentation layer that would diverge. Restoring the sync would reinstate every deleted name.
+`pnpm design:sync` syncs icons only. `packages/design-tokens/src/styles/` and [the theme contract](./packages/design-tokens/scripts/theme-contract.ts) are mobile-owned in both names and values: no token name is ever serialized between the two apps, so there is no contract to align — only a presentation layer that would diverge. Restoring the sync would reinstate every deleted name.
 
 ## Seeing The Current State
 

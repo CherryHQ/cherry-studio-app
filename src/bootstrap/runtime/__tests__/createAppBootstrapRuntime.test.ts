@@ -39,7 +39,7 @@ const mockAi = { kind: 'ai' };
 const mockTraces = { kind: 'traces' };
 const mockCache = { kind: 'cache', resetForRestore: jest.fn() };
 const mockDb = { kind: 'db' };
-const mockTrash = { entries: {}, hasPendingStorageWork: () => false };
+const mockTrash = { configure: jest.fn(), entries: {}, hasPendingStorageWork: () => false };
 const mockBackup = { configure: jest.fn() };
 const mockCloud = {
   configure: jest.fn(),

@@ -11,10 +11,6 @@ import {
   isCloudModelDefinitelyUnavailable,
   supportsCloudModelUse,
 } from '@/shared/contracts/cloud';
-import {
-  DEFAULT_MODEL_CONTEXT_WINDOW,
-  DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
-} from '@/shared/utils/modelTokenLimits';
 
 import { cloudSnapshot } from './_cloudFixtures';
 
@@ -275,8 +271,8 @@ test('reads usable rows and fields independently, applying defaults to missing o
     {
       ...routing,
       display_name: routing.id,
-      context_window: DEFAULT_MODEL_CONTEXT_WINDOW,
-      max_output_tokens: DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
+      context_window: null,
+      max_output_tokens: null,
       capabilities: ['function-call'],
       available_features: ['chat', 'translate'],
       requires_login: true,

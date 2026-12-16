@@ -1,5 +1,5 @@
 import { Button, ContentState, Typography, Verification } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -39,18 +39,19 @@ export function DeviceConnectionPairingScreen() {
 
   return (
     <SettingsScrollPage
-      fill
       gap="page"
       headerProps={{ onBack: cancel, title: t('settings.deviceConnections.pairing.title') }}
     >
       {!input ? (
-        <ContentState.Empty
-          title={t('settings.deviceConnections.pairing.scanAgain')}
-          primaryAction={{
-            children: t('settings.deviceConnections.scan.action'),
-            onPress: scanAgain,
-          }}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Empty
+            title={t('settings.deviceConnections.pairing.scanAgain')}
+            primaryAction={{
+              children: t('settings.deviceConnections.scan.action'),
+              onPress: scanAgain,
+            }}
+          />
+        </StateRegion>
       ) : (
         <>
           <ContentStack gap="compact">

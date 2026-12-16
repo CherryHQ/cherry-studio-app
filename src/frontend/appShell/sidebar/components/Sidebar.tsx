@@ -25,6 +25,7 @@ import {
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import type { AppSearchPanelProps } from '@/frontend/appShell/search';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
+import { useSidebarBackground } from '@/frontend/hooks/useChatBackground';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import { type SidebarActions, SidebarActionsContext } from '../context';
@@ -152,6 +153,7 @@ function SidebarContent({
   waitForClose: SidebarActions['prepareExternalNavigation'];
 }) {
   const [dockHeight, setDockHeight] = useState<number>(drawerMetrics.dockHeight);
+  const { photo } = useSidebarBackground();
   const [isRouteCovered, setIsRouteCovered] = useState(false);
   const routeRef = useRef<SidebarRoute | null>(null);
   const settingsOrigin = useRef<SettingsOrigin | null>(null);
@@ -222,7 +224,7 @@ function SidebarContent({
   }, [cancelPending, drawer]);
 
   const openSettingsSubpage = useCallback(
-    (target: '/settings/profile' | '/settings/usage') => {
+    (target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new') => {
       const route = routeRef.current;
       if (!route) return;
       const { page, isOnSettings, getPageIdentity, isOverlay, router } = route;
@@ -405,9 +407,10 @@ function SidebarContent({
             ) : null
           }
         >
-          <SidebarBody dockHeight={dockHeight} />
+          <SidebarBody dockHeight={dockHeight} photo={photo} />
           <SidebarHeader />
           <SidebarFooter
+            overPhoto={Boolean(photo)}
             accountMenuCovered={isSearching}
             covered={isSearching || (isOverlay && isRouteCovered)}
             dockHeight={dockHeight}

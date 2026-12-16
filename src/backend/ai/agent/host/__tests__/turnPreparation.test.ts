@@ -1351,6 +1351,21 @@ describe('turn preparation', () => {
     expect(harness.getLatestContextCheckpoint).not.toHaveBeenCalled();
   });
 
+  test('discovers system and configured tools concurrently with independent fallback', async () => {
+    const harness = createHarness();
+    const system = Promise.withResolvers<never>();
+    const started = Promise.withResolvers<void>();
+    harness.getSystemTools.mockImplementationOnce(async () => {
+      started.resolve();
+      return system.promise;
+    });
+    const plan = prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    await started.promise;
+    expect(harness.resolveRuntimeTools).toHaveBeenCalledTimes(1);
+    system.reject(new Error('unavailable'));
+    expect((await plan).tools).toHaveLength(1);
+  });
+
   test('fails closed when configured tool bindings cannot be resolved', async () => {
     const harness = createHarness();
     harness.resolveRuntimeTools.mockRejectedValueOnce(new Error('private MCP failure'));

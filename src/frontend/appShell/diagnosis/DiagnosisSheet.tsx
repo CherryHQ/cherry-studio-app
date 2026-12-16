@@ -297,7 +297,7 @@ export function DiagnosisSheet({
                 ) : null}
                 {finding && ['model', 'data', 'runtime'].includes(finding.id) ? (
                   <ContentStack align="start">
-                    <Button size="inline" variant="text" onPress={() => void settings()}>
+                    <Button size="inline" variant="link" onPress={() => void settings()}>
                       {t(
                         finding.id === 'runtime' ? 'diagnosis.feedback' : 'diagnosis.openSettings',
                       )}

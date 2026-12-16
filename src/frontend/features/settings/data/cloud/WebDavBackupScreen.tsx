@@ -249,7 +249,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
                   onPress={applyNutstorePreset}
                   size="inline"
                   testID="webdav-preset-nutstore"
-                  variant="text"
+                  variant="link"
                 >
                   {t('backup.cloud.webdav.nutstorePreset')}
                 </Button>

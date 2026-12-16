@@ -167,7 +167,13 @@ function AgentPip({
   };
   if (!pipVisible) return null;
 
-  const anchor = { composerHeight, dockLift: expansion?.meta.dockLift };
+  const anchor = composerHeight
+    ? {
+        composerHeight,
+        dockLift: expansion?.meta.dockLift,
+        editorMorphing: expansion?.meta.editorMorphing,
+      }
+    : {};
   const close = () => setPipState('closed');
   if (notice) {
     return pipState === 'closed' ? null : (

@@ -1,11 +1,15 @@
-import { useMemo } from 'react';
+import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { BackgroundPressArea } from '../../background-press/background-press';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
-import type { ComposerLabels, ComposerProps } from '../composer.types';
+import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../composer.types';
 import {
   ComposerActionsContext,
   type ComposerActionsContextValue,
+  type ComposerFieldFocusRect,
+  ComposerFocusContext,
+  type ComposerFocusContextValue,
   ComposerStateContext,
   type ComposerStateContextValue,
   ComposerValueContext,
@@ -45,6 +49,103 @@ const defaultLabels: ComposerLabels = {
   send: 'Send message',
   stop: 'Stop generating',
 };
+
+const HIDDEN_FIELD_FOCUS_STYLE = {
+  height: 0,
+  left: 0,
+  right: 0,
+  top: 0,
+} as const;
+
+function sameFieldFocusRect(
+  left: ComposerFieldFocusRect | null,
+  right: ComposerFieldFocusRect | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.top === right.top &&
+    left.left === right.left &&
+    left.right === right.right &&
+    left.height === right.height
+  );
+}
+
+class ComposerFocusStore {
+  private inputRegistration: {
+    input: RefObject<ComposerInputHandle | null>;
+    isFocused: RefObject<boolean>;
+  } | null = null;
+  private rect: ComposerFieldFocusRect | null = null;
+  private rectOwner: object | null = null;
+  private readonly rectListeners = new Set<() => void>();
+
+  readonly context: ComposerFocusContextValue = {
+    clearFieldFocusRect: (owner) => {
+      if (this.rectOwner !== owner) return;
+      this.rectOwner = null;
+      this.setRect(null);
+    },
+    focusInput: () => {
+      const current = this.inputRegistration;
+      if (!current || current.isFocused.current) return;
+      current.input.current?.focus();
+    },
+    registerInput: (input, isFocused) => {
+      const registration = { input, isFocused };
+      this.inputRegistration = registration;
+      return () => {
+        if (this.inputRegistration === registration) {
+          this.inputRegistration = null;
+        }
+      };
+    },
+    setFieldFocusRect: (owner, rect) => {
+      this.rectOwner = owner;
+      this.setRect(rect);
+    },
+  };
+
+  getRect = () => this.rect;
+
+  subscribeRect = (listener: () => void) => {
+    this.rectListeners.add(listener);
+    return () => {
+      this.rectListeners.delete(listener);
+    };
+  };
+
+  private setRect(next: ComposerFieldFocusRect | null) {
+    if (sameFieldFocusRect(this.rect, next)) return;
+    this.rect = next;
+    for (const listener of this.rectListeners) listener();
+  }
+}
+
+/** Leaf subscriber so discrete field-geometry updates never re-render the Composer root. */
+function ComposerFieldFocusOverlay({
+  store,
+  testID,
+}: {
+  store: ComposerFocusStore;
+  testID?: string;
+}) {
+  const rect = useSyncExternalStore(store.subscribeRect, store.getRect, store.getRect);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="box-none"
+      style={[styles.fieldFocusOverlay, rect ?? HIDDEN_FIELD_FOCUS_STYLE]}
+    >
+      <BackgroundPressArea
+        fill
+        onPress={store.context.focusInput}
+        testID={testID ? `${testID}-field-focus-area` : undefined}
+      />
+    </View>
+  );
+}
 
 /**
  * A composer surface: a text field that grows with its content and, under it, a
@@ -96,6 +197,8 @@ function ComposerRoot({
     [onChangeText, onSend, onStop],
   );
 
+  const [focusStore] = useState(() => new ComposerFocusStore());
+
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
       <View
@@ -111,31 +214,37 @@ function ComposerRoot({
           <ComposerExpansionBackground />
         </SurfaceFrame>
       </View>
+      <ComposerFieldFocusOverlay store={focusStore} testID={testID} />
       <View pointerEvents="box-none" style={surfaceStyle}>
-        <ComposerValueContext value={value}>
-          <ComposerStateContext value={state}>
-            <ComposerActionsContext value={actions}>
-              {children ?? (
-                <>
-                  <ComposerInput
-                    autoFocus={autoFocus}
-                    placeholder={placeholder}
-                    testID={testID ? `${testID}-input` : undefined}
-                  />
-                  <ComposerToolbar>
-                    <ComposerSend testID={testID ? `${testID}-send` : undefined} />
-                  </ComposerToolbar>
-                </>
-              )}
-            </ComposerActionsContext>
-          </ComposerStateContext>
-        </ComposerValueContext>
+        <ComposerFocusContext value={focusStore.context}>
+          <ComposerValueContext value={value}>
+            <ComposerStateContext value={state}>
+              <ComposerActionsContext value={actions}>
+                {children ?? (
+                  <>
+                    <ComposerInput
+                      autoFocus={autoFocus}
+                      placeholder={placeholder}
+                      testID={testID ? `${testID}-input` : undefined}
+                    />
+                    <ComposerToolbar>
+                      <ComposerSend testID={testID ? `${testID}-send` : undefined} />
+                    </ComposerToolbar>
+                  </>
+                )}
+              </ComposerActionsContext>
+            </ComposerStateContext>
+          </ComposerValueContext>
+        </ComposerFocusContext>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fieldFocusOverlay: {
+    position: 'absolute',
+  },
   surfaceBackground: {
     bottom: 0,
     left: 0,

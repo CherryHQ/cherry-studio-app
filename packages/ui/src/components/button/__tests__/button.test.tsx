@@ -111,14 +111,6 @@ jest.mock('../../loading/spinner', () => {
   return { Spinner };
 });
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('uniwind', () => ({
   useResolveClassNames: jest.fn(() => ({ color: '#ffffff' })),
 }));
@@ -197,11 +189,18 @@ describe('Button', () => {
     const label = tree.root.findByType(Text);
 
     expect(pressable.props.accessibilityRole).toBe('button');
-    expect(pressable.props.className).toBe('active:opacity-80 disabled:opacity-40');
+    expect(pressable.props.className).toBe('disabled:opacity-40');
     expect(surface.props.className).toContain('bg-foreground');
     const surfaceClassNames = surface.props.className.split(' ');
     expect(surfaceClassNames).toEqual(
-      expect.arrayContaining(['gap-2', 'px-4', 'py-2.5', 'rounded-xl']),
+      expect.arrayContaining([
+        'min-h-11',
+        'gap-2',
+        'px-4',
+        'py-2.5',
+        'rounded-xl',
+        'border-continuous',
+      ]),
     );
     expect(surfaceClassNames).not.toContain('h-10');
     expect(label.props.children).toBe('Continue');
@@ -248,13 +247,15 @@ describe('Button', () => {
         <View testID="icon" />
         <Button.Label>Insert</Button.Label>
       </>,
-      { size: 'lg', variant: 'outline' },
+      { size: 'lg', variant: 'secondary' },
     );
     const label = tree.root.findByType(Text);
 
     expect(tree.root.findByProps({ testID: 'icon' })).toBeDefined();
+    expect(findSurface(tree).props.className.split(' ')).toContain('rounded-full');
     expect(label.props.className).toEqual(expect.stringContaining('text-foreground'));
-    expect(label.props.className).toEqual(expect.stringContaining('text-lg'));
+    expect(label.props.className).toEqual(expect.stringContaining('font-semibold'));
+    expect(label.props.className).toEqual(expect.stringContaining('text-base'));
   });
 
   test.each<{
@@ -272,31 +273,25 @@ describe('Button', () => {
     {
       iconClassName: 'size-4',
       labelClassName: 'text-sm',
-      rootClassNames: ['gap-1', 'px-2', 'py-1.5'],
+      rootClassNames: ['gap-1', 'px-2.5', 'py-1.5'],
       size: 'xs',
     },
     {
       iconClassName: 'size-4',
       labelClassName: 'text-sm',
-      rootClassNames: ['gap-1.5', 'px-3', 'py-2'],
+      rootClassNames: ['min-h-9', 'gap-1.5', 'px-3.5', 'py-2'],
       size: 'sm',
     },
     {
       iconClassName: 'size-5',
       labelClassName: 'text-base',
-      rootClassNames: ['gap-2', 'px-4', 'py-2.5'],
+      rootClassNames: ['min-h-11', 'gap-2', 'px-4', 'py-2.5'],
       size: 'default',
     },
     {
       iconClassName: 'size-5',
       labelClassName: 'text-base',
-      rootClassNames: ['min-h-10', 'gap-2', 'px-4', 'py-2'],
-      size: 'field',
-    },
-    {
-      iconClassName: 'size-6',
-      labelClassName: 'text-lg',
-      rootClassNames: ['gap-2.5', 'px-5', 'py-3'],
+      rootClassNames: ['min-h-12', 'gap-2.5', 'px-5', 'py-3', 'rounded-full'],
       size: 'lg',
     },
   ])('renders the $size size', ({ iconClassName, labelClassName, rootClassNames, size }) => {
@@ -313,7 +308,7 @@ describe('Button', () => {
   test('renders an icon with the label using the variant color', () => {
     const tree = render('Add', {
       icon: <View className="size-6 text-destructive" testID="icon" />,
-      variant: 'outline',
+      variant: 'secondary',
     });
     const icon = tree.root.findByProps({ testID: 'icon' });
     const label = tree.root.findByType(Text);
@@ -335,11 +330,21 @@ describe('Button', () => {
         render(null, {
           accessibilityLabel: 'Add',
           icon: <View />,
+          size: 'sm',
+          touchTarget: 'control',
+        }),
+      ).props.hitSlop,
+    ).toBe(6);
+    expect(
+      findPressable(
+        render(null, {
+          accessibilityLabel: 'Add',
+          icon: <View />,
           size: 'default',
           touchTarget: 'control',
         }),
       ).props.hitSlop,
-    ).toBe(2);
+    ).toBeUndefined();
     expect(
       findPressable(render('Continue', { size: 'sm', touchTarget: 'control', hitSlop: 10 })).props
         .hitSlop,
@@ -386,7 +391,22 @@ describe('Button', () => {
     expect(iconClassNames).toEqual(expect.arrayContaining(['size-5', 'text-background']));
   });
 
-  test('applies large icon-only padding without fixed dimensions', () => {
+  test('matches 44pt search fields for default-sized pill icon-only buttons', () => {
+    const tree = render(null, {
+      accessibilityLabel: 'Filter',
+      icon: <View testID="icon" />,
+      shape: 'pill',
+      size: 'default',
+      variant: 'secondary',
+    });
+    const surfaceClassNames = findSurface(tree).props.className.split(' ');
+
+    expect(surfaceClassNames).toEqual(
+      expect.arrayContaining(['rounded-full', 'bg-secondary', 'min-h-11', 'min-w-11', 'p-2.5']),
+    );
+  });
+
+  test('applies large icon-only padding without fixed dimensions and defaults lg to pill', () => {
     const tree = render(null, {
       accessibilityLabel: 'Add',
       icon: <View testID="icon" />,
@@ -394,7 +414,7 @@ describe('Button', () => {
     });
     const surfaceClassNames = findSurface(tree).props.className.split(' ');
 
-    expect(surfaceClassNames).toContain('p-3');
+    expect(surfaceClassNames).toEqual(expect.arrayContaining(['p-3', 'rounded-full']));
     expect(surfaceClassNames).not.toContain('px-5');
     expect(surfaceClassNames).not.toContain('py-3');
     expect(surfaceClassNames).not.toContain('h-12');
@@ -403,19 +423,18 @@ describe('Button', () => {
 
   test.each<{
     labelClassName: string;
-    pressableClassNames?: string[];
     surfaceClassNames: string[];
     variant: ButtonVariant;
   }>([
     {
+      labelClassName: 'text-background',
+      surfaceClassNames: ['bg-foreground'],
+      variant: 'default',
+    },
+    {
       labelClassName: 'text-destructive-foreground',
       surfaceClassNames: ['bg-destructive'],
       variant: 'destructive',
-    },
-    {
-      labelClassName: 'text-error',
-      surfaceClassNames: ['border', 'border-border-strong', 'bg-transparent', 'shadow-none'],
-      variant: 'destructive-outline',
     },
     {
       labelClassName: 'text-foreground',
@@ -424,43 +443,31 @@ describe('Button', () => {
     },
     {
       labelClassName: 'text-link',
-      pressableClassNames: ['active:opacity-70'],
       surfaceClassNames: ['bg-transparent', 'shadow-none'],
       variant: 'link',
     },
     {
       labelClassName: 'text-foreground',
-      surfaceClassNames: ['border', 'border-border', 'bg-transparent', 'shadow-none'],
-      variant: 'outline',
-    },
-    {
-      labelClassName: 'text-secondary-foreground',
-      surfaceClassNames: ['border', 'border-border', 'bg-field', 'shadow-none'],
+      surfaceClassNames: ['bg-secondary', 'shadow-none'],
       variant: 'secondary',
     },
-  ])(
-    'renders the $variant variant',
-    ({ labelClassName, pressableClassNames, surfaceClassNames, variant }) => {
-      const tree = render('Continue', { variant });
-      const pressableClassName = findPressable(tree).props.className as string;
-      const surfaceClassName = findSurface(tree).props.className as string;
-      const labelClassNameValue = tree.root.findByType(Text).props.className as string;
+  ])('renders the $variant variant', ({ labelClassName, surfaceClassNames, variant }) => {
+    const tree = render('Continue', { variant });
+    const pressableClassName = findPressable(tree).props.className as string;
+    const surfaceClassName = findSurface(tree).props.className as string;
+    const labelClassNameValue = tree.root.findByType(Text).props.className as string;
 
-      if (pressableClassNames) {
-        expect(pressableClassName.split(' ')).toEqual(expect.arrayContaining(pressableClassNames));
-      }
-      expect(surfaceClassName.split(' ')).toEqual(expect.arrayContaining(surfaceClassNames));
-      expect(labelClassNameValue.split(' ')).toContain(labelClassName);
-      expect(useResolveClassNames).toHaveBeenLastCalledWith(
-        expect.stringContaining(labelClassName),
-      );
-    },
-  );
+    expect(pressableClassName.split(' ')).toContain('disabled:opacity-40');
+    expect(surfaceClassName.split(' ')).toEqual(expect.arrayContaining(surfaceClassNames));
+    expect(labelClassNameValue.split(' ')).toContain(labelClassName);
+    expect(useResolveClassNames).toHaveBeenLastCalledWith(expect.stringContaining(labelClassName));
+  });
 
-  test('combines semantic shape, size, and variant axes', () => {
+  test('combines semantic shape, size, and underlined link axes', () => {
     const tree = render(<Button.Label>Details</Button.Label>, {
       shape: 'pill',
       size: 'inline',
+      underline: true,
       variant: 'link',
     });
     const surfaceClassName = findSurface(tree).props.className as string;
@@ -499,10 +506,10 @@ describe('Button', () => {
   });
 
   test.each([
-    ['default', ['min-h-11', 'px-4', 'py-2']],
-    ['sm', ['min-h-9', 'px-4', 'py-0']],
-  ] as const)('keeps the %s destructive-outline pill height content-driven', (size, classes) => {
-    const tree = render('Delete', { shape: 'pill', size, variant: 'destructive-outline' });
+    ['default', ['min-h-11', 'px-4', 'py-2.5']],
+    ['sm', ['min-h-9', 'px-3.5', 'py-2']],
+  ] as const)('keeps the %s destructive pill height content-driven', (size, classes) => {
+    const tree = render('Delete', { shape: 'pill', size, variant: 'destructive' });
     const surface = findSurface(tree).props.className.split(' ');
     expect(surface).toEqual(expect.arrayContaining(['rounded-full', ...classes]));
   });
@@ -511,7 +518,7 @@ describe('Button', () => {
     { disabled: true, loading: false },
     { disabled: false, loading: true },
   ])(
-    'blocks destructive-outline presses with disabled=$disabled and loading=$loading',
+    'blocks destructive presses with disabled=$disabled and loading=$loading',
     ({ disabled, loading }) => {
       const onPress = jest.fn();
       const tree = render('Delete', {
@@ -519,7 +526,7 @@ describe('Button', () => {
         haptic: 'medium',
         loading,
         onPress,
-        variant: 'destructive-outline',
+        variant: 'destructive',
       });
       const pressable = findPressable(tree);
       expect(pressable.props.disabled).toBe(true);
@@ -603,8 +610,8 @@ describe('Button', () => {
           </MenuInteraction.Provider>,
         );
       });
-      expect((gesture.findByType(View).props.className as string).split(' ')).toEqual(
-        expect.arrayContaining(['bg-secondary', 'opacity-80']),
+      expect((gesture.findByType(View).props.className as string).split(' ')).toContain(
+        'bg-secondary',
       );
 
       act(() => gesture.props.onPressIn({ nativeEvent: {} }));
@@ -673,20 +680,17 @@ describe('Button', () => {
     expect(mockWithSpring).not.toHaveBeenCalled();
   });
 
-  test.each(['link', 'text'] as const)(
-    'does not animate press scale for inline %s variant',
-    async (variant) => {
-      jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
-      const pressable = findPressable(render('Learn more', { onPress: jest.fn(), variant }));
-      await act(async () => {});
+  test('does not animate press scale for inline link variant', async () => {
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+    const pressable = findPressable(render('Learn more', { onPress: jest.fn(), variant: 'link' }));
+    await act(async () => {});
 
-      act(() => pressable.props.onPressIn({}));
-      act(() => pressable.props.onPressOut({}));
+    act(() => pressable.props.onPressIn({}));
+    act(() => pressable.props.onPressOut({}));
 
-      expect(mockWithTiming).not.toHaveBeenCalled();
-      expect(mockWithSpring).not.toHaveBeenCalled();
-    },
-  );
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(mockWithSpring).not.toHaveBeenCalled();
+  });
 
   test('skips press scaling when Reduce Motion is enabled', async () => {
     const pressable = findPressable(render('Continue', { onPress: jest.fn() }));
@@ -763,17 +767,7 @@ describe('Button', () => {
   });
 
   test('keeps haptics silent by default across all variants and fires only when opted in on commit', () => {
-    for (const variant of [
-      'default',
-      'destructive',
-      'destructive-outline',
-      'outline',
-      'secondary',
-      'ghost',
-      'tonal',
-      'link',
-      'text',
-    ] as const) {
+    for (const variant of ['default', 'destructive', 'secondary', 'ghost', 'link'] as const) {
       const onQuietPress = jest.fn();
       const quietPressable = findPressable(render('Action', { onPress: onQuietPress, variant }));
       act(() => quietPressable.props.onPress({}));

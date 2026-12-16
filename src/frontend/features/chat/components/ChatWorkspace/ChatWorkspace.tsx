@@ -1,3 +1,4 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
@@ -14,6 +15,8 @@ import {
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
+import { usePublishChatMirrorActivity } from '@/frontend/hooks/useChatMirrorActivity';
+import { useCherryIpMessageState } from '@/frontend/hooks/useCherryIpMessageState';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -33,6 +36,7 @@ import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
 import { ExpandedAnswerProvider } from './components/ExpandedAnswer';
 import { AssistantMessageActionsProvider } from './context/AssistantMessageActionsProvider';
+import { ChatMessageBlocks } from './context/ChatMessageBlocks';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
@@ -245,6 +249,21 @@ export function ChatWorkspace({
         : projectedMessages,
     [forkBoundaryIndex, forkOriginItem, projectedMessages],
   );
+  const latestAssistant = hasNewerMessages
+    ? undefined
+    : listMessages.findLast((item) => item.role === 'assistant');
+  const latestAssistantParts =
+    latestAssistant && 'parts' in latestAssistant.data ? latestAssistant.data.parts : undefined;
+  const { cherryState: latestAssistantCherryState } = useCherryIpMessageState(
+    latestAssistant?.id ?? 'idle',
+    latestAssistant?.status ?? 'success',
+    latestAssistantParts,
+  );
+  const conversationCherryState: CherryIpState =
+    pendingSend && !hasNewerMessages && latestAssistant?.status !== 'pending'
+      ? 'thinking'
+      : latestAssistantCherryState;
+  usePublishChatMirrorActivity(conversationCherryState);
   const reportMessage = useConversationFeedback({
     executionSource,
     messages: listMessages,
@@ -301,16 +320,7 @@ export function ChatWorkspace({
       }));
 
   if (!sessionId && listMessages.length === 0) {
-    return (
-      <ChatDraftState
-        assistantAvatar={assistantAvatar}
-        assistantAvatarUri={assistantAvatarUri}
-        assistantEmoji={assistantEmoji}
-        assistantName={assistantName}
-        contentBottomInset={contentBottomInset}
-        modelSetup={draftModelSetup}
-      />
-    );
+    return <ChatDraftState contentBottomInset={contentBottomInset} modelSetup={draftModelSetup} />;
   }
 
   const canRetryHistory = Boolean(
@@ -398,50 +408,55 @@ export function ChatWorkspace({
           >
             <ChatSessionProvider value={sessionId}>
               <MessageFailureReportProvider onReport={reportMessage}>
-                <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
-                  <ChatTranscript
-                    artifactsMessages={artifactsMessages}
-                    artifactsSessionId={
-                      executionSource === 'local' &&
-                      surface === 'default' &&
-                      isArtifactsDrawerEnabled
-                        ? sessionId
-                        : undefined
-                    }
-                    onTargetRestored={onQuoteTargetRestored}
-                    onReady={onQuoteWindowReady}
-                    surface={surface}
-                    turnNavigator={editing ? undefined : turnNavigator}
-                    requiresInitialLayout={requiresInitialHistoryLayout}
-                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
-                    isLoadingMore={isLoadingOlder || isLoadingNewer}
-                    isRetryingHistory={isRefreshing}
-                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
-                    contentBottomInset={contentBottomInset}
-                    contentTopInset={contentTopInset}
-                    // A draft window has no Session yet and reports an empty key. Keying the
-                    // first send by its pending Session keeps the list on one dataset across
-                    // the draft-to-Session handoff instead of starting as a keyless list.
-                    dataKey={dataKey || listKey}
-                    enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
-                    extraData={messageListExtraData}
-                    initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
-                    initialScrollTarget={initialScrollTarget}
-                    hasNewerMessages={hasNewerMessages}
-                    hasOlderMessages={
-                      messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
-                    }
-                    hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
-                    keyboardOffset={keyboardOffset}
-                    // ChatScreen owns background presses so blur also ends composer editing.
-                    keyboardShouldPersistTaps="always"
-                    messages={listMessages}
-                    onLoadOlder={loadOlder}
-                    onLoadNewer={loadNewer}
-                    onReturnToLatest={returnToLatest}
-                    renderMessage={renderChatMessage}
-                  />
-                </ExpandedAnswerProvider>
+                <ChatMessageBlocks
+                  messages={listMessages}
+                  sessionId={executionSource === 'local' ? listKey : undefined}
+                >
+                  <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
+                    <ChatTranscript
+                      artifactsMessages={artifactsMessages}
+                      artifactsSessionId={
+                        executionSource === 'local' &&
+                        surface === 'default' &&
+                        isArtifactsDrawerEnabled
+                          ? sessionId
+                          : undefined
+                      }
+                      onTargetRestored={onQuoteTargetRestored}
+                      onReady={onQuoteWindowReady}
+                      surface={surface}
+                      turnNavigator={editing ? undefined : turnNavigator}
+                      requiresInitialLayout={requiresInitialHistoryLayout}
+                      historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
+                      isLoadingMore={isLoadingOlder || isLoadingNewer}
+                      isRetryingHistory={isRefreshing}
+                      onRetryHistory={canRetryHistory ? () => void retry() : undefined}
+                      contentBottomInset={contentBottomInset}
+                      contentTopInset={contentTopInset}
+                      // A draft window has no Session yet and reports an empty key. Keying the
+                      // first send by its pending Session keeps the list on one dataset across
+                      // the draft-to-Session handoff instead of starting as a keyless list.
+                      dataKey={dataKey || listKey}
+                      enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
+                      extraData={messageListExtraData}
+                      initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
+                      initialScrollTarget={initialScrollTarget}
+                      hasNewerMessages={hasNewerMessages}
+                      hasOlderMessages={
+                        messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
+                      }
+                      hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
+                      keyboardOffset={keyboardOffset}
+                      // ChatScreen owns background presses so blur also ends composer editing.
+                      keyboardShouldPersistTaps="always"
+                      messages={listMessages}
+                      onLoadOlder={loadOlder}
+                      onLoadNewer={loadNewer}
+                      onReturnToLatest={returnToLatest}
+                      renderMessage={renderChatMessage}
+                    />
+                  </ExpandedAnswerProvider>
+                </ChatMessageBlocks>
               </MessageFailureReportProvider>
             </ChatSessionProvider>
           </ChatMessageRowProvider>

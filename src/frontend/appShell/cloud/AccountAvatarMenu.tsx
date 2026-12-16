@@ -1,6 +1,7 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round';
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
+import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
@@ -35,17 +36,22 @@ export type AccountAvatarMenuProps = {
   active?: boolean;
   disabled?: boolean;
   onBeforeNavigate?: () => void;
-  onOpenSettingsSubpage?: (target: '/settings/profile' | '/settings/usage') => void;
+  onOpenSettingsSubpage?: (
+    target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new',
+  ) => void;
   preferredAlign?: 'start' | 'end';
   returnTo?: string;
   source?: Extract<SubscriptionSheetSource, 'settings' | 'sidebar'>;
+  subscribeTestID?: string;
   testID?: string;
+  /** `dock` fuses the signed-out avatar and subscription trigger into one pill capsule. */
+  triggerVariant?: 'avatar' | 'dock';
 };
 
 /**
- * Shared pure-avatar trigger + Liquid Glass account popover menu used across the sidebar footer
- * and wide navigation rail. Keeps subscription/quota merged into one row and respects Enterprise
- * and distribution-channel gating.
+ * Shared avatar trigger + Liquid Glass account popover menu used across the sidebar footer and
+ * wide navigation rail. Keeps subscription/quota merged into one row and respects Enterprise and
+ * distribution-channel gating.
  */
 export function AccountAvatarMenu({
   active = true,
@@ -55,7 +61,9 @@ export function AccountAvatarMenu({
   preferredAlign = 'start',
   returnTo,
   source = 'sidebar',
+  subscribeTestID,
   testID = 'account-avatar-menu',
+  triggerVariant = 'avatar',
 }: AccountAvatarMenuProps) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
@@ -109,6 +117,31 @@ export function AccountAvatarMenu({
 
   if (!isSignedIn) {
     const signInDisabled = disabled || account.isBusy;
+    if (triggerVariant === 'dock' && !account.isEnterprise && canShowUpgrade) {
+      return (
+        <AvatarTrigger.Capsule
+          accessibilityLabel={t('account.login.signIn')}
+          action={
+            <>
+              <Glyph icon={SparklesIcon} size="caption" fixed />
+              <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
+                {t('cloud.subscription')}
+              </Typography.Compact>
+            </>
+          }
+          actionAccessibilityLabel={t('cloud.subscription')}
+          actionDisabled={disabled}
+          actionTestID={subscribeTestID ?? `${testID}-subscribe`}
+          disabled={signInDisabled}
+          onActionPress={() => openSubscriptionSheet({ source })}
+          onPress={() => openSignIn()}
+          testID={testID}
+        >
+          {avatarImage}
+        </AvatarTrigger.Capsule>
+      );
+    }
+
     return (
       <AvatarTrigger.Action
         accessibilityLabel={t('account.login.signIn')}
@@ -167,7 +200,9 @@ export function AccountAvatarMenu({
 
   const items: PopoverMenuItem[] = [];
 
-  const navigateToSettingsSubpage = (target: '/settings/profile' | '/settings/usage') => {
+  const navigateToSettingsSubpage = (
+    target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new',
+  ) => {
     if (onOpenSettingsSubpage) {
       onOpenSettingsSubpage(target);
       return;
@@ -199,6 +234,14 @@ export function AccountAvatarMenu({
       trailing: subscriptionTrailing,
     });
   }
+
+  items.push({
+    icon: <Glyph icon={MessageSquareTextIcon} tone="popover" />,
+    id: 'feedback',
+    label: t('settings.about.feedback.title'),
+    onPress: () => navigateToSettingsSubpage('/settings/about/feedback/new'),
+    testID: 'account-menu-feedback',
+  });
 
   if (canSwitchOrganization) {
     items.push({

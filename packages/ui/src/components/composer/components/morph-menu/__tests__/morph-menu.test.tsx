@@ -3,14 +3,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { MorphMenu } from '../morph-menu';
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('../../../../menu/menu-overlay', () => {
   const React = jest.requireActual('react');
   const { Pressable, View } = jest.requireActual('react-native');

@@ -184,11 +184,11 @@ jest.mock('../hooks/useProviderDetailConfiguration', () => ({
   useProviderDetailConfiguration: () => ({
     ensurePresetImported: jest.fn(),
     isConfigured: mockIsConfigured,
-    isLoadError: mockHasLoadError,
+    isError: mockHasLoadError,
     isSaving: false,
     isVirtualPreset: false,
     provider: mockProvider,
-    providerQuery: { isError: mockHasLoadError, refetch: mockRefetch },
+    retry: mockRefetch,
     value: undefined,
   }),
 }));

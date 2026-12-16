@@ -23,7 +23,7 @@ type TrendProps = {
 
 export function Trend({ title, showTotal, picker, selection, legend, children }: TrendProps) {
   return (
-    <View className="gap-4 rounded-3xl bg-card p-5">
+    <View className="gap-4 rounded-3xl border-continuous bg-card p-5">
       <Inline gap="item" justify="between" wrap>
         {showTotal ? (
           <Text className="font-semibold text-4xl text-foreground tabular-nums">{title}</Text>

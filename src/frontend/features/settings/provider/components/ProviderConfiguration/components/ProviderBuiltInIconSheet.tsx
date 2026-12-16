@@ -65,7 +65,7 @@ export function ProviderBuiltInIconSheet({
             }}
             size="xs"
             testID="provider-built-in-icon-reset"
-            variant="text"
+            variant="link"
           >
             {t('settings.provider.avatar.resetDefault')}
           </Button>

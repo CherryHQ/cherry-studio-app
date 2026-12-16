@@ -18,8 +18,6 @@ import {
   type PhoneControlNativeModule,
 } from '../../../../modules/phone-control';
 
-export type { PhoneControlObservation };
-
 export type PhoneControlSurface = {
   mode: PhoneControlMode;
   displayId: number;
@@ -155,14 +153,10 @@ export class PhoneControlDriver {
   openAccessibilitySettings = () => this.native.openAccessibilitySettings();
   openOverlaySettings = () => this.native.openOverlaySettings();
   openWirelessDebuggingSettings = () => this.native.openWirelessDebuggingSettings();
-  openXiaomiAutostartSettings = () => this.native.openXiaomiAutostartSettings();
-  openXiaomiSecuritySettings = () => this.native.openXiaomiSecuritySettings();
   openAppDetailsSettings = () => this.native.openAppDetailsSettings();
   openBatteryOptimizationSettings = () => this.native.openBatteryOptimizationSettings();
   openOemBackgroundSettings = () => this.native.openOemBackgroundSettings();
   openOemDeveloperSecuritySettings = () => this.native.openOemDeveloperSecuritySettings();
-  startPairingCodeWatch = () => this.native.startPairingCodeWatch();
-  stopPairingCodeWatch = () => this.native.stopPairingCodeWatch();
   startGuidedPairing = () => this.native.startGuidedPairing?.() ?? Promise.resolve(false);
   stopGuidedPairing = () => this.native.stopGuidedPairing?.() ?? Promise.resolve();
   pairAndConnectWirelessShell = (options: PhoneControlPairingOptions = {}) =>

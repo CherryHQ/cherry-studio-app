@@ -7,6 +7,7 @@ import { avatarMetrics } from '@cherrystudio/ui/layout';
 import {
   type PropsWithChildren,
   type ReactNode,
+  use,
   useCallback,
   useMemo,
   useRef,
@@ -25,6 +26,7 @@ import {
   useMessageSelectionAction,
 } from '@/frontend/components/Message';
 
+import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { useAgentAnswers } from '../../../runtime';
 import { ConversationMessageContent } from '../../ConversationMessageContent';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
@@ -53,6 +55,7 @@ export function ExpandedAnswerProvider({
     request: ExpandAnswerRequest;
     selectionRejected: boolean;
   }>();
+  const continuation = use(ChatContinuationContext);
   const request = expanded?.request;
   const row = useMemo(
     () =>
@@ -81,18 +84,20 @@ export function ExpandedAnswerProvider({
   }, []);
   const close = useCallback(() => setExpanded(undefined), []);
   return (
-    <ExpandAnswerContextProvider value={expand}>
-      <AnswerCarousel.Transcript active={Boolean(request)}>{children}</AnswerCarousel.Transcript>
-      {expanded && row ? (
-        <ExpandedAnswer
-          row={row}
-          selectionRejected={expanded.selectionRejected}
-          onClosed={close}
-          renderUsage={renderUsage}
-          request={expanded.request}
-        />
-      ) : null}
-    </ExpandAnswerContextProvider>
+    <ChatContinuationContext value={request ? undefined : continuation}>
+      <ExpandAnswerContextProvider value={expand}>
+        <AnswerCarousel.Transcript active={Boolean(request)}>{children}</AnswerCarousel.Transcript>
+        {expanded && row ? (
+          <ExpandedAnswer
+            row={row}
+            selectionRejected={expanded.selectionRejected}
+            onClosed={close}
+            renderUsage={renderUsage}
+            request={expanded.request}
+          />
+        ) : null}
+      </ExpandAnswerContextProvider>
+    </ChatContinuationContext>
   );
 }
 

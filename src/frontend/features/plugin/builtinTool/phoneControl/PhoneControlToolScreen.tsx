@@ -1,7 +1,7 @@
 import {
   ActivityDot,
+  Badge,
   Button,
-  Chip,
   Section,
   Surface,
   Typography,
@@ -32,6 +32,7 @@ import { BUILTIN_TOOLS } from '../builtinTools';
 import { BuiltinToolPage } from '../components/BuiltinToolPage';
 import { PhoneControlAdvancedSettings } from './PhoneControlAdvancedSettings';
 import { PhoneControlAppAccess } from './PhoneControlAppAccess';
+import { PhoneControlCheckItem } from './PhoneControlDiagnostics';
 import { PhoneControlPairingSheet } from './PhoneControlPairingSheet';
 import { getPhoneControlReadiness, PHONE_CONTROL_READINESS_KEYS } from './phoneControlReadiness';
 import { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
@@ -49,7 +50,7 @@ function ModeLabel({ label, status }: { label: string; status?: string }) {
       <Typography.Body emphasis="medium" fit="shrink">
         {label}
       </Typography.Body>
-      {status ? <Chip.Note>{status}</Chip.Note> : null}
+      {status ? <Badge label={status} truncate /> : null}
     </Inline>
   );
 }
@@ -59,7 +60,7 @@ function isVisionModel({ model }: ModelPickerModelItem) {
 }
 
 export function PhoneControlToolScreen() {
-  return isPhoneControlAvailable() ? <PhoneControlSettings /> : <Redirect href="/plugins" />;
+  return isPhoneControlAvailable() ? <PhoneControlSettings /> : <Redirect href="/tools" />;
 }
 
 function PhoneControlSettings() {
@@ -144,10 +145,21 @@ function PhoneControlSettings() {
       nextStep = { label: t('phoneControl.selfCheck.recheck'), onPress: check.refresh };
     }
   }
-  const backgroundStatus =
-    selfCheck == null
+  const backgroundDescription = t(
+    supportsBackground
+      ? 'phoneControl.mode.virtualDisplay.description'
+      : 'phoneControl.setup.background.unavailable',
+  );
+  const foregroundDescription = t('phoneControl.mode.foreground.description');
+  const backgroundStatus = !supportsBackground
+    ? undefined
+    : selfCheck == null
       ? t('phoneControl.selfCheck.unchecked')
       : t(connected ? 'phoneControl.helper.connected' : 'phoneControl.mode.needsPairing');
+  const foregroundStatus =
+    !isBackground && selfCheck?.accessibilityEnabled === false
+      ? t('phoneControl.mode.needsPermission')
+      : undefined;
   const statusTitle = t(PHONE_CONTROL_READINESS_KEYS[readiness]);
   const statusDescription = t(
     isBackground && supportsBackground && readiness === 'setup'
@@ -164,6 +176,7 @@ function PhoneControlSettings() {
               <Section.SwitchItem
                 accessibilityLabel={t('phoneControl.settings.enabled')}
                 accessibilityHint={statusDescription}
+                accessibilityValue={{ text: statusTitle }}
                 density="comfortable"
                 inset="none"
                 description={statusDescription}
@@ -201,34 +214,22 @@ function PhoneControlSettings() {
         </Surface>
         <Section title={t('phoneControl.mode.title')}>
           <Section.RadioItem
-            description={t(
-              supportsBackground
-                ? 'phoneControl.mode.virtualDisplay.description'
-                : 'phoneControl.setup.background.unavailable',
-            )}
+            accessibilityHint={backgroundDescription}
+            accessibilityLabel={backgroundLabel}
+            accessibilityValue={backgroundStatus ? { text: backgroundStatus } : undefined}
+            description={backgroundDescription}
             disabled={isSaving || !supportsBackground}
-            label={
-              <ModeLabel
-                label={backgroundLabel}
-                status={supportsBackground ? backgroundStatus : undefined}
-              />
-            }
+            label={<ModeLabel label={backgroundLabel} status={backgroundStatus} />}
             onPress={() => void savePreference(() => setMode('virtual_display'))}
             selected={isBackground}
           />
           <Section.RadioItem
-            description={t('phoneControl.mode.foreground.description')}
+            accessibilityHint={foregroundDescription}
+            accessibilityLabel={foregroundLabel}
+            accessibilityValue={foregroundStatus ? { text: foregroundStatus } : undefined}
+            description={foregroundDescription}
             disabled={isSaving}
-            label={
-              <ModeLabel
-                label={foregroundLabel}
-                status={
-                  !isBackground && selfCheck?.accessibilityEnabled === false
-                    ? t('phoneControl.mode.needsPermission')
-                    : undefined
-                }
-              />
-            }
+            label={<ModeLabel label={foregroundLabel} status={foregroundStatus} />}
             onPress={() => {
               if (isBackground) void savePreference(() => setMode('foreground_accessibility'));
               else if (selfCheck?.accessibilityEnabled === false)
@@ -236,22 +237,13 @@ function PhoneControlSettings() {
             }}
             selected={!isBackground}
           />
-          <Section.Item
+          <PhoneControlCheckItem
+            check={check}
             accessibilityHint={t('phoneControl.setup.accessibility.description')}
             label={t('phoneControl.selfCheck.accessibility')}
             onPress={() => openSettings(phone.openAccessibilitySettings)}
+            ready={selfCheck?.accessibilityEnabled}
             testID="phone-control-open-accessibility"
-            trailing={
-              <Typography.Description>
-                {t(
-                  !selfCheck
-                    ? 'phoneControl.selfCheck.unchecked'
-                    : selfCheck.accessibilityEnabled
-                      ? 'phoneControl.selfCheck.ready'
-                      : 'phoneControl.selfCheck.missing',
-                )}
-              </Typography.Description>
-            }
           />
           {selfCheck?.supportsRestrictedSettingsUnlock && !selfCheck.accessibilityEnabled ? (
             <Section.Item

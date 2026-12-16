@@ -28,12 +28,17 @@ import {
   type TaskId,
   type Tx,
 } from '@earendil-works/pi-durable';
+import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
+import { installLogWriter } from '@/shared/core/logger/LoggerService';
 
 import { estimatePiContextUsage } from '../modelMessages';
 import { hasRunnablePiTasks, PiDurableRuntime } from '../PiDurableRuntime';
 import { emptyAssistantMessage } from '../piStreamEvents';
 import { ToolInstructions } from '../piToolInstructions';
 import { createPiContextCheckpoint, createWorkingPiEntries } from '../piWorkingHistory';
+import { openCompactionFixture, openSqlite } from './_piSqlite';
 
 function options() {
   return {
@@ -133,8 +138,344 @@ test('execution protection follows runnable work, including due sleeps and cance
   expect(hasRunnablePiTasks({ tasks: { '1': { ...pending, blocked: 'missing_task' } } })).toBe(
     false,
   );
+  const blockedAbort: TaskGraphNode = { ...pending, blocked: 'missing_task', abortRequested: true };
+  expect(hasRunnablePiTasks({ tasks: { '1': blockedAbort } })).toBe(false);
+  expect(hasRunnablePiTasks({ tasks: { '1': { ...pending, abortRequested: true } } })).toBe(true);
   expect(hasRunnablePiTasks({ tasks: { '1': pending, '2': task } }, 1000)).toBe(true);
   expect(hasRunnablePiTasks({ tasks: {} })).toBe(false);
+});
+
+describe('durable work and retirement on Pi SQLite', () => {
+  const { sessionId } = seed;
+
+  test.each(['stop', 'abort'])(
+    '%s withdraws the queued summary once its generation ends',
+    async (operation) => {
+      const storage = await SqliteStorage.open(openSqlite(':memory:'));
+      const { runtime, queueSummary } = await openCompactionFixture(storage);
+      try {
+        const { conversation, taskId, writeId } = await queueSummary(sessionId);
+        expect(await storage.task(taskId, BACKGROUND_CONTEXT)).toMatchObject({
+          kind: CompactionTask.definition.name,
+          background: true,
+          state: {
+            status: 'terminal',
+            outcome: { status: 'completed', result: { submissionId: writeId } },
+          },
+        });
+        expect((await runtime.inspect()).submissions).toMatchObject([
+          { type: 'input', status: 'placed', requestId: 'turn-1' },
+          { type: 'write', status: 'queued', id: writeId, requestId: `compaction:${taskId}` },
+        ]);
+        expect((await runtime.snapshotDocument(InboxDoc, conversation.id))?.items).toMatchObject([
+          { id: writeId, mode: 'write', entry: { kind: CompactionEntry.kind } },
+        ]);
+
+        if (operation === 'stop') await runtime.stop(sessionId, 'turn-1');
+        else await runtime.abort(sessionId);
+
+        expect(await runtime.inspect()).toMatchObject({ tasks: [], submissions: [] });
+        expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+          status: 'unanswered',
+          reason: 'aborted',
+        });
+        expect((await runtime.snapshotDocument(InboxDoc, conversation.id))?.items).toEqual([]);
+        await runtime.retireSession(sessionId);
+        expect(await runtime.binding(sessionId)).toBeUndefined();
+        expect((await runtime.inspect()).submissions).toEqual([]);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('leaves a summary for an active run or its queued follow-up and reconciles it only once both are gone', async () => {
+    const { runtime, queueSummary, prepare } = await openCompactionFixture(
+      await SqliteStorage.open(openSqlite(':memory:')),
+    );
+    try {
+      const { writeId } = await queueSummary(sessionId);
+      expect(await runtime.reconcileStrandedWork()).toBe(0);
+      const waiting = await runtime.submit(
+        sessionId,
+        { type: 'input', requestId: 'next', content: 'Next question', whenBusy: 'followUp' },
+        { userMessageId: 'user-2', assistantMessageId: 'assistant-2' },
+      );
+      await runtime.stop(sessionId, 'turn-1');
+      expect(await runtime.inspect()).toMatchObject({
+        tasks: [],
+        submissions: [
+          { id: writeId, status: 'queued', type: 'write' },
+          { id: waiting.id, status: 'queued', type: 'input' },
+        ],
+      });
+      expect(await runtime.reconcileStrandedWork()).toBe(0);
+      expect(await runtime.withdrawInput(sessionId, 'next')).toBe('aborted');
+      await prepare('other');
+      await runtime.abort('other');
+      expect((await runtime.inspect()).submissions).toMatchObject([{ id: writeId }]);
+      expect(await runtime.reconcileStrandedWork()).toBe(1);
+      expect(await runtime.reconcileStrandedWork()).toBe(0);
+      expect((await runtime.inspect()).submissions).toEqual([]);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test.each(['task', 'input'])(
+    'keeps a summary if a new %s arrives during the proof',
+    async (work) => {
+      const storage = await SqliteStorage.open(openSqlite(':memory:'));
+      const { runtime, queueSummary } = await openCompactionFixture(storage);
+      try {
+        const { conversation, writeId } = await queueSummary(sessionId);
+        await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+        // The first inspection is already stale by the time the owner lookup returns.
+        const lookup = storage.conversation.bind(storage);
+        jest.spyOn(storage, 'conversation').mockImplementationOnce(async (...args) => {
+          const record = await lookup(...args);
+          await conversation.commit(async (tx) => {
+            if (work === 'task') {
+              const missing = defineTask({ ...GenerationTask.definition, name: 'test.late-task' });
+              await tx.createTask(missing, {}, { ownership: { kind: 'conversation' } });
+            } else {
+              await tx.createSubmission({
+                conversationId: conversation.id,
+                type: 'input',
+                status: 'queued',
+              });
+            }
+          }, BACKGROUND_CONTEXT);
+          return record;
+        });
+        expect(await runtime.reconcileStrandedWork()).toBe(0);
+        expect((await storage.submission(writeId, BACKGROUND_CONTEXT))?.status).toBe('queued');
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('keeps the summary while compactContext is still waiting for its submission', async () => {
+    const fixture = await openCompactionFixture(await SqliteStorage.open(openSqlite(':memory:')));
+    const { runtime } = fixture;
+    const caller = new AbortController();
+    try {
+      await fixture.prepare(sessionId);
+      const cancelled = expect(runtime.compactContext(sessionId, caller.signal)).rejects.toThrow();
+      await fixture.compactStarted;
+      const { writeId } = await fixture.queueSummary(sessionId);
+      await runtime.stop(sessionId, 'turn-1');
+      expect(await runtime.reconcileStrandedWork()).toBe(0);
+      expect(await runtime.inspect()).toMatchObject({
+        tasks: [],
+        submissions: [{ id: writeId, status: 'queued', type: 'write' }],
+      });
+      caller.abort();
+      await cancelled;
+      expect(await runtime.reconcileStrandedWork()).toBe(1);
+      expect((await runtime.inspect()).submissions).toEqual([]);
+    } finally {
+      caller.abort();
+      fixture.finishSummary();
+      await runtime.close();
+    }
+  });
+
+  test.each([
+    'missing inbox item',
+    'wrong entry kind',
+    'live run',
+    'live compaction',
+    'placed continue',
+    'blocked task',
+  ])(
+    'leaves a completed summary queued when evidence conflicts with its receipt (%s)',
+    async (conflict) => {
+      const storage = await SqliteStorage.open(openSqlite(':memory:'));
+      const { runtime, queueSummary } = await openCompactionFixture(storage);
+      try {
+        const { conversation, taskId, writeId } = await queueSummary(sessionId);
+        const { id } = conversation;
+        const run = (await runtime.snapshotDocument(LiveDoc, id))!.run!;
+        // Native abort leaves the write. Change one fact at a time while retaining its genuine receipt.
+        await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+        await conversation.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, id);
+          const inbox = await tx.doc(InboxDoc, id);
+          if (conflict === 'missing inbox item') inbox.items = [];
+          if (conflict === 'wrong entry kind')
+            inbox.items = [
+              { id: writeId, mode: 'write', entry: { kind: ResetEntry.kind, head: 'self' } },
+            ];
+          if (conflict === 'live run') live.run = { ...run, inputs: [...run.inputs] };
+          if (conflict === 'live compaction')
+            live.compactions = [{ taskId, trigger: 'threshold', blocking: false, attempt: 1 }];
+          if (conflict === 'placed continue')
+            await tx.createSubmission({ conversationId: id, type: 'continue', status: 'placed' });
+          if (conflict === 'blocked task') {
+            const missing = defineTask({ ...GenerationTask.definition, name: 'test.unregistered' });
+            await tx.createTask(missing, {}, { ownership: { kind: 'conversation' } });
+          }
+        }, BACKGROUND_CONTEXT);
+        expect(await runtime.reconcileStrandedWork()).toBe(0);
+        expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+          status: 'queued',
+        });
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('retains unrelated writes and lookalikes lacking the matching compaction receipt', async () => {
+    const { runtime, queueSummary } = await openCompactionFixture(
+      await SqliteStorage.open(openSqlite(':memory:')),
+    );
+    try {
+      const { conversation, taskId } = await queueSummary(sessionId);
+      await conversation.reset('Keep this reset', BACKGROUND_CONTEXT);
+      // The numeric task is real, but its terminal receipt belongs to the original write.
+      const lookalike = await conversation.submit(
+        {
+          type: 'write',
+          requestId: `compaction:0${taskId}`,
+          entry: { kind: CompactionEntry.kind, head: 'self' },
+        },
+        BACKGROUND_CONTEXT,
+      );
+      await runtime.abort(sessionId);
+      expect(await runtime.reconcileStrandedWork()).toBe(0);
+      expect((await runtime.snapshotDocument(InboxDoc, conversation.id))?.items).toMatchObject([
+        { mode: 'write', entry: { kind: ResetEntry.kind } },
+        { mode: 'write', id: lookalike.id, entry: { kind: CompactionEntry.kind } },
+      ]);
+      await expect(runtime.retireSession(sessionId)).rejects.toThrow(/unfinished/i);
+      expect(await runtime.binding(sessionId)).toMatchObject({ conversationId: conversation.id });
+      expect((await runtime.inspect()).submissions).toHaveLength(2);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test.each(['task', 'queued write', 'placed continue'])(
+    'preserves the binding for an unfinished %s even without a live or inbox reference',
+    async (work) => {
+      const runtime = await PiDurableRuntime.open(
+        await SqliteStorage.open(openSqlite(':memory:')),
+        options(),
+      );
+      try {
+        const { id: conversationId } = await runtime.ensureConversation(seed);
+        await runtime.commitConversation(sessionId, async (tx) => {
+          if (work === 'task') {
+            await tx.createTask(
+              GenerationTask,
+              {},
+              { ownership: { kind: 'conversation' }, conversationId },
+            );
+          } else if (work === 'queued write') {
+            await tx.createSubmission({ conversationId, type: 'write', status: 'queued' });
+          } else {
+            await tx.createSubmission({ conversationId, type: 'continue', status: 'placed' });
+          }
+        });
+        const before = await runtime.inspect();
+        expect(before.tasks.length + before.submissions.length).toBe(1);
+        await expect(runtime.retireSession(sessionId)).rejects.toThrow(/unfinished/i);
+        expect(await runtime.binding(sessionId)).toMatchObject({
+          conversationId,
+          revision: seed.revision,
+        });
+        expect(await runtime.inspect()).toEqual(before);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('a write arriving after the retirement scan keeps its binding and logs only the refusal reason', async () => {
+    const storage = await SqliteStorage.open(openSqlite(':memory:'));
+    const runtime = await PiDurableRuntime.open(storage, options());
+    const writer = jest.fn(projectDiagnosticLog);
+    const detach = installLogWriter(writer);
+    try {
+      const conversation = await runtime.ensureConversation(seed);
+      const scan = storage.scanSubmissions.bind(storage);
+      jest.spyOn(storage, 'scanSubmissions').mockImplementationOnce(async (...args) => {
+        const page = await scan(...args);
+        await conversation.commit(
+          (tx) =>
+            tx.createSubmission({
+              conversationId: conversation.id,
+              type: 'write',
+              requestId: 'private-request',
+              status: 'queued',
+            }),
+          BACKGROUND_CONTEXT,
+        );
+        return page;
+      });
+      await expect(runtime.retireSession(sessionId)).rejects.toThrow(/unfinished/i);
+      expect((await runtime.binding(sessionId))?.conversationId).toBe(conversation.id);
+      expect((await runtime.inspect()).submissions).toMatchObject([{ status: 'queued' }]);
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          message: 'Pi working copy retirement refused',
+          facts: expect.objectContaining({
+            operation: 'pi.retire',
+            reasonCode: 'unfinished_submission',
+            phase: 'queued',
+          }),
+        }),
+      );
+      expect(JSON.stringify(writer.mock.calls)).not.toMatch(/private-request|business-session/);
+    } finally {
+      detach();
+      await runtime.close();
+    }
+  });
+
+  test.each(['conversation', 'revision'])(
+    'retirement rechecks a changed binding %s inside its commit',
+    async (change) => {
+      const runtime = await PiDurableRuntime.open(
+        await SqliteStorage.open(openSqlite(':memory:')),
+        options(),
+      );
+      try {
+        const original = await runtime.ensureConversation(seed);
+        const binding = runtime.binding.bind(runtime);
+        jest.spyOn(runtime, 'binding').mockImplementationOnce(async (...args) => {
+          const captured = await binding(...args);
+          if (change === 'conversation') {
+            await runtime.retireSession(sessionId);
+            await runtime.ensureConversation(seed);
+          } else {
+            const [entry] = (await original.context(BACKGROUND_CONTEXT)).entries;
+            await runtime.editReply(sessionId, {
+              latest: undefined,
+              revision: seed.revision,
+              tail: entry!.id,
+              edits: [{ action: 'omit', target: entry!.id }],
+            });
+          }
+          return captured;
+        });
+        await expect(runtime.retireSession(sessionId)).rejects.toThrow();
+        const current = await runtime.binding(sessionId);
+        expect(current).toBeDefined();
+        if (change === 'conversation') expect(current!.conversationId).not.toBe(original.id);
+        else
+          expect(current).toMatchObject({
+            conversationId: original.id,
+            revision: seed.revision + 1,
+          });
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 });
 
 describe('PiDurableRuntime identity and handoff', () => {
@@ -1031,77 +1372,82 @@ describe('PiDurableRuntime identity and handoff', () => {
     }
   });
 
-  test('reopens a 1.5.0 tool task at v4 and preserves its unoffered flag', async () => {
-    class ReopenableStorage extends MemoryStorage {
-      override async close() {}
-    }
-    const storage = new ReopenableStorage();
-    const configuration = options();
-    const execute = jest.fn(async () => ({
-      output: [{ type: 'text' as const, text: 'Executed' }],
-    }));
-    configuration.registry.install({
-      name: 'test.lookup',
-      tools: [
-        defineTool({
-          name: 'lookup',
-          description: 'Look up an item.',
-          parameters: { type: 'object' },
-          execute,
-        }),
-      ],
-    });
-    const first = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
-    const conversation = await first.createConversation(
-      { ownership: { kind: 'ownerless' } },
-      BACKGROUND_CONTEXT,
-    );
-    const taskId = await conversation.commit(async (tx) => {
-      const assistant = await tx.appendEntry(AssistantEntry, conversation.id, {
-        model: [
-          {
-            ...emptyAssistantMessage({
-              api: 'openai-responses',
-              provider: 'test',
-              id: 'model',
-              name: 'Model',
-              baseUrl: '',
-              input: ['text'],
-              reasoning: false,
-              contextWindow: 1024,
-              maxTokens: 128,
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            }),
-            stopReason: 'toolUse',
-            content: [{ type: 'toolCall', id: 'call', name: 'lookup', arguments: {} }],
-          },
+  test.each([3, 4])(
+    'migrates a v%i tool task to v5 and preserves its unoffered flag',
+    async (version) => {
+      class ReopenableStorage extends MemoryStorage {
+        override async close() {}
+      }
+      const storage = new ReopenableStorage();
+      const configuration = options();
+      const execute = jest.fn(async () => ({
+        output: [{ type: 'text' as const, text: 'Executed' }],
+      }));
+      configuration.registry.install({
+        name: 'test.lookup',
+        tools: [
+          defineTool({
+            name: 'lookup',
+            description: 'Look up an item.',
+            parameters: { type: 'object' },
+            execute,
+          }),
         ],
       });
-      const legacyTool = defineTask({ ...ToolTask.definition, version: 3 });
-      return tx.createTask(
-        legacyTool,
-        { kind: 'model', assistant: assistant.id, callId: 'call', unoffered: true },
-        { ownership: { kind: 'conversation' } },
+      const first = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
+      const conversation = await first.createConversation(
+        { ownership: { kind: 'ownerless' } },
+        BACKGROUND_CONTEXT,
       );
-    }, BACKGROUND_CONTEXT);
-    await first.close(BACKGROUND_CONTEXT);
-    expect(await storage.task(taskId, BACKGROUND_CONTEXT)).toMatchObject({ version: 3 });
+      const taskId = await conversation.commit(async (tx) => {
+        const assistant = await tx.appendEntry(AssistantEntry, conversation.id, {
+          model: [
+            {
+              ...emptyAssistantMessage({
+                api: 'openai-responses',
+                provider: 'test',
+                id: 'model',
+                name: 'Model',
+                baseUrl: '',
+                input: ['text'],
+                reasoning: false,
+                contextWindow: 1024,
+                maxTokens: 128,
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              }),
+              stopReason: 'toolUse',
+              content: [{ type: 'toolCall', id: 'call', name: 'lookup', arguments: {} }],
+            },
+          ],
+        });
+        const legacyTool = defineTask({ ...ToolTask.definition, version });
+        return tx.createTask(
+          legacyTool,
+          { kind: 'model', assistant: assistant.id, callId: 'call', unoffered: true },
+          { ownership: { kind: 'conversation' } },
+        );
+      }, BACKGROUND_CONTEXT);
+      await first.close(BACKGROUND_CONTEXT);
+      expect(await storage.task(taskId, BACKGROUND_CONTEXT)).toMatchObject({ version });
 
-    const reopened = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
-    try {
-      reopened.resume();
-      expect(await reopened.waitForTask(taskId, BACKGROUND_CONTEXT)).toMatchObject({ version: 4 });
-      const restored = (await reopened.conversation(conversation.id, BACKGROUND_CONTEXT))!;
-      expect((await restored.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
-        role: 'toolResult',
-        toolCallId: 'call',
-        isError: true,
-      });
-      expect(execute).not.toHaveBeenCalled();
-    } finally {
-      await reopened.close(BACKGROUND_CONTEXT);
-    }
-  });
+      const reopened = await Harness.open(storage, configuration, BACKGROUND_CONTEXT);
+      try {
+        reopened.resume();
+        expect(await reopened.waitForTask(taskId, BACKGROUND_CONTEXT)).toMatchObject({
+          version: 5,
+        });
+        const restored = (await reopened.conversation(conversation.id, BACKGROUND_CONTEXT))!;
+        expect((await restored.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
+          role: 'toolResult',
+          toolCallId: 'call',
+          isError: true,
+        });
+        expect(execute).not.toHaveBeenCalled();
+      } finally {
+        await reopened.close(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 
   test.each(['provider', 'hook', 'disabled'])('blocking compaction (%s)', async (source) => {
     const configuration = options();
@@ -1801,84 +2147,13 @@ describe('PiDurableRuntime identity and handoff', () => {
   });
 
   test('joins an idle background compaction instead of reporting busy and spares it on caller abort', async () => {
-    const configuration = options();
-    let resolveSummary!: (decision: { kind: 'summary'; summary: string }) => void;
-    let compactSignal!: AbortSignal;
-    let markStarted!: () => void;
-    const compactStarted = new Promise<void>((resolve) => {
-      markStarted = resolve;
-    });
-    const beforeCompact = jest.fn(
-      async (
-        _compaction: unknown,
-        _api: unknown,
-        context: { abortSignal?: AbortSignal },
-      ): Promise<{ kind: 'summary'; summary: string }> => {
-        compactSignal = context.abortSignal!;
-        markStarted();
-        return new Promise((resolve) => {
-          resolveSummary = resolve;
-        });
-      },
-    );
-    configuration.registry.install({
-      name: 'test.background-compaction',
-      hooks: [hook(CompactionTask, { beforeCompact })],
-    });
-    const model: Model<Api> = {
-      api: 'openai-responses',
-      provider: 'test',
-      id: 'small-context',
-      name: 'Small context',
-      baseUrl: '',
-      contextWindow: 120,
-      maxTokens: 32,
-      input: ['text'],
-      reasoning: false,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    };
-    jest.spyOn(configuration.models, 'getModel').mockReturnValue(model);
-    jest.spyOn(configuration.models, 'streamSimple').mockImplementation(() => {
-      const stream = new AssistantMessageEventStream();
-      const message = {
-        ...emptyAssistantMessage(model),
-        stopReason: 'stop' as const,
-        content: [{ type: 'text' as const, text: 'Answer' }],
-      };
-      stream.push({ type: 'done', reason: 'stop', message });
-      stream.end(message);
-      return stream;
-    });
-    const runtime = await PiDurableRuntime.open(new MemoryStorage(), {
-      ...configuration,
-      settings: {
-        ...configuration.settings,
-        compaction: {
-          enabled: true,
-          reserveTokens: 20,
-          keepRecentTokens: 1,
-          backgroundTokens: 60,
-        },
-      },
-    });
+    const fixture = await openCompactionFixture(await SqliteStorage.open(openSqlite(':memory:')));
+    const { runtime, beforeCompact } = fixture;
     try {
-      const conversation = await runtime.ensureConversation({
-        ...seed,
-        agent: { model: { provider: model.provider, modelId: model.id } },
-        entries: [
-          {
-            kind: UserEntry.kind,
-            model: [{ role: 'user', content: 'Old context '.repeat(14), timestamp: 1 }],
-          },
-        ],
-      });
-      const turn = await runtime.submit(
-        seed.sessionId,
-        { type: 'input', requestId: 'turn-1', content: 'Short question' },
-        { userMessageId: 'user-1', assistantMessageId: 'assistant-1' },
-      );
+      const { conversation, turn } = await fixture.startTurn(seed.sessionId);
+      fixture.finishTurn();
       expect((await turn.wait(BACKGROUND_CONTEXT)).status).toBe('done');
-      await compactStarted;
+      const compactSignal = await fixture.compactStarted;
 
       const aborted = new AbortController();
       const cancelled = runtime.compactContext(seed.sessionId, aborted.signal);
@@ -1889,7 +2164,7 @@ describe('PiDurableRuntime identity and handoff', () => {
 
       const joined = runtime.compactContext(seed.sessionId, new AbortController().signal);
       expect(beforeCompact).toHaveBeenCalledTimes(1);
-      resolveSummary({ kind: 'summary', summary: 'Background compacted summary' });
+      fixture.finishSummary();
       await expect(joined).resolves.toBe('compacted');
       expect((await conversation.context(BACKGROUND_CONTEXT)).messages).toEqual(
         expect.arrayContaining([
@@ -1905,7 +2180,7 @@ describe('PiDurableRuntime identity and handoff', () => {
         ]),
       );
     } finally {
-      resolveSummary?.({ kind: 'summary', summary: 'Cleanup' });
+      fixture.finishSummary();
       await runtime.close();
     }
   });

@@ -16,9 +16,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
 
   MarkdownText: (props: Record<string, unknown>) => mockCherryMarkdownText(props),
 }));
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: (key: string) => mockUsePreference(key),
 }));
@@ -40,6 +37,12 @@ describe('MarkdownText adapter', () => {
 
     expect(mockCherryMarkdownText).toHaveBeenCalledWith(
       expect.objectContaining({
+        accessibilityLabels: {
+          codeBlock: {
+            unwrap: 'translated:common.disableLineWrap',
+            wrap: 'translated:common.wrapLines',
+          },
+        },
         blockRenderers: { mermaid: expect.any(Function) },
         citationLinkPrefix: 'cite:',
         fontSizeStep: 1,
@@ -126,4 +129,16 @@ describe('MarkdownText adapter', () => {
 
     expect(mockOpenExternalUrl).toHaveBeenCalledWith(url);
   });
+});
+
+it('keeps Mermaid and scopes extra renderers to one Markdown host', () => {
+  const render = jest.fn();
+  act(() => {
+    create(<MarkdownText markdown="answer" blocks={{ 'openui-lang': render }} />);
+  });
+  expect(mockCherryMarkdownText).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      blockRenderers: { mermaid: expect.any(Function), 'openui-lang': render },
+    }),
+  );
 });

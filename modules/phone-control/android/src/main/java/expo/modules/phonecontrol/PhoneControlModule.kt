@@ -804,7 +804,7 @@ class PhoneControlModule : Module() {
         app.packageName.endsWith(".preview") -> "cherrystudio-preview"
         else -> "cherrystudio"
       }
-      return Intent(Intent.ACTION_VIEW, Uri.parse("$scheme:///plugins/tools/phone-control?pairing=retry"))
+      return Intent(Intent.ACTION_VIEW, Uri.parse("$scheme:///tools/phone-control?pairing=retry"))
         .setComponent(launch.component)
         .setPackage(app.packageName)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

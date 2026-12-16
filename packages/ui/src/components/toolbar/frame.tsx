@@ -1,15 +1,33 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { toolbarMetrics } from '../../layout/toolbar-metrics';
 import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { ProgressiveBlur } from '../progressive-blur';
+import { Surface } from '../surface';
 import type { HeaderActionTone } from './toolbar.types';
 
-export function ToolbarTitle({ children }: { children: ReactNode }) {
+const HEADER_BLUR_FADE_TAIL = 28;
+
+export function ToolbarTitle({
+  children,
+  hanging = false,
+}: {
+  children: ReactNode;
+  hanging?: boolean;
+}) {
   return (
-    <View style={{ height: toolbarMetrics.rowHeight, justifyContent: 'center' }}>{children}</View>
+    <View
+      style={
+        hanging
+          ? { paddingTop: toolbarMetrics.hangingTitlePaddingTop }
+          : { height: toolbarMetrics.rowHeight, justifyContent: 'center' }
+      }
+    >
+      {children}
+    </View>
   );
 }
 
@@ -38,21 +56,38 @@ export function ToolbarItem({
 export function OverlayToolbar({
   leading,
   trailing,
+  center,
   identity,
   accessory,
   selectionLabel,
 }: {
   leading: ReactNode;
   trailing: ReactNode;
+  center?: ReactNode;
   identity?: ReactNode;
   accessory?: ReactNode;
   selectionLabel?: string;
 }) {
   const insets = useSafeAreaInsets();
   const horizontalInset = 16 + Math.max(insets.left, insets.right);
+  const headerHeight = insets.top + toolbarMetrics.rowHeight;
+  const backdropHeight = headerHeight + HEADER_BLUR_FADE_TAIL;
+  const solidFraction =
+    backdropHeight > 0 ? Math.min(0.56, Math.max(0.32, (insets.top + 8) / backdropHeight)) : 0.45;
   const selecting = selectionLabel !== undefined;
   return (
-    <View className="absolute inset-x-0 top-0 z-20" pointerEvents="box-none">
+    <View
+      className="absolute inset-x-0 top-0 z-20"
+      pointerEvents="box-none"
+      style={{ paddingBottom: HEADER_BLUR_FADE_TAIL }}
+    >
+      <ProgressiveBlur
+        edge="top"
+        solidFraction={solidFraction}
+        surface="chat-background"
+        testID="chat-header-frosted-backdrop"
+        tintStrength="regular"
+      />
       <View pointerEvents="none" style={{ height: insets.top }} />
       {/* 56dp row matches the native-stack toolbar height, so the 36dp action
           surfaces keep the same clearance as native-header screens. */}
@@ -69,21 +104,35 @@ export function OverlayToolbar({
             <Text className="w-full text-center font-semibold text-base text-foreground">
               {selectionLabel}
             </Text>
-          ) : identity ? (
+          ) : !center && identity ? (
             <View className="relative min-w-0 shrink rounded-full">
-              {/* The top scrim keeps the area behind this translucent tint legible. */}
-              <View className="absolute inset-0 rounded-full bg-card/70" pointerEvents="none" />
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                <Surface className="bg-card/70" shape="pill" style={StyleSheet.absoluteFill} />
+              </View>
               {identity}
             </View>
           ) : null}
-          {!selecting && identity && accessory ? (
-            <View className="shrink-0 rounded-full bg-card/70">{accessory}</View>
+          {!selecting && (center || identity) && accessory ? (
+            <View className="shrink-0">
+              <Surface className="bg-card/70" interactive shape="circle">
+                {accessory}
+              </Surface>
+            </View>
           ) : null}
         </Inline>
         <ContentStack align="end" size="fixed">
           {selecting ? <View className="w-12" /> : trailing}
         </ContentStack>
       </View>
+      {!selecting && center ? (
+        <View
+          className="absolute inset-x-0 top-0 items-center"
+          pointerEvents="box-none"
+          style={{ paddingTop: insets.top + toolbarMetrics.hangingCenterTopOffset }}
+        >
+          {center}
+        </View>
+      ) : null}
     </View>
   );
 }

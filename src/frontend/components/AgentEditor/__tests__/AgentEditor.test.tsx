@@ -10,6 +10,7 @@ import { AgentEditor } from '../AgentEditor';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
+const mockSetAgentAvatar = jest.fn();
 const mockUpdateAgent = jest.fn();
 const mockToast = { show: jest.fn() };
 const mockTranslate = (key: string) => key;
@@ -99,6 +100,7 @@ jest.mock('@cherrystudio/ui/components', () => {
           ))
         : null,
     SearchField: () => null,
+    TactilePressable: Pressable,
     Section: Object.assign(childrenOnly, {
       Header: childrenOnly,
       Item: () => null,
@@ -163,11 +165,26 @@ jest.mock('@/frontend/appShell/cloud', () => ({
 jest.mock('@/frontend/appShell/cloud/useCloudModelActivation', () => ({
   useCloudModelActivation: () => jest.fn(),
 }));
-jest.mock('@/frontend/components/Avatar', () => ({
-  AgentAvatar: () => null,
-  AvatarImagePicker: () => null,
-}));
-
+jest.mock('@/frontend/components/Avatar', () => {
+  const { Pressable } = jest.requireActual('react-native');
+  return {
+    AgentAvatar: () => null,
+    AgentAvatarPickerSheet: ({
+      onSelectPreset,
+      open,
+    }: {
+      onSelectPreset: (outfit: string, color: string) => void;
+      open: boolean;
+    }) =>
+      open ? (
+        <Pressable
+          testID="pick-cherry-whale-cobalt"
+          onPress={() => onSelectPreset('whale', 'cobalt')}
+        />
+      ) : null,
+    AvatarImagePicker: () => null,
+  };
+});
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
 }));
@@ -262,7 +279,11 @@ jest.mock('@/frontend/hooks/agent', () => ({
         }
       : undefined,
   }),
-  useAgentMutations: () => ({ updateAgent: mockUpdateAgent }),
+  useAgentMutations: () => ({
+    setAgentAvatar: mockSetAgentAvatar,
+    updateAgent: mockUpdateAgent,
+  }),
+  useHasReplyingAgentSessions: () => () => false,
   useAgentToolBindingMutations: () => ({}),
   useAgentToolBindingsApi: () => ({ bindings: [] }),
 }));
@@ -280,6 +301,7 @@ jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => n
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
 let renderer: ReactTestRenderer;
 beforeEach(() => {
+  mockSetAgentAvatar.mockReset().mockResolvedValue(undefined);
   mockUpdateAgent.mockReset().mockResolvedValue(undefined);
   mockDefaultSshProfileId = null;
   mockSshProfiles = { data: [], isLoading: false };
@@ -603,5 +625,15 @@ describe('default workspace folder', () => {
     expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).not.toContain(
       'workspace.unavailableHint',
     );
+  });
+
+  test('saves a selected Cherry IP preset through setAgentAvatar while editing', async () => {
+    renderEditor();
+    act(() => pressable('agent-editor-avatar-button').props.onPress());
+    await act(async () => pressable('pick-cherry-whale-cobalt').props.onPress());
+    expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', {
+      preset: 'whale',
+      color: 'cobalt',
+    });
   });
 });

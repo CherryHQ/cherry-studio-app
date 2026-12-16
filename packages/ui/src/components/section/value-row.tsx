@@ -63,7 +63,9 @@ function ValueRowRoot({ label, value, variant, selectable }: ValueRowProps) {
 }
 
 function Summary({ children }: { children: ReactNode }) {
-  return <View className="gap-2 rounded-xl bg-secondary px-4 py-3">{children}</View>;
+  return (
+    <View className="gap-2 rounded-xl border-continuous bg-secondary px-4 py-3">{children}</View>
+  );
 }
 
 export const ValueRow = Object.assign(ValueRowRoot, { Summary });

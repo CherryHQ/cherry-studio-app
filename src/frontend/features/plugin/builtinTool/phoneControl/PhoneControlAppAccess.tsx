@@ -58,7 +58,7 @@ export function PhoneControlAppAccess({
   return (
     <>
       <Section.Item
-        accessibilityHint={summary}
+        accessibilityValue={{ text: summary }}
         label={t('phoneControl.appAccess.blockedApps')}
         onPress={() => {
           setQuery('');
@@ -109,6 +109,7 @@ export function PhoneControlAppAccess({
                 keyExtractor={(app) => app.packageName}
                 renderItem={({ item }) => (
                   <Section.SwitchItem
+                    accessibilityLabel={`${item.label}, ${item.packageName}`}
                     inset="none"
                     description={item.packageName}
                     disabled={save.isRunning}

@@ -123,7 +123,17 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   runSelfCheck = async () => {
     const request = ++this.selfCheckRequest;
-    const check = await this.deps.driver.runSelfCheck();
+    const check = await this.deps.driver.runSelfCheck().catch((error: unknown) => {
+      // Do not advertise old permissions as ready after a failed refresh.
+      if (request === this.selfCheckRequest && !this.disposal) {
+        const { pairingStatus } = this.snapshot;
+        this.publish({
+          lastSelfCheck: null,
+          pairingStatus: pairingStatus?.phase === 'connected' ? null : pairingStatus,
+        });
+      }
+      throw error;
+    });
     if (request !== this.selfCheckRequest || this.disposal) return check;
     const issues = [...check.issues];
     Object.freeze(issues);
@@ -173,8 +183,6 @@ export class PhoneControlRuntime implements PhoneControlModule {
   openOverlaySettings = () => this.deps.driver.openOverlaySettings();
   openWirelessDebuggingSettings = () => this.deps.driver.openWirelessDebuggingSettings();
   getHelperLaunchCommand = () => this.deps.driver.getHelperLaunchCommand();
-  openXiaomiAutostartSettings = () => this.deps.driver.openXiaomiAutostartSettings();
-  openXiaomiSecuritySettings = () => this.deps.driver.openXiaomiSecuritySettings();
   openAppDetailsSettings = () => this.deps.driver.openAppDetailsSettings();
   openBatteryOptimizationSettings = () => this.deps.driver.openBatteryOptimizationSettings();
   openOemBackgroundSettings = () => this.deps.driver.openOemBackgroundSettings();

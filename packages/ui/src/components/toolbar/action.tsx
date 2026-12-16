@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { cn } from '../../utils';
 import { ActionMenu } from '../menu';
+import { Surface } from '../surface';
 import { TactilePressable } from '../tactile-pressable';
 import type {
   HeaderActionTargetSize,
@@ -44,7 +45,7 @@ export function HeaderIconButton({
       className={cn(
         HEADER_ICON_ACTION_CLASS_NAMES[targetSize],
         'active:opacity-60',
-        disabled && 'opacity-50',
+        disabled && 'opacity-40',
         className,
       )}
       disabled={disabled}
@@ -82,7 +83,7 @@ export function HeaderAction({
             accessibilityLabel={action.accessibilityLabel}
             accessibilityRole="button"
             accessibilityState={{ disabled: action.disabled }}
-            className={cn(iconActionClassName, action.disabled && 'opacity-50')}
+            className={cn(iconActionClassName, action.disabled && 'opacity-40')}
             pointerEvents={action.disabled ? 'none' : 'auto'}
             testID={action.testID}
           >
@@ -102,7 +103,7 @@ export function HeaderAction({
             HEADER_ACTION_BASE_CLASS_NAME,
             targetSize === 'touch-target' ? 'min-h-12 min-w-16' : 'min-h-10',
             'px-3 active:opacity-60',
-            action.disabled && 'opacity-50',
+            action.disabled && 'opacity-40',
           )}
           disabled={action.disabled}
           onPress={action.onPress}
@@ -130,10 +131,7 @@ export function HeaderAction({
   }
 }
 const GROUP_BASE_CLASS_NAME = 'absolute inset-1.5 rounded-full';
-const GROUP_CLASS_NAMES: Record<HeaderActionTone, string> = {
-  default: `${GROUP_BASE_CLASS_NAME} bg-card shadow-xs`,
-  inverse: `${GROUP_BASE_CLASS_NAME} bg-constant-black/55 shadow-sm`,
-};
+const INVERSE_GROUP_CLASS_NAME = `${GROUP_BASE_CLASS_NAME} bg-constant-black/55 shadow-sm`;
 
 /**
  * Draws the shared action surface in the app's own layout: Android's header and any pane, where
@@ -155,7 +153,13 @@ export function InlineHeaderActionGroup({
       {/* Actions own adjacent, non-overlapping targets. The inset surface stays
           36dp tall: one icon action forms a circle, while a short label action
           expands to a capsule instead of collapsing to the same geometry. */}
-      <View className={GROUP_CLASS_NAMES[tone]} pointerEvents="none" />
+      {tone === 'inverse' ? (
+        <View className={INVERSE_GROUP_CLASS_NAME} pointerEvents="none" />
+      ) : (
+        <View className={GROUP_BASE_CLASS_NAME} pointerEvents="none">
+          <Surface className="shadow-xs" shape="pill" style={StyleSheet.absoluteFill} />
+        </View>
+      )}
       {actions.map((action) => (
         <HeaderAction action={action} key={action.key} targetSize="touch-target" tone={tone} />
       ))}

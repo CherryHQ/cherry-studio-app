@@ -114,7 +114,7 @@ export function FirstApiKeyField({
             onPress={handlePasteCandidate}
             size="xs"
             testID={clipboardSuggestion.testID}
-            variant="tonal"
+            variant="secondary"
           >
             {t('settings.provider.detail.pasteFromClipboard')}
           </Button>

@@ -1,8 +1,8 @@
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import {
+  Badge,
   Button,
-  Chip,
   ContentState,
   Section,
   useAlert,
@@ -141,13 +141,14 @@ export function FeedbackHistoryScreen() {
                   }
                   trailing={
                     <Inline gap="compact" size="contained">
-                      <Chip.Note truncate>
-                        {t(
+                      <Badge
+                        label={t(
                           record.isUnavailable
                             ? 'settings.about.feedback.status.unavailable'
                             : STATUS_KEYS[record.processingStatus],
                         )}
-                      </Chip.Note>
+                        truncate
+                      />
                       <Button
                         accessibilityLabel={t('settings.about.feedback.history.delete', {
                           description: record.description.replace(/\s+/g, ' '),

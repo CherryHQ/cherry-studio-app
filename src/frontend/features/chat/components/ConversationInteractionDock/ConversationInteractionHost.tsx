@@ -4,6 +4,7 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ConversationFrame } from '@cherrystudio/ui/layout';
 import {
   type ComponentProps,
   memo,
@@ -48,6 +49,7 @@ type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 
 type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
+  onComposerHiddenChange?: (hidden: boolean) => void;
   isSheet?: boolean;
   sessionId?: string;
   snapshot: ConversationInteractionSnapshot;
@@ -129,6 +131,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   children,
   composerDockProps,
   isSheet = false,
+  onComposerHiddenChange,
   sessionId,
   snapshot,
 }: ConversationInteractionHostProps) {
@@ -167,51 +170,75 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
 
   useHideFloatingDock(!isSheet && showExpandedDock);
+  useLayoutEffect(() => {
+    onComposerHiddenChange?.(showExpandedDock);
+  }, [onComposerHiddenChange, showExpandedDock]);
 
   const expansion = useComposerExpansion();
+  const isComposerPresented = expansion?.state.isPresented ?? false;
+  const isComposerExpanded = expansion?.state.isExpanded ?? false;
+  const compactDockHeight = expansion?.meta.compactDockHeight;
+  const collapseComposer = expansion?.actions.collapse;
+  const isComposerPresentedRef = useRef(isComposerPresented);
+  const wasShowingExpandedDockRef = useRef(showExpandedDock);
   const composerHeightRef = useRef(0);
   const expandedDockHeightRef = useRef(0);
   const { onHeightChange: onComposerHeightChange } = composerDockProps;
 
+  useLayoutEffect(() => {
+    isComposerPresentedRef.current = isComposerPresented;
+  }, [isComposerPresented]);
+
   const handleComposerHeightChange = useCallback(
     (height: number) => {
+      if (isComposerPresentedRef.current) return;
       composerHeightRef.current = Math.ceil(height);
       if (showExpandedDock) {
         if (expandedDockHeightRef.current > 0) {
-          expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+          compactDockHeight?.set(expandedDockHeightRef.current);
         }
         return;
       }
       onComposerHeightChange?.(height);
     },
-    [expansion, onComposerHeightChange, showExpandedDock],
+    [compactDockHeight, onComposerHeightChange, showExpandedDock],
   );
 
   const handleExpandedDockHeightChange = useCallback(
     (height: number) => {
       expandedDockHeightRef.current = Math.ceil(height);
       if (!showExpandedDock) return;
-      expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+      compactDockHeight?.set(expandedDockHeightRef.current);
       onComposerHeightChange?.(height);
     },
-    [expansion, onComposerHeightChange, showExpandedDock],
+    [compactDockHeight, onComposerHeightChange, showExpandedDock],
   );
 
   useLayoutEffect(() => {
     if (showExpandedDock) {
-      if (expansion?.state.isExpanded) expansion.actions.collapse();
+      wasShowingExpandedDockRef.current = true;
+      if (isComposerExpanded) collapseComposer?.();
       if (expandedDockHeightRef.current > 0) {
-        expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+        compactDockHeight?.set(expandedDockHeightRef.current);
         onComposerHeightChange?.(expandedDockHeightRef.current);
       }
       return;
     }
+    const wasShowingExpandedDock = wasShowingExpandedDockRef.current;
+    wasShowingExpandedDockRef.current = false;
     expandedDockHeightRef.current = 0;
-    if (composerHeightRef.current > 0) {
-      expansion?.meta.compactDockHeight.set(composerHeightRef.current);
+    if (wasShowingExpandedDock && !isComposerPresented && composerHeightRef.current > 0) {
+      compactDockHeight?.set(composerHeightRef.current);
       onComposerHeightChange?.(composerHeightRef.current);
     }
-  }, [expansion, onComposerHeightChange, showExpandedDock]);
+  }, [
+    collapseComposer,
+    compactDockHeight,
+    isComposerExpanded,
+    isComposerPresented,
+    onComposerHeightChange,
+    showExpandedDock,
+  ]);
 
   const handleOverlayChange = useCallback((next: DockOverlayState) => {
     setOverlay((current) =>
@@ -224,7 +251,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   }, []);
 
   return (
-    <>
+    <ConversationFrame.Controls composerHidden={showExpandedDock}>
       <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
@@ -255,7 +282,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
           snapshot={snapshot}
         />
       ) : null}
-    </>
+    </ConversationFrame.Controls>
   );
 });
 

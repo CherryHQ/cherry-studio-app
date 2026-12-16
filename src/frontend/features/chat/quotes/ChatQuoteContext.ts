@@ -20,7 +20,6 @@ export type ChatQuoteActions = {
 };
 export type QuoteState = { fields: QuoteFields; isBusy: boolean };
 export const Actions = createContext<ChatQuoteActions | undefined>(undefined);
-export const State = createContext<QuoteState>({ fields: {}, isBusy: false });
 export const Highlight = createContext<ReturnType<typeof createQuoteHighlightStore> | undefined>(
   undefined,
 );
@@ -56,9 +55,6 @@ export function createQuoteHighlightStore(initialMessageId?: string) {
 
 export function useChatQuoteActions() {
   return use(Actions);
-}
-export function useChatQuoteState() {
-  return use(State);
 }
 export function useIsChatQuoteHighlighted(messageId: string) {
   const store = use(Highlight);

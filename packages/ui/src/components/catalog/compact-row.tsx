@@ -66,7 +66,7 @@ export function CompactRow({
       </ContentStack>
 
       {badges ? <Inline gap="tight">{badges}</Inline> : null}
-      {endMark}
+      {endMark ? <View className="max-w-[45%] shrink-0">{endMark}</View> : null}
     </>
   );
   if (!selection && onPress) {

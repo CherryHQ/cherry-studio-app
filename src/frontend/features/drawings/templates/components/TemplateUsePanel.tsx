@@ -121,7 +121,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
       onPress={() => void pickPhoto()}
       size="xs"
       testID="painting-template-use-photo"
-      variant="tonal"
+      variant="secondary"
     >
       <Button.Label>{t('painting.templates.usePhoto')}</Button.Label>
     </Button>
