@@ -247,7 +247,7 @@ describe('FloatingNavDock', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPlatformOS = 'android';
+    mockPlatformOS = 'web';
     mockShellState = {
       activeDestination: 'more',
       activeDockTab: 'more',
@@ -443,8 +443,8 @@ describe('FloatingNavDock', () => {
     );
   });
 
-  test('toggles local selection pills on Android without dropping rounded clipping', () => {
-    mockPlatformOS = 'android';
+  test('toggles local selection pills on NavTabStrip without dropping rounded clipping', () => {
+    mockPlatformOS = 'web';
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
 
@@ -508,61 +508,68 @@ describe('FloatingNavDock', () => {
     expect(reselectedChatPill.props.style).toEqual({ opacity: 1 });
   });
 
-  test('renders CherryUI BottomTabBar on iOS with borderless chrome, 24pt icons, and middle-tab gesture wrappers', () => {
-    mockPlatformOS = 'ios';
-    mockShellState.activeDestination = 'chat';
-    mockShellState.activeDockTab = 'chat';
+  test.each<'ios' | 'android'>(['ios', 'android'])(
+    'renders CherryUI BottomTabBar on %s with borderless chrome, 24pt icons, and middle-tab gesture wrappers',
+    (platform) => {
+      mockPlatformOS = platform;
+      mockShellState.activeDestination = 'chat';
+      mockShellState.activeDockTab = 'chat';
 
-    act(() => {
-      renderer = create(<FloatingNavDock />);
-    });
+      act(() => {
+        renderer = create(<FloatingNavDock />);
+      });
 
-    const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
-    expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
+      const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
+      expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
 
-    const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
-    expect(row.props.interactive).toBe(true);
-    expect(row.props.suppressIndicator).toBe(false);
-    expect(row.props.value).toBe('chat');
+      const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
+      expect(row.props.interactive).toBe(true);
+      expect(row.props.suppressIndicator).toBe(false);
+      expect(row.props.value).toBe('chat');
 
-    const chatIcon = renderer!.root
-      .findByProps({ testID: 'floating-nav-tab-chat' })
-      .findByType(NavIcon);
-    expect(chatIcon.props).toMatchObject({ color: 'foreground', filled: true, size: 24 });
+      const chatIcon = renderer!.root
+        .findByProps({ testID: 'floating-nav-tab-chat' })
+        .findByType(NavIcon);
+      expect(chatIcon.props).toMatchObject({ color: 'foreground', filled: true, size: 24 });
 
-    const agentsIcon = renderer!.root
-      .findByProps({ testID: 'floating-nav-tab-agents' })
-      .findByType(NavIcon);
-    expect(agentsIcon.props).toMatchObject({ color: 'muted-foreground', filled: false, size: 24 });
+      const agentsIcon = renderer!.root
+        .findByProps({ testID: 'floating-nav-tab-agents' })
+        .findByType(NavIcon);
+      expect(agentsIcon.props).toMatchObject({
+        color: 'muted-foreground',
+        filled: false,
+        size: 24,
+      });
 
-    // Only middle pinned tabs are wrapped in a drag GestureDetector; chat/more are excluded.
-    expect(dock.findAllByType('GestureDetector' as never)).toHaveLength(1);
-    expect(renderer!.root.findByProps({ testID: 'floating-nav-tab-agents' }).parent?.type).toBe(
-      'GestureDetector',
-    );
+      // Only middle pinned tabs are wrapped in a drag GestureDetector; chat/more are excluded.
+      expect(dock.findAllByType('GestureDetector' as never)).toHaveLength(1);
+      expect(renderer!.root.findByProps({ testID: 'floating-nav-tab-agents' }).parent?.type).toBe(
+        'GestureDetector',
+      );
 
-    mockShellState.pinnedTabs = ['agents', 'drawings'];
-    mockShellState.dragState = {
-      draggingOut: true,
-      id: 'drawings',
-      insertIndex: 1,
-      overDock: false,
-      source: 'dock',
-    };
-    act(() => {
-      renderer!.update(<FloatingNavDock />);
-    });
-    expect(renderer!.root.findByProps({ testID: 'floating-nav-row' }).props.suppressIndicator).toBe(
-      true,
-    );
-    expect(
-      renderer!.root
-        .findByProps({ testID: 'floating-nav-row' })
-        .props.items.find((item: { value: string }) => item.value === 'drawings'),
-    ).toMatchObject({ detached: true });
-  });
+      mockShellState.pinnedTabs = ['agents', 'drawings'];
+      mockShellState.dragState = {
+        draggingOut: true,
+        id: 'drawings',
+        insertIndex: 1,
+        overDock: false,
+        source: 'dock',
+      };
+      act(() => {
+        renderer!.update(<FloatingNavDock />);
+      });
+      expect(
+        renderer!.root.findByProps({ testID: 'floating-nav-row' }).props.suppressIndicator,
+      ).toBe(true);
+      expect(
+        renderer!.root
+          .findByProps({ testID: 'floating-nav-row' })
+          .props.items.find((item: { value: string }) => item.value === 'drawings'),
+      ).toMatchObject({ detached: true });
+    },
+  );
 
-  test('uses Web press wash, selection haptics on inactive switches, and bounded ripple on Android', () => {
+  test('uses Web press wash and selection haptics on inactive switches for NavTabStrip fallback', () => {
     mockPlatformOS = 'web';
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
@@ -608,21 +615,6 @@ describe('FloatingNavDock', () => {
     });
     expect(mockHapticsSelection).toHaveBeenCalledTimes(1);
     expect(mockShellState.navigateToDestination).toHaveBeenCalledWith('chat');
-
-    // Android uses native bounded foreground ripple with the secondary token and omits JS press wash.
-    mockPlatformOS = 'android';
-    act(() => {
-      renderer!.update(<FloatingNavDock />);
-    });
-    const androidTab = renderer!.root.findByProps({ testID: 'floating-nav-tab-more' });
-    expect(androidTab.props.android_ripple).toEqual({
-      borderless: false,
-      color: 'secondary',
-      foreground: true,
-    });
-    expect(renderer!.root.findAllByProps({ testID: 'floating-nav-press-wash-more' })).toHaveLength(
-      0,
-    );
   });
 
   test('inserts live dashed preview slot inside the middle band and shows drop banner when dragging from More', () => {

@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode, Ref } from 'react';
-import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from 'react-native';
+import type { PressableProps, ViewInstance } from 'react-native';
 
 import type { PressHapticIntent } from '../../haptics';
 
@@ -9,16 +9,13 @@ export type ButtonGroupSize = 'sm' | 'default' | 'lg';
 export type ButtonGroupProps = {
   accessibilityLabel?: string;
   children?: ReactNode;
-  className?: string;
   shape?: ButtonGroupShape;
   size?: ButtonGroupSize;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
 export type ButtonGroupItemProps = Omit<PressableProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;
-  className?: string;
   destructive?: boolean;
   haptic?: PressHapticIntent | false;
   icon?: ReactElement<{ className?: string }>;
@@ -28,6 +25,5 @@ export type ButtonGroupItemProps = Omit<PressableProps, 'children' | 'className'
 };
 
 export type ButtonGroupSeparatorProps = {
-  className?: string;
   testID?: string;
 };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
   ReduceMotion,
@@ -39,46 +39,53 @@ function SegmentedTabs<TValue extends string>({
   const [hugSegments, setHugSegments] = useState<Record<string, Segment>>({});
   const reducedMotion = useLiveReducedMotion();
   const hasPositionedRef = useRef(false);
-  const previousSegmentRef = useRef<Segment | undefined>(undefined);
-  const translateX = useSharedValue(TRACK_INSET);
-  const scaleX = useSharedValue(1);
+  const visualLeft = useSharedValue(TRACK_INSET);
+  const visualWidth = useSharedValue(0);
+  const layoutWidth = useSharedValue(0);
   const selectedIndex = Math.max(
     0,
     items.findIndex((item) => item.value === value),
   );
   const segment =
     layout === 'hug' ? hugSegments[value] : evenSegment(measuredWidth, items.length, selectedIndex);
+  const hasSegment = segment !== undefined;
   const indicatorWidth = segment ? segment.width : 0;
   const indicatorX = segment ? segment.x : TRACK_INSET;
 
-  useEffect(() => {
-    if (!segment) {
+  useLayoutEffect(() => {
+    if (!hasSegment || indicatorWidth <= 0) {
       return;
     }
 
-    const previousSegment = previousSegmentRef.current;
-    previousSegmentRef.current = segment;
+    layoutWidth.set(indicatorWidth);
 
-    if (reducedMotion || !hasPositionedRef.current || !previousSegment || segment.width <= 0) {
+    if (reducedMotion || !hasPositionedRef.current) {
       hasPositionedRef.current = true;
-      translateX.set(indicatorX);
-      scaleX.set(1);
+      visualLeft.set(indicatorX);
+      visualWidth.set(indicatorWidth);
       return;
     }
 
-    // Seed visual bounds from the previous pill using compositor-only `translateX` + `scaleX`
-    // so changing widths never mutate layout properties inside `useAnimatedStyle`.
-    const startScaleX = previousSegment.width / segment.width;
-    const startTranslateX = previousSegment.x + (previousSegment.width - segment.width) / 2;
-    translateX.set(startTranslateX);
-    scaleX.set(startScaleX);
-    translateX.set(withSpring(indicatorX, TAB_SLIDE_SPRING));
-    scaleX.set(withSpring(1, TAB_SLIDE_SPRING));
-  }, [indicatorX, reducedMotion, scaleX, segment, translateX]);
+    // Drive left edge and visual width directly on the UI thread so rapid switches keep live velocity/position.
+    visualLeft.set(withSpring(indicatorX, TAB_SLIDE_SPRING));
+    visualWidth.set(withSpring(indicatorWidth, TAB_SLIDE_SPRING));
+  }, [hasSegment, indicatorWidth, indicatorX, layoutWidth, reducedMotion, visualLeft, visualWidth]);
 
-  const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.get() }, { scaleX: scaleX.get() }],
-  }));
+  const indicatorStyle = useAnimatedStyle(() => {
+    const baseWidth = layoutWidth.get();
+    if (baseWidth <= 0) {
+      return {
+        transform: [{ translateX: visualLeft.get() }, { scaleX: 1 }],
+      };
+    }
+    const currentWidth = visualWidth.get();
+    return {
+      transform: [
+        { translateX: visualLeft.get() + (currentWidth - baseWidth) / 2 },
+        { scaleX: currentWidth / baseWidth },
+      ],
+    };
+  });
 
   return (
     <View

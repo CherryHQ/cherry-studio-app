@@ -13,6 +13,7 @@ jest.mock('../../../motion-preferences', () => ({
 }));
 
 jest.mock('react-native-reanimated', () => {
+  const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
 
   return {
@@ -22,13 +23,19 @@ jest.mock('react-native-reanimated', () => {
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: jest.fn((initial: number) => {
-      let current = initial;
-      return {
-        get: () => current,
-        set: (next: number) => {
-          current = next;
-        },
+      const ref = React.useRef(null) as {
+        current: { get: () => number; set: (next: number) => void } | null;
       };
+      if (ref.current === null) {
+        let current = initial;
+        ref.current = {
+          get: () => current,
+          set: (next: number) => {
+            current = next;
+          },
+        };
+      }
+      return ref.current;
     }),
     withSpring: jest.fn((target: number) => target),
   };
@@ -204,12 +211,18 @@ describe('Tabs', () => {
     ]);
   });
 
-  test('springs both translateX and scaleX across unequal hug segments without layout animation', () => {
+  test('springs visual position and width continuously across unequal hug segments and skips unchanged rerenders', () => {
+    const hugItems = [
+      { label: 'Models', testID: 'tab-models', value: 'models' },
+      { label: 'Providers', testID: 'tab-providers', value: 'providers' },
+      { label: 'Skills', testID: 'tab-skills', value: 'skills' },
+    ] as const;
+
     act(() => {
       renderer = create(
         <Tabs
           accessibilityLabel="Hug sections"
-          items={items}
+          items={hugItems}
           layout="hug"
           onValueChange={jest.fn()}
           testID="hug-tabs"
@@ -225,14 +238,38 @@ describe('Tabs', () => {
       renderer!.root
         .findByProps({ testID: 'tab-providers' })
         .props.onLayout({ nativeEvent: { layout: { width: 116, x: 76 } } });
+      renderer!.root
+        .findByProps({ testID: 'tab-skills' })
+        .props.onLayout({ nativeEvent: { layout: { width: 64, x: 192 } } });
     });
     expect(withSpring).not.toHaveBeenCalled();
+
+    // Parent re-render with unchanged scalar geometry does not trigger extra animations.
+    act(() => {
+      renderer!.update(
+        <Tabs
+          accessibilityLabel="Hug sections"
+          items={hugItems}
+          layout="hug"
+          onValueChange={jest.fn()}
+          testID="hug-tabs"
+          value="models"
+        />,
+      );
+    });
+    expect(withSpring).not.toHaveBeenCalled();
+
+    // Mid-flight interruption during A -> B holds intermediate values rather than snapping to B before going to C.
+    jest
+      .mocked(withSpring)
+      .mockImplementationOnce(() => 40)
+      .mockImplementationOnce(() => 94);
 
     act(() => {
       renderer!.update(
         <Tabs
           accessibilityLabel="Hug sections"
-          items={items}
+          items={hugItems}
           layout="hug"
           onValueChange={jest.fn()}
           testID="hug-tabs"
@@ -245,9 +282,33 @@ describe('Tabs', () => {
       ...spring.settle,
       reduceMotion: 'never',
     });
-    expect(withSpring).toHaveBeenCalledWith(1, {
+    expect(withSpring).toHaveBeenCalledWith(116, {
       ...spring.settle,
       reduceMotion: 'never',
     });
+
+    jest.mocked(withSpring).mockClear();
+    act(() => {
+      renderer!.update(
+        <Tabs
+          accessibilityLabel="Hug sections"
+          items={hugItems}
+          layout="hug"
+          onValueChange={jest.fn()}
+          testID="hug-tabs"
+          value="skills"
+        />,
+      );
+    });
+
+    expect(withSpring).toHaveBeenCalledWith(192, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
+    expect(withSpring).toHaveBeenCalledWith(64, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
+    expect(withSpring).not.toHaveBeenCalledWith(76, expect.anything());
   });
 });

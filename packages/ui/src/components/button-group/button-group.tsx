@@ -50,7 +50,7 @@ const sizeConfig: Record<
   }
 > = {
   sm: {
-    heightClass: 'h-9 min-w-9',
+    heightClass: 'min-h-11 min-w-11',
     iconClass: 'size-4',
     iconOnlyPadding: 'px-2.5',
     labelPadding: 'px-3',
@@ -59,7 +59,7 @@ const sizeConfig: Record<
     spinner: 'sm',
   },
   default: {
-    heightClass: 'h-11 min-w-11 android:h-12 android:min-w-12',
+    heightClass: 'min-h-11 min-w-11 android:min-h-12 android:min-w-12',
     iconClass: 'size-[18px]',
     iconOnlyPadding: 'px-3',
     labelPadding: 'px-3.5',
@@ -68,7 +68,7 @@ const sizeConfig: Record<
     spinner: 'sm',
   },
   lg: {
-    heightClass: 'h-12 min-w-12',
+    heightClass: 'min-h-12 min-w-12',
     iconClass: 'size-5',
     iconOnlyPadding: 'px-3.5',
     labelPadding: 'px-4',
@@ -81,10 +81,8 @@ const sizeConfig: Record<
 function ButtonGroupRoot({
   accessibilityLabel,
   children,
-  className,
   shape = 'pill',
   size = 'default',
-  style,
   testID,
 }: ButtonGroupProps) {
   const contextValue = useMemo(() => ({ shape, size }), [shape, size]);
@@ -92,12 +90,8 @@ function ButtonGroupRoot({
   return (
     <ButtonGroupContext value={contextValue}>
       <Surface
-        className={cn(
-          'self-start shadow-sm shadow-constant-black/10 dark:shadow-constant-black/40',
-          className,
-        )}
+        className="self-start shadow-sm shadow-constant-black/10 dark:shadow-constant-black/40"
         shape={shape}
-        style={style}
         testID={testID}
         tone="chrome"
       >
@@ -119,7 +113,6 @@ function ButtonGroupItem({
   accessibilityRole = 'button',
   accessibilityState,
   children,
-  className,
   destructive = false,
   disabled = false,
   haptic = 'light',
@@ -203,12 +196,7 @@ function ButtonGroupItem({
         busy: loading || accessibilityState?.busy || false,
         disabled: isDisabled || undefined,
       }}
-      className={cn(
-        'items-center justify-center',
-        config.heightClass,
-        isDisabled && 'opacity-40',
-        className,
-      )}
+      className={cn('items-center justify-center', config.heightClass, isDisabled && 'opacity-40')}
       disabled={isDisabled}
       onPress={onPress ? handlePress : undefined}
       onPressIn={handlePressIn}
@@ -235,18 +223,21 @@ function ButtonGroupItem({
           style={[StyleSheet.absoluteFill, highlightStyle]}
         />
         {loading ? (
-          <Spinner color={spinnerColor} size={config.spinner} />
+          <Spinner
+            accessibilityElementsHidden
+            color={spinnerColor}
+            importantForAccessibility="no"
+            size={config.spinner}
+          />
         ) : (
-          <>
-            {iconElement}
-            {typeof children === 'string' || typeof children === 'number' ? (
-              <Text className={cn('font-medium', config.labelText, toneClass)} numberOfLines={1}>
-                {children}
-              </Text>
-            ) : (
-              children
-            )}
-          </>
+          iconElement
+        )}
+        {typeof children === 'string' || typeof children === 'number' ? (
+          <Text className={cn('font-medium', config.labelText, toneClass)} numberOfLines={1}>
+            {children}
+          </Text>
+        ) : (
+          children
         )}
       </Animated.View>
     </Pressable>
@@ -255,14 +246,14 @@ function ButtonGroupItem({
 
 ButtonGroupItem.displayName = 'ButtonGroup.Item';
 
-function ButtonGroupSeparator({ className, testID }: ButtonGroupSeparatorProps) {
+function ButtonGroupSeparator({ testID }: ButtonGroupSeparatorProps) {
   const { size } = use(ButtonGroupContext);
   const config = sizeConfig[size];
 
   return (
     <View
       accessibilityElementsHidden
-      className={cn('w-px bg-border-subtle', config.separatorHeight, className)}
+      className={cn('w-px bg-border-subtle', config.separatorHeight)}
       importantForAccessibility="no"
       pointerEvents="none"
       testID={testID}

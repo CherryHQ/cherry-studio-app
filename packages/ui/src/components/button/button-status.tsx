@@ -2,7 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import { type ReactElement, useEffect, useRef } from 'react';
-import { I18nManager, Text, View, type GestureResponderEvent } from 'react-native';
+import { I18nManager, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -16,7 +16,13 @@ import { duration, easing, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
 import { MorphSlot } from '../morph-slot';
-import { Button, type ButtonProps } from './button';
+import {
+  ButtonLabel,
+  ButtonRoot,
+  type ButtonProps,
+  buttonSizeStyles,
+  buttonVariantStyles,
+} from './button-root';
 
 export type ButtonStatusValue = 'idle' | 'pending' | 'success' | 'error';
 
@@ -46,6 +52,7 @@ export function ButtonStatus({
   labels,
   onPressIn,
   onPressOut,
+  size = 'default',
   status,
   variant = 'default',
   ...props
@@ -67,6 +74,12 @@ export function ButtonStatus({
     }
   }, [status]);
 
+  useEffect(() => {
+    if (reducedMotion || disabled || status !== 'idle') {
+      arrowOffset.set(0);
+    }
+  }, [arrowOffset, disabled, reducedMotion, status]);
+
   const trailingArrowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: arrowOffset.get() }],
   }));
@@ -79,7 +92,9 @@ export function ButtonStatus({
   };
 
   const handlePressOut = (event: GestureResponderEvent) => {
-    if (!reducedMotion) {
+    if (reducedMotion || disabled || status !== 'idle') {
+      arrowOffset.set(0);
+    } else {
       arrowOffset.set(withSpring(0, spring.tactile));
     }
     onPressOut?.(event);
@@ -95,31 +110,27 @@ export function ButtonStatus({
           : labels.idle;
 
   const isPending = status === 'pending';
-  const labelColorClass =
-    variant === 'default'
-      ? 'text-background'
-      : variant === 'destructive'
-        ? 'text-destructive-foreground'
-        : 'text-foreground';
+  const labelColorClass = buttonVariantStyles[variant].label;
+  const iconSizeClass = buttonSizeStyles[size].icon;
 
   const leadingIcon =
     status === 'success' ? (
-      <CheckIcon className={cn('size-4', labelColorClass)} />
+      <CheckIcon className={cn(iconSizeClass, labelColorClass)} />
     ) : status === 'error' ? (
-      <CircleAlertIcon className={cn('size-4', labelColorClass)} />
+      <CircleAlertIcon className={cn(iconSizeClass, labelColorClass)} />
     ) : null;
 
   const trailingIcon =
     status === 'idle'
       ? (idleTrailingIcon ?? (
           <ChevronRightIcon
-            className={cn('size-4 opacity-80', labelColorClass, isRTL && 'rotate-180')}
+            className={cn(iconSizeClass, 'opacity-80', labelColorClass, isRTL && 'rotate-180')}
           />
         ))
       : null;
 
   return (
-    <Button
+    <ButtonRoot
       {...props}
       accessibilityState={{
         ...accessibilityState,
@@ -129,20 +140,19 @@ export function ButtonStatus({
       loading={isPending}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
+      size={size}
       variant={variant}
     >
       <MorphSlot slotKey={status}>
         <View className="flex-row items-center gap-1.5">
           {leadingIcon}
-          <Text className={cn('font-medium text-sm', labelColorClass)} numberOfLines={1}>
-            {activeLabel}
-          </Text>
+          <ButtonLabel numberOfLines={1}>{activeLabel}</ButtonLabel>
           {trailingIcon ? (
             <Animated.View style={trailingArrowStyle}>{trailingIcon}</Animated.View>
           ) : null}
         </View>
       </MorphSlot>
-    </Button>
+    </ButtonRoot>
   );
 }
 

@@ -151,7 +151,14 @@ describe('ButtonGroup', () => {
 
     expect(loadingBtn.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
     expect(disabledBtn.props.accessibilityState).toMatchObject({ disabled: true });
-    expect(renderer!.root.findByProps({ testID: 'spinner' })).toBeDefined();
+    const spinner = renderer!.root.findByProps({ testID: 'spinner' });
+    expect(spinner.props).toMatchObject({
+      accessibilityElementsHidden: true,
+      importantForAccessibility: 'no',
+    });
+    expect(
+      loadingBtn.findAll((node) => node.type === Text && node.props.children === 'Saving'),
+    ).toHaveLength(1);
 
     act(() => {
       loadingBtn.props.onPress({});

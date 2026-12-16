@@ -6,7 +6,6 @@ import {
   LiquidGlassSurfaceView,
   liquidMaterialCapabilities,
 } from '../../../../../../modules/liquid-material';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { useLiquidBackdropId } from '../../../utils/liquid-backdrop-context';
 import type { SurfaceFrameProps } from './surface-frame.types';
 
@@ -23,14 +22,7 @@ function getShapeStyle(cornerRadius: number) {
 
 type AndroidLiquidGlassSurfaceFrameProps = Pick<
   SurfaceFrameProps,
-  | 'children'
-  | 'className'
-  | 'cornerRadius'
-  | 'fallbackOverlayClassName'
-  | 'style'
-  | 'testID'
-  | 'tintClassName'
-  | 'tintColor'
+  'children' | 'cornerRadius' | 'style' | 'testID' | 'tintClassName' | 'tintColor'
 > & {
   backdropId: string;
 };
@@ -38,9 +30,7 @@ type AndroidLiquidGlassSurfaceFrameProps = Pick<
 function AndroidLiquidGlassSurfaceFrame({
   backdropId,
   children,
-  className,
   cornerRadius,
-  fallbackOverlayClassName,
   style,
   testID,
   tintClassName,
@@ -48,26 +38,11 @@ function AndroidLiquidGlassSurfaceFrame({
 }: AndroidLiquidGlassSurfaceFrameProps) {
   const { theme } = useUniwind();
   const isDark = theme === 'dark';
-  const reducedTransparency = useLiveReducedTransparency();
   const { backgroundColor: resolvedTint } = useResolveClassNames(tintClassName ?? 'bg-card');
   const { backgroundColor: resolvedSpecular } = useResolveClassNames('bg-constant-white');
   const shape = getShapeStyle(cornerRadius);
   const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
   const NativeGlassSurface = LiquidGlassSurfaceView!;
-
-  if (reducedTransparency) {
-    return (
-      <FallbackSurfaceFrame
-        className={className}
-        cornerRadius={cornerRadius}
-        fallbackOverlayClassName={fallbackOverlayClassName}
-        style={style}
-        testID={testID}
-      >
-        {children}
-      </FallbackSurfaceFrame>
-    );
-  }
 
   return (
     <NativeGlassSurface
@@ -140,9 +115,7 @@ export function SurfaceFrame({
     return (
       <AndroidLiquidGlassSurfaceFrame
         backdropId={backdropId}
-        className={className}
         cornerRadius={cornerRadius}
-        fallbackOverlayClassName={fallbackOverlayClassName}
         style={style}
         testID={testID}
         tintClassName={tintClassName}

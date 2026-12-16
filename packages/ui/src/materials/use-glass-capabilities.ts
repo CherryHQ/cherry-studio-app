@@ -3,18 +3,29 @@ import { useLiveReducedTransparency } from '../transparency-preferences';
 import { supportsLiquidGlass } from './glass-capability';
 
 export type GlassCapabilities = {
+  /** True when live translucent glass effects are supported and not suppressed on iOS. */
+  canUseGlassMaterial: boolean;
+  /** True when iOS Reduce Transparency is enabled; always `false` on Android/Web. */
   reducedTransparency: boolean;
+  /** Hardware/OS flag: true when Android API 31+ GPU RenderNode + RenderEffect backdrop is supported. */
   supportsAndroidGpuMaterial: boolean;
+  /** Hardware/OS flag: true when iOS 26+ Liquid Glass and expo-glass-effect are available. */
   supportsLiquidGlass: boolean;
 };
 
-/** Returns live platform glass capabilities and the system transparency setting. */
+/**
+ * Returns hardware/OS glass capability flags, the live iOS Reduce Transparency preference,
+ * and `canUseGlassMaterial` combining both. Note: `Surface` owns final fallback selection per frame.
+ */
 export function useGlassCapabilities(): GlassCapabilities {
   const reducedTransparency = useLiveReducedTransparency();
+  const hasLiquidGlass = supportsLiquidGlass();
+  const hasAndroidGpuMaterial = liquidMaterialCapabilities.supportsAndroidGpuMaterial;
 
   return {
+    canUseGlassMaterial: !reducedTransparency && (hasLiquidGlass || hasAndroidGpuMaterial),
     reducedTransparency,
-    supportsAndroidGpuMaterial: liquidMaterialCapabilities.supportsAndroidGpuMaterial,
-    supportsLiquidGlass: supportsLiquidGlass(),
+    supportsAndroidGpuMaterial: hasAndroidGpuMaterial,
+    supportsLiquidGlass: hasLiquidGlass,
   };
 }

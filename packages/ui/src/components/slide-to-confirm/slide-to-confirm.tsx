@@ -49,8 +49,8 @@ const THUMB_CLASSES =
 
 /**
  * Queues confirmation and haptics once per drag at the first threshold crossing.
- * Supports controlled async `pending | success | error` feedback states while keeping
- * vertical movement free to yield to scrolling.
+ * Supports controlled async `pending | success | error` states: `pending` and `success` lock the
+ * control and expose result accessibility labels, while `error` keeps slide/tap retry active.
  */
 export function SlideToConfirm({
   label,
@@ -65,9 +65,10 @@ export function SlideToConfirm({
   testID,
 }: SlideToConfirmProps) {
   const reducedMotion = useLiveReducedMotion({ pendingValue: false });
+  const isInteractiveState = state === 'idle' || state === 'error';
   const isIdle = state === 'idle';
-  const canSlide = isIdle && !disabled && !reducedMotion;
-  const isInteractive = isIdle && !disabled;
+  const canSlide = isInteractiveState && !disabled && !reducedMotion;
+  const isInteractive = isInteractiveState && !disabled;
   const direction = I18nManager.isRTL ? -1 : 1;
   const trackWidth = useSharedValue(0);
   const thumbWidth = useSharedValue(0);
@@ -153,11 +154,13 @@ export function SlideToConfirm({
     };
   });
 
-  const fill = tone === 'destructive' ? 'bg-destructive' : 'bg-primary';
-  const foreground =
-    tone === 'destructive' ? 'text-destructive-foreground' : 'text-primary-foreground';
-  const trackFill = reducedMotion && isIdle ? fill : 'bg-secondary';
-  const trackText = reducedMotion && isIdle ? foreground : 'text-foreground';
+  const isDestructiveVisual = tone === 'destructive' || state === 'error';
+  const fill = isDestructiveVisual ? 'bg-destructive' : 'bg-primary';
+  const foreground = isDestructiveVisual
+    ? 'text-destructive-foreground'
+    : 'text-primary-foreground';
+  const trackFill = reducedMotion && isInteractiveState ? fill : 'bg-secondary';
+  const trackText = reducedMotion && isInteractiveState ? foreground : 'text-foreground';
   const iconStyle = { transform: [{ scaleX: direction }] };
   const activate = isInteractive ? confirm : undefined;
   const activeLabel =
@@ -170,22 +173,30 @@ export function SlideToConfirm({
           : reducedMotion
             ? confirmAccessibilityLabel
             : label;
+  const resolvedAccessibilityLabel =
+    state === 'pending'
+      ? (pendingLabel ?? confirmAccessibilityLabel)
+      : state === 'success'
+        ? (successLabel ?? confirmAccessibilityLabel)
+        : state === 'error'
+          ? (errorLabel ?? confirmAccessibilityLabel)
+          : confirmAccessibilityLabel;
 
   return (
     <GestureDetector gesture={pan}>
       <Pressable
         accessibilityActions={
-          isInteractive ? [{ name: 'activate', label: confirmAccessibilityLabel }] : undefined
+          isInteractive ? [{ name: 'activate', label: resolvedAccessibilityLabel }] : undefined
         }
-        accessibilityLabel={confirmAccessibilityLabel}
+        accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole="button"
-        accessibilityState={{ busy: state === 'pending', disabled: disabled || !isIdle }}
-        className={cn(TRACK_CLASSES, trackFill, (disabled || !isIdle) && 'opacity-70')}
-        disabled={disabled || !isIdle}
+        accessibilityState={{ busy: state === 'pending', disabled: !isInteractive }}
+        className={cn(TRACK_CLASSES, trackFill, !isInteractive && 'opacity-70')}
+        disabled={!isInteractive}
         onAccessibilityAction={activate}
         onAccessibilityTap={activate}
         onLayout={({ nativeEvent }) => trackWidth.set(nativeEvent.layout.width)}
-        onPress={reducedMotion && isIdle ? activate : undefined}
+        onPress={reducedMotion && isInteractive ? activate : undefined}
         testID={testID}
       >
         {isIdle ? (
@@ -197,19 +208,21 @@ export function SlideToConfirm({
             ) : state === 'success' ? (
               <CheckIcon className="size-4 text-foreground" />
             ) : (
-              <CircleAlertIcon className="size-4 text-destructive" />
+              <CircleAlertIcon
+                className={cn('size-4', reducedMotion ? foreground : 'text-destructive')}
+              />
             )}
             <Text
               className={cn(
                 'text-center font-medium',
-                state === 'error' ? 'text-destructive' : trackText,
+                state === 'error' && !reducedMotion ? 'text-destructive' : trackText,
               )}
             >
               {activeLabel}
             </Text>
           </View>
         )}
-        {!reducedMotion && isIdle && (
+        {!reducedMotion && isInteractiveState && (
           <Animated.View
             className={cn(THUMB_CLASSES, fill)}
             onLayout={({ nativeEvent }) => thumbWidth.set(nativeEvent.layout.width)}

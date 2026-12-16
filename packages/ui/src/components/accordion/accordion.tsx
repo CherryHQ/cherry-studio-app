@@ -1,5 +1,5 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { haptics } from '../../haptics';
 import { cn } from '../../utils';
@@ -50,15 +50,15 @@ function useAccordionItemContext() {
 const EMPTY_VALUES: readonly string[] = [];
 
 function AccordionRoot(props: AccordionProps) {
-  const { children, className, style, testID, variant = 'tiles' } = props;
-  const isMultiple = props.type === 'multiple';
-  const collapsible = !isMultiple ? (props.collapsible ?? true) : true;
+  const { children, onValueChange, testID, type = 'single', variant = 'tiles' } = props;
+  const isMultiple = type === 'multiple';
+  const collapsible = props.type === 'multiple' ? true : (props.collapsible ?? true);
 
   const [uncontrolledSingle, setUncontrolledSingle] = useState<string | null>(
-    !isMultiple ? (props.defaultValue ?? null) : null,
+    props.type === 'multiple' ? null : (props.defaultValue ?? null),
   );
   const [uncontrolledMultiple, setUncontrolledMultiple] = useState<readonly string[]>(
-    isMultiple ? (props.defaultValue ?? []) : [],
+    props.type === 'multiple' ? (props.defaultValue ?? []) : [],
   );
 
   const isControlled = props.value !== undefined;
@@ -70,12 +70,12 @@ function AccordionRoot(props: AccordionProps) {
     : null;
   const activeMultiple = useMemo(
     () =>
-      props.type === 'multiple'
+      isMultiple
         ? isControlled
-          ? (props.value ?? EMPTY_VALUES)
+          ? ((props.value as readonly string[] | undefined) ?? EMPTY_VALUES)
           : uncontrolledMultiple
         : EMPTY_VALUES,
-    [isControlled, props.type, props.value, uncontrolledMultiple],
+    [isControlled, isMultiple, props.value, uncontrolledMultiple],
   );
 
   const isExpanded = useCallback(
@@ -86,16 +86,16 @@ function AccordionRoot(props: AccordionProps) {
 
   const toggleItem = useCallback(
     (itemValue: string) => {
-      haptics.selection();
-      if (props.type === 'multiple') {
+      if (isMultiple) {
         const exists = activeMultiple.includes(itemValue);
         const next = exists
           ? activeMultiple.filter((entry) => entry !== itemValue)
           : [...activeMultiple, itemValue];
+        haptics.selection();
         if (!isControlled) {
           setUncontrolledMultiple(next);
         }
-        props.onValueChange?.(next);
+        (onValueChange as ((value: readonly string[]) => void) | undefined)?.(next);
         return;
       }
 
@@ -103,13 +103,14 @@ function AccordionRoot(props: AccordionProps) {
       if (isCurrentlyOpen && !collapsible) {
         return;
       }
+      haptics.selection();
       const next = isCurrentlyOpen ? null : itemValue;
       if (!isControlled) {
         setUncontrolledSingle(next);
       }
-      props.onValueChange?.(next);
+      (onValueChange as ((value: string | null) => void) | undefined)?.(next);
     },
-    [activeMultiple, activeSingle, collapsible, isControlled, props],
+    [activeMultiple, activeSingle, collapsible, isControlled, isMultiple, onValueChange],
   );
 
   const contextValue = useMemo<AccordionContextValue>(
@@ -119,11 +120,7 @@ function AccordionRoot(props: AccordionProps) {
 
   return (
     <AccordionContext value={contextValue}>
-      <View
-        className={cn(variant === 'pills' ? 'gap-2.5' : 'gap-2', className)}
-        style={style}
-        testID={testID}
-      >
+      <View className={variant === 'pills' ? 'gap-2.5' : 'gap-2'} testID={testID}>
         {children}
       </View>
     </AccordionContext>
@@ -132,13 +129,7 @@ function AccordionRoot(props: AccordionProps) {
 
 AccordionRoot.displayName = 'Accordion';
 
-function AccordionItem({
-  children,
-  className,
-  disabled = false,
-  testID,
-  value,
-}: AccordionItemProps) {
+function AccordionItem({ children, disabled = false, testID, value }: AccordionItemProps) {
   const { isExpanded, variant } = useAccordionContext();
   const expanded = isExpanded(value);
   const itemContext = useMemo<AccordionItemContextValue>(
@@ -149,19 +140,24 @@ function AccordionItem({
   if (variant === 'pills') {
     return (
       <AccordionItemContext value={itemContext}>
-        <Surface
+        {/* Keep one stable host View around children so toggling glass pills never remounts triggers or DisclosureContent. */}
+        <View
           className={cn(
-            'overflow-hidden shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
-            expanded && 'border-border-strong bg-card',
+            'relative overflow-hidden border border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
+            expanded
+              ? 'rounded-3xl border-border-strong bg-card'
+              : 'rounded-2xl border-transparent',
             disabled && 'opacity-45',
-            className,
           )}
-          shape={expanded ? 'card' : 'rounded'}
           testID={testID}
-          tone={expanded ? 'default' : 'chrome'}
         >
+          {!expanded ? (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <Surface className="flex-1" shape="rounded" tone="chrome" />
+            </View>
+          ) : null}
           {children}
-        </Surface>
+        </View>
       </AccordionItemContext>
     );
   }
@@ -173,7 +169,6 @@ function AccordionItem({
           'overflow-hidden rounded-2xl border bg-card border-continuous',
           expanded ? 'border-border-strong shadow-xs' : 'border-border',
           disabled && 'opacity-45',
-          className,
         )}
         testID={testID}
       >
@@ -185,7 +180,7 @@ function AccordionItem({
 
 AccordionItem.displayName = 'Accordion.Item';
 
-function AccordionTrigger({ children, className, subtitle, testID }: AccordionTriggerProps) {
+function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps) {
   const { toggleItem } = useAccordionContext();
   const { disabled, expanded, value } = useAccordionItemContext();
 
@@ -193,10 +188,7 @@ function AccordionTrigger({ children, className, subtitle, testID }: AccordionTr
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || undefined, expanded }}
-      className={cn(
-        'min-h-12 flex-row items-center justify-between gap-3 px-4 py-3 active:bg-secondary/60',
-        className,
-      )}
+      className="min-h-12 flex-row items-center justify-between gap-3 px-4 py-3 active:bg-secondary/60"
       disabled={disabled}
       onPress={() => toggleItem(value)}
       testID={testID}
@@ -220,15 +212,13 @@ function AccordionTrigger({ children, className, subtitle, testID }: AccordionTr
 
 AccordionTrigger.displayName = 'Accordion.Trigger';
 
-function AccordionContent({ children, className, testID }: AccordionContentProps) {
+function AccordionContent({ children, testID }: AccordionContentProps) {
   const { expanded } = useAccordionItemContext();
 
   return (
     <DisclosureContent testID={testID}>
       {expanded ? (
-        <View className={cn('border-t border-border-subtle px-4 pt-3 pb-4', className)}>
-          {children}
-        </View>
+        <View className="border-t border-border-subtle px-4 pt-3 pb-4">{children}</View>
       ) : null}
     </DisclosureContent>
   );

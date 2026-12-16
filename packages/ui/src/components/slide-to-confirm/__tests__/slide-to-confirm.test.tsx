@@ -270,12 +270,12 @@ describe('SlideToConfirm', () => {
     expect(pan().enabled).toBe(true);
   });
 
-  it('renders async feedback states without active drag thumb', async () => {
+  it('exposes accurate accessibility labels, locks pending/success, and allows error retry', async () => {
     await act(async () => {
       renderer = create(
         <SlideToConfirm
           confirmAccessibilityLabel="Confirm"
-          errorLabel="Try again"
+          errorLabel="Slide to retry"
           label="Slide to confirm"
           onConfirm={onConfirm}
           pendingLabel="Applying..."
@@ -286,6 +286,9 @@ describe('SlideToConfirm', () => {
     });
 
     expect(pan().enabled).toBe(false);
+    expect(track().props.disabled).toBe(true);
+    expect(track().props.accessibilityLabel).toBe('Applying...');
+    expect(track().props.accessibilityState).toEqual({ busy: true, disabled: true });
     expect(renderer!.root.findByType(Text).props.children).toBe('Applying...');
     expect(renderer!.root.findByProps({ testID: 'slide-spinner' })).toBeDefined();
 
@@ -293,7 +296,7 @@ describe('SlideToConfirm', () => {
       renderer!.update(
         <SlideToConfirm
           confirmAccessibilityLabel="Confirm"
-          errorLabel="Try again"
+          errorLabel="Slide to retry"
           label="Slide to confirm"
           onConfirm={onConfirm}
           pendingLabel="Applying..."
@@ -302,6 +305,10 @@ describe('SlideToConfirm', () => {
         />,
       );
     });
+    expect(pan().enabled).toBe(false);
+    expect(track().props.disabled).toBe(true);
+    expect(track().props.accessibilityLabel).toBe('Done');
+    expect(track().props.accessibilityState).toEqual({ busy: false, disabled: true });
     expect(renderer!.root.findByType(Text).props.children).toBe('Done');
     expect(renderer!.root.findByProps({ testID: 'slide-check-icon' })).toBeDefined();
 
@@ -309,7 +316,7 @@ describe('SlideToConfirm', () => {
       renderer!.update(
         <SlideToConfirm
           confirmAccessibilityLabel="Confirm"
-          errorLabel="Try again"
+          errorLabel="Slide to retry"
           label="Slide to confirm"
           onConfirm={onConfirm}
           pendingLabel="Applying..."
@@ -318,7 +325,17 @@ describe('SlideToConfirm', () => {
         />,
       );
     });
-    expect(renderer!.root.findByType(Text).props.children).toBe('Try again');
+    expect(pan().enabled).toBe(true);
+    expect(track().props.disabled).toBe(false);
+    expect(track().props.accessibilityLabel).toBe('Slide to retry');
+    expect(track().props.accessibilityState).toEqual({ busy: false, disabled: false });
+    expect(renderer!.root.findByType(Text).props.children).toBe('Slide to retry');
     expect(renderer!.root.findByProps({ testID: 'slide-alert-icon' })).toBeDefined();
+
+    startDrag();
+    act(() => {
+      pan().onUpdate({ translationX: 160 });
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

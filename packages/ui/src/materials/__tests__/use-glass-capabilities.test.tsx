@@ -1,5 +1,5 @@
 import { type GlassCapabilities, useGlassCapabilities } from '@cherrystudio/ui/materials';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 let mockSupportsAndroidGpuMaterial = false;
@@ -27,12 +27,14 @@ function CapabilityProbe({ onRead }: { onRead: (value: GlassCapabilities) => voi
 
 describe('useGlassCapabilities', () => {
   let renderer: ReactTestRenderer | undefined;
+  let originalPlatformOS: typeof Platform.OS;
   let originalIsReduceTransparencyEnabled: typeof AccessibilityInfo.isReduceTransparencyEnabled;
   let originalAddEventListener: typeof AccessibilityInfo.addEventListener;
 
   beforeEach(() => {
     mockSupportsAndroidGpuMaterial = false;
     mockLiquidGlass = false;
+    originalPlatformOS = Platform.OS;
     originalIsReduceTransparencyEnabled = AccessibilityInfo.isReduceTransparencyEnabled;
     originalAddEventListener = AccessibilityInfo.addEventListener;
   });
@@ -40,13 +42,14 @@ describe('useGlassCapabilities', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    Platform.OS = originalPlatformOS;
     AccessibilityInfo.isReduceTransparencyEnabled = originalIsReduceTransparencyEnabled;
     AccessibilityInfo.addEventListener = originalAddEventListener;
     jest.clearAllMocks();
   });
 
-  it('reports live platform capabilities and updates on reduceTransparencyChanged events', async () => {
-    mockSupportsAndroidGpuMaterial = true;
+  it('subscribes on iOS, updates reducedTransparency, and computes canUseGlassMaterial', async () => {
+    Platform.OS = 'ios';
     mockLiquidGlass = true;
 
     let changeHandler: ((enabled: boolean) => void) | undefined;
@@ -74,8 +77,9 @@ describe('useGlassCapabilities', () => {
     });
 
     expect(latest).toEqual({
+      canUseGlassMaterial: true,
       reducedTransparency: false,
-      supportsAndroidGpuMaterial: true,
+      supportsAndroidGpuMaterial: false,
       supportsLiquidGlass: true,
     });
 
@@ -85,9 +89,42 @@ describe('useGlassCapabilities', () => {
     });
 
     expect(latest).toEqual({
+      canUseGlassMaterial: false,
       reducedTransparency: true,
-      supportsAndroidGpuMaterial: true,
+      supportsAndroidGpuMaterial: false,
       supportsLiquidGlass: true,
+    });
+  });
+
+  it('skips iOS-only AccessibilityInfo reduce transparency calls on Android', async () => {
+    Platform.OS = 'android';
+    mockSupportsAndroidGpuMaterial = true;
+
+    const isReduceTransparencyEnabled = jest.fn(async () => true);
+    const addEventListener = jest.fn(() => ({ remove: jest.fn() }));
+    AccessibilityInfo.isReduceTransparencyEnabled = isReduceTransparencyEnabled;
+    AccessibilityInfo.addEventListener =
+      addEventListener as unknown as typeof AccessibilityInfo.addEventListener;
+
+    let latest: GlassCapabilities | undefined;
+    await act(async () => {
+      renderer = create(
+        <CapabilityProbe
+          onRead={(value) => {
+            latest = value;
+          }}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    expect(isReduceTransparencyEnabled).not.toHaveBeenCalled();
+    expect(addEventListener).not.toHaveBeenCalled();
+    expect(latest).toEqual({
+      canUseGlassMaterial: true,
+      reducedTransparency: false,
+      supportsAndroidGpuMaterial: true,
+      supportsLiquidGlass: false,
     });
   });
 });

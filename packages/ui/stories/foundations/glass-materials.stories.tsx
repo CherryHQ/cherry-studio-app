@@ -12,7 +12,7 @@ function GlassMaterialsCanvas() {
         title="Material Tiers (Quiet · Chrome · Live Backdrop Scope)"
       >
         <View className="relative overflow-hidden rounded-3xl border border-border border-continuous">
-          <ProgressiveBlur.Scope backdropId="glass-materials-demo">
+          <ProgressiveBlur.Scope>
             <ProgressiveBlur.Target>
               <View className="gap-3 bg-chat-background p-4">
                 <View className="flex-row gap-2">

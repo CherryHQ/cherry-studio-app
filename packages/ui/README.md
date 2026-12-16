@@ -31,8 +31,8 @@ edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned a
 (`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
 `supportsLiquidGlass()` checks both system and effect API availability.
 `isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
-platform checks with `useLiveReducedTransparency()` so callers can gate material effects
-deterministically.
+hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
+`false` on platforms without that OS API) and exposes `canUseGlassMaterial`.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.

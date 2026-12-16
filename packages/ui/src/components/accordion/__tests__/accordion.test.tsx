@@ -144,4 +144,64 @@ describe('Accordion', () => {
 
     expect(onValueChange).toHaveBeenCalledWith(['a', 'c']);
   });
+
+  it('keeps pills child subtree mounted across expand/collapse without haptics on non-collapsible open item', () => {
+    const { useState } = jest.requireActual<typeof import('react')>('react');
+    let mountCount = 0;
+
+    function StatefulLabel() {
+      const [id] = useState(() => ++mountCount);
+      return <Text testID="stateful-label">{`mount:${id}`}</Text>;
+    }
+
+    act(() => {
+      renderer = create(
+        <Accordion collapsible={false} defaultValue="a" type="single" variant="pills">
+          <Accordion.Item testID="item-a" value="a">
+            <Accordion.Trigger testID="trigger-a">
+              <StatefulLabel />
+            </Accordion.Trigger>
+            <Accordion.Content testID="content-a">
+              <Text>Body A</Text>
+            </Accordion.Content>
+          </Accordion.Item>
+          <Accordion.Item testID="item-b" value="b">
+            <Accordion.Trigger testID="trigger-b">Beta</Accordion.Trigger>
+            <Accordion.Content testID="content-b">
+              <Text>Body B</Text>
+            </Accordion.Content>
+          </Accordion.Item>
+        </Accordion>,
+      );
+    });
+
+    const triggerA = () =>
+      renderer!.root.find(
+        (node) =>
+          node.type !== Accordion.Trigger &&
+          node.props.testID === 'trigger-a' &&
+          typeof node.props.onPress === 'function',
+      );
+    const triggerB = () =>
+      renderer!.root.find(
+        (node) =>
+          node.type !== Accordion.Trigger &&
+          node.props.testID === 'trigger-b' &&
+          typeof node.props.onPress === 'function',
+      );
+
+    // Tapping open item with collapsible={false} is a no-op with zero haptic.
+    act(() => {
+      triggerA().props.onPress();
+    });
+    expect(mockSelectionHaptic).not.toHaveBeenCalled();
+
+    // Switching to item B collapses item A while preserving trigger mount identity.
+    act(() => {
+      triggerB().props.onPress();
+    });
+    expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findByProps({ testID: 'stateful-label' }).props.children).toBe('mount:1');
+    expect(mountCount).toBe(1);
+  });
 });

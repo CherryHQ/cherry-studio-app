@@ -61,7 +61,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Token-backed surface with platform glass fallback | `Surface` |
 | Progressive edge blur, scroll shadow or directional fade | `ProgressiveBlur`, `ScrollShadow`, `EdgeScrim` |
 | Backdrop blur and the Android target wrapping sampled content | `BlurBackdrop`, `BlurTargetView` |
-| System support plus effect API availability, live capability hook, or reduce transparency setting | `supportsLiquidGlass`, `isLiquidGlassAvailable`, `useGlassCapabilities`, `useLiveReducedTransparency` |
+| System support plus effect API availability, live capability hook, or iOS reduce transparency preference | `supportsLiquidGlass`, `isLiquidGlassAvailable`, `useGlassCapabilities`, `useLiveReducedTransparency` |
 | Toolbar edge protection or keyboard-aware conversation edges | `EdgeGuard`, `TranscriptEdges` |
 
 ## Layout

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 const transparencyListeners = new Set<() => void>();
 let transparencySubscription: ReturnType<typeof AccessibilityInfo.addEventListener> | undefined;
@@ -17,30 +17,34 @@ function updateTransparencyPreference(enabled: boolean | null) {
 function subscribeTransparency(listener: () => void) {
   transparencyListeners.add(listener);
   if (transparencyListeners.size === 1) {
-    const readId = ++transparencyReadId;
-    const addListener = AccessibilityInfo?.addEventListener as
-      | ((
-          eventName: string,
-          handler: (enabled: boolean) => void,
-        ) => ReturnType<typeof AccessibilityInfo.addEventListener>)
-      | undefined;
-    transparencySubscription = addListener?.(
-      'reduceTransparencyChanged',
-      updateTransparencyPreference,
-    );
-    const finishRead = (enabled: boolean | null) => {
-      if (transparencyReadId === readId && transparencyPreference === undefined) {
-        updateTransparencyPreference(enabled);
-      }
-    };
-    const readFn = (
-      AccessibilityInfo as typeof AccessibilityInfo & {
-        isReduceTransparencyEnabled?: () => Promise<boolean>;
-      }
-    )?.isReduceTransparencyEnabled;
-    const read = readFn?.();
-    if (read) void read.then(finishRead, () => finishRead(false));
-    else finishRead(false);
+    if (Platform.OS !== 'ios') {
+      updateTransparencyPreference(false);
+    } else {
+      const readId = ++transparencyReadId;
+      const addListener = AccessibilityInfo?.addEventListener as
+        | ((
+            eventName: string,
+            handler: (enabled: boolean) => void,
+          ) => ReturnType<typeof AccessibilityInfo.addEventListener>)
+        | undefined;
+      transparencySubscription = addListener?.(
+        'reduceTransparencyChanged',
+        updateTransparencyPreference,
+      );
+      const finishRead = (enabled: boolean | null) => {
+        if (transparencyReadId === readId && transparencyPreference === undefined) {
+          updateTransparencyPreference(enabled);
+        }
+      };
+      const readFn = (
+        AccessibilityInfo as typeof AccessibilityInfo & {
+          isReduceTransparencyEnabled?: () => Promise<boolean>;
+        }
+      )?.isReduceTransparencyEnabled;
+      const read = readFn?.();
+      if (read) void read.then(finishRead, () => finishRead(false));
+      else finishRead(false);
+    }
   }
   return () => {
     transparencyListeners.delete(listener);
@@ -53,7 +57,10 @@ function subscribeTransparency(listener: () => void) {
   };
 }
 
-/** Tracks the native Reduce Transparency accessibility setting while mounted. */
+/**
+ * Tracks the iOS Reduce Transparency accessibility preference while mounted.
+ * Returns `false` on platforms without a native Reduce Transparency OS query/event.
+ */
 export function useLiveReducedTransparency(): boolean {
   const preference = useSyncExternalStore(
     subscribeTransparency,

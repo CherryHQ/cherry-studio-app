@@ -4,6 +4,17 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Button } from '../button';
 
+const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
+
+function readAnimatedStyle(style: unknown): Record<string, unknown> {
+  if (style && typeof style === 'object') {
+    const updater = mockAnimatedStyles.get(style);
+    if (updater) return updater();
+    return style as Record<string, unknown>;
+  }
+  return {};
+}
+
 const mockHaptics = {
   error: jest.fn(),
   selection: jest.fn(),
@@ -90,7 +101,11 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => 'bezier', linear: 'linear' },
     LayoutAnimationConfig: ({ children }: { children?: ReactNode }) => children,
     ReduceMotion: { Never: 'never' },
-    useAnimatedStyle: (factory: () => object) => factory(),
+    useAnimatedStyle: (factory: () => Record<string, unknown>) => {
+      const style = {};
+      mockAnimatedStyles.set(style, factory);
+      return style;
+    },
     useReducedMotion: () => false,
     useSharedValue,
     withSpring: (value: number) => value,
@@ -185,5 +200,66 @@ describe('Button.Status', () => {
           node.props.disabled !== undefined,
       ).props.disabled,
     ).toBe(false);
+  });
+
+  it('inherits Button.Label variant/size/underline styles and resets arrow offset when leaving idle', async () => {
+    await act(async () => {
+      renderer = create(
+        <Button.Status
+          labels={labels}
+          size="lg"
+          status="idle"
+          testID="link-status-btn"
+          underline
+          variant="link"
+        />,
+      );
+    });
+
+    const label = renderer!.root.findByType(Text);
+    expect(label.props.className).toContain('text-link');
+    expect(label.props.className).toContain('text-base font-semibold');
+    expect(label.props.className).toContain('underline');
+
+    const pressable = renderer!.root.find(
+      (node) =>
+        node.type !== Button.Status &&
+        node.type !== Button &&
+        node.props.testID === 'link-status-btn' &&
+        typeof node.props.onPressIn === 'function',
+    );
+    const findArrowContainer = () =>
+      renderer!.root.find(
+        (node) =>
+          Array.isArray(readAnimatedStyle(node.props.style).transform) &&
+          'translateX' in
+            ((readAnimatedStyle(node.props.style).transform as Record<string, unknown>[])[0] ??
+              {}) &&
+          node.findAllByProps({ testID: 'status-chevron-icon' }).length > 0,
+      );
+
+    act(() => {
+      pressable.props.onPressIn({});
+    });
+    expect(readAnimatedStyle(findArrowContainer().props.style)).toEqual({
+      transform: [{ translateX: -2.5 }],
+    });
+
+    await act(async () => {
+      renderer!.update(
+        <Button.Status
+          disabled
+          labels={labels}
+          size="lg"
+          status="idle"
+          testID="link-status-btn"
+          underline
+          variant="link"
+        />,
+      );
+    });
+    expect(readAnimatedStyle(findArrowContainer().props.style)).toEqual({
+      transform: [{ translateX: 0 }],
+    });
   });
 });

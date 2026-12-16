@@ -1,12 +1,9 @@
 import type { ReactNode } from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
 
 export type AccordionVariant = 'pills' | 'tiles';
 
 type AccordionBaseProps = {
   children?: ReactNode;
-  className?: string;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
   variant?: AccordionVariant;
 };
@@ -30,7 +27,6 @@ export type AccordionProps = AccordionSingleProps | AccordionMultipleProps;
 
 export type AccordionItemProps = {
   children?: ReactNode;
-  className?: string;
   disabled?: boolean;
   testID?: string;
   value: string;
@@ -38,13 +34,11 @@ export type AccordionItemProps = {
 
 export type AccordionTriggerProps = {
   children?: ReactNode;
-  className?: string;
   subtitle?: string;
   testID?: string;
 };
 
 export type AccordionContentProps = {
   children?: ReactNode;
-  className?: string;
   testID?: string;
 };
