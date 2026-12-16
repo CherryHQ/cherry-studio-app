@@ -107,6 +107,7 @@ jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/circle-user-round', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/log-in', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 
@@ -168,11 +169,15 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloudForegroundRefresh: (...args: unknown[]) => mockUseCloudForegroundRefresh(...args),
 }));
 
-function renderMenu(active = true) {
+function renderMenu(active = true, triggerVariant: 'avatar' | 'dock' = 'avatar') {
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = create(
-      <AccountAvatarMenu active={active} onBeforeNavigate={mockOnBeforeNavigate} />,
+      <AccountAvatarMenu
+        active={active}
+        onBeforeNavigate={mockOnBeforeNavigate}
+        triggerVariant={triggerVariant}
+      />,
     );
   });
   return {
@@ -229,6 +234,7 @@ test('subscribed state merges plan and remaining quota into one subscription row
 
   expect(items.map((entry) => entry.id)).toEqual([
     'subscription',
+    'feedback',
     'switch-organization',
     'switch-account',
     'sign-out',
@@ -479,6 +485,7 @@ test('enterprise organization hides cloud subscription row and keeps organizatio
   expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
   expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual([
+    'feedback',
     'switch-organization',
     'switch-account',
     'sign-out',
@@ -500,7 +507,7 @@ test('private deployment hides switch-organization and keeps switch-account and 
   const { items, renderer } = renderMenu();
   expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
   expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
-  expect(items.map((entry) => entry.id)).toEqual(['switch-account', 'sign-out']);
+  expect(items.map((entry) => entry.id)).toEqual(['feedback', 'switch-account', 'sign-out']);
   act(() => renderer.unmount());
 });
 
@@ -518,6 +525,7 @@ test('skips duplicate push when already on target page and disables account acti
     expect(items.find((entry) => entry.id === id)?.disabled).toBe(true);
   }
   expect(items.find((entry) => entry.id === 'subscription')?.disabled).toBeUndefined();
+  expect(items.find((entry) => entry.id === 'feedback')?.disabled).toBeUndefined();
 
   act(() => renderer.unmount());
 });
@@ -596,5 +604,143 @@ test('hides subscribed row and ring when signed out even if cached entitlements 
   expect(mockPush).not.toHaveBeenCalled();
   expect(mockReplace).not.toHaveBeenCalled();
 
+  act(() => renderer.unmount());
+});
+
+test('feedback menu item opens feedback form directly via subpage callback or router navigation', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  const mockOpenSettingsSubpage = jest.fn();
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <AccountAvatarMenu
+        active
+        onBeforeNavigate={mockOnBeforeNavigate}
+        onOpenSettingsSubpage={mockOpenSettingsSubpage}
+      />,
+    );
+  });
+
+  act(() => lastPopoverProps!.items.find((entry) => entry.id === 'feedback')!.onPress());
+  expect(mockOpenSettingsSubpage).toHaveBeenCalledWith('/settings/about/feedback/new');
+  expect(mockPush).not.toHaveBeenCalled();
+  act(() => renderer.unmount());
+
+  const routerMenu = renderMenu();
+  act(() => routerMenu.item('feedback')!.onPress());
+  expect(mockOnBeforeNavigate).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledWith('/settings/about/feedback/new');
+
+  jest.clearAllMocks();
+  setCurrentAccountRoute({
+    pathname: '/settings/profile',
+    returnTo: '/settings/profile',
+  });
+  act(() => routerMenu.item('feedback')!.onPress());
+  expect(mockReplace).toHaveBeenCalledWith('/settings/about/feedback/new');
+  expect(mockPush).not.toHaveBeenCalled();
+
+  jest.clearAllMocks();
+  setCurrentAccountRoute({
+    pathname: '/settings/about/feedback/new',
+    returnTo: '/settings/about/feedback/new',
+  });
+  act(() => routerMenu.item('feedback')!.onPress());
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  act(() => routerMenu.renderer.unmount());
+});
+
+test('dock variant fuses signed-out avatar and subscription into one capsule and hides subscription after sign-in', () => {
+  const { renderer: avatarRenderer } = renderMenu(true, 'avatar');
+  expect(
+    avatarRenderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' }),
+  ).toHaveLength(0);
+  act(() => avatarRenderer.unmount());
+
+  mockAccountState = { ...baseAccount, isBusy: true };
+  const { renderer: busyRenderer } = renderMenu(true, 'dock');
+  expect(
+    busyRenderer.root.findByProps({ testID: 'account-avatar-menu', accessibilityRole: 'button' })
+      .props,
+  ).toMatchObject({
+    disabled: true,
+    accessibilityState: { disabled: true },
+  });
+  expect(PopoverMenu).not.toHaveBeenCalled();
+  act(() => busyRenderer.unmount());
+
+  mockAccountState = { ...baseAccount, isBusy: false };
+  const { renderer } = renderMenu(true, 'dock');
+  expect(PopoverMenu).not.toHaveBeenCalled();
+
+  const avatarBtn = renderer.root.findByProps({
+    testID: 'account-avatar-menu',
+    accessibilityRole: 'button',
+  });
+  expect(avatarBtn.props).toMatchObject({
+    accessibilityLabel: 'account.login.signIn',
+    accessibilityState: { disabled: false },
+  });
+  act(() => avatarBtn.props.onPress());
+  expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+
+  const subscribeBtn = renderer.root.findByProps({ testID: 'account-avatar-menu-subscribe' });
+  act(() => subscribeBtn.props.onPress());
+  expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'sidebar' });
+
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  mockCloudState = freeState;
+  act(() =>
+    renderer.update(
+      <AccountAvatarMenu active onBeforeNavigate={mockOnBeforeNavigate} triggerVariant="dock" />,
+    ),
+  );
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  expect(PopoverMenu).toHaveBeenCalled();
+  expect(lastPopoverProps!.items.map((entry) => entry.id)).toContain('feedback');
+
+  mockAccountState = {
+    ...baseAccount,
+    isEnterprise: true,
+    isSignedIn: true,
+    organizationName: 'Acme',
+  };
+  act(() =>
+    renderer.update(
+      <AccountAvatarMenu active onBeforeNavigate={mockOnBeforeNavigate} triggerVariant="dock" />,
+    ),
+  );
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  act(() => renderer.unmount());
+});
+
+test('dock variant hides fused subscription trigger when Google Play billing cannot purchase', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockCloudState = {
+    ...freeState,
+    distributionChannel: 'production-google-play',
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  const { renderer } = renderMenu(true, 'dock');
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu-subscribe' })).toHaveLength(0);
+  expect(PopoverMenu).not.toHaveBeenCalled();
+  act(() =>
+    renderer.root
+      .findByProps({ testID: 'account-avatar-menu', accessibilityRole: 'button' })
+      .props.onPress(),
+  );
+  expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
   act(() => renderer.unmount());
 });

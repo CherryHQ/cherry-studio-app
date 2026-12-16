@@ -1,20 +1,34 @@
-import { type ReactElement, type ReactNode, useRef } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
+  type LayoutChangeEvent,
+  Platform,
   Pressable,
+  ScrollView,
+  useWindowDimensions,
   View,
   type ViewInstance,
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
+import { KeyboardEvents } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cn } from '../../../utils';
-import { AnchoredMenuSurface } from '../anchored-menu-surface';
+import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
 import { type MenuInteractionValue, useMenuInteraction } from '../menu-interaction';
+import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
+import { MenuOverlay } from '../menu-overlay';
 import { MenuRow } from '../menu-row';
+import { MenuSurface } from '../menu-surface';
 import type { MenuAnchor } from '../menu.types';
+import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
+
+const POPOVER_MOTION = { closeMotion: popoverCloseMotion, openMotion: popoverOpenMotion } as const;
+const fillStyle = { height: '100%', width: '100%' } as const;
 
 export type PopoverMenuItem = Readonly<{
   accessibilityValue?: AccessibilityValue;
@@ -87,21 +101,23 @@ export function PopoverMenu({
         {children}
       </AnchoredTrigger>
       {anchor ? (
-        <PopoverMenuContent
-          anchor={anchor}
-          header={header}
-          headerAccessibilityLabel={headerAccessibilityLabel}
-          headerTestID={headerTestID}
-          isOpen={isOpen}
-          items={items}
-          menuTestID={menuTestID}
-          onClose={close}
-          onClosed={finishClose}
-          onHeaderPress={onHeaderPress}
-          preferredAlign={preferredAlign}
-          preferredPlacement={preferredPlacement}
-          preferredWidth={preferredWidth === 'identity' ? 256 : preferredWidth}
-        />
+        <View className="absolute">
+          <PopoverMenuContent
+            anchor={anchor}
+            header={header}
+            headerAccessibilityLabel={headerAccessibilityLabel}
+            headerTestID={headerTestID}
+            isOpen={isOpen}
+            items={items}
+            menuTestID={menuTestID}
+            onClose={close}
+            onClosed={finishClose}
+            onHeaderPress={onHeaderPress}
+            preferredAlign={preferredAlign}
+            preferredPlacement={preferredPlacement}
+            preferredWidth={preferredWidth === 'identity' ? 256 : preferredWidth}
+          />
+        </View>
       ) : null}
     </>
   );
@@ -149,18 +165,61 @@ function PopoverMenuContent({
   preferredPlacement: 'above' | 'below';
   preferredWidth: number;
 }) {
-  const itemGroups = groupPopoverItems(items);
+  const insets = useSafeAreaInsets();
+  const { height, width } = useWindowDimensions();
+  const [panelHeight, setPanelHeight] = useState(0);
+  const isMeasured = panelHeight > 0;
+  const { isVisible, progress } = useMenuMotion(isOpen, isMeasured, POPOVER_MOTION);
 
-  return (
-    <AnchoredMenuSurface
-      anchor={anchor}
-      isOpen={isOpen}
-      menuTestID={menuTestID}
-      onClose={onClose}
-      onClosed={onClosed}
-      preferredAlign={preferredAlign}
-      preferredPlacement={preferredPlacement}
-      preferredWidth={preferredWidth}
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isOpen) return;
+    // The keyboard can move the trigger without changing the window dimensions.
+    const subscriptions = (['keyboardWillShow', 'keyboardWillHide'] as const).map((event) =>
+      KeyboardEvents.addListener(event, () => onClose()),
+    );
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [isOpen, onClose]);
+
+  const {
+    left,
+    maxHeight,
+    opensAbove,
+    top,
+    visibleHeight,
+    width: menuWidth,
+  } = getAnchoredPanelLayout({
+    anchor,
+    height,
+    insets,
+    panelHeight,
+    preferredAlign,
+    preferredMaxHeight: 480,
+    preferredPlacement,
+    preferredWidth,
+    width,
+  });
+  const handleLayout = ({ nativeEvent }: LayoutChangeEvent) => {
+    const nextHeight = Math.ceil(nativeEvent.layout.height);
+    setPanelHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
+  };
+  const lift = opensAbove ? 6 : -6;
+  const containerStyle = useAnimatedStyle(() => ({
+    opacity: isOpen ? 1 : Math.min(1, Math.max(0, progress.value)),
+  }));
+  const contentStyle = useAnimatedStyle(() => {
+    const value = Math.min(1, Math.max(0, progress.value));
+    return {
+      opacity: value,
+      transform: [{ translateY: lift * (1 - value) }],
+    };
+  });
+  const itemGroups = groupPopoverItems(items);
+  const menuBody = (
+    <ScrollView
+      bounces={false}
+      className="shrink"
+      contentContainerClassName="gap-0.5 p-2"
+      keyboardShouldPersistTaps="handled"
     >
       <View className="gap-1.5">
         {header ? (
@@ -191,7 +250,57 @@ function PopoverMenuContent({
           </View>
         ))}
       </View>
-    </AnchoredMenuSurface>
+    </ScrollView>
+  );
+
+  return (
+    <MenuOverlay
+      isOpen={isOpen}
+      isVisible={isVisible}
+      onClose={onClose}
+      onClosed={onClosed}
+      testID={menuTestID}
+    >
+      {isMeasured ? (
+        <Animated.View
+          className="absolute"
+          role="menu"
+          style={[{ height: visibleHeight, left, top, width: menuWidth }, containerStyle]}
+        >
+          <MenuSurface contentStyle={fillStyle} style={fillStyle} tintClassName="bg-popover">
+            <Animated.View
+              accessibilityElementsHidden={!isOpen}
+              importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+              onLayout={handleLayout}
+              pointerEvents={isOpen ? 'auto' : 'none'}
+              style={[
+                {
+                  maxHeight,
+                  position: 'absolute',
+                  width: menuWidth,
+                  ...(opensAbove ? { bottom: 0 } : { top: 0 }),
+                },
+                contentStyle,
+              ]}
+              testID={menuTestID}
+            >
+              {menuBody}
+            </Animated.View>
+          </MenuSurface>
+        </Animated.View>
+      ) : (
+        <View
+          accessibilityElementsHidden
+          className="absolute opacity-0"
+          importantForAccessibility="no-hide-descendants"
+          onLayout={handleLayout}
+          pointerEvents="none"
+          style={{ left, maxHeight, top, width: menuWidth }}
+        >
+          {menuBody}
+        </View>
+      )}
+    </MenuOverlay>
   );
 }
 
