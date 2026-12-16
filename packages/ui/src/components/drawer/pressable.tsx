@@ -26,10 +26,6 @@ const variants = {
     className: 'items-center justify-center',
     style: { height: dockHeight, paddingHorizontal: layoutSpacing.sheetGutter },
   },
-  offer: {
-    className: 'flex-row items-center justify-center gap-1.5 px-3.5',
-    style: { height: dockHeight },
-  },
 };
 type DrawerPressableProps = Omit<ComponentProps<typeof Pressable>, 'style' | 'className'> & {
   variant?: keyof typeof variants;
