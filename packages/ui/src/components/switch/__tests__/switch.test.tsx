@@ -29,11 +29,6 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 // A locked switch explains itself through the info popover, whose motion needs native Reanimated.
 jest.mock('../../info-popover', () => ({ InfoPopover: () => null }));
 

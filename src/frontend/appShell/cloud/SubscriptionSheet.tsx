@@ -157,7 +157,7 @@ export function SubscriptionSheet({
         <>
           {!isSubscribed && availablePaidPlans.length > 1 ? (
             <Tabs
-              variant="capsule"
+              variant="segmented"
               items={availablePaidPlans.map((plan) => ({
                 value: plan.id,
                 label: plan.display_name,

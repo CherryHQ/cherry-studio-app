@@ -92,7 +92,7 @@ export function OfflineModelSetting() {
                 onPress={() => run(model.cancel())}
                 size="sm"
                 testID="voice-model-cancel"
-                variant="outline"
+                variant="secondary"
               >
                 {t('common.cancel')}
               </Button>
@@ -108,7 +108,7 @@ export function OfflineModelSetting() {
                 }
                 size="sm"
                 testID="voice-model-delete"
-                variant="tonal"
+                variant="secondary"
               >
                 {t('common.delete')}
               </Button>

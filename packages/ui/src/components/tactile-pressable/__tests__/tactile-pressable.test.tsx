@@ -7,8 +7,6 @@ import { TactilePressable, type TactilePressableProps } from '../tactile-pressab
 const mockWithTiming = jest.fn((value: number) => value);
 const mockWithSpring = jest.fn((value: number) => value);
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual('react-native');

@@ -1,19 +1,13 @@
-import { useTextField as useHeroTextField } from 'heroui-native/text-field';
+import { createContext, use } from 'react';
 
-type TextFieldState = {
+export type TextFieldState = {
   disabled: boolean;
   invalid: boolean;
   required: boolean;
 };
 
-export function useTextFieldState(): TextFieldState | undefined {
-  const state = useHeroTextField();
+export const TextFieldContext = createContext<TextFieldState | undefined>(undefined);
 
-  return state
-    ? {
-        disabled: state.isDisabled,
-        invalid: state.isInvalid,
-        required: state.isRequired,
-      }
-    : undefined;
+export function useTextFieldState(): TextFieldState | undefined {
+  return use(TextFieldContext);
 }

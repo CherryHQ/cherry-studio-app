@@ -57,8 +57,8 @@ export function Sheet({
               disabled={isPending || !canShare}
               icon={<DownloadIcon />}
               onPress={onSave}
-              size="footer"
-              variant="tonal"
+              size="lg"
+              variant="secondary"
             >
               {saveLabel}
             </Button>
@@ -68,7 +68,7 @@ export function Sheet({
               disabled={isPending || !canShare}
               loading={isPending}
               onPress={onShare}
-              size="footer"
+              size="lg"
             >
               {shareLabel}
             </Button>
@@ -154,7 +154,7 @@ export function Formats<T extends string>({
       <Tabs
         accessibilityLabel={label}
         layout="hug"
-        variant="floating"
+        variant="segmented"
         value={value}
         onValueChange={onValueChange}
         items={items.map((item) => ({

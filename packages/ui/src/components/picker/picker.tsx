@@ -126,7 +126,7 @@ function Option({
       accessibilityRole="button"
       accessibilityState={accessibilityState}
       className={cn(
-        'flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50',
+        'flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-40',
         compact ? 'min-h-12' : 'min-h-14',
       )}
       disabled={accessibilityState.disabled}
@@ -376,7 +376,7 @@ function Empty({
     <View
       accessibilityLabel={action ? undefined : accessibilityLabel}
       accessible={!action}
-      className="min-h-28 items-center justify-center gap-3 rounded-2xl border border-dashed border-border-strong/60 px-6 py-5"
+      className="min-h-28 items-center justify-center gap-3 rounded-2xl border-continuous border border-dashed border-border-strong/60 px-6 py-5"
       testID={testID}
     >
       {action ? (
@@ -424,7 +424,7 @@ function Radio({
       accessibilityLabel={label}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected, disabled }}
-      className="rounded-xl active:bg-secondary-active disabled:opacity-40"
+      className="rounded-xl border-continuous active:bg-secondary-active disabled:opacity-40"
       contentClassName="min-h-14 flex-row items-center gap-3 px-3 py-2"
       disabled={disabled}
       onPress={onPress}

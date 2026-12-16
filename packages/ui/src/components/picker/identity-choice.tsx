@@ -35,7 +35,7 @@ export function IdentityChoice({
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="radio"
         accessibilityState={{ checked: selected }}
-        className="min-w-0 flex-1 rounded-xl active:bg-secondary-active"
+        className="min-w-0 flex-1 rounded-xl border-continuous active:bg-secondary-active"
         contentClassName="flex-row items-center gap-3 py-1"
         onPress={onPress}
       >

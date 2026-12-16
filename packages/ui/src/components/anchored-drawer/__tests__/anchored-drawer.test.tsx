@@ -15,9 +15,6 @@ const mockWithSequence = jest.fn((peak: number, _rest: number) => peak);
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,

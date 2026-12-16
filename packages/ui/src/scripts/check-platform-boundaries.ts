@@ -35,10 +35,6 @@ const platformUiPackages = [
  * Every exemption names the boundary it owns. Stale entries fail this check.
  */
 const platformImportExemptions: Record<string, Record<string, string>> = {
-  'src/app/_layout.tsx': {
-    'heroui-native/provider':
-      'app root host: mounts the provider once around the complete application tree',
-  },
   'src/backend/services/file/renderEditedImage.ts': {
     '@shopify/react-native-skia':
       'file editing gateway: renders and encodes the edited image at source resolution',
@@ -321,9 +317,9 @@ async function checkPrivateAdapters() {
     const program = parseStrict(file, source);
     const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
     for (const { line, specifier } of getModuleReferences(program, source)) {
-      if (specifier === 'heroui-native') {
+      if (isPackageImport(specifier, 'heroui-native')) {
         violations.push(
-          `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
+          `${relativePath}:${line} imports ${specifier}; heroui-native has been retired in favor of CherryUI primitives`,
         );
       }
       if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {

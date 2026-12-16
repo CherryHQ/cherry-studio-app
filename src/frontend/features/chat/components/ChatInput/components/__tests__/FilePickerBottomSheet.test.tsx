@@ -20,7 +20,6 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder-open', () => () => null);
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('@test/cherry-ui/selection-indicator', () =>
   jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
 );

@@ -33,14 +33,17 @@ export function DirectoryPanel({
   testID,
 }: DirectoryPanelProps) {
   return (
-    <View className="max-h-full w-75 max-w-full shrink rounded-3xl shadow-md" testID={testID}>
+    <View
+      className="max-h-full w-75 max-w-full shrink rounded-3xl border-continuous shadow-md"
+      testID={testID}
+    >
       <Surface
         className="shrink border border-border-subtle bg-popover"
         shape="card"
         style={SURFACE_SHRINK_STYLE}
         tone="popover"
       >
-        <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
+        <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl border-continuous">
           <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
             <Inline gap="snug" size="remaining">
               <Typography.Caption emphasis="strong" fit="compress" tone="popover" numberOfLines={1}>
@@ -74,7 +77,7 @@ export function DirectoryPanel({
           ) : status?.kind === 'error' ? (
             <View className="items-start gap-2 px-4 py-3">
               <Typography.Compact tone="popover">{status.label}</Typography.Compact>
-              <Button onPress={status.onRetry} size="sm" variant="tonal">
+              <Button onPress={status.onRetry} size="sm" variant="secondary">
                 {status.retryLabel}
               </Button>
             </View>

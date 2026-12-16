@@ -16,11 +16,6 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 jest.mock('../use-menu-motion', () => ({
   useMenuMotion: () => ({ isVisible: true, progress: { value: 1 } }),
 }));

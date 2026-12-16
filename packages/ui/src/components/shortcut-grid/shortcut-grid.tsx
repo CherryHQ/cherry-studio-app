@@ -91,7 +91,7 @@ function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: Shortcu
       <Pressable
         accessibilityLabel={label}
         accessibilityRole="button"
-        className={`min-h-16 grow flex-row items-center gap-3 rounded-3xl border py-3 pr-4 pl-3 ${tileStates[state]}`}
+        className={`min-h-16 grow flex-row items-center gap-3 rounded-3xl border-continuous border py-3 pr-4 pl-3 ${tileStates[state]}`}
         onPress={onPress}
         testID={testID}
       >

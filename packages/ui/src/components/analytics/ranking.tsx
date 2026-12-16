@@ -30,7 +30,11 @@ function Empty({ label, rows }: { label: string; rows?: boolean }) {
       {[0, 1, 2].map((index) => (
         <View
           key={index}
-          className={rows ? 'h-1 rounded-full bg-secondary' : 'h-24 w-9 rounded-xl bg-secondary'}
+          className={
+            rows
+              ? 'h-1 rounded-full bg-secondary'
+              : 'h-24 w-9 rounded-xl border-continuous bg-secondary'
+          }
         />
       ))}
     </View>
@@ -73,7 +77,7 @@ export function Ranking({
             onPress={item.onPress}
           >
             <Typography.SectionTitle format="numeric">{item.percentage}</Typography.SectionTitle>
-            <View className="h-24 w-9 justify-end overflow-hidden rounded-xl bg-secondary">
+            <View className="h-24 w-9 justify-end overflow-hidden rounded-xl border-continuous bg-secondary">
               <View
                 className={`w-full rounded-t-sm ${seriesColorAt(index)}`}
                 style={{ height: `${item.ratio * 100}%` }}

@@ -52,8 +52,14 @@ function ThemePreview({ args, label, theme }: ThemePreviewProps) {
           />
         </View>
         <View className="gap-2">
-          <Text className="text-sm font-medium text-muted-foreground">Filled</Text>
-          <SearchField {...args} onChangeText={fn()} value="" variant="filled" />
+          <Text className="text-sm font-medium text-muted-foreground">Surface (with trailing)</Text>
+          <SearchField
+            {...args}
+            onChangeText={fn()}
+            trailing={<Text className="px-2 text-xs font-medium text-muted-foreground">All</Text>}
+            value=""
+            variant="surface"
+          />
         </View>
         <View className="gap-2">
           <Text className="text-sm font-medium text-muted-foreground">With value</Text>

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { cn } from '../../utils/cn';
-import { Chip } from '../chip';
+import { Badge } from '../chip/badge';
 import { Image, type ImageProps } from '../image';
 import { Input, type InputProps } from '../input';
 import { Typography } from '../typography';
@@ -49,11 +49,7 @@ function Subtitle({
       {group || status ? (
         <View className="flex-row flex-wrap items-center justify-center gap-1.5 px-2">
           {group ? <Typography.Description align="center">{group}</Typography.Description> : null}
-          {status ? (
-            <Chip.Tag className="px-2.5 py-0.5">
-              <Chip.Label className="text-xs text-muted-foreground">{status}</Chip.Label>
-            </Chip.Tag>
-          ) : null}
+          {status ? <Badge accessible label={status} /> : null}
         </View>
       ) : null}
       {description ? (

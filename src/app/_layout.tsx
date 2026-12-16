@@ -15,7 +15,6 @@ import '@/bootstrap/preboot/promise';
 import '@/bootstrap/preboot/webCrypto';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { HeroUINativeProvider } from 'heroui-native/provider';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
@@ -65,7 +64,7 @@ function RootLayout() {
     <NavigationFrame.Root>
       {/* iOS warmup focuses and removes a hidden input on the startup main thread. */}
       <KeyboardProvider preload={Platform.OS !== 'ios'}>
-        <HeroUINativeProvider config={{ devInfo: { stylingPrinciples: false }, toast: 'disabled' }}>
+        <Portal.Provider>
           <OverlayNavigationProvider>
             <Portal.AccessibilityBoundary>
               <Toast.Provider>
@@ -120,7 +119,7 @@ function RootLayout() {
               </Toast.Provider>
             </Portal.AccessibilityBoundary>
           </OverlayNavigationProvider>
-        </HeroUINativeProvider>
+        </Portal.Provider>
       </KeyboardProvider>
     </NavigationFrame.Root>
   );

@@ -113,7 +113,7 @@ export default function SettingsScreen() {
                 <Button
                   onPress={() => router.push(accountSignInHref('/settings'))}
                   size="sm"
-                  variant="tonal"
+                  variant="secondary"
                 >
                   {t('account.login.signIn')}
                 </Button>

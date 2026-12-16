@@ -85,7 +85,7 @@ export function AnswerCard({
       accessibilityLabel={name}
       accessibilityRole="button"
       accessibilityState={{ selected: isShown }}
-      className="gap-2 rounded-2xl border border-border-subtle bg-card px-3.5 pt-3 pb-3.5 active:opacity-80"
+      className="gap-2 rounded-2xl border-continuous border border-border-subtle bg-card px-3.5 pt-3 pb-3.5 active:opacity-80"
       onPress={() => onPressCard(siblingId, index)}
       ref={ref}
       style={{ width }}

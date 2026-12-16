@@ -49,7 +49,7 @@ export function Answer({
       accessibilityRole={control}
       accessibilityState={{ checked: selected, disabled }}
       className="active:opacity-70"
-      contentClassName={`min-h-13 flex-row items-center gap-3 rounded-xl border px-4 py-3 ${selected ? 'border-border-selected bg-secondary' : 'border-border bg-field'}`}
+      contentClassName={`min-h-13 flex-row items-center gap-3 rounded-xl border px-4 py-3 ${selected ? 'border-border-selected bg-secondary' : 'border-border bg-card'}`}
       disabled={disabled}
       onPress={onPress}
     >

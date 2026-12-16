@@ -26,7 +26,7 @@ export function OnboardingButton({
     <Button
       {...props}
       size="lg"
-      variant={variant === 'primary' ? 'default' : variant === 'secondary' ? 'outline' : 'ghost'}
+      variant={variant === 'primary' ? 'default' : variant === 'secondary' ? 'secondary' : 'ghost'}
     />
   );
 }

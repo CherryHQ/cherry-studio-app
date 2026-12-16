@@ -42,10 +42,6 @@ jest.mock('uniwind', () => ({
   useResolveClassNames: jest.fn((className: string) => ({ color: `resolved:${className}` })),
 }));
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');

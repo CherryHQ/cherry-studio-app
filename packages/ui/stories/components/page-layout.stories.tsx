@@ -155,7 +155,7 @@ export const CatalogDetails: Story = {
         </LockedGroup>
       </Catalog.Details>
       <PageFooter divided>
-        <Button size="footer">Create</Button>
+        <Button size="lg">Create</Button>
       </PageFooter>
     </>
   ),

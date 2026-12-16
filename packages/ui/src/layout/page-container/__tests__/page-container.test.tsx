@@ -2,8 +2,6 @@ import { PAGE_GUTTER_CLASSES, PageContainer } from '@cherrystudio/ui/layout';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 let renderer: ReactTestRenderer;
 
 afterEach(() => act(() => renderer.unmount()));

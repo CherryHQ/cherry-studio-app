@@ -96,7 +96,7 @@ const DirectoryRow = memo(function DirectoryRow({
     <Pressable
       accessibilityLabel={rowLabel(number, preview)}
       accessibilityRole="button"
-      className="min-h-11 flex-row items-center gap-2 rounded-xl py-2 pr-2.5 pl-2 active:bg-secondary"
+      className="min-h-11 flex-row items-center gap-2 rounded-xl border-continuous py-2 pr-2.5 pl-2 active:bg-secondary"
       onPress={() => select(targetProgress)}
     >
       <Text

@@ -368,7 +368,7 @@ function ModelPickerDrawerContent({
             onSearchTextChange('');
             setSelectedBadge(null);
           },
-          variant: 'text' as const,
+          variant: 'link' as const,
         }
       : !cloudSubscriptionOnly &&
           onAddProvider &&
@@ -453,9 +453,9 @@ function ModelPickerDrawerContent({
               icon={<ListChecksIcon />}
               onPress={() => multiSelect.onEnabledChange(!multiSelect.enabled)}
               shape="pill"
-              size="field"
+              size="default"
               testID="model-picker-multi-select"
-              variant={multiSelect.enabled ? 'default' : 'tonal'}
+              variant={multiSelect.enabled ? 'default' : 'secondary'}
             >
               <Button.Label numberOfLines={1}>
                 {multiSelect.enabled

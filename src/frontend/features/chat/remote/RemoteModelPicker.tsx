@@ -167,7 +167,7 @@ export function RemoteModelPicker({
                   ? {
                       label: t('modelPicker.clearConditions'),
                       onPress: () => setSearch(''),
-                      variant: 'text',
+                      variant: 'link',
                     }
                   : undefined
               }

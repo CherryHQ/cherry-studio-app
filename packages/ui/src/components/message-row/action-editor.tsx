@@ -54,7 +54,7 @@ function Preview({
 }: Pick<ActionEditorProps, 'counter' | 'pinned' | 'preview'>) {
   return (
     <Sortable.Chrome>
-      <View className="gap-2.5 rounded-2xl border border-border-subtle bg-card p-3.5">
+      <View className="gap-2.5 rounded-2xl border-continuous border border-border-subtle bg-card p-3.5">
         <Inline justify="between">
           <Typography.Description>{preview.title}</Typography.Description>
           <Typography.Description format="numeric">{counter}</Typography.Description>
@@ -186,7 +186,7 @@ function Group({
                           shape="pill"
                           size="xs"
                           testID={`toolbar-manage-${isPinned ? 'unpin' : 'pin'}-${id}`}
-                          variant="tonal"
+                          variant="secondary"
                         />
                       </Sortable.Exclusion>
                       <Icon

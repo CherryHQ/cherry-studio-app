@@ -182,7 +182,7 @@ function SectionItem({
         accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={resolvedAccessibilityState}
-        className={cn(rowClassName, 'active:bg-foreground/5')}
+        className={cn(rowClassName, 'active:bg-secondary')}
         disabled={disabled}
         onAccessibilityAction={onAccessibilityAction}
         onPress={onPress}
@@ -372,6 +372,7 @@ function SectionRoot({
   className,
   contentClassName,
   padded,
+  separators = true,
   footer,
   title,
   variant = 'grouped',
@@ -388,6 +389,7 @@ function SectionRoot({
   const hasLeading = rows.some(hasLeadingContent);
   // Inside a locked group the group's card holds every section, so a section adds only its rows.
   const nested = useIsInLockedGroup();
+  const showSeparators = variant === 'grouped' && separators && !padded;
 
   return (
     <View className={cn(nested ? 'pt-1' : 'gap-1', className)} {...viewProps}>
@@ -402,9 +404,8 @@ function SectionRoot({
             ? 'bg-transparent'
             : variant === 'grouped'
               ? 'overflow-hidden rounded-2xl bg-card'
-              : variant === 'card'
-                ? 'overflow-hidden rounded-2xl bg-card py-1'
-                : 'bg-transparent',
+              : 'bg-transparent',
+          !nested && variant === 'grouped' && !separators && !padded && 'py-1',
           padded && 'p-4',
           contentClassName,
         )}
@@ -415,7 +416,7 @@ function SectionRoot({
 
           return (
             <Fragment key={key}>
-              {variant === 'grouped' && index > 0 ? (
+              {showSeparators && index > 0 ? (
                 <SectionSeparator
                   hidden={pressedIndex === index || pressedIndex === index - 1}
                   inset={hasLeading ? 'leading' : 'content'}
@@ -502,7 +503,7 @@ function Note({ children, caption }: { children: ReactNode; caption?: boolean })
 }
 
 function Callout({ children }: { children: ReactNode }) {
-  return <View className="gap-3 rounded-2xl bg-secondary p-5">{children}</View>;
+  return <View className="gap-3 rounded-2xl border-continuous bg-secondary p-5">{children}</View>;
 }
 
 function LeadingImage({ source }: Pick<ImageProps, 'source'>) {

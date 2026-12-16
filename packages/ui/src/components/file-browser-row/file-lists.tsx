@@ -45,7 +45,7 @@ export function TreeList<T>({
 }
 
 function Separator() {
-  return <View className="h-px bg-border" />;
+  return <View className="h-px bg-border-subtle" />;
 }
 
 export function CollectionList<T>({

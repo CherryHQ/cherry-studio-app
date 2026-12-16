@@ -19,7 +19,7 @@ imports here remain available alongside the dedicated entry points below.
 | Press handlers with an animated style or shared scale value | `useTactilePress`, `useTactilePressScale` |
 | In-place content swap keyed by state | `MorphSlot` |
 | Background taps and excluded targets | `BackgroundPressArea`, `BackgroundPressExclusion` |
-| Tags, removable chips, and selectable chips | `Chip` |
+| Interactive selectable chips (use `Badge` for static tags) | `Chip` |
 | Check or radio selection marks | `SelectionIndicator` |
 | Single selection in cards, custom layouts and compact segmented choices | `RadioGroup` |
 | Native-adapted on/off control | `Switch` |
@@ -155,8 +155,9 @@ imports here remain available alongside the dedicated entry points below.
 | Synchronize a navigation dock, drag coordinates and measured column widths | `useNavigationDockLayout` |
 | Feed live microphone samples to the recording control | `useRecordingLevel` |
 
-Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
-action with an error-colored label and a neutral outline, or `destructive` for a filled action.
+Use `Button` for standard actions (`default`, `secondary`, `ghost`, `link` with optional
+`underline`, or `destructive`). Choose `lg` (defaults to `shape="pill"`) for standalone or primary
+CTAs and `default`/`sm`/`xs`/`inline` (`rounded-xl` by default) for compact and form controls.
 
 `RadioGroup` requires `options` when `value` can be `null` or `undefined`, or when `allowDeselect`
 is enabled. The options define the allowed values and the callback type. Without `options`, supply

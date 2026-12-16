@@ -225,7 +225,7 @@ describe('AgentManagementToolPart', () => {
     expect(root.findAllByProps({ testID: 'agent-tool-chat-button' })).toHaveLength(0);
 
     const editButton = root.findByProps({ testID: 'agent-tool-edit-button' });
-    expect(editButton.props.variant).toBe('outline');
+    expect(editButton.props.variant).toBe('secondary');
     expect(editButton.findByType('ButtonLabel').props.children).toBe('agent.edit.title');
     expect(editButton.findByType('ChevronRightIcon')).toBeDefined();
 

@@ -11,7 +11,6 @@ jest.mock('react-native', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 40, bottom: 20 }),
 }));
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('../../../layout/keyboard-spacer', () => ({}));
 jest.mock('../../../layout/sheet-geometry', () => ({}));
 jest.mock('../../background-press', () => ({}));
