@@ -107,13 +107,24 @@ describe('SearchField', () => {
     });
 
     const group = findGroup(renderer!);
-    expect(group.props.className).toContain(
-      'min-h-11 rounded-full border border-transparent bg-secondary-active shadow-none dark:bg-secondary',
+    expect(group.props.className).toBe(
+      'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary border-border dark:border-transparent',
     );
+    expect(group.props.className).not.toContain('bg-secondary-active');
+    expect(group.props.className).not.toContain('border-border-strong');
 
     const input = renderer!.root.findByType(TextInput);
     act(() => input.props.onFocus?.({ nativeEvent: { target: 1 } } as never));
-    expect(findGroup(renderer!).props.className).toContain('border-border-strong');
+    const focusedClassName = findGroup(renderer!).props.className;
+    expect(focusedClassName).toContain('border-border-strong');
+    expect(focusedClassName).not.toContain('dark:border-transparent');
+    expect(focusedClassName.split(' ')).not.toContain('border-border');
+
+    act(() => input.props.onBlur?.({ nativeEvent: { target: 1 } } as never));
+    const blurredClassName = findGroup(renderer!).props.className;
+    expect(blurredClassName).toBe(
+      'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary border-border dark:border-transparent',
+    );
   });
 
   test('renders in-field trailing accessory beside an inline clear button', () => {

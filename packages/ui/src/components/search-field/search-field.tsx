@@ -18,8 +18,7 @@ import type { SearchFieldProps, SearchFieldVariant } from './search-field.types'
 
 const groupClassNames: Record<SearchFieldVariant, string> = {
   surface: 'min-h-11 rounded-full border border-transparent bg-card shadow-xs',
-  subtle:
-    'min-h-11 rounded-full border border-transparent bg-secondary-active shadow-none dark:bg-secondary',
+  subtle: 'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary',
 };
 
 export function SearchField({
@@ -109,7 +108,11 @@ export function SearchField({
       <View
         className={cn(
           groupClassNames[variant],
-          isFocused ? 'border-border-strong' : variant === 'surface' && 'dark:border-border-subtle',
+          isFocused
+            ? 'border-border-strong'
+            : variant === 'surface'
+              ? 'dark:border-border-subtle'
+              : 'border-border dark:border-transparent',
         )}
       >
         <View
