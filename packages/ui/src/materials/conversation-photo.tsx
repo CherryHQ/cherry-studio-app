@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { createContext, memo, useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
+import { createContext, memo } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
+import { useLiveReducedTransparency } from '../transparency-preferences';
 import { PhotoPosition } from './conversation-photo-position';
 
 export type ConversationPhotoSource = {
@@ -18,26 +19,6 @@ export const ConversationPhotoContext = createContext(false);
 
 // Long replies and session titles sit directly on their canvas.
 const photoOpacity = { draft: 1, reading: 0.25, sidebar: 0.3 };
-
-function useReducedTransparency() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return;
-    let active = true;
-    void AccessibilityInfo.isReduceTransparencyEnabled().then((value) => {
-      if (active) setReduced(value);
-    });
-    const subscription = AccessibilityInfo.addEventListener(
-      'reduceTransparencyChanged',
-      setReduced,
-    );
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-  return reduced;
-}
 
 /** One static, clipped image. Zoom grows its cover rectangle around the saved crop point. */
 export const ConversationPhoto = memo(function ConversationPhoto({
@@ -54,7 +35,7 @@ export const ConversationPhoto = memo(function ConversationPhoto({
   onError?: () => void;
 }) {
   const { x, y, zoom, intensity, uri } = photo;
-  const reduced = useReducedTransparency();
+  const reduced = useLiveReducedTransparency();
   const opacity = intensity * photoOpacity[scene] * (reduced ? 0.32 : 1);
   return (
     <View

@@ -27,7 +27,7 @@ const trayFill = {
   idle: '',
 } as const;
 
-type IosDockTabBarProps<Id extends string> = DockTabs<Id> & {
+type NativeDockTabBarProps<Id extends string> = DockTabs<Id> & {
   foregroundColor: string;
   visible: boolean;
   mutedForegroundColor: string;
@@ -35,7 +35,7 @@ type IosDockTabBarProps<Id extends string> = DockTabs<Id> & {
   rowRef: RefObject<ViewInstance | null>;
 };
 
-function IosDockTabBar<Id extends string>({
+function NativeDockTabBar<Id extends string>({
   value,
   drag,
   foregroundColor,
@@ -46,7 +46,7 @@ function IosDockTabBar<Id extends string>({
   items,
   wrapItem,
   rowRef,
-}: IosDockTabBarProps<Id>) {
+}: NativeDockTabBarProps<Id>) {
   const tabs = useMemo<BottomTabBarItem<Id>[]>(
     () =>
       items.map(({ accessibilityLabel, value, state, renderIcon }) => ({
@@ -166,8 +166,8 @@ export function BottomDock<Id extends string>({
             </Surface>
           </View>
         ) : null}
-        {Platform?.OS === 'ios' ? (
-          <IosDockTabBar
+        {Platform?.OS === 'ios' || Platform?.OS === 'android' ? (
+          <NativeDockTabBar
             {...tabs}
             foregroundColor={foregroundColor}
             visible={visible}

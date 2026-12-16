@@ -1,6 +1,8 @@
+import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import { useCallback, useLayoutEffect, useMemo } from 'react';
-import { I18nManager, Pressable, Text } from 'react-native';
+import { I18nManager, Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -17,8 +19,11 @@ import { haptics } from '../../haptics';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { spring } from '../../motion/tokens';
 import { cn } from '../../utils';
+import { Spinner } from '../loading/spinner';
 
-export type SlideToConfirmProps = {
+export type SlideToConfirmState = 'idle' | 'pending' | 'success' | 'error';
+
+type SlideToConfirmBaseProps = {
   label: string;
   confirmAccessibilityLabel: string;
   onConfirm: () => void;
@@ -26,6 +31,25 @@ export type SlideToConfirmProps = {
   tone?: 'default' | 'destructive';
   testID?: string;
 };
+
+export type SlideToConfirmProps = SlideToConfirmBaseProps &
+  (
+    | {
+        state?: undefined;
+        pendingLabel?: never;
+        successLabel?: never;
+        errorLabel?: never;
+        retryAccessibilityLabel?: never;
+      }
+    | {
+        state: SlideToConfirmState;
+        pendingLabel: string;
+        successLabel: string;
+        errorLabel: string;
+        /** Gesture-free action label used by Screen Readers and Reduced Motion retry buttons. */
+        retryAccessibilityLabel?: string;
+      }
+  );
 
 const CONFIRM_THRESHOLD = 0.8;
 const PAN_SLOP = 8;
@@ -40,7 +64,8 @@ const THUMB_CLASSES =
 
 /**
  * Queues confirmation and haptics once per drag at the first threshold crossing.
- * Vertical movement yields to scrolling.
+ * Supports controlled async `pending | success | error` states: `pending` and `success` lock the
+ * control and require explicit result labels, while `error` keeps slide, tap, and a11y retry active.
  */
 export function SlideToConfirm({
   label,
@@ -48,14 +73,23 @@ export function SlideToConfirm({
   onConfirm,
   disabled = false,
   tone = 'default',
+  state = 'idle',
+  pendingLabel,
+  successLabel,
+  errorLabel,
+  retryAccessibilityLabel,
   testID,
 }: SlideToConfirmProps) {
   const reducedMotion = useLiveReducedMotion({ pendingValue: false });
-  const canSlide = !disabled && !reducedMotion;
+  const isInteractiveState = state === 'idle' || state === 'error';
+  const isIdle = state === 'idle';
+  const canSlide = isInteractiveState && !disabled && !reducedMotion;
+  const isInteractive = isInteractiveState && !disabled;
   const direction = I18nManager.isRTL ? -1 : 1;
   const trackWidth = useSharedValue(0);
   const thumbWidth = useSharedValue(0);
   const position = useSharedValue(0);
+  const isDragging = useSharedValue(false);
   const returningAfterConfirm = useSharedValue(false);
   const drag = useSharedValue({ start: 0, confirmed: false });
   const travel = useDerivedValue(() =>
@@ -63,8 +97,11 @@ export function SlideToConfirm({
   );
 
   useLayoutEffect(() => {
-    if (!canSlide) position.set(0);
-  }, [canSlide, position]);
+    if (!canSlide) {
+      isDragging.set(false);
+      position.set(0);
+    }
+  }, [canSlide, isDragging, position]);
 
   const confirm = useCallback(() => {
     haptics.medium();
@@ -80,6 +117,7 @@ export function SlideToConfirm({
         .onStart(() => {
           'worklet';
           cancelAnimation(position);
+          isDragging.set(true);
           if (returningAfterConfirm.get()) {
             position.set(0);
             returningAfterConfirm.set(false);
@@ -103,6 +141,7 @@ export function SlideToConfirm({
         })
         .onEnd(({ velocityX }, success) => {
           'worklet';
+          isDragging.set(false);
           if (position.get() === 0) return;
           if (drag.get().confirmed) {
             position.set(
@@ -116,45 +155,103 @@ export function SlideToConfirm({
             position.set(withSpring(0, { ...RETURN_SPRING, velocity }));
           }
         }),
-    [canSlide, confirm, direction, drag, position, returningAfterConfirm, travel],
+    [canSlide, confirm, direction, drag, isDragging, position, returningAfterConfirm, travel],
   );
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: direction * clamp(position.get(), 0, travel.get()) }],
   }));
-  const fill = tone === 'destructive' ? 'bg-destructive' : 'bg-primary';
-  const foreground =
-    tone === 'destructive' ? 'text-destructive-foreground' : 'text-primary-foreground';
-  const trackFill = reducedMotion ? fill : 'bg-secondary';
-  const trackText = reducedMotion ? foreground : 'text-foreground';
+  const lensStyle = useAnimatedStyle(() => {
+    const distance = travel.get();
+    const progress = distance > 0 ? clamp(position.get() / distance, 0, 1) : 0;
+    const active = isDragging.get() && progress > 0;
+    return {
+      opacity: active ? 0.35 + progress * 0.45 : 0,
+      transform: [{ scaleX: active ? 1 + Math.min(progress, 0.7) * 0.16 : 1 }],
+    };
+  });
+
+  const isDestructiveVisual = tone === 'destructive' || state === 'error';
+  const fill = isDestructiveVisual ? 'bg-destructive' : 'bg-primary';
+  const foreground = isDestructiveVisual
+    ? 'text-destructive-foreground'
+    : 'text-primary-foreground';
+  const trackFill = reducedMotion && isInteractiveState ? fill : 'bg-secondary';
+  const trackText = reducedMotion && isInteractiveState ? foreground : 'text-foreground';
   const iconStyle = { transform: [{ scaleX: direction }] };
-  const activate = disabled ? undefined : confirm;
+  const activate = isInteractive ? confirm : undefined;
+  const resolvedRetryAccessibilityLabel = retryAccessibilityLabel ?? confirmAccessibilityLabel;
+  const activeLabel =
+    state === 'pending'
+      ? (pendingLabel ?? label)
+      : state === 'success'
+        ? (successLabel ?? label)
+        : state === 'error'
+          ? reducedMotion
+            ? resolvedRetryAccessibilityLabel
+            : (errorLabel ?? label)
+          : reducedMotion
+            ? confirmAccessibilityLabel
+            : label;
+  const resolvedAccessibilityLabel =
+    state === 'pending'
+      ? (pendingLabel ?? confirmAccessibilityLabel)
+      : state === 'success'
+        ? (successLabel ?? confirmAccessibilityLabel)
+        : state === 'error'
+          ? resolvedRetryAccessibilityLabel
+          : confirmAccessibilityLabel;
 
   return (
     <GestureDetector gesture={pan}>
       <Pressable
         accessibilityActions={
-          disabled ? undefined : [{ name: 'activate', label: confirmAccessibilityLabel }]
+          isInteractive ? [{ name: 'activate', label: resolvedAccessibilityLabel }] : undefined
         }
-        accessibilityLabel={confirmAccessibilityLabel}
+        accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole="button"
-        className={cn(TRACK_CLASSES, trackFill, disabled && 'opacity-40')}
-        disabled={disabled}
+        accessibilityState={{ busy: state === 'pending', disabled: !isInteractive }}
+        className={cn(TRACK_CLASSES, trackFill, !isInteractive && 'opacity-70')}
+        disabled={!isInteractive}
         onAccessibilityAction={activate}
         onAccessibilityTap={activate}
         onLayout={({ nativeEvent }) => trackWidth.set(nativeEvent.layout.width)}
-        onPress={reducedMotion ? activate : undefined}
+        onPress={reducedMotion && isInteractive ? activate : undefined}
         testID={testID}
       >
-        <Text className={cn('text-center font-medium', trackText)}>
-          {reducedMotion ? confirmAccessibilityLabel : label}
-        </Text>
-        {!reducedMotion && (
+        {isIdle ? (
+          <Text className={cn('text-center font-medium', trackText)}>{activeLabel}</Text>
+        ) : (
+          <View className="flex-row items-center justify-center gap-2">
+            {state === 'pending' ? (
+              <Spinner size="sm" />
+            ) : state === 'success' ? (
+              <CheckIcon className="size-4 text-foreground" />
+            ) : (
+              <CircleAlertIcon
+                className={cn('size-4', reducedMotion ? foreground : 'text-destructive')}
+              />
+            )}
+            <Text
+              className={cn(
+                'text-center font-medium',
+                state === 'error' && !reducedMotion ? 'text-destructive' : trackText,
+              )}
+            >
+              {activeLabel}
+            </Text>
+          </View>
+        )}
+        {!reducedMotion && isInteractiveState && (
           <Animated.View
             className={cn(THUMB_CLASSES, fill)}
             onLayout={({ nativeEvent }) => thumbWidth.set(nativeEvent.layout.width)}
             pointerEvents="none"
             style={thumbStyle}
           >
+            <Animated.View
+              className="absolute inset-0 rounded-full border border-constant-white/35 bg-constant-white/20"
+              style={lensStyle}
+            />
             <ChevronRightIcon className={cn('size-5', foreground)} style={iconStyle} />
           </Animated.View>
         )}

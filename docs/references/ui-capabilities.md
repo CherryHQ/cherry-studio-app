@@ -11,7 +11,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 
 | Use case | Public exports |
 | --- | --- |
-| Standard action, fixed primary action with a hint, or custom press target | `Button`, `PageAction`, `TactilePressable` |
+| Standard action, stateful action, grouped chrome toolbar, fixed primary action with a hint, or custom press target | `Button`, `ButtonGroup`, `PageAction`, `TactilePressable` |
 | Selectable chip or static tag | `Chip`, `Badge` |
 | Text roles, validation and editable input | `Typography`, `TextField`, `Input`, `NumericInput` |
 | Grouped settings, compact values and protected actions | `Section`, `ValueRow`, `LockedGroup`, `LockedTrigger` |
@@ -22,7 +22,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Sheet, scrolling sheet content, or page form with fixed actions | `BottomSheet`, `SheetContent`, `FormPage` |
 | Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `InfoPopover` |
 | Tap menu, popover or long-press menu | `ActionMenu`, `PopoverMenu`, `ContextMenu` |
-| Keep the subtree mounted while closed or release it | `AnchoredDrawer`, `DisclosureContent` |
+| Keep the subtree mounted while closed, toggle accordion sections, or release closed content | `Accordion`, `AnchoredDrawer`, `DisclosureContent` |
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
 | Known progress, compact completion track or unknown duration | `ProgressBar`, `ProgressTrack`, `Spinner` |
 | Route, drawer, toolbar and peer navigation | `NavigationFrame`, `Drawer`, `Toolbar`, `NavigationDock`, `Tabs` |
@@ -62,7 +62,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Token-backed surface with platform glass fallback | `Surface` |
 | Progressive edge blur, scroll shadow or directional fade | `ProgressiveBlur`, `ScrollShadow`, `EdgeScrim` |
 | Backdrop blur and the Android target wrapping sampled content | `BlurBackdrop`, `BlurTargetView` |
-| System support plus effect API availability, or system support alone | `supportsLiquidGlass`, `isLiquidGlassAvailable` |
+| System support plus effect API availability, live capability hook, or iOS reduce transparency preference | `supportsLiquidGlass`, `isLiquidGlassAvailable`, `useGlassCapabilities`, `useLiveReducedTransparency` |
 | Toolbar edge protection or keyboard-aware conversation edges | `EdgeGuard`, `TranscriptEdges` |
 
 ## Layout

@@ -30,7 +30,9 @@ Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `Prog
 edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
 (`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
 `supportsLiquidGlass()` checks both system and effect API availability.
-`isLiquidGlassAvailable()` exposes the system check alone.
+`isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
+hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
+`false` on platforms without that OS API) and exposes `canUseGlassMaterial`.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
@@ -275,11 +277,20 @@ It keeps the preview outside touch and accessibility handling so opening, select
 actions belong to the row. Callers own file data, translated descriptions, menus and loading.
 
 `BottomTabBar` renders a borderless compact horizontal tab row (`px-6`, `48pt` row height)
-with a centered `76×44pt` neutral capsule selection pill at rest and, on iOS, a GPU-accelerated
-Skia SkSL Liquid Glass loupe during tab switches and horizontal scrubbing. The fixed canvas draws
-only the moving capsule and its shadow margin. It has no idle redraw loop at rest and unmounts
+with a centered `76×44pt` neutral capsule selection pill at rest and a GPU-accelerated Skia SkSL
+loupe (shared across iOS and Android) during tab switches and horizontal scrubbing. The fixed canvas
+draws only the moving capsule and its shadow margin. It has no idle redraw loop at rest and unmounts
 when the bar is hidden, the indicator is suppressed, or Reduced Motion is enabled. Callers own tab
 routes, translated accessibility labels, icons, and optional item gesture wrappers.
+
+`ButtonGroup` arranges sibling actions inside a single continuous `Surface tone="chrome"` capsule
+with localized press highlights (`ButtonGroup.Item`) and `1px` dividers (`ButtonGroup.Separator`).
+
+`Button.Status` morphs in place across `idle`, `pending`, `success`, and `error` states via
+`MorphSlot` and semantic confirmation/error haptics while keeping `Button`'s native tactile contract.
+
+`Accordion` composes `DisclosureContent` and `DisclosureChevron` into controlled or uncontrolled
+single/multiple collapsible sections in either `tiles` or `pills` (collapsed chrome capsule) modes.
 
 `Breadcrumbs` presents a caller-owned path with shared separators, ancestor press targets and
 current-location emphasis. It scrolls to the end as the path changes. Each item has a key, a label

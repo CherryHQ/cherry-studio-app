@@ -6,3 +6,4 @@ export type {
   ButtonSize,
   ButtonVariant,
 } from './button';
+export type { ButtonStatusLabels, ButtonStatusProps, ButtonStatusValue } from './button-status';

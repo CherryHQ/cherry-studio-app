@@ -99,7 +99,7 @@ Before enabling it, verify:
   groups are omitted from public URLs. [MainTabsNavigator](../../src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx)
   renders a hidden keep-alive tab navigator while `FloatingNavDock` shows the bottom navigation
   dock in compact posture. CherryUI `NavigationDock.Bottom` renders its borderless `BottomTabBar`
-  with a transient Liquid Glass switching lens on iOS and a tab strip on Android and Web.
+  with a transient Liquid Glass switching lens on iOS and Android, and a tab strip on Web.
   Wide and foldable postures hide it
   and show `WideNavRail` or `VerticalNavRail`.
 - Opening an unpinned module from More (「更多」) switches keep-alive tabs. The module root returns
