@@ -274,7 +274,8 @@ the results, and the Agent list uses an opaque header to reserve space above it.
 draws the content field. Android's own header search bar exists but arrives
 as a toolbar menu item, pinned right of the screen's actions and styled by the platform rather than
 by CherryUI, so it is deliberately not used. Agent list, model-service list, MCP server list, AI
-usage call details, marketplace browse screens, and provider model pull are all this shape.
+usage call details, marketplace browse screens, provider model pull, and file library search are
+all this shape.
 
 Search that has to leave the screen to find its answer — because results are paginated server-side,
 carry filters, or are not the rows the screen already draws — uses the root `/search` route. It is
@@ -284,7 +285,7 @@ calling business logic; selection resolves only after the route's exit transitio
 route has no navigation header: it owns a bottom query input and close button, with the result list
 above them. It handles safe-area and keyboard insets at that boundary. Empty queries only load
 recent items when the request supplies `loadRecent`; they never trigger a full search. Session
-search, provider model search, and file library full-library search are this shape.
+search and provider model search are this shape.
 
 The two share their matching rules through `frontend/utils/search`, which is keyword-based: a query
 splits on whitespace and every keyword has to appear across an item's searchable fields. They share

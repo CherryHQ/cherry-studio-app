@@ -9,7 +9,7 @@ exporting or sharing conversations as Markdown or stitched long PNG images.
   `testID:more-module-card-files` (or the pinned Files tab); on wide screens tap
   `testID:wide-rail-tab-files` in `testID:wide-nav-rail` (`testID:file-library-list`,
   `testID:file-library-empty`, `testID:file-library-skeleton`, `testID:file-library-browse`,
-  header search button `testID:file-library-search` opening `/search`).
+  in-page search field `testID:file-library-search`).
 - Attaching files in chat: open composer menu (`testID:composer-menu`) -> file picker
   (`testID:file-picker`, `testID:file-picker-list`, `testID:file-picker-upload`,
   `testID:file-picker-create-folder`, `testID:file-picker-add`).

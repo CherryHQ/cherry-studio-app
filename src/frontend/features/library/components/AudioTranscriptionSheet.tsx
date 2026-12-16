@@ -53,7 +53,7 @@ export function AudioTranscriptionSheet({
       const uri = await files.getUri(state.result.entry.id);
       if (!uri) throw new Error('Transcript unavailable');
       onClose();
-      openFileEntry({ entry: state.result.entry, uri });
+      openFileEntry({ entry: state.result.entry, uri }, undefined, { allowOutsideList: true });
     } catch {
       toast.show({ label: t('filePreview.openFailed'), variant: 'danger' });
     }

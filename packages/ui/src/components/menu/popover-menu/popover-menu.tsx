@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
@@ -12,13 +12,18 @@ import {
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import { KeyboardEvents } from 'react-native-keyboard-controller';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import { cn } from '../../../utils';
 import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
-import { type MenuInteractionValue, useMenuInteraction } from '../menu-interaction';
+import {
+  MenuInteraction,
+  type MenuInteractionValue,
+  useMenuInteraction,
+} from '../menu-interaction';
 import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
 import { MenuOverlay } from '../menu-overlay';
 import { MenuRow } from '../menu-row';
@@ -29,6 +34,11 @@ import { useMenuState } from '../use-menu-state';
 
 const POPOVER_MOTION = { closeMotion: popoverCloseMotion, openMotion: popoverOpenMotion } as const;
 const fillStyle = { height: '100%', width: '100%' } as const;
+const INERT_MENU_INTERACTION: MenuInteractionValue = {
+  close: () => {},
+  isOpen: false,
+  shouldUseNativePresses: false,
+};
 
 export type PopoverMenuItem = Readonly<{
   accessibilityValue?: AccessibilityValue;
@@ -167,9 +177,24 @@ function PopoverMenuContent({
 }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
+  const usesNativeLiquidGlass = Platform.OS === 'ios' && supportsLiquidGlass();
   const [panelHeight, setPanelHeight] = useState(0);
+  const [isOverlayShown, setIsOverlayShown] = useState(false);
+  const [presentationKey, setPresentationKey] = useState(0);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setPresentationKey((current) => current + 1);
+    }
+  }
   const isMeasured = panelHeight > 0;
-  const { isVisible, progress } = useMenuMotion(isOpen, isMeasured, POPOVER_MOTION);
+  const isReady = isMeasured && isOverlayShown;
+  const { isVisible, progress } = useMenuMotion(isOpen, isReady, POPOVER_MOTION);
+  if (!isVisible && isOverlayShown) {
+    setIsOverlayShown(false);
+  }
+  const handleOverlayShow = useCallback(() => setIsOverlayShown(true), []);
 
   useEffect(() => {
     if (Platform.OS !== 'android' || !isOpen) return;
@@ -202,17 +227,6 @@ function PopoverMenuContent({
     const nextHeight = Math.ceil(nativeEvent.layout.height);
     setPanelHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
   };
-  const lift = opensAbove ? 6 : -6;
-  const containerStyle = useAnimatedStyle(() => ({
-    opacity: isOpen ? 1 : Math.min(1, Math.max(0, progress.value)),
-  }));
-  const contentStyle = useAnimatedStyle(() => {
-    const value = Math.min(1, Math.max(0, progress.value));
-    return {
-      opacity: value,
-      transform: [{ translateY: lift * (1 - value) }],
-    };
-  });
   const itemGroups = groupPopoverItems(items);
   const menuBody = (
     <ScrollView
@@ -255,52 +269,138 @@ function PopoverMenuContent({
 
   return (
     <MenuOverlay
+      focusReady={isReady}
       isOpen={isOpen}
       isVisible={isVisible}
       onClose={onClose}
       onClosed={onClosed}
+      onShow={handleOverlayShow}
       testID={menuTestID}
     >
-      {isMeasured ? (
-        <Animated.View
-          className="absolute"
-          role="menu"
-          style={[{ height: visibleHeight, left, top, width: menuWidth }, containerStyle]}
-        >
-          <MenuSurface contentStyle={fillStyle} style={fillStyle} tintClassName="bg-popover">
-            <Animated.View
-              accessibilityElementsHidden={!isOpen}
-              importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
-              onLayout={handleLayout}
-              pointerEvents={isOpen ? 'auto' : 'none'}
-              style={[
-                {
-                  maxHeight,
-                  position: 'absolute',
-                  width: menuWidth,
-                  ...(opensAbove ? { bottom: 0 } : { top: 0 }),
-                },
-                contentStyle,
-              ]}
-              testID={menuTestID}
-            >
-              {menuBody}
-            </Animated.View>
-          </MenuSurface>
-        </Animated.View>
-      ) : (
-        <View
-          accessibilityElementsHidden
-          className="absolute opacity-0"
-          importantForAccessibility="no-hide-descendants"
+      {isReady ? (
+        <PopoverMenuPanel
+          anchor={anchor}
+          isOpen={isOpen}
+          left={left}
+          maxHeight={maxHeight}
+          menuTestID={menuTestID}
+          menuWidth={menuWidth}
           onLayout={handleLayout}
-          pointerEvents="none"
-          style={{ left, maxHeight, top, width: menuWidth }}
+          opensAbove={opensAbove}
+          presentationKey={presentationKey}
+          progress={progress}
+          top={top}
+          usesNativeLiquidGlass={usesNativeLiquidGlass}
+          visibleHeight={visibleHeight}
         >
           {menuBody}
-        </View>
-      )}
+        </PopoverMenuPanel>
+      ) : isOpen ? (
+        <MenuInteraction value={INERT_MENU_INTERACTION}>
+          <View
+            accessibilityElementsHidden
+            className="absolute opacity-0"
+            importantForAccessibility="no-hide-descendants"
+            onLayout={handleLayout}
+            pointerEvents="none"
+            style={{ left, maxHeight, top, width: menuWidth }}
+          >
+            {menuBody}
+          </View>
+        </MenuInteraction>
+      ) : null}
     </MenuOverlay>
+  );
+}
+
+function PopoverMenuPanel({
+  anchor,
+  children,
+  isOpen,
+  left,
+  maxHeight,
+  menuTestID,
+  menuWidth,
+  onLayout,
+  opensAbove,
+  presentationKey,
+  progress,
+  top,
+  usesNativeLiquidGlass,
+  visibleHeight,
+}: {
+  anchor: MenuAnchor;
+  children: ReactNode;
+  isOpen: boolean;
+  left: number;
+  maxHeight: number;
+  menuTestID?: string;
+  menuWidth: number;
+  onLayout: (event: LayoutChangeEvent) => void;
+  opensAbove: boolean;
+  presentationKey: number;
+  progress: SharedValue<number>;
+  top: number;
+  usesNativeLiquidGlass: boolean;
+  visibleHeight: number;
+}) {
+  const clampedAnchorX = Math.max(
+    left,
+    Math.min(anchor.pageX + anchor.width / 2, left + menuWidth),
+  );
+  const pivotX = clampedAnchorX - (left + menuWidth / 2);
+  const pivotY = opensAbove ? visibleHeight / 2 : -visibleHeight / 2;
+  const lift = opensAbove ? 8 : -8;
+  const containerStyle = useAnimatedStyle(() => {
+    const value = Math.min(1, Math.max(0, progress.value));
+    const scale = 0.86 + 0.14 * value;
+    const offsetFactor = 1 - scale;
+    return {
+      // UIKit drops UIGlassEffect when an ancestor mounts with low opacity; keep GlassView opaque while opening.
+      opacity: isOpen ? (usesNativeLiquidGlass ? 1 : Math.min(1, value * 3)) : value,
+      transform: [
+        { translateX: pivotX * offsetFactor || 0 },
+        { translateY: pivotY * offsetFactor + lift * (1 - value) || 0 },
+        { scale },
+      ],
+    };
+  });
+  const contentStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, progress.value)),
+  }));
+
+  return (
+    <Animated.View
+      className="absolute"
+      role="menu"
+      style={[{ height: visibleHeight, left, top, width: menuWidth }, containerStyle]}
+    >
+      <MenuSurface
+        contentStyle={fillStyle}
+        key={presentationKey}
+        style={fillStyle}
+        tintClassName="bg-popover"
+      >
+        <Animated.View
+          accessibilityElementsHidden={!isOpen}
+          importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+          onLayout={onLayout}
+          pointerEvents={isOpen ? 'auto' : 'none'}
+          style={[
+            {
+              maxHeight,
+              position: 'absolute',
+              width: menuWidth,
+              ...(opensAbove ? { bottom: 0 } : { top: 0 }),
+            },
+            contentStyle,
+          ]}
+          testID={menuTestID}
+        >
+          {children}
+        </Animated.View>
+      </MenuSurface>
+    </Animated.View>
   );
 }
 
