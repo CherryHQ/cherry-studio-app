@@ -3,7 +3,11 @@ import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
-import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
+import {
+  HEALTH_PERMISSION_SCOPES,
+  type DevicePermissionScope,
+  type SystemPermissionState,
+} from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
@@ -11,6 +15,7 @@ import {
   type PreferenceKeyType,
   type PreferenceSchema,
 } from '@/shared/data/preference';
+import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
@@ -1281,6 +1286,174 @@ describe('createSystemCapabilitySource', () => {
 
     expect(known.value).toMatchObject({ status: 'ok', text: 'a\nb', totalLines: 2 });
     expect(unknown.value).toMatchObject({ status: 'error' });
+  });
+
+  test('exports portable JSON Schemas with object items for every built-in tool', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
+      id: 'folder-1',
+      parentId: null,
+      name: 'Workspace',
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    } as never);
+    const sshProfile: SshTarget = {
+      selectionId: 'selection',
+      profile: {
+        id: 'connection',
+        revision: 'revision',
+        name: 'Router',
+        host: 'router.local',
+        port: 22,
+        username: 'admin',
+        authMethod: 'password',
+        fingerprint: 'SHA256:key',
+        isEnabled: true,
+        remoteDirectory: '/srv/project',
+        aiPermissions: { read: true, writeAndExecute: true },
+      },
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        agentConfiguration: {
+          create: jest.fn(),
+          get: jest.fn(),
+          list: jest.fn(),
+          update: jest.fn(),
+        } as unknown as SystemCapabilityServices['agentConfiguration'],
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { createServer: jest.fn(), updateServer: jest.fn() },
+        },
+        ssh: {
+          isAvailable: () => true,
+          listAgentConnections: async () => [],
+          resolveAgentTarget: async () => sshProfile,
+          executeForAgent: jest.fn(),
+          filesForAgent: jest.fn(),
+          downloadForAgent: jest.fn(),
+          uploadForAgent: jest.fn(),
+        },
+        desktopDispatch: {
+          connections: {
+            list: async () => ({
+              items: [
+                {
+                  id: 'pc',
+                  name: 'Work',
+                  defaultName: 'Desktop',
+                  alias: 'Work',
+                  configuredEndpoints: [],
+                  lastFetchedAt: null,
+                  status: 'paired',
+                  capabilities: ['agent'],
+                },
+              ],
+              total: 1,
+            }),
+            getById: jest.fn(),
+          },
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        },
+      },
+      {
+        ...dependencies({
+          deviceAccess: {
+            'calendar.read': 'granted',
+            'calendar.write': 'granted',
+            ...Object.fromEntries(
+              HEALTH_PERMISSION_SCOPES.map((scope) => [scope, 'granted' as const]),
+            ),
+            'location.read': 'granted',
+            'reminders.read': 'granted',
+            'reminders.write': 'granted',
+          },
+          jsSandbox: { run: jest.fn(), files: true, startBridge: jest.fn() },
+          paintingModel: paintingModel(),
+          voice: {
+            getReadyTranscriptionEngine: async () => 'sensevoice',
+            transcribeAudio: jest.fn(),
+          },
+          webSearchProviders: { fetchUrls: true, searchKeywords: true },
+          workspaceFolderId: 'folder-1',
+        }),
+        platform: 'ios',
+      },
+    );
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      acceptsImages: true,
+      askUser: noAskUser,
+      documentParserMode: 'builtin',
+      model: MODEL,
+      resources: TURN_RESOURCES,
+      workspaceFolderId: 'folder-1',
+      resolveUsageAttribution: () => ({
+        source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
+        messageRef: null,
+      }),
+    });
+
+    const schemaMapKeys = new Set([
+      'properties',
+      'patternProperties',
+      '$defs',
+      'definitions',
+      'dependencies',
+      'dependentSchemas',
+    ]);
+    const subschemaKeys = new Set([
+      'items',
+      'prefixItems',
+      'additionalItems',
+      'unevaluatedItems',
+      'contains',
+      'additionalProperties',
+      'unevaluatedProperties',
+      'propertyNames',
+      'allOf',
+      'anyOf',
+      'oneOf',
+      'not',
+      'if',
+      'then',
+      'else',
+      'contentSchema',
+    ]);
+    const assertPortable = (value: unknown, path: string) => {
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => assertPortable(item, `${path}[${index}]`));
+        return;
+      }
+      if (!value || typeof value !== 'object') return;
+      const node = value as Record<string, unknown>;
+      expect(node).not.toHaveProperty('$schema');
+      expect(node).not.toHaveProperty('prefixItems');
+      if ('items' in node) {
+        expect(typeof node.items).toBe('object');
+        expect(node.items).not.toBeNull();
+        expect(Array.isArray(node.items)).toBe(false);
+      }
+      for (const [key, child] of Object.entries(node)) {
+        if (schemaMapKeys.has(key) && child && typeof child === 'object' && !Array.isArray(child)) {
+          for (const [propKey, propSchema] of Object.entries(child as Record<string, unknown>)) {
+            assertPortable(propSchema, `${path}.${key}.${propKey}`);
+          }
+        } else if (subschemaKeys.has(key)) {
+          assertPortable(child, `${path}.${key}`);
+        }
+      }
+    };
+
+    const actualNames = new Set(tools.map((tool) => tool.providerName));
+    const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
+    expect(actualNames).toEqual(expectedNames);
+    for (const tool of tools) {
+      assertPortable(tool.inputSchema, tool.providerName);
+    }
   });
 });
 

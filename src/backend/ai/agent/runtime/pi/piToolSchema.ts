@@ -167,8 +167,44 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
         return [[key, SUBSCHEMAS.has(key) ? sanitizeSchema(child, flattened.visited) : child]];
       }),
     );
-    return isGemini ? normalizeGeminiSchema(result) : result;
+    const normalized = normalizeTupleArraySchema(result);
+    return isGemini ? normalizeGeminiSchema(normalized) : normalized;
   }
+}
+
+/**
+ * Older persisted sessions and third-party schemas can carry Draft 2020-12 `prefixItems`
+ * with `items: false` or Draft-07 tuple `items: [...]`. Providers such as Moonshot reject
+ * non-object `items`, so collapse tuple schemas into a single object `items` schema.
+ */
+function normalizeTupleArraySchema(schema: Schema): Schema {
+  if (
+    !('prefixItems' in schema) &&
+    !Array.isArray(schema.items) &&
+    typeof schema.items !== 'boolean'
+  ) {
+    return schema;
+  }
+  const tupleCandidates = Array.isArray(schema.prefixItems)
+    ? schema.prefixItems
+    : Array.isArray(schema.items)
+      ? schema.items
+      : [];
+  const existingItems = isSchema(schema.items) ? schema.items : undefined;
+  const { prefixItems: _prefix, additionalItems: _additional, items: _items, ...rest } = schema;
+  if (existingItems) {
+    return { ...rest, items: existingItems };
+  }
+  const unique = new Map<string, Schema>();
+  for (const candidate of tupleCandidates) {
+    if (!isSchema(candidate)) continue;
+    const key = JSON.stringify(candidate);
+    if (!unique.has(key)) unique.set(key, candidate);
+  }
+  const entries = [...unique.values()];
+  const items: Schema =
+    entries.length === 0 ? {} : entries.length === 1 ? entries[0] : { anyOf: entries };
+  return { ...rest, items };
 }
 
 function normalizeObjectRoot(

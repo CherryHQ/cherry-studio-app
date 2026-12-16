@@ -277,3 +277,84 @@ test('reuses only parameters with the same input identity, API and constraints',
       .parameters,
   ).not.toBe(first.parameters);
 });
+
+test('collapses legacy Draft 2020-12 and Draft-07 tuple array schemas into object items', () => {
+  const tool2020: Tool = {
+    name: 'edit_document',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        edits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              anchor: {
+                type: 'object',
+                properties: {
+                  charRange: {
+                    type: 'array',
+                    prefixItems: [
+                      { type: 'integer', minimum: 0 },
+                      { type: 'integer', minimum: 0 },
+                    ],
+                    items: false,
+                    minItems: 2,
+                    maxItems: 2,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const expectedRange = {
+    type: 'array',
+    items: { type: 'integer', minimum: 0 },
+    minItems: 2,
+    maxItems: 2,
+  };
+  const sanitized2020 = sanitize(tool2020, 'openai-completions');
+  expect(
+    (
+      sanitized2020.parameters as {
+        properties: {
+          edits: {
+            items: { properties: { anchor: { properties: { charRange: unknown } } } };
+          };
+        };
+      }
+    ).properties.edits.items.properties.anchor.properties.charRange,
+  ).toEqual(expectedRange);
+
+  const toolDraft07: Tool = {
+    name: 'pair',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        mixed: {
+          type: 'array',
+          items: [{ type: 'string' }, { type: 'integer', exclusiveMinimum: 0 }],
+          additionalItems: false,
+          minItems: 2,
+          maxItems: 2,
+        },
+      },
+    },
+  };
+  expect(sanitize(toolDraft07, 'openai-completions').parameters).toEqual({
+    type: 'object',
+    properties: {
+      mixed: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+        minItems: 2,
+        maxItems: 2,
+      },
+    },
+  });
+});

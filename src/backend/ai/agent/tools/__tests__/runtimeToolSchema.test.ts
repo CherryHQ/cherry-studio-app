@@ -27,6 +27,47 @@ describe('toRuntimeInputSchema', () => {
       additionalProperties: false,
     });
   });
+
+  test('rejects tuple schemas whose JSON Schema uses prefixItems or non-object items', () => {
+    const tupleSchema = z.strictObject({
+      range: z.tuple([z.int().nonnegative(), z.int().nonnegative()]),
+    });
+
+    expect(() => toRuntimeInputSchema(tupleSchema, 'input')).toThrow(
+      /prefixItems|items must be a JSON Schema object/,
+    );
+  });
+
+  test('allows object properties and default payloads containing items or prefixItems', () => {
+    const schema = z.strictObject({
+      items: z.array(z.string()),
+      prefixItems: z.string(),
+      options: z
+        .strictObject({
+          items: z.array(z.string()),
+        })
+        .default({ items: [] }),
+    });
+
+    expect(toRuntimeInputSchema(schema, 'input')).toEqual({
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'string' } },
+        prefixItems: { type: 'string' },
+        options: {
+          type: 'object',
+          properties: {
+            items: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['items'],
+          additionalProperties: false,
+          default: { items: [] },
+        },
+      },
+      required: ['items', 'prefixItems'],
+      additionalProperties: false,
+    });
+  });
 });
 
 test('returns only bounded error paths and constraints for large invalid payloads', () => {
