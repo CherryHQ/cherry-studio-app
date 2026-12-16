@@ -196,7 +196,7 @@ function ButtonGroupItem({
         busy: loading || accessibilityState?.busy || false,
         disabled: isDisabled || undefined,
       }}
-      className={cn('items-center justify-center', config.heightClass, isDisabled && 'opacity-40')}
+      className={cn('items-center justify-center', isDisabled && 'opacity-40')}
       disabled={isDisabled}
       onPress={onPress ? handlePress : undefined}
       onPressIn={handlePressIn}
@@ -206,7 +206,8 @@ function ButtonGroupItem({
     >
       <Animated.View
         className={cn(
-          'relative h-full flex-row items-center justify-center gap-1.5 overflow-hidden',
+          'relative flex-row items-center justify-center gap-1.5 overflow-hidden',
+          config.heightClass,
           innerRadiusClass,
           isIconOnly ? config.iconOnlyPadding : config.labelPadding,
         )}

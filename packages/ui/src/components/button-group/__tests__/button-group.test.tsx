@@ -166,4 +166,31 @@ describe('ButtonGroup', () => {
     });
     expect(onPress).not.toHaveBeenCalled();
   });
+
+  it('applies minimum touch target classes to the inner wrapper without percentage h-full', async () => {
+    await act(async () => {
+      renderer = create(
+        <ButtonGroup>
+          <ButtonGroup.Item testID="sized-btn">Action</ButtonGroup.Item>
+        </ButtonGroup>,
+      );
+    });
+
+    const pressable = renderer!.root.find(
+      (node) =>
+        node.type !== ButtonGroup.Item &&
+        node.props.testID === 'sized-btn' &&
+        typeof node.props.accessibilityRole === 'string',
+    );
+    const contentWrapper = pressable.find(
+      (node) =>
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('overflow-hidden'),
+    );
+    expect(pressable.props.className).not.toContain('min-h-11');
+    expect(contentWrapper.props.className).toContain('min-h-11');
+    expect(contentWrapper.props.className).toContain('min-w-11');
+    expect(contentWrapper.props.className).toContain('android:min-h-12');
+    expect(contentWrapper.props.className).not.toContain('h-full');
+  });
 });
