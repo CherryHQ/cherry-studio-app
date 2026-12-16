@@ -45,6 +45,25 @@ The examples demonstrate editable charts, document structure and cached formulas
 prescribe a theme or run automatically. All file access and generation still use the turn's
 permitted tools. File checks verify package structure. Visual fit needs separate review.
 
+For an eligible standard Agent without a Cherry Office binding, the Host adds a suggestion to
+the four on-demand Office authoring tool descriptions. This keeps the offer ID and copy out of
+the initial prompt and the read and inspection tools. The model judges whether the user is
+creating or substantially redesigning an Office file and should prefer matching personal Skills.
+When the library includes manual-only, disabled or unbound personal packages, the suggestion
+calls for checking their descriptions first. This routing is model guidance. The app enforces consent.
+
+Only a direct `load_skill` request for the offered ID opens the app's localized question.
+This also applies in automatic tool mode. The Host shares the decision across concurrent calls.
+Declining, skipping or giving a custom answer leaves settings unchanged and the regular tools
+available. A later request can offer it again. A disabled binding suppresses the offer. Explicit
+Skill choices, management requests, child tasks, parallel answers and recovery skip suggestions.
+
+On confirmation, the Skills service checks the Agent, absent binding and package revision again
+inside the write transaction. It enables only this Agent's binding and notifies existing readers.
+The Host checks access again before loading the instructions in the same turn. A failed refresh
+leaves the saved binding intact and reports that the current turn cannot use it. Later turns
+use the normal binding and history rules. Users can remove the binding in Agent settings.
+
 ## Ownership And Authority
 
 ```text
@@ -315,17 +334,18 @@ lifecycle operations belong to `Backend.skills`, separate from the ordinary Data
 ## Runtime And History
 
 The Host resolves installed, globally enabled, bound-enabled and currently eligible packages for this
-Agent, reading accepted package snapshots. After a successful conversation install, it may append
-only that installed ID and exact digest from a freshly checked access scope. Consented local
-adaptation may replace an existing entry with its freshly checked current package. A refresh failure preserves the installation but
-reports it unavailable in this turn. Tools cannot name another Agent or revision, and reads are
+Agent, reading accepted package snapshots. After a successful conversation install or confirmed
+Cherry Office binding, it may append only that ID and exact digest from a freshly checked access
+scope. Consented local adaptation may replace an existing entry with its freshly checked current
+package. A refresh failure preserves saved changes and reports the Skill unavailable in this
+turn. Tools cannot name another Agent or revision, and reads are
 limited to paths in the accepted manifest. The model-facing tools are:
 
 | Tool | Contract |
 | --- | --- |
 | `list_installed_skills` | App-wide installed metadata, including globally disabled and unbound Skills; `mode: count` returns only the total; lists default to 20 compact entries with opt-in descriptions and a 12,000-character serialized-value cap; optional name/description search and exact cursor continuation; does not load instructions or expand the turn scope |
 | `list_local_skills` | Unfiltered scoped automatic-invocation metadata, 20 results per page; the model judges task fit from names and complete descriptions; `include_manual` includes manual-only metadata for an explicit inventory request without granting instruction access |
-| `load_skill` | Read a complete entry; emit an attributed receipt and available resource paths; repeat reads recover the body without another budget charge |
+| `load_skill` | Read a complete entry and emit an attributed receipt and resource paths. An offered Cherry Office ID requires explicit confirmation first. Repeat reads recover the body without another budget charge. |
 | `list_skill_files` | List package paths after loading or explicit selection |
 | `read_skill_file` | Read a package-local text line window; binary content is metadata only |
 | `find_skills` | Search CherryIN with skills.sh fallback, or list the Skills behind a supported URL |

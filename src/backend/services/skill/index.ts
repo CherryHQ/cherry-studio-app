@@ -1,4 +1,9 @@
-export { createSkillsModule, type SkillsBackend } from './createSkillsModule';
+export {
+  createSkillsModule,
+  type AgentSkillWorkflow,
+  type OfficeSkillOffer,
+  type SkillsBackend,
+} from './createSkillsModule';
 export { deriveSkillProfile, evaluateSkillLimitations } from './skillCompatibility';
 export { createSkillMarketplace } from './skillMarketplace';
 export { createCherryinSkillClient } from './cherryinSkillClient';

@@ -1,8 +1,11 @@
+import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
 import { SKILL_ACTIVE_MAX_CHARACTERS } from '@/shared/data/types/skill';
+import { APP_LANGUAGES } from '@/shared/utils/languages';
 
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { createExpandingSkillScope } from '../../../host/skillScope';
 import type { RuntimeTool } from '../../../runtime';
+import { officeSkillQuestion } from '../officeSkillQuestion';
 import { createSkillTools } from '../skillTools';
 
 const encoder = new TextEncoder();
@@ -59,6 +62,34 @@ describe('skill tools', () => {
   let tools: RuntimeTool[];
   beforeEach(() => {
     tools = createSkillTools(scope);
+  });
+
+  it.each(APP_LANGUAGES)('offers a valid single choice in $value', ({ value }) => {
+    const { questions } = AgentUserQuestionsSchema.parse(officeSkillQuestion(value));
+    expect(questions).toEqual([
+      expect.objectContaining({
+        id: 'cherry-office',
+        question: expect.stringContaining('Cherry Office'),
+        selection: 'single',
+        options: [
+          expect.objectContaining({ id: 'enable' }),
+          expect.objectContaining({ id: 'continue' }),
+        ],
+      }),
+    ]);
+  });
+
+  it('does not request consent when the current instruction budget is already full', async () => {
+    const askUser = jest.fn();
+    const limited = createSkillTools(scope, {
+      instructionCharacters: SKILL_ACTIVE_MAX_CHARACTERS,
+      office: { id: 'office', language: 'en-US', askUser, enable: jest.fn(), refresh: jest.fn() },
+    });
+    expect(await run(toolNamed(limited, 'load_skill'), { skill_id: 'office' })).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('budget'),
+    });
+    expect(askUser).not.toHaveBeenCalled();
   });
 
   it('lists only model-invocable Skills inside the scope', async () => {

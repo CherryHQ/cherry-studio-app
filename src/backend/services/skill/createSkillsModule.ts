@@ -76,7 +76,19 @@ type CandidateGroup = {
   expiresAt: number;
 };
 
-export type SkillsBackend = SkillsModule & {
+/** Only the Host receives this capability. The offer captures both Agent and revision. */
+export type OfficeSkillOffer = {
+  id: string;
+  contentHash: string;
+  checkLibrary: boolean;
+  enable(signal: AbortSignal): Promise<boolean>;
+};
+
+export type AgentSkillWorkflow = SkillsModule & {
+  getOfficeOffer(agentId: string): Promise<OfficeSkillOffer | null>;
+};
+
+export type SkillsBackend = AgentSkillWorkflow & {
   availability: SkillAvailabilityReader;
   instructionReader: SkillInstructionReader;
   /** Reconcile storage and provision app content before installations or Agent turns. */
@@ -267,6 +279,36 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
   }
 
   const module: SkillsBackend = {
+    async getOfficeOffer(agentId) {
+      const offer = await deps.skills.findOfficeOffer(agentId);
+      if (!offer || !deps.storage.hasRevision(offer)) return null;
+      const { id, contentHash, checkLibrary } = offer;
+      return {
+        id,
+        contentHash,
+        checkLibrary,
+        async enable(signal) {
+          signal.throwIfAborted();
+          const enabled = await deps.db.withWriteTx(async (tx) => {
+            const current = await deps.skills.findOfficeOffer(agentId, tx);
+            if (
+              current?.id !== id ||
+              current.contentHash !== contentHash ||
+              !deps.storage.hasRevision(current)
+            )
+              return false;
+            signal.throwIfAborted();
+            await deps.skills.applyBindingUpdatesTx(tx, agentId, [
+              { skillId: id, isEnabled: true },
+            ]);
+            signal.throwIfAborted();
+            return true;
+          });
+          if (enabled) changes.fire();
+          return enabled;
+        },
+      };
+    },
     availability: {
       read: (skill) => ({
         isPackageMissing: !deps.storage.hasRevision(skill),

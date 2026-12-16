@@ -1,4 +1,16 @@
-import { and, asc, eq, gt, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
@@ -370,6 +382,51 @@ export class AgentGlobalSkillService {
       const binding = bindings.get(row.id);
       return binding ? [{ skill: rowToSkill(row), binding }] : [];
     });
+  }
+
+  /** A suggestion never grants a read. Even a disabled binding is an existing user choice. */
+  async findOfficeOffer(agentId: string, db: Database = this.db) {
+    const otherSkills = db
+      .select({ id: agentGlobalSkillTable.id })
+      .from(agentGlobalSkillTable)
+      .where(
+        and(
+          eq(agentGlobalSkillTable.source, 'marketplace'),
+          or(
+            notInArray(agentGlobalSkillTable.id, enabledBindingSkillIds(agentId)),
+            eq(agentGlobalSkillTable.isEnabled, false),
+            sql`json_extract(${agentGlobalSkillTable.invocation}, '$.modelInvocable') = 0`,
+          ),
+        ),
+      );
+    const [offer] = await db
+      .select({
+        id: agentGlobalSkillTable.id,
+        folderName: agentGlobalSkillTable.folderName,
+        contentHash: agentGlobalSkillTable.contentHash,
+        managedRemoteId: agentTable.managedRemoteId,
+        checkLibrary: exists(otherSkills).mapWith(Boolean),
+      })
+      .from(agentGlobalSkillTable)
+      .innerJoin(agentTable, eq(agentTable.id, agentId))
+      .leftJoin(
+        agentSkillTable,
+        and(
+          eq(agentSkillTable.agentId, agentId),
+          eq(agentSkillTable.skillId, agentGlobalSkillTable.id),
+        ),
+      )
+      .where(
+        and(
+          currentBuiltIn(),
+          eq(agentGlobalSkillTable.isEnabled, true),
+          isNull(agentSkillTable.skillId),
+          isNull(agentTable.deletedAt),
+          eq(agentTable.mode, 'standard'),
+        ),
+      )
+      .limit(1);
+    return offer && agentRowPolicy(offer).canBind ? offer : null;
   }
 
   /** Only app updates can replace a bundled revision. Keep local ids, switches and bindings. */

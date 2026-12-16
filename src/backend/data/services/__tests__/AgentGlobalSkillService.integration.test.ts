@@ -153,6 +153,36 @@ describe('AgentGlobalSkillService', () => {
     expect((await service.listBindings(agent.id)).items[0].isEnabled).toBe(false);
   });
 
+  it('only offers the unbound app package to a writable Agent, and flags other library choices', async () => {
+    const a = await agentService.create({ name: 'A' });
+    const b = await agentService.create({ name: 'B' });
+    expect(await service.findOfficeOffer(a.id)).toBeNull();
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, record('cherry-office')));
+    const offered = (await service.findOfficeOffer(a.id))!;
+    expect(offered).toMatchObject({ folderName: 'cherry-office', checkLibrary: false });
+    const personal = await install(record('quarterly-decks'), [a.id]);
+    expect((await service.findOfficeOffer(a.id))?.checkLibrary).toBe(false);
+    expect((await service.findOfficeOffer(b.id))?.checkLibrary).toBe(true);
+    const manual = await install(
+      {
+        ...record('manual-reports'),
+        invocation: { modelInvocable: false, userInvocable: true },
+      },
+      [a.id],
+    );
+    expect((await service.findOfficeOffer(a.id))?.checkLibrary).toBe(true);
+    await service.replaceBindings(a.id, { updates: [{ skillId: offered.id, isEnabled: false }] });
+    expect(await service.findOfficeOffer(a.id)).toBeNull();
+    expect((await service.listUsableForAgent(a.id)).map(({ skill }) => skill.id).sort()).toEqual(
+      [personal.id, manual.id].sort(),
+    );
+    sqlite.prepare('UPDATE agent_global_skill SET is_enabled = 0 WHERE id = ?').run(offered.id);
+    expect(await service.findOfficeOffer(b.id)).toBeNull();
+    sqlite.prepare('UPDATE agent_global_skill SET is_enabled = 1 WHERE id = ?').run(offered.id);
+    sqlite.prepare("UPDATE agent SET managed_remote_id = '7' WHERE id = ?").run(b.id);
+    expect(await service.findOfficeOffer(b.id)).toBeNull();
+  });
+
   it('keeps legacy built-in packages outside user library, binding, and runtime scopes', async () => {
     const agent = await agentService.create({ name: 'Writer' });
     const internal = await install(

@@ -8,6 +8,7 @@ import type {
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
@@ -60,7 +61,6 @@ import {
   type QuoteAuthor,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
@@ -344,9 +344,9 @@ export class DurableAgentHost implements AgentProtocol {
   /** Cancelling is published before Pi updates its stored running turn. */
   private readonly screenSuppressedRequests = new Set<string>();
 
-  private skillWorkflow: SkillsModule | undefined;
+  private skillWorkflow: AgentSkillWorkflow | undefined;
 
-  configureSkills(workflow: SkillsModule): void {
+  configureSkills(workflow: AgentSkillWorkflow): void {
     this.skillWorkflow = workflow;
   }
 

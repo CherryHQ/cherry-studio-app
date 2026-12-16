@@ -1,7 +1,11 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import {
+  OFFICE_AUTHORING_TOOL_NAMES,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 
 import type { RuntimeTool } from '../runtime';
 import { EDIT_FILE_TOOL_NAME } from '../tools/editFileTool';
@@ -34,15 +38,12 @@ You operate inside Cherry Studio Mobile. Runtime and application capability rule
 
 const CITABLE_WEB_TOOL_NAMES = new Set([WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME]);
 const OFFICE_TOOL_NAMES = new Set([
-  'create_document',
-  'create_workbook',
-  'create_presentation',
+  ...OFFICE_AUTHORING_TOOL_NAMES,
   'inspect_office_file',
   'read_office_content',
   'edit_document',
   'edit_workbook',
   'edit_presentation',
-  'run_office_script',
 ]);
 const MANAGED_FILE_TOOL_NAMES = new Set([
   WRITE_FILE_TOOL_NAME,

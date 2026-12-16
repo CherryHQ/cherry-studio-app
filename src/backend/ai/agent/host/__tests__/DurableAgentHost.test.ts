@@ -9,6 +9,7 @@ import {
 } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import {
   AgentEventSchema,
   AgentProtocolError,
@@ -19,7 +20,6 @@ import {
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { BackupError } from '@/shared/contracts/backup';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
@@ -2025,6 +2025,89 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
+  test('Cherry Office waits for the owning turn to confirm before delivering instructions', async () => {
+    const id = uuidv4();
+    const office = {
+      id,
+      name: 'cherry-office',
+      folderName: 'cherry-office',
+      description: 'Office files',
+      contentHash: 'directory-sha256:abc',
+      files: ['SKILL.md'],
+      invocation: { modelInvocable: true, userInvocable: true },
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const enable = jest.fn(async () => true);
+    const state = fixture({
+      tools: {
+        getTools: async () => [
+          {
+            ref: { source: 'builtin', capabilityId: 'run_office_script' },
+            providerName: 'run_office_script',
+            displayName: 'Office',
+            description: 'Create a deck.',
+            deferred: true,
+            inputSchema: { type: 'object' },
+            approval: 'auto',
+            execute: async () => ({ value: null, artifacts: [] }),
+          },
+        ],
+      },
+      skills: {
+        resolve: async () => ({
+          entries: enable.mock.calls.length ? [office] : [],
+          readInstructions: async () => 'Create editable slides.',
+          readFile: async () => null,
+        }),
+      },
+    });
+    state.host.configureSkills({
+      getOfficeOffer: async () => ({
+        id,
+        contentHash: office.contentHash,
+        checkLibrary: false,
+        enable,
+      }),
+    } as unknown as AgentSkillWorkflow);
+    await state.host.initialize();
+    try {
+      await state.host.startSession({
+        sessionId: state.sessionId,
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Create a deck for the board.' }],
+      });
+      const [turn] = state.copies.get(state.sessionId)!.turns;
+      const signal = new AbortController().signal;
+      const load = await state
+        .execution()!
+        .resolveTool(turn.identity, { source: 'builtin', capabilityId: 'load_skill' }, signal);
+      const request = { turnId: turn.identity.turnId, toolCallId: 'load-office' };
+      const response = load.execute({ ...request, input: { skill_id: id }, signal });
+      await settle();
+      expect(enable).not.toHaveBeenCalled();
+      await state.host.respondQuestion({
+        sessionId: state.sessionId,
+        ...request,
+        answer: {
+          answers: [
+            {
+              questionId: 'cherry-office',
+              selectedOptionIds: ['enable'],
+              text: '',
+              skipped: false,
+            },
+          ],
+        },
+      });
+      expect((await response).instructions?.text).toContain('Create editable slides.');
+      expect(enable).toHaveBeenCalledTimes(1);
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('a follow-up can queue during a skill load and use the skill once the turn settles', async () => {
     const skill = {
       id: uuidv4(),
@@ -2391,7 +2474,7 @@ describe('durable tool diagnostics', () => {
       'rejects an explicit $change change before submitting or configuring Pi',
       async ({ input }) => {
         const f = fixture({ skills: { resolve: jest.fn() } });
-        f.host.configureSkills({ create: jest.fn() } as unknown as SkillsModule);
+        f.host.configureSkills({ create: jest.fn() } as unknown as AgentSkillWorkflow);
         await f.reserve('running');
         const configure = jest.spyOn(f.conversations, 'configure');
         const reserve = jest.spyOn(f.store, 'reserveSubmission');

@@ -10,23 +10,26 @@
 
 import * as z from 'zod';
 
-import { decodeUtf8 } from '@/backend/services/skill';
+import { decodeUtf8, type OfficeSkillOffer } from '@/backend/services/skill';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   SKILL_INSTRUCTIONS_MAX_CHARACTERS,
   skillContentHashHex,
 } from '@/shared/data/types/skill';
+import type { AppLanguage } from '@/shared/utils/languages';
 
 import { skillInstructionSection } from '../../host/skillInstructions';
 import type { SkillTurnEntry, SkillTurnScope } from '../../host/skillScope';
-import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
+import type { RuntimeTool, RuntimeToolCall, RuntimeToolResult } from '../../runtime';
+import type { AskUserQuestion } from '../askUserQuestionTool';
 import {
   lineWindow,
   READ_FILE_DEFAULT_LINE_LIMIT,
   READ_FILE_MAX_LINE_LIMIT,
 } from '../readFileTool';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
+import { officeSkillQuestion } from './officeSkillQuestion';
 import { createSkillAdaptationTool, type SkillAdaptationToolOptions } from './skillAdaptationTool';
 
 export const LIST_LOCAL_SKILLS_TOOL_NAME = 'list_local_skills';
@@ -55,7 +58,9 @@ const skillIdSchema = z
   .string()
   .min(1)
   .describe('skill_id from the Skills catalog or list_local_skills.');
-const loadInputSchema = z.strictObject({ skill_id: skillIdSchema });
+const loadInputSchema = z.strictObject({
+  skill_id: skillIdSchema.describe('Skill ID from the Agent catalog or a built-in tool offer.'),
+});
 const listFilesInputSchema = z.strictObject({
   skill_id: skillIdSchema,
   prefix: z
@@ -80,6 +85,12 @@ const readFileInputSchema = z.strictObject({
     .describe(`Maximum lines to return. Defaults to ${READ_FILE_DEFAULT_LINE_LIMIT}.`),
 });
 
+type OfficeConsent = Pick<OfficeSkillOffer, 'id' | 'enable'> & {
+  askUser: AskUserQuestion;
+  language: AppLanguage;
+  refresh(signal: AbortSignal): Promise<boolean>;
+};
+
 export function createSkillTools(
   scope: SkillTurnScope,
   options: {
@@ -89,6 +100,7 @@ export function createSkillTools(
     instructionCharacters?: number;
     instructionLengths?: ReadonlyMap<string, number>;
     adaptation?: SkillAdaptationToolOptions;
+    office?: OfficeConsent;
   } = {},
 ): RuntimeTool[] {
   const loaded = new Set(options.loadedSkillIds);
@@ -96,6 +108,51 @@ export function createSkillTools(
   let instructionCharacters = options.instructionCharacters ?? 0;
   const lengths = new Map(options.instructionLengths);
   const loading = new Map<string, Promise<RuntimeToolResult>>();
+  const { office } = options;
+  let decision: Promise<RuntimeToolResult | null> | undefined;
+
+  // Keep the offer outside the readable scope until a real answer and a fresh binding agree.
+  async function confirmOffice(
+    offer: OfficeConsent,
+    call: RuntimeToolCall,
+  ): Promise<RuntimeToolResult | null> {
+    if (
+      loaded.size >= SKILL_ACTIVE_MAX_ENTRIES ||
+      instructionCharacters >= SKILL_ACTIVE_MAX_CHARACTERS
+    )
+      return invalid(
+        'The active Skill instruction budget is full. Continue with the already loaded Skills.',
+      );
+    const { answers } = await offer.askUser(officeSkillQuestion(offer.language), call);
+    call.signal.throwIfAborted();
+    const [answer] = answers;
+    if (
+      answers.length !== 1 ||
+      answer.questionId !== 'cherry-office' ||
+      answer.skipped ||
+      answer.text.trim() ||
+      answer.selectedOptionIds.length !== 1 ||
+      answer.selectedOptionIds[0] !== 'enable'
+    )
+      return {
+        value: {
+          status: 'skipped',
+          answers,
+          next: 'Continue this request with the available Office tools. Do not ask again or change Skill settings.',
+        },
+        artifacts: [],
+      };
+    if (!(await offer.enable(call.signal)))
+      return invalid('Skill settings changed. Continue with the available Office tools.');
+    try {
+      if (await offer.refresh(call.signal)) return null;
+    } catch {
+      call.signal.throwIfAborted();
+    }
+    return invalid(
+      'Cherry Office was enabled but could not load this turn. Continue with the available Office tools.',
+    );
+  }
 
   function canReplace(id: string, length: number) {
     return (
@@ -160,9 +217,19 @@ export function createSkillTools(
         'Load a matching Skill’s full SKILL.md into system context; the reply is a receipt with resource paths. Call directly with skill_id, without tool search or filesystem paths. Follow the loaded workflow. Already active or explicitly selected instructions need no reload; repeat only to recover missing instructions, at no extra active-instruction budget. Grants no tools or permissions.',
       inputSchema: toRuntimeInputSchema(loadInputSchema),
       approval: 'auto',
-      async execute({ input, signal }) {
+      async execute(call) {
+        const { input, signal } = call;
         const parsed = loadInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
+        if (
+          office &&
+          parsed.data.skill_id === office.id &&
+          !scope.entries.some(({ id }) => id === office.id)
+        ) {
+          signal.throwIfAborted();
+          const result = await (decision ??= confirmOffice(office, call));
+          if (result) return result;
+        }
         const entry = resolve(parsed.data.skill_id);
         if (!('id' in entry)) return entry;
         signal.throwIfAborted();

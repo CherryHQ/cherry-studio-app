@@ -4,7 +4,8 @@
  * The scope is the intersection the design defines: installed accepted
  * packages ∩ globally enabled ∩ this Agent's enabled bindings. App
  * limitations never prevent reading instructions. Reads use an accepted package
- * snapshot; installation can append an entry and consented adaptation can replace it.
+ * snapshot. Installation or a confirmed binding can append an entry and
+ * consented adaptation can replace it.
  * It is the only thing the Skill tools can read.
  */
 
@@ -131,7 +132,7 @@ export function createSkillScopeSource(deps: SkillScopeSourceDependencies): Skil
   };
 }
 
-/** Only installation may append entries; consented adaptation may replace an existing entry. */
+/** Installations and confirmed bindings append a checked revision. Adaptation replaces one. */
 export function createExpandingSkillScope(initial: SkillTurnScope) {
   const entries = new Map(initial.entries.map((entry) => [entry.id, entry]));
   const readers = new Map(initial.entries.map((entry) => [entry.id, initial]));

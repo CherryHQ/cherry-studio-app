@@ -10,6 +10,7 @@
 
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import type { AgentSkillWorkflow, OfficeSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
   type AgentErrorView,
@@ -21,11 +22,15 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import {
+  OFFICE_AUTHORING_TOOL_NAMES,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
+  BUILT_IN_OFFICE_SKILL_NAME,
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
@@ -52,6 +57,7 @@ import type {
 import type {
   AgentSessionStore,
   StoredRuntimeTurnContext,
+  SubagentStore,
 } from '../sessionStore/AgentSessionStore';
 import { ASK_USER_QUESTION_TOOL_NAME, type AskUserQuestion } from '../tools/askUserQuestionTool';
 import type { SystemCapabilitySource } from '../tools/builtInToolSource';
@@ -109,7 +115,7 @@ export type TurnPreparationDependencies = {
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
-  skillWorkflow?: SkillsModule;
+  skillWorkflow?: AgentSkillWorkflow;
   store: Pick<
     AgentSessionStore,
     | 'getLatestContextCheckpoint'
@@ -118,7 +124,9 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>>;
+    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>> & {
+      subagents?: Pick<SubagentStore, 'parentId'>;
+    };
   inheritedTask?(id: string): { fork: boolean; parentId: string; originId: string } | undefined;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
@@ -824,6 +832,16 @@ export async function prepareResolvedTurn(
   }
   if (canUseSkills) {
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
+    const office =
+      !scope.recovering &&
+      !parsed.skillAction &&
+      !skills.selected.length &&
+      skills !== EMPTY_TURN_SKILL_PLAN &&
+      !skills.scope.entries.some(({ name }) => name === BUILT_IN_OFFICE_SKILL_NAME) &&
+      systemTools.some(canSuggestOfficeSkill)
+        ? await resolveOfficeOffer(dependencies, agent.id, parsed.sessionId, signal)
+        : null;
+    if (office) systemTools = withOfficeSkillOffer(systemTools, office);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -833,6 +851,8 @@ export async function prepareResolvedTurn(
     };
     if (skills.scope.entries.length > 0 || dependencies.skillWorkflow) {
       const loaded = [...skills.selected, ...(skills.active?.values() ?? [])];
+      const source = dependencies.skills;
+      const language = dependencies.appLanguage?.() ?? 'en-US';
       skillTools = createSkillTools(skills.scope, {
         loadedSkillIds: loaded.map(({ entry }) => entry.id),
         explicitSkillIds: [
@@ -851,15 +871,29 @@ export async function prepareResolvedTurn(
         instructionLengths: new Map(
           loaded.map(({ entry, instructions }) => [entry.id, [...instructions].length]),
         ),
-        ...(dependencies.skillWorkflow && dependencies.skills
+        ...(office && source
+          ? {
+              office: {
+                id: office.id,
+                enable: office.enable,
+                language,
+                askUser: dependencies.askUser,
+                async refresh(signal) {
+                  const fresh = await source.resolve({ agentId: agent.id, signal });
+                  return expanding.include(fresh, office.id, office.contentHash);
+                },
+              },
+            }
+          : {}),
+        ...(dependencies.skillWorkflow && source
           ? {
               adaptation: {
                 workflow: dependencies.skillWorkflow,
-                source: dependencies.skills,
+                source,
                 context: { agentId: agent.id },
                 tools: [...systemTools, ...configuredTools],
                 askUser: dependencies.askUser,
-                language: dependencies.appLanguage?.() ?? 'en-US',
+                language,
                 replace: expanding.replace,
               },
             }
@@ -1189,6 +1223,45 @@ function buildTurnUserParts(
       };
   }
   return userParts;
+}
+
+function canSuggestOfficeSkill(tool: RuntimeTool) {
+  return (
+    tool.ref.source === 'builtin' &&
+    tool.deferred &&
+    tool.approval !== 'deny' &&
+    OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId)
+  );
+}
+
+// Keep suggestions off the initial prompt and the always-visible Skill readers.
+function withOfficeSkillOffer(tools: readonly RuntimeTool[], offer: OfficeSkillOffer) {
+  const guidance = `For creation or substantial redesign, prefer matching personal Skills.${offer.checkLibrary ? ' Check list_installed_skills with include_descriptions for matches first. Respect manual, disabled and unbound choices.' : ''} If none fits, call load_skill with skill_id "${offer.id}" before drafting to ask about enabling Cherry Office for this Agent. Skip reads, small edits and declined offers.`;
+  return tools.map((tool) =>
+    canSuggestOfficeSkill(tool)
+      ? { ...tool, description: `${tool.description} ${guidance}` }
+      : tool,
+  );
+}
+
+async function resolveOfficeOffer(
+  deps: TurnPreparationDependencies,
+  agentId: string,
+  sessionId: string,
+  signal: AbortSignal,
+) {
+  if (!deps.skillWorkflow || deps.inheritedTask?.(sessionId)) return null;
+  try {
+    const offer = await raceAbort(deps.skillWorkflow.getOfficeOffer(agentId), signal);
+    if (!offer) return null;
+    if (deps.store.subagents && (await raceAbort(deps.store.subagents.parentId(sessionId), signal)))
+      return null;
+    return offer;
+  } catch (error) {
+    signal.throwIfAborted();
+    logger.warn('Skipping the optional Office Skill suggestion', error as Error);
+    return null;
+  }
 }
 
 /**

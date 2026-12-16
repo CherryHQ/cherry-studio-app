@@ -27,6 +27,7 @@ import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
+import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
 import type { SkillTurnScope } from '../skillScope';
 import {
@@ -463,6 +464,7 @@ describe('turn preparation', () => {
       harness.dependencies.skillWorkflow = {
         search: unavailable,
         searchSkillsSh: unavailable,
+        getOfficeOffer: unavailable,
         listCherryin: unavailable,
         getCherryin: unavailable,
         popular: unavailable,
@@ -1453,6 +1455,233 @@ describe('Skill turn preparation', () => {
     readInstructions: async () => 'Use a concise outline.',
     readFile: async () => null,
   };
+
+  function officeHarness(choice = 'enable', text = '', skipped = false) {
+    const harness = createHarness();
+    const id = '00000000-0000-4000-8000-000000000321';
+    const office = {
+      ...scope.entries[0],
+      id,
+      name: 'cherry-office',
+      folderName: 'cherry-office',
+      files: ['SKILL.md', 'references/presentation.md'],
+    };
+    const enabled = jest.fn(async () => true);
+    const getOfficeOffer = jest.fn(async () => ({
+      id,
+      contentHash: office.contentHash,
+      checkLibrary: true,
+      enable: enabled,
+    }));
+    const ask = jest.fn(async () => ({
+      answers: [
+        { questionId: 'cherry-office', selectedOptionIds: skipped ? [] : [choice], text, skipped },
+      ],
+    }));
+    harness.dependencies.askUser = ask;
+    harness.dependencies.appLanguage = () => 'zh-CN';
+    harness.dependencies.skillWorkflow = { getOfficeOffer } as unknown as NonNullable<
+      typeof harness.dependencies.skillWorkflow
+    >;
+    harness.dependencies.skills = {
+      resolve: async () =>
+        !enabled.mock.calls.length
+          ? scope
+          : {
+              entries: [office, ...scope.entries],
+              readInstructions: async () => 'Design an editable deck.',
+              readFile: async () => new TextEncoder().encode('Chart example'),
+            },
+    };
+    harness.getSystemTools.mockResolvedValue(
+      [
+        'run_office_script',
+        'create_presentation',
+        'create_document',
+        'create_workbook',
+        'read_office_content',
+        'inspect_office_file',
+        'edit_document',
+      ].map((name) => ({ ...tool(name, 'auto'), deferred: true })),
+    );
+    const signal = new AbortController().signal;
+    const call = { turnId: 'turn', toolCallId: 'read', signal, input: { skill_id: id } };
+    const prepare = () => prepareTurn(harness.dependencies, textInput(), signal);
+    return { ...harness, ask, enabled, id, getOfficeOffer, call, prepare };
+  }
+
+  test('only deferred Office authoring tools advertise the offer, outside the initial prompt', async () => {
+    const h = officeHarness();
+    const plan = await h.prepare();
+    const advertising = plan.tools.filter((tool) => tool.description.includes(h.id));
+    expect(advertising.map((tool) => tool.providerName)).toEqual([
+      'run_office_script',
+      'create_presentation',
+      'create_document',
+      'create_workbook',
+    ]);
+    for (const tool of advertising) {
+      expect(tool.deferred).toBe(true);
+      expect(tool.description).toContain('list_installed_skills');
+      expect(tool.description).toContain(tool.providerName + ' description');
+    }
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: plan.tools,
+      skills: plan.skills,
+    });
+    expect(prompt).not.toContain(h.id);
+    expect(prompt).not.toContain('Cherry Office');
+  });
+
+  test('a confirmed offer binds only this Agent, adds a normal receipt and opens resources in this turn', async () => {
+    const h = officeHarness();
+    const plan = await h.prepare();
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect(h.getOfficeOffer).toHaveBeenCalledWith(AGENT_ID);
+    expect(h.ask).not.toHaveBeenCalled();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+    const read = plan.tools.find((tool) => tool.providerName === 'read_skill_file')!;
+    const resource = { ...h.call, input: { ...h.call.input, path: 'references/presentation.md' } };
+    expect((await read.execute(resource)).value).toMatchObject({ status: 'error' });
+    const [result] = await Promise.all([load.execute(h.call), load.execute(h.call)]);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questions: [
+          expect.objectContaining({
+            id: 'cherry-office',
+            question: expect.stringContaining('启用'),
+          }),
+        ],
+      }),
+      expect.objectContaining({ turnId: 'turn' }),
+    );
+    expect(h.enabled).toHaveBeenCalledTimes(1);
+    expect(result.instructions?.text).toContain('Design an editable deck.');
+    expect(result.value).toMatchObject({
+      activation: { skillId: h.id, origin: 'automatic', contentHash: 'accepted' },
+    });
+    expect((await read.execute(resource)).value).toMatchObject({
+      status: 'ok',
+      text: 'Chart example',
+    });
+    expect(plan.skills.scope.entries).toHaveLength(2);
+    await load.execute(h.call);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['continue', '', false],
+    ['enable', 'only once', false],
+    ['enable', '', true],
+  ] as const)(
+    'continues without binding on an unconfirmed answer (%s, %s, %s)',
+    async (choice, text, skipped) => {
+      const h = officeHarness(choice, text, skipped);
+      const plan = await h.prepare();
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      for (let n = 0; n < 2; n++) {
+        const result = await load.execute(h.call);
+        expect(result.value).toMatchObject({ status: 'skipped' });
+        expect(result.instructions).toBeUndefined();
+      }
+      expect(h.ask).toHaveBeenCalledTimes(1);
+      expect(h.enabled).not.toHaveBeenCalled();
+      expect(plan.skills.scope.entries).toEqual(scope.entries);
+    },
+  );
+
+  test.each([
+    'disabled tool',
+    'explicit',
+    'live child',
+    'stored child',
+    'recovery',
+    'missing library',
+  ] as const)('does not offer or bind Cherry Office on an ineligible turn (%s)', async (reason) => {
+    const h = officeHarness();
+    if (reason === 'disabled tool')
+      h.getSystemTools.mockResolvedValue([
+        { ...tool('run_office_script', 'deny'), deferred: true },
+      ]);
+    if (reason === 'live child')
+      h.dependencies.inheritedTask = () => ({
+        fork: false,
+        parentId: 'parent',
+        originId: 'original',
+      });
+    if (reason === 'stored child')
+      h.dependencies.store = {
+        ...h.dependencies.store,
+        subagents: { parentId: async () => 'parent' },
+      };
+    if (reason === 'missing library')
+      h.getOfficeOffer.mockRejectedValueOnce(new Error('unavailable'));
+    const plan = await prepareDurableTurn(
+      h.dependencies,
+      {
+        ...textInput(),
+        ...(reason === 'explicit' ? { skillIds: [skillId] } : {}),
+      },
+      [],
+      h.call.signal,
+      { recovering: reason === 'recovery' },
+    );
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect(plan.tools.some((tool) => tool.description.includes(h.id))).toBe(false);
+    expect((await load.execute(h.call)).value).toMatchObject({ status: 'error' });
+    expect(h.ask).not.toHaveBeenCalled();
+    expect(h.enabled).not.toHaveBeenCalled();
+  });
+
+  test('does not save an answer after the user cancels the turn', async () => {
+    const h = officeHarness();
+    const controller = new AbortController();
+    h.ask.mockImplementationOnce(async () => {
+      controller.abort();
+      return {
+        answers: [
+          { questionId: 'cherry-office', selectedOptionIds: ['enable'], text: '', skipped: false },
+        ],
+      };
+    });
+    const plan = await h.prepare();
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    await expect(load.execute({ ...h.call, signal: controller.signal })).rejects.toThrow();
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.enabled).not.toHaveBeenCalled();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+  });
+
+  test('keeps a stale offer outside the turn even after an affirmative answer', async () => {
+    const h = officeHarness();
+    h.enabled.mockResolvedValue(false);
+    const plan = await h.prepare();
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    const stale = await load.execute(h.call);
+    expect(stale.value).toMatchObject({ status: 'error' });
+    expect(stale.instructions).toBeUndefined();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+  });
+
+  test('does not expose more than the accepted revision on a refresh after consent', async () => {
+    const h = officeHarness();
+    const plan = await h.prepare();
+    h.dependencies.skills!.resolve = async () => ({
+      ...scope,
+      entries: [{ ...scope.entries[0], id: h.id, contentHash: 'different' }],
+    });
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    const result = await load.execute(h.call);
+    expect(result.value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('was enabled'),
+    });
+    expect(result.instructions).toBeUndefined();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+  });
 
   test('enabled Skills expose metadata without eagerly reading entry instructions', async () => {
     const harness = createHarness();
