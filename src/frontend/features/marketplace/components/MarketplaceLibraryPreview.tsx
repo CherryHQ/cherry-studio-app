@@ -1,13 +1,11 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { ContentState } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
-import { AgentAvatar } from '@/frontend/components/Avatar';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
-import { useAgentsApi } from '@/frontend/hooks/agent';
 import { useSkillsApi } from '@/frontend/hooks/skill';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -23,119 +21,57 @@ export function MarketplaceSkillLibraryPreview() {
     sessionId?: string | string[];
   }>();
   const library = useSkillsApi({ scope: 'library', limit: PREVIEW_SIZE });
+  const title = t('skills.library');
 
   return (
-    <LibraryPreview
-      copy={{
-        empty: t('skills.installedEmpty'),
-        failed: t('skills.loadFailed'),
-        loading: t('skills.loading'),
-      }}
-      items={library.skills.slice(0, PREVIEW_SIZE).map((skill) => (
-        <LibraryItem
-          key={skill.id}
-          name={skill.name}
-          onPress={() =>
-            router.push({ pathname: '/skills/[skillId]', params: { skillId: skill.id } })
-          }
-          testID={`marketplace-installed-skill-${skill.id}`}
-        >
-          <MarketplaceIcon kind="skill" />
-        </LibraryItem>
-      ))}
-      onOpen={() =>
-        router.push({
-          pathname: '/skills/library',
-          params: {
-            agentId: getSingleRouteParam(agentId),
-            sessionId: getSingleRouteParam(sessionId),
-          },
-        })
-      }
-      state={library}
-      testID="marketplace-my-skills"
-      title={t('skills.library')}
-    />
-  );
-}
-
-export function MarketplaceAgentLibraryPreview() {
-  const { t } = useTranslation();
-  const router = useRouter();
-  const library = useAgentsApi();
-
-  return (
-    <LibraryPreview
-      copy={{
-        empty: t('agent.list.emptyTitle'),
-        failed: t('agent.list.loadFailed'),
-        loading: t('agent.list.loading'),
-      }}
-      items={library.agents.slice(0, PREVIEW_SIZE).map((agent) => (
-        <LibraryItem
-          key={agent.id}
-          name={agent.name}
-          onPress={() =>
-            router.push({ pathname: '/agents/[agentId]/edit', params: { agentId: agent.id } })
-          }
-          testID={`marketplace-owned-agent-${agent.id}`}
-        >
-          <AgentAvatar avatar={agent.avatar} name={agent.name} size={48} uri={agent.avatarUri} />
-        </LibraryItem>
-      ))}
-      onOpen={() => router.push('/agents')}
-      state={library}
-      testID="marketplace-my-agents"
-      title={t('marketplace.myAgents')}
-    />
-  );
-}
-
-function LibraryPreview({
-  copy,
-  items,
-  onOpen,
-  state,
-  testID,
-  title,
-}: {
-  copy: { empty: string; failed: string; loading: string };
-  items: readonly ReactElement[];
-  onOpen(): void;
-  state: { error: unknown; isLoading: boolean; refetch(): unknown };
-  testID: string;
-  title: string;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <View className="mx-auto w-full max-w-[880px] gap-2 px-4" testID={testID}>
+    <View className="mx-auto w-full max-w-[880px] gap-2 px-4" testID="marketplace-my-skills">
       <Pressable
         accessibilityLabel={title}
         accessibilityRole="link"
         className="min-h-11 flex-row items-center gap-1 self-start active:opacity-60"
-        onPress={onOpen}
-        testID={`${testID}-open`}
+        onPress={() =>
+          router.push({
+            pathname: '/skills/library',
+            params: {
+              agentId: getSingleRouteParam(agentId),
+              sessionId: getSingleRouteParam(sessionId),
+            },
+          })
+        }
+        testID="marketplace-my-skills-open"
       >
         <Text className="shrink text-base font-medium text-muted-foreground">{title}</Text>
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
       </Pressable>
-      {items.length ? (
-        <View className="flex-row gap-3">{items}</View>
+      {library.skills.length ? (
+        <View className="flex-row gap-3">
+          {library.skills.slice(0, PREVIEW_SIZE).map((skill) => (
+            <LibraryItem
+              key={skill.id}
+              name={skill.name}
+              onPress={() =>
+                router.push({ pathname: '/skills/[skillId]', params: { skillId: skill.id } })
+              }
+              testID={`marketplace-installed-skill-${skill.id}`}
+            >
+              <MarketplaceIcon kind="skill" />
+            </LibraryItem>
+          ))}
+        </View>
       ) : (
         <View className="min-h-8 justify-center">
-          {state.isLoading ? (
-            <ContentState.Loading layout="row" title={copy.loading} />
-          ) : state.error ? (
+          {library.isLoading ? (
+            <ContentState.Loading layout="row" title={t('skills.loading')} />
+          ) : library.error ? (
             <ContentState.Error
               layout="leading"
-              primaryAction={{ children: t('common.retry'), onPress: () => void state.refetch() }}
-              title={copy.failed}
+              primaryAction={{ children: t('common.retry'), onPress: () => void library.refetch() }}
+              title={t('skills.loadFailed')}
             />
           ) : (
             <ContentState.Empty
               icon={<EmptyIllustration scene="collection" size="panel" />}
-              title={copy.empty}
+              title={t('skills.installedEmpty')}
             />
           )}
         </View>

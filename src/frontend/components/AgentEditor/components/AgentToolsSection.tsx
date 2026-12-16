@@ -204,7 +204,7 @@ function ToolsSection({
           <Button
             onPress={() => {
               setIsAdding(false);
-              router.push('/plugins');
+              router.push('/mcp');
             }}
           >
             {t('agent.tools.manage')}

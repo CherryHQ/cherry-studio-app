@@ -3,7 +3,7 @@ import { ScrollInteractionBoundary } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,7 +20,33 @@ import {
   useNavigationShellLayout,
   usePinDragGesture,
   useRootNavigationDockClearance,
+  VERTICAL_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell';
+import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
+
+const THREE_COLUMN_MIN_CONTENT_WIDTH = 560;
+
+/** Resolves 2- or 3-column grid layout from actual host width, fold posture, and font scale. */
+export function resolveMoreGridColumns({
+  containerWidth,
+  fontScale,
+  hasVerticalFold,
+  horizontalPadding,
+  isWideWindow,
+}: {
+  containerWidth: number;
+  fontScale: number;
+  hasVerticalFold: boolean;
+  horizontalPadding: number;
+  isWideWindow: boolean;
+}): 2 | 3 {
+  if (hasVerticalFold) return 2;
+  if (containerWidth > 0) {
+    const effectiveWidth = (containerWidth - horizontalPadding) / Math.max(1, fontScale);
+    return effectiveWidth >= THREE_COLUMN_MIN_CONTENT_WIDTH ? 3 : 2;
+  }
+  return isWideWindow ? 3 : 2;
+}
 
 function chunkItems<T>(items: readonly T[], columns: number): T[][] {
   const rows: T[][] = [];
@@ -35,17 +61,20 @@ function getMoreCardClassName(isArmed?: boolean, isDragged?: boolean): string {
     ? 'bg-secondary/40 border-border-strong border-dashed opacity-35'
     : isArmed
       ? 'bg-popover border-border-selected scale-[0.98] shadow-md'
-      : 'bg-card border-border-subtle active:opacity-80';
-  return `min-h-16 grow flex-row items-center gap-3 rounded-3xl border py-3 pr-4 pl-3 ${stateClass}`;
+      : 'bg-card border-border-subtle active:scale-[0.98] active:opacity-85';
+  return `min-h-[116px] w-full flex-1 flex-col items-start justify-between rounded-3xl border p-4 ${stateClass}`;
 }
 
 function MoreModuleCardBody({ id, label }: { id: MoreModuleId; label: string }) {
   return (
     <>
-      <NavCardBadge id={id} />
-      <Text className="text-foreground min-w-0 flex-1 text-base font-medium" numberOfLines={1}>
+      <Text className="text-foreground w-full text-base leading-snug font-medium" numberOfLines={2}>
         {label}
       </Text>
+      {/* Compensate for the 24x24 viewBox inner margin so the glyph's left edge aligns with the title. */}
+      <View className="-ml-0.5">
+        <NavCardBadge id={id} size={24} />
+      </View>
     </>
   );
 }
@@ -78,6 +107,7 @@ function DraggableMoreModuleCard({
         accessibilityRole="button"
         className={getMoreCardClassName(isArmed, isDragged)}
         onPress={onPress}
+        style={styles.card}
         testID={`more-module-card-${id}`}
       >
         <MoreModuleCardBody id={id} label={label} />
@@ -91,10 +121,12 @@ export function MoreScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const { onLayout, width: containerWidth } = useLayoutWidth();
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const dockClearance = useRootNavigationDockClearance();
-  const { pinnedTabs } = useNavigationShellLayout();
+  const { pinnedTabs, shellMode } = useNavigationShellLayout();
   const { dragState } = useNavigationShellInteraction();
   const [armedCardId, setArmedCardId] = useState<MoreModuleId | null>(null);
 
@@ -103,8 +135,17 @@ export function MoreScreen() {
   }, []);
 
   const modules = useMemo(() => resolveMoreModules(pinnedTabs), [pinnedTabs]);
-  const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
-  const columns = isWideUnfolded ? 3 : 2;
+  const trailingInset =
+    shellMode === 'vertical-rail' ? Math.max(insets.right, VERTICAL_RAIL_WIDTH) : insets.right;
+  const paddingLeft = insets.left + 16;
+  const paddingRight = trailingInset + 16;
+  const columns = resolveMoreGridColumns({
+    containerWidth,
+    fontScale,
+    hasVerticalFold: Boolean(fold && !isAcross(fold)),
+    horizontalPadding: paddingLeft + paddingRight,
+    isWideWindow: windowClass === 'wide',
+  });
   const isDockFull = pinnedTabs.length >= MAX_MIDDLE_TABS;
   const hint = isDockFull ? t('navigation.moreHintFull') : t('navigation.moreHint');
   const rows = useMemo(() => chunkItems(modules, columns), [columns, modules]);
@@ -124,7 +165,7 @@ export function MoreScreen() {
   );
 
   return (
-    <View className="bg-background flex-1">
+    <View className="bg-background flex-1" onLayout={onLayout}>
       <RouteHeader rightActions={rightActions} title={t('common.more')} />
       <ScrollInteractionBoundary>
         {(scrollHandlers) => (
@@ -133,9 +174,9 @@ export function MoreScreen() {
             contentContainerStyle={{
               flexGrow: 1,
               paddingBottom: insets.bottom + dockClearance + 24,
-              paddingLeft: insets.left + 16,
-              paddingRight: insets.right + 16,
-              paddingTop: 12,
+              paddingLeft,
+              paddingRight,
+              paddingTop: 16,
             }}
             contentInsetAdjustmentBehavior="automatic"
             scrollEnabled={!dragState && !armedCardId}
@@ -149,9 +190,9 @@ export function MoreScreen() {
                   </Text>
                 </View>
               ) : (
-                <View className="gap-3">
+                <View className="gap-4">
                   {rows.map((row) => (
-                    <View key={row.join('-')} className="flex-row gap-3">
+                    <View key={row.join('-')} className="flex-row gap-4">
                       {row.map((id) => {
                         const openModule = () => router.push(getNavHref(id) as Href);
                         return (
@@ -179,7 +220,7 @@ export function MoreScreen() {
               )}
 
               <Text
-                className="text-muted-foreground mt-6 text-center text-xs leading-5"
+                className="text-muted-foreground mt-8 text-center text-xs leading-5"
                 testID="more-pin-hint"
               >
                 {hint}
@@ -191,3 +232,7 @@ export function MoreScreen() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  card: { borderCurve: 'continuous' },
+});

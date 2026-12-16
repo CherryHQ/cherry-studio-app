@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+
 import { navPreviewEnter } from '../NavTabStrip';
 import type { NavDragState } from '../state';
 import { VerticalNavRail } from '../VerticalNavRail';
@@ -33,14 +35,7 @@ let mockShellState = {
   isOnboardingBlocking: false,
   isVerticalRailVisible: true,
   navigateToDestination: jest.fn(),
-  pinnedTabs: ['agents'] as (
-    | 'agents'
-    | 'drawings'
-    | 'files'
-    | 'plugins'
-    | 'marketplace'
-    | 'devices'
-  )[],
+  pinnedTabs: ['agents'] as NavigationPinTabId[],
   registerDockRect: jest.fn(),
   shellMode: 'vertical-rail' as 'compact-dock' | 'vertical-rail' | 'wide-rail',
 };
@@ -220,7 +215,7 @@ describe('VerticalNavRail', () => {
   it('shows monochrome live drop preview and status pill when dragging over the vertical capsule', () => {
     mockShellState.dragState = {
       draggingOut: false,
-      id: 'marketplace',
+      id: 'skills',
       insertIndex: 0,
       overDock: true,
       source: 'more',
@@ -232,7 +227,7 @@ describe('VerticalNavRail', () => {
 
     expect(renderedRailOrder(renderer!)).toEqual([
       'vertical-rail-tab-chat',
-      'vertical-rail-preview-marketplace',
+      'vertical-rail-preview-skills',
       'vertical-rail-tab-agents',
       'vertical-rail-tab-more',
     ]);

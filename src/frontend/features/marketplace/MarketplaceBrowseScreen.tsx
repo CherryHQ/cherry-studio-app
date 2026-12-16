@@ -18,20 +18,26 @@ import {
 } from './templates/templateCategories';
 import { useTemplateEntries } from './templates/useTemplateEntries';
 
-/** Everything in one section of the Marketplace: a Skill source's results or an Agent category. */
-export function MarketplaceBrowseScreen() {
+/** Full list for a Skill discovery source. */
+export function SkillSourceBrowseScreen() {
   const params = useLocalSearchParams<{
     id?: string | string[];
-    kind?: string | string[];
     query?: string | string[];
   }>();
   const id = getSingleRouteParam(params.id) ?? '';
-  return getSingleRouteParam(params.kind) === 'skills' ? (
+  return (
     <SkillSourceList
       query={getSingleRouteParam(params.query) ?? ''}
       source={id === 'skills-sh' ? 'skills-sh' : 'cherryin'}
     />
-  ) : (
+  );
+}
+
+/** Full list for an Agent template category. */
+export function AgentTemplateBrowseScreen() {
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = getSingleRouteParam(params.id) ?? '';
+  return (
     <TemplateCategoryList
       category={
         Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id) ? (id as TemplateCollectionId) : 'other'

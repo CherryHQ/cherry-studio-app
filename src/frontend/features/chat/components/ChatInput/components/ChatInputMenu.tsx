@@ -228,6 +228,7 @@ export function ChatInputMenu({
               contextId={sshContextId}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
+              onManage={() => menu.closeMenu(() => router.push('/ssh'))}
               onSelect={menu.completeSelection}
               open={menu.open}
               returnFocusRef={sshRef}

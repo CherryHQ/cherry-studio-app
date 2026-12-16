@@ -1,6 +1,5 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,13 +15,7 @@ import { TEMPLATE_COLLECTION_TITLE_KEYS, templateCollections } from './templateC
 import { useTemplateEntries } from './useTemplateEntries';
 
 /** Templates preview by category; a search lists every match in one place. */
-export function AgentTemplateCatalog({
-  browseHeader,
-  query,
-}: {
-  browseHeader: ReactNode;
-  query: string;
-}) {
+export function AgentTemplateCatalog({ query }: { query: string }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
@@ -88,14 +81,13 @@ export function AgentTemplateCatalog({
       keyboardShouldPersistTaps="handled"
       testID="marketplace-templates"
     >
-      {browseHeader}
       {staleNote}
       {templates.length ? null : <View className="px-8 py-10">{state}</View>}
       {templateCollections(templates).map(({ id, templates: members }) => (
         <MarketplaceSection
           entries={members.map(toEntry)}
           key={id}
-          onOpen={() => router.push({ pathname: '/skills/browse', params: { kind: 'agents', id } })}
+          onOpen={() => router.push({ pathname: '/agent-market/browse', params: { id } })}
           testID={`marketplace-category-${id}`}
           title={t(TEMPLATE_COLLECTION_TITLE_KEYS[id])}
         />

@@ -8,14 +8,13 @@ import {
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function SkillsStackLayout() {
   const foreground = useThemeColor('foreground');
   const background = useThemeColor('background');
 
   return (
-    <NavRouteHeaderScope destination="marketplace">
+    <NavRouteHeaderScope destination="skills">
       <Stack
         screenLayout={FormContentFrame}
         screenOptions={withCrossTabStackOptions({
@@ -27,12 +26,6 @@ export default function SkillsStackLayout() {
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />
-        <Stack.Screen
-          name="templates/[templateId]"
-          getId={({ params }) =>
-            `${getSingleRouteParam(params?.templateId)}:${getSingleRouteParam(params?.templateLanguage)}`
-          }
-        />
       </Stack>
     </NavRouteHeaderScope>
   );

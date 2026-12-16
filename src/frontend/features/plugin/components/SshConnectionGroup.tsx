@@ -16,9 +16,9 @@ export function SshConnectionGroup() {
   const router = useRouter();
   const profiles = useSshProfiles();
   const ssh = useBackendModule('ssh');
-  const add = () => router.push('/plugins/ssh/new');
+  const add = () => router.push('/ssh/new');
   return (
-    <PluginGroup title={t('ssh.title')} testID="plugins-ssh">
+    <PluginGroup testID="plugins-ssh">
       {!ssh.isAvailable() ? (
         <Text className="text-sm text-muted-foreground">{t('ssh.error.unavailable')}</Text>
       ) : null}
@@ -44,7 +44,7 @@ export function SshConnectionGroup() {
           }
           onPress={() =>
             router.push({
-              pathname: '/plugins/ssh/[profileId]',
+              pathname: '/ssh/[profileId]',
               params: { profileId: profile.id },
             })
           }

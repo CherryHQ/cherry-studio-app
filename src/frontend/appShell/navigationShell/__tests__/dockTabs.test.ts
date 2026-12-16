@@ -26,24 +26,38 @@ describe('dockTabs', () => {
       'agents',
     ]);
     expect(
-      normalizePinnedTabs(['drawings', 'agents', 'drawings', 'files', 'plugins', 'marketplace']),
+      normalizePinnedTabs(['drawings', 'agents', 'drawings', 'files', 'plugins', 'skills']),
     ).toEqual(['drawings', 'agents', 'files']);
+    expect(normalizePinnedTabs(['marketplace'])).toEqual(['agents', 'skills']);
+    expect(normalizePinnedTabs(['agents', 'skills', 'marketplace'])).toEqual(['agents', 'skills']);
   });
 
   test('resolves 3 to 5 dock tabs and mutually exclusive More modules', () => {
     expect(resolveDockTabs(DEFAULT_PINNED_TABS)).toEqual(['chat', 'agents', 'more']);
     expect(resolveMoreModules(DEFAULT_PINNED_TABS)).toEqual([
+      'skills',
       'drawings',
-      'plugins',
-      'marketplace',
       'files',
+      'mcp',
+      'plugins',
+      'builtinTools',
       'devices',
+      'ssh',
+      'agentMarket',
     ]);
 
     const five = pinTab(pinTab(DEFAULT_PINNED_TABS, 'drawings'), 'files');
     expect(five).toEqual(['agents', 'drawings', 'files']);
     expect(resolveDockTabs(five)).toEqual(['chat', 'agents', 'drawings', 'files', 'more']);
-    expect(resolveMoreModules(five)).toEqual(['plugins', 'marketplace', 'devices']);
+    expect(resolveMoreModules(five)).toEqual([
+      'skills',
+      'mcp',
+      'plugins',
+      'builtinTools',
+      'devices',
+      'ssh',
+      'agentMarket',
+    ]);
     expect(canPinTab(five, 'plugins')).toBe(false);
     expect(pinTab(five, 'plugins')).toEqual(five);
   });
@@ -98,7 +112,11 @@ describe('dockTabs', () => {
 
   test('resolves pathnames, active dock tab, and compact leading action', () => {
     expect(resolveNavDestination('/')).toBe('chat');
-    expect(resolveNavDestination('/skills/abc')).toBe('marketplace');
+    expect(resolveNavDestination('/skills/abc')).toBe('skills');
+    expect(resolveNavDestination('/agent-market/foo')).toBe('agentMarket');
+    expect(resolveNavDestination('/mcp/1')).toBe('mcp');
+    expect(resolveNavDestination('/tools/ocr')).toBe('builtinTools');
+    expect(resolveNavDestination('/ssh/1')).toBe('ssh');
     expect(resolveNavDestination('/paintings/123')).toBe('drawings');
     expect(resolveNavDestination('/devices/pc-1')).toBe('devices');
     expect(resolveNavDestination('/more')).toBe('more');

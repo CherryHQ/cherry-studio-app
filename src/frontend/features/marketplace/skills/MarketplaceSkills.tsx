@@ -71,7 +71,7 @@ export function MarketplaceSkills({
           onOpen={() =>
             router.push({
               pathname: '/skills/browse',
-              params: { kind: 'skills', id: source, query: search },
+              params: { id: source, query: search },
             })
           }
           state={<SkillDiscoveryState discovery={discoveries[source]} isSettling={isSettling} />}

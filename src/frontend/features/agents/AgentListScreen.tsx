@@ -1,3 +1,4 @@
+import NavMarketplaceIcon from '@cherrystudio/app-icons/icons/nav-marketplace';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SparkPenIcon from '@cherrystudio/app-icons/icons/spark-pen';
 import {
@@ -180,8 +181,19 @@ function AgentListScreenBody() {
   const openCreateAgent = useCallback(() => {
     router.push('/agents/new');
   }, [router]);
+  const openAgentMarket = useCallback(() => {
+    router.push('/agent-market');
+  }, [router]);
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
+      {
+        accessibilityLabel: t('agentMarket.title'),
+        icon: NavMarketplaceIcon,
+        key: 'agent-market',
+        onPress: openAgentMarket,
+        testID: 'agent-list-market',
+        type: 'icon',
+      },
       {
         accessibilityLabel: t('agent.actions.create'),
         icon: PlusIcon,
@@ -191,7 +203,7 @@ function AgentListScreenBody() {
         type: 'icon',
       },
     ],
-    [openCreateAgent, t],
+    [openAgentMarket, openCreateAgent, t],
   );
   const openAgentEditor = useCallback(
     (agentId: string) => {
@@ -278,6 +290,11 @@ function AgentListScreenBody() {
           onPress: openCreateAgent,
         }}
         prominence="prominent"
+        secondaryAction={{
+          accessibilityLabel: t('agentMarket.title'),
+          children: t('agentMarket.title'),
+          onPress: openAgentMarket,
+        }}
         title={t('agent.list.emptyTitle')}
       />
     </View>

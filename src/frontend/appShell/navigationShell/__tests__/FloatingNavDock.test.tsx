@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+
 import type { NavDestinationId, NavTabId } from '../dockTabs';
 import { FloatingNavDock } from '../FloatingNavDock';
 import { NavIcon } from '../NavIcon';
@@ -31,14 +33,7 @@ let mockShellState = {
   isDockVisible: true,
   isOnboardingBlocking: false,
   navigateToDestination: jest.fn(),
-  pinnedTabs: ['agents'] as (
-    | 'agents'
-    | 'drawings'
-    | 'files'
-    | 'plugins'
-    | 'marketplace'
-    | 'devices'
-  )[],
+  pinnedTabs: ['agents'] as NavigationPinTabId[],
   registerDockRect: jest.fn(),
   reportDockHeight: jest.fn(),
   shellMode: 'compact-dock' as const,

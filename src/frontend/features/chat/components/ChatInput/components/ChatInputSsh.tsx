@@ -34,6 +34,7 @@ export function ChatInputSshSheet({
   contextId,
   onClose,
   onClosed,
+  onManage,
   onSelect,
   open,
   returnFocusRef,
@@ -42,6 +43,7 @@ export function ChatInputSshSheet({
   contextId?: string;
   onClose: () => void;
   onClosed?: () => void;
+  onManage?: () => void;
   onSelect: () => void;
   open: boolean;
   returnFocusRef?: RefObject<ViewInstance | null>;
@@ -145,6 +147,10 @@ export function ChatInputSshSheet({
           {profiles.error ? (
             <Button size="sm" variant="ghost" onPress={() => void profiles.refetch()}>
               {t('common.retry')}
+            </Button>
+          ) : !profiles.isLoading && onManage ? (
+            <Button size="sm" variant="tonal" onPress={onManage} testID="chat-ssh-manage">
+              {t('ssh.add')}
             </Button>
           ) : null}
         </View>
