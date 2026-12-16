@@ -204,7 +204,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.changeIdentity();
     if (!this.identityKey) {
       // Disable a previously persisted catalog on a signed-out cold start.
-      this.project([], this.lifetime.signal);
+      void this.project([], this.lifetime.signal);
       void this.refreshState('background').catch(() => {});
     }
     this.relayAccessChanges.fire();
@@ -263,7 +263,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
           }
         : this.emptyState(),
     );
-    this.project([], this.lifetime.signal);
+    void this.project([], this.lifetime.signal);
     // Restore once when the cold-start account becomes available; repeated identity notifications
     // keep the same key. A newly signed-in account must load its own state as well.
     void this.refreshState('background').catch(() => {});

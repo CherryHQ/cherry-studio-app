@@ -260,8 +260,9 @@ shared shell owns the consistent header placement but does not expose a navigati
 
 Agent editing, painting input, provider connectivity checks, and model settings all open
 `ModelPickerDrawer`, the one model-selection view. Its search field filters the grouped catalog in
-place. Focusing search expands the sheet from `large` to `full`; a non-empty query keeps it expanded
-after the keyboard is dismissed, and clearing an unfocused search restores `large`.
+place. Focusing search expands the sheet from `medium` to `full`; clearing search, dismissing the
+keyboard, changing filters, or scrolling retains the current height until the user drags the sheet
+back down or dismisses it.
 
 The app has two search shapes, and which one a screen takes follows from where the answer lives.
 
@@ -272,8 +273,8 @@ Above the 720-point form limit, iOS draws CherryUI's `SearchField` inside that c
 the results, and the Agent list uses an opaque header to reserve space above it. Android always
 draws the content field. Android's own header search bar exists but arrives
 as a toolbar menu item, pinned right of the screen's actions and styled by the platform rather than
-by CherryUI, so it is deliberately not used. Agent list, model-service list, and MCP server list are
-all this shape.
+by CherryUI, so it is deliberately not used. Agent list, model-service list, MCP server list, AI
+usage call details, marketplace browse screens, and provider model pull are all this shape.
 
 Search that has to leave the screen to find its answer — because results are paginated server-side,
 carry filters, or are not the rows the screen already draws — uses the root `/search` route. It is
@@ -283,12 +284,11 @@ calling business logic; selection resolves only after the route's exit transitio
 route has no navigation header: it owns a bottom query input and close button, with the result list
 above them. It handles safe-area and keyboard insets at that boundary. Empty queries only load
 recent items when the request supplies `loadRecent`; they never trigger a full search. Session
-search and provider model search are this shape.
+search, provider model search, and file library full-library search are this shape.
 
 The two share their matching rules through `frontend/utils/search`, which is keyword-based: a query
 splits on whitespace and every keyword has to appear across an item's searchable fields. They share
-nothing else. Provider model pull keeps its own local search because its matching rows retain
-management and multi-selection actions that neither shape models.
+nothing else.
 
 Route-level sheets remain appropriate for page-like flows that need navigation history, deep
 linking, or system-back dismissal semantics. Settings uses a normal card in the drawer shell

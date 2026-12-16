@@ -245,7 +245,7 @@ export function TranscriptList<T extends TranscriptItem>({
           0,
           contentHeight.get().height + (bottomAccessoryHeight?.get() ?? 0) - viewportHeight.get(),
         );
-        listRef.current?.scrollToOffset({
+        void listRef.current?.scrollToOffset({
           offset: Math.max(0, Math.min(maximum, scrollOffset.get() + distance)),
           animated: false,
         });

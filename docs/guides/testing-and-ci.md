@@ -34,6 +34,13 @@ pnpm exec oxfmt --no-error-on-unmatched-pattern <files...>
 pnpm exec oxlint <files...>
 ```
 
+Run `pnpm lint:types` to catch unhandled promises outside tests. The
+[typed rules](../../oxlint.typed.config.mts) also check promise misuse and redundant awaits in
+selected paths. This opt-in check uses `tsrs`. The regular typecheck still runs `tsc`.
+
+For repeated local runs, `pnpm check:changed --cache` lets Vite Task reuse successful app typechecks
+and translation checks. pnpm fetches the pinned runner on demand. Remote caching stays off.
+
 Run every fixed suite that protects the changed behavior, including relevant suites whose files were
 not edited:
 
@@ -42,9 +49,9 @@ pnpm test:app -- path/to/file.test.ts --runInBand
 pnpm --filter @cherrystudio/ai-runtime test src/path/to/file.test.ts
 ```
 
-Use the owning package filter for `ai-runtime`. Jest owns app tests;
-package scripts select their package test runner. The published AI and remote packages are
-covered by their upstream suites; Mobile tests cover its adapters and consumed behavior.
+Set `AI_AGENT=1` for compact Oxlint and Vitest output if your agent is not detected automatically.
+Jest runs app tests. Mobile covers adapters to the published AI and remote packages, which run
+their own suites upstream.
 
 Run only the specialized contract checks triggered by the change. Examples include
 `pnpm docs:check-links`, `pnpm skills:check`, `pnpm design:check`, and database migration checks.

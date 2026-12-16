@@ -185,12 +185,17 @@ function Result({
   disabled,
   onPress,
 }: ResultProps) {
+  const isItemDisabled = Boolean(accessibilityState?.disabled);
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ ...accessibilityState, selected }}
-      className="min-h-12 justify-center px-2"
+      accessibilityState={{
+        ...accessibilityState,
+        disabled: Boolean(disabled || accessibilityState?.disabled),
+        selected,
+      }}
+      className={cn('min-h-12 justify-center px-2', isItemDisabled && 'opacity-50')}
       disabled={disabled}
       onPress={onPress}
     >

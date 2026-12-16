@@ -37,7 +37,6 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 }));
 
 jest.mock('heroui-native/input', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react');
 
   return {
@@ -53,7 +52,6 @@ jest.mock('react-native-worklets', () => ({
 }));
 
 jest.mock('react-native-reanimated', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react');
 
   return {
@@ -70,7 +68,6 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('../../button', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react');
 
   return {

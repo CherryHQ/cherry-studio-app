@@ -74,10 +74,10 @@ export function AppSearchPanel<TItem>({
   const handleEndReached = useCallback(() => loadMore(), [loadMore]);
   const handleSelect = useCallback(
     (item: unknown) => {
-      if (isRefreshing) return;
+      if (isRefreshing || request.isItemDisabled?.(item)) return;
       onSelect(item as TItem);
     },
-    [isRefreshing, onSelect],
+    [isRefreshing, onSelect, request],
   );
   const renderItem = useCallback(
     ({ item }: LegendListRenderItemProps<AppSearchListItem>) => {
@@ -90,12 +90,17 @@ export function AppSearchPanel<TItem>({
       }
 
       const selected = isSelected?.(item.item as TItem) ?? false;
+      const itemDisabled = request.isItemDisabled?.(item.item) ?? false;
+      const baseAccessibilityState = request.getAccessibilityState?.(item.item);
+      const accessibilityState = itemDisabled
+        ? { ...baseAccessibilityState, disabled: true }
+        : baseAccessibilityState;
       return (
         <SearchPanel.Result
           accessibilityLabel={request.getAccessibilityLabel(item.item)}
-          accessibilityState={request.getAccessibilityState?.(item.item)}
+          accessibilityState={accessibilityState}
           selected={selected}
-          disabled={isRefreshing || undefined}
+          disabled={isRefreshing || itemDisabled || undefined}
           onPress={() => handleSelect(item.item)}
         >
           {request.renderItem(item.item, { query: matchedQuery })}

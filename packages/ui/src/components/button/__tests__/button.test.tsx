@@ -288,9 +288,9 @@ describe('Button', () => {
       size: 'default',
     },
     {
-      iconClassName: 'size-5',
-      labelClassName: 'text-base',
-      rootClassNames: ['min-h-10', 'gap-2', 'px-4', 'py-2'],
+      iconClassName: 'size-4',
+      labelClassName: 'text-sm',
+      rootClassNames: ['min-h-11', 'gap-1.5', 'px-3.5', 'py-2'],
       size: 'field',
     },
     {
@@ -384,6 +384,21 @@ describe('Button', () => {
     expect(surfaceClassNames).not.toContain('h-10');
     expect(surfaceClassNames).not.toContain('w-10');
     expect(iconClassNames).toEqual(expect.arrayContaining(['size-5', 'text-background']));
+  });
+
+  test('matches 44pt search fields for field-sized icon-only buttons', () => {
+    const tree = render(null, {
+      accessibilityLabel: 'Filter',
+      icon: <View testID="icon" />,
+      shape: 'pill',
+      size: 'field',
+      variant: 'tonal',
+    });
+    const surfaceClassNames = findSurface(tree).props.className.split(' ');
+
+    expect(surfaceClassNames).toEqual(
+      expect.arrayContaining(['rounded-full', 'bg-secondary', 'min-h-11', 'min-w-11', 'p-2.5']),
+    );
   });
 
   test('applies large icon-only padding without fixed dimensions', () => {

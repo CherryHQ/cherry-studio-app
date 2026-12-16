@@ -2,15 +2,14 @@ import {
   BottomSheet,
   type BottomSheetSize,
   type BottomSheetSizes,
-  SearchField,
   Picker,
 } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import type { Provider } from '@/shared/data/types/provider';
 
 const providerPickerSizes = ['medium', 'full'] as const satisfies BottomSheetSizes;
@@ -52,7 +51,6 @@ export function ProviderPickerDrawer({
   selectedProviderKey,
   title,
 }: ProviderPickerDrawerProps) {
-  const { t } = useTranslation();
   const [sheetSize, setSheetSize] = useState<BottomSheetSize>('medium');
   const handleSearchFocus = useCallback(() => setSheetSize('full'), []);
   const resetPicker = useCallback(() => {
@@ -79,20 +77,16 @@ export function ProviderPickerDrawer({
       title={title}
     >
       <ContentStack size="viewport">
-        <Picker.Search placement="toolbar">
-          <SearchField
-            accessibilityLabel={searchPlaceholder}
-            clearAccessibilityLabel={t('common.clear')}
-            onChangeText={onSearchTextChange}
-            onClear={() => onSearchTextChange('')}
-            onFocus={handleSearchFocus}
-            onSubmitEditing={Keyboard.dismiss}
-            placeholder={searchPlaceholder}
-            testID="provider-picker-search"
-            value={searchText}
-            variant="subtle"
-          />
-        </Picker.Search>
+        <SearchRow
+          onChangeText={onSearchTextChange}
+          onFocus={handleSearchFocus}
+          onSubmit={Keyboard.dismiss}
+          placeholder={searchPlaceholder}
+          placement="toolbar"
+          testID="provider-picker-search"
+          value={searchText}
+          variant="subtle"
+        />
         <Picker.InsetList>
           {providers.map((item) => {
             const isSelected = selectedProviderKey === item.key;

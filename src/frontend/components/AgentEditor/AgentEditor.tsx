@@ -853,7 +853,6 @@ function AgentEditForm({
         onClose={closeModelPicker}
         onSelect={handleModelSelect}
         selectedModelId={form.model}
-        title={t('agent.form.modelSelect')}
       />
       <OptionPickerBottomSheet
         onClose={closeModePicker}

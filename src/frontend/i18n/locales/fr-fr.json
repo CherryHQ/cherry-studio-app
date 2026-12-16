@@ -1398,6 +1398,7 @@
   "library.read": "Lire un fichier de la bibliothèque",
   "library.root": "Bibliothèque de fichiers",
   "library.search": "Rechercher dans la bibliothèque de fichiers",
+  "library.searchEmpty": "Aucun fichier correspondant trouvé",
   "library.selection.deleteFailed": "Les fichiers sélectionnés n'ont pas tous été supprimés. Essayer à nouveau.",
   "library.selection.deleteMessage": "{{count}} fichiers sélectionnés seront placés dans la corbeille pendant 30 jours. Les références resteront indisponibles jusqu’à leur restauration.",
   "library.selection.deleteTitle": "Supprimer les fichiers sélectionnés ?",

@@ -1,21 +1,27 @@
 import {
   Button,
-  ContentState,
-  Spinner,
-  EmptyIllustration,
   Catalog,
+  ContentState,
+  EmptyIllustration,
+  Spinner,
 } from '@cherrystudio/ui/components';
 import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { MarketplaceList } from './components/MarketplaceList';
 import { SKILL_SOURCE_TITLES, SkillDiscoveryState } from './skills/MarketplaceSkills';
-import { type SkillDiscoverySource, useSkillDiscovery } from './skills/useSkillDiscovery';
+import {
+  type SkillDiscoverySource,
+  useSettledQuery,
+  useSkillDiscovery,
+} from './skills/useSkillDiscovery';
 import {
   TEMPLATE_COLLECTION_TITLE_KEYS,
   type TemplateCollectionId,
@@ -31,33 +37,46 @@ export function MarketplaceBrowseScreen() {
     query?: string | string[];
   }>();
   const id = getSingleRouteParam(params.id) ?? '';
-  return getSingleRouteParam(params.kind) === 'skills' ? (
-    <SkillSourceList
-      query={getSingleRouteParam(params.query) ?? ''}
-      source={id === 'skills-sh' ? 'skills-sh' : 'cherryin'}
-    />
-  ) : (
-    <TemplateCategoryList
-      category={
-        Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id) ? (id as TemplateCollectionId) : 'other'
-      }
-    />
-  );
+  const initialQuery = getSingleRouteParam(params.query) ?? '';
+  if (getSingleRouteParam(params.kind) === 'skills') {
+    const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
+    return (
+      <SkillSourceList
+        initialQuery={initialQuery}
+        key={`${source}:${initialQuery}`}
+        source={source}
+      />
+    );
+  }
+  const category: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
+    ? (id as TemplateCollectionId)
+    : 'other';
+  return <TemplateCategoryList category={category} key={category} />;
 }
 
-function SkillSourceList({ query, source }: { query: string; source: SkillDiscoverySource }) {
+function SkillSourceList({
+  initialQuery,
+  source,
+}: {
+  initialQuery: string;
+  source: SkillDiscoverySource;
+}) {
   const { t } = useTranslation();
-  const discovery = useSkillDiscovery(source, query);
+  const [query, setQuery] = useState(initialQuery);
+  const search = useSettledQuery(query);
+  const isSettling = query.trim() !== search;
+  const discovery = useSkillDiscovery(source, search);
   const { query: pages } = discovery;
   return (
     <>
       <RouteHeader title={SKILL_SOURCE_TITLES[source]} />
+      <InlineSearch onChangeText={setQuery} value={query} />
       <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
-          empty={<SkillDiscoveryState discovery={discovery} />}
-          entries={discovery.entries}
+          empty={<SkillDiscoveryState discovery={discovery} isSettling={isSettling} />}
+          entries={isSettling ? [] : discovery.entries}
           footer={
-            pages.isFetchingNextPage ? (
+            isSettling ? null : pages.isFetchingNextPage ? (
               <Catalog.Pagination loading>
                 <Spinner accessibilityLabel={t('skills.loading')} size="sm" />
               </Catalog.Pagination>
@@ -70,7 +89,12 @@ function SkillSourceList({ query, source }: { query: string; source: SkillDiscov
             ) : null
           }
           onEndReached={() => {
-            if (pages.hasNextPage && !pages.isFetching && !pages.isFetchNextPageError)
+            if (
+              !isSettling &&
+              pages.hasNextPage &&
+              !pages.isFetching &&
+              !pages.isFetchNextPageError
+            )
               void pages.fetchNextPage();
           }}
           testID="marketplace-browse"
@@ -85,12 +109,25 @@ function TemplateCategoryList({ category }: { category: TemplateCollectionId }) 
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
   const toEntry = useTemplateEntries(language);
-  const templates =
-    templateCollections(catalog?.templates ?? []).find((collection) => collection.id === category)
-      ?.templates ?? [];
+  const templates = useMemo(
+    () =>
+      templateCollections(catalog?.templates ?? []).find((collection) => collection.id === category)
+        ?.templates ?? [],
+    [catalog?.templates, category],
+  );
+  const {
+    isFiltering,
+    query,
+    results: filteredTemplates,
+    setQuery,
+  } = useInlineSearch({
+    fields: (template) => [template.name, template.description, template.prompt, ...template.group],
+    items: templates,
+  });
   return (
     <>
       <RouteHeader title={t(TEMPLATE_COLLECTION_TITLE_KEYS[category])} />
+      <InlineSearch onChangeText={setQuery} value={query} />
       <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           empty={
@@ -103,12 +140,14 @@ function TemplateCategoryList({ category }: { category: TemplateCollectionId }) 
               />
             ) : (
               <ContentState.Empty
-                icon={<EmptyIllustration scene="collection" size="section" />}
+                icon={
+                  <EmptyIllustration scene={isFiltering ? 'search' : 'collection'} size="section" />
+                }
                 title={t('marketplace.templates.empty')}
               />
             )
           }
-          entries={templates.map(toEntry)}
+          entries={filteredTemplates.map(toEntry)}
           testID="marketplace-browse"
         />
       </PageContainer>

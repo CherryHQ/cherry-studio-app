@@ -1360,6 +1360,7 @@
   "library.read": "Đọc tệp trong thư viện",
   "library.root": "Thư viện tệp",
   "library.search": "Tìm trong thư viện tệp",
+  "library.searchEmpty": "Không tìm thấy tệp phù hợp",
   "library.selection.deleteFailed": "Không phải tất cả các tệp đã chọn đều bị xóa. Hãy thử lại.",
   "library.selection.deleteMessage": "{{count}} tệp đã chọn sẽ được chuyển vào thùng rác trong 30 ngày. Các tham chiếu sẽ không khả dụng cho đến khi tệp được khôi phục.",
   "library.selection.deleteTitle": "Xóa các tập tin đã chọn?",

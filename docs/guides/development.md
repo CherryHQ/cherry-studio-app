@@ -271,7 +271,11 @@ Sentry credentials are only needed for production monitoring.
 
 Follow [Testing And CI](./testing-and-ci.md) for local validation and remote CI. The complete
 repository type check, `pnpm typecheck`, runs TypeScript with `--noEmit` in the workspace packages
-and app. It leaves generated WebView assets unchanged.
+and app.
+
+`pnpm analyze:webviews` builds the file preview and Mermaid pages in memory. It prints final asset
+sizes and links to Rolldown reports for modules, duplicate packages and changes since the previous
+run. Add `--devtools` for detailed Vite DevTools logs instead. Neither mode writes to `dist/`.
 
 Read [Git Workflow](./git-workflow.md#pull-request-lifecycle) before preparing a pull request. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and

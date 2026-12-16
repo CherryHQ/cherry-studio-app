@@ -373,7 +373,8 @@ function collectSourceTestIds(rootDir: string) {
           });
         const action = hasHandler('onPress')
           ? 'tap'
-          : ['Input', 'TextInput', 'SearchField'].includes(tag) && hasHandler('onChangeText')
+          : ['Input', 'TextInput', 'SearchField', 'SearchRow'].includes(tag) &&
+              hasHandler('onChangeText')
             ? 'fill'
             : undefined;
         const id = value.type === 'JSXExpressionContainer' ? value.expression : value;

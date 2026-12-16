@@ -103,10 +103,12 @@ describe('AppSearchPanel', () => {
       query = 'plan',
       matchedQuery = 'plan',
       failedGroupKeys = [],
+      request: panelRequest = request,
     }: {
       query?: string;
       matchedQuery?: string;
       failedGroupKeys?: (string | null)[];
+      request?: AppSearchRequest<string>;
     } = {},
   ) {
     jest.mocked(useAppSearchResults).mockReturnValue({
@@ -123,7 +125,7 @@ describe('AppSearchPanel', () => {
       resultVersion,
       retry: jest.fn(),
     });
-    const panel = <AppSearchPanel onClose={onClose} onSelect={onSelect} request={request} />;
+    const panel = <AppSearchPanel onClose={onClose} onSelect={onSelect} request={panelRequest} />;
     act(() => {
       if (renderer) renderer.update(panel);
       else renderer = create(panel);
@@ -249,5 +251,38 @@ describe('AppSearchPanel', () => {
     expect(panel.findByType(LegendList)).toBe(firstList);
     expect(mockScrollToOffset).toHaveBeenCalledTimes(1);
     expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+  });
+
+  test('disables selection and syncs accessibility state for unavailable results', () => {
+    const panel = render(
+      'ready',
+      [{ key: 'results', items: ['Unavailable.pdf', 'Ready.pdf'] }],
+      1,
+      {
+        query: 'pdf',
+        matchedQuery: 'pdf',
+        request: { ...request, isItemDisabled: (item) => item === 'Unavailable.pdf' },
+      },
+    );
+
+    const unavailableRow = panel.find(
+      (node) =>
+        node.props.accessibilityLabel === 'Unavailable.pdf' &&
+        node.props.accessibilityRole === 'button',
+    );
+    const readyRow = panel.find(
+      (node) =>
+        node.props.accessibilityLabel === 'Ready.pdf' && node.props.accessibilityRole === 'button',
+    );
+
+    expect(unavailableRow.props.disabled).toBe(true);
+    expect(unavailableRow.props.accessibilityState).toEqual({ disabled: true, selected: false });
+    act(() => unavailableRow.props.onPress());
+    expect(onSelect).not.toHaveBeenCalled();
+
+    expect(readyRow.props.disabled).toBeFalsy();
+    expect(readyRow.props.accessibilityState).toEqual({ disabled: false, selected: false });
+    act(() => readyRow.props.onPress());
+    expect(onSelect).toHaveBeenCalledWith('Ready.pdf');
   });
 });

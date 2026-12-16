@@ -3,7 +3,6 @@ import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ModelSearchControls } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -42,26 +41,25 @@ type PullListExtraData = {
 };
 
 export function ProviderModelPullPreviewContent({
-  externalSearchText,
   isApplying,
   preview,
   provider,
+  searchText,
   selectedIds,
   toggleAll,
   toggleModel,
 }: {
-  externalSearchText?: string;
   isApplying: boolean;
   preview: ProviderModelPullPreview;
   provider: Provider | undefined;
+  searchText: string;
   selectedIds: ReadonlySet<UniqueModelId>;
   toggleAll: (ids: readonly UniqueModelId[]) => void;
   toggleModel: (id: UniqueModelId) => void;
 }) {
   const { t } = useTranslation();
   const protectedIds = useProtectedProviderModelIds();
-  const [searchText, setSearchText] = useState('');
-  const deferredSearchText = useDeferredValue(externalSearchText ?? searchText);
+  const deferredSearchText = useDeferredValue(searchText);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const missingCount = preview.missing.length;
   const previewModels = useMemo(() => [...preview.added, ...preview.missing], [preview]);
@@ -138,18 +136,9 @@ export function ProviderModelPullPreviewContent({
   const purposeTabs = showsModelPurposeTabs ? (
     <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
   ) : null;
-  const listHeader =
-    externalSearchText === undefined ? (
-      <ModelSearchControls
-        onChangeText={setSearchText}
-        placeholder={t('modelPicker.searchPlaceholder')}
-        value={searchText}
-      >
-        {purposeTabs}
-      </ModelSearchControls>
-    ) : purposeTabs ? (
-      <CompactList.Filters preview>{purposeTabs}</CompactList.Filters>
-    ) : null;
+  const listHeader = purposeTabs ? (
+    <CompactList.Filters preview>{purposeTabs}</CompactList.Filters>
+  ) : null;
 
   return (
     <CompactList.Preview

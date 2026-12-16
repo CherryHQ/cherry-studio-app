@@ -350,6 +350,7 @@ function ProviderDetailSettings({
           deliberate mode change, so it still unmounts the field. */}
       {management.isSelecting ? null : (
         <InlineSearch
+          hideNavigationBar={!isSyncMode}
           onChangeText={setModelSearchText}
           placeholder={t('modelPicker.searchPlaceholder')}
           value={modelSearchText}
