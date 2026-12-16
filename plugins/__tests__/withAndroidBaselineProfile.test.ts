@@ -7,7 +7,6 @@ import type { ConfigContext } from 'expo/config';
 import configureApp from '../../app.config';
 import appConfig from '../../app.json';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Expo config plugins are CommonJS.
 const withAndroidBaselineProfile = require('../withAndroidBaselineProfile');
 
 jest.mock('tsx/cjs', () => ({}));

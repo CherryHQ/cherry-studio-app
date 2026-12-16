@@ -6,20 +6,18 @@ It is app-wide navigation infrastructure rather than a route page.
 In compact windows the drawer is a temporary overlay spanning the full available window width
 inside any trailing safe area (with a 280-point minimum), and is dismissed via the header close
 button or swipe gesture. Wide windows (see [layout](../layout/README.md)) make
-it a permanent column beside the content region, divided by a hairline. `useSidebarColumn` resolves
-that column through the pure `resolveSidebarColumn`: 280 points for the sidebar, the file pane width
-for search, the leading half of the window when an iPhone Duo is partly folded, yielded entirely
-while the file pane holds the column beside a focused chat, or collapsed when the user hid it.
+it a permanent column beside the content region, divided by a hairline. CherryUI resolves
+the list width, search pane width, fold gap and reserved space with `useSidebarLayout`. Its
+`useDrawerAppearance` owns the native gesture threshold, colors and overlay width.
 `SidebarColumnProvider` owns whether the column shows the sidebar or search, and the
 `ui.sidebar.collapsed` preference. A partly folded Duo ignores that preference: hiding the column
 would leave the chat across the fold.
 
 The header's leading sidebar button is the one entry for every width. `SidebarToggleProvider` wraps
-the drawer and publishes `resolveSidebarToggleAction` for the column through `useSidebarToggle`,
+the drawer and publishes its current action through `useSidebarToggle`,
 exported from `@/frontend/appShell/sidebar/toggle` so headers do not load the sidebar UI: `open`
-for the overlay, `hide` or `show` for a wide column, and nothing while the file pane or a fold holds
-it. Wide windows keep the drawer in permanent mode. A hidden sidebar stays mounted outside the
-layout row, so opening or closing Files exchanges the left column in one layout change. Swiping
+for the overlay, `hide` or `show` for a wide column, and nothing when inactive or held by a fold. Wide windows keep the drawer in permanent mode. A hidden sidebar stays mounted outside the
+layout row, so it can return without rebuilding its lists. Swiping
 opens the front overlay in compact windows over the stationary content and scrim. Navigation state reports a permanent drawer as closed, so visibility comes from
 `useSidebarPresence`: `persistent`, `open`, or `closed`. Selection mode, the title marquee, and read
 receipts use it instead of the raw drawer status.
@@ -42,14 +40,17 @@ current local chat, so its previews can add files to that chat.
 The floating dock insets from the sidebar's leading safe area only: the column sits at the window's
 leading edge, so a trailing safe area such as an iPhone Duo's status bar never reaches it. A
 theme-colored translucent layer covers the full width behind the profile row through the bottom
-safe area, with a soft fade above the row. It keeps scrolling rows subdued on Android and layers
-over the existing progressive blur on iOS.
-`useSidebarHeaderTop` places the title row below the top safe area, except where the chat header
+safe area, with a soft fade above the row. `Drawer.Panel` wraps `Drawer.Body`, `Drawer.Header`,
+and `Drawer.Footer` in a `ProgressiveBlur.Scope`: on iOS 26+, `Drawer.Header` attaches official
+UIKit `UIScrollEdgeElementContainerInteraction` via `ProgressiveBlur.EdgeContainer` to
+`Drawer.Body`'s `UIScrollView`; on Android API 31+, `Drawer.Header`'s `ProgressiveBlur` and
+floating `Surface` buttons sample `Drawer.Body`'s single GPU `RenderNode`.
+`Drawer.Header` places the title row below the top safe area, except where the chat header
 fills that inset (an upright iPhone Duo inner display) or keeps its own margin below a zero inset
 (the same display on its side); there the row centers on the header's controls.
 
-The circular search button beside the sidebar title opens the shared `/search` page for local
-conversations in compact windows. In wide windows the same request renders as `AppSearchPanel` in
+The circular search button beside the sidebar title opens the shared `/search` page for all phone
+conversations (`local` and overlaid `team` chats) in compact windows (using route replacement when switching away from `/team`). In wide windows the same request renders as `AppSearchPanel` in
 the left column: selecting a result opens its chat beside the panel and marks it, and the close button
 returns the column to the sidebar. Before a query is entered, it shows the ten most recently active conversations.
 Title matches use the cursor-paginated `/agent-sessions?q=...` collection and message matches use
@@ -86,7 +87,7 @@ time and id so new replies do not move sibling nodes. Collapsing it releases the
 Root groups are paginated by the family's latest activity. A lightweight root-first path read
 restores the selected conversation's ancestors when the drawer opens, including ancestors outside
 the loaded pages. It never loads transcripts. Relationship rails use the ordinary row's measured
-height and retain 12-point indentation for every generation. `SidebarBranchScrollView` owns the
+height and retain 12-point indentation for every generation. `Drawer.Body` owns the
 vertical viewport and measures mounted rows against its native content view after layout changes;
 the catalog's actual depth supplies their horizontal coordinates. As a row crosses the visible top
 edge below the floating header, the common offset interpolates toward the next row's depth. Text,
@@ -101,10 +102,10 @@ The navigation and native menu targets stay outside that moving canvas at the vi
 their content callback places only row content and rails inside it. Native menu previews therefore
 use the visible row bounds, including at deep offsets.
 Selection uses the existing whole-row surface, with no additional selected label or branch count.
-Every Agent group starts collapsed, including the current chat's. Tapping an Agent's header toggles
-its conversations without navigating; multiple groups can stay open. When expanded in the sidebar,
+Every Agent group starts collapsed, including the current chat's. In local, overlaid `team`, and desktop (`remote`) catalogs,
+tapping an Agent's header toggles its conversations without navigating; multiple groups can stay open. When expanded in the sidebar,
 the group opens with a "New session" action row aligned to the Agent's text column and dispatched by
-conversation source (`local` or `desktop`) through `createNewConversationHref` and
+conversation source (`local`, `team`, or `desktop`) through `createNewConversationHref` and
 `SidebarActions.startNewConversation`, followed by that Agent's sessions (queried only while
 expanded, showing ten initially, with independent "Load more" actions; empty groups omit the
 redundant empty-list placeholder because the new-session row is already shown).
@@ -133,22 +134,18 @@ scrolling rows and disclosure targets behind the controls. The container retains
 handling: controls own their taps, while gaps keep the existing pass-through behavior. The body's
 existing bottom padding keeps the final conversation reachable above the dock.
 
-The drawer title names whose chats it shows: "Cherry Studio" for this phone, or the selected
+The drawer title names whose chats it shows: "Cherry Studio" for this phone (unifying local and overlaid enterprise Team chats under one phone source), or the selected
 desktop's name. The name always reads in full and never ends in an ellipsis: a long one shrinks
 from 24 to at most 18 points, and one that still overflows is clipped and scrolls by in a single
-marquee lap each time the drawer opens or the name changes (`SidebarTitle` documents the motion;
-reduced motion keeps it still). Without a paired desktop it stays plain text. Once any desktop is saved, a centered
+marquee lap each time the drawer opens or the name changes (`Drawer.Title` documents the motion;
+reduced motion keeps it still). Without a paired desktop (`connections.length === 0`) it stays plain text with no switcher chevron. Once any desktop is saved, a centered
 disclosure chevron follows it and tapping opens a native menu listing "Cherry Studio" first, then
 every saved desktop, with a separate "Manage devices" entry that opens Device Connections; pairing,
 renaming and removal stay in Settings. The Conversations/Agents menu only switches the list view.
-`ChatSourceProvider` keeps the source-specific view mode and last chat target; returning to the
-last desktop resumes its chat, while another desktop opens at its catalog. Both sources mount
-`SidebarConversationList` inside `ConversationSourceBoundary`; the same Agent groups, rows,
-pagination, selection and menu presentation consume catalog summaries and bound preview actions.
+`ChatSourceProvider` shares `ui.sidebar.recent_view_mode` across phone `local` and `team` chats while tracking `lastPhoneKind` and last chat target per source, and keeps desktop `remoteViewMode` separate: returning to `"Cherry Studio"` resumes whichever phone kind (`local` or `team`) was most recently open, returning to the last desktop resumes its chat, while another desktop opens at its catalog. Phone recents mount `SidebarConversationList` inside local `ConversationSourceBoundary` plus `TeamCatalogOverlayProvider`, merging local and Team entries (`mergeCatalogAgents` / `mergeCatalogSessions`), wrapping each Team Agent group or flat Team session row in `ConversationSourceScope` for its owning source, marking Team entries with a neutral `CloudMark`, and keeping local-only multi-select registration limited to local sessions. Remote sources mount `SidebarConversationList` inside desktop `ConversationSourceBoundary` without phone search or Team overlays.
 `SidebarDesktopSource` owns only connection framing.
-The original local sidebar is the visual and interaction baseline for both sources. Agent headers
-keep the full-width avatar/name/disclosure row; tapping anywhere on that row only toggles the
-group. New chat lives in the chat header. The bottom dock shows the avatar and nickname in one
+The original local sidebar is the visual and interaction baseline across sources. Agent headers
+keep the full-width avatar/name/disclosure row. New chat lives in the chat header. The bottom dock shows the avatar and nickname in one
 settings row. Community accounts with a confirmed, currently effective paid subscription also show
 the dashed plan badge beside the nickname. Opening the overlay displays the Cloud service's last
 confirmed snapshot without triggering a refresh. A permanent sidebar refreshes stale data when it
@@ -198,5 +195,5 @@ summary to the caller without closing a drawer or mounting rename/delete/multise
 The ordinary sidebar retains its full-row expansion and management behavior. The name and
 arrow are sibling press targets; scroll cancellation remains with Gesture Handler and the shared
 scroll interaction boundary. The picker changes neither row typography nor the avatar/text columns.
-Its caller owns scrolling; without `SidebarBranchScrollView`, the shared row frames keep their
+Its caller owns scrolling; without `Drawer.Body`, the shared row frames keep their
 ordinary static indentation and do not acquire the drawer's automatic horizontal following.

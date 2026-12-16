@@ -153,6 +153,7 @@ describe('createSystemCapabilitySource', () => {
       'library_list_trash',
       'library_restore_item',
       'read_file',
+      'search_file_content',
       'write_file',
     ]);
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
@@ -272,12 +273,13 @@ describe('createSystemCapabilitySource', () => {
       });
   });
 
-  test('defers file tools without changing their read/mutation approval', async () => {
+  test('offers frequent file tools directly and defers library management with its approval policy', async () => {
     const tools = await resolve({});
     const files = [
       'library_search_files',
       'library_read_file',
       'read_file',
+      'search_file_content',
       'write_file',
       'edit_file',
     ];
@@ -295,8 +297,9 @@ describe('createSystemCapabilitySource', () => {
       expect(tool).toMatchObject({
         approval: 'auto',
         autoApprovalEligible: true,
-        deferred: true,
       });
+      expect(Boolean(tool?.deferred)).toBe(name.startsWith('library_'));
+      if (name === 'search_file_content') expect(tool?.effect).toBe('read');
     }
     for (const [name, approval] of Object.entries(management)) {
       expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
@@ -315,7 +318,7 @@ describe('createSystemCapabilitySource', () => {
     ['builtin', false],
     ['deepseek', false],
   ] as const)(
-    'keeps each deferred reader self-contained for parser %s and image support %s',
+    'keeps each file reader self-contained for parser %s and image support %s',
     async (documentParserMode, acceptsImages) => {
       const tools = await resolve({}, { documentParserMode, acceptsImages });
       for (const name of ['read_file', 'library_read_file']) {
@@ -405,13 +408,46 @@ describe('createSystemCapabilitySource', () => {
       'file-library folder "项目资料"',
     );
     for (const name of ['list_workspace', 'find_workspace_files', 'create_workspace_folder']) {
-      expect(linked.find((tool) => tool.providerName === name)?.deferred).toBe(true);
+      expect(Boolean(linked.find((tool) => tool.providerName === name)?.deferred)).toBe(
+        name !== 'list_workspace',
+      );
     }
 
     folder.mockClear();
     const unlinked = await resolve({});
     expect(folder).not.toHaveBeenCalled();
     expect(capabilityIds(unlinked)).not.toContain('list_workspace');
+  });
+
+  test('only offers file paths and overwrite with a workspace, keeping root draft append', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(null);
+    const linked = await resolve({ workspaceFolderId: 'folder-1' });
+    const root = await resolve({});
+    const schema = (tools: readonly RuntimeTool[], name: string) =>
+      tools.find((tool) => tool.providerName === name)!.inputSchema;
+
+    for (const name of ['read_file', 'edit_file', 'search_file_content']) {
+      const field = name === 'search_file_content' ? 'file_entry_ids' : 'file_entry_id';
+      expect(schema(root, name)).toMatchObject({ required: expect.arrayContaining([field]) });
+      expect(schema(root, name)).not.toHaveProperty('properties.path');
+      expect(schema(linked, name)).toHaveProperty('properties.path');
+    }
+    expect(schema(root, 'edit_file')).not.toHaveProperty('properties.base_file_entry_id');
+    expect(schema(linked, 'edit_file')).toMatchObject({
+      properties: { base_file_entry_id: { type: 'string' }, base_revision: { type: 'integer' } },
+    });
+    expect(schema(root, 'write_file')).toMatchObject({
+      properties: {
+        mode: { enum: ['create', 'append'] },
+        base_file_entry_id: { type: 'string' },
+        base_revision: { type: 'integer' },
+      },
+    });
+    expect(schema(linked, 'write_file')).toHaveProperty('properties.mode.enum', [
+      'create',
+      'overwrite',
+      'append',
+    ]);
   });
 
   test('offers run_js without approval only when the client has the interactive bridge', async () => {
@@ -476,6 +512,7 @@ describe('createSystemCapabilitySource', () => {
       'library_list_trash',
       'library_restore_item',
       'read_file',
+      'search_file_content',
       'write_file',
     ]);
 
@@ -966,6 +1003,35 @@ describe('createSystemCapabilitySource', () => {
     }
   });
 
+  test('advertises staged writes before the assistant is reserved but stages nothing without that binding', async () => {
+    const grantFile = jest.fn();
+    const tools = await createSystemCapabilitySource(SERVICES, dependencies({})).getTools({
+      acceptsImages: true,
+      askUser: noAskUser,
+      documentParserMode: 'builtin',
+      model: MODEL,
+      sessionId: 'session',
+      resolveUsageAttribution: () => ({
+        source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
+        messageRef: null,
+      }),
+      resources: { ...TURN_RESOURCES, grantFile },
+    });
+    const writeFile = tools.find((tool) => tool.providerName === 'write_file')!;
+    expect(writeFile.inputSchema).toMatchObject({ properties: { part: { type: 'integer' } } });
+    const result = await writeFile.execute({
+      input: { mode: 'part', part: 1, content: 'start', filename: 'report.txt' },
+      signal: new AbortController().signal,
+      toolCallId: 'call-1',
+      turnId: 'turn-1',
+    });
+    expect(result).toMatchObject({
+      value: { status: 'error', code: 'write_unavailable' },
+      artifacts: [],
+    });
+    expect(grantFile).not.toHaveBeenCalled();
+  });
+
   test('grants a created artifact before returning the built-in tool result', async () => {
     const entry = FileEntrySchema.parse({
       createdAt: 1,
@@ -1193,6 +1259,8 @@ describe('createSystemCapabilitySource', () => {
         aiOperation: 'edit',
         data: 'new',
         id: draftId,
+        folderId: null,
+        expectedName: 'notes.txt',
         baseUpdatedAt: undefined,
         workspaceFolderId: null,
       },

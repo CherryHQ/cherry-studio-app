@@ -33,10 +33,14 @@ const followingModel: Model = {
 };
 let mockModels: Model[] = [];
 let mockApiKeys: ApiKeyEntry[] = [];
+const mockRefetchKeys = jest.fn();
+let mockKeyReadFailed = false;
 const mockSave = jest.fn();
 const mockConfirm = jest.fn();
 const mockAlert = jest.fn();
 const mockToast = jest.fn();
+const mockPersistAvatar = jest.fn();
+const mockRemoveAvatar = jest.fn();
 let mockCanSignIn = false;
 
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -60,18 +64,20 @@ jest.mock('@/frontend/data', () => ({
 }));
 jest.mock('../../../apiService/hooks/useProviderApiServiceQueries', () => ({
   useProviderApiServiceQueries: () => ({
-    apiKeys: mockApiKeys,
-    apiKeysQuery: { isError: false, isPending: false, refetch: jest.fn() },
-    authConfig: null,
-    authConfigQuery: { isError: false, isPending: false },
-    provider: mockProvider,
-    providerQuery: { isError: false, isPending: false },
-    saveProviderMutation: { mutateAsync: mockSave },
+    apiKeysQuery: {
+      data: mockKeyReadFailed ? undefined : mockApiKeys,
+      isError: mockKeyReadFailed,
+      isPending: false,
+      refetch: mockRefetchKeys,
+    },
+    authConfigQuery: { data: null, isError: false, isPending: false },
+    providerQuery: { data: mockProvider, isError: false, isPending: false },
+    saveProvider: mockSave,
   }),
 }));
 jest.mock('@/frontend/hooks/useProviderAvatar', () => ({
   useProviderAvatar: () => undefined,
-  useProviderAvatarActions: () => ({ persist: jest.fn(), remove: jest.fn() }),
+  useProviderAvatarActions: () => ({ persist: mockPersistAvatar, remove: mockRemoveAvatar }),
 }));
 
 describe('saved provider configuration writes each change', () => {
@@ -96,9 +102,11 @@ describe('saved provider configuration writes each change', () => {
   beforeEach(() => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     jest.clearAllMocks();
+    mockProvider.logoKey = null;
     mockModels = [followingModel];
     mockApiKeys = [{ id: 'key', isEnabled: true, key: 'sk-test' }];
     mockCanSignIn = false;
+    mockKeyReadFailed = false;
     mockSave.mockResolvedValue(mockProvider);
     act(() => {
       renderer = create(<Probe />);
@@ -109,25 +117,85 @@ describe('saved provider configuration writes each change', () => {
     queryClient.clear();
   });
 
-  it('asks before moving the default endpoint that existing models follow', async () => {
-    await act(async () => {
-      await actions().setDefaultEndpoint(
-        ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
-        'https://example.com/anthropic',
-      );
-    });
-    expect(mockConfirm.mock.calls[0][0].description).toBe(
-      'settings.provider.apiService.defaultEndpointChangeMessage:1',
-    );
+  it.each([
+    { name: 'an empty list', keys: [] },
+    {
+      name: 'saved keys',
+      keys: [
+        { id: 'a', key: 'sk-a', isEnabled: true },
+        { id: 'b', key: 'sk-b', isEnabled: false, label: 'Backup' },
+      ],
+    },
+  ])('blocks edits on read failure and appends to $name after retry', async ({ keys }) => {
+    mockKeyReadFailed = true;
+    act(() => renderer.update(<Probe />));
+    expect(configuration.isError).toBe(true);
+    expect(configuration.canContinue).toBe(false);
+    expect(configuration.value).toBeUndefined();
+    configuration.retry();
+    expect(mockRefetchKeys).toHaveBeenCalledTimes(1);
     expect(mockSave).not.toHaveBeenCalled();
 
+    mockKeyReadFailed = false;
+    mockApiKeys = keys;
+    act(() => renderer.update(<Probe />));
+    const entry = { id: 'c', key: 'sk-c', isEnabled: true };
     await act(async () => {
-      mockConfirm.mock.calls[0][0].onConfirm();
+      await actions().addApiKey(entry);
     });
-    expect(mockSave).toHaveBeenCalledWith(
-      expect.objectContaining({ defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES }),
-    );
+    expect(mockSave).toHaveBeenCalledWith({ apiKeys: [...keys, entry] });
   });
+
+  it('keeps the first key field mounted until the first write succeeds', async () => {
+    mockApiKeys = [];
+    act(() => renderer.update(<Probe />));
+    let reject!: (error: Error) => void;
+    mockSave.mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = actions().addApiKey({ id: 'first', key: 'sk-first', isEnabled: true });
+    });
+    expect(configuration.value?.apiKeys).toEqual([]);
+    await act(async () => {
+      reject(new Error('write failed'));
+      expect(await pending).toBe(false);
+    });
+    expect(configuration.value?.apiKeys).toEqual([]);
+  });
+
+  it.each(['cancel', 'fail', 'save'])(
+    'waits for the endpoint decision and reports its write outcome (%s)',
+    async (decision) => {
+      const settled = jest.fn();
+      const result = actions()
+        .setDefaultEndpoint(ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'https://example.com/anthropic')
+        .then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      const dialog = mockConfirm.mock.calls[0][0];
+      expect(dialog.description).toBe(
+        'settings.provider.apiService.defaultEndpointChangeMessage:1',
+      );
+      expect(mockSave).not.toHaveBeenCalled();
+      if (decision === 'fail') mockSave.mockRejectedValueOnce(new Error('write failed'));
+      await act(async () => {
+        if (decision === 'cancel') dialog.onCancel();
+        else dialog.onConfirm();
+        await result;
+      });
+      expect(settled).toHaveBeenCalledWith(decision === 'save');
+      if (decision === 'cancel') expect(mockSave).not.toHaveBeenCalled();
+      else
+        expect(mockSave).toHaveBeenCalledWith(
+          expect.objectContaining({ defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES }),
+        );
+    },
+  );
 
   it('makes the edited address default together, not the stored one', async () => {
     mockModels = [];
@@ -294,5 +362,63 @@ describe('saved provider configuration writes each change', () => {
     act(() => renderer.update(<Probe />));
     expect(configuration.canContinue).toBe(true);
     expect(configuration.continueHint).toBeUndefined();
+  });
+
+  it('persists a built-in logoKey and clears any uploaded avatar file', async () => {
+    let saved = false;
+    await act(async () => {
+      saved = await actions().setLogoKey('icon:openai');
+    });
+
+    expect(saved).toBe(true);
+    expect(mockSave).toHaveBeenCalledWith({ logoKey: 'icon:openai' });
+    expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
+  });
+
+  it('clears an existing built-in logoKey when an uploaded avatar is saved', async () => {
+    mockProvider.logoKey = 'icon:openai';
+    act(() => renderer.update(<Probe />));
+
+    let saved = false;
+    await act(async () => {
+      saved = await actions().setAvatar('file:///custom-avatar.png');
+    });
+
+    expect(saved).toBe(true);
+    expect(mockPersistAvatar).toHaveBeenCalledWith('custom', 'file:///custom-avatar.png');
+    expect(mockSave).toHaveBeenCalledWith({ logoKey: null });
+  });
+
+  it('serializes avatar updates so resetting while setLogoKey is in flight still persists null', async () => {
+    const resolveSaves: (() => void)[] = [];
+    mockSave.mockImplementation(
+      () => new Promise((resolve) => resolveSaves.push(() => resolve(mockProvider))),
+    );
+
+    let firstPromise!: Promise<boolean>;
+    let secondPromise!: Promise<boolean>;
+    await act(async () => {
+      firstPromise = actions().setLogoKey('icon:anthropic');
+      secondPromise = actions().setLogoKey(null);
+    });
+
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenNthCalledWith(1, { logoKey: 'icon:anthropic' });
+
+    await act(async () => resolveSaves[0]());
+    expect(mockSave).toHaveBeenCalledTimes(2);
+    expect(mockSave).toHaveBeenNthCalledWith(2, { logoKey: null });
+
+    await act(async () => resolveSaves[1]());
+    await expect(Promise.all([firstPromise, secondPromise])).resolves.toEqual([true, true]);
+    expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
+
+    mockSave.mockClear();
+    mockRemoveAvatar.mockClear();
+    await act(async () => {
+      expect(await actions().setLogoKey(null)).toBe(true);
+    });
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
   });
 });

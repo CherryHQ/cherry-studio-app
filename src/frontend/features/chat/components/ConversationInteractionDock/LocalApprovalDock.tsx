@@ -1,18 +1,13 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { InteractionCard, ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { PendingToolApproval, ToolApprovalRespondInput } from '../ToolApprovalSheet';
 import { summarizeToolApproval } from './dockPresentation';
-import {
-  DockActionPill,
-  DockCardSurface,
-  DockHeader,
-  DockPreviewStrip,
-} from './InteractionDockPrimitives';
+import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
 export type LocalApprovalDockProps = {
   approval?: PendingToolApproval;
@@ -109,11 +104,11 @@ export function LocalApprovalDock({
   const hasBody = Boolean(consentText || preview || isLoading || isError || children);
 
   return (
-    <DockCardSurface
+    <InteractionCard
       avoidKeyboard={avoidKeyboard}
       footer={
-        <View className="gap-2.5">
-          <DockActionPill
+        <ContentStack gap="control">
+          <InteractionCard.Action
             disabled={!canDecide || !canApprove}
             label={approveLabel}
             loading={response.isSubmitting}
@@ -121,14 +116,14 @@ export function LocalApprovalDock({
             testID="tool-approval-approve"
             tone="primary"
           />
-          <DockActionPill
+          <InteractionCard.Action
             disabled={!canDecide}
             label={denyLabel}
             onPress={() => void submit(false)}
             testID="tool-approval-deny"
             tone="secondary"
           />
-        </View>
+        </ContentStack>
       }
       header={
         <DockHeader
@@ -145,11 +140,9 @@ export function LocalApprovalDock({
       testID="tool-approval-dock"
     >
       {hasBody ? (
-        <View className="min-h-0 shrink gap-3 px-5 pb-2">
+        <InteractionCard.Body layout="static">
           {consentText ? (
-            <Text className="text-muted-foreground text-sm" selectable>
-              {consentText}
-            </Text>
+            <Typography.Description selectable>{consentText}</Typography.Description>
           ) : null}
           {preview ? (
             <DockPreviewStrip
@@ -173,8 +166,8 @@ export function LocalApprovalDock({
             />
           ) : null}
           {children}
-        </View>
+        </InteractionCard.Body>
       ) : null}
-    </DockCardSurface>
+    </InteractionCard>
   );
 }

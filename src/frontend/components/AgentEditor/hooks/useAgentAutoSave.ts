@@ -1,3 +1,4 @@
+import { parseCherryIpAvatarSpec } from '@cherrystudio/cherry-avatar';
 import { useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -65,7 +66,9 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
             failed.current.set(key, save);
             toast.show({
               label: t(
-                key === 'avatarUri' ? 'agent.toast.avatarSaveFailed' : 'agent.toast.saveFailed',
+                key === 'avatarUri' || key === 'avatar'
+                  ? 'agent.toast.avatarSaveFailed'
+                  : 'agent.toast.saveFailed',
               ),
               variant: 'danger',
             });
@@ -125,6 +128,15 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
       if (key === 'avatarUri') {
         if (typeof value === 'string' && value) {
           schedule(key, () => setAgentAvatar(agentId, value));
+        }
+      } else if (key === 'avatar') {
+        if (typeof value === 'string') {
+          const spec = parseCherryIpAvatarSpec(value);
+          if (spec) {
+            schedule(key, () =>
+              setAgentAvatar(agentId, { preset: spec.outfit, color: spec.color }),
+            );
+          }
         }
       } else if (key === 'name' && typeof value === 'string') {
         const name = value.trim();

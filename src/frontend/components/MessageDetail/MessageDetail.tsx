@@ -7,6 +7,7 @@ import {
   MessagePart,
   type MessagePartSectionProps,
   useToast,
+  Glyph,
 } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
@@ -36,7 +37,7 @@ export function MessageDetailSection({
           <Button
             accessibilityHint={props.title}
             accessibilityLabel={t('chat.tool.copyFullText')}
-            icon={<CopyIcon className="text-muted-foreground" />}
+            icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
             onPress={() => void copy(copyText)}
             size="sm"
             testID={copyTestID}

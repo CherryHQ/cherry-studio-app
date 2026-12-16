@@ -19,12 +19,14 @@ export function MenuSurface({
   contentStyle,
   elevated = true,
   style,
+  tintClassName,
 }: {
   children: ComponentProps<typeof View>['children'];
   className?: string;
   contentStyle?: ComponentProps<typeof View>['style'];
   elevated?: boolean;
   style?: ComponentProps<typeof View>['style'];
+  tintClassName?: string;
 }) {
   const { borderRadius } = useResolveClassNames('rounded-4xl');
   const cornerRadius = typeof borderRadius === 'number' ? borderRadius : DEFAULT_MENU_RADIUS;
@@ -53,6 +55,7 @@ export function MenuSurface({
         cornerRadius={cornerRadius}
         fallbackOverlayClassName="dark:bg-secondary"
         style={resolvedContentStyle}
+        tintClassName={tintClassName}
         tintColor={undefined}
       >
         {children}

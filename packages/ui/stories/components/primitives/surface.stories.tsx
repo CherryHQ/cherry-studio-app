@@ -15,10 +15,10 @@ const meta = {
   },
   argTypes: {
     children: { control: false },
-    shape: { control: 'select', options: ['circle', 'pill', 'rounded'] },
+    shape: { control: 'select', options: ['card', 'circle', 'pill', 'rounded'] },
     tone: {
       control: 'select',
-      options: ['default', 'sidebar-accent', 'sidebar-primary'],
+      options: ['chrome', 'default', 'popover'],
     },
   },
   decorators: [
@@ -54,15 +54,15 @@ export const Playground: Story = {
                 </View>
               </Surface>
             </View>
-            <View className="flex-row items-center gap-4 bg-sidebar p-4">
-              <Surface interactive shape="pill" tone="sidebar-primary">
+            <View className="flex-row flex-wrap items-center gap-4 bg-secondary p-4">
+              <Surface interactive shape="pill" tone="chrome">
                 <View className="h-11 items-center justify-center px-4">
-                  <Text className="font-medium text-sidebar-primary-foreground">New chat</Text>
+                  <Text className="font-medium text-foreground">Chrome pill</Text>
                 </View>
               </Surface>
-              <Surface interactive shape="circle" tone="sidebar-accent">
-                <View className="size-11 items-center justify-center">
-                  <Text className="text-sidebar-foreground">•••</Text>
+              <Surface interactive shape="card" tone="popover">
+                <View className="h-11 items-center justify-center px-4">
+                  <Text className="font-medium text-foreground">Elevated popover</Text>
                 </View>
               </Surface>
             </View>

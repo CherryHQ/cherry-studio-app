@@ -123,11 +123,16 @@ export async function readFileAiContent(
 
 /** Capture source declarations before a mechanical encode; unknown files keep their behavior. */
 export async function readSourceAiContent(
-  file: { uri: string; mediaType: string },
+  file: { uri: string; mediaType: string } | { readText: () => Promise<string>; mediaType: string },
   signal?: AbortSignal,
 ): Promise<AiContentLabel | null> {
   signal?.throwIfAborted();
   try {
+    if ('readText' in file) {
+      const text = await file.readText();
+      signal?.throwIfAborted();
+      return readAiContentText(text, file.mediaType);
+    }
     return await readFileAiContent(file, signal);
   } catch (error) {
     signal?.throwIfAborted();
@@ -136,6 +141,26 @@ export async function readSourceAiContent(
       .warn('Could not read source metadata', error as Error);
     return null;
   }
+}
+
+export function prepareTextAiContent(text: string, mediaType: string, input: AiContentWrite) {
+  if (!aiContentTextType(mediaType)) return { text, label: null };
+  const label = input.aiOperation
+    ? createApplicationLabel()
+    : input.aiContentLabel && AiContentLabelSchema.parse(input.aiContentLabel);
+  if (!label) return { text, label: null };
+  if (
+    !input.aiOperation &&
+    JSON.stringify(readAiContentText(text, mediaType)) === JSON.stringify(label)
+  )
+    return { text, label };
+  const author = input.aiOperation
+    ? { name: GENERATED_FILE_AUTHOR, replace: input.aiOperation === 'generate' }
+    : undefined;
+  const labeled = writeAiContentText(text, mediaType, label, author);
+  if (JSON.stringify(readAiContentText(labeled, mediaType)) !== JSON.stringify(label))
+    throw new Error('AI content metadata did not round-trip');
+  return { text: labeled, label };
 }
 
 /** Only pending outputs are writable; callers own their publication and rollback. */
@@ -150,6 +175,15 @@ export async function completeFileAiContent(
   let label = input.aiContentLabel ? AiContentLabelSchema.parse(input.aiContentLabel) : null;
   if (!supported) return label;
   const file = new File(input.uri);
+  if (textType && (input.aiOperation || label)) {
+    const { text, hasBom } = decodeManagedUtf8(await file.bytes(), file.size);
+    signal?.throwIfAborted();
+    const content = (hasBom ? '\uFEFF' : '') + text;
+    const prepared = prepareTextAiContent(content, textType, input);
+    if (prepared.text !== content) await file.write(prepared.text);
+    signal?.throwIfAborted();
+    return prepared.label;
+  }
   const isOriginalModelImage =
     input.aiOperation === 'generate' && input.aiContentLabel === undefined && IMAGES.has(mediaType);
   let existing: AiContentLabel | null = null;
@@ -212,11 +246,6 @@ export async function completeFileAiContent(
         author,
         signal,
       });
-    } else {
-      const { text, hasBom } = decodeManagedUtf8(await file.bytes(), file.size);
-      let content = (hasBom ? '\uFEFF' : '') + text;
-      if (input.aiOperation) content = writeAiContentText(content, mediaType, null);
-      temporary.writeSync(writeAiContentText(content, mediaType, label, author));
     }
     signal?.throwIfAborted();
     const extracted = await readFileAiContent({ uri: temporary.uri, mediaType }, signal);

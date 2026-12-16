@@ -1,20 +1,11 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import CircleSlashIcon from '@cherrystudio/app-icons/icons/circle-slash';
-import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { BottomSheet, Button, ContentState, FileTree } from '@cherrystudio/ui/components';
+import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useIsFocused } from 'expo-router';
 import { memo, type ReactNode, type RefObject, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import type { ViewInstance } from 'react-native';
 
-import {
-  FileEntrySkeleton,
-  LoadedFileEntryPreview,
-  useOpenFileEntry,
-} from '@/frontend/components/FileEntryPreview';
+import { useOpenFileEntry, FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import { useFileEntryPages } from '@/frontend/hooks/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
@@ -56,16 +47,6 @@ export type FileWorkspaceFolderSheetProps = {
   testID?: string;
   title?: string;
 };
-
-const styles = StyleSheet.create({ list: { flex: 1 }, content: { paddingBottom: 24 } });
-// Each level starts where its parent's name starts: page edge, icon and gap.
-const ROW_EDGE = 20;
-const LEVEL_INDENT = 36;
-const MAX_INDENT_DEPTH = 4;
-
-function folderIndent(depth: number) {
-  return ROW_EDGE + Math.min(depth, MAX_INDENT_DEPTH) * LEVEL_INDENT;
-}
 
 /** Directory selection, expansion and file preview have separate press targets. */
 export function FileWorkspaceFolderSheet({
@@ -171,7 +152,7 @@ export function FileWorkspaceFolderSheet({
     >
       {notice}
       {isUnavailable ? (
-        <Text className="px-5 pb-2 text-sm text-warning">{t('workspace.unavailableHint')}</Text>
+        <FileTree.Notice tone="warning">{t('workspace.unavailableHint')}</FileTree.Notice>
       ) : null}
       {(error || isLoading) && selectedFolderId !== null ? (
         <WorkspaceOptionRow
@@ -192,19 +173,14 @@ export function FileWorkspaceFolderSheet({
       ) : isLoading ? (
         <ContentState.Loading title={t('library.loading')} />
       ) : (
-        <LegendList
-          contentContainerStyle={styles.content}
+        <FileTree.List
+          mode="workspace"
           data={rows}
-          estimatedItemSize={56}
           extraData={listExtraData}
           getItemType={workspaceRowType}
           keyExtractor={workspaceRowKey}
           ListEmptyComponent={<ContentState.Empty title={t('library.folders.noChildren')} />}
-          maintainVisibleContentPosition={false}
-          nestedScrollEnabled
-          recycleItems
           renderItem={renderWorkspaceRow}
-          style={styles.list}
           testID="file-workspace-options"
         />
       )}
@@ -263,58 +239,27 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
   const name = folder?.name ?? t('workspace.none');
   const selected = selectedId === id;
 
-  // The name selects the workspace; the chevron only reveals its contents.
   return (
-    <View>
-      <View className="flex-row items-center pr-2" style={{ paddingLeft: folderIndent(depth) }}>
-        <Pressable
-          accessibilityLabel={name}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: selected, disabled: isSaving }}
-          className="min-h-14 min-w-0 flex-1 flex-row items-center gap-3 py-2 active:opacity-60 disabled:opacity-40"
-          disabled={isSaving}
-          onPress={() => void onSelect(id)}
-          testID={id ? `file-workspace-option-${id}` : 'file-workspace-unlink'}
-        >
-          {folder ? (
-            <FolderIcon className="size-6 text-muted-foreground" />
-          ) : (
-            <CircleSlashIcon className="size-6 text-muted-foreground" />
-          )}
-          <Text
-            className="min-w-0 flex-1 text-base text-foreground"
-            ellipsizeMode="middle"
-            numberOfLines={1}
-          >
-            {name}
-          </Text>
-          {selected && folder ? <CheckIcon className="size-5 text-foreground" /> : null}
-        </Pressable>
-        {folder ? (
-          <Pressable
-            accessibilityLabel={t(expanded ? 'workspace.collapse' : 'workspace.expand', {
-              name: folder.name,
-            })}
-            accessibilityRole="button"
-            accessibilityState={{ expanded }}
-            className="size-11 items-center justify-center rounded-lg active:bg-secondary"
-            onPress={() => onToggle(folder.id)}
-            testID={`file-workspace-expand-${folder.id}`}
-          >
-            {expanded ? (
-              <ChevronDownIcon className="size-4 text-muted-foreground" />
-            ) : (
-              <ChevronRightIcon className="size-4 text-muted-foreground" />
-            )}
-          </Pressable>
-        ) : (
-          // Without an expand control, the check takes that column to line up with the chevrons.
-          <View className="w-11 items-center">
-            {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
-          </View>
-        )}
-      </View>
-    </View>
+    <FileTree.Location
+      depth={depth}
+      disabled={isSaving}
+      selected={selected}
+      select={{
+        label: name,
+        onPress: () => void onSelect(id),
+        testID: id ? `file-workspace-option-${id}` : 'file-workspace-unlink',
+      }}
+      toggle={
+        folder
+          ? {
+              expanded,
+              label: t(expanded ? 'workspace.collapse' : 'workspace.expand', { name: folder.name }),
+              onPress: () => onToggle(folder.id),
+              testID: `file-workspace-expand-${folder.id}`,
+            }
+          : undefined
+      }
+    />
   );
 });
 
@@ -350,66 +295,34 @@ function WorkspaceFolderFiles({
   const query = useFileEntryPages({ folderId, enabled });
 
   return (
-    <View
-      className="pr-5"
-      style={{ paddingLeft: folderIndent(depth) }}
-      testID={`file-workspace-files-${folderId}`}
-    >
+    <FileTree.Contents depth={depth} testID={`file-workspace-files-${folderId}`}>
       {query.entries.map((item) => {
         const name = item.libraryFile?.name ?? item.entry.filename;
-        const previewContent = (
-          <>
-            <View
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              pointerEvents="none"
-            >
-              {item.isPreviewLoading ? (
-                <FileEntrySkeleton size={24} variant="icon" />
-              ) : (
-                <LoadedFileEntryPreview
-                  entry={item.entry}
-                  previewUri={item.previewUri}
-                  size={24}
-                  uri={item.uri}
-                  variant="icon"
-                />
-              )}
-            </View>
-            <Text
-              className="min-w-0 flex-1 text-base text-foreground"
-              ellipsizeMode="middle"
-              numberOfLines={1}
-            >
-              {name}
-            </Text>
-          </>
-        );
-        return allowFilePreview ? (
-          <Pressable
-            accessibilityLabel={
-              item.uri
-                ? t('workspace.preview', { name })
-                : `${name}, ${t('filePreview.unavailable')}`
-            }
-            accessibilityRole="button"
-            className="min-h-14 flex-row items-center gap-3 py-2 active:opacity-60 disabled:opacity-40"
-            disabled={!item.uri}
+        return (
+          <FileTree.Preview
             key={item.entry.id}
-            onPress={() => {
-              // A file beside chat would sit under this sheet, so the sheet gives way to it.
-              if (item.uri && openFileEntry({ entry: item.entry, uri: item.uri }) === 'pane') {
-                onOpenPreview?.();
-              }
-            }}
-            testID={`file-workspace-preview-${item.entry.id}`}
-          >
-            {previewContent}
-          </Pressable>
-        ) : (
-          <View className="min-h-14 flex-row items-center gap-3 py-2" key={item.entry.id}>
-            {previewContent}
-          </View>
+            name={name}
+            disabled={!item.uri}
+            preview={<FileEntryIcon item={item} inline />}
+            action={
+              allowFilePreview
+                ? {
+                    label: item.uri
+                      ? t('workspace.preview', { name })
+                      : `${name}, ${t('filePreview.unavailable')}`,
+                    onPress: () => {
+                      // Give way only to a preview that would sit beneath this sheet.
+                      if (
+                        item.uri &&
+                        openFileEntry({ entry: item.entry, uri: item.uri }) === 'pane'
+                      )
+                        onOpenPreview?.();
+                    },
+                    testID: `file-workspace-preview-${item.entry.id}`,
+                  }
+                : undefined
+            }
+          />
         );
       })}
       {query.error ? (
@@ -418,16 +331,16 @@ function WorkspaceFolderFiles({
           primaryAction={{ children: t('common.retry'), onPress: () => void query.refresh() }}
         />
       ) : query.isLoading || query.isLoadingMore ? (
-        <View className="py-2">
+        <FileTree.Feedback placement="inline">
           <ContentState.Loading layout="row" title={t('library.loading')} />
-        </View>
+        </FileTree.Feedback>
       ) : query.entries.length === 0 && !hasChildFolders ? (
-        <Text className="py-3 text-sm text-muted-foreground">{t('library.empty')}</Text>
+        <FileTree.Empty>{t('library.empty')}</FileTree.Empty>
       ) : query.hasNext ? (
         <Button onPress={() => void query.loadNext()} size="sm" variant="ghost">
           {t('workspace.loadMore')}
         </Button>
       ) : null}
-    </View>
+    </FileTree.Contents>
   );
 }

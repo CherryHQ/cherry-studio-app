@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationMessage } from '@/frontend/appShell/conversation';
@@ -47,6 +48,8 @@ describe('ChatMessageRowContext', () => {
     breakAfterMessageId?: string,
     editingMessageId?: string,
     disclaimerMessageId?: string,
+    subscriptionPrompt?: ComponentProps<typeof ChatMessageRowProvider>['subscriptionPrompt'],
+    failureModelSwitch?: ComponentProps<typeof ChatMessageRowProvider>['failureModelSwitch'],
   ) => {
     const element = (
       <ChatMessageRowProvider
@@ -55,6 +58,8 @@ describe('ChatMessageRowContext', () => {
         breakAfterMessageId={breakAfterMessageId}
         editingMessageId={editingMessageId}
         disclaimerMessageId={disclaimerMessageId}
+        subscriptionPrompt={subscriptionPrompt}
+        failureModelSwitch={failureModelSwitch}
       >
         {probes}
       </ChatMessageRowProvider>
@@ -104,6 +109,22 @@ describe('ChatMessageRowContext', () => {
     expect(seen.get('a')).toHaveLength(1);
     expect(seen.get('b')).toHaveLength(2);
     expect(latest('b')?.attachments).toEqual([{ key: 'f', name: 'f.pdf' }]);
+  });
+
+  test('only wakes the targeted row when the subscription prompt appears or clears', () => {
+    const rows = [message('a'), message('b')];
+    const open = jest.fn();
+    render(rows, new Set());
+    render(rows, new Set(), undefined, undefined, undefined, {
+      messageId: 'b',
+      planName: 'Plus',
+      open,
+    });
+    expect(latest('b')?.subscriptionPrompt).toMatchObject({ planName: 'Plus', open });
+    render(rows, new Set());
+    expect(latest('b')?.subscriptionPrompt).toBeUndefined();
+    expect(seen.get('a')).toHaveLength(1);
+    expect(seen.get('b')).toHaveLength(3);
   });
 
   test('delivers tool progress to a row whose list item did not change', () => {
@@ -160,6 +181,27 @@ describe('ChatMessageRowContext', () => {
     expect(latest('b')?.showsDisclaimer).toBe(false);
     expect(latest('pending')?.showsDisclaimer).toBe(true);
     expect(seen.get('a')).toHaveLength(2);
+    expect(seen.get('b')).toHaveLength(1);
+    expect(seen.get('pending')).toHaveLength(2);
+  });
+
+  test('scopes failureModelSwitch to the matching row and wakes only changed rows', () => {
+    const rows = [message('a'), message('b'), message('pending')];
+    const open = jest.fn();
+    render(rows, new Set(), undefined, undefined, undefined, undefined, {
+      messageId: 'pending',
+      open,
+    });
+    expect(latest('a')?.failureModelSwitch).toBeUndefined();
+    expect(latest('b')?.failureModelSwitch).toBeUndefined();
+    expect(latest('pending')?.failureModelSwitch).toBe(open);
+    expect(seen.get('a')).toHaveLength(1);
+    expect(seen.get('b')).toHaveLength(1);
+    expect(seen.get('pending')).toHaveLength(1);
+
+    render(rows, new Set(), undefined, undefined, undefined, undefined, undefined);
+    expect(latest('pending')?.failureModelSwitch).toBeUndefined();
+    expect(seen.get('a')).toHaveLength(1);
     expect(seen.get('b')).toHaveLength(1);
     expect(seen.get('pending')).toHaveLength(2);
   });

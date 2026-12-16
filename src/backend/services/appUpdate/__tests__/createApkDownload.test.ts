@@ -147,6 +147,27 @@ test('native package rejection forces a fresh download instead of reusing the re
   expect(FileSystem.createDownloadResumable).toHaveBeenCalledTimes(2);
 });
 
+test('incompatible package rejection records incompatiblePackage and prevents cache reuse', async () => {
+  const updates = createApkDownload();
+  await updates.download(release);
+  updates.invalidateReady('incompatiblePackage');
+  expect(updates.getDownload()).toEqual({
+    status: 'failed',
+    release,
+    reason: 'incompatiblePackage',
+  });
+  jest.mocked(FileSystem.getInfoAsync).mockResolvedValue({
+    exists: true,
+    isDirectory: false,
+    uri: 'file:///cache/app-updates/update.apk',
+    size: 100,
+    modificationTime: 1,
+  });
+  await updates.download(release);
+  expect(FileSystem.createDownloadResumable).toHaveBeenCalledTimes(2);
+  expect(updates.getDownload().status).toBe('ready');
+});
+
 test.each(['apk:2.1.0', null])(
   'a replacement or withdrawn release (%s) clears the obsolete failure and notifies consumers',
   async (latestReleaseId) => {

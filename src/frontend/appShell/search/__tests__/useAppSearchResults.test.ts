@@ -103,6 +103,7 @@ describe('search route requests', () => {
       jest.advanceTimersByTime(249);
     });
     expect(search).toHaveBeenCalledTimes(2);
+    expect(observed.failedGroupKeys).toEqual([]);
     expect(observed.groups).toBe(original);
 
     await act(async () => jest.advanceTimersByTime(1));
@@ -214,6 +215,32 @@ describe('search route requests', () => {
     await act(async () => observed.loadMore('messages'));
     expect(observed.groups[0].nextCursor).toBe('next');
     expect(observed.loadingGroupKey).toBeUndefined();
+    expect(observed.failedGroupKeys).toEqual(['messages']);
+    search.mockResolvedValueOnce({ groups: [{ key: 'messages', items: ['second'] }] });
+    await act(async () => observed.loadMore('messages'));
+    expect(search.mock.lastCall?.[0]).toMatchObject({
+      cursor: 'next',
+      groupKey: 'messages',
+      query: 'new',
+    });
+    expect(observed.groups[0].items).toEqual(['initial', 'second']);
+    expect(observed.failedGroupKeys).toEqual([]);
+  });
+
+  test('keeps failures independent and clears them when filters change', async () => {
+    const groups = [{ key: 'sessions', items: ['first'], nextCursor: 'title' }];
+    search.mockResolvedValue({ groups, nextCursor: 'page' });
+    await render();
+    await act(async () => observed.changeQuery('plan'));
+    search.mockRejectedValueOnce(new Error('page')).mockRejectedValueOnce(new Error('title'));
+    await act(async () => observed.loadMore());
+    await act(async () => observed.loadMore('sessions'));
+    expect(observed.failedGroupKeys).toEqual([null, 'sessions']);
+    await act(async () => observed.loadMore());
+    expect(search.mock.lastCall?.[0].cursor).toBe('page');
+    expect(observed.failedGroupKeys).toEqual(['sessions']);
+    await act(async () => observed.changeFilters('archived'));
+    expect(observed.failedGroupKeys).toEqual([]);
   });
 
   test('aborts an in-flight continuation when the search route leaves', async () => {

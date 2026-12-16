@@ -1,6 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useAccountCallback } from './useAccountCallback';
 
@@ -10,8 +10,8 @@ export function AccountCallbackRoute() {
   useAccountCallback();
 
   return (
-    <View className="flex-1 justify-center">
+    <ContentStack justify="center" size="fill">
       <ContentState.Loading title={t('account.returning')} />
-    </View>
+    </ContentStack>
   );
 }

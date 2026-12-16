@@ -85,11 +85,12 @@ function setup(
   };
   const options = {
     portal,
-    resolveSessionContext: jest.fn((state: AuthState) => {
+    resolveSessionContext: jest.fn((state: AuthState): AccountSessionContext | null => {
       const context = state as PortalState;
       return context.issuer
         ? {
             issuer: context.issuer,
+            region: context.region,
             enterpriseApiBaseUrl: context.enterpriseApiBaseUrl,
             cloudApiOrigin: context.cloudApiOrigin,
           }
@@ -1300,6 +1301,37 @@ describe('AccountRuntime', () => {
 });
 
 describe('community Cloud identity admission', () => {
+  it('publishes the region and Cloud origin from the same selected sign-in', async () => {
+    const global = { ...signedIn('cloud'), region: 'GLOBAL' as const };
+    const { runtime, options, select } = setup(global);
+    await options.portal.ready;
+    expect(runtime.getState().region).toBe('GLOBAL');
+    expect(runtime.getCommunityIdentity()).toMatchObject({
+      region: 'GLOBAL',
+      apiOrigin: global.cloudApiOrigin,
+    });
+
+    const published: [AccountSessionContext['region'], string | undefined][] = [];
+    runtime.subscribe(() => {
+      published.push([runtime.getState().region, runtime.getCommunityIdentity()?.apiOrigin]);
+    });
+    select({
+      ...global,
+      region: 'CN',
+      cloudApiOrigin: 'https://cn.example.com',
+      subject: 'cn-user',
+    });
+    await runtime.signIn();
+    expect(published).toContainEqual(['CN', 'https://cn.example.com']);
+    for (const [region, apiOrigin] of published) {
+      expect(apiOrigin).toBe(region === 'CN' ? 'https://cn.example.com' : global.cloudApiOrigin);
+    }
+
+    await runtime.signOut();
+    expect(runtime.getState().region).toBeUndefined();
+    expect(runtime.getCommunityIdentity()).toBeNull();
+  });
+
   it.each([
     { cloudApiOrigin: 'https://another-cloud.example.com' },
     { cloudApiOrigin: undefined },

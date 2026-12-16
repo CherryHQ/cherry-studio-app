@@ -1,8 +1,7 @@
 # Splash Screen And Startup Readiness
 
-> Updated: 2026-12-01
->
-> Dependency baseline updated 2026-09-11: Expo `57.0.21`, `expo-splash-screen` `57.0.8`, iOS 17.0+, Android API 26+
+See [app.json](../../app.json) for the native launch configuration and platform targets.
+[package.json](../../package.json) declares the Expo and splash plugin versions.
 
 ## Current Contract
 
@@ -12,7 +11,7 @@ Cherry uses only the OS-owned native launch screen during cold start:
 | --- | --- | --- | --- |
 | Native launch screen | `expo-splash-screen` config plugin | System Light/Dark | Bootstrap and initial content are ready (or the 3 s content fallback expires) |
 
-The native surface uses the desktop-aligned `assets/icon.png` at 96 dp on `#FFFFFF` in Light
+The native surface uses the desktop-aligned [app icon](../../assets/icon.png) at 96 dp on `#FFFFFF` in Light
 appearance and `#000000` in Dark appearance, with no attribution, JS startup cover, artificial
 minimum display hold, or exit animation.
 
@@ -68,7 +67,7 @@ the Agent Host, which must accept the first send right after launch.
 The generated launch screen is static. iOS launch storyboards cannot execute React, Skia,
 Reanimated, Lottie, video, or application code. Android has a native animated-icon API, but Expo's
 shared splash configuration accepts a bitmap and an Android-only implementation would not match iOS.
-`LogoDrawAnimation` therefore remains onboarding-owned and is not part of process startup.
+CherryUI mounts `LogoDrawAnimation` inside `FirstUse` when the onboarding route becomes visible.
 
 Changing the native image, image width, or launch background requires rebuilding the binary. Expo Go
 is not representative, and development builds may not reproduce every splash property. Validate
@@ -90,4 +89,4 @@ splash dismissal in preview or production builds on both platforms.[^expo-api] [
 - [`src/frontend/appShell/startup`](../../src/frontend/appShell/startup)
 - [`src/frontend/features/chat/ChatScreen.tsx`](../../src/frontend/features/chat/ChatScreen.tsx)
 - [`src/bootstrap/runtime/AppBootstrapProvider.tsx`](../../src/bootstrap/runtime/AppBootstrapProvider.tsx)
-- [`src/frontend/features/onboarding/components/LogoDraw`](../../src/frontend/features/onboarding/components/LogoDraw)
+- [`packages/ui/src/components/first-use/mark`](../../packages/ui/src/components/first-use/mark)

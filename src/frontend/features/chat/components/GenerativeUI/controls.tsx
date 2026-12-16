@@ -1,0 +1,201 @@
+import {
+  Input,
+  InteractionCard,
+  SelectField,
+  Slider,
+  Switch,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { parseStructuredRules, validate } from '@openuidev/lang-core';
+import { defineComponent, useFormValidation, useStateField } from '@openuidev/react-lang';
+import { useLayoutEffect, useState } from 'react';
+
+import { cardComponents } from '@/shared/data/types/generativeUI';
+
+function useValidation(label: string, value: string | number | undefined, constraints: unknown) {
+  const form = useFormValidation();
+  const { registerField, unregisterField, clearFieldError } = form ?? {};
+  const rules = parseStructuredRules(constraints);
+  useLayoutEffect(() => {
+    registerField?.(label, rules, () => value);
+  }, [label, registerField, rules, value]);
+  useLayoutEffect(
+    () => () => {
+      unregisterField?.(label);
+      clearFieldError?.(label);
+    },
+    [label, unregisterField, clearFieldError],
+  );
+  return {
+    invalid: !!form?.getFieldError(label),
+    accept(next: string | number | undefined) {
+      return form ? form.validateField(label, next, rules) : !validate(next, rules);
+    },
+  };
+}
+
+const textField = defineComponent({
+  name: 'TextField',
+  ...cardComponents.TextField,
+  component: function TextField({ props: { label, value, rules } }) {
+    const field = useStateField(label, value);
+    const validation = useValidation(label, field.value, rules);
+    if (field.value === undefined) return null;
+    return (
+      <ContentStack gap="compact">
+        <Typography.Body>{label}</Typography.Body>
+        <Input
+          accessibilityLabel={label}
+          value={field.value}
+          invalid={validation.invalid}
+          maxLength={rules?.maxLength ?? 512}
+          onChangeText={(text) => {
+            validation.accept(text);
+            field.setValue(text);
+          }}
+        />
+      </ContentStack>
+    );
+  },
+});
+
+function numberControl(name: 'Input' | 'Slider') {
+  return defineComponent({
+    name,
+    ...cardComponents[name],
+    component: function NumberControl({ props: { label, value, min, max } }) {
+      const field = useStateField(label, value);
+      const [draft, setDraft] = useState<string>();
+      const validation = useValidation(label, draft === undefined ? field.value : undefined, {
+        required: true,
+        numeric: true,
+        min,
+        max,
+      });
+      if (field.value === undefined) return null;
+      const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
+      const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
+      return (
+        <ContentStack gap="compact">
+          <Inline justify="between" align="baseline" gap="compact">
+            <Typography.Body fit="compress">{label}</Typography.Body>
+            {name === 'Slider' ? (
+              <Typography.Body emphasis="strong" format="numeric">
+                {field.value}
+              </Typography.Body>
+            ) : null}
+          </Inline>
+          {name === 'Slider' ? (
+            <Slider
+              accessibilityLabel={label}
+              min={min}
+              max={max}
+              step={1}
+              value={field.value}
+              minimumValueLabel={String(min)}
+              maximumValueLabel={String(max)}
+              onValueChange={(next) => {
+                if (valid(next)) field.setValue(next);
+              }}
+            />
+          ) : (
+            <Input
+              accessibilityLabel={label}
+              keyboardType="number-pad"
+              value={draft ?? String(field.value)}
+              invalid={validation.invalid}
+              onChangeText={(text) => {
+                const next = parse(text);
+                const accepted = validation.accept(Number.isInteger(next) ? next : undefined);
+                setDraft(accepted ? undefined : text);
+                if (accepted) field.setValue(next);
+              }}
+            />
+          )}
+        </ContentStack>
+      );
+    },
+  });
+}
+
+const toggle = defineComponent({
+  name: 'Switch',
+  ...cardComponents.Switch,
+  component: function Toggle({ props: { label, value } }) {
+    const field = useStateField(label, value);
+    if (field.value === undefined) return null;
+    return (
+      <Inline align="center" justify="between" gap="compact">
+        <Typography.Body fit="compress">{label}</Typography.Body>
+        <Switch accessibilityLabel={label} value={field.value} onValueChange={field.setValue} />
+      </Inline>
+    );
+  },
+});
+
+function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
+  return defineComponent({
+    name,
+    ...cardComponents[name],
+    component: function Choice({ props: { label, value, options } }) {
+      const field = useStateField(label, value);
+      const [expanded, setExpanded] = useState(false);
+      if (field.value === undefined) return null;
+      const selected = Array.isArray(field.value) ? field.value : [field.value];
+      return (
+        <ContentStack gap="tight">
+          {name === 'Select' ? (
+            <SelectField
+              accessibilityLabel={label}
+              accessibilityState={{ expanded }}
+              onPress={() => setExpanded(!expanded)}
+            >
+              <SelectField.Label>{label}</SelectField.Label>
+              <SelectField.Value>
+                <SelectField.ValueText>{options[selected[0]]}</SelectField.ValueText>
+              </SelectField.Value>
+            </SelectField>
+          ) : (
+            <Typography.Body emphasis="medium">{label}</Typography.Body>
+          )}
+          {name !== 'Select' || expanded
+            ? options.map((option, index) => {
+                const checked = selected.includes(index);
+                return (
+                  <InteractionCard.Option
+                    key={option}
+                    disabled={false}
+                    index={index}
+                    label={option}
+                    multiple={name === 'CheckboxGroup'}
+                    selected={checked}
+                    onPress={() => {
+                      if (name === 'CheckboxGroup') {
+                        field.setValue(
+                          checked ? selected.filter((i) => i !== index) : [...selected, index],
+                        );
+                      } else {
+                        field.setValue(index);
+                        setExpanded(false);
+                      }
+                    }}
+                  />
+                );
+              })
+            : null}
+        </ContentStack>
+      );
+    },
+  });
+}
+
+export const controls = {
+  TextField: textField,
+  Input: numberControl('Input'),
+  Slider: numberControl('Slider'),
+  Switch: toggle,
+  Select: choice('Select'),
+  RadioGroup: choice('RadioGroup'),
+  CheckboxGroup: choice('CheckboxGroup'),
+};

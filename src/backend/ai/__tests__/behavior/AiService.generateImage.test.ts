@@ -1947,7 +1947,164 @@ describe('AiService.generateImage AI SDK contract', () => {
       message: expect.stringMatching(/unsafe|unsupported|script/i),
     });
   });
+
+  test.each([
+    ['PNG labeled application/octet-stream', 'application/octet-stream', PNG_BASE64, 'image/png'],
+    ['JPEG labeled image/png', 'image/png', hexToBase64('ffd8ffe000104a464946'), 'image/jpeg'],
+    [
+      'WebP labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('524946460000000057454250'),
+      'image/webp',
+    ],
+    [
+      'GIF labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('474946383961'),
+      'image/gif',
+    ],
+    [
+      'AVIF labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('000000186674797061766966000000006d69663161766966'),
+      'image/avif',
+    ],
+    [
+      'HEIC labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('000000146674797068656963000000006d696631'),
+      'image/heic',
+    ],
+    [
+      'HEIF labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('00000014667479706d696631000000006d696631'),
+      'image/heif',
+    ],
+  ])('normalizes %s from image magic bytes', async (_label, declaredType, base64, expectedType) => {
+    const fixture = imageFixture();
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [`data:${declaredType};base64,${base64}`],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'A cherry blossom.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([{ base64, mediaType: expectedType }]);
+  });
+
+  test('sniffs safe inline SVG labeled application/octet-stream and rejects unsafe SVG', async () => {
+    const fixture = imageFixture();
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    const unsafeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const safeBase64 = Buffer.from(safeSvg, 'utf8').toString('base64');
+    const unsafeBase64 = Buffer.from(unsafeSvg, 'utf8').toString('base64');
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(2),
+          images: [
+            `data:application/octet-stream;base64,${safeBase64}`,
+            `data:application/octet-stream;base64,${unsafeBase64}`,
+          ],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Vector icon.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([{ base64: safeBase64, mediaType: 'image/svg+xml' }]);
+  });
+
+  test('discards corrupt or non-image items while preserving valid images in order', async () => {
+    const fixture = imageFixture();
+    const jpegBase64 = hexToBase64('ffd8ffe000104a464946');
+    const htmlBase64 = Buffer.from('<html>502 Bad Gateway</html>', 'utf8').toString('base64');
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(4),
+          images: [
+            `data:application/octet-stream;base64,${htmlBase64}`,
+            `data:application/octet-stream;base64,${PNG_BASE64}`,
+            'data:application/octet-stream;base64,%%%%',
+            `data:image/png;base64,${jpegBase64}`,
+          ],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Two valid images.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([
+      { base64: PNG_BASE64, mediaType: 'image/png' },
+      { base64: jpegBase64, mediaType: 'image/jpeg' },
+    ]);
+  });
+
+  test('rejects when all returned inline items are non-image or malformed base64', async () => {
+    const fixture = imageFixture();
+    const htmlBase64 = Buffer.from('<html>error</html>', 'utf8').toString('base64');
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(2),
+          images: [
+            `data:application/octet-stream;base64,${htmlBase64}`,
+            'data:image/png;base64,%%%%',
+          ],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Broken image.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      detail: {
+        retryable: false,
+        failure: {
+          source: { code: 'invalid_response' },
+        },
+      },
+      message: expect.stringMatching(/not a supported image/i),
+    });
+  });
 });
+
+function hexToBase64(hex: string): string {
+  return Buffer.from(hex, 'hex').toString('base64');
+}
 
 function installProviderFactory<TSettings>(
   name: string,

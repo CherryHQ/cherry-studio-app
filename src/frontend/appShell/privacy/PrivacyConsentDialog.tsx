@@ -1,10 +1,10 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog } from '@cherrystudio/ui/shell';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-
-import { getPrivacyPolicyUrl } from './privacyPolicy';
 
 /** Consent must be saved before closing, including when Android Back is pressed. */
 const ignoreClose = () => undefined;
@@ -23,7 +23,9 @@ export function PrivacyConsentDialog({
   open,
 }: PrivacyConsentDialogProps) {
   const { i18n, t } = useTranslation();
-  const policyUrl = getPrivacyPolicyUrl(i18n.language);
+  const policyUrl = getLegalLinkUrl('privacyPolicy', {
+    language: i18n.resolvedLanguage ?? i18n.language,
+  });
 
   return (
     <Dialog
@@ -32,20 +34,21 @@ export function PrivacyConsentDialog({
       testID="privacy-consent-dialog"
       title={t('privacyConsent.title')}
     >
-      <View className="gap-2">
-        <Text className="text-base text-muted-foreground">{t('privacyConsent.intro')}</Text>
-        <View className="items-start">
+      <ContentStack gap="compact">
+        <Typography.Body tone="muted">{t('privacyConsent.intro')}</Typography.Body>
+        <ContentStack align="start">
           <Button
             accessibilityRole="link"
             onPress={() => void openExternalUrl(policyUrl)}
             size="inline"
+            underline
             variant="link"
           >
             {t('privacyConsent.readPolicy')}
           </Button>
-        </View>
-      </View>
-      <View className="gap-3">
+        </ContentStack>
+      </ContentStack>
+      <ContentStack gap="item">
         <Button disabled={isSaving} loading={isSaving} onPress={onAccept}>
           {t('privacyConsent.accept')}
         </Button>
@@ -57,7 +60,7 @@ export function PrivacyConsentDialog({
         >
           {t('privacyConsent.decline')}
         </Button>
-      </View>
+      </ContentStack>
     </Dialog>
   );
 }

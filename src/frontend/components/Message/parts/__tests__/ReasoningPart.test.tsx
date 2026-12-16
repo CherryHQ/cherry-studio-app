@@ -1,3 +1,4 @@
+import { MessageListLiveTailProvider } from '@cherrystudio/ui/layout';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Text } from 'react-native';
@@ -6,7 +7,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { AgentReadReasoningInput } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
-import { MessageListLiveTailProvider } from '../../list/MessageListLiveTailContext';
 import { ReasoningDetailProvider, ReasoningPart } from '../ReasoningPart';
 
 const mockReadReasoning = jest.fn();
@@ -17,6 +17,9 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressArea: ({ children, ...props }: { children: ReactNode }) =>
       React.createElement('ReasoningPreview', props, children),
     ContentState: {

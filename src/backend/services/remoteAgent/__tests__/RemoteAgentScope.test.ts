@@ -1,4 +1,8 @@
-import type { AgentProjection, InteractionForm } from '@cherrystudio/remote-protocol/agent';
+import {
+  agentMethods,
+  type AgentProjection,
+  type InteractionForm,
+} from '@cherrystudio/remote-protocol/agent';
 import { fromByteArray } from 'base64-js';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -19,6 +23,7 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { RemoteAgentActions } from '../RemoteAgentActions';
 import { RemoteAgentRuntime } from '../RemoteAgentRuntime';
 import { RemoteAgentScope, type RemoteBackgroundExecution } from '../RemoteAgentScope';
+import * as remoteAvatarCache from '../remoteAvatarCache';
 import { integrity } from '../remoteContent';
 import { RemoteSessionReadCache } from '../RemoteSessionReadCache';
 import * as remoteUploads from '../remoteUploads';
@@ -101,6 +106,7 @@ function fixture(
   });
   const notifications = new Set<(notification: DesktopNotification) => void>();
   const connection = {
+    agentAvatarsVersion: undefined as number | undefined,
     agentMessageSummariesVersion: undefined as number | undefined,
     agentAttachmentSelections: false,
     agentUploadsVersion: 1,
@@ -170,6 +176,47 @@ function fixture(
     },
   };
 }
+
+it('reads avatars only on a capable session and leaves the catalog usable when the optional read fails', async () => {
+  const test = fixture();
+  const digest = 'a'.repeat(64);
+  const uri = `file:///cache/${digest}.webp`;
+  const resolve = jest
+    .spyOn(remoteAvatarCache, 'resolveRemoteAvatarUri')
+    .mockImplementation(async (digest, fetchAvatar) => {
+      await fetchAvatar(digest);
+      return uri;
+    });
+  try {
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    test.connection.agentAvatarsVersion = 2;
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(resolve).not.toHaveBeenCalled();
+
+    test.connection.agentAvatarsVersion = 1;
+    test.request.mockResolvedValueOnce({
+      digest,
+      mediaType: 'image/webp',
+      dataBase64: 'YQ==',
+      byteLength: 1,
+    });
+    await expect(test.source.readAvatar(digest)).resolves.toBe(uri);
+    expect(test.request).toHaveBeenCalledWith('agent.avatars.read', { digest }, test.lease.signal);
+
+    test.request.mockRejectedValueOnce(
+      new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Avatar unavailable' }),
+    );
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.getState()).toEqual({ status: 'ready' });
+    await expect(test.source.listAgents(undefined, test.lease.signal)).resolves.toMatchObject({
+      items: [{ id: 'a' }],
+    });
+  } finally {
+    resolve.mockRestore();
+    test.source.dispose();
+    await test.source.drain();
+  }
+});
 
 it('skips task-only pages while listing ordinary conversations', async () => {
   const test = fixture();
@@ -2382,12 +2429,13 @@ it('keeps concurrent historyIndex and history reads isolated while fencing histo
         };
       }
       if (params.historyRevision === '2') {
-        return {
+        return agentMethods['agent.messages.list'].result.parse({
           items: [
             { messageId: 'm2', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
           ],
           nextCursor: null,
-        };
+          userTurnCount: 100,
+        });
       }
       await waitIndex;
       return {
@@ -2420,7 +2468,7 @@ it('keeps concurrent historyIndex and history reads isolated while fencing histo
   const historyPromise = test.source.history('s', '1', undefined, signal);
   await settle();
   const index = await test.source.historyIndex('s', '2', undefined, signal);
-  expect(index.items).toEqual([{ id: 'm2', role: 'user' }]);
+  expect(index).toMatchObject({ items: [{ id: 'm2', role: 'user' }], userTurnCount: 100 });
   releaseHistory();
   await expect(historyPromise).resolves.toMatchObject({
     items: [{ id: 'm1' }],

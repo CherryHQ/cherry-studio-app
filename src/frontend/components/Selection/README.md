@@ -1,7 +1,7 @@
 # Selection
 
-This module owns reusable list-selection state, controls, and layout shared by independent feature
-domains.
+This module owns shared selection state and platform integration. CherryUI owns the inline
+selection controls and the list clearance they need.
 
 ## Public Interface
 
@@ -13,8 +13,8 @@ domains.
   and their picker; source copy describes only the delete confirmation and failure.
 - `SelectionToolbar` is the platform-specific bottom action surface for consumers that own their
   selection state. iOS uses the native bottom toolbar on iOS 18+ inside a native-stack screen, and
-  falls back to the same floating `InlineSelectionToolbar` Android uses on iOS 17 and inside side
-  panes. While mounted on a focused screen, `SelectionToolbar` also holds a hide registration on
+  falls back to CherryUI `Toolbar.Batch` on iOS 17 and inside side panes. Android uses the
+  same `Toolbar.Batch` through `InlineSelectionToolbar`. While mounted on a focused screen, `SelectionToolbar` also holds a hide registration on
   the compact floating dock and trailing vertical rail so standalone consumers never collide with
   bottom navigation chrome. It requires `allSelected` and `selectableCount` so both platforms show
   the same select-all/deselect-all action and disable it for empty lists or pending operations.

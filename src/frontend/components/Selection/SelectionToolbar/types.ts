@@ -1,10 +1,5 @@
-export type SelectionToolbarAction = {
-  id: string;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-};
-
+import type { BatchAction } from '@cherrystudio/ui/components';
+export type SelectionToolbarAction = BatchAction;
 export type SelectionToolbarProps = {
   actions?: readonly SelectionToolbarAction[];
   allSelected: boolean;

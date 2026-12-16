@@ -109,3 +109,17 @@ describe('TurnUserQuestions', () => {
     await expect(result).resolves.toEqual(response);
   });
 });
+
+test('an invalid control response keeps the waiter alive and a valid answer settles exactly once', async () => {
+  const questions = new TurnUserQuestions();
+  const result = questions.ask(
+    { questions: [{ ...question, options: [], control: { kind: 'integer', min: 1, max: 3 } }] },
+    call(),
+  );
+  const send = (text: string) =>
+    questions.respond('question-1', reply({ text, selectedOptionIds: [] }));
+  expect(() => send('4')).toThrow();
+  send('3');
+  await expect(result).resolves.toEqual(reply({ text: '3', selectedOptionIds: [] }));
+  expect(() => send('2')).toThrow();
+});

@@ -1,8 +1,12 @@
+import type { File } from 'expo-file-system';
+
 import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { FileEntrySchema } from '@/shared/data/types/file';
+import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 
 import type { TurnToolResources } from '../../resources/managedFileResolver';
+import type { RuntimeJsonValue } from '../../runtime';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
+import { createWriteFileTool } from '../writeFileTool';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 const folderId = id(9);
@@ -21,6 +25,7 @@ function setup(workspace: string | null = folderId) {
     fileForEntry: jest.fn(async () => ({
       id: sourceId,
       name: 'Notes.md',
+      nameKey: 'notes.md',
       folderId: null,
       currentEntryId: sourceId,
     })),
@@ -40,16 +45,38 @@ function setup(workspace: string | null = folderId) {
     updatedAt: 1,
   });
   const content = {
+    createFileEntry: jest.fn(async (_input: unknown, _signal?: AbortSignal) => entry),
     createTextEntry: jest.fn(async (_input: unknown, _signal?: AbortSignal) => entry),
-    rewriteTextEntry: jest.fn(async (_input: unknown, _signal?: AbortSignal) => entry),
+    rewriteTextEntry: jest.fn(async (_input: unknown, _signal?: AbortSignal) =>
+      FileEntrySchema.parse({ ...entry, id: sourceId, updatedAt: 2 }),
+    ),
+  };
+  const files = {
+    resolveAvailable: jest.fn(
+      async () =>
+        new Map([
+          [
+            sourceId,
+            {
+              fileEntryId: sourceId as FileEntryId,
+              name: 'Notes.md',
+              size: 3,
+              mediaType: 'text/markdown',
+              revision: 1,
+            },
+          ],
+        ]),
+    ),
+    readAsBytes: jest.fn(async () => new TextEncoder().encode('old')),
   };
   const access = new WorkspaceFileAccess(
     workspace,
     resources,
     library as unknown as FileLibraryService,
     content,
+    files,
   );
-  return { access, resources, fileEntryIds, library, content };
+  return { files, access, resources, fileEntryIds, library, content };
 }
 
 describe('turn workspace file access', () => {
@@ -69,7 +96,7 @@ describe('turn workspace file access', () => {
     access.approveLibraryRead(sourceId);
     await expect(access.resolveEdit({ file_entry_id: sourceId })).resolves.toBe(sourceId);
     await expect(access.resolveRead({ file_entry_id: sourceId })).rejects.toThrow();
-    await access.createVersion(
+    const result = await access.createVersion(
       sourceId,
       { data: 'new', mediaType: 'text/markdown', name: 'Notes.md', baseUpdatedAt: 1 },
       signal,
@@ -79,6 +106,7 @@ describe('turn workspace file access', () => {
       signal,
     );
     expect(content.createTextEntry.mock.calls[0]?.[0]).not.toHaveProperty('baseFileEntryId');
+    expect(result.effect).toBe('copy_created');
     expect(resources.grantFile).not.toHaveBeenCalled();
   });
 
@@ -102,12 +130,260 @@ describe('turn workspace file access', () => {
     );
   });
 
+  it('publishes assembled plain text through the existing file importer with workspace guards', async () => {
+    const { access, library, content } = setup();
+    const name = 'source.ts';
+    library.resolvePath.mockResolvedValue({
+      folderId,
+      name,
+      file: { currentEntryId: sourceId, name },
+    });
+    const file = { uri: 'file:///cache/output', text: jest.fn() };
+    const input = {
+      name,
+      data: file as unknown as File,
+      mediaType: 'text/plain',
+      path: 'nested/source.ts',
+      baseFileEntryId: sourceId,
+      baseUpdatedAt: 1,
+      mode: 'overwrite' as const,
+    };
+    await expect(access.write({ ...input, baseFileEntryId: id(3) }, signal)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(content.createFileEntry).not.toHaveBeenCalled();
+    await access.write(input, signal);
+    expect(content.createFileEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name,
+        expectedName: name,
+        uri: file.uri,
+        conflictIfExists: true,
+        folderId,
+        workspaceFolderId: folderId,
+        baseFileEntryId: sourceId,
+        baseUpdatedAt: 1,
+        provenance: 'generated',
+        aiOperation: 'generate',
+      }),
+      signal,
+    );
+    expect(file.text).not.toHaveBeenCalled();
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('applies generated Markdown metadata only once and checks the completed size', async () => {
+    const { access, content } = setup(null);
+    const file = { text: jest.fn(async () => '# Title\n') };
+    await access.write(
+      { name: 'Notes.md', mediaType: 'text/markdown', data: file as unknown as File },
+      signal,
+    );
+    expect(file.text).toHaveBeenCalledTimes(1);
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: '# Title\n',
+        aiOperation: 'generate',
+        onPreparedText: expect.any(Function),
+      }),
+      signal,
+    );
+    expect(content.createFileEntry).not.toHaveBeenCalled();
+    const { onPreparedText } = content.createTextEntry.mock.calls[0][0] as {
+      onPreparedText: (text: string) => void;
+    };
+    expect(() => onPreparedText('x'.repeat(5 * 1024 * 1024 + 1))).toThrow('5 MiB');
+  });
+
+  it.each([false, true])(
+    'appends only to the validated base, rewriting drafts in place (draft=%s)',
+    async (draft) => {
+      const { access, files, content, resources, library } = setup();
+      if (draft) (resources.draftFileEntryIds as Set<string>).add(sourceId);
+      library.contains.mockResolvedValue(true);
+      const input = {
+        name: 'Notes.md',
+        path: 'Notes.md',
+        data: ' + new',
+        mediaType: 'text/markdown',
+        baseFileEntryId: sourceId,
+        baseUpdatedAt: 1,
+        mode: 'append' as const,
+      };
+      await expect(access.write({ ...input, mode: 'create' }, signal)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      await expect(access.write({ ...input, baseUpdatedAt: 0 }, signal)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(files.readAsBytes).not.toHaveBeenCalled();
+      const result = await createWriteFileTool(content, access).execute({
+        input: {
+          filename: input.path,
+          content: input.data,
+          mode: input.mode,
+          base_file_entry_id: sourceId,
+          base_revision: input.baseUpdatedAt,
+        },
+        signal,
+        turnId: 'turn',
+        toolCallId: 'append',
+      });
+      expect(draft ? content.rewriteTextEntry : content.createTextEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ data: 'old + new', aiOperation: 'edit', baseUpdatedAt: 1 }),
+        signal,
+      );
+      expect(draft ? content.createTextEntry : content.rewriteTextEntry).not.toHaveBeenCalled();
+      expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+      expect(result.value).toMatchObject({
+        operation: 'append',
+        effect: draft ? 'draft_updated' : 'version_created',
+        sourceFileEntryId: sourceId,
+        previousRevision: 1,
+      });
+      expect(result.artifacts).toHaveLength(draft ? 0 : 1);
+    },
+  );
+
+  const append = {
+    filename: 'Notes.md',
+    content: 'First paragraph',
+    mode: 'append',
+    base_file_entry_id: sourceId,
+    base_revision: 1,
+  };
+  const call = { input: append, signal, turnId: 'turn', toolCallId: 'append' };
+
+  it('continues a named root draft by id, even when it is still empty', async () => {
+    const { access, content, resources, files, library } = setup(null);
+    (resources.draftFileEntryIds as Set<string>).add(sourceId);
+    files.readAsBytes.mockResolvedValueOnce(new Uint8Array(0));
+    const result = await createWriteFileTool(content, access).execute(call);
+    expect(result.value).toMatchObject({
+      fileEntryId: sourceId,
+      revision: 2,
+      operation: 'append',
+      effect: 'draft_updated',
+    });
+    expect(result.artifacts).toEqual([]);
+    expect(library.resolvePath).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: sourceId,
+        data: append.content,
+        expectedName: append.filename,
+        baseUpdatedAt: 1,
+        workspaceFolderId: null,
+        folderId: null,
+      }),
+      signal,
+    );
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('never appends to an inherited file, a different name or a stale root draft', async () => {
+    const { access, content, resources, files, fileEntryIds } = setup(null);
+    fileEntryIds.add(sourceId);
+    const tool = createWriteFileTool(content, access);
+    await expect(tool.execute(call)).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+    (resources.draftFileEntryIds as Set<string>).add(sourceId);
+    for (const change of [{ filename: 'other.md' }, { base_revision: 0 }]) {
+      await expect(
+        tool.execute({ ...call, input: { ...append, ...change } }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+    }
+    expect(files.readAsBytes).not.toHaveBeenCalled();
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('rejects root overwrites and incomplete version arguments without creating another file', async () => {
+    const { access, content } = setup(null);
+    const tool = createWriteFileTool(content, access);
+    const invalidInputs: RuntimeJsonValue[] = [
+      { ...append, mode: 'overwrite' },
+      { filename: 'Notes.md', content: 'x', base_revision: 1 },
+      { filename: 'Notes.md', content: 'x', base_file_entry_id: sourceId },
+    ];
+    for (const input of invalidInputs) {
+      await expect(tool.execute({ ...call, input })).resolves.toMatchObject({
+        value: { status: 'error' },
+      });
+    }
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('never converts table endings on append or workspace replacement', async () => {
+    const { access, content } = setup();
+    const tool = createWriteFileTool(content, access);
+    for (const mode of ['append', 'overwrite']) {
+      const input = { ...append, filename: 'notes.csv', mode, line_ending: 'crlf' };
+      await expect(tool.execute({ ...call, input })).resolves.toMatchObject({
+        value: { status: 'error', code: 'invalid_tool_input' },
+      });
+    }
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('can append to a text file past the single-call limit', async () => {
+    const { access, files, content } = setup();
+    files.readAsBytes.mockResolvedValueOnce(new Uint8Array(1024 * 1024).fill(97));
+    await access.write(
+      {
+        name: 'Notes.md',
+        mediaType: 'text/markdown',
+        data: '中',
+        baseFileEntryId: sourceId,
+        baseUpdatedAt: 1,
+        mode: 'append',
+      },
+      signal,
+    );
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.stringMatching(/a中$/),
+        baseFileEntryId: sourceId,
+        baseUpdatedAt: 1,
+      }),
+      signal,
+    );
+  });
+
+  it('refuses binary data and over-budget append results before storage', async () => {
+    const { access, files, content } = setup();
+    const input = {
+      name: 'Notes.md',
+      data: 'new',
+      mediaType: 'text/markdown',
+      baseFileEntryId: sourceId,
+      baseUpdatedAt: 1,
+      mode: 'append' as const,
+    };
+    for (const bytes of [
+      new Uint8Array([0]),
+      new Uint8Array([255]),
+      new Uint8Array(5 * 1024 * 1024).fill(97),
+    ]) {
+      files.readAsBytes.mockResolvedValueOnce(bytes);
+      await expect(access.write(input, signal)).rejects.toThrow();
+    }
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).not.toHaveBeenCalled();
+  });
+
   it('keeps plain outputs at root without a workspace and refuses directory paths', async () => {
     const { access, content } = setup(null);
     const input = { data: 'new', mediaType: 'text/markdown', name: 'Notes.md' };
     await access.write(input, signal);
     expect(content.createTextEntry).toHaveBeenCalledWith(
-      { ...input, provenance: 'generated', aiOperation: 'generate' },
+      {
+        ...input,
+        provenance: 'generated',
+        aiOperation: 'generate',
+        onPreparedText: expect.any(Function),
+      },
       signal,
     );
     await expect(access.write({ ...input, path: 'Reports/Notes.md' }, signal)).rejects.toThrow();

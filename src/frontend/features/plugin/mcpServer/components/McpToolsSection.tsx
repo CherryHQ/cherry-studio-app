@@ -1,7 +1,6 @@
-import { ContentState, Section, useIsInLockedGroup } from '@cherrystudio/ui/components';
+import { ContentState, Section, Typography } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import type { McpServer } from '@/shared/data/types/mcpServer';
@@ -28,35 +27,36 @@ function ToolsSection({
   server: McpServer;
 }) {
   const { t } = useTranslation();
-  const nested = useIsInLockedGroup();
+
   const { toolsQuery, retry } = useMcpServerTools(server);
   const tools = toolsQuery.data ?? [];
   const disabledTools = useMemo(() => new Set(server.disabledTools), [server.disabledTools]);
   const enabledCount = tools.filter((tool) => !disabledTools.has(tool.name)).length;
 
   return (
-    <View className={nested ? 'gap-1 pt-3' : 'gap-3'}>
-      <View className={nested ? 'px-4' : undefined}>
+    <Section.Block
+      header={
         <Section.Header title={t('settings.mcp.tools.title')}>
           {tools.length > 0 ? (
-            <Text className="text-sm text-muted-foreground">
+            <Typography.Description>
               {t('settings.mcp.tools.enabledSummary', {
                 enabled: enabledCount,
                 total: tools.length,
               })}
-            </Text>
+            </Typography.Description>
           ) : null}
         </Section.Header>
-      </View>
+      }
+    >
       {toolsQuery.isLoading ? (
-        <View className={nested ? 'px-4 py-3' : undefined}>
+        <Section.Feedback>
           <ContentState.Loading layout="row" title={t('settings.mcp.tools.loading')} />
-        </View>
+        </Section.Feedback>
       ) : toolsQuery.isError ? (
         (() => {
           const failure = describeMcpError(toolsQuery.error, 'tools');
           return (
-            <View className={nested ? 'px-4 py-3' : undefined}>
+            <Section.Feedback>
               <ContentState.Error
                 // An organization's server is not the user's to fix, so managed servers
                 // stay on guided enterprise copy; user-owned servers get closed localized copy.
@@ -76,13 +76,13 @@ function ToolsSection({
                     : t('settings.mcp.tools.loadFailed')
                 }
               />
-            </View>
+            </Section.Feedback>
           );
         })()
       ) : tools.length === 0 ? (
-        <View className={nested ? 'px-4 py-3' : undefined}>
+        <Section.Feedback>
           <ContentState.Empty layout="leading" title={t('settings.mcp.tools.empty')} />
-        </View>
+        </Section.Feedback>
       ) : (
         <Section>
           {tools.map((tool) => (
@@ -91,17 +91,17 @@ function ToolsSection({
               density="compact"
               description={
                 tool.description ? (
-                  <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                  <Typography.Description numberOfLines={1}>
                     {tool.description}
-                  </Text>
+                  </Typography.Description>
                 ) : undefined
               }
               disabled={isDisabled}
               key={tool.name}
               label={
-                <Text className="font-mono text-sm text-foreground" numberOfLines={1}>
+                <Typography.Compact format="code" numberOfLines={1}>
                   {tool.name}
-                </Text>
+                </Typography.Compact>
               }
               onValueChange={(enabled) => onToggleTool(tool.name, enabled)}
               testID={`mcp-tool-${tool.name}`}
@@ -110,7 +110,7 @@ function ToolsSection({
           ))}
         </Section>
       )}
-    </View>
+    </Section.Block>
   );
 }
 

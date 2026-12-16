@@ -32,15 +32,18 @@ type FilePreviewResult = {
 export function useFileEntryPages({
   enabled,
   folderId,
+  search,
 }: {
   enabled: boolean;
   folderId?: string | null;
+  search?: string;
 }) {
   const file = useBackendModule('file');
   const queryClient = useQueryClient();
+  const trimmedSearch = search?.trim() || undefined;
   const query = useInfiniteQuery('/files/library', {
     enabled,
-    query: { folderId },
+    query: trimmedSearch ? { search: trimmedSearch } : { folderId },
     limit: FILE_ENTRY_PAGE_SIZE,
   });
   const pages = useMemo(

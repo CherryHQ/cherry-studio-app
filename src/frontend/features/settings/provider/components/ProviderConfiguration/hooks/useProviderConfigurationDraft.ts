@@ -120,6 +120,10 @@ export function useProviderConfigurationDraft({
     (avatarUri: string | null) => setValues((current) => ({ ...current, avatarUri })),
     [],
   );
+  const setLogoKey = useCallback(
+    (logoKey: string | null) => setValues((current) => ({ ...current, logoKey })),
+    [],
+  );
   const setEndpointUrl = useCallback(
     (endpoint: EndpointType, value: string) => {
       setHasEditedEndpointUrls(true);
@@ -171,6 +175,7 @@ export function useProviderConfigurationDraft({
       setAvatarUri,
       setDefaultChatEndpoint,
       setEndpointUrl,
+      setLogoKey,
       setName,
     }),
     [
@@ -184,6 +189,7 @@ export function useProviderConfigurationDraft({
       setAvatarUri,
       setDefaultChatEndpoint,
       setEndpointUrl,
+      setLogoKey,
       setName,
     ],
   );

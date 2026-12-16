@@ -310,6 +310,26 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     }));
   }
 
+  subagentsEnabled() {
+    return this.preferenceService.readCached('agent.subagents.enabled');
+  }
+
+  async resolveSubagentModel(name: string) {
+    const [models, providers] = await Promise.all([
+      modelService.list({ enabled: true }),
+      providerService.list({ enabled: true }),
+    ]);
+    const enabled = models.filter((model) =>
+      providers.some((provider) => provider.id === model.providerId),
+    );
+    const exact = enabled.find((model) => model.id === name);
+    if (exact) return exact.id;
+    const matches = enabled.filter((model) => model.modelId === name || model.name === name);
+    if (matches.length !== 1)
+      throw new Error('Specify an enabled model by its unique provider::model ID.');
+    return matches[0]!.id;
+  }
+
   appLanguage(): LanguageVarious {
     return resolveAppLanguage(
       this.preferenceService.readCached('app.language'),

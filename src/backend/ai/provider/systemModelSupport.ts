@@ -3,6 +3,7 @@ import { isImageTransportDescriptorSupported } from '@cherrystudio/ai-runtime/im
 import {
   getAiSdkProviderId,
   isVertexProvider,
+  type ModelListResult,
   registerProviderExtensions,
   resolveVertexImageModel,
   supportsVertexImageEndpoint,
@@ -27,7 +28,7 @@ export interface LanguageServingSupport {
   listAuthenticatedModels?(
     provider: Provider,
     signal: AbortSignal,
-  ): Promise<Partial<Model>[] | undefined>;
+  ): Promise<ModelListResult | undefined>;
   supportsLanguageModel(provider: Provider, model: Model): boolean;
 }
 

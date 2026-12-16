@@ -43,27 +43,26 @@ vi.mock('@ai-sdk/provider-utils', async (importOriginal) => {
 });
 
 // Import the SUT after the mocks are declared.
-const { listModels: listPortableModels } = await import('../listModels');
+const { listModels: listModelCatalog } = await import('../listModels');
 
-function listModels(
-  provider: Parameters<typeof listPortableModels>[0],
+async function listModels(
+  provider: Parameters<typeof listModelCatalog>[0],
   signal?: AbortSignal,
   options?: { throwOnError?: boolean },
   contextOverrides: Partial<ModelListContext> = {},
 ) {
-  return listPortableModels(
-    provider,
-    {
-      appHeaders: { 'User-Agent': 'CherryStudio-Test' },
-      getAuthConfig: getAuthConfigMock,
-      getCopilotToken: async (headers) => (await getCopilotTokenMock(null, headers)).token,
-      getRotatedApiKey: getRotatedApiKeyMock,
-      getVertexAccessToken: getVertexAccessTokenMock,
-      ...contextOverrides,
-    },
-    signal,
-    options,
-  );
+  return (await listModelCatalog(provider, listContext(contextOverrides), signal, options)).models;
+}
+
+function listContext(overrides: Partial<ModelListContext> = {}): ModelListContext {
+  return {
+    appHeaders: { 'User-Agent': 'CherryStudio-Test' },
+    getAuthConfig: getAuthConfigMock,
+    getCopilotToken: async (headers) => (await getCopilotTokenMock(null, headers)).token,
+    getRotatedApiKey: getRotatedApiKeyMock,
+    getVertexAccessToken: getVertexAccessTokenMock,
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -670,7 +669,9 @@ describe('listModels — openRouterFetcher image models', () => {
       });
     });
 
-    const models = await listModels(provider);
+    const { models, isComplete } = await listModelCatalog(provider, listContext());
+
+    expect(isComplete).toBe(true);
 
     expect(aiSdkGetFromApiMock.mock.calls.map(([call]) => call.url)).toEqual([
       'https://openrouter.example/models',
@@ -699,23 +700,31 @@ describe('listModels — openRouterFetcher image models', () => {
     expect(models.at(-1)?.capabilities).toEqual([MODEL_CAPABILITY.RERANK]);
   });
 
-  it('keeps the primary and embedding catalogs when the image catalog fails in strict sync mode', async () => {
-    const provider = makeOpenRouterProvider();
-    aiSdkGetFromApiMock.mockImplementation(({ url }: { url: string }) => {
-      if (url.endsWith('/images/models')) {
-        return Promise.reject(new Error('image catalog unavailable'));
-      }
-      if (url.endsWith('/embeddings/models')) {
-        return Promise.resolve({ value: { data: [{ id: 'openai/text-embedding-3-small' }] } });
-      }
-      return Promise.resolve({ value: { data: [{ id: 'anthropic/claude-sonnet-4' }] } });
-    });
+  const optionalRoutes = [
+    ['/embeddings/models', 'embedding'],
+    ['/images/models', 'image'],
+    ['output_modalities=rerank', 'reranker'],
+  ] as const;
 
-    await expect(listModels(provider, undefined, { throwOnError: true })).resolves.toEqual([
-      expect.objectContaining({ apiModelId: 'anthropic/claude-sonnet-4' }),
-      expect.objectContaining({ apiModelId: 'openai/text-embedding-3-small' }),
-    ]);
-  });
+  it.each(optionalRoutes)(
+    'marks the catalog partial when %s fails in strict sync mode',
+    async (suffix, missingId) => {
+      const provider = makeOpenRouterProvider();
+      aiSdkGetFromApiMock.mockImplementation(async ({ url }: { url: string }) => {
+        if (url.endsWith(suffix)) throw new Error('optional catalog unavailable');
+        const id = optionalRoutes.find(([endpoint]) => url.endsWith(endpoint))?.[1] ?? 'chat';
+        return { value: { data: [{ id }] } };
+      });
+
+      const { models, isComplete } = await listModelCatalog(provider, listContext(), undefined, {
+        throwOnError: true,
+      });
+      expect(isComplete).toBe(false);
+      expect(models.map((model) => model.apiModelId)).toEqual(
+        ['chat', 'embedding', 'image', 'reranker'].filter((id) => id !== missingId),
+      );
+    },
+  );
 });
 
 describe('listModels — provider-advertised routes', () => {

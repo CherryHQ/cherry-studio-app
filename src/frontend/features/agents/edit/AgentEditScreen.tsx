@@ -1,12 +1,13 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
+import { AgentCreateScreen } from '@/frontend/features/agents/create';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
@@ -45,7 +46,7 @@ export default function AgentEditScreen() {
     return (
       <>
         <RouteHeader title={t('agent.create.title')} />
-        <View className="p-4">
+        <StateRegion spacing="card">
           {templateCatalog.isLoading || templateCatalog.isFetching ? (
             <ContentState.Loading title={t('marketplace.templates.loading')} />
           ) : (
@@ -62,9 +63,13 @@ export default function AgentEditScreen() {
               }
             />
           )}
-        </View>
+        </StateRegion>
       </>
     );
+  }
+
+  if (!agentId && !templateId) {
+    return <AgentCreateScreen shouldStartChat={getSingleRouteParam(params.startChat) === 'true'} />;
   }
 
   return (

@@ -3,7 +3,6 @@ import * as z from 'zod';
 import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import type { TrashService } from '@/backend/data/services/TrashService';
 import type { TrashRuntime } from '@/backend/services/trash';
-import { TrashKindSchema } from '@/shared/data/api/schemas/trash';
 import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';
 import { SafeNameSchema } from '@/shared/data/types/file';
 import { fileNameKey } from '@/shared/data/types/fileLibrary';
@@ -49,7 +48,7 @@ const trashListSchema = z.strictObject({
   cursor: z.string().optional(),
   limit: z.number().int().min(1).max(100).default(30),
 });
-const restoreSchema = z.strictObject({ kind: TrashKindSchema, id: z.uuid() });
+const restoreSchema = z.strictObject({ kind: z.enum(['file', 'folder']), id: z.uuid() });
 
 /** Library-wide operations, independent of the conversation workspace and found through tool_search. */
 export function createFileLibraryManagementTools(
@@ -175,7 +174,7 @@ export function createFileLibraryManagementTools(
       'List trashed files and folders, newest first. Follow nextCursor.',
       trashListSchema,
       async (input, signal) => {
-        const result = await trash.entries.list(input, signal);
+        const result = await trash.entries.list({ ...input, filter: 'files' }, signal);
         return {
           items: result.items.map(({ kind, id, title, deletedAt, size }) => ({
             kind,

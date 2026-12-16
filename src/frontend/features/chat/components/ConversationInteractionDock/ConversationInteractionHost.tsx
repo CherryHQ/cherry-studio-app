@@ -1,4 +1,10 @@
-import { ContentState, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import {
+  InteractionCard,
+  ContentState,
+  useComposerExpansion,
+  useToast,
+} from '@cherrystudio/ui/components';
+import { ConversationFrame } from '@cherrystudio/ui/layout';
 import {
   type ComponentProps,
   memo,
@@ -9,7 +15,6 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   type ConversationInteraction,
@@ -32,7 +37,7 @@ import type {
   UserQuestionFormProps,
 } from '../UserQuestionSheet/useUserQuestionForm';
 import { isQuestionInteractionForm } from './dockPresentation';
-import { CollapsedInteractionBar, DockCardSurface, DockHeader } from './InteractionDockPrimitives';
+import { CollapsedInteractionBar, DockHeader } from './InteractionDockContent';
 import { LocalApprovalDock } from './LocalApprovalDock';
 import { LocalQuestionDock } from './LocalQuestionDock';
 import { RemoteInteractionDock } from './RemoteInteractionDock';
@@ -44,6 +49,7 @@ type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 
 type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
+  onComposerHiddenChange?: (hidden: boolean) => void;
   isSheet?: boolean;
   sessionId?: string;
   snapshot: ConversationInteractionSnapshot;
@@ -117,9 +123,6 @@ type DockOverlayState = {
 };
 
 const INACTIVE_OVERLAY: DockOverlayState = { expanded: false };
-const VISIBLE_SLOT_STYLE = { opacity: 1 } as const;
-const HIDDEN_SLOT_STYLE = { opacity: 0 } as const;
-
 /**
  * Replaces blocking full-screen modal sheets with a floating bottom dock card layered over
  * ComposerDock. Keeps ComposerDock mounted and syncs expanded dock height to transcript clearance.
@@ -128,6 +131,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   children,
   composerDockProps,
   isSheet = false,
+  onComposerHiddenChange,
   sessionId,
   snapshot,
 }: ConversationInteractionHostProps) {
@@ -166,6 +170,9 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
 
   useHideFloatingDock(!isSheet && showExpandedDock);
+  useLayoutEffect(() => {
+    onComposerHiddenChange?.(showExpandedDock);
+  }, [onComposerHiddenChange, showExpandedDock]);
 
   const expansion = useComposerExpansion();
   const composerHeightRef = useRef(0);
@@ -223,31 +230,27 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   }, []);
 
   return (
-    <>
-      <View
-        accessibilityElementsHidden={showExpandedDock}
-        className="absolute inset-0"
-        importantForAccessibility={showExpandedDock ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={showExpandedDock ? 'none' : 'box-none'}
-        style={showExpandedDock ? HIDDEN_SLOT_STYLE : VISIBLE_SLOT_STYLE}
-        testID="interaction-dock-composer-slot"
-      >
+    <ConversationFrame.Controls composerHidden={showExpandedDock}>
+      <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
-          backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
+          surface={showExpandedDock ? undefined : composerDockProps.surface}
           onHeightChange={handleComposerHeightChange}
         >
-          <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">
-            {showCollapsedBanner && activeOverlay.collapsedTitle && activeOverlay.onExpand ? (
-              <CollapsedInteractionBar
-                onExpand={activeOverlay.onExpand}
-                title={activeOverlay.collapsedTitle}
-              />
-            ) : null}
+          <InteractionCard.ComposerStack
+            banner={
+              showCollapsedBanner && activeOverlay.collapsedTitle && activeOverlay.onExpand ? (
+                <CollapsedInteractionBar
+                  onExpand={activeOverlay.onExpand}
+                  title={activeOverlay.collapsedTitle}
+                />
+              ) : null
+            }
+          >
             {children}
-          </View>
+          </InteractionCard.ComposerStack>
         </ComposerDock>
-      </View>
+      </InteractionCard.ComposerSlot>
       {isActive ? (
         <ActiveConversationInteractionOverlay
           key={sessionId}
@@ -258,7 +261,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
           snapshot={snapshot}
         />
       ) : null}
-    </>
+    </ConversationFrame.Controls>
   );
 });
 
@@ -697,11 +700,10 @@ function ActiveConversationInteractionOverlay({
         />
       ) : null}
       {showFallbackLoadingOrError && !collapsed && fallbackInteraction && fallbackInput ? (
-        <DockCardSurface
+        <InteractionCard
           avoidKeyboard={!isSheet}
           header={
             <DockHeader
-              collapsible
               onCollapse={() => setCollapsed(true)}
               title={fallbackInteraction.title.trim() || t('remoteAgent.awaitingApproval')}
             />
@@ -709,7 +711,7 @@ function ActiveConversationInteractionOverlay({
           onHeightChange={onHeightChange}
           testID="interaction-dock-loading"
         >
-          <View className="px-5 pb-2">
+          <InteractionCard.Body layout="status">
             {fallbackInput.isPending ? (
               <ContentState.Loading title={t('remoteAgent.loading')} />
             ) : (
@@ -718,8 +720,8 @@ function ActiveConversationInteractionOverlay({
                 title={t('remoteAgent.interactionUnavailable')}
               />
             )}
-          </View>
-        </DockCardSurface>
+          </InteractionCard.Body>
+        </InteractionCard>
       ) : null}
     </>
   );
@@ -748,9 +750,5 @@ function ActiveConversationInteractionOverlay({
 
   useLayoutEffect(() => () => onOverlayChange(INACTIVE_OVERLAY), [onOverlayChange]);
 
-  return (
-    <View className="absolute right-0 bottom-0 left-0 z-20" pointerEvents="box-none">
-      {activeDockNode}
-    </View>
-  );
+  return <InteractionCard.Overlay>{activeDockNode}</InteractionCard.Overlay>;
 }

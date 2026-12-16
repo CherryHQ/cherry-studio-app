@@ -7,6 +7,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from 'react';
@@ -23,13 +24,17 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { easing } from '../../../motion';
+import { duration, easing } from '../../../motion';
 import type { ComposerInputProps } from '../composer.types';
+import { type ComposerFieldFocusRect, ComposerFocusContext } from '../hooks/use-composer-context';
 import {
   compactPlaceholderBoxStyle,
   compactTextInputBoxStyle,
   composerActionSize,
   COMPOSER_MAX_TEXT_HEIGHT,
+  surfacePaddingBottom,
+  surfacePaddingHorizontal,
+  surfacePaddingTop,
 } from '../utils/composer-layout';
 import { ComposerExpansionMeasure, useComposerExpansion } from './composer-expansion';
 
@@ -42,10 +47,31 @@ const fieldActionInsetStyle = { paddingRight: restingActionSlotWidth };
 // travel, so the transcript reads one motion with a small early growth instead of two
 // overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
 const activeTransitionMotion = {
-  duration: 90,
+  duration: duration.micro,
   easing: easing.settle,
   reduceMotion: ReduceMotion.System,
 } as const;
+
+function computeEditorFieldFocusRect(
+  topY: number,
+  height: number,
+  isActive: boolean,
+  hasCompactAccessory: boolean,
+  restingTrailingActionCount: number,
+): ComposerFieldFocusRect {
+  const topInset = topY <= surfacePaddingTop ? topY : 0;
+  const bottomInset = isActive ? 0 : surfacePaddingBottom;
+  return {
+    height: height + topInset + bottomInset,
+    left:
+      surfacePaddingHorizontal +
+      (isActive ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1)),
+    right:
+      surfacePaddingHorizontal +
+      (isActive ? 0 : restingActionSlotWidth * restingTrailingActionCount),
+    top: topY - topInset,
+  };
+}
 
 type EditorContextValue = {
   state: { active: boolean; isExpanded: boolean; canExpand: boolean };
@@ -84,9 +110,13 @@ export function ComposerEditor({
   testID?: string;
 }>) {
   const expansion = useComposerExpansion();
+  const composerFocus = use(ComposerFocusContext);
+  const focusOwnerRef = useRef({});
   const isExpanded = expansion?.state.isExpanded ?? false;
   const isInputActive = active || isExpanded;
   const lastMeasuredHeight = useRef(restingInputHeight);
+  const editorTopRef = useRef(surfacePaddingTop);
+  const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
@@ -118,6 +148,49 @@ export function ComposerEditor({
   useEffect(() => () => collapseEditor?.(), [collapseEditor]);
   useEffect(() => () => editorMorphing?.set(false), [editorMorphing]);
 
+  const publishFieldFocusRect = useCallback(() => {
+    if (!composerFocus) return;
+    const fieldHeight = isExpanded
+      ? Math.max(
+          restingInputHeight,
+          editorHeightRef.current - (restingInputHeight + activeToolbarGap),
+        )
+      : lastMeasuredHeight.current;
+    composerFocus.setFieldFocusRect(
+      focusOwnerRef.current,
+      computeEditorFieldFocusRect(
+        editorTopRef.current,
+        fieldHeight,
+        isInputActive,
+        hasCompactAccessory,
+        restingTrailingActionCount,
+      ),
+    );
+  }, [composerFocus, hasCompactAccessory, isExpanded, isInputActive, restingTrailingActionCount]);
+
+  useLayoutEffect(() => {
+    publishFieldFocusRect();
+  }, [publishFieldFocusRect]);
+
+  useEffect(
+    () => () => {
+      composerFocus?.clearFieldFocusRect(focusOwnerRef.current);
+    },
+    [composerFocus],
+  );
+
+  const handleEditorLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const { height, y } = event.nativeEvent.layout;
+      if (typeof y === 'number' && Number.isFinite(y)) editorTopRef.current = y;
+      if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+        editorHeightRef.current = height;
+      }
+      publishFieldFocusRect();
+    },
+    [publishFieldFocusRect],
+  );
+
   const morphFrameStyle = useAnimatedStyle(() => ({
     height: fieldFrameHeight.get() + activeProgress.get() * (restingInputHeight + activeToolbarGap),
   }));
@@ -141,14 +214,16 @@ export function ComposerEditor({
       }
       lastMeasuredHeight.current = nextHeight;
       naturalFieldHeight.set(nextHeight);
+      publishFieldFocusRect();
     },
-    [expansion, naturalFieldHeight],
+    [expansion, naturalFieldHeight, publishFieldFocusRect],
   );
 
   return (
     <EditorContext value={context}>
       <Animated.View
         className="relative overflow-hidden"
+        onLayout={composerFocus ? handleEditorLayout : undefined}
         pointerEvents="box-none"
         style={morphFrameStyle}
       >
@@ -223,10 +298,13 @@ export function useComposerEditorInput(
 }
 
 /** Preserves the leading toolbar slot structure inside `Composer.Editor`. */
-export function ComposerEditorLeading({ children }: PropsWithChildren) {
+export function ComposerEditorLeading({
+  children,
+  reserveSpace,
+}: PropsWithChildren<{ reserveSpace?: boolean }>) {
   return (
     <View className="shrink-0" pointerEvents="box-none">
-      {children}
+      {children ?? (reserveSpace ? <View className="w-8 shrink-0" /> : null)}
     </View>
   );
 }

@@ -1,8 +1,10 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ComponentProps, type RefObject, createContext, use, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View, type ViewInstance } from 'react-native';
+import { Keyboard, type ViewInstance } from 'react-native';
 
 import { useBackgroundTaskNotifications } from '@/frontend/appShell/backgroundActivity';
 import {
@@ -53,7 +55,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
   };
   return (
     <ChatScreenFrame header={UnresolvedRemoteHeader}>
-      <View className="flex-1 justify-center px-8 py-16">
+      <StateRegion placement="fill">
         {state === 'loading' ? (
           <ContentState.Loading title={t('remoteAgent.connecting')} />
         ) : state === 'error' ? (
@@ -76,11 +78,12 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
             secondaryAction={returnToLocalAction}
           />
         )}
-      </View>
+      </StateRegion>
     </ChatScreenFrame>
   );
 }
 function UnresolvedRemoteHeader(props: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
@@ -94,6 +97,7 @@ const HeaderContext = createContext<{
   navigation?: ReturnType<typeof useRemoteChatNavigation>;
 } | null>(null);
 function RemoteHeader(props: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };

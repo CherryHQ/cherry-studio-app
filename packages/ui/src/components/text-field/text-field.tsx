@@ -1,13 +1,14 @@
-import { Description as HeroDescription } from 'heroui-native/description';
-import { FieldError as HeroFieldError } from 'heroui-native/field-error';
-import { Label as HeroLabel } from 'heroui-native/label';
-import { TextField as HeroTextField } from 'heroui-native/text-field';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
+import { Text, View } from 'react-native';
+
+import { cn } from '../../utils';
+import { TextFieldContext, useTextFieldState } from './text-field-context';
 
 export type TextFieldProps = {
   children?: ReactNode;
   disabled?: boolean;
   invalid?: boolean;
+  label?: string;
   required?: boolean;
   testID?: string;
 };
@@ -20,38 +21,69 @@ export type TextFieldLabelProps = {
 export type TextFieldDescriptionProps = TextFieldLabelProps;
 export type TextFieldErrorProps = TextFieldLabelProps;
 
-function TextFieldRoot({ children, disabled, invalid, required, testID }: TextFieldProps) {
+function TextFieldRoot({
+  children,
+  disabled = false,
+  invalid = false,
+  label,
+  required = false,
+  testID,
+}: TextFieldProps) {
+  const value = useMemo(() => ({ disabled, invalid, required }), [disabled, invalid, required]);
+
   return (
-    <HeroTextField isDisabled={disabled} isInvalid={invalid} isRequired={required} testID={testID}>
-      {children}
-    </HeroTextField>
+    <TextFieldContext value={value}>
+      <View className="gap-1.5" testID={testID}>
+        {label !== undefined ? <TextFieldLabel>{label}</TextFieldLabel> : null}
+        {children}
+      </View>
+    </TextFieldContext>
   );
 }
 
 TextFieldRoot.displayName = 'TextField';
 
 function TextFieldLabel({ children, testID }: TextFieldLabelProps) {
+  const field = useTextFieldState();
+
   return (
-    <HeroLabel className="text-foreground" testID={testID}>
+    <Text
+      className={cn('text-sm font-medium text-foreground', field?.disabled && 'opacity-40')}
+      testID={testID}
+    >
       {children}
-    </HeroLabel>
+      {field?.required ? <Text className="text-error"> *</Text> : null}
+    </Text>
   );
 }
 
 TextFieldLabel.displayName = 'TextField.Label';
 
 function TextFieldDescription({ children, testID }: TextFieldDescriptionProps) {
+  const field = useTextFieldState();
+  if (field?.invalid || !children) {
+    return null;
+  }
+
   return (
-    <HeroDescription hideOnInvalid testID={testID}>
+    <Text className="text-xs text-muted-foreground" testID={testID}>
       {children}
-    </HeroDescription>
+    </Text>
   );
 }
 
 TextFieldDescription.displayName = 'TextField.Description';
 
 function TextFieldError({ children, testID }: TextFieldErrorProps) {
-  return <HeroFieldError testID={testID}>{children}</HeroFieldError>;
+  if (!children) {
+    return null;
+  }
+
+  return (
+    <Text accessibilityRole="alert" className="text-xs text-error" testID={testID}>
+      {children}
+    </Text>
+  );
 }
 
 TextFieldError.displayName = 'TextField.Error';

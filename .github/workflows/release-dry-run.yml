@@ -23,6 +23,25 @@ on:
           - android-public
           - ios-production
           - full
+      ios_compiler_cache:
+        description: iOS compiler cache (auto uses Xcode CAS when supported, ccache requires the binary)
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - ccache
+          - 'off'
+      android_ndk_ccache:
+        description: Enable Android CMake ccache when installed
+        required: false
+        default: true
+        type: boolean
+      xcode_cas_diagnostics:
+        description: Include Xcode compilation cache diagnostic remarks
+        required: false
+        default: false
+        type: boolean
       run_network_probe:
         description: Run read-only connectivity and 25 MiB HTTP/2 upload probe on Mac runner
         required: false
@@ -369,6 +388,12 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           TEST_SENTRY_UPLOAD: ${{ inputs.test_sentry_upload }}
+          IOS_COMPILER_CACHE: ${{ inputs.ios_compiler_cache }}
+          CHERRY_DISABLE_XCODE_CAS: ${{ (inputs.ios_compiler_cache != 'auto' || vars.CHERRY_DISABLE_XCODE_CAS == '1') && '1' || '0' }}
+          CHERRY_DISABLE_CCACHE: ${{ inputs.mode == 'ios-production' && inputs.ios_compiler_cache == 'off' && '1' || '0' }}
+          CHERRY_DISABLE_ANDROID_CCACHE: ${{ (!inputs.android_ndk_ccache || vars.CHERRY_DISABLE_ANDROID_CCACHE == '1') && '1' || '0' }}
+          CHERRY_XCODE_CAS_DIAGNOSTICS: ${{ inputs.xcode_cas_diagnostics && '1' || '0' }}
+          CHERRY_ENABLE_EXPO_DOCTOR: ${{ vars.CHERRY_ENABLE_EXPO_DOCTOR }}
           DRY_RUN_TAG: ${{ needs.validate.outputs.dry_run_tag }}
           COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -387,6 +412,13 @@ jobs:
           dry_run_root="$RUNNER_TEMP/release-dry-run"
           rm -rf "$dry_run_root"
           mkdir -p "$dry_run_root"
+
+          # CHERRY_DISABLE_CCACHE is global. In a batch, scope "off" to the iOS fallback.
+          if [[ "$MODE" == "full" && "$IOS_COMPILER_CACHE" == "off" ]]; then
+            export USE_CCACHE=0
+          fi
+          printf 'Requested iOS cache=%s, CAS disabled=%s, CAS diagnostics=%s, Android ccache disabled=%s\n' \
+            "$IOS_COMPILER_CACHE" "$CHERRY_DISABLE_XCODE_CAS" "$CHERRY_XCODE_CAS_DIAGNOSTICS" "$CHERRY_DISABLE_ANDROID_CCACHE" >> "$GITHUB_STEP_SUMMARY"
 
           extra_flags=(--dry-run --root "$dry_run_root")
           if [[ "$TEST_SENTRY_UPLOAD" == "true" ]]; then

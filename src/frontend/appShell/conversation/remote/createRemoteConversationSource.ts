@@ -153,6 +153,12 @@ export function createRemoteConversationSource(
     },
     catalog: {
       cacheScope,
+      peekAgentAvatarUri: (digest) => (disposed ? undefined : remote.peekAvatarUri?.(digest)),
+      readAgentAvatar: async (digest, signal) => {
+        if (disposed || signal.aborted) return undefined;
+        const uri = await remote.readAvatar?.(digest, signal);
+        return disposed || signal.aborted ? undefined : uri;
+      },
       subscribe: (listener) => {
         catalogListeners.add(listener);
         return () => {
@@ -171,6 +177,7 @@ export function createRemoteConversationSource(
               ref: catalogRefs.issue<AgentRef>('agent', agent.id),
               name: agent.name,
               emoji: agent.emoji,
+              ...(agent.avatar ? { remoteAvatar: agent.avatar } : {}),
               modelName: agent.model?.name,
               ...(agent.model && {
                 modelIdentity: { providerId: agent.model.providerId, modelId: agent.model.modelId },

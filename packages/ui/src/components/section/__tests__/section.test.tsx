@@ -4,14 +4,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { LockedAppearanceProvider, LockedGroup } from '../../locked';
 import { Section, type SectionItemPressProps } from '../section';
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -75,6 +67,28 @@ describe('Section', () => {
 
     return renderer!;
   }
+
+  test('announces identity details once and follows adjacent presses', () => {
+    const tree = render(
+      <Section>
+        <Section.IdentityItem
+          label="Remote"
+          description="Connected"
+          onPress={jest.fn()}
+          testID="remote"
+        />
+        <Section.IdentityItem label="Local" onPress={jest.fn()} />
+      </Section>,
+    );
+
+    const row = tree.root.find((node) => node.props.testID === 'remote' && node.props.onPressIn);
+    const separator = () => tree.root.findByProps({ testID: 'section-separator' });
+    expect(row.props.accessibilityLabel).toBe('Remote, Connected');
+    act(() => row.props.onPressIn());
+    expect(separator().props.className).toContain('opacity-0');
+    act(() => row.props.onPressOut());
+    expect(separator().props.className).not.toContain('opacity-0');
+  });
 
   test('renders grouped rows with a title, footer, and inset separators', () => {
     const tree = render(
@@ -427,6 +441,38 @@ describe('Section', () => {
     );
   });
 
+  test('exposes explicit values on editable, read-only and policy-locked rows', () => {
+    const tree = render(
+      <LockedAppearanceProvider value={{ icon: () => null, reason: 'Managed by Acme' }}>
+        <Section>
+          <Section.Item
+            label="Device"
+            accessibilityValue={{ text: 'Laptop' }}
+            onPress={jest.fn()}
+          />
+          <Section.Item label="Progress" accessibilityValue={{ min: 0, now: 8, max: 10 }} />
+          <Section.SelectItem
+            label="Model"
+            value="Short"
+            accessibilityValue={{ text: 'Full model name' }}
+            locked
+            onPress={jest.fn()}
+          />
+        </Section>
+      </LockedAppearanceProvider>,
+    );
+    const row = (label: string) =>
+      tree.root.find(
+        (node) => typeof node.type === 'string' && node.props.accessibilityLabel === label,
+      ).props;
+    expect(row('Device').accessibilityValue).toEqual({ text: 'Laptop' });
+    expect(row('Progress')).toMatchObject({
+      accessible: true,
+      accessibilityValue: { min: 0, now: 8, max: 10 },
+    });
+    expect(row('Model, Managed by Acme').accessibilityValue).toEqual({ text: 'Full model name' });
+  });
+
   test('composes a current value and down indicator for selection rows', () => {
     const onPress = jest.fn();
     const tree = render(
@@ -447,6 +493,7 @@ describe('Section', () => {
     const value = tree.root.findByProps({ children: 'English' });
 
     expect(row.props.accessibilityLabel).toBe('Language');
+    expect(row.props.accessibilityValue).toEqual({ text: 'English' });
     expect(value.props.className).toContain('text-right text-base text-foreground');
     expect(tree.root.findByProps({ testID: 'language-value-icon' })).toBeDefined();
     expect(
@@ -577,6 +624,9 @@ describe('Section', () => {
     const host = (match: (node: ReactTestInstance) => boolean) =>
       tree.root.findAll((node) => typeof node.type === 'string' && match(node));
 
+    expect(
+      host((node) => node.props.accessibilityLabel === 'Model')[0]?.props.accessibilityValue,
+    ).toEqual({ text: 'GPT' });
     // Only the group header carries the mark; its rows just lose their edit affordances.
     expect(host((node) => node.props.testID === 'locked-mark-icon')).toHaveLength(1);
     expect(host((node) => node.props.testID === 'section-locked-mark')).toHaveLength(0);
@@ -614,5 +664,24 @@ describe('Section', () => {
 
     expect(row).toBeDefined();
     expect(contentContainer).toBeDefined();
+  });
+
+  test('omits separators inside grouped section when separators={false}', () => {
+    const tree = render(
+      <Section separators={false}>
+        <Section.Item label="First" />
+        <Section.Item label="Second" />
+      </Section>,
+    );
+
+    expect(
+      tree.root.findAll((node) => node.type === View && node.props.testID === 'section-separator'),
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAll(
+        (node) =>
+          typeof node.props.className === 'string' && node.props.className.includes('bg-card'),
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });

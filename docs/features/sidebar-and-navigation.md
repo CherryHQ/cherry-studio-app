@@ -10,15 +10,18 @@ caller-preserving sign-in/setup return flows.
 - Open drawer from chat header button `testID:main-header-open-sidebar` (or swipe from screen edge;
   docked beside chat on wide window classes).
 - Sidebar root: `testID:sidebar`.
-- Header controls: search trigger `testID:sidebar-search` (opens `testID:app-search-input` /
+- Header controls: search trigger `tap testID:sidebar-search` (opens `testID:app-search-input` /
   `testID:app-search-close`) and device switcher `testID:sidebar-device-switcher`.
 - Sidebar destination entries: `testID:sidebar-scheduled-tasks`, `testID:sidebar-settings`, and
   new-conversation action `testID:sidebar-new-chat`.
-- Tap the circular avatar trigger (`testID:sidebar-account-menu`) to open the Liquid Glass account
-  popover menu (profile header `testID:account-menu-profile` and merged subscription/quota row
-  `testID:account-menu-subscription`), or tap `testID:sidebar-settings` directly for Settings. For an
-  active paid subscription, the avatar ring cycles through the rainbow subscription rim and each
-  quota window.
+- When signed out (and upgrade entries are available), the sidebar dock fuses the avatar trigger
+  (`testID:sidebar-account-menu`) and subscription action (`testID:sidebar-account-menu-subscribe`)
+  into one rounded pill capsule. Tapping the avatar opens sign-in directly, while tapping
+  Subscription opens the subscription sheet directly. Once signed in, the subscription segment
+  disappears and only the circular avatar remains, opening the account popover
+  (`testID:account-menu-profile`, `testID:account-menu-subscription`, `testID:account-menu-feedback`,
+  `testID:account-menu-switch-account`, `testID:account-menu-sign-out`) and cycling the avatar rim
+  through the subscription and quota-window states.
   [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
 - Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
   Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a
@@ -31,13 +34,15 @@ caller-preserving sign-in/setup return flows.
   `testID:more-module-card-mcp`, `testID:more-module-card-plugins`,
   `testID:more-module-card-builtinTools`, `testID:more-module-card-devices`,
   `testID:more-module-card-ssh`, and `testID:more-module-card-agentMarket`. The settings shortcut
-  uses `testID:more-settings-button` and the pin popover uses `testID:nav-pin-popover`.
+  renders as a native `Stack.Toolbar.Button` addressed by its accessibility label on iOS 26+ and
+  keeps `testID:more-settings-button` on earlier iOS versions and Android; the pin popover uses
+  `testID:nav-pin-popover`.
 - Wide icon rail (`testID:wide-nav-rail`): `testID:wide-rail-tab-chat`,
   `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-skills`, `testID:wide-rail-tab-drawings`,
   `testID:wide-rail-tab-files`, `testID:wide-rail-tab-mcp`, `testID:wide-rail-tab-plugins`,
   `testID:wide-rail-tab-builtinTools`, `testID:wide-rail-tab-devices`, `testID:wide-rail-tab-ssh`,
-  `testID:wide-rail-tab-agentMarket`, `testID:wide-rail-settings`, and
-  `testID:wide-rail-account-menu`.
+  `testID:wide-rail-tab-agentMarket`, `testID:wide-rail-subscription`, `testID:wide-rail-settings`,
+  and `testID:wide-rail-account-menu`.
 - Recents list controls: `testID:sidebar-recents-mode-toggle`, `testID:sidebar-select-all`.
 
 ## Verification Driver
@@ -58,6 +63,8 @@ caller-preserving sign-in/setup return flows.
 
 - Opening the sidebar displays `testID:sidebar`, shows the cached subscription when available,
   and navigates cleanly to each destination without leaving orphaned overlays.
+- If loading more matches fails, existing results stay in place. Retry requests the same page
+  for the affected group. Changing the query clears the old retry action.
 - Completing sign-in or provider setup triggered from a nested route returns to the caller route
   instead of dumping the user back to an unexpected root screen.
 - On Android, hardware back dismisses open sheets/layers before popping the underlying route.

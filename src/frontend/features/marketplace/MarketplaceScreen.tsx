@@ -1,6 +1,7 @@
+import { Catalog } from '@cherrystudio/ui/components';
+import { ContentStack, PageContainer, useReadingWidthConstrained } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
@@ -10,24 +11,44 @@ import { MarketplaceSkills } from './skills/MarketplaceSkills';
 
 export function MarketplaceScreen() {
   const { t } = useTranslation();
+  const isReadingWidthConstrained = useReadingWidthConstrained();
   const [query, setQuery] = useState('');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
 
+  const allowSearchDrag = isSearchFocused || query.trim().length > 0;
+  const contentInsetAdjustmentBehavior = isReadingWidthConstrained ? 'never' : 'automatic';
   const browseHeader = query.trim() ? null : (
-    <View className="gap-4">
+    <ContentStack gap="group">
       <MarketplaceSkillLibraryPreview />
-      <Text accessibilityRole="header" className="px-4 text-base font-medium text-muted-foreground">
-        {t('marketplace.discover')}
-      </Text>
-    </View>
+      <Catalog.Heading>{t('marketplace.discover')}</Catalog.Heading>
+    </ContentStack>
+  );
+
+  const content = (
+    <MarketplaceSkills
+      alwaysBounceVertical={allowSearchDrag}
+      browseHeader={browseHeader}
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
+      query={query}
+    />
   );
 
   return (
     <>
       <RouteHeader title={t('skills.title')} />
-      <View className="flex-1 bg-background">
-        <InlineSearch onChangeText={setQuery} value={query} />
-        <MarketplaceSkills browseHeader={browseHeader} query={query} />
-      </View>
+      <InlineSearch
+        onBlur={() => setIsSearchFocused(false)}
+        onChangeText={setQuery}
+        onFocus={() => setIsSearchFocused(true)}
+        value={query}
+      />
+      {isReadingWidthConstrained ? (
+        <PageContainer flex gutter="none" surface="background">
+          {content}
+        </PageContainer>
+      ) : (
+        content
+      )}
     </>
   );
 }

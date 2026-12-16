@@ -3,7 +3,7 @@ import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeJsonValue, RuntimeTool } from '../../runtime';
-import { createFileLibraryTools } from '../fileLibraryTools';
+import { createFileLibraryTools, createSearchFileContentTool } from '../fileLibraryTools';
 import {
   createReadFileContentReader,
   createReadFileTool,
@@ -279,7 +279,142 @@ test('rewritten plain-text drafts are read live instead of retaining old text', 
   files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('first'));
   files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('later'));
   expect((await execute(tool)).value).toMatchObject({ text: 'first' });
+  source.revision = 2;
   expect((await execute(tool)).value).toMatchObject({ text: 'later' });
   expect(files.readAsBytes).toHaveBeenCalledTimes(2);
   expect(parseAnydocDocument).not.toHaveBeenCalled();
+});
+
+test('searches only authorized ids, shares revision windows and bounds regex context', async () => {
+  const { files, source } = setup();
+  Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain' });
+  files.readAsBytes.mockResolvedValue(
+    new TextEncoder().encode('before\nCherry 12\nafter\nCHERRY 34\n'),
+  );
+  const resolveRead = jest.fn(async ({ file_entry_id }: { file_entry_id: string }) => {
+    if (file_entry_id !== FILE_ID) throw new Error('not authorized');
+    return FILE_ID;
+  });
+  const access = { folderId: null, resolveRead } as unknown as WorkspaceFileAccess;
+  const reader = createReadFileContentReader(files);
+  const search = createSearchFileContentTool(access, files, reader);
+  const args = {
+    query: 'cherry \\d+',
+    is_regex: true,
+    file_entry_ids: [FILE_ID],
+    context_lines: 1,
+    max_matches: 1,
+  };
+  await expect(execute(search, { ...args, file_entry_ids: [OTHER_ID] })).rejects.toThrow(
+    'not authorized',
+  );
+  expect(files.readAsBytes).not.toHaveBeenCalled();
+  expect((await execute(search, args)).value).toMatchObject({
+    matches: [{ line: 2, text: 'Cherry 12', before: ['before'], after: ['after'] }],
+    truncated: true,
+  });
+  expect((await execute(search, { ...args, case_sensitive: true })).value).toMatchObject({
+    matches: [],
+  });
+  expect((await execute(search, { ...args, query: '[' })).value).toMatchObject({ status: 'error' });
+  const direct = createReadFileTool(
+    files,
+    { fileEntryIds: new Set([FILE_ID]) },
+    'builtin',
+    undefined,
+    true,
+    reader,
+  );
+  expect(
+    (await execute(direct, { file_entry_id: FILE_ID, start_line: 2, limit: 1 })).value,
+  ).toMatchObject({ text: 'Cherry 12' });
+  expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+});
+
+test('keeps empty context lines, excludes the trailing newline and refreshes search on revision changes', async () => {
+  const { files, source } = setup();
+  Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain', revision: 1 });
+  const long = '中'.repeat(410);
+  const bytes = new TextEncoder().encode(`\n🍒目标\n${long}\r\n\n目标\n`);
+  source.size = bytes.length;
+  files.readAsBytes.mockResolvedValueOnce(bytes);
+  const access = {
+    folderId: null,
+    resolveRead: async () => FILE_ID,
+  } as unknown as WorkspaceFileAccess;
+  const search = createSearchFileContentTool(access, files, createReadFileContentReader(files));
+  const args = { query: '目标', file_entry_ids: [FILE_ID], context_lines: 3 };
+  const preview = long.slice(0, 400);
+  expect((await execute(search, args)).value).toMatchObject({
+    matches: [
+      { line: 2, column: 3, before: [''], after: [preview, '', '目标'] },
+      { line: 5, column: 1, before: ['🍒目标', preview, ''], after: [] },
+    ],
+    truncated: false,
+  });
+  source.revision = 2;
+  files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('changed'));
+  expect((await execute(search, args)).value).toMatchObject({ matches: [] });
+  expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+});
+
+test('searches paged workspace descendants by relative prefix, skipping binaries and limiting serialized results', async () => {
+  const { files, source } = setup();
+  Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain' });
+  const binary = { ...source, fileEntryId: OTHER_ID, mediaType: 'image/png' };
+  files.resolveAvailable.mockResolvedValue(
+    new Map([
+      [FILE_ID, source],
+      [OTHER_ID, binary],
+    ]),
+  );
+  files.readAsBytes.mockResolvedValue(
+    new TextEncoder().encode(('a.b' + '字'.repeat(900) + '\n').repeat(100)),
+  );
+  const library = {
+    folders: async () => [
+      { id: 'docs', name: 'Docs', parentId: 'root' },
+      { id: 'docs-old', name: 'Docs-Old', parentId: 'root' },
+    ],
+    list: jest
+      .fn()
+      .mockResolvedValueOnce({
+        items: [
+          { folderId: 'root', name: 'excluded', entry: source },
+          { folderId: 'docs-old', name: 'sibling.txt', entry: { id: FILE_ID } },
+        ],
+        nextCursor: 'page2',
+      })
+      .mockResolvedValueOnce({
+        items: [
+          { folderId: 'docs', name: 'photo.png', entry: { id: OTHER_ID } },
+          { folderId: 'docs', name: 'notes.txt', entry: { id: FILE_ID } },
+        ],
+      }),
+  };
+  const search = createSearchFileContentTool(
+    { folderId: 'root', library } as unknown as WorkspaceFileAccess,
+    files,
+    createReadFileContentReader(files),
+  );
+  const output = await execute(search, { query: 'a.b', path: 'docs', max_matches: 200 });
+  expect(output.value).toMatchObject({
+    status: 'ok',
+    skipped: 1,
+    truncated: true,
+    matches: expect.arrayContaining([expect.objectContaining({ path: 'Docs/notes.txt', line: 1 })]),
+  });
+  expect(
+    (output.value as { matches: { path: string }[] }).matches.every(
+      (match) => match.path === 'Docs/notes.txt',
+    ),
+  ).toBe(true);
+  expect((await execute(search, { query: 'a.b', path: '../escape' })).value).toMatchObject({
+    status: 'error',
+  });
+  expect(Buffer.byteLength(JSON.stringify(output))).toBeLessThan(50 * 1024);
+  expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+  expect(library.list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ workspaceId: 'root', cursor: 'page2' }),
+  );
 });

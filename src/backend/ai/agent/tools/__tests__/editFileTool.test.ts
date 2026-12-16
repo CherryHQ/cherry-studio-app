@@ -42,6 +42,159 @@ function createEditFileTool(files: EditFileFiles, scope: TurnEditScope = NO_DRAF
 }
 
 describe('editFileTool', () => {
+  test('reads and saves once for sequential atomic edits, preserving untouched bytes', async () => {
+    const files = createFiles('unchanged  \r\n“smart”\u00a0— text  \r\nnext\r\nend  \n');
+    const output = await execute(createEditFileTool(files), {
+      file_entry_id: SOURCE_ID,
+      edits: [
+        { old_string: '"smart" - text\nnext', new_string: 'hello\nworld' },
+        { old_string: 'world', new_string: 'Cherry' },
+      ],
+    });
+    expect(output.value).toMatchObject({ status: 'edited', replacements: 2 });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+    expect(files.createTextEntry).toHaveBeenCalledTimes(1);
+    expect(files.createTextEntry.mock.calls[0][0].data).toBe(
+      'unchanged  \r\nhello\r\nCherry\r\nend  \n',
+    );
+  });
+
+  test('locates ambiguous normalized matches in the in-memory batch and saves nothing', async () => {
+    const files = createFiles('first\n“same”\n“same”');
+    const tool = createEditFileTool(files);
+    const result = await execute(tool, {
+      file_entry_id: SOURCE_ID,
+      edits: [
+        { old_string: 'first', new_string: 'changed\nextra' },
+        { old_string: '"same"', new_string: 'oops' },
+        { old_string: 'extra', new_string: 'last' },
+      ],
+    });
+    expectError(result, 'old_string_ambiguous', 'multiple');
+    expect(result.value).toMatchObject({
+      commitState: 'not_started',
+      failedEditNumber: 2,
+      editCount: 3,
+      matchCount: 2,
+      candidateLines: [3, 4],
+      lineBasis: 'before_failed_edit',
+    });
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+    expect(files.rewriteTextEntry).not.toHaveBeenCalled();
+
+    const corrected = await execute(tool, {
+      file_entry_id: SOURCE_ID,
+      edits: [
+        { old_string: 'first', new_string: 'changed\nextra' },
+        { old_string: 'extra\n“same”', new_string: 'extra\nsecond' },
+        { old_string: 'extra', new_string: 'last' },
+      ],
+    });
+    expect(corrected.value).toMatchObject({ status: 'edited', replacements: 3 });
+    expect(files.createTextEntry).toHaveBeenCalledTimes(1);
+    expect(files.createTextEntry.mock.calls[0][0].data).toBe('changed\nlast\nsecond\n“same”');
+  });
+
+  test('truncates candidate locations and reports when more matches exist', async () => {
+    const files = createFiles('one\r\none\r\none\r\none');
+    const output = await execute(createEditFileTool(files), {
+      file_entry_id: SOURCE_ID,
+      old_string: 'one',
+      new_string: 'two',
+    });
+    expect(output.value).toMatchObject({
+      code: 'old_string_ambiguous',
+      candidateLines: [1, 2, 3],
+      moreMatches: true,
+    });
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+  });
+
+  test.each(['“same”', '“same”\n“same”'])(
+    'replace_all never silently substitutes typographic matches in %s',
+    async (text) => {
+      const files = createFiles(text);
+      const output = await execute(createEditFileTool(files), {
+        file_entry_id: SOURCE_ID,
+        edits: [
+          { old_string: '“', new_string: '“x', replace_all: true },
+          { old_string: '"xsame"', new_string: 'other', replace_all: true },
+        ],
+      });
+      expect(output.value).toMatchObject({
+        code: 'old_string_not_found',
+        failedEditNumber: 2,
+        editCount: 2,
+        matchCount: 0,
+        commitState: 'not_started',
+      });
+      expect(files.createTextEntry).not.toHaveBeenCalled();
+      expect(files.rewriteTextEntry).not.toHaveBeenCalled();
+    },
+  );
+
+  test('does not change punctuation inside a code literal on a near match', async () => {
+    const files = createFiles('const label = "a—b";', undefined, null, 'text/plain', 'labels.ts');
+    const output = await execute(createEditFileTool(files), {
+      file_entry_id: SOURCE_ID,
+      old_string: 'a-b',
+      new_string: 'c',
+    });
+    expectError(output, 'old_string_not_found', 'not found');
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+  });
+
+  test('rejects missing or conflicting replacement shapes before loading the file', async () => {
+    const files = createFiles('first');
+    const change = { old_string: 'first', new_string: 'changed' };
+    const invalidShapes: Record<string, RuntimeJsonValue>[] = [
+      {},
+      { edits: [] },
+      { ...change, edits: [change] },
+      { edits: [change], replace_all: true },
+    ];
+    for (const shape of invalidShapes) {
+      const result = await execute(createEditFileTool(files), {
+        file_entry_id: SOURCE_ID,
+        ...shape,
+      });
+      expectError(result, 'invalid_tool_input', 'Invalid input');
+    }
+    expect(files.readAsBytes).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['text/html', '<head><title>Old</title></head><body>Body</body>'],
+    ['text/html', '<html><body>Old</body></html>'],
+    ['text/markdown', '---\ntitle: Old\n---\nBody'],
+  ])(
+    'matches across injected %s metadata and returns the stored snippet without a second read',
+    async (mediaType, logical) => {
+      const text = writeAiContentText(
+        logical,
+        mediaType,
+        { ...APPLICATION_LABEL, ProduceID: 'previous' },
+        { name: 'Cherry Studio', replace: true },
+      );
+      const files = createFiles(text, undefined, APPLICATION_LABEL, mediaType);
+      const output = await execute(createEditFileTool(files), {
+        file_entry_id: SOURCE_ID,
+        old_string: logical,
+        new_string: logical.replace('Old', 'New'),
+      });
+      expect(output.value).toMatchObject({
+        status: 'edited',
+        snippet: expect.stringContaining('New'),
+      });
+      expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+      expect(files.createTextEntry.mock.calls[0][0].data).toBe(logical.replace('Old', 'New'));
+      const stored = new TextDecoder().decode(
+        await files.readAsBytes({ fileEntryId: EDITED_ID } as ManagedFileFact),
+      );
+      expect(readAiContentText(stored, mediaType)).toEqual(APPLICATION_LABEL);
+    },
+  );
+
   test('saves a new version after one exact replacement of a historical file', async () => {
     const files = createFiles('Hello world\n');
     const output = await execute(createEditFileTool(files), {
@@ -52,6 +205,7 @@ describe('editFileTool', () => {
 
     expect(files.createTextEntry).toHaveBeenCalledWith(
       {
+        onPreparedText: expect.any(Function),
         data: 'Hello Cherry\n',
         mediaType: 'text/markdown',
         name: 'notes.md',
@@ -66,6 +220,8 @@ describe('editFileTool', () => {
     expect(output).toEqual({
       value: {
         status: 'edited',
+        operation: 'edit',
+        effect: 'version_created',
         sourceFileEntryId: SOURCE_ID,
         fileEntryId: EDITED_ID,
         revision: 2,
@@ -95,13 +251,20 @@ describe('editFileTool', () => {
     });
 
     expect(files.rewriteTextEntry).toHaveBeenCalledWith(
-      { data: 'Hello Cherry\n', id: SOURCE_ID, aiOperation: 'edit' },
+      {
+        onPreparedText: expect.any(Function),
+        data: 'Hello Cherry\n',
+        id: SOURCE_ID,
+        aiOperation: 'edit',
+      },
       expect.any(AbortSignal),
     );
     expect(files.createTextEntry).not.toHaveBeenCalled();
     expect(output).toEqual({
       value: {
         status: 'edited',
+        operation: 'edit',
+        effect: 'draft_updated',
         sourceFileEntryId: SOURCE_ID,
         fileEntryId: SOURCE_ID,
         revision: 3,
@@ -202,6 +365,7 @@ describe('editFileTool', () => {
     expect(files.rewriteTextEntry).toHaveBeenNthCalledWith(
       1,
       {
+        onPreparedText: expect.any(Function),
         data: 'ALPHA\nbeta\n',
         id: SOURCE_ID,
         aiOperation: 'edit',
@@ -211,6 +375,7 @@ describe('editFileTool', () => {
     expect(files.rewriteTextEntry).toHaveBeenNthCalledWith(
       2,
       {
+        onPreparedText: expect.any(Function),
         data: 'ALPHA\nBETA\n',
         id: SOURCE_ID,
         aiOperation: 'edit',
@@ -244,6 +409,7 @@ describe('editFileTool', () => {
     expect(files.createTextEntry).toHaveBeenCalledTimes(1);
     expect(files.rewriteTextEntry).toHaveBeenLastCalledWith(
       {
+        onPreparedText: expect.any(Function),
         data: 'ALPHA\nBETA\nGAMMA\n',
         id: EDITED_ID,
         aiOperation: 'edit',
@@ -269,7 +435,12 @@ describe('editFileTool', () => {
 
     expect(files.createTextEntry).toHaveBeenCalledTimes(1);
     expect(files.rewriteTextEntry).toHaveBeenCalledWith(
-      { data: 'ALPHA\nBETA\n', id: EDITED_ID, aiOperation: 'edit' },
+      {
+        onPreparedText: expect.any(Function),
+        data: 'ALPHA\nBETA\n',
+        id: EDITED_ID,
+        aiOperation: 'edit',
+      },
       expect.any(AbortSignal),
     );
     expect(first.artifacts).toHaveLength(1);
@@ -279,6 +450,33 @@ describe('editFileTool', () => {
 
   describe('path edits batched on the base of one read', () => {
     const base = { path: 'notes.md', base_file_entry_id: SOURCE_ID, base_revision: 1 };
+
+    test.each([false, true])(
+      'passes the originally resolved path to the commit guard (draft=%s)',
+      async (draft) => {
+        const workspace = createWorkspace('alpha', draft);
+        workspace.library.resolvePath.mockResolvedValueOnce({
+          folderId: 'nested-folder',
+          file: { currentEntryId: SOURCE_ID, name: 'Notes.md' },
+        });
+        await execute(workspace.tool, {
+          ...base,
+          path: 'Reports/notes.md',
+          old_string: 'alpha',
+          new_string: 'ALPHA',
+        });
+        const save = draft ? workspace.storage.rewriteTextEntry : workspace.storage.createTextEntry;
+        expect(save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            folderId: 'nested-folder',
+            expectedName: 'Notes.md',
+            workspaceFolderId: 'folder-1',
+            baseUpdatedAt: 1,
+          }),
+          expect.any(AbortSignal),
+        );
+      },
+    );
 
     test.each([
       ['a historical file', false],
@@ -357,9 +555,8 @@ describe('editFileTool', () => {
         let draftReads = 0;
         jest.spyOn(workspace.files, 'readAsBytes').mockImplementation(async (file, signal) => {
           const bytes = await read(file, signal);
-          // The first draft read returns the first edit's final snippet. Pause the next
-          // edit's source read so later calls still exercise the shared write queue.
-          if (file.fileEntryId === EDITED_ID && ++draftReads === 2) {
+          // Pause the next edit's source read while a late call joins the queue.
+          if (file.fileEntryId === EDITED_ID && ++draftReads === 1) {
             reading.resolve();
             await finishRead.promise;
           }
@@ -584,6 +781,23 @@ describe('editFileTool', () => {
     );
   });
 
+  test('updates large drafts by exact match without fuzzy punctuation changes or a new artifact', async () => {
+    const prefix = 'x'.repeat(1_048_576) + '\n';
+    const files = createFiles(prefix + '“title”');
+    const tool = createEditFileTool(files, SOURCE_IS_DRAFT);
+    const edit = { file_entry_id: SOURCE_ID, new_string: 'Title' };
+    const miss = await execute(tool, { ...edit, old_string: '"title"' });
+    expectError(miss, 'old_string_not_found', 'not found');
+    expect(files.rewriteTextEntry).not.toHaveBeenCalled();
+    const saved = await execute(tool, { ...edit, old_string: '“title”' });
+    expect(saved.value).toMatchObject({
+      status: 'edited',
+      effect: 'draft_updated',
+      size: prefix.length + 5,
+    });
+    expect(saved.artifacts).toEqual([]);
+  });
+
   test('rejects a result over the byte limit', async () => {
     const files = createFiles('a'.repeat(EDIT_FILE_MAX_CONTENT_BYTES));
     const output = await execute(createEditFileTool(files), {
@@ -597,8 +811,26 @@ describe('editFileTool', () => {
     expect(files.createTextEntry).not.toHaveBeenCalled();
   });
 
+  test('protects the draft when added Markdown metadata exceeds the final byte limit', async () => {
+    const files = createFiles('x', undefined, APPLICATION_LABEL);
+    const tool = createEditFileTool(files, SOURCE_IS_DRAFT);
+    await expect(
+      execute(tool, {
+        file_entry_id: SOURCE_ID,
+        old_string: 'x',
+        new_string: 'a'.repeat(EDIT_FILE_MAX_CONTENT_BYTES),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+    const retry = await execute(tool, {
+      file_entry_id: SOURCE_ID,
+      old_string: 'x',
+      new_string: 'shorter',
+    });
+    expect(retry.value).toMatchObject({ effect: 'draft_updated', fileEntryId: SOURCE_ID });
+  });
+
   test('refuses an oversized replace_all before building the result', async () => {
-    // Joined, this would be a 10-billion-character string: over the engine's
+    // The expanded string would be larger than the engine's
     // string limit, so building it first throws instead of returning an error.
     const files = createFiles('a'.repeat(EDIT_FILE_MAX_CONTENT_BYTES));
     const output = await execute(createEditFileTool(files), {
@@ -699,11 +931,10 @@ describe('editFileTool', () => {
         old_string: expect.objectContaining({ type: 'string' }),
         new_string: expect.objectContaining({ type: 'string' }),
         replace_all: expect.objectContaining({ type: 'boolean' }),
-        path: expect.objectContaining({ type: 'string' }),
-        base_file_entry_id: expect.objectContaining({ type: 'string' }),
+        edits: expect.objectContaining({ type: 'array', minItems: 1 }),
         base_revision: expect.objectContaining({ type: 'integer' }),
       },
-      required: ['old_string', 'new_string'],
+      required: ['file_entry_id'],
       additionalProperties: false,
     });
     expect(schema).not.toMatchObject({
@@ -717,12 +948,13 @@ function createFiles(
   declaredSize?: number,
   producedLabel: AiContentLabel | null = null,
   mediaType = 'text/markdown',
+  name = 'notes.md',
 ) {
   const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
   const source: ManagedFileFact = {
     fileEntryId: SOURCE_ID,
     mediaType,
-    name: 'notes.md',
+    name,
     size: declaredSize ?? bytes.byteLength,
   };
   // A store rather than fixed return values: an edit has to be visible to the
@@ -754,6 +986,7 @@ function createFiles(
         name: input.name,
         size: data.byteLength,
       });
+      input.onPreparedText?.(new TextDecoder().decode(data));
       blobs.set(id, data);
       return FileEntrySchema.parse({
         createdAt: 2,
@@ -774,6 +1007,7 @@ function createFiles(
           ? writeAiContentText(input.data, fact.mediaType, producedLabel)
           : input.data,
       );
+      input.onPreparedText?.(new TextDecoder().decode(data));
       blobs.set(input.id, data);
       facts.set(input.id, { ...fact, size: data.byteLength });
       return FileEntrySchema.parse({
@@ -845,7 +1079,10 @@ function createWorkspace(initial: string, draft: boolean) {
   const library = {
     contains: async () => true,
     fileForEntry: async () => ({ id: 'file-1', name: 'notes.md', folderId: 'folder-1' }),
-    resolvePath: jest.fn(async () => ({ file: { currentEntryId: current, name: 'notes.md' } })),
+    resolvePath: jest.fn(async () => ({
+      folderId: 'folder-1',
+      file: { currentEntryId: current, name: 'notes.md' },
+    })),
   };
   const storage = {
     createTextEntry: jest.fn(async (input: { data: string }) => {
@@ -917,7 +1154,11 @@ function execute(
 
 function expectError(output: RuntimeToolResult, code: string, message: string) {
   expect(output).toEqual({
-    value: { status: 'error', code, message: expect.stringContaining(message) },
+    value: expect.objectContaining({
+      status: 'error',
+      code,
+      message: expect.stringContaining(message),
+    }),
     artifacts: [],
   });
 }

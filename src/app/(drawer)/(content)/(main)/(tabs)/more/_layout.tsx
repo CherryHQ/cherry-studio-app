@@ -1,28 +1,19 @@
+import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
-import { headerScreenOptions } from '@/frontend/appShell/header';
-import { getRootHeaderStyle } from '@/frontend/appShell/navigation';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
+  withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 export default function MoreStackLayout() {
-  const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
+  const appearance = useStackAppearance();
 
   return (
     <NavRouteHeaderScope destination="more">
       <Stack
-        screenOptions={{
-          ...headerScreenOptions,
-          contentStyle: { backgroundColor },
-          headerStyle: getRootHeaderStyle(backgroundColor),
-          headerTransparent: isLiquidGlassAvailable,
-          headerTintColor: foregroundColor,
-          scrollEdgeEffects: isLiquidGlassAvailable ? ({ top: 'soft' } as const) : undefined,
-        }}
+        screenOptions={withCrossTabStackOptions(appearance.moduleStack)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       />
     </NavRouteHeaderScope>

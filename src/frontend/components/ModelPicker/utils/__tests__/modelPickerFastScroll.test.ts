@@ -1,9 +1,6 @@
 import type { Provider } from '@/shared/data/types/provider';
 
-import {
-  buildModelPickerFastScrollNavigation,
-  modelPickerFastScrollIndexAtPosition,
-} from '../modelPickerFastScroll';
+import { buildModelPickerFastScrollNavigation } from '../modelPickerFastScroll';
 import type { ModelPickerListItem } from '../modelPickerListItems';
 
 describe('model picker fast scroll', () => {
@@ -47,20 +44,6 @@ describe('model picker fast scroll', () => {
     expect(navigation.modelCount).toBe(1);
     expect(navigation.anchors.map((anchor) => anchor.listIndex)).toEqual([1]);
     expect(navigation.anchorIndexByListIndex).toEqual([0, 0, 0]);
-  });
-
-  test('maps inset rail positions to navigation entries and clamps overflow', () => {
-    expect(modelPickerFastScrollIndexAtPosition(8, 116, 5, 8)).toBe(0);
-    expect(modelPickerFastScrollIndexAtPosition(47, 116, 5, 8)).toBe(1);
-    expect(modelPickerFastScrollIndexAtPosition(48, 116, 5, 8)).toBe(2);
-    expect(modelPickerFastScrollIndexAtPosition(108, 116, 5, 8)).toBe(4);
-    expect(modelPickerFastScrollIndexAtPosition(0, 116, 5, 8)).toBe(0);
-    expect(modelPickerFastScrollIndexAtPosition(116, 116, 5, 8)).toBe(4);
-  });
-
-  test('returns no target for empty or unmeasured rails', () => {
-    expect(modelPickerFastScrollIndexAtPosition(20, 0, 5, 8)).toBe(-1);
-    expect(modelPickerFastScrollIndexAtPosition(20, 100, 0, 8)).toBe(-1);
   });
 });
 

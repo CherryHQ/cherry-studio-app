@@ -1,9 +1,26 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { parseSync, Visitor } from 'oxc-parser';
+
+import {
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
+} from '../src/frontend/appShell/navigationShell/dockTabs';
+import { ThemeMode } from '../src/shared/data/preference/preferenceTypes';
 
 export type MobilePlatform = 'ios' | 'android';
 export type VerificationStatus = 'pass' | 'fail' | 'inconclusive';
+
+interface MaestroAttempt {
+  flow: string;
+  log: string;
+  status: VerificationStatus;
+  durationMs: number | null;
+  blocker: string | null;
+}
 
 export interface EvidenceReceipt {
   runId: string;
@@ -22,6 +39,7 @@ export interface EvidenceReceipt {
   blockers: string[];
   artifacts: string[];
   durationsMs: Record<string, number>;
+  attempts?: MaestroAttempt[];
 }
 
 export interface FeatureMapIssue {
@@ -29,6 +47,7 @@ export interface FeatureMapIssue {
   kind:
     | 'missing-section'
     | 'missing-testid'
+    | 'unsupported-action'
     | 'missing-flow'
     | 'missing-maestro-testid'
     | 'unindexed-page';
@@ -221,7 +240,8 @@ export function initEvidenceRun(options: {
     .replace(/^-|-$/gu, '');
   const runId = options.runId ?? `${timestamp}-${slug || 'scenario'}`;
   const dir = path.join(options.rootDir, '.context', 'agent-self-testing', runId);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.mkdirSync(dir);
 
   const receipt: EvidenceReceipt = {
     runId,
@@ -240,13 +260,35 @@ export function initEvidenceRun(options: {
     blockers: [],
     artifacts: [],
     durationsMs: {},
+    attempts: [],
   };
 
+  const { receiptPath, markdownPath } = saveEvidence(dir, receipt);
+  return { dir, receiptPath, markdownPath, receipt };
+}
+
+function evidenceStatus(receipt: EvidenceReceipt): VerificationStatus {
+  if (!receipt.attempts?.length) return receipt.status;
+  const latest = new Map<string, VerificationStatus>();
+  for (const { flow, status } of receipt.attempts) latest.set(flow, status);
+  const statuses = [...latest.values()];
+  if (statuses.includes('fail')) return 'fail';
+  return statuses.every((status) => status === 'pass') ? 'pass' : 'inconclusive';
+}
+
+function saveEvidence(dir: string, receipt: EvidenceReceipt) {
+  receipt.status = evidenceStatus(receipt);
   const receiptPath = path.join(dir, 'receipt.json');
   const markdownPath = path.join(dir, 'evidence.md');
-  fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
+  const temporary = path.join(dir, `.receipt-${process.pid}.tmp`);
+  try {
+    fs.writeFileSync(temporary, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
+    fs.renameSync(temporary, receiptPath);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
   fs.writeFileSync(markdownPath, renderEvidenceMarkdown(receipt), 'utf8');
-  return { dir, receiptPath, markdownPath, receipt };
+  return { receiptPath, markdownPath };
 }
 
 export function renderEvidenceMarkdown(receipt: EvidenceReceipt): string {
@@ -266,6 +308,16 @@ export function renderEvidenceMarkdown(receipt: EvidenceReceipt): string {
     lines.push('- Observed:');
     for (const item of receipt.observed) lines.push(`  - ${redactSecrets(item)}`);
   }
+  if (receipt.attempts?.length) {
+    lines.push('- Maestro attempts (latest result per flow counts):');
+    for (const attempt of receipt.attempts) {
+      const duration = attempt.durationMs === null ? '' : ` (${attempt.durationMs}ms)`;
+      const reason = attempt.blocker ? ` — ${redactSecrets(attempt.blocker)}` : '';
+      lines.push(
+        `  - \`${redactSecrets(attempt.flow)}\` ${attempt.status}${duration} — \`${attempt.log}\`${reason}`,
+      );
+    }
+  }
   if (receipt.blockers.length > 0) {
     lines.push('- Blockers / omissions:');
     for (const item of receipt.blockers) lines.push(`  - ${redactSecrets(item)}`);
@@ -282,8 +334,74 @@ export function renderEvidenceMarkdown(receipt: EvidenceReceipt): string {
   return `${lines.join('\n')}\n`;
 }
 
-function collectSourceTestIds(rootDir: string): Set<string> {
+const testIdOptions = new Map<string, readonly string[]>([
+  ['theme-preview-', Object.values(ThemeMode)],
+  ['more-module-card-', MORE_MODULE_IDS],
+  ['wide-rail-tab-', WIDE_RAIL_DESTINATIONS],
+]);
+
+function collectSourceTestIds(rootDir: string) {
   const ids = new Set<string>();
+  const controls = new Map<string, string>();
+  const instances = new Map<string, string[]>();
+  const children: { owner: string; suffix: string; action: string }[] = [];
+
+  function collectControls(filename: string, source: string) {
+    if (!filename.endsWith('.tsx') || !/\btestID\s*=/u.test(source)) return;
+    const owners: string[] = [];
+    new Visitor({
+      FunctionDeclaration(node) {
+        owners.push(node.id?.name ?? '');
+      },
+      'FunctionDeclaration:exit'() {
+        owners.pop();
+      },
+      JSXOpeningElement(node) {
+        const attrs = node.attributes.filter((attr) => attr.type === 'JSXAttribute');
+        const value = attrs.find((attr) => attr.name.name === 'testID')?.value;
+        if (!value) return;
+        const tag = source.slice(node.name.start, node.name.end);
+        const hasHandler = (name: string) =>
+          attrs.some((attr) => {
+            if (attr.name.name !== name || attr.value?.type !== 'JSXExpressionContainer')
+              return false;
+            const handler = attr.value.expression;
+            return (
+              handler.type !== 'Literal' &&
+              !(handler.type === 'Identifier' && handler.name === 'undefined')
+            );
+          });
+        const action = hasHandler('onPress')
+          ? 'tap'
+          : ['Input', 'TextInput', 'SearchField', 'SearchRow'].includes(tag) &&
+              hasHandler('onChangeText')
+            ? 'fill'
+            : undefined;
+        const id = value.type === 'JSXExpressionContainer' ? value.expression : value;
+        if (id.type === 'Literal' && typeof id.value === 'string') {
+          if (action) controls.set(id.value, action);
+          const names = instances.get(tag) ?? [];
+          names.push(id.value);
+          instances.set(tag, names);
+          return;
+        }
+        // A child like `${testID}-input` belongs only to callers of its named component.
+        const owner = owners.at(-1);
+        if (!owner || !action || id.type !== 'TemplateLiteral' || id.expressions.length !== 1)
+          return;
+        const [base] = id.expressions;
+        const suffix = id.quasis[1].value.cooked;
+        if (
+          base.type === 'Identifier' &&
+          base.name === 'testID' &&
+          !id.quasis[0].value.raw &&
+          suffix
+        )
+          children.push({ owner, suffix, action });
+      },
+    }).visit(parseSync(filename, source).program);
+  }
+
   const roots = [
     path.join(rootDir, 'src', 'frontend'),
     path.join(rootDir, 'packages', 'ui', 'src'),
@@ -298,9 +416,16 @@ function collectSourceTestIds(rootDir: string): Set<string> {
         walk(fullPath);
       } else if (/\.(ts|tsx)$/u.test(entry.name) && !/\.test\.(ts|tsx)$/u.test(entry.name)) {
         const content = fs.readFileSync(fullPath, 'utf8');
+        collectControls(fullPath, content);
         const addToken = (raw: string) => {
-          const prefix = raw.includes('${') ? raw.slice(0, raw.indexOf('${')) : raw;
-          if (prefix) ids.add(prefix);
+          const [prefix, expression] = raw.split('${', 2);
+          if (!prefix) return;
+          const options = expression === undefined ? undefined : testIdOptions.get(prefix);
+          if (options) {
+            for (const value of options) ids.add(prefix + value);
+          } else {
+            ids.add(prefix);
+          }
         };
         for (const match of content.matchAll(
           /\b(?:[a-z][A-Za-z0-9]*TestID|testID)\s*(?:=|:)\s*(?:\{\s*)?['"`]([A-Za-z0-9_.:/${}-]+)['"`]/gu,
@@ -320,7 +445,13 @@ function collectSourceTestIds(rootDir: string): Set<string> {
   };
 
   for (const dir of roots) walk(dir);
-  return ids;
+  for (const { owner, suffix, action } of children) {
+    for (const prefix of instances.get(owner) ?? []) {
+      ids.add(prefix + suffix);
+      controls.set(prefix + suffix, action);
+    }
+  }
+  return { ids, controls };
 }
 
 export function checkFeatureMap(
@@ -346,7 +477,7 @@ export function checkFeatureMap(
 
   const indexPath = path.join(featureDir, 'README.md');
   const indexContent = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
-  const sourceTestIds = collectSourceTestIds(rootDir);
+  const { ids: sourceTestIds, controls } = collectSourceTestIds(rootDir);
   const hasSourceTestId = (testId: string) =>
     sourceTestIds.has(testId) ||
     [...sourceTestIds].some((prefix) => prefix.endsWith('-') && testId.startsWith(prefix));
@@ -395,14 +526,21 @@ export function checkFeatureMap(
       }
     }
 
-    for (const match of content.matchAll(/`testID:([A-Za-z0-9_.:-]+)`/gu)) {
-      const testId = match[1];
+    for (const [, action, testId] of content.matchAll(
+      /`(?:([a-zA-Z]+)\s+)?testID:([A-Za-z0-9_.:-]+)`/gu,
+    )) {
       checkedTestIds += 1;
       if (!hasSourceTestId(testId)) {
         issues.push({
           file: relFile,
           kind: 'missing-testid',
           detail: `Referenced testID "${testId}" was not found in src/frontend/ or packages/ui/src/.`,
+        });
+      } else if (action && controls.get(testId) !== action) {
+        issues.push({
+          file: relFile,
+          kind: 'unsupported-action',
+          detail: `Cannot verify "${action}" for testID "${testId}". Check the control and its handler.`,
         });
       }
     }
@@ -574,32 +712,6 @@ function runDoctor(platform: MobilePlatform | null, env: NodeJS.ProcessEnv): Doc
   return checks;
 }
 
-function parseFlags(argv: string[]): {
-  positional: string[];
-  flags: Record<string, string | boolean>;
-} {
-  const positional: string[] = [];
-  const flags: Record<string, string | boolean> = {};
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (!token.startsWith('--')) {
-      positional.push(token);
-      continue;
-    }
-    const key = token.slice(2);
-    const next = argv[i + 1];
-    if (next && !next.startsWith('--')) {
-      flags[key] = next;
-      i += 1;
-    } else {
-      flags[key] = true;
-    }
-  }
-
-  return { positional, flags };
-}
-
 function printOutput(json: boolean, payload: unknown, lines: string[]): void {
   if (json) {
     console.log(JSON.stringify(payload, null, 2));
@@ -644,23 +756,78 @@ function openRunEvidence(
       'Evidence receipt identity does not match the requested workspace and device run.',
     );
   }
-  return { receiptPath, receipt: { ...receipt, ...target } };
+  if (!Array.isArray(receipt.attempts)) {
+    throw new Error(
+      'This receipt has no attempt history. Keep it for summary and run evidence init again.',
+    );
+  }
+  if (receipt.attempts.at(-1)?.durationMs === null) {
+    throw new Error(
+      'The previous attempt is unfinished. Wait for it or use evidence init for a new run.',
+    );
+  }
+  return { ...receipt, ...target, attempts: receipt.attempts };
+}
+
+function beginMaestroAttempt(
+  dir: string,
+  receipt: ReturnType<typeof openRunEvidence>,
+  resolvedFlow: string,
+) {
+  const attempt: MaestroAttempt = {
+    flow: path.relative(ROOT, resolvedFlow) || '.',
+    log: `maestro-${receipt.attempts.length + 1}.log`,
+    status: 'inconclusive',
+    durationMs: null,
+    blocker: 'Maestro has not returned a result.',
+  };
+  const logPath = path.join(dir, attempt.log);
+  // Reserve the attempt before launch so concurrent writers cannot overwrite the same evidence.
+  fs.writeFileSync(logPath, '', { flag: 'wx' });
+  receipt.attempts.push(attempt);
+  saveEvidence(dir, receipt);
+  return { dir, receipt, attempt, logPath };
 }
 
 export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): number {
-  const { positional, flags } = parseFlags(argv);
-  const [subcommand, subAction] = positional;
-  const json = flags.json === true;
+  const { positionals, values: flags } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: true,
+    options: {
+      help: { type: 'boolean' },
+      json: { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
+      'delete-temp-device': { type: 'boolean' },
+      platform: { type: 'string' },
+      device: { type: 'string' },
+      workspace: { type: 'string' },
+      scenario: { type: 'string' },
+      baseline: { type: 'string' },
+      dir: { type: 'string' },
+      flow: { type: 'string' },
+      'dev-client-url': { type: 'string' },
+      'evidence-dir': { type: 'string' },
+    },
+  });
+  const [subcommand, subAction] = positionals;
+  const json = flags.json ?? false;
+  const platform = flags.platform === 'ios' || flags.platform === 'android' ? flags.platform : null;
+  const dryRun = flags['dry-run'];
   const currentWorkspace = env.CONDUCTOR_WORKSPACE_NAME?.trim() || path.basename(ROOT);
 
-  if (!subcommand || flags.help === true) {
+  if (!subcommand || flags.help) {
     printUsage();
     return 0;
   }
+  if (positionals.length > (subcommand === 'evidence' ? 2 : 1)) {
+    throw new Error('Unexpected positional argument. Run with --help for usage.');
+  }
+  if (dryRun && subcommand !== 'run' && subcommand !== 'cleanup') {
+    throw new Error('--dry-run only applies to run and cleanup.');
+  }
 
   if (subcommand === 'doctor') {
-    const platform =
-      flags.platform === 'ios' || flags.platform === 'android' ? flags.platform : null;
     const checks = runDoctor(platform, env);
     const allOk = checks.every((c) => c.ok);
     printOutput(
@@ -675,7 +842,7 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
   }
 
   if (subcommand === 'check-map') {
-    const dir = typeof flags.dir === 'string' ? flags.dir : path.join('docs', 'features');
+    const dir = flags.dir ?? path.join('docs', 'features');
     const result = checkFeatureMap(ROOT, dir);
     const ok = result.issues.length === 0;
     printOutput(
@@ -695,22 +862,19 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
 
   if (subcommand === 'evidence') {
     if (subAction === 'init') {
-      const scenario = typeof flags.scenario === 'string' ? flags.scenario : '';
+      const scenario = flags.scenario;
       if (!scenario) {
         console.error('Missing required --scenario <name>.');
         return 1;
       }
-      const platform =
-        flags.platform === 'ios' || flags.platform === 'android' ? flags.platform : 'unknown';
       const baseline = flags.baseline === 'configured' ? 'configured' : 'first-run';
-      const workspace =
-        typeof flags.workspace === 'string' ? flags.workspace.trim() : currentWorkspace;
-      const device = typeof flags.device === 'string' ? flags.device : null;
+      const workspace = flags.workspace?.trim() ?? currentWorkspace;
+      const device = flags.device ?? null;
       const metroPort = env.CONDUCTOR_PORT ? Number(env.CONDUCTOR_PORT) : null;
       const created = initEvidenceRun({
         rootDir: ROOT,
         scenario,
-        platform,
+        platform: platform ?? 'unknown',
         baseline,
         workspace,
         device,
@@ -725,13 +889,14 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
     }
 
     if (subAction === 'summary') {
-      const dir = typeof flags.dir === 'string' ? path.resolve(ROOT, flags.dir) : '';
+      const dir = flags.dir ? path.resolve(ROOT, flags.dir) : '';
       const receiptPath = path.join(dir, 'receipt.json');
       if (!dir || !fs.existsSync(receiptPath)) {
         console.error('Missing valid --dir <evidence-dir> containing receipt.json.');
         return 1;
       }
       const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8')) as EvidenceReceipt;
+      receipt.status = evidenceStatus(receipt);
       const markdown = renderEvidenceMarkdown(receipt);
       fs.writeFileSync(path.join(dir, 'evidence.md'), markdown, 'utf8');
       printOutput(json, { receipt, markdown }, [markdown.trimEnd()]);
@@ -743,13 +908,9 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
   }
 
   if (subcommand === 'run') {
-    const flowPath = typeof flags.flow === 'string' ? flags.flow : '';
-    const platform =
-      flags.platform === 'ios' || flags.platform === 'android' ? flags.platform : null;
-    const deviceId = typeof flags.device === 'string' ? flags.device.trim() : '';
-    const devClientUrl =
-      typeof flags['dev-client-url'] === 'string' ? flags['dev-client-url'].trim() : '';
-    const dryRun = flags['dry-run'] === true;
+    const flowPath = flags.flow;
+    const deviceId = flags.device?.trim() ?? '';
+    const devClientUrl = flags['dev-client-url']?.trim() ?? '';
 
     if (!flowPath || !platform) {
       console.error(
@@ -770,24 +931,24 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       devClientUrl,
     });
 
-    if (flags['evidence-dir'] === true) {
-      throw new Error('Expected a directory after --evidence-dir.');
-    }
-    const evidenceDir =
-      typeof flags['evidence-dir'] === 'string' ? path.resolve(ROOT, flags['evidence-dir']) : null;
-    let evidence: ReturnType<typeof openRunEvidence> | undefined;
-    if (evidenceDir) {
+    if (flags.dir !== undefined) throw new Error('Use --evidence-dir with run.');
+    let evidence: ReturnType<typeof beginMaestroAttempt> | undefined;
+    if (flags['evidence-dir'] !== undefined) {
+      if (!flags['evidence-dir'].trim())
+        throw new Error('Expected a directory after --evidence-dir.');
+      const evidenceDir = path.resolve(ROOT, flags['evidence-dir']);
       const launchUrl = new URL(devClientUrl);
       const bundleUrl =
         launchUrl.searchParams.get('__expo_url') ?? launchUrl.searchParams.get('url');
       const { port } = bundleUrl ? new URL(bundleUrl) : launchUrl;
-      evidence = openRunEvidence(evidenceDir, {
+      const receipt = openRunEvidence(evidenceDir, {
         workspace: currentWorkspace,
         device: deviceId,
         platform,
         appId: built.appId,
         metroPort: port ? Number(port) : null,
       });
+      if (!dryRun) evidence = beginMaestroAttempt(evidenceDir, receipt, resolvedFlow);
     }
 
     if (dryRun) {
@@ -800,9 +961,14 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
     const startedAt = Date.now();
     const execution = spawnSync(built.command, built.args, { encoding: 'utf8' });
     const durationMs = Date.now() - startedAt;
-    const isMissingBinary =
-      execution.error && (execution.error as NodeJS.ErrnoException).code === 'ENOENT';
-    const status: VerificationStatus = isMissingBinary
+    const errorCode = (execution.error as NodeJS.ErrnoException | undefined)?.code;
+    const blocker =
+      errorCode === 'ENOENT'
+        ? 'maestro CLI not found on PATH'
+        : execution.error || execution.status === null
+          ? `Maestro did not complete (${errorCode ?? execution.signal ?? 'unknown cause'})`
+          : null;
+    const status: VerificationStatus = blocker
       ? 'inconclusive'
       : execution.status === 0
         ? 'pass'
@@ -812,41 +978,30 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
       status,
       durationMs,
       exitCode: execution.status,
-      blocker: isMissingBinary ? 'maestro CLI not found on PATH' : null,
+      blocker,
       stdout: redactSecrets(execution.stdout ?? ''),
       stderr: redactSecrets(execution.stderr ?? ''),
     };
 
-    if (evidence && evidenceDir) {
-      const { receipt, receiptPath } = evidence;
-      const logPath = path.join(evidenceDir, `${path.basename(flowPath, '.yaml')}.log`);
+    if (evidence) {
       fs.writeFileSync(
-        logPath,
+        evidence.logPath,
         `${payload.stdout}\n${payload.stderr ? `--- STDERR ---\n${payload.stderr}\n` : ''}`,
         'utf8',
       );
-      receipt.status = status;
-      receipt.durationsMs[path.basename(flowPath)] = durationMs;
-      receipt.artifacts.push(path.relative(ROOT, logPath));
-      if (payload.blocker) receipt.blockers.push(payload.blocker);
-      fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
-      fs.writeFileSync(
-        path.join(evidenceDir, 'evidence.md'),
-        renderEvidenceMarkdown(receipt),
-        'utf8',
-      );
+      Object.assign(evidence.attempt, { status, durationMs, blocker });
+      saveEvidence(evidence.dir, evidence.receipt);
     }
 
-    printOutput(json, payload, [
+    printOutput(json, { ...payload, evidenceStatus: evidence?.receipt.status }, [
       `Maestro ${path.basename(flowPath)}: ${status} (${durationMs}ms)`,
       ...(payload.blocker ? [`Blocker: ${payload.blocker}`] : []),
+      ...(evidence ? [`Evidence status: ${evidence.receipt.status}`] : []),
     ]);
     return status === 'pass' ? 0 : 1;
   }
 
   if (subcommand === 'cleanup') {
-    const platform =
-      flags.platform === 'ios' || flags.platform === 'android' ? flags.platform : null;
     if (!platform) {
       console.error('Required: --platform ios|android.');
       return 1;
@@ -856,7 +1011,6 @@ export function runCli(argv: string[], env: NodeJS.ProcessEnv = process.env): nu
     }
     const stateDir = env.AGENT_DEVICE_STATE_DIR ?? path.join(ROOT, '.context', 'agent-device');
     const deleteTempDevice = flags['delete-temp-device'] === true;
-    const dryRun = flags['dry-run'] === true;
 
     const steps = buildCleanupPlan({
       platform,

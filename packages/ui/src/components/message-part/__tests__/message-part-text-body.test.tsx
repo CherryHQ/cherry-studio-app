@@ -9,8 +9,8 @@ import { MessagePartTextBody } from '../components/message-part-text-body';
 let mockReducedMotion = false;
 const mockScrollToEnd = jest.fn(() => Promise.resolve());
 
-jest.mock('react-native-reanimated', () => ({
-  useReducedMotion: () => mockReducedMotion,
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
 }));
 
 jest.mock(
@@ -87,7 +87,9 @@ it('keeps thousands of lines out of a single native text view without losing the
   const viewport = renderer.root
     .findAllByType(View)
     .find((view) => view.props.testID === 'text-viewport');
-  expect(StyleSheet.flatten(viewport!.props.style).height).toBe(192);
+  const { style, contentContainerStyle } = viewport!.props;
+  expect(StyleSheet.flatten(style)).toMatchObject({ height: 192, marginHorizontal: -12 });
+  expect(StyleSheet.flatten(contentContainerStyle)?.paddingHorizontal).toBe(12);
 });
 
 it('bounds an unbroken result and replaces it with the current short value', () => {

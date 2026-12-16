@@ -15,11 +15,17 @@ import {
   FileEntryIdSchema,
   FileEntryProvenanceSchema,
   FileEntrySchema,
+  filenameExtension,
   MediaTypeSchema,
   SafeNameSchema,
 } from '@/shared/data/types/file';
+import type { FileVersionGuard } from '@/shared/data/types/fileLibrary';
 
-import { placeLibraryVersion, requireWorkspaceDestination } from './utils/fileLibraryRows';
+import {
+  assertLibraryLocation,
+  placeLibraryVersion,
+  requireWorkspaceDestination,
+} from './utils/fileLibraryRows';
 
 const CreateFileEntrySchema = z.strictObject({
   filename: SafeNameSchema,
@@ -157,7 +163,7 @@ export class FileEntryService {
         );
       }
     } else {
-      libraryFileId = await placeLibraryVersion(tx, parsed, {
+      const placed = await placeLibraryVersion(tx, parsed, {
         folderId,
         baseFileEntryId,
         conflictIfExists,
@@ -165,6 +171,16 @@ export class FileEntryService {
         baseUpdatedAt,
         expectedName,
       });
+      libraryFileId = placed.id;
+      // A new generated copy can acquire a suffix in the workspace. Its first
+      // version should report that name without changing the blob's extension.
+      if (
+        workspaceFolderId &&
+        !baseFileEntryId &&
+        parsed.provenance === 'generated' &&
+        filenameExtension(parsed.filename) === filenameExtension(placed.name)
+      )
+        parsed.filename = placed.name;
     }
     const [row] = await tx
       .insert(fileEntryTable)
@@ -195,7 +211,7 @@ export class FileEntryService {
   async assertCurrentTx(
     tx: Database,
     id: FileEntryId,
-    placement: { workspaceFolderId?: string | null; baseUpdatedAt?: number } = {},
+    placement: FileVersionGuard = {},
   ): Promise<void> {
     const [row] = await tx
       .select({ file: libraryFileTable, entry: fileEntryTable })
@@ -215,6 +231,7 @@ export class FileEntryService {
       );
     if (placement.baseUpdatedAt !== undefined && row.entry.updatedAt !== placement.baseUpdatedAt)
       throw DataApiErrorFactory.conflict('The draft changed. Read it again before editing.');
+    assertLibraryLocation(row.file, placement);
     await requireWorkspaceDestination(tx, row.file.folderId, placement.workspaceFolderId);
   }
 

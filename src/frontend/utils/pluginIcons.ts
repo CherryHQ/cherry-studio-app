@@ -23,17 +23,11 @@ export function getPluginInlineIcon(
   return { base64: icons['file-text'], tint: true };
 }
 
-export function getPluginMentionLinkStyles(color: string, theme: string) {
+export function getPluginMentionIcons(theme: string) {
   const entries = Object.keys(PLUGIN_INLINE_ICONS).map((pluginId) => {
     const icon = getPluginInlineIcon(pluginId, theme);
-    return [
-      `^tool://plugin/[^/]+/${pluginId}$`,
-      { color, underline: false, icon: icon.base64, iconTint: icon.tint },
-    ] as const;
+    return [`^tool://plugin/[^/]+/${pluginId}$`, icon] as const;
   });
   const fallback = getPluginInlineIcon('', theme);
-  return Object.fromEntries([
-    ['^tool:', { color, underline: false, icon: fallback.base64, iconTint: fallback.tint }],
-    ...entries,
-  ]);
+  return Object.fromEntries([['^tool:', fallback], ...entries]);
 }

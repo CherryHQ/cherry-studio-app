@@ -1,21 +1,9 @@
-import {
-  ScrollInteractionBoundary,
-  Sortable,
-  Spinner,
-  useSortableScrollController,
-} from '@cherrystudio/ui/components';
-import { type ReactNode, useMemo } from 'react';
+import { FormPage } from '@cherrystudio/ui/components';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
-import {
-  KeyboardAwareScrollView,
-  type KeyboardAwareScrollViewRef,
-} from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PolicyEditable, PolicyGroup } from '@/frontend/components/Policy';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
-import { keyboardBottomOffset } from '@/frontend/utils/constants';
 
 import { ProviderAccountSection } from './components/ProviderAccountSection';
 import { ProviderAddressSection } from './components/ProviderAddressSection';
@@ -26,11 +14,6 @@ import { ProviderVertexAuthSection } from './components/ProviderVertexAuthSectio
 import { isVertexAuthConfigured } from './utils/providerVertexAuth';
 
 /**
- * The one provider configuration screen body, shared by provider details, setup from the
- * catalog, custom provider creation and onboarding. Sections always appear in the same
- * order and hide themselves when they do not apply; callers only add a header, a footer
- * inside the scroll view, or a fixed bottom action.
- *
  * The scroll view mounts before `value` lands, so the native header keeps its inset.
  */
 export function ProviderConfiguration({
@@ -47,52 +30,16 @@ export function ProviderConfiguration({
   value: ProviderConfigurationValue | undefined;
 }) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const scroll = useSortableScrollController<KeyboardAwareScrollViewRef>();
-  const contentContainerStyle = useMemo(
-    () => (bottomAction ? styles.content : [styles.content, { paddingBottom: insets.bottom }]),
-    [bottomAction, insets.bottom],
-  );
-
   return (
-    <View className="flex-1" testID={testID}>
-      <Sortable.Root scrollController={scroll.controller}>
-        {({ isDragging }) => (
-          <ScrollInteractionBoundary>
-            {(scrollHandlers) => (
-              <KeyboardAwareScrollView
-                {...scrollHandlers}
-                alwaysBounceVertical={false}
-                bottomOffset={keyboardBottomOffset}
-                contentContainerStyle={contentContainerStyle}
-                contentInsetAdjustmentBehavior="automatic"
-                disableScrollOnKeyboardHide
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                mode="layout"
-                onScroll={scroll.onScroll}
-                ref={scroll.setRef}
-                scrollEnabled={!isDragging}
-                showsVerticalScrollIndicator={false}
-                style={styles.screen}
-              >
-                {header}
-                {value ? (
-                  <View className="gap-6 px-4 pt-3 pb-8">
-                    <ProviderSections footer={footer} value={value} />
-                  </View>
-                ) : (
-                  <View className="items-center py-10">
-                    <Spinner accessibilityLabel={t('settings.provider.loading')} />
-                  </View>
-                )}
-              </KeyboardAwareScrollView>
-            )}
-          </ScrollInteractionBoundary>
-        )}
-      </Sortable.Root>
-      {bottomAction}
-    </View>
+    <FormPage.Sortable
+      testID={testID}
+      header={header}
+      footer={bottomAction}
+      loading={!value}
+      loadingLabel={t('settings.provider.loading')}
+    >
+      {value ? <ProviderSections footer={footer} value={value} /> : null}
+    </FormPage.Sortable>
   );
 }
 
@@ -169,12 +116,3 @@ function ProviderSections({
     </PolicyEditable>
   );
 }
-
-const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-  },
-  screen: {
-    flex: 1,
-  },
-});

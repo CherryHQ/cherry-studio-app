@@ -1,0 +1,141 @@
+import { type LintDiagnostic, lintFilesInWaves, lintSingleFile } from '../testHarness';
+
+const productFile = 'src/frontend/components/Field.tsx';
+
+const motionPreferenceCases: ReadonlyArray<readonly [string, number]> = [
+  ['packages/ui/src/components/example.tsx', 1],
+  ['packages/ui/src/motion/tokens.ts', 1],
+  ['packages/ui/src/motion-preferences.ts', 0],
+  ['packages/ui/src/components/example.test.tsx', 0],
+  ['packages/ui/src/__tests__/fixture.ts', 0],
+  [productFile, 1],
+];
+
+const input = "import { Input } from '@cherrystudio/ui/components'; ";
+
+const inputColorBlocked = [
+  "import { Input as Field } from '@cherrystudio/ui/components'; <Field cursorColor={tint} />;",
+  "import * as UI from '@cherrystudio/ui/components'; <UI.Input selectionColor={tint} />;",
+  "import { Input } from '@cherrystudio/ui'; <Input selectionColor={tint} />;",
+  input + 'const props = { selectionColor: tint }; <Input {...props} />;',
+  input + '<Input {...{ selectionHandleColor: tint }} />;',
+];
+
+const inputColorAllowed = [
+  input + '<Input placeholderTextColor={tint} selection={range} />;',
+  input + '<Canvas cursorColor={tint} />;',
+  input + 'function Field({ Input }) { return <Input selectionColor={tint} />; }',
+  "import { Input } from 'rich-text-editor'; <Input selectionColor={tint} />;",
+  "import * as Editor from 'editor'; <Editor.Input cursorColor={tint} />;",
+];
+
+const inputColorOutsideScope = [
+  'packages/ui/src/components/example.tsx',
+  'src/frontend/__tests__/fixture.tsx',
+  'src/app/example.test.tsx',
+];
+
+const pressScaleBlocked = [
+  '<Pressable className="flex active:scale-95" />;',
+  '<Button className={"active:scale-[0.97]"} />;',
+  '<View className={`${base} active:scale-${amount}`} />;',
+  '<View className={`${base} ${pressed ? "active:scale-90" : ""}`} />;',
+  '<View className={cn(base, enabled && "active:scale-[0.98]")} />;',
+  'cn({ "dark:active:scale-90": enabled });',
+  'const classes = "active:scale-95"; <View className={classes} />;',
+  '<Button contentClassName="active:scale-[0.9]" />;',
+];
+
+const pressScaleAllowed = [
+  '<View className="scale-95 hover:scale-105 active:opacity-80" />;',
+  '<View className={`${base} scale-[0.97]`} />;',
+  'cn("inactive:scale-95", active && "scale-100");',
+  '<View accessibilityLabel="active:scale-95" />;',
+];
+
+const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
+let cached = new Map<string, LintDiagnostic[]>();
+
+beforeAll(() => {
+  const unique = new Map<string, { id: string; filePath: string; source: string }>();
+  const add = (filePath: string, source: string) => {
+    const id = caseKey(filePath, source);
+    if (!unique.has(id)) unique.set(id, { id, filePath, source });
+  };
+  const motionCode = "import { useReducedMotion as usePref } from 'react-native-reanimated';";
+  for (const [file] of motionPreferenceCases) add(file, motionCode);
+  for (const entry of ['components', 'shell']) {
+    for (const prop of ['selectionColor', 'cursorColor', 'selectionHandleColor']) {
+      add(
+        productFile,
+        `import { Input } from '@cherrystudio/ui/${entry}'; <Input variant="bare" ${prop}={tint} />;`,
+      );
+    }
+  }
+  for (const code of inputColorBlocked) add(productFile, code);
+  for (const code of inputColorAllowed) add(productFile, code);
+  for (const file of inputColorOutsideScope) add(file, input + '<Input cursorColor={tint} />;');
+  for (const code of pressScaleBlocked) add(productFile, code);
+  for (const code of pressScaleAllowed) add(productFile, code);
+
+  cached = lintFilesInWaves([...unique.values()]);
+});
+
+function violations(code: string, rule: string, filename = productFile): LintDiagnostic[] {
+  const messages = cached.get(caseKey(filename, code)) ?? lintSingleFile(filename, code);
+  return messages.filter(({ ruleId }) => ruleId === rule);
+}
+
+describe('live motion preference imports', () => {
+  it.each(motionPreferenceCases)('guards the startup snapshot in %s', (file, count) => {
+    const code = "import { useReducedMotion as usePref } from 'react-native-reanimated';";
+    expect(violations(code, 'no-restricted-imports', file)).toHaveLength(count);
+  });
+});
+
+describe('cherry-ui/no-input-color-overrides', () => {
+  const rule = 'cherry-ui/no-input-color-overrides';
+
+  describe.each(['components', 'shell'])('from @cherrystudio/ui/%s', (entry) => {
+    it.each(['selectionColor', 'cursorColor', 'selectionHandleColor'])(
+      'blocks %s on a bare field',
+      (prop) => {
+        const code = `import { Input } from '@cherrystudio/ui/${entry}'; <Input variant="bare" ${prop}={tint} />;`;
+        expect(violations(code, rule)).toMatchObject([
+          { severity: 'error', message: expect.stringContaining(prop) },
+        ]);
+      },
+    );
+  });
+
+  it.each(inputColorBlocked)('detects overrides through %s', (code) => {
+    expect(violations(code, rule)).toHaveLength(1);
+  });
+
+  it.each(inputColorAllowed)('preserves other props and controls in %s', (code) => {
+    expect(violations(code, rule)).toHaveLength(0);
+  });
+
+  it.each(inputColorOutsideScope)('keeps %s outside the product rule', (filename) => {
+    expect(violations(input + '<Input cursorColor={tint} />;', rule, filename)).toHaveLength(0);
+  });
+});
+
+describe('cherry-motion/no-manual-press-scale', () => {
+  const rule = 'cherry-motion/no-manual-press-scale';
+
+  it.each(pressScaleBlocked)('blocks class-based press feedback in %s', (code) => {
+    expect(violations(code, rule)).toMatchObject([
+      {
+        severity: 'error',
+        message: expect.stringContaining(
+          '[cherry-motion] Avoid hand-wiring Pressable press-scale animations',
+        ),
+      },
+    ]);
+  });
+
+  it.each(pressScaleAllowed)('allows unrelated classes and text in %s', (code) => {
+    expect(violations(code, rule)).toHaveLength(0);
+  });
+});

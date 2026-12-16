@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -30,14 +30,6 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
-
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
 
 describe('Chip', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -75,22 +67,6 @@ describe('Chip', () => {
     return match;
   }
 
-  test('renders a non-interactive tag with layered neutral colors', () => {
-    const tree = render(<Chip.Tag testID="tag">Research</Chip.Tag>);
-    const tag = tree.root
-      .findAllByProps({ testID: 'tag' })
-      .find((node) => typeof node.props.className === 'string');
-    const label = tree.root.findByType(Text);
-
-    expect(tag).toBeDefined();
-    expect(tree.root.findAll((node) => node.props.accessibilityRole != null)).toHaveLength(0);
-    expect(tag?.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['border-border', 'bg-secondary', 'rounded-full']),
-    );
-    expect(label.props.children).toBe('Research');
-    expect(label.props.className).toContain('text-foreground');
-  });
-
   test('toggles a selectable chip and exposes its checked state', () => {
     const onSelectedChange = jest.fn();
     const tree = render(
@@ -120,7 +96,7 @@ describe('Chip', () => {
 
     expect(selectable.props.accessibilityState.checked).toBe(false);
     const surfaceClasses = selectable.props.className.split(' ');
-    expect(surfaceClasses).toEqual(expect.arrayContaining(['border-border', 'bg-secondary']));
+    expect(surfaceClasses).toEqual(expect.arrayContaining(['border-transparent', 'bg-secondary']));
     expect(surfaceClasses).not.toContain('border-border-selected');
   });
 
@@ -265,33 +241,7 @@ describe('Chip', () => {
     expect(withSpring).not.toHaveBeenCalled();
   });
 
-  test('gives a removable chip one dedicated accessible remove action', () => {
-    const onRemove = jest.fn();
-    const tree = render(
-      <Chip.Removable
-        onRemove={onRemove}
-        removeAccessibilityLabel="Remove Web search"
-        testID="removable"
-      >
-        Web search
-      </Chip.Removable>,
-    );
-    const removeButton = findByAccessibilityRole(tree, 'button');
-    const removable = tree.root
-      .findAllByProps({ testID: 'removable' })
-      .find((node) => typeof node.props.className === 'string');
-
-    expect(removable?.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['border-border-selected', 'bg-secondary-active']),
-    );
-    expect(removeButton.props.accessibilityLabel).toBe('Remove Web search');
-    expect(removeButton.props.accessibilityRole).toBe('button');
-
-    act(() => removeButton.props.onPress());
-    expect(onRemove).toHaveBeenCalledTimes(1);
-  });
-
-  test('disables both selectable and removable interactions', () => {
+  test('disables selectable interactions with consistent opacity-40', () => {
     const selectableTree = render(
       <Chip.Selectable disabled onSelectedChange={jest.fn()} selected={false} testOnly_pressed>
         Search
@@ -302,7 +252,7 @@ describe('Chip', () => {
     expect(selectable.props.disabled).toBe(true);
     expect(selectable.props.accessibilityState.disabled).toBe(true);
     const surfaceClasses = selectable.props.className.split(' ');
-    expect(surfaceClasses).toContain('opacity-disabled');
+    expect(surfaceClasses).toContain('opacity-40');
     expect(surfaceClasses).not.toContain('active:bg-secondary-active');
     expect(surfaceClasses).not.toContain('bg-secondary-active');
     act(() => {
@@ -311,19 +261,6 @@ describe('Chip', () => {
     });
     expect(withTiming).not.toHaveBeenCalled();
     expect(withSpring).not.toHaveBeenCalled();
-
-    act(() => renderer?.unmount());
-    renderer = undefined;
-
-    const removableTree = render(
-      <Chip.Removable disabled onRemove={jest.fn()} removeAccessibilityLabel="Remove Search">
-        Search
-      </Chip.Removable>,
-    );
-    const removeButton = findByAccessibilityRole(removableTree, 'button');
-
-    expect(removeButton.props.disabled).toBe(true);
-    expect(removeButton.props.accessibilityState.disabled).toBe(true);
   });
 
   test('clears pressed function-style state if disabled mid-press and lets caller className override active/opacity', () => {

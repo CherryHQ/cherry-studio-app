@@ -238,6 +238,8 @@ export const AgentTurnViewSchema = z.strictObject({
   error: AgentErrorViewSchema.nullable(),
   /** A provider attempt failed and is being retried; its error is not final. */
   isRetrying: z.boolean().optional(),
+  /** Deadline for a scheduled retry backoff. */
+  retryAt: z.iso.datetime().nullable().optional(),
   /** Repeated interruptions paused execution without settling the input. */
   isPaused: z.boolean().optional(),
   startedAt: z.iso.datetime(),
@@ -287,6 +289,7 @@ export type DeferredToolResultRef = z.infer<typeof DeferredToolResultRefSchema>;
 const summaryText = z.string().max(512).optional();
 const summaryNumber = z.number().optional();
 export const DeferredToolOutputSummarySchema = z.strictObject({
+  id: summaryText,
   isError: z.boolean().optional(),
   status: summaryText,
   exitCode: summaryNumber,

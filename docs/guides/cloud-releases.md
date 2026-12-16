@@ -4,7 +4,8 @@
 
 1. Choose the intended `main` commit and review the net diff since the previous release, folding
    same-cycle refinements and follow-up fixes for newly added features into single release entries.
-   Open the version PR that updates `expo.version` in `app.json`, and prepare
+   In the version PR, update `expo.version` in `app.json` and pin any new
+   [migration signatures](../../migrations/README.md). Prepare
    `release-notes-en.md` and `release-notes-zh-CN.md` in the local version directory following
    [Release Notes And Channel Coverage](#release-notes-and-channel-coverage). Present the
    release-notes preview for maintainer review alongside the version PR; do not commit release
@@ -18,11 +19,14 @@
    the remaining release materials in the local version directory while CI and native builds run.
    - Derive App Store and Google Play notes for every existing store locale from the approved
      `release-notes-en.md` and `release-notes-zh-CN.md` (reconciling against the tagged commit if
-     anything changed).
+     anything changed), keeping **both** stores within **500 characters per locale** as plain,
+     store-safe text.
    - Draft the Feishu version page from the approved Chinese notes and add feature screenshots
-     directly to the Feishu version page (do not generate a separate operations update HTML).
-     Prepare any changed store assets, replies to prior rejections, and `release-status.md` in the
-     same window.
+     directly to the Feishu version page (do not generate a separate operations update HTML). The
+     Feishu page may also include core value highlights, verified key metrics, and internal
+     engineering or tooling highlights (keep purely internal engineering metrics out of the
+     end-user in-app update dialog). Prepare any changed store assets, replies to prior rejections,
+     and `release-status.md` in the same window.
 4. As soon as the tag is pushed, trigger GitCode pull-mirror synchronization from the
    maintainer workstation browser (GitCode's pull mirror cannot be triggered from GitHub Actions)
    with branch overwrites disabled, and verify that the release commit and tag resolve on GitCode
@@ -38,6 +42,33 @@ Android builds the public APK followed by the stable-only Play AAB, while iOS bu
 `build-native` disables EAS's duplicate eager JS pre-bundling (`EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP=1`),
 moves embedded OTA bundle uploads out of the build critical path (`EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`),
 and preserves each Android build's raw Gradle HTML profile (`gradle-profile.html`) and stage timings (`timings.json`).
+
+### Compiler caches and Expo Doctor
+
+Production, retry rebuilds and release dry-runs use the [local compiler cache policy](./local-builds.md#build-caching--speed-controls)
+and default to skipping the EAS Expo Doctor step. The wrappers supply environment variables and
+a temporary iOS build settings file outside the source tree. They leave native fingerprint inputs
+and the simulator build output location unchanged. The iOS job checks free space on the CAS volume
+as well as the release archive volume.
+
+Set these GitHub Actions repository variables to `1` before starting a new run. Clear them to
+restore the defaults. Completed archives reused on retry keep their original build settings.
+
+| Repository variable | Effect on new builds |
+| --- | --- |
+| `CHERRY_DISABLE_XCODE_CAS` | Fall back to iOS `ccache` when available, otherwise run uncached |
+| `CHERRY_DISABLE_ANDROID_CCACHE` | Omit the Android NDK CMake launchers |
+| `CHERRY_ENABLE_EXPO_DOCTOR` | Run the EAS Expo Doctor step on release builds |
+
+Branch Build and Test Build also honor both cache switches. Their local wrapper already runs Doctor
+by default. Check the job summary, `timings.json` or `build-manifest.json` for the selected cache,
+reason, Xcode build and Doctor setting. For CAS, `cacheHitRate` is a fraction of cacheable tasks.
+If the bounded Xcode log tails contain no summary, `cacheMetricsAvailable` is false and hit counts
+are omitted. Compare new release or dry-run timings against the
+[verified compiler-cache baseline and regression triage](#verified-compiler-cache-baseline-and-regression-triage)
+table below before changing cache settings.
+
+### Delivery
 
 After `build-native`, Mac Studio uploads each verified store binary directly to Google Play
 (Android Publisher v3 resumable upload) and App Store Connect (`xcrun altool --upload-package`),
@@ -181,12 +212,19 @@ at the start of each release-notes file. Use `## Download and Installation` (Eng
 title and download section, so put all user-facing changes before that heading. Describe the same
 user-facing changes and upgrade guidance in both languages. Review the net diff since the previous
 release—combining follow-up optimizations and fixes for features introduced in the same cycle into
-a single entry—then curate the public notes in this outline. Use a module name and one concise
-sentence per item, and omit empty sections. GitCode uses `功能`, `修复`, `架构升级`, `升级提醒`, and ends
-with `## 下载安装`.
+a single entry—then curate the public notes in this outline. Major releases may lead with an
+optional `## Highlights & Key Metrics` (`## 版本亮点与核心数据`) section summarizing core
+user-facing value and verified metrics; omit it for small patch releases, and keep purely internal
+engineering or CI/tooling metrics for the Feishu version page rather than the end-user in-app update
+dialog. Use a module name and one concise sentence per item, and omit empty sections. GitCode uses
+`版本亮点与核心数据` (optional), `功能`, `修复`, `架构升级`, `升级提醒`, and ends with `## 下载安装`.
 
 ```markdown
 # Cherry Studio <version>
+
+## Highlights & Key Metrics
+
+<Optional summary of core user-facing value and verified metrics for major releases; omit otherwise.>
 
 ## Features
 
@@ -209,11 +247,13 @@ with `## 下载安装`.
 <APK, checksum, installation instructions, and independent store availability.>
 ```
 
-Translate App Store notes from the public release copy. For Google Play, shorten each translation
-to fit the store limit while retaining the main features and any required upgrade instructions.
-When the wording changes, update every affected channel, including
-notes that are already published (`pnpm release:publish --tag v<version> ...` can re-run to update
-GitHub and GitCode notes).
+Keep **both App Store and Google Play** release notes within **500 characters per locale** to
+reduce review friction. Write store notes in plain text (no Markdown formatting), retaining only top
+user-facing highlights and any required upgrade instructions while omitting sideload/APK downloads,
+external-payment notes, internal engineering/tooling details, and cross-platform references (for
+example, mentioning Android in App Store notes or iOS in Google Play notes). When the wording
+changes, update every affected channel, including notes that are already published
+(`pnpm release:publish --tag v<version> ...` can re-run to update GitHub and GitCode notes).
 
 ## Google Play
 
@@ -385,7 +425,7 @@ build cache changes.
 | --- | --- | --- |
 | `preflight` (default) | Mac runner toolchain (`xcrun altool` included), load average & disk baseline, lightweight `--ignore-scripts` install, read-only Expo/GitHub/GitCode/Sentry credential checks, read-only `verify-store-credentials` checks against Google Play API v3 & App Store Connect, and optional 25 MiB HTTP/2 upload probe | Creates and immediately deletes a temporary uncommitted Google Play edit (avoid running concurrently with another Google Play upload using the same service account; never builds, increments native version numbers, or commits store edits) |
 | `android-public` | `preflight` + isolated dry-run public APK build (`--dry-run`), Gradle HTML profile capture, and dry-run embedded bundle extraction check (`upload-embedded --dry-run`) | Remote Android `versionCode` increments by 1 (same as `Branch Build`); no store, GitHub/GitCode Release, or Sentry writes |
-| `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), local Xcode archive dSYM check, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
+| `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), offline IPA, archive and dSYM checks for all three targets, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
 | `full` | `preflight` + full 3-target parallel dry-run (`android-public` + `android-google-play` + `ios-production`) | Remote native build numbers increment; no store submissions, GitHub/GitCode Releases, or Sentry writes |
 
 Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts`:
@@ -405,9 +445,55 @@ Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts
 - `findCompleteBuild`, `findLatestPendingBuild`, `submitStoreArtifactDirect`, `verifyArchivedApk`
   (GitCode staging), and non-dry-run `uploadEmbeddedBundleFromArchive` structurally validate
   `build-manifest.json` and refuse any archive marked `dryRun: true`.
-- Sentry symbol uploads are disabled by default during dry-runs (iOS dry-runs still verify main-app
-  Mach-O `.dSYM` UUID alignment against `CherryStudio.xcarchive`); only enable `test_sentry_upload`
-  when intentionally measuring real Sentry upload throughput.
+- With `test_sentry_upload=false` (default), the iOS check unpacks the exported IPA and compares
+  each app, widget and share extension UUID/architecture set with its archived executable. Each
+  matching archive dSYM slice must contain `debug` information and positive `sourceLineBytes`.
+  The check thins multi-architecture files before inspection and records per-slice results in
+  `build-manifest.json` under `offlineIosSymbols`. The production Sentry verification gate still
+  requires remote evidence. Enable `test_sentry_upload` only for intentional real uploads.
+
+Before tagging, run `ios-production` or `full` on the trusted candidate with `ios_compiler_cache=auto`
+and `test_sentry_upload=false`. Check for `cache=xcode-cas` in the summary and all three identifiers
+in `offlineIosSymbols`. A successful fallback build validates only the cache mode it used. For a
+comparison, choose `ccache` (falls back to off when unavailable) or `off`. Android NDK caching
+defaults on via `android_ndk_ccache` and stays independent in `full` mode. Repository cache
+disables take precedence. Enable `xcode_cas_diagnostics` for compiler remarks when investigating
+cache misses. Each build consumes remote build numbers as shown above.
+
+### Verified compiler-cache baseline and regression triage
+
+Reference Mac Studio (`mac-studio`) measurements recorded after landing the Xcode 27 CAS and Android
+NDK `ccache` pipeline (PR #2495), compared against the last pre-change production release (`v0.7.1`):
+
+| Run | Profile / scope | Xcode | iOS native compile (`Gymfile → Bundle RN`) | iOS `RUN_FASTLANE` / total | `android-public` `RUN_GRADLEW` / total | `android-google-play` `RUN_GRADLEW` / total | Symbol / Sentry verification |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `48949690474` (`2026-12-12`, `v0.7.1`) | Production release, real Sentry, pre-CAS (`ccache`), no Android NDK `ccache` | `27.2` (`27B52`) | `4m28s` (`268s`) | `8m17s` / `12m03s` (pre-`START_BUILD` `50s`) | `9m57s` / `11m00s` | `5m46s` / `6m39s` | Real Sentry upload verified (3 iOS targets + Android symbols) |
+| `49537676120` (`2026-12-15`, `443202ee`) | Full dry-run, cold cache, `test_sentry_upload=false` | `27.3` (`27C47`) | `3m23s` (`203s`, CAS `495/7501` = `6.6%`) | `5m27s` / `8m11s` | `8m57s` / `9m48s` (cold NDK `ccache`) | `4m23s` / `5m08s` (warm NDK `ccache`) | `offlineIosSymbols` passed for all 3 targets |
+| `49705447734` (`2026-12-16`, `8ede826d`) | Full dry-run, warm cache, `test_sentry_upload=true` (preflight warned: load `14.68`, upload `3.07 MB/s`) | `27.3` (`27C47`) | **`1m38s` (`98s`, CAS `6693/6693` = `100%`)** | `6m32s` / `13m16s` (pre-`START_BUILD` `3m56s` due to proxy lag) | `9m01s` / `11m06s` (includes `98s` Sentry + `172s` Gradle startup/config under load) | **`4m57s` / `5m39s`** (warm NDK `ccache` + real Sentry) | iOS `download-verified` (`slices: 3`); Sentry server verified iOS `debug+symtab+unwind` and Android ELF + `sourcebundle` native sources |
+
+Use archived per-release `timings.json`, `build-manifest.json`, `gradle-profile-summary.json`, and
+`ios-symbol-verification.json` under `${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/`
+to diff future builds against this baseline:
+
+- **iOS `cacheHitRate` drops sharply on a warm runner**: check `xcodeBuild` in `timings.json` first
+  (an Xcode update starts a new `xcode-cas/v1/<Xcode-build>/<tier>` store, so one cold fill is
+  expected). If `xcodeBuild` is unchanged, check `nativeCompilerCache` / `cacheSelectionReason` for
+  fallback to `ccache` or `off`, or run a dry-run with `xcode_cas_diagnostics=true`.
+- **Total wall clock regresses while native compilation stays fast**: separate `easBuildMs` minus the
+  sum of `eas.*` entries in `stageTimingsMs` (pre-`START_BUILD` Expo/Apple API latency) and check
+  preflight's 25 MiB HTTP/2 upload probe and 1m load average. In run `49705447734`, slow proxy routing added `3m06s`
+  before `START_BUILD` on iOS even though Xcode CAS hit `100%`. On Android, check
+  `gradle-profile-summary.json`: warm NDK CMake modules stay at a few seconds (`Skia` ~`4s`,
+  `quick-crypto` ~`2.4s`, `reanimated` ~`9s`), while R8 (`~97–114s`), Metro/Hermes (`~86–103s`),
+  and Sentry uploads dominate total time.
+- **Benign Xcode 27 CAS `dsymutil` warnings**: `cannot copy parseable Swift interface /^toolchain/...`
+  and `/^src/sentry-xcframeworks/...` appear under CAS prefix mapping because LLDB `.swiftinterface`
+  copies are skipped for virtual prefix paths. Treat them as non-fatal as long as
+  `ios-symbol-verification.json` reports `download-verified` (or `offlineIosSymbols` passes all three
+  targets in dry-run).
+- **Isolating a suspected cache regression**: set repository variable `CHERRY_DISABLE_XCODE_CAS=1`
+  or `CHERRY_DISABLE_ANDROID_CCACHE=1` before starting a new dry-run or release build to compare
+  against the previous non-CAS / uncached path without changing code.
 
 ## Release Status
 

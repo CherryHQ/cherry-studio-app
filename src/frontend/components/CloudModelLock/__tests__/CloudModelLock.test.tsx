@@ -1,10 +1,10 @@
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CloudModelOffer } from '@/frontend/appShell/cloud';
 import type { CloudAmdStatus, CloudModel } from '@/shared/contracts/cloud';
 
-import { CloudModelLock, getCloudModelLockLabelKey } from '../CloudModelLock';
+import { CloudModelLock, CloudModelTag, getCloudModelLockLabelKey } from '../CloudModelLock';
 
 jest.mock('@cherrystudio/app-icons/icons/lock', () => {
   const { createElement } = jest.requireActual('react');
@@ -168,9 +168,11 @@ describe('CloudModelLock', () => {
       renderer = create(<CloudModelLock label="AMD 授权" />);
     });
 
-    const tag = renderer!.root.findByProps({ testID: 'cloud-model-lock-tag' });
+    const tag = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'cloud-model-lock-tag',
+    );
     expect(tag.props.className).toContain('bg-tag-amber');
-    expect(tag.props.className).toContain('rounded-xl');
+    expect(tag.props.className).toContain('rounded-md');
     expect(tag.props.accessibilityElementsHidden).toBe(true);
     expect(tag.props.importantForAccessibility).toBe('no-hide-descendants');
 
@@ -183,13 +185,28 @@ describe('CloudModelLock', () => {
     expect(text.props.className).toContain('text-tag-amber-foreground');
   });
 
+  it('renders the server plan name in an amber pill without a lock glyph', () => {
+    act(() => {
+      renderer = create(<CloudModelTag label="Flash Plus" />);
+    });
+    const tag = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'cloud-model-plan-tag',
+    );
+    expect(tag.props.className).toContain('bg-tag-amber');
+    expect(tag.findByType(Text).props.children).toBe('Flash Plus');
+    expect(tag.findByType(Text).props.className).toContain('text-tag-amber-foreground');
+    expect(tag.findAllByProps({ testID: 'cloud-model-lock-glyph' })).toHaveLength(0);
+  });
+
   it('renders only a muted lock icon when no label is provided', () => {
     act(() => {
       renderer = create(<CloudModelLock />);
     });
 
     expect(renderer!.root.findAllByProps({ testID: 'cloud-model-lock-tag' })).toHaveLength(0);
-    const iconWrapper = renderer!.root.findByProps({ testID: 'cloud-model-lock-icon' });
+    const iconWrapper = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'cloud-model-lock-icon',
+    );
     expect(iconWrapper.props.accessibilityElementsHidden).toBe(true);
     expect(iconWrapper.props.importantForAccessibility).toBe('no-hide-descendants');
     expect(iconWrapper.findByProps({ testID: 'cloud-model-lock-glyph' }).props.className).toContain(

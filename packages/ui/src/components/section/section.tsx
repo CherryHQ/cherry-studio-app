@@ -13,12 +13,16 @@ import {
 import { Pressable, Text, View } from 'react-native';
 
 import { cn } from '../../utils';
+import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from '../switch/switch-indicator';
+import { Typography } from '../typography';
+import { SectionListHeader, SectionSeparator, SectionSlice } from './section-list';
 import type {
   SectionHeaderProps,
+  SectionIdentityItemProps,
   SectionItemDensity,
   SectionItemProps,
   SectionProps,
@@ -84,8 +88,6 @@ const itemDensityStyles: Record<SectionItemDensity, string> = {
 };
 
 function SectionItem({
-  accessibilityActions,
-  accessibilityHint,
   accessibilityLabel,
   accessibilityRole,
   accessibilityState,
@@ -99,7 +101,6 @@ function SectionItem({
   leading,
   locked,
   marksItself = false,
-  onAccessibilityAction,
   onPress,
   onPressIn,
   onPressOut,
@@ -107,6 +108,7 @@ function SectionItem({
   showChevron,
   testID,
   trailing,
+  ...accessibilityProps
 }: InternalSectionItemProps) {
   // A scope locks only rows that edit something; rows without a press action just show a value.
   const isLocked = useLocked(locked) && (locked === true || onPress !== undefined);
@@ -164,7 +166,11 @@ function SectionItem({
 
   if (isLocked) {
     return (
-      <LockedTrigger accessibilityLabel={resolvedAccessibilityLabel} testID={testID}>
+      <LockedTrigger
+        accessibilityLabel={resolvedAccessibilityLabel}
+        accessibilityValue={accessibilityProps.accessibilityValue}
+        testID={testID}
+      >
         <View className={rowClassName}>{content}</View>
       </LockedTrigger>
     );
@@ -173,14 +179,12 @@ function SectionItem({
   if (onPress) {
     return (
       <Pressable
-        accessibilityActions={accessibilityActions}
-        accessibilityHint={accessibilityHint}
+        {...accessibilityProps}
         accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={resolvedAccessibilityState}
-        className={cn(rowClassName, 'active:bg-foreground/5')}
+        className={cn(rowClassName, 'active:bg-secondary')}
         disabled={disabled}
-        onAccessibilityAction={onAccessibilityAction}
         onPress={onPress}
         onPressIn={(event) => {
           onPressedChange?.(true);
@@ -199,7 +203,8 @@ function SectionItem({
 
   return (
     <View
-      accessibilityHint={accessibilityHint}
+      accessible={accessibilityProps.accessibilityValue ? true : undefined}
+      {...accessibilityProps}
       accessibilityLabel={resolvedAccessibilityLabel}
       accessibilityRole={accessibilityRole}
       accessibilityState={resolvedAccessibilityState}
@@ -208,6 +213,44 @@ function SectionItem({
     >
       {content}
     </View>
+  );
+}
+
+/** Accessory content is inert. A caller with a badge or status supplies its spoken meaning. */
+function SectionIdentityItem({
+  accessibilityLabel,
+  description,
+  label,
+  labelAccessory,
+  prominence = 'default',
+  ...props
+}: SectionIdentityItemProps & SectionItemPressProps) {
+  const strong = prominence === 'strong';
+  return (
+    <SectionItem
+      {...props}
+      accessibilityLabel={accessibilityLabel ?? [label, description].filter(Boolean).join(', ')}
+      description={
+        description ? (
+          <Typography.Description numberOfLines={1} tone={strong ? undefined : 'subtle'}>
+            {description}
+          </Typography.Description>
+        ) : undefined
+      }
+      label={
+        <View className="min-w-0 flex-row items-center gap-2">
+          <Typography.Body
+            className="min-w-0"
+            emphasis={strong ? 'medium' : undefined}
+            fit="shrink"
+            numberOfLines={1}
+          >
+            {label}
+          </Typography.Body>
+          {labelAccessory}
+        </View>
+      }
+    />
   );
 }
 
@@ -234,6 +277,12 @@ function SectionSelectItem({
   return (
     <SectionItem
       {...props}
+      accessibilityValue={
+        props.accessibilityValue ??
+        (typeof value === 'string' || typeof value === 'number'
+          ? { text: String(value) }
+          : undefined)
+      }
       locked={isLocked}
       onPressedChange={onPressedChange}
       showChevron={false}
@@ -307,6 +356,7 @@ function isSectionItemElement(
       | InternalSectionSwitchItemProps
     >(child) &&
     (child.type === SectionItem ||
+      child.type === SectionIdentityItem ||
       child.type === SectionRadioItem ||
       child.type === SectionSelectItem ||
       child.type === SectionSwitchItem ||
@@ -328,6 +378,8 @@ function SectionRoot({
   children,
   className,
   contentClassName,
+  padded,
+  separators = true,
   footer,
   title,
   variant = 'grouped',
@@ -344,6 +396,7 @@ function SectionRoot({
   const hasLeading = rows.some(hasLeadingContent);
   // Inside a locked group the group's card holds every section, so a section adds only its rows.
   const nested = useIsInLockedGroup();
+  const showSeparators = variant === 'grouped' && separators && !padded;
 
   return (
     <View className={cn(nested ? 'pt-1' : 'gap-1', className)} {...viewProps}>
@@ -359,6 +412,8 @@ function SectionRoot({
             : variant === 'grouped'
               ? 'overflow-hidden rounded-2xl bg-card'
               : 'bg-transparent',
+          !nested && variant === 'grouped' && !separators && !padded && 'py-1',
+          padded && 'p-4',
           contentClassName,
         )}
         style={{ borderCurve: 'continuous' }}
@@ -368,14 +423,10 @@ function SectionRoot({
 
           return (
             <Fragment key={key}>
-              {variant === 'grouped' && index > 0 ? (
-                <View
-                  className={cn(
-                    hasLeading ? 'ml-11 mr-3' : 'mx-3',
-                    'h-px bg-border',
-                    (pressedIndex === index || pressedIndex === index - 1) && 'opacity-0',
-                  )}
-                  testID="section-separator"
+              {showSeparators && index > 0 ? (
+                <SectionSeparator
+                  hidden={pressedIndex === index || pressedIndex === index - 1}
+                  inset={hasLeading ? 'leading' : 'content'}
                 />
               ) : null}
               {isSectionItemElement(row)
@@ -403,13 +454,105 @@ function SectionRoot({
 SectionRoot.displayName = 'Section';
 SectionHeader.displayName = 'Section.Header';
 SectionItem.displayName = 'Section.Item';
+SectionIdentityItem.displayName = 'Section.IdentityItem';
 SectionRadioItem.displayName = 'Section.RadioItem';
 SectionSelectItem.displayName = 'Section.SelectItem';
 SectionSwitchItem.displayName = 'Section.SwitchItem';
 
+function Facts({ children, grouped }: { children: ReactNode; grouped?: boolean }) {
+  return grouped ? (
+    <SectionRoot variant="plain" className="pb-3" contentClassName="gap-2">
+      {children}
+    </SectionRoot>
+  ) : (
+    <View className="gap-2 pb-3">{children}</View>
+  );
+}
+
+function Block({ header, children }: { header: ReactNode; children: ReactNode }) {
+  const nested = useIsInLockedGroup();
+  return (
+    <View className={nested ? 'gap-1 pt-3' : 'gap-3'}>
+      <View className={nested ? 'px-4' : undefined}>{header}</View>
+      {children}
+    </View>
+  );
+}
+
+function Feedback({ children }: { children: ReactNode }) {
+  const nested = useIsInLockedGroup();
+  return <View className={nested ? 'px-4 py-3' : undefined}>{children}</View>;
+}
+
+const fieldLayouts = {
+  row: 'gap-4 px-4 pt-3 pb-2',
+  prompt: 'gap-3 p-4',
+  summary: 'gap-4 px-1',
+};
+function Fields({
+  children,
+  layout = 'row',
+}: {
+  children: ReactNode;
+  layout?: keyof typeof fieldLayouts;
+}) {
+  return <View className={fieldLayouts[layout]}>{children}</View>;
+}
+
+function Note({ children, caption }: { children: ReactNode; caption?: boolean }) {
+  return caption ? (
+    <Typography.Caption className="px-3" align="center">
+      {children}
+    </Typography.Caption>
+  ) : (
+    <Typography.Description className="px-3">{children}</Typography.Description>
+  );
+}
+
+function Callout({ children }: { children: ReactNode }) {
+  return <View className="gap-3 rounded-2xl border-continuous bg-secondary p-5">{children}</View>;
+}
+
+function LeadingImage({ source }: Pick<ImageProps, 'source'>) {
+  return (
+    <Image cachePolicy="memory-disk" className="size-5" contentFit="contain" source={source} />
+  );
+}
+
+function Value({
+  children,
+  size,
+  tone = 'muted',
+}: {
+  children: ReactNode;
+  size?: 'body' | 'inherit';
+  tone?: 'muted' | 'default' | 'successContrast' | 'destructive';
+}) {
+  const Label = size === 'body' ? Typography.Body : Typography.Span;
+  return (
+    <Label fit="compress" align="right" tone={tone} numberOfLines={1}>
+      {children}
+    </Label>
+  );
+}
+
 export const Section = Object.assign(SectionRoot, {
+  /** Initial drag slots for a label plus a description, replaced by each measured height. */
+  estimatedDescriptionHeight: 68,
+  Note,
+  LeadingImage,
+  Value,
+  Block,
+  Feedback,
+  Fields,
+  Callout,
+  Facts,
   Header: SectionHeader,
+  IdentityItem: SectionIdentityItem,
   Item: SectionItem,
+  ListHeader: SectionListHeader,
+  Separator: SectionSeparator,
+  Slice: SectionSlice,
   RadioItem: SectionRadioItem,
   SelectItem: SectionSelectItem,
   SwitchItem: SectionSwitchItem,

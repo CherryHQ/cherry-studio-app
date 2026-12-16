@@ -1,18 +1,20 @@
+import { ScrollPage } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 
 import { PluginCatalogGroup } from './components/PluginCatalogGroup';
-import { PluginPage } from './components/PluginPage';
 
 export function PluginListScreen() {
   const { t } = useTranslation();
+  const dockClearance = useRootNavigationDockClearance();
   return (
     <>
       <RouteHeader title={t('plugins.catalog.title')} />
-      <PluginPage testID="plugins-list">
+      <ScrollPage bottomClearance={dockClearance} gap="page" testID="plugins-list">
         <PluginCatalogGroup />
-      </PluginPage>
+      </ScrollPage>
     </>
   );
 }

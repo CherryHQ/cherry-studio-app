@@ -2,11 +2,19 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import SquareArrowOutUpRightIcon from '@cherrystudio/app-icons/icons/square-arrow-out-up-right';
-import { Button, ContentState, useAlert, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Typography,
+  useAlert,
+  useToast,
+  Glyph,
+  Section,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
@@ -142,98 +150,80 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
             {entry ? (
               <PluginIdentity entry={entry} />
             ) : (
-              <View className="gap-2">
-                <Text className="text-2xl font-semibold text-foreground">{name}</Text>
-                <Text className="text-sm text-muted-foreground">
+              <ContentStack gap="compact">
+                <Typography.SectionTitle>{name}</Typography.SectionTitle>
+                <Typography.Description>
                   {t('plugins.unavailableDescription')}
-                </Text>
-              </View>
+                </Typography.Description>
+              </ContentStack>
             )}
             {connection ? (
-              <View className="gap-3 rounded-2xl bg-secondary p-5">
-                <View className="flex-row items-center gap-2">
+              <Section.Callout>
+                <Inline gap="compact">
                   {connectionStatus === 'connected' ? (
-                    <CheckIcon className="size-4 text-success" />
+                    <Glyph icon={CheckIcon} tone="success" />
                   ) : (
-                    <CircleAlertIcon className="size-4 text-error" />
+                    <Glyph icon={CircleAlertIcon} tone="error" />
                   )}
-                  <Text
-                    className={
-                      connectionStatus === 'connected'
-                        ? 'text-sm font-medium text-success'
-                        : 'text-sm font-medium text-error'
-                    }
+                  <Typography.Compact
+                    emphasis="medium"
+                    tone={connectionStatus === 'connected' ? 'success' : 'error'}
                   >
                     {t(`plugins.connectionStatus.${connectionStatus}`)}
-                  </Text>
-                </View>
-                <Text className="text-lg font-semibold text-foreground">
-                  {connection.accountLabel}
-                </Text>
+                  </Typography.Compact>
+                </Inline>
+                <Typography.Heading>{connection.accountLabel}</Typography.Heading>
                 {connection.authorization?.reason ? (
-                  <Text className="text-sm text-muted-foreground">
+                  <Typography.Description>
                     {t(`plugins.errors.${connection.authorization.reason}`)}
-                  </Text>
+                  </Typography.Description>
                 ) : null}
-              </View>
+              </Section.Callout>
             ) : null}
             {disconnectResult?.revocation === 'unconfirmed' && !connection ? (
-              <View className="gap-3">
-                <Text className="text-sm text-muted-foreground">
+              <ContentStack gap="item">
+                <Typography.Description>
                   {t('plugins.authorization.revocationUnconfirmed')}
-                </Text>
+                </Typography.Description>
                 {disconnectResult.managementUrl ? (
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     onPress={() => void openExternalUrl(disconnectResult.managementUrl!)}
                   >
                     {t('plugins.authorization.manageAuthorization')}
                   </Button>
                 ) : null}
-              </View>
+              </ContentStack>
             ) : null}
             {entry ? (
               <>
-                <View className="gap-3">
-                  <Text
-                    accessibilityRole="header"
-                    className="text-base font-semibold text-foreground"
-                  >
+                <ContentStack gap="item">
+                  <Typography.Body accessibilityRole="header" emphasis="strong">
                     {t('plugins.capabilities')}
-                  </Text>
-                  <Text className="text-base text-foreground">
-                    {t(`plugins.catalog.${pluginId}.description`)}
-                  </Text>
-                </View>
-                <View className="gap-4">
-                  <Text
-                    accessibilityRole="header"
-                    className="text-base font-semibold text-foreground"
-                  >
+                  </Typography.Body>
+                  <Typography.Body>{t(`plugins.catalog.${pluginId}.description`)}</Typography.Body>
+                </ContentStack>
+                <ContentStack gap="group">
+                  <Typography.Body accessibilityRole="header" emphasis="strong">
                     {t('plugins.examples.title')}
-                  </Text>
-                  <Text className="text-base text-foreground">
+                  </Typography.Body>
+                  <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.first`)}
-                  </Text>
-                  <Text className="text-base text-foreground">
+                  </Typography.Body>
+                  <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.second`)}
-                  </Text>
-                  <Text className="text-sm text-muted-foreground">{t('plugins.usage')}</Text>
-                </View>
-                <View className="gap-3">
-                  <Text
-                    accessibilityRole="header"
-                    className="text-base font-semibold text-foreground"
-                  >
+                  </Typography.Body>
+                  <Typography.Description>{t('plugins.usage')}</Typography.Description>
+                </ContentStack>
+                <ContentStack gap="item">
+                  <Typography.Body accessibilityRole="header" emphasis="strong">
                     {t('plugins.privacy')}
-                  </Text>
-                  <Text className="text-sm text-muted-foreground">
+                  </Typography.Body>
+                  <Typography.Description>
                     {t(`plugins.catalog.${pluginId}.access`)}
-                  </Text>
-                  <Text className="text-sm text-muted-foreground">
-                    {t('plugins.privacyDescription')}
-                  </Text>
-                  <View className="flex-row flex-wrap items-start gap-4">
+                  </Typography.Description>
+                  <Typography.Description>{t('plugins.privacyDescription')}</Typography.Description>
+                  <Inline align="start" gap="group" wrap>
                     <Button
                       size="inline"
                       icon={<SquareArrowOutUpRightIcon />}
@@ -250,8 +240,8 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                     >
                       {t('plugins.privacyPolicy')}
                     </Button>
-                  </View>
-                </View>
+                  </Inline>
+                </ContentStack>
               </>
             ) : null}
           </>

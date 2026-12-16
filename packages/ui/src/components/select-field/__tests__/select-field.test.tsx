@@ -3,14 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SelectField } from '../select-field';
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = require('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -48,10 +40,21 @@ describe('SelectField', () => {
     const value = renderer!.root.find(
       (node) => node.type === Text && node.props.children === 'Claude',
     );
+    const valueContainer = renderer!.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('justify-end'),
+    );
 
     expect(field.props.accessibilityLabel).toBe('Select model');
     expect(field.props.accessibilityRole).toBe('button');
-    expect(field.props.className).toContain('border-border bg-field');
+    expect(field.props.className).toContain('min-h-11');
+    expect(field.props.className).toContain('rounded-xl');
+    expect(field.props.className).toContain('border-border bg-card');
+    expect(field.props.className).toContain('active:bg-secondary');
+    expect(valueContainer.props.className).not.toContain('flex-1');
+    expect(valueContainer.props.className).toContain('grow shrink');
     expect(value.props.className).toContain('text-right text-base text-foreground');
     expect(renderer!.root.findByProps({ testID: 'model-icon' })).toBeDefined();
     expect(renderer!.root.findByProps({ testID: 'select-chevron' })).toBeDefined();

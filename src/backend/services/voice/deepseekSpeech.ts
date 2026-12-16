@@ -8,11 +8,11 @@ import {
   resolveDeepseekConnection,
 } from '@/backend/services/providers/deepseekConnection';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import { VoiceError } from '@/shared/contracts/voice';
+import { DEFAULT_SPEECH_PLAYBACK_RATE, VoiceError } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { voiceAudioSession } from './audioSession';
-import type { SpeechEngine, SpeechPlaybackControls } from './engines';
+import type { SpeechEngine, SpeechPlaybackControls, SpeechRequest } from './engines';
 import { createSpeechPauseGate } from './speechPauseGate';
 import { splitSpeechText } from './speechText';
 
@@ -23,6 +23,7 @@ async function play(
   signal: AbortSignal,
   registerPlayerControls: (controls: SpeechPlaybackControls | null) => void,
   startPaused: boolean,
+  getPlaybackRate: SpeechRequest['getPlaybackRate'],
   onPlaybackStart?: () => void,
   onInterrupted?: () => void,
 ): Promise<void> {
@@ -175,6 +176,7 @@ async function play(
             return;
           }
           try {
+            player.setPlaybackRate(getPlaybackRate?.() ?? DEFAULT_SPEECH_PLAYBACK_RATE);
             player.play();
           } catch (error) {
             settle(error);
@@ -227,6 +229,11 @@ async function play(
           }
           return 'preparing';
         },
+        setPlaybackRate(rate) {
+          if (!settled && !isReleased && !signal.aborted && state !== 'paused') {
+            activePlayer?.setPlaybackRate(rate);
+          }
+        },
       });
       signal.addEventListener('abort', stop, { once: true });
       if (signal.aborted) stop();
@@ -260,7 +267,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
         { id: 'tide', name: 'Tide' },
       ];
     },
-    async speak({ text, voiceId, signal, backgroundPlayback, playback }) {
+    async speak({ text, voiceId, getPlaybackRate, signal, backgroundPlayback, playback }) {
       const chunks = splitSpeechText(text, 400, 140);
       if (chunks.length === 0) return;
       const selectedId = voiceId ?? (await voice());
@@ -328,7 +335,11 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
         signal.throwIfAborted();
         await voiceAudioSession.playback(backgroundPlayback);
         signal.throwIfAborted();
-        playback?.onControls({ pause, resume });
+        playback?.onControls({
+          pause,
+          resume,
+          setPlaybackRate: (rate) => playerControls?.setPlaybackRate?.(rate),
+        });
         await gate.waitIfPaused();
         signal.throwIfAborted();
         playback?.onProgress({ completedChunks: 0, totalChunks: chunks.length });
@@ -361,6 +372,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
                 playerControls = controls;
               },
               gate.isPaused(),
+              getPlaybackRate,
               notifyPlaybackStart,
               playback?.onInterrupted,
             );

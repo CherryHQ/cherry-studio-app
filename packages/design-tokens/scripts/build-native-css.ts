@@ -42,9 +42,8 @@ export async function buildNativeCss(): Promise<string> {
   // which are static defaults rather than theme-flipping tokens — one class
   // name, two provenances. Storybook reads the ramps through `useCSSVariable`
   // instead, which needs no adapter entry.
-  // HeroUI-reserved names (`muted`, `accent`, `accent-foreground`) are excluded:
-  // the app host in global.css maps their `--color-*` forms to HeroUI's meaning,
-  // so emitting them here would give one utility name two owners.
+  // These three tokens stay out of the generated Tailwind color utilities so
+  // callers always use `secondary` and `muted-foreground`.
   const publicColors = unique([...SHADCN_PUBLIC_COLOR_TOKENS, ...CHERRY_PRODUCT_COLOR_TOKENS]);
   // Font weights need no adapter line either: `tokens/typography.css` already
   // authors `--font-weight-bold` under its final Tailwind name.

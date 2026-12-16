@@ -8,13 +8,13 @@ import {
   databaseDirectory,
 } from '@/backend/data/storage/storagePaths';
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
 import { backfillSearchableText, CUSTOM_SQL_JOURNAL_KEY, customSqlStatements } from './customSql';
 import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { type DatabaseSchema, schema } from './schemas';
 import { seedDatabase } from './seeding';
-import { hashObject } from './seeding/hashObject';
 
 const databaseName = 'cherry.db';
 // app_state journal key for the custom (FTS) DDL; mirrors SeedRunner's `seed:` journal.
@@ -376,7 +376,7 @@ export class DbService extends BaseService {
     // The statements DROP + CREATE triggers, i.e. they write sqlite_master on the
     // startup critical path. Journal a content hash so unchanged DDL is skipped;
     // an unreadable journal falls through to running them (today's behavior).
-    const version = (customSqlVersion ??= hashObject(customSqlStatements));
+    const version = (customSqlVersion ??= fnv1a32HexOfJson(customSqlStatements));
     if (this.readCustomSqlJournalVersion() === version) {
       return;
     }

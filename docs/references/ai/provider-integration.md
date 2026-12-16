@@ -162,8 +162,9 @@ the same connection facts directly while retaining its broader Provider and IAM 
 shared language transport policy is composed by both bindings where applicable. Image models
 bypass the Pi binding.
 
-`resolveProviderAiSdkConfig()` converts a Provider and Model into the configuration used by
-`AiService`. Endpoint selection priority is:
+[`resolveAiSdkServing()`](../../../src/backend/ai/generation/providerConfig.ts) resolves the
+connection and calls `resolveProviderAiSdkConfig()` to prepare the settings used by
+[`AiService`](../../../src/backend/ai/AiService.ts). Endpoint selection follows this order.
 
 1. `model.endpointTypes[0]`;
 2. a registered per-model gateway route;
@@ -171,8 +172,7 @@ bypass the Pi binding.
 4. no selected endpoint, after which base-URL lookup applies its documented compatibility fallback.
 
 The endpoint and adapter-family logic chooses variants such as OpenAI, OpenAI-compatible, Azure,
-Azure Responses, Azure Anthropic, Gemini, CherryIN, NewAPI, AiHubMix, or Gateway. Provider settings
-builders are centralized in `src/backend/ai/provider/config.ts`.
+Azure Responses, Azure Anthropic, Gemini, CherryIN, NewAPI, AiHubMix, or Gateway.
 
 AI SDK `ToolSet` is never the canonical Agent tool model: Agent tool behavior resolves through the
 application-owned `RuntimeTool` contract and a Pi adapter.

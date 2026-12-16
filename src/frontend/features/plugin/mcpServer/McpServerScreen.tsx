@@ -7,7 +7,10 @@ import {
   TextField,
   useAlert,
   useToast,
+  Typography,
+  Section,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
 import { clearInitialURL } from 'expo-linking';
 import {
@@ -19,7 +22,7 @@ import {
 } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
@@ -143,8 +146,8 @@ function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
       <PluginPage testID="mcp-server">
         <McpServerIdentity server={server} summary={summaries[server.id]} />
         <PolicyGroup>
-          <View className="gap-4 px-4 pt-3 pb-2">
-            <FormField label={t('settings.mcp.oauth.authentication')}>
+          <Section.Fields>
+            <TextField label={t('settings.mcp.oauth.authentication')}>
               <Tabs
                 items={[
                   { value: 'headers', label: t('settings.mcp.fields.headers') },
@@ -153,21 +156,21 @@ function ManagedMcpServerDetail({ server }: { server: RemoteMcpServer }) {
                 onValueChange={ignoreChange}
                 value={server.oauth ? 'oauth' : 'headers'}
               />
-            </FormField>
-            <FormField label={t('settings.mcp.fields.endpointUrl')}>
+            </TextField>
+            <TextField label={t('settings.mcp.fields.endpointUrl')}>
               <Input
                 accessibilityLabel={t('settings.mcp.fields.endpointUrl')}
                 value={getEndpointOrigin(server.endpointUrl)}
               />
-            </FormField>
-            <FormField label={t('settings.mcp.fields.headers')}>
+            </TextField>
+            <TextField label={t('settings.mcp.fields.headers')}>
               <Input
                 accessibilityLabel={t('settings.mcp.fields.headers')}
                 placeholder={t('enterprise.managed.hidden')}
                 value=""
               />
-            </FormField>
-          </View>
+            </TextField>
+          </Section.Fields>
           <McpToolsSection onToggleTool={ignoreChange} server={server} />
         </PolicyGroup>
       </PluginPage>
@@ -189,36 +192,26 @@ function McpServerIdentity({
   const status = getServerStatus(server, summary);
 
   return (
-    <View className="flex-row items-center gap-4">
+    <Inline gap="group">
       <PluginIcon size="large" source={mcpIcon} />
-      <View className="min-w-0 flex-1 gap-1">
-        <View className="min-w-0 flex-row items-center gap-2">
-          <Text
-            accessibilityRole="header"
-            className="shrink text-2xl font-semibold text-foreground"
-            numberOfLines={1}
-          >
+      <ContentStack gap="tight" size="remaining">
+        <Inline gap="compact" size="bounded">
+          <Typography.SectionTitle accessibilityRole="header" fit="shrink" numberOfLines={1}>
             {server.name}
-          </Text>
-        </View>
-        <Text className="text-sm text-muted-foreground">
-          <Text
-            className={
-              status === 'connected'
-                ? 'text-success'
-                : status === 'error'
-                  ? 'text-error'
-                  : 'text-muted-foreground'
-            }
+          </Typography.SectionTitle>
+        </Inline>
+        <Typography.Description>
+          <Typography.Span
+            tone={status === 'connected' ? 'success' : status === 'error' ? 'error' : 'muted'}
           >
             {t(`settings.mcp.list.status.${status}`)}
-          </Text>
+          </Typography.Span>
           {summary?.toolCount === undefined
             ? null
             : ` · ${t('settings.mcp.list.toolCount', { count: summary.toolCount })}`}
-        </Text>
-      </View>
-    </View>
+        </Typography.Description>
+      </ContentStack>
+    </Inline>
   );
 }
 
@@ -228,7 +221,9 @@ function McpServerStateScreen({ children }: { children: ReactNode }) {
   return (
     <>
       <RouteHeader title={t('settings.mcp.tabs.configuration')} />
-      <View className="flex-1 justify-center px-6">{children}</View>
+      <StateRegion placement="fill" spacing="row">
+        {children}
+      </StateRegion>
     </>
   );
 }
@@ -546,22 +541,18 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
         {server ? (
           <McpServerIdentity server={server} summary={summary} />
         ) : (
-          <View className="flex-row items-center gap-4">
+          <Inline gap="group">
             <PluginIcon size="large" source={mcpIcon} />
-            <View className="min-w-0 flex-1 gap-1">
-              <Text
-                accessibilityRole="header"
-                className="text-2xl font-semibold text-foreground"
-                numberOfLines={1}
-              >
+            <ContentStack gap="tight" size="remaining">
+              <Typography.SectionTitle accessibilityRole="header" numberOfLines={1}>
                 {t('settings.mcp.defaultName')}
-              </Text>
-              <Text className="text-sm text-muted-foreground">{t('plugins.custom.summary')}</Text>
-            </View>
-          </View>
+              </Typography.SectionTitle>
+              <Typography.Description>{t('plugins.custom.summary')}</Typography.Description>
+            </ContentStack>
+          </Inline>
         )}
-        <View className="gap-4">
-          <FormField label={t('settings.mcp.oauth.authentication')}>
+        <ContentStack gap="group">
+          <TextField label={t('settings.mcp.oauth.authentication')}>
             <Tabs
               items={[
                 { value: 'headers', label: t('settings.mcp.fields.headers') },
@@ -572,9 +563,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               }}
               value={form.authorization}
             />
-          </FormField>
+          </TextField>
           {form.authorization === 'oauth' ? (
-            <FormField label={t('settings.mcp.oauth.clientId')}>
+            <TextField label={t('settings.mcp.oauth.clientId')}>
               <Input
                 accessibilityLabel={t('settings.mcp.oauth.clientId')}
                 autoCapitalize="none"
@@ -583,26 +574,24 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
                 value={form.clientId}
                 placeholder={t('settings.mcp.oauth.optional')}
               />
-              <Text className="text-xs text-muted-foreground">
-                {t('settings.mcp.oauth.clientIdHint')}
-              </Text>
+              <Typography.Caption>{t('settings.mcp.oauth.clientIdHint')}</Typography.Caption>
               {server?.origin !== 'builtin' && server?.oauth ? (
-                <View className="flex-row gap-3">
+                <Inline align="stretch" gap="item">
                   <Button disabled={isBusy} onPress={() => void handleSave(true)}>
                     {t('settings.mcp.oauth.reconnect')}
                   </Button>
                   <Button
                     disabled={isBusy}
-                    variant="outline"
+                    variant="secondary"
                     onPress={() => void handleDisconnectOAuth()}
                   >
                     {t('settings.mcp.oauth.disconnect')}
                   </Button>
-                </View>
+                </Inline>
               ) : null}
-            </FormField>
+            </TextField>
           ) : null}
-          <FormField label={t('settings.mcp.fields.name')}>
+          <TextField label={t('settings.mcp.fields.name')}>
             <Input
               accessibilityLabel={t('settings.mcp.fields.name')}
               autoCorrect={false}
@@ -611,8 +600,8 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               placeholder={t('settings.mcp.fields.name')}
               value={form.name}
             />
-          </FormField>
-          <FormField label={t('settings.mcp.fields.endpointUrl')}>
+          </TextField>
+          <TextField label={t('settings.mcp.fields.endpointUrl')}>
             <Input
               accessibilityLabel={t('settings.mcp.fields.endpointUrl')}
               autoCapitalize="none"
@@ -623,10 +612,12 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               value={form.endpointUrl}
             />
             {showHttpWarning ? (
-              <Text className="text-warning text-xs">{t('settings.mcp.fields.httpWarning')}</Text>
+              <Typography.Caption tone="warning">
+                {t('settings.mcp.fields.httpWarning')}
+              </Typography.Caption>
             ) : null}
-          </FormField>
-          <FormField label={t('settings.mcp.fields.headers')}>
+          </TextField>
+          <TextField label={t('settings.mcp.fields.headers')}>
             <Input
               accessibilityLabel={t('settings.mcp.fields.headers')}
               autoCapitalize="none"
@@ -638,11 +629,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               textAlignVertical="top"
               value={form.headers}
             />
-            <Text className="text-muted-foreground text-xs">
-              {t('settings.mcp.fields.headersHint')}
-            </Text>
-          </FormField>
-        </View>
+            <Typography.Caption>{t('settings.mcp.fields.headersHint')}</Typography.Caption>
+          </TextField>
+        </ContentStack>
         {saveFailure ? (
           <ContentState.Error
             layout="leading"
@@ -654,15 +643,6 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
         ) : null}
       </PluginPage>
     </>
-  );
-}
-
-function FormField({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <TextField>
-      <TextField.Label>{label}</TextField.Label>
-      {children}
-    </TextField>
   );
 }
 

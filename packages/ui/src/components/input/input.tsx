@@ -1,14 +1,14 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import EyeOffIcon from '@cherrystudio/app-icons/icons/eye-off';
-import { useIsOnSurface } from 'heroui-native/hooks';
-import { Input as HeroInput } from 'heroui-native/input';
 import { useCallback, useRef, useState } from 'react';
 import {
   Platform,
+  Pressable,
   StyleSheet,
   type TextInputProps,
   useWindowDimensions,
   Text,
+  TextInput,
   View,
   type TextInputInstance,
 } from 'react-native';
@@ -22,8 +22,8 @@ import Animated, {
 import { useCSSVariable } from 'uniwind';
 
 import { duration, easing } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
-import { Button } from '../button';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
 import { LockedTrigger } from '../locked/locked-trigger';
@@ -39,7 +39,7 @@ const blurredSelection = { end: 0, start: 0 } as const;
 const visibilityIconMotion = {
   duration: duration.fast,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
 
 type NativeInputProps = InputTextProps & {
@@ -56,32 +56,36 @@ function resolveCSSNumber(value: number | string | undefined, fallback: number):
 }
 
 function NativeInput({
-  accessibilityLabel,
   allowFontScaling = true,
   autoCapitalize = 'sentences',
   autoCorrect = true,
   autoFocus = false,
   className,
   disabled,
+  editable,
   invalid,
-  keyboardType,
   locked: _locked,
   multiline = false,
+  multilineMode = 'fixed',
   maxFontSizeMultiplier,
+  onBlur,
   onChangeText,
+  onFocus,
   onLayout,
+  readOnly,
   ref,
-  returnKeyType,
   scrollEnabled,
   secureTextEntry = false,
   style,
-  testID,
+  textAlignVertical,
   type: _type,
   value,
+  variant = 'outline',
   ...inputProps
 }: NativeInputProps) {
   const [text, changeText] = useFieldText(value, onChangeText);
   const textField = useTextFieldState();
+  const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
   const handleInputRef = useCallback(
     (node: TextInputInstance | null) => {
@@ -95,9 +99,12 @@ function NativeInput({
     },
     [ref],
   );
+  const isDisabled = disabled ?? textField?.disabled ?? false;
+  const isInvalid = invalid ?? textField?.invalid ?? false;
+  const canEdit = !isDisabled && editable !== false && readOnly !== true;
   const autoFocusProps = useAutoFocus({
     autoFocus,
-    disabled: disabled ?? textField?.disabled ?? false,
+    disabled: !canEdit,
     inputRef,
     onLayout,
   });
@@ -125,41 +132,65 @@ function NativeInput({
   const multilineHeight = Math.ceil(
     baseLineHeight * effectiveFontScale * multilineVisibleLines + multilineVerticalPadding,
   );
+  const tint = typeof selectionTint === 'string' ? selectionTint : undefined;
+  const handleFocus: NonNullable<TextInputProps['onFocus']> = (event) => {
+    setIsFocused(true);
+    onFocus?.(event);
+  };
+  const handleBlur: NonNullable<TextInputProps['onBlur']> = (event) => {
+    setIsFocused(false);
+    onBlur?.(event);
+  };
+  const nativeProps: TextInputProps = {
+    allowFontScaling,
+    autoCapitalize,
+    autoCorrect,
+    autoFocus: canEdit && autoFocusProps.autoFocus,
+    ...inputProps,
+    cursorColor: tint,
+    selectionColor: typeof selectionColor === 'string' ? selectionColor : undefined,
+    selectionHandleColor: tint,
+    editable: canEdit,
+    maxFontSizeMultiplier,
+    multiline,
+    onBlur: handleBlur,
+    onChangeText: changeText,
+    onFocus: handleFocus,
+    onLayout: autoFocusProps.onLayout,
+    placeholderTextColor: inputProps.placeholderTextColor ?? tint,
+    scrollEnabled: scrollEnabled ?? (multiline ? multilineMode !== 'autoGrow' : undefined),
+    secureTextEntry,
+    style: multiline && multilineMode === 'fixed' ? [{ height: multilineHeight }, style] : style,
+    textAlignVertical:
+      textAlignVertical ?? (multiline && multilineMode !== 'fixed' ? 'top' : undefined),
+    value: text,
+  };
+
+  if (variant === 'bare') {
+    return (
+      <TextInput
+        {...nativeProps}
+        accessibilityState={{ ...inputProps.accessibilityState, disabled: isDisabled }}
+        className={className}
+        ref={handleInputRef}
+      />
+    );
+  }
+
   const inputClassName = cn(
-    multiline
-      ? 'min-h-10 rounded-lg border border-border py-2 text-base shadow-none ios:shadow-none ios:focus:outline-transparent android:border-border android:shadow-none android:[elevation:0] android:focus:border-border'
-      : 'min-h-10 rounded-lg border border-border py-0 text-(length:--text-base) shadow-none ios:shadow-none ios:focus:outline-transparent android:border-border android:shadow-none android:[elevation:0] android:focus:border-border',
-    invalid &&
-      'border-error ios:outline-error ios:focus:outline-error android:border-error android:focus:border-error',
+    'min-h-11 rounded-xl border-continuous border bg-card px-3.5 text-(length:--text-base) text-foreground',
+    multiline ? 'py-2.5' : 'py-0',
+    isInvalid ? 'border-error' : isFocused ? 'border-border-strong' : 'border-border',
+    isDisabled && 'opacity-40',
     className,
   );
 
   return (
-    <HeroInput
+    <TextInput
+      {...nativeProps}
       ref={handleInputRef}
-      accessibilityLabel={accessibilityLabel}
-      allowFontScaling={allowFontScaling}
-      autoCapitalize={autoCapitalize}
-      autoCorrect={autoCorrect}
-      autoFocus={autoFocusProps.autoFocus}
+      accessibilityState={{ ...inputProps.accessibilityState, disabled: isDisabled }}
       className={inputClassName}
-      cursorColor={typeof selectionTint === 'string' ? selectionTint : undefined}
-      selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
-      selectionHandleColor={typeof selectionTint === 'string' ? selectionTint : undefined}
-      isDisabled={disabled}
-      isInvalid={invalid}
-      {...inputProps}
-      keyboardType={keyboardType}
-      maxFontSizeMultiplier={maxFontSizeMultiplier}
-      multiline={multiline}
-      onChangeText={changeText}
-      onLayout={autoFocusProps.onLayout}
-      returnKeyType={returnKeyType}
-      scrollEnabled={scrollEnabled ?? (multiline ? true : undefined)}
-      secureTextEntry={secureTextEntry}
-      style={multiline ? [{ height: multilineHeight }, style] : style}
-      testID={testID}
-      value={text}
     />
   );
 }
@@ -212,8 +243,8 @@ function PasswordInput({
   visibilityAccessibilityLabels,
   ...inputProps
 }: InputPasswordProps) {
-  const isOnSurface = useIsOnSurface();
   const textField = useTextFieldState();
+  const reducedMotion = useLiveReducedMotion();
   const inputRef = useRef<TextInputInstance>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -250,7 +281,8 @@ function PasswordInput({
     }
 
     const nextVisibility = !isVisible;
-    visibilityProgress.set(withTiming(nextVisibility ? 1 : 0, visibilityIconMotion));
+    const target = nextVisibility ? 1 : 0;
+    visibilityProgress.set(reducedMotion ? target : withTiming(target, visibilityIconMotion));
     setIsVisible(nextVisibility);
   };
 
@@ -260,12 +292,11 @@ function PasswordInput({
         // Same height as a plain `Input`: the two sit in adjacent fields of the
         // same form (a provider's name, its Base URL, then its API key), so a
         // password field that stands taller reads as a different kind of control.
-        'min-h-10 flex-row items-stretch overflow-hidden rounded-lg border border-border shadow-none',
-        isOnSurface ? 'bg-default' : 'bg-field',
-        isDisabled && 'opacity-disabled',
-        isInvalid && 'border-error',
+        'min-h-11 flex-row items-stretch overflow-hidden rounded-xl border-continuous border bg-card',
+        isInvalid ? 'border-error' : isFocused ? 'border-border-strong' : 'border-border',
+        isDisabled && 'opacity-40',
       )}
-      style={[styles.root, style]}
+      style={style}
     >
       <View className="min-w-0 flex-1 overflow-hidden">
         <NativeInput
@@ -273,6 +304,7 @@ function PasswordInput({
           {...restInputProps}
           autoCapitalize="none"
           autoCorrect={false}
+          className="min-h-0 border-0 bg-transparent px-3.5 pr-0 opacity-100"
           disabled={isDisabled}
           invalid={isInvalid}
           multiline={false}
@@ -285,18 +317,20 @@ function PasswordInput({
         />
       </View>
       <View className="w-11 shrink-0 items-center justify-center">
-        <Button
+        <Pressable
           accessibilityLabel={
             isVisible ? visibilityAccessibilityLabels.hide : visibilityAccessibilityLabels.show
           }
+          accessibilityRole="button"
+          accessibilityState={{ disabled: isDisabled }}
+          className="size-9 items-center justify-center rounded-full active:bg-secondary"
           disabled={isDisabled}
           hitSlop={6}
-          icon={<VisibilityIcon progress={visibilityProgress} />}
           onPress={handleVisibilityToggle}
-          size="sm"
           testID={testID ? `${testID}-visibility-toggle` : undefined}
-          variant="ghost"
-        />
+        >
+          <VisibilityIcon className="size-4 text-muted-foreground" progress={visibilityProgress} />
+        </Pressable>
       </View>
     </View>
   );
@@ -319,10 +353,7 @@ function LockedInput(props: InputProps) {
   const inGroup = useIsInLockedGroup();
   return (
     <LockedTrigger accessibilityLabel={accessibilityLabel} testID={testID}>
-      <View
-        className="min-h-10 flex-row items-center gap-2 rounded-lg bg-secondary px-3 py-2"
-        style={styles.root}
-      >
+      <View className="min-h-11 flex-row items-center gap-2 rounded-xl border-continuous bg-secondary px-3.5 py-2.5">
         <Text
           className={cn(
             'min-w-0 flex-1 text-base',
@@ -340,20 +371,10 @@ function LockedInput(props: InputProps) {
 
 const styles = StyleSheet.create({
   input: {
-    backgroundColor: 'transparent',
     borderRadius: 0,
     borderWidth: 0,
     flex: 1,
-    // Two less than the frame's own minimum: the frame draws the border, and
-    // React Native counts it inside the height.
-    minHeight: 38,
     minWidth: 0,
-    opacity: 1,
-    outlineWidth: 0,
-    paddingRight: 0,
-  },
-  root: {
-    borderCurve: 'continuous',
   },
   visibilityIcon: {
     position: 'relative',

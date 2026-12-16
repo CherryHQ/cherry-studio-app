@@ -10,7 +10,7 @@ Skills (`/skills`) and Agent Market (`/agent-market`) are split into separate to
 
 ## Screen
 
-Each page is one continuous surface, without cards or separators:
+The page groups the library and discovery sections in one scroll surface.
 
 1. The shared `InlineSearch` appears below the title, using the Agent list's layout. Typing shows
    market results and clearing restores the browse view.
@@ -20,10 +20,12 @@ Each page is one continuous surface, without cards or separators:
 3. Discovery sections preview each collection with up to three rows per column. If a collection has
    more entries, its title opens the corresponding `/browse` route with the full list.
 
-Phones use one column; windows wider than the form column use two (`useMarketplaceColumns`).
-`MarketplaceRow` shows a 48-point rounded mark, a one-line name and a one-line purpose. Skills use
+CherryUI `Catalog` shows unframed entries in one column. When usable width after safe-area
+insets exceeds the reading width, two columns use individual cards. The entire entry opens
+the same destination in both presentations.
+`Catalog.Entry` shows a 48-point rounded mark, a one-line name and up to two lines of purpose. Skills use
 the shared tool-case glyph in both the market and My Skills. Templates use their emoji or initial.
-Tapping anywhere on the row opens the entry's page. Sections and lists own the row gutter.
+Sections and lists own the row gutter.
 
 Loading, empty and failure states use `ContentState` in place of a section's rows or a list's
 content. Empty libraries and collections use the shared collection illustration. Searches with no
