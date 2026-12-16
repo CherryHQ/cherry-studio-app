@@ -12,9 +12,8 @@ Implemented in the paired working trees; native-device checksum acceptance remai
 The canonical cross-repository implementation contract is
 `CherryHQ/cherry-studio: docs/references/file/upload-integrity.md` (title: Upload Integrity).
 It defines the shared schemas, receiver checkpoint/recovery rules, compatibility matrix and
-acceptance cases. Mobile consumes published `@cherrystudio/remote-protocol@0.10.0` and
-`@cherrystudio/remote-transport@0.2.8`. Installation and validation use npm artifacts; no local
-protocol link or dependency override is required.
+acceptance cases. Mobile consumes the [published packages](./README.md#shared-packages)
+directly from npm.
 
 Use `@preeternal/react-native-file-hash@3.0.1`, default native engine and SHA-256. Its
 [published-source API](https://github.com/Preeternal/react-native-file-hash/blob/c0f799a456b80850d9d355842fb13003ac5c5f57/README.md)
@@ -116,7 +115,7 @@ empty/few-MiB/1 GiB comparisons, interruption/relaunch and iOS native acceptance
 Status: binary selection-time uploads are implemented in the paired workspaces. Android small-file
 transfer has been exercised; one 2,145,653-byte upload function took about 1.20 seconds, excluding
 the picker and initial managed import. Full 1 GiB, iOS and interruption/background acceptance
-remain separate pending checks. Protocol 0.4.0 and transport 0.2.0 are now published dependencies.
+remain separate pending checks.
 The design below records the original
 baseline; this section supersedes its upload-on-Send, small-chunk and client hash assumptions.
 

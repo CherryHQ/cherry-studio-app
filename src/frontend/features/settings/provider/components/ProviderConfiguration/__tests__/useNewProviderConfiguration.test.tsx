@@ -45,12 +45,21 @@ describe('new provider creation', () => {
   async function fillDraft() {
     const { actions } = configuration.value;
     await act(async () => {
-      await actions.rename('Gateway');
+      actions.setNameDraft?.('  Gateway  ');
       await actions.addApiKey({ id: 'key', isEnabled: true, key: 'sk-test' });
       await actions.setEndpointUrl('openai-chat-completions', 'https://example.com/v1');
       await actions.setAvatar('file:///avatar.png');
     });
   }
+
+  it('updates the draft before blur and invalidates a cleared name', async () => {
+    await fillDraft();
+    expect(configuration.value.name).toBe('  Gateway  ');
+    expect(configuration.canContinue).toBe(true);
+    act(() => configuration.value.actions.setNameDraft?.('  '));
+    expect(configuration.canContinue).toBe(false);
+    expect(mockCreateProvider).not.toHaveBeenCalled();
+  });
 
   it('finishes creating the provider when only its avatar fails to save', async () => {
     mockPersistAvatar.mockRejectedValue(new Error('copy failed'));
@@ -93,5 +102,32 @@ describe('new provider creation', () => {
         body: expect.objectContaining({ apiKeys: [keys[1], keys[0]] }),
       }),
     );
+  });
+
+  it('keeps uploaded avatar and built-in logoKey mutually exclusive and persists logoKey', async () => {
+    await fillDraft();
+    expect(configuration.value.avatarUri).toBe('file:///avatar.png');
+
+    await act(async () => {
+      await configuration.value.actions.setLogoKey('icon:openai');
+    });
+    expect(configuration.value.logoKey).toBe('icon:openai');
+    expect(configuration.value.avatarUri).toBeNull();
+
+    await act(async () => {
+      await configuration.create();
+    });
+    expect(mockCreateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ logoKey: 'icon:openai' }),
+      }),
+    );
+    expect(mockPersistAvatar).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await configuration.value.actions.setAvatar('file:///override.png');
+    });
+    expect(configuration.value.avatarUri).toBe('file:///override.png');
+    expect(configuration.value.logoKey).toBeNull();
   });
 });

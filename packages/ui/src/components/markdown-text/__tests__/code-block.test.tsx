@@ -1,3 +1,4 @@
+import { Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { createCodeBlockMarkdown } from '../../../markdown';
@@ -23,6 +24,7 @@ jest.mock('react-native-streamdown', () => ({ StreamdownText: () => null }));
 
 let mockTheme = 'light';
 jest.mock('uniwind', () => ({
+  useResolveClassNames: () => ({}),
   useCSSVariable: (names: string[]) => names.map((name) => name),
   useUniwind: () => ({ theme: mockTheme }),
 }));
@@ -47,7 +49,9 @@ test.each(['light', 'dark'])('%s: renders and copies the complete original code'
 
   const native = renderer.root.findByType('NativeMarkdown');
   expect(native.props.markdown).toBe(createCodeBlockMarkdown(code, 'javascript'));
-  expect(native.props.markdownStyle.codeBlock.externalControls).toBe(true);
+  expect(native.props.flavor).toBe('commonmark');
+  expect(native.props.enableBlockContextMenu).toBe(false);
+  expect(native.props.selectable).toBe(false);
   expect(renderer.root.findAllByType('Button')).toHaveLength(1);
   expect(onCopy).not.toHaveBeenCalled();
 
@@ -55,4 +59,28 @@ test.each(['light', 'dark'])('%s: renders and copies the complete original code'
   expect(onCopy).toHaveBeenCalledTimes(1);
   expect(onCopy).toHaveBeenCalledWith(code);
   act(() => renderer.unmount());
+});
+
+test.each([
+  ['android', 'pe-3.5'],
+  ['ios', undefined],
+] as const)('%s: applies trailing code padding only where CommonMark omits it', (os, expected) => {
+  jest.replaceProperty(Platform, 'OS', os);
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <CodeBlock
+        code="const x = 1;"
+        copyLabel="Copy full text"
+        fontSizeStep={0}
+        language="typescript"
+        onCopy={jest.fn()}
+        title="Code"
+      />,
+    );
+  });
+
+  expect(renderer.root.findByType(ScrollView).props.contentContainerClassName).toBe(expected);
+  act(() => renderer.unmount());
+  jest.restoreAllMocks();
 });

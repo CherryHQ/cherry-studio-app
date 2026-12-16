@@ -42,6 +42,88 @@ function createEditFileTool(files: EditFileFiles, scope: TurnEditScope = NO_DRAF
 }
 
 describe('editFileTool', () => {
+  test('reads and saves once for sequential atomic edits, preserving untouched bytes', async () => {
+    const files = createFiles('unchanged  \r\n“smart”\u00a0— text  \r\nnext\r\nend  \n');
+    const output = await execute(createEditFileTool(files), {
+      file_entry_id: SOURCE_ID,
+      edits: [
+        { old_string: '"smart" - text\nnext', new_string: 'hello\nworld' },
+        { old_string: 'world', new_string: 'Cherry' },
+      ],
+    });
+    expect(output.value).toMatchObject({ status: 'edited', replacements: 2 });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+    expect(files.createTextEntry).toHaveBeenCalledTimes(1);
+    expect(files.createTextEntry.mock.calls[0][0].data).toBe(
+      'unchanged  \r\nhello\r\nCherry\r\nend  \n',
+    );
+  });
+
+  test('rejects ambiguous normalized replacements even with replace_all without partially writing', async () => {
+    const files = createFiles('first\n“same”\n“same”');
+    const result = await execute(createEditFileTool(files), {
+      file_entry_id: SOURCE_ID,
+      edits: [
+        { old_string: 'first', new_string: 'changed' },
+        { old_string: '"same"', new_string: 'oops', replace_all: true },
+      ],
+    });
+    expectError(result, 'old_string_ambiguous', 'multiple');
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+    expect(files.rewriteTextEntry).not.toHaveBeenCalled();
+  });
+
+  test('rejects missing or conflicting replacement shapes before loading the file', async () => {
+    const files = createFiles('first');
+    const change = { old_string: 'first', new_string: 'changed' };
+    const invalidShapes: Record<string, RuntimeJsonValue>[] = [
+      {},
+      { edits: [] },
+      { ...change, edits: [change] },
+      { edits: [change], replace_all: true },
+    ];
+    for (const shape of invalidShapes) {
+      const result = await execute(createEditFileTool(files), {
+        file_entry_id: SOURCE_ID,
+        ...shape,
+      });
+      expectError(result, 'invalid_tool_input', 'Invalid input');
+    }
+    expect(files.readAsBytes).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['text/html', '<head><title>Old</title></head><body>Body</body>'],
+    ['text/html', '<html><body>Old</body></html>'],
+    ['text/markdown', '---\ntitle: Old\n---\nBody'],
+  ])(
+    'matches across injected %s metadata and returns the stored snippet without a second read',
+    async (mediaType, logical) => {
+      const text = writeAiContentText(
+        logical,
+        mediaType,
+        { ...APPLICATION_LABEL, ProduceID: 'previous' },
+        { name: 'Cherry Studio', replace: true },
+      );
+      const files = createFiles(text, undefined, APPLICATION_LABEL, mediaType);
+      const output = await execute(createEditFileTool(files), {
+        file_entry_id: SOURCE_ID,
+        old_string: logical,
+        new_string: logical.replace('Old', 'New'),
+      });
+      expect(output.value).toMatchObject({
+        status: 'edited',
+        snippet: expect.stringContaining('New'),
+      });
+      expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+      expect(files.createTextEntry.mock.calls[0][0].data).toBe(logical.replace('Old', 'New'));
+      const stored = new TextDecoder().decode(
+        await files.readAsBytes({ fileEntryId: EDITED_ID } as ManagedFileFact),
+      );
+      expect(readAiContentText(stored, mediaType)).toEqual(APPLICATION_LABEL);
+    },
+  );
+
   test('saves a new version after one exact replacement of a historical file', async () => {
     const files = createFiles('Hello world\n');
     const output = await execute(createEditFileTool(files), {
@@ -52,6 +134,7 @@ describe('editFileTool', () => {
 
     expect(files.createTextEntry).toHaveBeenCalledWith(
       {
+        onPreparedText: expect.any(Function),
         data: 'Hello Cherry\n',
         mediaType: 'text/markdown',
         name: 'notes.md',
@@ -95,7 +178,12 @@ describe('editFileTool', () => {
     });
 
     expect(files.rewriteTextEntry).toHaveBeenCalledWith(
-      { data: 'Hello Cherry\n', id: SOURCE_ID, aiOperation: 'edit' },
+      {
+        onPreparedText: expect.any(Function),
+        data: 'Hello Cherry\n',
+        id: SOURCE_ID,
+        aiOperation: 'edit',
+      },
       expect.any(AbortSignal),
     );
     expect(files.createTextEntry).not.toHaveBeenCalled();
@@ -202,6 +290,7 @@ describe('editFileTool', () => {
     expect(files.rewriteTextEntry).toHaveBeenNthCalledWith(
       1,
       {
+        onPreparedText: expect.any(Function),
         data: 'ALPHA\nbeta\n',
         id: SOURCE_ID,
         aiOperation: 'edit',
@@ -211,6 +300,7 @@ describe('editFileTool', () => {
     expect(files.rewriteTextEntry).toHaveBeenNthCalledWith(
       2,
       {
+        onPreparedText: expect.any(Function),
         data: 'ALPHA\nBETA\n',
         id: SOURCE_ID,
         aiOperation: 'edit',
@@ -244,6 +334,7 @@ describe('editFileTool', () => {
     expect(files.createTextEntry).toHaveBeenCalledTimes(1);
     expect(files.rewriteTextEntry).toHaveBeenLastCalledWith(
       {
+        onPreparedText: expect.any(Function),
         data: 'ALPHA\nBETA\nGAMMA\n',
         id: EDITED_ID,
         aiOperation: 'edit',
@@ -269,7 +360,12 @@ describe('editFileTool', () => {
 
     expect(files.createTextEntry).toHaveBeenCalledTimes(1);
     expect(files.rewriteTextEntry).toHaveBeenCalledWith(
-      { data: 'ALPHA\nBETA\n', id: EDITED_ID, aiOperation: 'edit' },
+      {
+        onPreparedText: expect.any(Function),
+        data: 'ALPHA\nBETA\n',
+        id: EDITED_ID,
+        aiOperation: 'edit',
+      },
       expect.any(AbortSignal),
     );
     expect(first.artifacts).toHaveLength(1);
@@ -357,9 +453,8 @@ describe('editFileTool', () => {
         let draftReads = 0;
         jest.spyOn(workspace.files, 'readAsBytes').mockImplementation(async (file, signal) => {
           const bytes = await read(file, signal);
-          // The first draft read returns the first edit's final snippet. Pause the next
-          // edit's source read so later calls still exercise the shared write queue.
-          if (file.fileEntryId === EDITED_ID && ++draftReads === 2) {
+          // Pause the next edit's source read while a late call joins the queue.
+          if (file.fileEntryId === EDITED_ID && ++draftReads === 1) {
             reading.resolve();
             await finishRead.promise;
           }
@@ -699,11 +794,12 @@ describe('editFileTool', () => {
         old_string: expect.objectContaining({ type: 'string' }),
         new_string: expect.objectContaining({ type: 'string' }),
         replace_all: expect.objectContaining({ type: 'boolean' }),
+        edits: expect.objectContaining({ type: 'array', minItems: 1 }),
         path: expect.objectContaining({ type: 'string' }),
         base_file_entry_id: expect.objectContaining({ type: 'string' }),
         base_revision: expect.objectContaining({ type: 'integer' }),
       },
-      required: ['old_string', 'new_string'],
+
       additionalProperties: false,
     });
     expect(schema).not.toMatchObject({
@@ -754,6 +850,7 @@ function createFiles(
         name: input.name,
         size: data.byteLength,
       });
+      input.onPreparedText?.(new TextDecoder().decode(data));
       blobs.set(id, data);
       return FileEntrySchema.parse({
         createdAt: 2,
@@ -774,6 +871,7 @@ function createFiles(
           ? writeAiContentText(input.data, fact.mediaType, producedLabel)
           : input.data,
       );
+      input.onPreparedText?.(new TextDecoder().decode(data));
       blobs.set(input.id, data);
       facts.set(input.id, { ...fact, size: data.byteLength });
       return FileEntrySchema.parse({

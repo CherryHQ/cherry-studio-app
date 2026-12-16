@@ -1,17 +1,14 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, ScrollView } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/skillFeedback';
 import { isSkillsError } from '@/shared/contracts/skills';
 
 import { MarketplaceList } from '../components/MarketplaceList';
-import { MarketplaceSection } from '../components/MarketplaceSection';
+import { renderMarketplaceEntry } from '../components/MarketplaceRow';
 import {
   isSkillLink,
   type SkillDiscoverySource,
@@ -28,16 +25,12 @@ export const SKILL_SOURCE_TITLES = {
 export function MarketplaceSkills({
   browseHeader,
   query,
-  topHeader,
 }: {
   browseHeader: ReactNode;
   query: string;
-  topHeader?: ReactElement | null;
 }) {
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
-  const bottomInset = Platform.OS === 'ios' ? 0 : bottom;
   const search = useSettledQuery(query);
   const isSettling = query.trim() !== search;
   const isLink = isSkillLink(search);
@@ -49,30 +42,21 @@ export function MarketplaceSkills({
   if (isLink)
     return (
       <MarketplaceList
-        contentInsetAdjustmentBehavior="automatic"
         empty={<SkillDiscoveryState discovery={discoveries.cherryin} isSettling={isSettling} />}
         entries={isSettling ? [] : discoveries.cherryin.entries}
-        header={topHeader ?? null}
         testID="marketplace-skills"
       />
     );
 
   return (
-    <ScrollView
-      alwaysBounceVertical={false}
-      className="flex-1"
-      contentContainerClassName="gap-4"
-      contentContainerStyle={{ paddingBottom: bottomInset + dockClearance + 24 }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
+    <Catalog.Browse
+      bottomClearance={dockClearance}
+      header={browseHeader}
       testID="marketplace-skills"
     >
-      {topHeader}
-      {browseHeader}
       {(Object.keys(SKILL_SOURCE_TITLES) as SkillDiscoverySource[]).map((source) => (
-        <MarketplaceSection
+        <Catalog.Preview
+          renderEntry={renderMarketplaceEntry}
           entries={isSettling ? [] : discoveries[source].entries}
           hasNextPage={!isSettling && discoveries[source].query.hasNextPage}
           key={source}
@@ -87,7 +71,7 @@ export function MarketplaceSkills({
           title={SKILL_SOURCE_TITLES[source]}
         />
       ))}
-    </ScrollView>
+    </Catalog.Browse>
   );
 }
 

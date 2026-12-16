@@ -50,7 +50,6 @@ const createSshCredentialSchema = () =>
   ]);
 let sshCredentialSchema: ReturnType<typeof createSshCredentialSchema> | undefined;
 export const getSshCredentialSchema = () => (sshCredentialSchema ??= createSshCredentialSchema());
-export type SshCredential = z.infer<ReturnType<typeof getSshCredentialSchema>>;
 
 export const SaveSshProfileSchema = z
   .object({

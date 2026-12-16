@@ -2,6 +2,7 @@ import type { LucideIconProps } from '@cherrystudio/app-icons';
 import CalendarIcon from '@cherrystudio/app-icons/icons/calendar';
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import MapPinIcon from '@cherrystudio/app-icons/icons/map-pin';
+import { Glyph } from '@cherrystudio/ui/components';
 import type { ComponentType } from 'react';
 
 import type { PermissionKind } from '@/frontend/hooks/devicePermission/permissionConfig';
@@ -22,5 +23,5 @@ const permissionIcons: Record<PermissionKind, ComponentType<LucideIconProps> | u
 
 export function PermissionListLeading({ kind }: { kind: PermissionKind }) {
   const Icon = permissionIcons[kind];
-  return Icon ? <Icon className="size-5 text-foreground" /> : null;
+  return Icon ? <Glyph icon={Icon} size="control" /> : null;
 }

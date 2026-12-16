@@ -5,6 +5,22 @@ surface, and where a platform difference is legitimate. [UI Development](../guid
 defines how to do the work — searching CherryUI first, composing component APIs, and promoting a
 feature component into the package.
 
+## Composition Boundaries
+
+| The product supplies | CherryUI owns |
+| --- | --- |
+| Ordered content, labels, selected keys, disabled reasons and callbacks | `Typography`, `Section`, `Button`, `Picker` and `TextField` own layout within their controls and accessible feedback. |
+| The screen's header measurement and any fixed action | `KeyboardForm`, `ScrollPage` and `PageFooter` reserve space for the safe area, keyboard and controls. Apply each inset once. |
+| Session or route identity, branch relationships, permissions and persistence | `Drawer`, `Toolbar` and `NavigationDock` handle gesture cancellation, measured labels and placement. |
+| Ordered messages, a persisted anchor and the selected answer | `TranscriptList` and `AnswerCarousel` own visible geometry, scroll following, reader presentation and selection. |
+| Image resources, lineage, selected node and actions | `Gallery`, `MediaBoard`, `MediaWorkspace` and `AnnotatedImage` handle camera bounds, zoom, hit testing and focus presentation. |
+| Persisted preferences and current system settings | The UI package resolves color, materials, live motion eligibility and platform fallback. A transient motion restriction must leave the saved choice intact. |
+
+Application services, navigation modules and domain types stay outside the package. Native routes,
+camera permissions, clipboard, file access and media sessions remain with the application. The
+host passes content or a narrow callback to the UI component. For the public paths and import
+checks see [UI Capabilities](./ui-capabilities.md#enforcement).
+
 ## The Platform Rule
 
 Android `Switch`, `Slider`, `ActionMenu`, and `ContextMenu` use CherryUI-owned presentation.
@@ -162,9 +178,9 @@ examples and non-product test screens.
 
 Shared navigation, header, and startup adapters live under `src/frontend/appShell`, outside the
 cross-feature component-family directory. Feature screens do not import platform UI SDKs directly.
-Direct `heroui-native` and `@expo/ui` usage remains limited to capabilities whose native or
-third-party behavior is itself part of the contract; a package-owned CherryUI wrapper becomes the
-public surface once the app standardizes behavior around such a dependency.
+Direct `@expo/ui` usage remains limited to capabilities whose native or third-party behavior is
+itself part of the contract; a package-owned CherryUI wrapper becomes the public surface once the
+app standardizes behavior around such a dependency.
 
 Ready-for-review CI runs `pnpm ui:check-boundaries`. The check scans production TypeScript under
 `src`, rejects the `@cherrystudio/ui` root and unexported deep paths, and rejects direct `@expo/ui`,

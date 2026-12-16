@@ -1,16 +1,15 @@
-import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { ActionMenu, Button, ContentState, type MenuItem } from '@cherrystudio/ui/components';
 import {
-  LegendList,
-  type LegendListRef,
-  type LegendListRenderItemProps,
-} from '@legendapp/list/react-native';
+  ContentState,
+  type MenuItem,
+  EmptyIllustration,
+  FileCollection,
+} from '@cherrystudio/ui/components';
+import { useResetScrollOnChange } from '@cherrystudio/ui/utils';
+import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
 
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
   type SelectionSource,
   useListBottomInset,
@@ -21,7 +20,6 @@ import {
 } from '@/frontend/components/Selection';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoSelectMasterFile } from '@/frontend/hooks/file';
-import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
@@ -31,12 +29,11 @@ import {
   useFileEntries,
 } from '../hooks/useFileEntries';
 import type { LibrarySelection } from '../hooks/useFileLibraryItemActions';
-import { useOpenLibraryFile } from '../hooks/useOpenLibraryFile';
-import { fileLibraryLayout, fileLibrarySelectionScope } from '../utils/constants';
+import type { OpenLibraryFileOptions, OpenLibraryFileTarget } from '../hooks/useOpenLibraryFile';
+import { fileLibrarySelectionScope } from '../utils/constants';
 import { FileLibraryFolderItem } from './FileLibraryFolderItem';
-import { FILE_LIBRARY_ROW_ESTIMATED_SIZE, FileLibraryRow } from './FileLibraryRow';
+import { FileLibraryRow } from './FileLibraryRow';
 import { FileLibrarySelectionControls } from './FileLibrarySelectionControls';
-import { FileLibrarySkeleton } from './FileLibrarySkeleton';
 
 type FileLibraryListProps = {
   folderId?: string | null;
@@ -47,6 +44,7 @@ type FileLibraryListProps = {
   folderPaths?: ReadonlyMap<string, string>;
   getMenuItems: (selection: LibrarySelection) => MenuItem[];
   filter: FileLibraryFilter;
+  openLibraryFile: (file: OpenLibraryFileTarget, options?: OpenLibraryFileOptions) => Promise<void>;
 };
 
 type FileLibraryListItem =
@@ -58,7 +56,6 @@ type FileLibraryListExtraData = {
   directory: FileLibraryListProps['directory'];
   folderPaths: FileLibraryListProps['folderPaths'];
   getMenuItems: (selection: LibrarySelection) => MenuItem[];
-  getManageLabel: (name: string) => string;
   dateFormatter: Intl.DateTimeFormat;
   isEditing: boolean;
   onOpen: (file: ResolvedFile) => void;
@@ -73,14 +70,13 @@ export function FileLibraryList({
   folderPaths,
   getMenuItems,
   filter,
+  openLibraryFile,
 }: FileLibraryListProps) {
   const { t, i18n } = useTranslation();
   const listRef = useResetScrollOnChange<LegendListRef>(
     JSON.stringify([Boolean(directory), folderId]),
   );
   const file = useBackendModule('file');
-  // Keep the edit request above recycled rows so refreshing the library cannot cancel it.
-  const openLibraryFile = useOpenLibraryFile();
   const bottomInset = useListBottomInset();
   const pendingDeletionIds = usePendingDeletionIds(fileLibrarySelectionScope);
   const { toggleId } = useSelectionActions();
@@ -145,7 +141,8 @@ export function FileLibraryList({
     () => visibleEntries.map((item) => item.entry.id),
     [visibleEntries],
   );
-  useAutoSelectMasterFile(visibleFileIds, isLoading);
+  const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter]);
+  useAutoSelectMasterFile(visibleFileIds, isLoading, listScopeKey);
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
   const listExtraData = useMemo<FileLibraryListExtraData>(
@@ -155,7 +152,6 @@ export function FileLibraryList({
       folderPaths,
       dateFormatter,
       getMenuItems,
-      getManageLabel: (name: string) => t('library.manage', { name }),
       isEditing,
       onOpen: (resolvedFile) => void openLibraryFile(resolvedFile),
       onToggle: toggleId,
@@ -167,7 +163,6 @@ export function FileLibraryList({
       folderPaths,
       dateFormatter,
       getMenuItems,
-      t,
       isEditing,
       openLibraryFile,
       selectedIds,
@@ -175,66 +170,53 @@ export function FileLibraryList({
     ],
   );
 
-  const contentContainerStyle = useMemo(
-    () => ({
-      paddingBottom: bottomInset,
-      paddingHorizontal: fileLibraryLayout.pageEdge,
-    }),
-    [bottomInset],
-  );
   // A kind tab with nothing in it yet is still filling itself, so it shows the
   // same placeholders as the first load rather than claiming the library is
   // empty.
   const listEmpty = useMemo(
-    () => (
-      <View style={styles.empty}>
-        {error ? (
-          <View className="min-h-48 flex-1 justify-center px-6 pb-24">
-            <ContentState.Error
-              primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
-              title={t('library.loadFailed')}
-            />
-          </View>
-        ) : isLoading || isLoadingMore ? (
-          <FileLibrarySkeleton count={fileLibraryLayout.skeletonRows} />
-        ) : (
-          <View className="min-h-48 flex-1 justify-center px-6 pb-24">
-            <ContentState.Empty
-              icon={<EmptyIllustration scene="collection" />}
-              prominence="prominent"
-              testID="file-library-empty"
-              title={t('library.empty')}
-            />
-          </View>
-        )}
-      </View>
-    ),
+    () =>
+      error ? (
+        <FileCollection.Feedback>
+          <ContentState.Error
+            primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
+            title={t('library.loadFailed')}
+          />
+        </FileCollection.Feedback>
+      ) : isLoading || isLoadingMore ? (
+        <FileCollection.Loading testID="file-library-skeleton" />
+      ) : (
+        <FileCollection.Feedback>
+          <ContentState.Empty
+            icon={<EmptyIllustration scene="collection" />}
+            prominence="prominent"
+            testID="file-library-empty"
+            title={t('library.empty')}
+          />
+        </FileCollection.Feedback>
+      ),
     [error, isLoading, isLoadingMore, refresh, t],
   );
   const listFooter = useMemo(
     () =>
       visibleEntries.length === 0 ? null : error ? (
-        <View className="px-6 py-4">
+        <FileCollection.Feedback footer>
           <ContentState.Error
             primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
             title={t('library.loadFailed')}
           />
-        </View>
+        </FileCollection.Feedback>
       ) : isLoadingMore ? (
-        <FileLibrarySkeleton count={2} />
+        <FileCollection.Loading testID="file-library-skeleton" footer />
       ) : null,
     [error, isLoadingMore, refresh, t, visibleEntries.length],
   );
 
   return (
     <>
-      <LegendList
+      <FileCollection.List
+        bottomInset={bottomInset}
         ref={listRef}
-        alwaysBounceVertical={false}
-        contentContainerStyle={contentContainerStyle}
-        contentInsetAdjustmentBehavior="never"
         data={listItems}
-        estimatedItemSize={FILE_LIBRARY_ROW_ESTIMATED_SIZE}
         extraData={listExtraData}
         keyExtractor={libraryItemKeyExtractor}
         getItemType={libraryItemType}
@@ -246,14 +228,8 @@ export function FileLibraryList({
               : null
             : listFooter
         }
-        maintainVisibleContentPosition={false}
         onEndReached={loadMore}
-        onEndReachedThreshold={0.7}
-        ItemSeparatorComponent={FileLibraryItemSeparator}
-        recycleItems
         renderItem={renderLibraryItem}
-        showsVerticalScrollIndicator={false}
-        style={styles.list}
         testID="file-library-list"
       />
       <FileLibrarySelectionControls
@@ -298,41 +274,16 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
       ? data.getMenuItems({ kind: 'file', file: item.libraryFile })
       : [];
   return (
-    <View className="flex-row items-center gap-2">
-      <View className="min-w-0 flex-1">
-        <FileLibraryRow
-          isActive={data.activeFileId === item.entry.id}
-          isEditing={data.isEditing}
-          isSelected={data.selectedIds.has(item.entry.id)}
-          item={item}
-          location={location}
-          menuItems={menuItems}
-          modifiedDate={data.dateFormatter.format(item.entry.updatedAt)}
-          onOpen={data.onOpen}
-          onToggle={data.onToggle}
-        />
-      </View>
-      {menuItems.length > 0 && item.libraryFile ? (
-        <ActionMenu items={menuItems}>
-          <Button
-            accessibilityLabel={data.getManageLabel(item.libraryFile.name)}
-            hitSlop={6}
-            icon={<EllipsisIcon />}
-            size="sm"
-            testID={`file-library-manage-${item.libraryFile.id}`}
-            variant="ghost"
-          />
-        </ActionMenu>
-      ) : null}
-    </View>
+    <FileLibraryRow
+      isActive={data.activeFileId === item.entry.id}
+      isEditing={data.isEditing}
+      isSelected={data.selectedIds.has(item.entry.id)}
+      item={item}
+      location={location}
+      menuItems={menuItems}
+      modifiedDate={data.dateFormatter.format(item.entry.updatedAt)}
+      onOpen={data.onOpen}
+      onToggle={data.onToggle}
+    />
   );
 }
-
-function FileLibraryItemSeparator() {
-  return <View className="h-px bg-border" />;
-}
-
-const styles = StyleSheet.create({
-  list: { alignSelf: 'center', flex: 1, maxWidth: 800, width: '100%' },
-  empty: { flexGrow: 1 },
-});

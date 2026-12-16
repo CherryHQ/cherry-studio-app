@@ -28,12 +28,22 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => {
   return (props: object) => createElement('ChevronRightIcon', props);
 });
 
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = Object.assign((props: object) => createElement('Button', props), {
     Label: (props: object) => createElement('ButtonLabel', props),
   });
   return {
+    TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => createElement('BackgroundPressExclusion', props),
     Button,
   };
@@ -215,7 +225,7 @@ describe('AgentManagementToolPart', () => {
     expect(root.findAllByProps({ testID: 'agent-tool-chat-button' })).toHaveLength(0);
 
     const editButton = root.findByProps({ testID: 'agent-tool-edit-button' });
-    expect(editButton.props.variant).toBe('outline');
+    expect(editButton.props.variant).toBe('secondary');
     expect(editButton.findByType('ButtonLabel').props.children).toBe('agent.edit.title');
     expect(editButton.findByType('ChevronRightIcon')).toBeDefined();
 

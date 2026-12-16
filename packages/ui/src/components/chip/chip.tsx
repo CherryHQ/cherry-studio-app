@@ -1,6 +1,5 @@
-import XIcon from '@cherrystudio/app-icons/icons/x';
 import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { createAnimatedComponent, useAnimatedStyle } from 'react-native-reanimated';
 
 import { pressMotion } from '../../motion';
@@ -15,11 +14,6 @@ export type ChipLabelProps = ComponentPropsWithRef<typeof Text> & {
   className?: string;
 };
 
-export type ChipTagProps = Omit<ComponentPropsWithRef<typeof View>, 'children'> &
-  ChipChildren & {
-    className?: string;
-  };
-
 export type ChipSelectableProps = Omit<
   ComponentPropsWithRef<typeof Pressable>,
   'children' | 'disabled' | 'onPress'
@@ -29,18 +23,11 @@ export type ChipSelectableProps = Omit<
     disabled?: boolean;
     onSelectedChange: (selected: boolean) => void;
     selected: boolean;
-  };
-
-export type ChipRemovableProps = Omit<ComponentPropsWithRef<typeof View>, 'children'> &
-  ChipChildren & {
-    className?: string;
-    disabled?: boolean;
-    onRemove: () => void;
-    removeAccessibilityLabel: string;
+    targetSize?: 'default' | 'comfortable';
   };
 
 const chipBaseClassName =
-  'min-w-0 flex-row self-start items-center overflow-hidden rounded-full border border-border bg-secondary px-3 py-1.5';
+  'min-w-0 flex-row self-start items-center overflow-hidden rounded-full border border-transparent bg-secondary px-3.5 py-1.5';
 const chipSelectedClassName = 'border-border-selected bg-secondary-active';
 const AnimatedChipPressable = createAnimatedComponent(Pressable);
 
@@ -64,28 +51,20 @@ function ChipContent({ children }: ChipChildren) {
   );
 }
 
-function ChipTag({ children, className, ref, ...props }: ChipTagProps) {
-  return (
-    <View {...props} className={cn(chipBaseClassName, className)} ref={ref}>
-      <ChipContent>{children}</ChipContent>
-    </View>
-  );
-}
-
-ChipTag.displayName = 'Chip.Tag';
-
 function ChipSelectable({
   accessibilityRole = 'checkbox',
   accessibilityState,
   children,
   className,
   disabled = false,
+  hitSlop,
   onPressIn,
   onPressOut,
   onSelectedChange,
   ref,
   selected,
   style,
+  targetSize,
   ...props
 }: ChipSelectableProps) {
   const [isFunctionPressed, setIsFunctionPressed] = useState(false);
@@ -116,12 +95,14 @@ function ChipSelectable({
       accessibilityState={{ ...accessibilityState, checked: selected, disabled }}
       className={cn(
         chipBaseClassName,
+        targetSize === 'comfortable' && 'min-h-11',
         selected && chipSelectedClassName,
         !disabled && 'active:bg-secondary-active',
-        disabled && 'opacity-disabled',
+        disabled && 'opacity-40',
         className,
       )}
       disabled={disabled}
+      hitSlop={hitSlop ?? (targetSize === 'comfortable' ? undefined : { bottom: 5, top: 5 })}
       onPress={() => onSelectedChange(!selected)}
       onPressIn={(event) => {
         if (hasFunctionStyle && !disabled) {
@@ -147,48 +128,7 @@ function ChipSelectable({
 
 ChipSelectable.displayName = 'Chip.Selectable';
 
-function ChipRemovable({
-  children,
-  className,
-  disabled = false,
-  onRemove,
-  ref,
-  removeAccessibilityLabel,
-  ...props
-}: ChipRemovableProps) {
-  return (
-    <View
-      {...props}
-      className={cn(
-        chipBaseClassName,
-        chipSelectedClassName,
-        'gap-1.5 pr-1.5',
-        disabled && 'opacity-disabled',
-        className,
-      )}
-      ref={ref}
-    >
-      <ChipContent>{children}</ChipContent>
-      <Pressable
-        accessibilityLabel={removeAccessibilityLabel}
-        accessibilityRole="button"
-        accessibilityState={{ disabled }}
-        className="shrink-0 items-center justify-center rounded-full p-1 active:bg-secondary-active"
-        disabled={disabled}
-        hitSlop={6}
-        onPress={onRemove}
-      >
-        <XIcon className="size-3.5 text-muted-foreground" />
-      </Pressable>
-    </View>
-  );
-}
-
-ChipRemovable.displayName = 'Chip.Removable';
-
 export const Chip = {
   Label: ChipLabel,
-  Removable: ChipRemovable,
   Selectable: ChipSelectable,
-  Tag: ChipTag,
 };

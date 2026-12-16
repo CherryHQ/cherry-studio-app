@@ -1,8 +1,8 @@
+import { getProductColorScheme } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
-import { Uniwind } from 'uniwind';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
@@ -17,6 +17,7 @@ import {
   supportsBoundRuntimeLanguageModel,
 } from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers';
 import type { CacheService } from '@/backend/data/CacheService';
 import { DataApiService } from '@/backend/data/DataApiService';
@@ -62,6 +63,7 @@ import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import type { SshRuntime } from '@/backend/services/ssh';
 import { isSshNativeAvailable } from '@/backend/services/ssh/availability';
+import type { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { TrashRuntime } from '@/backend/services/trash';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { createBackend } from '@/bootstrap/composition/createBackend';
@@ -158,7 +160,7 @@ export function createAppBootstrapRuntime(
             }
           : undefined,
       ),
-    getColorScheme: () => (Uniwind.currentTheme === 'dark' ? 'dark' : 'light'),
+    getColorScheme: getProductColorScheme,
     // This preference controls iOS cards only; conversation execution is unconditional.
     isPresentationEnabled: () =>
       Platform.OS !== 'ios' || preference.readCached('chat.background_reply.enabled'),
@@ -286,10 +288,29 @@ export function createAppBootstrapRuntime(
     return (configuredRemoteAgent = remoteAgent);
   }
   const getSsh = () => host.container.get<SshRuntime>('SshRuntime');
-  const getTrash = () => host.container.get<TrashRuntime>('TrashRuntime');
+  let configuredTrash: TrashRuntime | undefined;
+  const getTrash = () => {
+    if (configuredTrash) return configuredTrash;
+    const trash = host.container.get<TrashRuntime>('TrashRuntime');
+    trash.configure({
+      quiesceAgent: (agentId, operation) => resolveAgent().withQuiescedAgent(agentId, operation),
+    });
+    return (configuredTrash = trash);
+  };
   const getProviderCatalog = () =>
     host.container.get<ProviderCatalogRuntime>('ProviderCatalogRuntime');
   const account = installationAccount();
+  let configuredTeamAgent: TeamAgentRuntime | undefined;
+  function getTeamAgent() {
+    if (configuredTeamAgent) return configuredTeamAgent;
+    const { createEnterpriseTeamAdapter }: typeof import('@/backend/services/enterprise') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep team agent out of cold startup
+      require('@/backend/services/enterprise');
+    const { TeamAgentRuntime }: typeof import('@/backend/services/teamAgent') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep team agent out of cold startup
+      require('@/backend/services/teamAgent');
+    return (configuredTeamAgent = new TeamAgentRuntime([createEnterpriseTeamAdapter(account)]));
+  }
   let configuredCloud: CloudRuntime | undefined;
   function getCloud() {
     if (configuredCloud) return configuredCloud;
@@ -427,6 +448,9 @@ export function createAppBootstrapRuntime(
       return getTrash();
     },
     account,
+    get teamAgent() {
+      return getTeamAgent();
+    },
     get cloud() {
       return getCloud();
     },
@@ -449,6 +473,9 @@ export function createAppBootstrapRuntime(
             .warn('Could not interrupt Agent work after the session was refused', error as Error),
         );
   });
+  const unsubscribeStorageGate = storageMutationGate.subscribeThaw(() => {
+    void services.jobRuntime.pump({ reason: 'timer' });
+  });
   backup.configure(
     () =>
       resolveAgent().hasPendingStorageWork() ||
@@ -461,9 +488,7 @@ export function createAppBootstrapRuntime(
       getEnterpriseSync().hasPendingStorageWork() ||
       getCloud().hasPendingStorageWork() ||
       getTrash().hasPendingStorageWork(),
-    () => {
-      void services.jobRuntime.pump({ reason: 'timer' });
-    },
+    () => {},
     () => resolveAgent().quiesce(),
   );
   let disposePromise: Promise<void> | undefined;
@@ -471,6 +496,7 @@ export function createAppBootstrapRuntime(
     createLazyDataApiRoutes({
       trash: createLazyServicePort(() => getTrash().entries),
       trashMutations: {
+        trashAgent: (id) => getTrash().trashAgent(id),
         trashFolder: (id) => getTrash().trashFolder(id),
         delete: (kind, id) => getTrash().delete(kind, id),
         empty: () => getTrash().empty(),
@@ -565,8 +591,10 @@ export function createAppBootstrapRuntime(
       // Drain callers, diagnostic sessions, Skill writes, and voice activity before host resources.
       // Host-owned JobRuntime still settles through reverse dependency teardown.
       disposePromise ??= (async () => {
+        unsubscribeStorageGate();
         unsubscribeVisibleTask();
         unsubscribeAccount();
+        configuredTeamAgent?.dispose();
         await Promise.all([
           disposeSystemEntry(),
           disposeSkills(),

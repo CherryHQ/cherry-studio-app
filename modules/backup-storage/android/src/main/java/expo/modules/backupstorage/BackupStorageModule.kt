@@ -1,8 +1,13 @@
 package expo.modules.backupstorage
 
+import android.content.ContentValues
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Process
+import android.provider.MediaStore
 import android.system.Os
 import android.system.OsConstants
 import expo.modules.kotlin.functions.Coroutine
@@ -10,6 +15,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,6 +71,101 @@ class BackupStorageModule : Module() {
         seal(root)
         flush(requireNotNull(root.parentFile))
       }
+    }
+    AsyncFunction("saveToDownloads") Coroutine { sourceUri: String, filename: String ->
+      withContext(Dispatchers.IO) {
+        saveToDownloads(sourceUri, filename)
+      }
+    }
+  }
+
+  private fun saveToDownloads(sourceUri: String, filename: String): String {
+    val source = privateFile(sourceUri)
+    require(source.isFile) { "Backup archive does not exist" }
+    val safeName = sanitizeZipFilename(filename.ifBlank { source.name })
+    val context = requireNotNull(appContext.reactContext).applicationContext
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val resolver = context.contentResolver
+      val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+        put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+      }
+      val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: throw IOException("Could not create backup entry in Downloads")
+      try {
+        val stream = resolver.openOutputStream(itemUri, "w")
+          ?: throw IOException("Could not open Downloads output stream")
+        stream.use { output ->
+          source.inputStream().use { input ->
+            input.copyTo(output, 64 * 1024)
+            output.flush()
+          }
+        }
+        val complete = ContentValues().apply {
+          put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }
+        resolver.update(itemUri, complete, null, null)
+        return itemUri.toString()
+      } catch (error: Throwable) {
+        runCatching { resolver.delete(itemUri, null, null) }
+        throw error
+      }
+    }
+
+    @Suppress("DEPRECATION")
+    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    check(downloadsDir.isDirectory || downloadsDir.mkdirs()) {
+      "Could not access Downloads directory"
+    }
+    val target = uniqueFile(downloadsDir, safeName)
+    val temporary = File(downloadsDir, ".cherry-backup-${UUID.randomUUID()}.tmp")
+    try {
+      FileOutputStream(temporary).use { output ->
+        source.inputStream().use { input ->
+          input.copyTo(output, 64 * 1024)
+          output.flush()
+          output.fd.sync()
+        }
+      }
+      if (!temporary.renameTo(target)) {
+        throw IOException("Could not finalize backup in Downloads")
+      }
+    } catch (error: Throwable) {
+      temporary.delete()
+      throw error
+    }
+    MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("application/zip"), null)
+    return Uri.fromFile(target).toString()
+  }
+
+  private fun sanitizeZipFilename(raw: String): String {
+    val trimmed = raw.trim()
+    require(trimmed.isNotEmpty() && trimmed != "." && trimmed != "..") {
+      "Invalid backup filename"
+    }
+    require(trimmed.none { ch -> ch == '/' || ch == '\\' || ch.code < 0x20 || ch.code == 0x7f }) {
+      "Invalid characters in backup filename"
+    }
+    require(trimmed.endsWith(".zip", ignoreCase = true)) {
+      "Backup filename must end with .zip"
+    }
+    return trimmed
+  }
+
+  private fun uniqueFile(directory: File, filename: String): File {
+    val initial = File(directory, filename)
+    if (!initial.exists()) return initial
+    val dotIndex = filename.lastIndexOf('.')
+    val stem = if (dotIndex > 0) filename.substring(0, dotIndex) else filename
+    val ext = if (dotIndex > 0) filename.substring(dotIndex) else ""
+    var index = 1
+    while (true) {
+      val candidate = File(directory, "$stem ($index)$ext")
+      if (!candidate.exists()) return candidate
+      index++
     }
   }
 

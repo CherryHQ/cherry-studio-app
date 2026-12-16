@@ -107,6 +107,14 @@ it('selects the entry in-place when inside wide Files Master-Detail', () => {
   expect(target).toBe('pane');
   expect(mockMasterDetail.selectFile).toHaveBeenCalledWith(entry.id);
   expect(mockPush).not.toHaveBeenCalled();
+
+  act(() => {
+    target = actions.openFileEntry(file, undefined, { allowOutsideList: true });
+  });
+  expect(target).toBe('pane');
+  expect(mockMasterDetail.selectFile).toHaveBeenLastCalledWith(entry.id, {
+    allowOutsideList: true,
+  });
 });
 
 it('pushes standalone file viewer when tapping chat attachments even on wide screens', () => {

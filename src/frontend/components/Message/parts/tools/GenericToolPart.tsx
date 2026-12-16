@@ -1,6 +1,5 @@
-import { hasMessagePartValue, MessagePart } from '@cherrystudio/ui/components';
+import { hasMessagePartValue, MessagePart, Typography } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
@@ -59,9 +58,9 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
         }
       </DeferredToolOutputBoundary>
       {part.state === 'output-error' && isSettledByApp ? (
-        <Text className="text-muted-foreground text-sm" selectable>
+        <Typography.Description selectable>
           {t('chat.tool.unfinishedDetail')}
-        </Text>
+        </Typography.Description>
       ) : null}
       {part.state === 'output-error' && !isSettledByApp ? (
         <MessageDetailText
@@ -71,9 +70,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
         />
       ) : null}
       {shouldShowNoDetails(part) ? (
-        <Text className="text-muted-foreground text-sm" selectable>
-          {t('chat.tool.noOutput')}
-        </Text>
+        <Typography.Description selectable>{t('chat.tool.noOutput')}</Typography.Description>
       ) : null}
       <MessageDetailValue title={t('chat.tool.arguments')} value={part.input} />
     </MessagePart.Tool>
@@ -84,11 +81,7 @@ export function GenericToolContent({ output }: { output: unknown }) {
   const { t } = useTranslation();
 
   if (!hasMessagePartValue(output)) {
-    return (
-      <Text className="text-muted-foreground text-sm" selectable>
-        {t('chat.tool.noOutput')}
-      </Text>
-    );
+    return <Typography.Description selectable>{t('chat.tool.noOutput')}</Typography.Description>;
   }
 
   return (

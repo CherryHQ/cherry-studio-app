@@ -6,6 +6,7 @@ import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
 
 import {
   formatMediumDate,
+  formatPlanModelAllowance,
   formatQuotaPercent,
   formatQuotaResetLabel,
   formatStoreBillingPeriod,
@@ -243,4 +244,41 @@ test('formats store ISO-8601 billing periods dynamically with fallback when abse
     intervalLabel: undefined,
     combinedLabel: '8,49 €',
   });
+});
+
+test('formats public money allowances from millionths and preserves sub-cent precision', () => {
+  const allowance = {
+    allocation_id: 'money',
+    measurement_kind: 'money',
+    currency: 'CNY',
+    limit_units: 999_000_000,
+  } as const;
+  expect(
+    formatPlanModelAllowance({ ...allowance, display_limit_units: 60_000_000 }, 'zh-CN', i18n.t),
+  ).toBe('¥60');
+  expect(
+    formatPlanModelAllowance(
+      { ...allowance, currency: 'USD', display_limit_units: 123_456 },
+      'en-US',
+      i18n.t,
+    ),
+  ).toBe('$0.123456');
+  expect(formatPlanModelAllowance(allowance, 'en-US', i18n.t)).toBeUndefined();
+});
+
+test('uses the real request count for plural selection and formats it for the app language', () => {
+  const allowance = {
+    allocation_id: 'requests',
+    measurement_kind: 'requests',
+    limit_units: 1,
+    display_limit_units: 700,
+  } as const;
+  expect(formatPlanModelAllowance(allowance, 'en-US', i18n.getFixedT('en-US'))).toBe('1 request');
+  expect(
+    formatPlanModelAllowance(
+      { ...allowance, limit_units: 1_500 },
+      'de-DE',
+      i18n.getFixedT('en-US'),
+    ),
+  ).toBe('1.500 requests');
 });

@@ -14,6 +14,7 @@ export type ProviderDraftActions = {
   setDefaultChatEndpoint: (endpoint: EndpointType) => void;
   replaceTextEndpoint: (endpoint: EndpointType) => void;
   setEndpointUrl: (endpoint: EndpointType, value: string) => void;
+  setLogoKey: (logoKey: string | null) => void;
   setName: (value: string) => void;
 };
 

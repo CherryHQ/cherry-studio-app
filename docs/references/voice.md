@@ -31,13 +31,18 @@ The local and remote chat composers share one primary action slot: voice input w
 and attachments are empty and dictation is enabled and available, send once there is
 content, and stop while a reply streams. Dictation off or an unavailable system recognizer keeps
 the send action. An offline engine waiting for a model keeps an actionable voice entry that explains
-where to download it. Dictation keeps the slot until it ends, even as text fills the draft; there it
-finishes dictation with a check mark and shows progress while waiting for the final result.
+where to download it.
 
-While dictating, cancel replaces the leading attachment action and discards the dictation,
-including while the final result is pending. Until text arrives, the placeholder shows listening
-with elapsed time, then transcription progress. Adding to a typed draft by voice goes through the
-keyboard's own voice input. Read Aloud is available in the toolbar of a settled assistant reply
+[ChatInputSurface](../../src/frontend/features/chat/components/ChatInput/ChatInputSurface.tsx)
+keeps the editor mounted and opens a separate full-screen
+[dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
+The overlay shows the draft transcript, elapsed time, cancel and finish controls. Finish is available
+only while listening. During transcription the timer stops and the finish action shows progress.
+Cancel discards the recording's contribution to the draft, including while a final result is
+pending. Adding to a typed draft by voice goes through the keyboard's own voice input.
+See [voice acceptance](../features/voice-and-background.md) for the controls and states.
+
+Read Aloud is available in the toolbar of a settled assistant reply
 with speakable text, showing preparing, active, and paused states, and turns into stop while that
 reply is active. Chat uses the same final answer body as the message renderer, after removing
 duplicate generated-image references, and uses sources recorded across the message and its

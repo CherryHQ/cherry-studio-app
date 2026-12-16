@@ -1,8 +1,8 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { Button, Dialog, Input, TextField, useToast } from '@cherrystudio/ui/shell';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useSshAuthentication } from '@/frontend/hooks/ssh';
@@ -63,18 +63,14 @@ function AuthenticationForm({ request }: { request: SshAuthenticationRequest }) 
         if (!open) respond(null);
       }}
     >
-      <ScrollView
-        className="max-h-96"
-        contentContainerClassName="gap-4"
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text selectable className="font-mono text-sm text-foreground">
+      <Dialog.Body gap="group" interactive>
+        <Typography.Compact selectable format="code">
           {request.destination}
-        </Text>
-        <Text className="text-sm text-muted-foreground">{t('ssh.auth.notice')}</Text>
-        {request.name ? <Text className="text-base text-foreground">{request.name}</Text> : null}
+        </Typography.Compact>
+        <Typography.Description>{t('ssh.auth.notice')}</Typography.Description>
+        {request.name ? <Typography.Body>{request.name}</Typography.Body> : null}
         {request.instruction ? (
-          <Text className="text-sm text-foreground">{request.instruction}</Text>
+          <Typography.Compact>{request.instruction}</Typography.Compact>
         ) : null}
         {fields.map((prompt, index) => (
           <TextField key={prompt.id} invalid={invalid}>
@@ -104,15 +100,15 @@ function AuthenticationForm({ request }: { request: SshAuthenticationRequest }) 
           </TextField>
         ))}
         {invalid ? (
-          <Text className="text-sm text-destructive">{t('ssh.error.invalidInput')}</Text>
+          <Typography.Compact tone="destructive">{t('ssh.error.invalidInput')}</Typography.Compact>
         ) : null}
-      </ScrollView>
-      <View className="gap-2 pt-4">
+      </Dialog.Body>
+      <Dialog.Actions>
         <Button onPress={() => respond(responses)}>{t('common.ok')}</Button>
         <Button variant="secondary" onPress={() => respond(null)}>
           {t('common.cancel')}
         </Button>
-      </View>
+      </Dialog.Actions>
     </Dialog>
   );
 }

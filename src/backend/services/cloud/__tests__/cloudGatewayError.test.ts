@@ -1,10 +1,17 @@
 import {
   cloudRetryDeadline,
+  cloudSessionIssue,
   decodeCloudControlPlaneError,
   readCloudGatewayCode,
 } from '../cloudGatewayError';
 
 const NOW = Date.parse('2026-01-01T00:00:00Z');
+
+test('maps a closed account to the terminal account issue', () => {
+  const code = readCloudGatewayCode({ error: { code: 'ACCOUNT_CLOSED' } });
+  expect(code).toBe('ACCOUNT_CLOSED');
+  expect(cloudSessionIssue(401, code)).toBe('account_disabled');
+});
 
 test('billing codes and safe details are decoded with header precedence for the control plane only', () => {
   const data = {

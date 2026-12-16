@@ -3,41 +3,67 @@ import * as z from 'zod';
 const uniqueIds = <T extends { id: string }>(items: T[]) =>
   new Set(items.map((item) => item.id)).size === items.length;
 
-/** Related mobile-sized questions answered together; free text is always available. */
+const bound = z.number().int().min(0).max(1_000_000);
+const QuestionControlSchema = z.union([
+  z.strictObject({ kind: z.literal('switch') }),
+  z
+    .strictObject({ kind: z.enum(['integer', 'slider']), min: bound, max: bound })
+    .refine(({ min, max }) => min < max, { message: 'Maximum must be greater than minimum.' }),
+]);
+
+/** Text is the existing durable answer channel. Keep the same canonical form on replay. */
+export function isQuestionControlValue(
+  control: z.infer<typeof QuestionControlSchema>,
+  text: string,
+) {
+  if (control.kind === 'switch') return text === 'true' || text === 'false';
+  return (
+    /^(0|[1-9]\d{0,6})$/.test(text) && Number(text) >= control.min && Number(text) <= control.max
+  );
+}
+
+/** Related mobile-sized questions answered together. */
 export const AgentUserQuestionsSchema = z.strictObject({
   questions: z
     .array(
-      z.strictObject({
-        id: z.string().trim().min(1).max(64),
-        question: z.string().trim().min(1).max(300),
-        description: z.string().max(1000).optional(),
-        textChanges: z
-          .array(
-            z.strictObject({
-              before: z.string().min(1).max(4000),
-              after: z.string().max(4000),
-              reason: z.string().min(1).max(300),
-            }),
-          )
-          .max(3)
-          .refine(
-            (changes) => new Set(changes.map(({ before }) => before)).size === changes.length,
-            {
-              message: 'Each before passage must be unique.',
-            },
-          )
-          .optional(),
-        selection: z.enum(['single', 'multiple']),
-        options: z
-          .array(
-            z.strictObject({
-              id: z.string().trim().min(1).max(64),
-              label: z.string().trim().min(1).max(100),
-            }),
-          )
-          .max(4)
-          .refine(uniqueIds, { message: 'Question option ids must be unique.' }),
-      }),
+      z
+        .strictObject({
+          id: z.string().trim().min(1).max(64),
+          question: z.string().trim().min(1).max(300),
+          description: z.string().max(1000).optional(),
+          textChanges: z
+            .array(
+              z.strictObject({
+                before: z.string().min(1).max(4000),
+                after: z.string().max(4000),
+                reason: z.string().min(1).max(300),
+              }),
+            )
+            .max(3)
+            .refine(
+              (changes) => new Set(changes.map(({ before }) => before)).size === changes.length,
+              {
+                message: 'Each before passage must be unique.',
+              },
+            )
+            .optional(),
+          control: QuestionControlSchema.optional(),
+          selection: z.enum(['single', 'multiple']),
+          options: z
+            .array(
+              z.strictObject({
+                id: z.string().trim().min(1).max(64),
+                label: z.string().trim().min(1).max(100),
+              }),
+            )
+            .max(4)
+            .refine(uniqueIds, { message: 'Question option ids must be unique.' }),
+        })
+        .refine(
+          (q) =>
+            !q.control || (q.selection === 'single' && q.options.length === 0 && !q.textChanges),
+          { message: 'A control requires single selection, no options and no change review.' },
+        ),
     )
     .min(1)
     .max(8)
@@ -70,6 +96,9 @@ export type AgentRespondQuestionInput = z.infer<typeof AgentRespondQuestionSchem
 function validateUserAnswer(question: AgentUserQuestion, answer: AgentUserAnswer): void {
   const ids = new Set(answer.selectedOptionIds);
   if (
+    (question.control &&
+      !answer.skipped &&
+      !isQuestionControlValue(question.control, answer.text)) ||
     ids.size !== answer.selectedOptionIds.length ||
     [...ids].some((id) => !question.options.some((option) => option.id === id)) ||
     (question.selection === 'single' && ids.size > 1) ||

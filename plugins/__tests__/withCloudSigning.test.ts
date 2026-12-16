@@ -2,7 +2,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Expo config plugins are CommonJS.
 const withCloudSigning = require('../withCloudSigning');
 
 const mockInfoPlist = jest.fn();

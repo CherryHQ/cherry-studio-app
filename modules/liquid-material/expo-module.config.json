@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "ios/LiquidMaterial.podspec",
+    "modules": ["LiquidMaterialModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.liquidmaterial.LiquidMaterialModule"]
+  }
+}

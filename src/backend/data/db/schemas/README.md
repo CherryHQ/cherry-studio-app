@@ -28,6 +28,10 @@ Mobile Drizzle schemas migrated from the desktop `src/main/data/db/schemas` dire
   `agent_session_message_pending_reply_idx` for unsettled linked assistants, and
   `agent_session_message_part_approval_requested_idx` for tool parts awaiting approval.
   See [Agent Persistence](../../../../../docs/references/agent/agent-persistence.md#tables).
+- Migration `0026` uses Desktop's `agent_session.owner_session_id` relationship for private
+  conversations. The Session records the original tool call ID. Deleting its parent Session
+  cascades to the private conversation and its messages.
+  See [Agent Persistence](../../../../../docs/references/agent/agent-persistence.md#agent_session).
 - Native SSH connection configuration uses a dedicated MMKV store, outside the SQLite schema.
   See [SSH connections](../../../../../docs/references/ssh.md).
 

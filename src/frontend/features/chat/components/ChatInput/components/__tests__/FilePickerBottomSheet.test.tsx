@@ -20,9 +20,23 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder-open', () => () => null);
 
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
+    FileTree: jest.requireActual('@cherrystudio/ui/components').FileTree,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       children,
       footer,
@@ -47,6 +61,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Loading: () => null,
     },
     SelectionIndicator: (props: object) => React.createElement('SelectionIndicator', props),
+    TactilePressable: jest.requireActual('react-native').Pressable,
   };
 });
 
@@ -96,8 +111,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => ({
 }));
 
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
-  FileEntrySkeleton: () => null,
-  LoadedFileEntryPreview: () => null,
+  FileEntryIcon: () => null,
 }));
 
 jest.mock('@/frontend/data', () => ({

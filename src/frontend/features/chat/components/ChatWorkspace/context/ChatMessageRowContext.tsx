@@ -15,6 +15,11 @@ import type { ConversationMessage } from '@/frontend/appShell/conversation';
  * LegendList refreshes a row only when its item or the list-wide `extraData`
  * changes, so this state reaches the row through its own keyed subscription.
  */
+export type ChatSubscriptionPrompt = Readonly<{ planName?: string; open: () => void }>;
+
+type KeyedSubscriptionPrompt = ChatSubscriptionPrompt & { messageId: string };
+type KeyedFailureModelSwitch = Readonly<{ messageId: string; open: () => void }>;
+
 export type ChatMessageRowState = Readonly<
   Pick<ConversationMessage, 'attachments' | 'tools'> & {
     /** Deferred source text cannot be translated until the full answer has arrived. */
@@ -32,6 +37,8 @@ export type ChatMessageRowState = Readonly<
     isEditQuestionUnavailable?: boolean;
     showsTimestamp: boolean;
     showsDisclaimer: boolean;
+    subscriptionPrompt?: ChatSubscriptionPrompt;
+    failureModelSwitch?: () => void;
     /** Editing highlights a question and quiets its visible original continuation. */
     editingContext?: 'question' | 'continuation';
     startsEditingContinuation?: boolean;
@@ -84,6 +91,9 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
     left.attachments === right.attachments &&
     left.messageState === right.messageState &&
     left.showsDisclaimer === right.showsDisclaimer &&
+    left.subscriptionPrompt?.planName === right.subscriptionPrompt?.planName &&
+    left.subscriptionPrompt?.open === right.subscriptionPrompt?.open &&
+    left.failureModelSwitch === right.failureModelSwitch &&
     left.showsTimestamp === right.showsTimestamp &&
     left.previousMessageId === right.previousMessageId &&
     left.nextMessageId === right.nextMessageId &&
@@ -101,6 +111,8 @@ function reconcileRows(
   breakAfterMessageId?: string,
   editingMessageId?: string,
   disclaimerMessageId?: string,
+  subscriptionPrompt?: KeyedSubscriptionPrompt,
+  failureModelSwitch?: KeyedFailureModelSwitch,
 ): ChatMessageRows {
   const next = new Map<string, ChatMessageRowState>();
   const visibleMessages = messages.filter((message) => message.display.role !== 'system');
@@ -141,6 +153,10 @@ function reconcileRows(
       attachments: message.attachments,
       messageState: message.state,
       showsDisclaimer: message.key === disclaimerMessageId,
+      subscriptionPrompt:
+        message.key === subscriptionPrompt?.messageId ? subscriptionPrompt : undefined,
+      failureModelSwitch:
+        message.key === failureModelSwitch?.messageId ? failureModelSwitch.open : undefined,
       showsTimestamp: timestampMessageIds.has(message.key),
       tools: message.tools,
       previousMessageId:
@@ -178,6 +194,8 @@ type ChatMessageRowSource = Readonly<{
     breakAfterMessageId?: string,
     editingMessageId?: string,
     disclaimerMessageId?: string,
+    subscriptionPrompt?: KeyedSubscriptionPrompt,
+    failureModelSwitch?: KeyedFailureModelSwitch,
   ) => void;
   /** Wakes only rows whose state changed since the last publish. */
   publish: () => void;
@@ -197,6 +215,8 @@ function createChatMessageRowSource(): ChatMessageRowSource {
       breakAfterMessageId,
       editingMessageId,
       disclaimerMessageId,
+      subscriptionPrompt,
+      failureModelSwitch,
     ) => {
       rows = reconcileRows(
         rows,
@@ -206,6 +226,8 @@ function createChatMessageRowSource(): ChatMessageRowSource {
         breakAfterMessageId,
         editingMessageId,
         disclaimerMessageId,
+        subscriptionPrompt,
+        failureModelSwitch,
       );
     },
     publish: () => {
@@ -242,12 +264,16 @@ export function ChatMessageRowProvider({
   breakAfterMessageId,
   editingMessageId,
   disclaimerMessageId,
+  subscriptionPrompt,
+  failureModelSwitch,
 }: PropsWithChildren<{
   messages: readonly ConversationMessage[];
   timestampMessageIds: ReadonlySet<string>;
   breakAfterMessageId?: string;
   editingMessageId?: string;
   disclaimerMessageId?: string;
+  subscriptionPrompt?: KeyedSubscriptionPrompt;
+  failureModelSwitch?: KeyedFailureModelSwitch;
 }>) {
   const [source] = useState(createChatMessageRowSource);
   const actionPolicy = use(ChatMessageRowActionPolicy);
@@ -260,6 +286,8 @@ export function ChatMessageRowProvider({
     breakAfterMessageId,
     editingMessageId,
     disclaimerMessageId,
+    subscriptionPrompt,
+    failureModelSwitch,
   );
   // The policy also changes when observation fails while a history page keeps its messages.
   useLayoutEffect(() => {
@@ -269,8 +297,10 @@ export function ChatMessageRowProvider({
     breakAfterMessageId,
     disclaimerMessageId,
     editingMessageId,
+    failureModelSwitch,
     messages,
     source,
+    subscriptionPrompt,
     timestampMessageIds,
   ]);
 

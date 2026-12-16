@@ -26,8 +26,13 @@ export function useOverlayNavigation() {
 }
 
 /** No dismiss action means a decision must be completed before navigation can take over. */
-export function useNavigationOverlay(active: boolean, dismiss?: () => void) {
+export function useNavigationOverlay(active: boolean, dismiss?: () => void, isOpen?: boolean) {
   const controller = use(OverlayNavigationContext);
+  // Keep the registration through exit, but replace it if a new presentation interrupts exit.
+  const [presentation, setPresentation] = useState({ isOpen, generation: 0 });
+  if (presentation.isOpen !== isOpen) {
+    setPresentation({ isOpen, generation: presentation.generation + (isOpen ? 1 : 0) });
+  }
   const dismissRef = useRef(dismiss);
   useLayoutEffect(() => {
     dismissRef.current = dismiss;
@@ -36,5 +41,5 @@ export function useNavigationOverlay(active: boolean, dismiss?: () => void) {
   useLayoutEffect(() => {
     if (!active || !controller) return;
     return controller.register(canDismiss ? () => dismissRef.current?.() : undefined);
-  }, [active, canDismiss, controller]);
+  }, [active, canDismiss, controller, presentation.generation]);
 }

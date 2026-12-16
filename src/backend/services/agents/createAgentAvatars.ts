@@ -9,6 +9,7 @@ import { replaceAgentAvatar, resolveAgentAvatarUri } from './agentAvatarStorage'
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
 
 export type AgentAvatars = {
+  resolveUri(avatar: null | string): Promise<null | string>;
   setAvatar(
     id: string,
     input: SetAgentAvatarDto,
@@ -33,12 +34,15 @@ export function createAgentAvatars(dependencies: {
   images: UserContentImageStorage;
 }): AgentAvatars {
   const { agents, images } = dependencies;
+  const resolveUri = async (avatar: null | string): Promise<null | string> =>
+    (await resolveAgentAvatarUri(images, avatar)) ?? null;
   const withUri = async (agent: Agent): Promise<Agent> => ({
     ...agent,
-    avatarUri: (await resolveAgentAvatarUri(images, agent.avatar)) ?? null,
+    avatarUri: await resolveUri(agent.avatar),
   });
 
   return {
+    resolveUri,
     async setAvatar(id, input, options = {}) {
       // Read first: a missing agent fails before anything reaches disk, and the
       // replace needs to know which file it supersedes.

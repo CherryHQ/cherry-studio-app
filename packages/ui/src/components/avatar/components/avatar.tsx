@@ -46,7 +46,7 @@ function AvatarRoot({
   });
 
   return (
-    <AvatarContext value={{ borderRadius, size }}>
+    <AvatarContext value={{ borderRadius, shape, size }}>
       <View
         {...props}
         className={cn('relative shrink-0', className)}

@@ -183,6 +183,20 @@
       "when": 1796806961086,
       "tag": "0025_agent_default_workspace_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797240744639,
+      "tag": "0026_session_delegations",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797314580702,
+      "tag": "0027_agent_session_trash",
+      "breakpoints": true
     }
   ]
 }

@@ -108,12 +108,12 @@ const matrix: MatrixSample[] = [
       },
       medium: {
         'thinking.type': 'enabled',
-        'thinking.budgetTokens': 8191,
+        'thinking.budgetTokens': 7168,
         sendReasoning: true,
       },
       high: {
         'thinking.type': 'enabled',
-        'thinking.budgetTokens': 8191,
+        'thinking.budgetTokens': 7168,
         sendReasoning: true,
       },
     },

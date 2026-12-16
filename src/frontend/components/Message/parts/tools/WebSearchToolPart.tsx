@@ -1,7 +1,6 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -103,9 +102,7 @@ export function WebSearchToolContent({
   return error !== undefined ? (
     <MessageDetailText tone="danger" title={t('chat.tool.error')} value={error} />
   ) : results.length === 0 ? (
-    <Text className="text-muted-foreground text-sm" selectable>
-      {emptyText}
-    </Text>
+    <Typography.Description selectable>{emptyText}</Typography.Description>
   ) : (
     results.map((result) => <WebSourceCard key={`${result.id}-${result.url}`} source={result} />)
   );

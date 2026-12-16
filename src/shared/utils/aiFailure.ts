@@ -38,6 +38,7 @@ const KNOWN_FINISH_REASONS = new Set([
   'FINISH_REASON_UNSPECIFIED',
   'STOP',
   'MAX_TOKENS',
+  'CONTINUATION',
   'SAFETY',
   'RECITATION',
   'LANGUAGE',
@@ -181,6 +182,39 @@ export function isOversizedAiAttachment({
 }: Pick<AiFailureFacts, 'code' | 'message' | 'responseBody'>): boolean {
   const text = `${code ?? ''}\n${message}\n${responseBody ?? ''}`;
   return ATTACHMENT_LIMIT_CODE.test(text) || ATTACHMENT_LIMIT_MESSAGE.test(text);
+}
+
+/** Select the existing provider rejection copy for otherwise unclassified snapshots. */
+export function isAiProviderRequestRejected({
+  reasonCode,
+  source,
+  context,
+  code,
+}: {
+  reasonCode?: unknown;
+  source?: unknown;
+  context?: unknown;
+  code?: string;
+}): boolean {
+  if (
+    reasonCode !== 'unknown' ||
+    !source ||
+    typeof source !== 'object' ||
+    !('layer' in source) ||
+    source.layer !== 'provider'
+  )
+    return false;
+  const sourceCode =
+    'code' in source && typeof source.code === 'string' ? source.code.toLowerCase() : undefined;
+  const statusCode =
+    context && typeof context === 'object' && 'statusCode' in context
+      ? context.statusCode
+      : undefined;
+  return (
+    (sourceCode ?? code?.toLowerCase()) === 'upstream_bad_request' ||
+    statusCode === 400 ||
+    (statusCode === undefined && sourceCode === 'invalid_request_error')
+  );
 }
 
 /**

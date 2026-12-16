@@ -66,24 +66,21 @@ jest.mock('@/shared/data/managedPolicy', () => ({
   }),
 }));
 
-jest.mock('../ChatComposerClearance', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  return {
-    ChatComposerClearance: ({ children }: { children: ReactNode }) =>
-      createElement(
-        'mock-clearance' as unknown as ComponentType<{ children?: ReactNode }>,
-        null,
-        children,
-      ),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Composer: {
+      Clearance: ({ children }: { children: ReactNode }) =>
+        createElement(
+          'mock-clearance' as unknown as ComponentType<{ children?: ReactNode }>,
+          null,
+          children,
+        ),
+    },
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: ({
       children,
@@ -222,7 +219,7 @@ describe('ChatDraftState', () => {
     expect(fullText).not.toContain('Add a provider or sync from desktop to start chatting');
 
     const addButton = renderer!.root.findByProps({ testID: 'chat-draft-add-provider' });
-    expect(addButton.props.variant).toBe('tonal');
+    expect(addButton.props.variant).toBe('secondary');
     expect(addButton.props.shape).toBe('pill');
     expect(addButton.props.size).toBe('sm');
     expect(collectText(addButton)).toBe('Add provider');
@@ -230,7 +227,7 @@ describe('ChatDraftState', () => {
     expect(mockOpenProviderSetup).toHaveBeenCalledTimes(1);
 
     const syncButton = renderer!.root.findByProps({ testID: 'chat-draft-desktop-sync' });
-    expect(syncButton.props.variant).toBe('tonal');
+    expect(syncButton.props.variant).toBe('secondary');
     expect(syncButton.props.shape).toBe('pill');
     expect(syncButton.props.size).toBe('sm');
     expect(collectText(syncButton)).toBe('Sync from desktop');

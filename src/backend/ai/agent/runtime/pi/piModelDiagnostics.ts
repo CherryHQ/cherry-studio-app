@@ -3,6 +3,7 @@ import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 
+import type { PiCompactionDecision } from '@/backend/utils/diagnosticTrace';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -12,8 +13,9 @@ import {
 } from '@/shared/utils/providerDiagnostics';
 
 import { traceErrorAttributes, type TraceAttributes } from '../../../observability';
+import type { PiOverflowCompactionPlan } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
-import type { PiModelResolution } from './piModelTypes';
+import type { PiModelResolution, PiOutputPolicy } from './piModelTypes';
 
 export type PiModelFailureStage = 'configuration' | 'model_resolution' | 'stream';
 
@@ -55,19 +57,68 @@ export function piModelTerminalErrorAttributes(message: AssistantMessage): Trace
   };
 }
 
+export function piCompactionDecisionAttributes(plan: PiOverflowCompactionPlan): TraceAttributes {
+  const keepRecentBytes = plan ? plan.keepRecentBytes : undefined;
+  let decision: PiCompactionDecision = 'delegate';
+  if (plan === false) decision = 'attachment_too_large';
+  else if (plan) decision = keepRecentBytes === undefined ? 'context_length' : 'payload_too_large';
+  return {
+    'pi.compaction.decision': decision,
+    'pi.compaction.keep_recent_bytes': keepRecentBytes,
+  };
+}
+
 /** Reuse Pi's context estimate; it is not the provider's measured input token count. */
 export function piModelRequestAttributes(
-  { model, maxInputTokens }: Pick<PiModelResolution, 'model' | 'maxInputTokens'>,
+  {
+    model,
+    maxInputTokens,
+    configuredContextWindow,
+    contextWindowSource,
+    configuredMaxOutputTokens,
+    maxOutputTokensSource,
+  }: Pick<
+    PiModelResolution,
+    | 'model'
+    | 'maxInputTokens'
+    | 'configuredContextWindow'
+    | 'contextWindowSource'
+    | 'configuredMaxOutputTokens'
+    | 'maxOutputTokensSource'
+  >,
   context: TranscriptContext,
-  maxTokens: number,
+  outputPolicyOrMaxTokens: PiOutputPolicy | number,
 ): TraceAttributes {
   try {
     const estimate = estimateContextTokens(context);
+    const policy: PiOutputPolicy =
+      typeof outputPolicyOrMaxTokens === 'number'
+        ? { mode: 'limit', maxTokens: outputPolicyOrMaxTokens, source: 'request' }
+        : outputPolicyOrMaxTokens;
+    const resolvedContextWindowSource =
+      contextWindowSource ?? (configuredContextWindow !== undefined ? 'catalog' : undefined);
+    const resolvedMaxOutputSource =
+      maxOutputTokensSource ?? (configuredMaxOutputTokens !== undefined ? 'catalog' : undefined);
+    const reportedMaxOutputTokens =
+      maxOutputTokensSource === 'unknown'
+        ? undefined
+        : (configuredMaxOutputTokens ?? model.maxTokens);
+    const reportedContextWindow =
+      contextWindowSource === 'unknown'
+        ? undefined
+        : (configuredContextWindow ?? model.contextWindow);
     return {
-      'gen_ai.model.context_window': model.contextWindow,
+      'gen_ai.model.context_window': reportedContextWindow,
+      ...(resolvedContextWindowSource !== undefined
+        ? { 'gen_ai.model.context_window_source': resolvedContextWindowSource }
+        : {}),
       'gen_ai.model.max_input_tokens': maxInputTokens,
-      'gen_ai.model.max_output_tokens': model.maxTokens,
-      'gen_ai.request.output_budget_tokens': maxTokens,
+      'gen_ai.model.max_output_tokens': reportedMaxOutputTokens,
+      ...(resolvedMaxOutputSource !== undefined
+        ? { 'gen_ai.model.max_output_tokens_source': resolvedMaxOutputSource }
+        : {}),
+      'gen_ai.request.output_budget_tokens': policy.mode === 'limit' ? policy.maxTokens : undefined,
+      'gen_ai.request.output_budget_source': policy.mode === 'limit' ? policy.source : 'omitted',
       'gen_ai.request.estimated_input_tokens': estimate.tokens,
       'gen_ai.request.estimate_source':
         estimate.lastUsageIndex === null ? 'pi_estimate' : 'pi_usage_and_estimate',
@@ -81,7 +132,11 @@ export function piModelRequestAttributes(
 }
 
 /** Project bounded protocol facts after application payload transforms. */
-export function piModelPayloadAttributes(payload: unknown, api: Api): TraceAttributes {
+export function piModelPayloadAttributes(
+  payload: unknown,
+  api: Api,
+  options?: { outputContextClamped?: boolean },
+): TraceAttributes {
   if (!payload || typeof payload !== 'object') return {};
   const body = payload as Record<string, unknown>;
   const isResponses =
@@ -114,5 +169,8 @@ export function piModelPayloadAttributes(payload: unknown, api: Api): TraceAttri
       ? summarizeResponsesRequestParameters(body)
       : { 'gen_ai.request.max_tokens': typeof limit === 'number' ? limit : undefined }),
     'gen_ai.request.max_tokens_field': limit === undefined ? 'omitted' : field,
+    ...(options?.outputContextClamped !== undefined
+      ? { 'gen_ai.request.output_context_clamped': options.outputContextClamped }
+      : {}),
   };
 }

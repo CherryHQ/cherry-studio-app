@@ -11,6 +11,9 @@ const mockWithTiming = jest.fn(
 );
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 
+jest.mock('../../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion.value,
+}));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
 
@@ -20,7 +23,7 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => 'bezier' },
     cancelAnimation: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
-    useReducedMotion: () => mockReducedMotion.value,
+    ReduceMotion: { Never: 'never' },
     useSharedValue: (initial: unknown) =>
       jest.requireActual('react').useRef({
         get() {
@@ -175,10 +178,11 @@ describe('Composer.Collapsible', () => {
     act(() => measured!.props.onLayout({ nativeEvent: { layout: { height: 48 } } }));
 
     const { settle } = easing;
-    const heightTiming = { duration: duration.base, easing: settle };
+    const heightTiming = { duration: duration.base, easing: settle, reduceMotion: 'never' };
     expect(mockWithTiming).toHaveBeenNthCalledWith(1, 1, {
       duration: duration.fast - 40,
       easing: settle,
+      reduceMotion: 'never',
     });
     expect(mockWithDelay).toHaveBeenCalledWith(50, 1);
     expect(mockWithTiming).toHaveBeenNthCalledWith(2, 48, heightTiming, expect.any(Function));
@@ -192,6 +196,7 @@ describe('Composer.Collapsible', () => {
     expect(mockWithTiming).toHaveBeenNthCalledWith(4, 0, {
       duration: duration.instant,
       easing: settle,
+      reduceMotion: 'never',
     });
     expect(mockWithTiming).toHaveBeenNthCalledWith(5, 0, heightTiming, expect.any(Function));
 
@@ -296,7 +301,7 @@ describe('Composer.Collapsible', () => {
 
     // Collapsing starts smoothly from the latest measured height and stays in normal flow until settled.
     const { settle } = easing;
-    const heightTiming = { duration: duration.base, easing: settle };
+    const heightTiming = { duration: duration.base, easing: settle, reduceMotion: 'never' };
     act(() => {
       tree.update(
         <ComposerCollapsible
@@ -408,11 +413,12 @@ describe('Composer.Collapsible', () => {
     expect(mockWithTiming).toHaveBeenNthCalledWith(1, 0, {
       duration: duration.instant,
       easing: easing.settle,
+      reduceMotion: 'never',
     });
     expect(mockWithTiming).toHaveBeenNthCalledWith(
       2,
       0,
-      { duration: duration.base, easing: easing.settle },
+      { duration: duration.base, easing: easing.settle, reduceMotion: 'never' },
       expect.any(Function),
     );
     const finishClose = mockWithTiming.mock.calls.at(-1)?.[2];

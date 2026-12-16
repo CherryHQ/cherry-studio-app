@@ -1,4 +1,4 @@
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 
 import { RuntimeCorruptLaneError, type RuntimeDurableTurn } from '../../runtime';
 import { DurableTurnMetadataSchema, projectDurableHostTurn } from '../durableHostProjection';
@@ -88,11 +88,24 @@ describe('durable message timing', () => {
     },
   );
 
-  test('a turn always states whether it is retrying', () => {
+  test('projects the scheduled retry deadline and clears it when the retry is in flight', () => {
+    const retryAt = Date.parse('2026-12-11T12:00:00.000Z');
+    expect(
+      projectDurableHostTurn(turn({ status: 'running', isRetrying: true, retryAt })).turn,
+    ).toMatchObject({ status: 'running', isRetrying: true, retryAt: '2026-12-11T12:00:00.000Z' });
     expect(
       projectDurableHostTurn(turn({ status: 'running', isRetrying: true })).turn,
-    ).toMatchObject({ status: 'running', isRetrying: true });
-    expect(projectDurableHostTurn(turn({ status: 'running' })).turn.isRetrying).toBe(false);
+    ).toMatchObject({ isRetrying: true, retryAt: null });
+    expect(projectDurableHostTurn(turn({ status: 'running', retryAt })).turn).toMatchObject({
+      isRetrying: false,
+      retryAt: null,
+    });
+  });
+
+  test.each([NaN, Infinity])('clears a non-finite retry deadline (%s)', (retryAt) => {
+    expect(
+      projectDurableHostTurn(turn({ status: 'running', isRetrying: true, retryAt })).turn.retryAt,
+    ).toBeNull();
   });
 
   test('a parked turn stays running and explicitly clears its pause when resumed', () => {
@@ -286,6 +299,25 @@ test('validates mutable runtime parts and turn metadata at the projection bounda
       projectDurableHostTurn(invalid);
     } catch (error) {
       expect((error as Error).cause).toBeInstanceOf(ZodError);
+      expect((error as RuntimeCorruptLaneError).schemaIssue).toMatch(/^[a-zA-Z0-9_.:|-]+$/);
     }
   }
+});
+
+test('summarizes Zod schema paths on RuntimeCorruptLaneError while masking opaque container keys', () => {
+  const schema = z.object({
+    toolRef: z.object({ name: z.string().min(1) }),
+    input: z.object({ secretUserKey: z.number() }),
+  });
+  const parsed = schema.safeParse({
+    toolRef: { name: '' },
+    input: { secretUserKey: 'private user text' },
+  });
+  expect(parsed.success).toBe(false);
+  if (parsed.success) throw new Error('Expected schema validation to fail.');
+
+  const corrupt = new RuntimeCorruptLaneError('Durable turn metadata failed schema validation.', {
+    cause: parsed.error,
+  });
+  expect(corrupt.schemaIssue).toBe('toolRef.name:too_small|input._:invalid_type');
 });

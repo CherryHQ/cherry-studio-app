@@ -13,7 +13,6 @@ jest.mock('expo/config-plugins', () => ({
   },
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Expo config plugins are CommonJS.
 const withAlipayQueries = require('../withAlipayQueries') as (config: NativeConfig) => NativeConfig;
 
 const alipayIntent = {

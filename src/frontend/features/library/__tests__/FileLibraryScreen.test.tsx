@@ -8,6 +8,9 @@ import { FileLibraryScreen } from '../FileLibraryScreen';
 const mockUseFocusedBackPress = jest.fn();
 const mockUseLocalEdgeBack = jest.fn();
 const mockExitEditing = jest.fn();
+const mockOpenLibraryFile = jest.fn();
+const mockOpenLibrarySearch = jest.fn();
+const mockUseFileLibrarySearch = jest.fn((..._args: unknown[]) => mockOpenLibrarySearch);
 let mockIsEditing = false;
 const mockFolders: FileFolder[] = [
   {
@@ -44,6 +47,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
 
+jest.mock('@test/cherry-ui/chip', () => jest.requireActual('@test/cherry-ui').forward('Chip'));
+
+jest.mock('@test/cherry-ui/menu', () => ({}));
+jest.mock('@test/cherry-ui/button', () => ({}));
+jest.mock('@test/cherry-ui/file-placeholder', () => ({}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Chip = Object.assign(() => null, {
@@ -52,6 +60,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       createElement('ChipSelectable', props, props.children),
   });
   return {
+    FileCollection: jest.requireActual('@cherrystudio/ui/components').FileCollection,
+
     Chip,
     ContentState: { Error: () => null },
     Tabs: (props: object) => createElement('Tabs', props),
@@ -66,7 +76,6 @@ jest.mock('@/frontend/appShell/header', () => {
 });
 
 jest.mock('@/frontend/appShell/navigation', () => ({
-  resolveHeaderContentInset: (height: number) => height,
   useFocusedBackPress: (...args: unknown[]) => mockUseFocusedBackPress(...args),
 }));
 
@@ -125,6 +134,14 @@ jest.mock('../hooks/useFileLibraryItemActions', () => ({
     move: jest.fn(),
     moving: null,
   }),
+}));
+
+jest.mock('../hooks/useOpenLibraryFile', () => ({
+  useOpenLibraryFile: () => mockOpenLibraryFile,
+}));
+
+jest.mock('../hooks/useFileLibrarySearch', () => ({
+  useFileLibrarySearch: (...args: unknown[]) => mockUseFileLibrarySearch(...args),
 }));
 
 describe('FileLibraryScreen', () => {
@@ -197,5 +214,25 @@ describe('FileLibraryScreen', () => {
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('library.title');
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
     expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
+  });
+
+  it('shares one file opener across the library list and full-library search action', () => {
+    act(() => {
+      renderer = create(<FileLibraryScreen />);
+    });
+
+    const rightActions = renderer!.root.findByType('RouteHeader' as never).props.rightActions as {
+      key: string;
+      onPress?: () => void;
+    }[];
+    const searchAction = rightActions.find((action) => action.key === 'library-search');
+    expect(searchAction).toBeDefined();
+    expect(mockUseFileLibrarySearch).toHaveBeenLastCalledWith(expect.any(Map), mockOpenLibraryFile);
+    expect(renderer!.root.findByType('FileLibraryList' as never).props.openLibraryFile).toBe(
+      mockOpenLibraryFile,
+    );
+
+    act(() => searchAction?.onPress?.());
+    expect(mockOpenLibrarySearch).toHaveBeenCalledTimes(1);
   });
 });

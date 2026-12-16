@@ -6,6 +6,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -28,10 +29,19 @@ import { requireCliPath, requireSafeId, validateCliPath } from './cliInput';
 import { verifyAppStoreCredentials } from './release/appStoreDirect';
 import {
   detectCcacheBinary,
-  resolveAdaptiveCcacheEnv,
+  detectXcodeVersion,
+  resolveAndroidNdkCcacheEnv,
+  resolveCanonicalWorkdirPaths,
   resolveEagerBundleDisableValue,
+  resolveExpoDoctorDisableValue,
+  resolveIosCompilerCachePlan,
+  type XcodeVersionInfo,
 } from './release/buildCacheEnv';
-import { createEasStageTimingTracker } from './release/easLogTimings';
+import {
+  createEasStageTimingTracker,
+  readXcodeCompilationCacheMetrics,
+  type XcodeCompilationCacheMetrics,
+} from './release/easLogTimings';
 import { verifyGooglePlayCredentials } from './release/googlePlayDirect';
 import {
   formatDuration,
@@ -39,6 +49,13 @@ import {
   preserveAndParseGradleProfile,
   type GradleProfileSummary,
 } from './release/gradleProfile';
+import {
+  inspectDsymSlice,
+  pairKey,
+  REQUIRED_IDENTIFIERS,
+  resolveSentryCli,
+  type UuidArch,
+} from './release/iosSymbolShared';
 import {
   SHA_RE,
   TAG_RE,
@@ -168,6 +185,7 @@ export type RunLocalCommand = (
     env?: NodeJS.ProcessEnv;
     input?: string | Buffer;
     streamOutput?: boolean;
+    timeoutMs?: number;
     logPrefix?: string;
     secrets?: Iterable<string>;
     onLine?: (line: string) => void;
@@ -235,6 +253,7 @@ export const defaultRunLocalCommand: RunLocalCommand = async (command, args, opt
     const child = spawn(command, args, {
       cwd: options?.cwd,
       env: options?.env ?? process.env,
+      timeout: options?.timeoutMs,
       stdio,
     });
 
@@ -520,6 +539,7 @@ export interface InspectedArtifact {
   signingCertificateSha256: string | null;
   symbolVerification?: unknown;
   iosSymbolsStagedDir?: string;
+  offlineIosSymbols?: OfflineIosSymbol[];
   symbolUploadPending?: boolean;
 }
 
@@ -664,6 +684,160 @@ async function inspectAab({
   };
 }
 
+interface OfflineIosSymbol extends UuidArch {
+  identifier: string;
+  sourceLineBytes: number;
+}
+
+interface IosInspectionOptions {
+  inspectDsym?: typeof inspectDsymSlice;
+  resolveSentryCliBin?: () => string;
+}
+
+async function readRequiredIosImages(
+  root: string,
+  source: 'IPA' | 'archive',
+  run: RunLocalCommand,
+  env: NodeJS.ProcessEnv,
+  secrets: string[],
+) {
+  const images = new Map<string, UuidArch[]>();
+  for (const entry of readdirSync(root, { withFileTypes: true, recursive: true })) {
+    if (!entry.isDirectory() || !/\.(app|appex)$/.test(entry.name)) continue;
+    const dir = join(entry.parentPath, entry.name);
+    if (!existsSync(join(dir, 'Info.plist'))) continue;
+    const plist = await runChecked(
+      run,
+      'plutil',
+      ['-convert', 'json', '-o', '-', join(dir, 'Info.plist')],
+      { env, secrets },
+    );
+    const { CFBundleIdentifier: identifier, CFBundleExecutable: executable } = JSON.parse(
+      plist.stdout,
+    );
+    if (!REQUIRED_IDENTIFIERS.includes(identifier)) continue;
+    if (images.has(identifier)) throw new Error(`Duplicate ${source} bundle ${identifier}.`);
+    if (
+      typeof executable !== 'string' ||
+      !executable.trim() ||
+      basename(executable) !== executable ||
+      executable === '.' ||
+      executable === '..' ||
+      !lstatSync(join(dir, executable), { throwIfNoEntry: false })?.isFile()
+    ) {
+      throw new Error(`Invalid CFBundleExecutable in ${source} bundle ${identifier}.`);
+    }
+    let slices: UuidArch[];
+    try {
+      slices = readMachOSlices(readFileSync(join(dir, executable)));
+    } catch (cause) {
+      throw new Error(`Cannot read Mach-O UUIDs for ${source} bundle ${identifier}.`, { cause });
+    }
+    if (!slices.length || new Set(slices.map((slice) => slice.arch)).size !== slices.length) {
+      throw new Error(`Invalid Mach-O slices for ${source} bundle ${identifier}.`);
+    }
+    images.set(identifier, slices);
+  }
+  for (const identifier of REQUIRED_IDENTIFIERS) {
+    if (!images.has(identifier)) throw new Error(`Missing ${source} bundle ${identifier}.`);
+  }
+  return images;
+}
+
+async function verifyOfflineIosSymbols({
+  artifactPath,
+  archiveDir,
+  run,
+  env,
+  secrets,
+  inspectDsym = inspectDsymSlice,
+  resolveSentryCliBin = resolveSentryCli,
+}: IosInspectionOptions & {
+  artifactPath: string;
+  archiveDir: string;
+  run: RunLocalCommand;
+  env: NodeJS.ProcessEnv;
+  secrets: string[];
+}): Promise<OfflineIosSymbol[]> {
+  const scratch = mkdtempSync(join(tmpdir(), 'cherry-offline-symbols-'));
+  try {
+    const ipa = join(scratch, 'ipa');
+    await runChecked(run, 'ditto', ['-x', '-k', artifactPath, ipa], { env, secrets });
+    const exported = await readRequiredIosImages(join(ipa, 'Payload'), 'IPA', run, env, secrets);
+    const archived = await readRequiredIosImages(
+      join(archiveDir, 'Products', 'Applications'),
+      'archive',
+      run,
+      env,
+      secrets,
+    );
+    const required = new Map<string, string>();
+    for (const [identifier, slices] of exported) {
+      const archiveKeys = new Set(archived.get(identifier)!.map(pairKey));
+      if (
+        slices.length !== archiveKeys.size ||
+        slices.some((pair) => !archiveKeys.has(pairKey(pair)))
+      ) {
+        throw new Error(`IPA/archive Mach-O UUID or architecture mismatch for ${identifier}.`);
+      }
+      for (const pair of slices) {
+        const key = pairKey(pair);
+        if (required.has(key)) throw new Error(`Ambiguous Mach-O UUID ${key} for ${identifier}.`);
+        required.set(key, identifier);
+      }
+    }
+
+    const cli = resolveSentryCliBin();
+    const evidence = new Map<string, OfflineIosSymbol>();
+    const dsyms = join(archiveDir, 'dSYMs');
+    if (!existsSync(dsyms) || !statSync(dsyms).isDirectory()) {
+      throw new Error(`Missing Xcode archive dSYMs directory at ${dsyms}`);
+    }
+    for (const entry of readdirSync(dsyms, { withFileTypes: true, recursive: true })) {
+      if (!entry.isFile() || !entry.parentPath.endsWith('.dSYM/Contents/Resources/DWARF')) continue;
+      const path = join(entry.parentPath, entry.name);
+      let slices: UuidArch[];
+      try {
+        slices = readMachOSlices(readFileSync(path));
+      } catch {
+        // Vendor files may be unreadable. Only confirmed UUIDs can satisfy required coverage.
+        continue;
+      }
+      for (const pair of slices) {
+        const key = pairKey(pair);
+        const identifier = required.get(key);
+        if (!identifier) continue;
+        let object = path;
+        if (slices.length > 1) {
+          object = join(scratch, `thin-${pair.uuid}-${pair.arch}`);
+          await runChecked(run, 'xcrun', ['lipo', path, '-thin', pair.arch, '-output', object], {
+            env,
+            secrets,
+          });
+        }
+        const { features, sourceLineBytes } = await inspectDsym(run, cli, object, pair);
+        if (
+          !features.includes('debug') ||
+          !Number.isSafeInteger(sourceLineBytes) ||
+          sourceLineBytes <= 0
+        ) {
+          throw new Error(
+            `Missing dSYM debug info or positive sourceLineBytes for ${identifier} (${key}).`,
+          );
+        }
+        evidence.set(key, { identifier, ...pair, sourceLineBytes });
+      }
+    }
+    for (const [key, identifier] of required) {
+      if (!evidence.has(key))
+        throw new Error(`Missing matching .dSYM DWARF UUID slice for ${identifier} (${key}).`);
+    }
+    return [...evidence.values()];
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 async function inspectIpa({
   artifactPath,
   workdir,
@@ -674,8 +848,10 @@ async function inspectIpa({
   run,
   secrets,
   verifySymbols,
+  inspectDsym,
+  resolveSentryCliBin,
   skipSentryUpload = false,
-}: {
+}: IosInspectionOptions & {
   artifactPath: string;
   workdir: string;
   stagingDir: string;
@@ -741,88 +917,16 @@ async function inspectIpa({
   }
 
   if (skipSentryUpload) {
-    const archiveDir = join(workdir, 'build', 'ios', 'build', 'CherryStudio.xcarchive');
-    const appsDir = join(archiveDir, 'Products', 'Applications');
-    if (!existsSync(appsDir) || !statSync(appsDir).isDirectory()) {
-      throw new Error(`Missing Xcode archive Applications directory at ${appsDir}`);
-    }
-    const appBundles = readdirSync(appsDir, { withFileTypes: true }).filter(
-      (entry) => entry.isDirectory() && entry.name.endsWith('.app'),
-    );
-    let mainAppSlices: Array<{ uuid: string; arch: string }> | null = null;
-    for (const appBundle of appBundles) {
-      const appPath = join(appsDir, appBundle.name);
-      const appPlistPath = join(appPath, 'Info.plist');
-      if (!existsSync(appPlistPath)) continue;
-      const appPlistJson = await runChecked(
-        run,
-        'plutil',
-        ['-convert', 'json', '-o', '-', appPlistPath],
-        { env, secrets },
-      );
-      const appPlist = JSON.parse(appPlistJson.stdout) as {
-        CFBundleIdentifier?: string;
-        CFBundleExecutable?: string;
-      };
-      if (appPlist.CFBundleIdentifier !== expectedBundleId) continue;
-      const executableName = appPlist.CFBundleExecutable?.trim();
-      if (
-        !executableName ||
-        basename(executableName) !== executableName ||
-        executableName === '.' ||
-        executableName === '..'
-      ) {
-        throw new Error(`Invalid CFBundleExecutable in archived app Info.plist: ${appPlistPath}`);
-      }
-      const executablePath = join(appPath, executableName);
-      if (!existsSync(executablePath) || !statSync(executablePath).isFile()) {
-        throw new Error(`Missing archived main app executable at ${executablePath}`);
-      }
-      mainAppSlices = readMachOSlices(readFileSync(executablePath));
-      break;
-    }
-    if (!mainAppSlices || mainAppSlices.length === 0) {
-      throw new Error(
-        `Could not locate archived app bundle (${expectedBundleId}) with Mach-O UUID slices in ${appsDir}`,
-      );
-    }
-
-    const archiveDsymsDir = join(archiveDir, 'dSYMs');
-    if (!existsSync(archiveDsymsDir) || !statSync(archiveDsymsDir).isDirectory()) {
-      throw new Error(`Missing Xcode archive dSYMs directory at ${archiveDsymsDir}`);
-    }
-    const dsymBundles = readdirSync(archiveDsymsDir, { withFileTypes: true }).filter(
-      (entry) => entry.isDirectory() && entry.name.endsWith('.dSYM'),
-    );
-    const dsymSliceKeys = new Set<string>();
-    for (const bundle of dsymBundles) {
-      const dwarfDir = join(archiveDsymsDir, bundle.name, 'Contents', 'Resources', 'DWARF');
-      if (!existsSync(dwarfDir) || !statSync(dwarfDir).isDirectory()) continue;
-      for (const dwarfEntry of readdirSync(dwarfDir, { withFileTypes: true })) {
-        if (!dwarfEntry.isFile()) continue;
-        const dwarfPath = join(dwarfDir, dwarfEntry.name);
-        if (statSync(dwarfPath).size === 0) continue;
-        try {
-          for (const slice of readMachOSlices(readFileSync(dwarfPath))) {
-            dsymSliceKeys.add(`${slice.uuid.toLowerCase()}/${slice.arch.toLowerCase()}`);
-          }
-        } catch {
-          // Ignore non-Mach-O or uninspectable vendor entries; required main-app slices are enforced below.
-        }
-      }
-    }
-    const missingSlices = mainAppSlices
-      .map((slice) => `${slice.uuid.toLowerCase()}/${slice.arch.toLowerCase()}`)
-      .filter((key) => !dsymSliceKeys.has(key));
-    if (missingSlices.length > 0) {
-      throw new Error(
-        `Missing matching .dSYM DWARF UUID slice(s) for ${expectedBundleId} in ${archiveDsymsDir}: ${missingSlices.join(', ')}`,
-      );
-    }
-    return {
-      nativeBuildVersion: buildNumber,
-      signingCertificateSha256: null,
-    };
+    const offlineIosSymbols = await verifyOfflineIosSymbols({
+      artifactPath,
+      archiveDir: join(workdir, 'build', 'ios', 'build', 'CherryStudio.xcarchive'),
+      run,
+      env,
+      secrets,
+      inspectDsym,
+      resolveSentryCliBin,
+    });
+    return { nativeBuildVersion: buildNumber, signingCertificateSha256: null, offlineIosSymbols };
   }
 
   const sourceSymbolsDir = join(workdir, 'build', 'ios', 'build', 'ios-symbols');
@@ -1158,7 +1262,11 @@ async function cloneIsolatedProjectDir({
   }
 }
 
-export interface RunLocalReleaseBuildOptions {
+interface ReleaseBuildTools extends IosInspectionOptions {
+  detectXcodeVersion?: (env: NodeJS.ProcessEnv) => XcodeVersionInfo | null;
+}
+
+export interface RunLocalReleaseBuildOptions extends ReleaseBuildTools {
   target: ReleaseTargetId;
   tag: string;
   commitSha: string;
@@ -1195,7 +1303,33 @@ export class PendingRecoveryError extends Error {
   }
 }
 
-export interface BuildTargetTimings {
+interface BuildCacheTimings extends Partial<XcodeCompilationCacheMetrics> {
+  ccacheEnabled?: boolean;
+  nativeCompilerCache?: 'xcode-cas' | 'ccache' | 'android-ndk-ccache' | 'off';
+  cacheSelectionReason?: string;
+  xcodeVersion?: string;
+  xcodeBuild?: string;
+  prefixMappingEnabled?: boolean;
+  indexStoreDisabled?: boolean;
+  cacheLimitBytes?: number;
+  expoDoctorSkipped?: boolean;
+}
+
+function formatCacheSummary(timings: BuildCacheTimings): string {
+  const build = timings.xcodeBuild ? `(${timings.xcodeBuild})` : '';
+  const parts = [
+    `cache=${timings.nativeCompilerCache}${build}`,
+    `reason=${timings.cacheSelectionReason}`,
+  ];
+  if (timings.xcodeVersion) parts.push(`Xcode=${timings.xcodeVersion}`);
+  if (timings.cacheHitRate !== undefined)
+    parts.push(`hits=${(100 * timings.cacheHitRate).toFixed(1)}%`);
+  if (timings.expoDoctorSkipped !== undefined)
+    parts.push(`doctor=${timings.expoDoctorSkipped ? 'skipped' : 'enabled'}`);
+  return parts.join(', ');
+}
+
+export interface BuildTargetTimings extends BuildCacheTimings {
   schemaVersion: 1;
   target: ReleaseTargetId;
   easBuildMs: number;
@@ -1203,7 +1337,6 @@ export interface BuildTargetTimings {
   totalMs: number;
   isolateCloneMs?: number;
   stageTimingsMs?: Record<string, number>;
-  ccacheEnabled?: boolean;
   startedAt: string;
   completedAt: string;
 }
@@ -1277,8 +1410,12 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
   chmodSync(jobDir, 0o700);
   writeFileSync(join(jobDir, '.owner.pid'), `${process.pid}\n`, { mode: 0o600 });
 
-  const workdir = join(jobDir, 'work');
-  const artifactsDir = join(jobDir, 'artifacts');
+  const {
+    parentDir: canonicalJobDir,
+    workdir,
+    projectBuildDir,
+  } = resolveCanonicalWorkdirPaths(jobDir);
+  const artifactsDir = join(canonicalJobDir, 'artifacts');
   mkdirSync(artifactsDir, { recursive: true, mode: 0o700 });
 
   const channelDir = join(resolveRepoReleasesDir(releaseRoot), parsedTag.tag, target.id);
@@ -1290,6 +1427,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
   mkdirSync(stagingDir, { recursive: true });
   const startedAtDate = now();
   const startedAtMs = startedAtDate.getTime();
+  const cacheTimings: BuildCacheTimings = {};
 
   try {
     let buildProjectDir = projectDir;
@@ -1316,17 +1454,54 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         ? { easCliPath: options.easCliPath, localPluginPath: options.localPluginPath }
         : resolveProjectBinaries(binsProjectDir);
 
-    const adaptiveCcache = resolveAdaptiveCcacheEnv({
-      platform: target.platform,
-      workdir,
-      env: baseEnv,
-      ccachePath: detectCcacheBinary(baseEnv),
-    });
+    const ccachePath = detectCcacheBinary(baseEnv);
+    let cacheEnv: Record<string, string>;
+    if (target.platform === 'ios') {
+      const xcodeVersion = (options.detectXcodeVersion ?? detectXcodeVersion)(baseEnv);
+      const plan = resolveIosCompilerCachePlan({
+        platform: target.platform,
+        profileName: target.profile,
+        workdir,
+        projectBuildDir,
+        xcconfigPath: join(canonicalJobDir, 'cherry-build.xcconfig'),
+        env: baseEnv,
+        xcodeVersion,
+        ccachePath,
+      });
+      cacheTimings.nativeCompilerCache = plan.mode;
+      cacheTimings.cacheSelectionReason = plan.reason;
+      if (xcodeVersion) {
+        cacheTimings.xcodeVersion = xcodeVersion.version;
+        cacheTimings.xcodeBuild = xcodeVersion.build;
+      }
+      if (plan.mode === 'xcode-cas') {
+        mkdirSync(plan.casPath, { recursive: true });
+        assertDiskSpace(plan.casPath, target.minFreeDiskGb, options.statfs);
+        writeFileSync(plan.xcconfigPath, plan.xcconfigContent, { mode: 0o600 });
+        cacheTimings.cacheLimitBytes = plan.cacheLimitBytes;
+        cacheTimings.prefixMappingEnabled = plan.prefixMappingEnabled;
+        cacheTimings.indexStoreDisabled = plan.indexStoreDisabled;
+      }
+      cacheEnv = plan.env;
+    } else {
+      const ndkCache = resolveAndroidNdkCcacheEnv({
+        platform: target.platform,
+        projectBuildDir,
+        env: baseEnv,
+        ccachePath,
+      });
+      cacheTimings.nativeCompilerCache = ndkCache.enabled ? 'android-ndk-ccache' : 'off';
+      cacheTimings.cacheSelectionReason = ndkCache.reason;
+      cacheEnv = ndkCache.env;
+    }
+    cacheTimings.ccacheEnabled =
+      cacheTimings.nativeCompilerCache === 'ccache' ||
+      cacheTimings.nativeCompilerCache === 'android-ndk-ccache';
 
     const buildEnv: NodeJS.ProcessEnv = {
       ...baseEnv,
       ...releaseSecrets,
-      ...adaptiveCcache.env,
+      ...cacheEnv,
       PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH:
         baseEnv.PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH ?? DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH,
       ...(target.platform === 'android'
@@ -1372,6 +1547,14 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       // Skip EAS eager JS pre-bundling; Gradle/Xcode produces the canonical release bundle and source maps.
       buildEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP = eagerDisableValue;
     }
+
+    const doctorDisableValue = resolveExpoDoctorDisableValue(baseEnv, { defaultDisable: true });
+    if (doctorDisableValue === undefined) {
+      delete buildEnv.EAS_BUILD_DISABLE_EXPO_DOCTOR_STEP;
+    } else {
+      buildEnv.EAS_BUILD_DISABLE_EXPO_DOCTOR_STEP = doctorDisableValue;
+    }
+    cacheTimings.expoDoctorSkipped = doctorDisableValue !== undefined;
 
     const stageTracker = createEasStageTimingTracker();
     const easBuildStartedAtMs = now().getTime();
@@ -1489,6 +1672,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
                 symbolPackageComplete: false,
                 pendingUpload: true,
               },
+              timings: { easBuildMs, ...cacheTimings },
               githubRun: {
                 runId: options.runId,
                 attempt: options.attempt,
@@ -1576,6 +1760,8 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
               run,
               secrets: secretValues,
               verifySymbols,
+              inspectDsym: options.inspectDsym,
+              resolveSentryCliBin: options.resolveSentryCliBin,
               skipSentryUpload,
             });
     const inspectMs = Math.max(0, now().getTime() - inspectStartedAtMs);
@@ -1590,6 +1776,9 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       );
     }
 
+    if (cacheTimings.nativeCompilerCache === 'xcode-cas') {
+      Object.assign(cacheTimings, readXcodeCompilationCacheMetrics(workdir));
+    }
     const builtAtDate = now();
     const builtAt = builtAtDate.toISOString();
     const stageTimingsMs = stageTracker.finish(easBuildEndedAtMs);
@@ -1601,7 +1790,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       totalMs: Math.max(0, builtAtDate.getTime() - startedAtMs),
       ...(isolateCloneMs > 0 ? { isolateCloneMs } : {}),
       ...(Object.keys(stageTimingsMs).length > 0 ? { stageTimingsMs } : {}),
-      ccacheEnabled: adaptiveCcache.enabled,
+      ...cacheTimings,
       startedAt: startedAtDate.toISOString(),
       completedAt: builtAt,
     };
@@ -1637,13 +1826,14 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         ...(skipSentryUpload ? { skippedForDryRun: true } : {}),
         ...(inspected.symbolUploadPending ? { pendingUpload: true } : {}),
       },
+      ...(inspected.offlineIosSymbols ? { offlineIosSymbols: inspected.offlineIosSymbols } : {}),
       timings: {
         easBuildMs: timings.easBuildMs,
         inspectMs: timings.inspectMs,
         totalMs: timings.totalMs,
         ...(timings.isolateCloneMs !== undefined ? { isolateCloneMs: timings.isolateCloneMs } : {}),
         ...(timings.stageTimingsMs !== undefined ? { stageTimingsMs: timings.stageTimingsMs } : {}),
-        ...(timings.ccacheEnabled !== undefined ? { ccacheEnabled: timings.ccacheEnabled } : {}),
+        ...cacheTimings,
       },
       githubRun: {
         runId: options.runId,
@@ -1722,6 +1912,12 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       gradleProfile,
       pruned: pruneResult.removed,
     };
+  } catch (error) {
+    if (error instanceof Error && cacheTimings.nativeCompilerCache) {
+      // Preserve PendingRecoveryError and its archive path for batch retries.
+      error.message += ` [${sanitizeDiagnostic(formatCacheSummary(cacheTimings), baseEnv, secretValues)}]`;
+    }
+    throw error;
   } finally {
     rmSync(jobDir, { recursive: true, force: true });
     rmSync(stagingDir, { recursive: true, force: true });
@@ -2532,7 +2728,7 @@ export type BatchTargetOutcome =
       status: 'skipped';
     };
 
-export interface RunLocalReleaseBatchOptions {
+export interface RunLocalReleaseBatchOptions extends ReleaseBuildTools {
   tag: string;
   commitSha: string;
   runId: string;
@@ -2694,6 +2890,9 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
         run,
         statfs: options.statfs,
         verifySymbols: options.verifySymbols,
+        inspectDsym: options.inspectDsym,
+        resolveSentryCliBin: options.resolveSentryCliBin,
+        detectXcodeVersion: options.detectXcodeVersion,
         now,
         easCliPath: options.easCliPath,
         localPluginPath: options.localPluginPath,
@@ -2830,11 +3029,11 @@ function formatBatchSummary(
       if (
         outcome.timings?.isolateCloneMs ||
         outcome.timings?.stageTimingsMs ||
-        outcome.timings?.ccacheEnabled
+        outcome.timings?.nativeCompilerCache
       ) {
         const parts: string[] = [];
-        if (outcome.timings.ccacheEnabled) {
-          parts.push('ccache=enabled');
+        if (outcome.timings.nativeCompilerCache) {
+          parts.push(formatCacheSummary(outcome.timings));
         }
         if (outcome.timings.isolateCloneMs) {
           parts.push(`isolateClone=${formatDuration(outcome.timings.isolateCloneMs)}`);
@@ -2939,7 +3138,7 @@ async function main() {
     if (summaryPath) {
       appendFileSync(
         summaryPath,
-        `- \`${result.target}\` build \`${result.buildId}\` (native \`${result.nativeBuildVersion}\`, ${formatDuration(result.timings.totalMs)}) archived to \`${result.archiveDir}\`\n`,
+        `- \`${result.target}\` build \`${result.buildId}\` (native \`${result.nativeBuildVersion}\`, ${formatDuration(result.timings.totalMs)}, ${formatCacheSummary(result.timings)}) archived to \`${result.archiveDir}\`\n`,
       );
       if (result.gradleProfile) {
         appendFileSync(

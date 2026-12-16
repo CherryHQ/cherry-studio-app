@@ -1,5 +1,5 @@
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
-import { sanitizeTraceAttributes } from '@/backend/utils/diagnosticTrace';
+import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
@@ -91,6 +91,7 @@ test.each([
   'MALFORMED_FUNCTION_CALL',
   'UNEXPECTED_TOOL_CALL',
   'STOP',
+  'CONTINUATION',
   'completed',
   'failed',
   'cancelled',
@@ -457,6 +458,26 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       },
     })?.attributes,
   ).toEqual({});
+});
+
+test('exports byte counts and closed compaction decisions without accepting text', () => {
+  const request = { ...trace, name: 'pi.generate_content' };
+  const decision = { ...trace, name: 'pi.compaction_decision' };
+  const payload = { 'gen_ai.request.payload_bytes': 4_200_000 };
+  const plan = {
+    'pi.compaction.decision': 'payload_too_large',
+    'pi.compaction.keep_recent_bytes': 1_048_576,
+  };
+  expect(projectDiagnosticTrace({ ...request, attributes: payload })?.attributes).toEqual(payload);
+  expect(projectDiagnosticTrace({ ...decision, attributes: plan })?.attributes).toEqual(plan);
+
+  const invalid = {
+    'gen_ai.request.payload_bytes': 'private-prompt',
+    'pi.compaction.decision': 'private-prompt',
+    'pi.compaction.keep_recent_bytes': -1,
+  };
+  expect(sanitizeTraceAttributes(invalid)).toEqual({});
+  expect(projectDiagnosticTrace({ ...decision, attributes: invalid })?.attributes).toEqual({});
 });
 
 test('projects safe final Responses request facts through capture and archive export', () => {
@@ -826,4 +847,129 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
   expect(JSON.stringify(exported)).not.toMatch(
     /openapi|secret123|secret-purchase-id|alipay_launch_link/,
   );
+});
+
+test.each([
+  ['APK installation package validation failed', 'apk.install', 'incompatiblePackage'],
+  ['APK update transfer failed', 'apk.download', 'verification'],
+] as const)(
+  'preserves %s diagnostic log message and reasonCode through projection',
+  (message, operation, reasonCode) => {
+    const persisted = projectDiagnosticLog(
+      createLogRecord('warn', message, 'AppUpdate', {}, [{ operation, reasonCode }]),
+    );
+    expect(persisted?.message).toBe(message);
+    expect(DiagnosticLogsSchema.element.shape.facts.parse(persisted?.facts)).toEqual({
+      operation,
+      reasonCode,
+    });
+  },
+);
+
+test('projects value-free error.schema.issue facts through trace and log boundaries', () => {
+  const corrupt = {
+    name: 'RuntimeCorruptLaneError',
+    schemaIssue: 'toolRef.name:too_small|input._:invalid_type',
+  };
+  const attrs = traceErrorAttributes(corrupt);
+  expect(attrs).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error: corrupt, operation: 'ai.reconcile', reasonCode: 'invalid_reservation' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject({
+    'error.type': 'RuntimeCorruptLaneError',
+    'error.schema.issue': 'toolRef.name:too_small|input._:invalid_type',
+  });
+
+  // Free text, unallowlisted dynamic keys, or non-corrupt-lane errors must never pass error.schema.issue.
+  expect(
+    traceErrorAttributes({ name: 'RuntimeCorruptLaneError', schemaIssue: 'Bearer secret token' }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+  expect(
+    traceErrorAttributes({
+      name: 'RuntimeCorruptLaneError',
+      schemaIssue: 'customer.AliceProject:invalid_type',
+    }),
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+  expect(
+    traceErrorAttributes({
+      name: 'SomeError',
+      schemaIssue: 'toolRef.name:too_small',
+    }),
+  ).toEqual({ 'error.type': 'SomeError' });
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'RuntimeCorruptLaneError',
+        'error.schema.issue': 'customer.AliceProject:invalid_type',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});
+
+test.each([
+  'missing-file',
+  'too-large',
+  'read-failed',
+  'invalid-json',
+  'schema-invalid',
+  'no-usable-message',
+  'rate-limited',
+] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'DeepSeek import failed', 'DeepseekImport', {}, [
+      { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    phase: 'conversation',
+    code: 'invalid',
+    'error.code': 'invalid',
+    reasonCode,
+    skippedConversations: 2,
+  });
+  expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
+});
+
+test('retains model limit provenance and output budget diagnostics through sanitization and export', () => {
+  const validAttributes = {
+    'gen_ai.model.context_window_source': 'configured',
+    'gen_ai.model.max_output_tokens_source': 'catalog',
+    'gen_ai.request.output_budget_source': 'anthropic-fallback',
+    'gen_ai.request.output_context_clamped': true,
+  } as const;
+  const sanitized = sanitizeTraceAttributes(validAttributes);
+  expect(sanitized).toEqual(validAttributes);
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'pi.generate_content',
+      attributes: sanitized,
+    })?.attributes,
+  ).toEqual(validAttributes);
+
+  const invalidAttributes = {
+    'gen_ai.model.context_window_source': 'private-source',
+    'gen_ai.model.max_output_tokens_source': 'custom',
+    'gen_ai.request.output_budget_source': 'Bearer secret',
+    'gen_ai.request.output_context_clamped': 'yes',
+  };
+  expect(sanitizeTraceAttributes(invalidAttributes)).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'pi.generate_content',
+      attributes: invalidAttributes,
+    })?.attributes,
+  ).toEqual({});
 });

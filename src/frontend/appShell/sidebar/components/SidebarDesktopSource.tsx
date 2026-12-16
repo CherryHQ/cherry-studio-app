@@ -1,8 +1,7 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { Drawer, type RenderDrawerViewport, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   ConversationSourceBoundary,
@@ -10,8 +9,6 @@ import {
 } from '@/frontend/appShell/conversation';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
-
-import type { RenderSidebarViewport } from './SidebarBranchScrollView';
 
 export function SidebarDesktopSource({
   header,
@@ -23,7 +20,7 @@ export function SidebarDesktopSource({
   header: ReactNode;
   showLoading: boolean;
   navigationRow: ReactNode;
-  renderViewport: RenderSidebarViewport;
+  renderViewport: RenderDrawerViewport;
   children: (header: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -35,9 +32,9 @@ export function SidebarDesktopSource({
     isLoadingDevices || connections.some((connection) => connection.status === 'paired');
   const selected = connections.find((connection) => connection.id === connectionId);
   const loading = showLoading ? (
-    <View className="py-4">
+    <Drawer.Inset role="loading">
       <ContentState.Loading title={t('remoteAgent.loading')} />
-    </View>
+    </Drawer.Inset>
   ) : null;
   const fallback = (content: ReactNode) =>
     renderViewport(
@@ -56,9 +53,9 @@ export function SidebarDesktopSource({
           state === 'loading' ? (
             loading
           ) : (
-            <View className="px-5 py-4">
+            <Drawer.Inset role="state">
               <ContentState.Error title={t('remoteAgent.loadFailed')} />
-            </View>
+            </Drawer.Inset>
           ),
         )
       }
@@ -75,7 +72,7 @@ export function SidebarDesktopSource({
       isSelectingDevice ? (
         loading
       ) : (
-        <View className="px-5 py-4">
+        <Drawer.Inset role="state">
           <ContentState.Empty
             title={t('settings.deviceConnections.empty')}
             description={t('settings.deviceConnections.emptyDescription')}
@@ -84,7 +81,7 @@ export function SidebarDesktopSource({
               onPress: () => router.push('/settings/device-connections/scan'),
             }}
           />
-        </View>
+        </Drawer.Inset>
       ),
     )
   );
@@ -92,10 +89,9 @@ export function SidebarDesktopSource({
 
 function RemoteSidebarHeader({ header, status }: { header: ReactNode; status?: ReactNode }) {
   return (
-    <View className="flex-row items-center gap-2 px-5 pt-4 pb-1">
+    <Drawer.Heading withStatus status={status}>
       {header}
-      <View className="size-1.5 shrink-0">{status}</View>
-    </View>
+    </Drawer.Heading>
   );
 }
 
@@ -103,11 +99,9 @@ function RemoteConnectionStatus({ name }: { name: string }) {
   const { t } = useTranslation();
   const { availability } = useConversationSourceState();
   return availability.state === 'enabled' ? (
-    <View
-      accessible
+    <Drawer.Status
+      state="success"
       accessibilityLabel={t('remoteAgent.connected', { name })}
-      accessibilityRole="image"
-      className="size-1.5 shrink-0 rounded-full bg-success"
       testID="sidebar-remote-connected"
     />
   ) : null;

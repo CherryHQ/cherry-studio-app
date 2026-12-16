@@ -22,6 +22,8 @@ export type TabsItem<TValue extends string> = {
  */
 export type TabsLayout = 'fill' | 'hug';
 
+export type TabsVariant = 'segmented' | 'underline' | 'pill';
+
 export type TabsProps<TValue extends string> = {
   accessibilityLabel?: string;
   items: readonly TabsItem<TValue>[];
@@ -33,8 +35,9 @@ export type TabsProps<TValue extends string> = {
   testID?: string;
   value: TValue;
   /**
-   * Omit for the existing platform control; explicit styles share one product rendering. `pill`
-   * is a page-level choice: plain labels, with a soft filled pill behind the selected one.
+   * `segmented` (default) renders a neutral capsule track with an animated sliding pill.
+   * `underline` renders a flat horizontal rule with a bottom active indicator.
+   * `pill` renders standalone borderless pills without an outer track.
    */
-  variant?: 'segmented' | 'underline' | 'chips' | 'floating' | 'pill';
+  variant?: TabsVariant;
 };

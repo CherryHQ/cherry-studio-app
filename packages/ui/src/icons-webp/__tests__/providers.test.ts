@@ -25,6 +25,8 @@ describe('provider WebP icon registry', () => {
     expect(resolveProviderIcon('openai-codex')).toBe(PROVIDER_ICONS.openai);
     expect(resolveProviderIcon('grok-cli')).toBe(PROVIDER_ICONS.grok);
     expect(resolveProviderIcon('tokenhub')).toBe(PROVIDER_ICONS['tencent-cloud-ti']);
+    expect(resolveProviderIcon('cherry')).toBe(PROVIDER_ICONS.cherry);
+    expect(resolveProviderIcon('cherryai-subscription')).toBe(PROVIDER_ICONS.cherry);
   });
 
   test('resolves provider icons inferred from model ids', () => {
@@ -57,5 +59,24 @@ describe('provider WebP icon registry', () => {
     ].map((offset) => [...data.subarray(offset, offset + info.channels)]);
 
     expect(corners).toEqual(Array.from({ length: 4 }, () => [255, 95, 95, 255]));
+  });
+
+  test('preserves full-bleed white background for cherry provider icon', async () => {
+    const cherryPath = join(
+      process.cwd(),
+      'packages/ui/src/icons-webp/providers/light/cherry.webp',
+    );
+    const { data, info } = await sharp(cherryPath)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const corners = [
+      0,
+      (info.width - 1) * info.channels,
+      (info.height - 1) * info.width * info.channels,
+      (info.width * info.height - 1) * info.channels,
+    ].map((offset) => [...data.subarray(offset, offset + info.channels)]);
+
+    expect(corners).toEqual(Array.from({ length: 4 }, () => [255, 255, 255, 255]));
   });
 });

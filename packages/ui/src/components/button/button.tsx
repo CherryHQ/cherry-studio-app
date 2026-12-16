@@ -7,7 +7,6 @@ import {
   use,
 } from 'react';
 import {
-  Platform,
   Pressable,
   Text,
   type PressableProps,
@@ -29,19 +28,16 @@ import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
 import { Spinner, type SpinnerSize } from '../loading/spinner';
 import { MenuInteraction } from '../menu/menu-interaction';
+import {
+  type ButtonHitSlopSize,
+  type ButtonTouchTarget,
+  resolveButtonHitSlop,
+} from './button-hit-slop';
 import { useTactilePress } from './use-tactile-press';
 
-export type ButtonVariant =
-  | 'default'
-  | 'destructive'
-  | 'ghost'
-  | 'link'
-  | 'outline'
-  | 'secondary'
-  | 'text'
-  | 'tonal';
+export type ButtonVariant = 'default' | 'destructive' | 'ghost' | 'link' | 'secondary';
 export type ButtonShape = 'pill' | 'rounded';
-export type ButtonSize = 'default' | 'field' | 'footer' | 'inline' | 'lg' | 'sm' | 'xs';
+export type ButtonSize = ButtonHitSlopSize;
 
 export type ButtonProps = Omit<PressableProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;
@@ -52,6 +48,10 @@ export type ButtonProps = Omit<PressableProps, 'children' | 'className' | 'style
   ref?: Ref<ViewInstance>;
   shape?: ButtonShape;
   size?: ButtonSize;
+  /** Extend the touch area to 44 points for a control or an inline text role. */
+  touchTarget?: ButtonTouchTarget;
+  /** Applies an underline to the `link` variant when legal/inline emphasis requires it. */
+  underline?: boolean;
   variant?: ButtonVariant;
 };
 
@@ -65,7 +65,7 @@ const surfaceBaseStyles = 'flex-row items-center justify-center overflow-hidden 
 
 const shapeStyles: Record<ButtonShape, string> = {
   pill: 'rounded-full',
-  rounded: 'rounded-xl',
+  rounded: 'rounded-xl border-continuous',
 };
 
 const sizeStyles: Record<
@@ -74,23 +74,9 @@ const sizeStyles: Record<
 > = {
   default: {
     icon: 'size-5',
-    iconOnly: 'p-2.5',
+    iconOnly: 'min-h-11 min-w-11 p-2.5',
     label: 'text-base',
-    root: 'gap-2 px-4 py-2.5',
-    spinner: 'sm',
-  },
-  field: {
-    icon: 'size-5',
-    iconOnly: 'p-2.5',
-    label: 'text-base',
-    root: 'min-h-10 gap-2 px-4 py-2',
-    spinner: 'sm',
-  },
-  footer: {
-    icon: 'size-5',
-    iconOnly: 'p-3',
-    label: 'text-sm',
-    root: 'min-h-12 min-w-12 gap-2 px-4 py-3',
+    root: 'min-h-11 gap-2 px-4 py-2.5',
     spinner: 'sm',
   },
   inline: {
@@ -101,24 +87,24 @@ const sizeStyles: Record<
     spinner: 'sm',
   },
   lg: {
-    icon: 'size-6',
-    iconOnly: 'p-3',
-    label: 'text-lg',
-    root: 'gap-2.5 px-5 py-3',
+    icon: 'size-5',
+    iconOnly: 'min-h-12 min-w-12 p-3',
+    label: 'text-base font-semibold',
+    root: 'min-h-12 min-w-12 gap-2.5 px-5 py-3',
     spinner: 'default',
   },
   sm: {
     icon: 'size-4',
     iconOnly: 'p-2',
     label: 'text-sm',
-    root: 'gap-1.5 px-3 py-2',
+    root: 'min-h-9 gap-1.5 px-3.5 py-2',
     spinner: 'sm',
   },
   xs: {
     icon: 'size-4',
     iconOnly: 'p-1.5',
     label: 'text-sm',
-    root: 'gap-1 px-2 py-1.5',
+    root: 'gap-1 px-2.5 py-1.5',
     spinner: 'sm',
   },
 };
@@ -139,23 +125,10 @@ const variantStyles: Record<ButtonVariant, { label: string; root: string; shadow
     root: 'bg-transparent shadow-none',
   },
   link: {
-    label: 'text-link underline',
-    root: 'bg-transparent shadow-none',
-  },
-  outline: {
-    label: 'text-foreground',
-    root: 'border border-border bg-transparent shadow-none',
-  },
-  secondary: {
-    label: 'text-secondary-foreground',
-    root: 'border border-border bg-field shadow-none',
-  },
-  text: {
     label: 'text-link',
     root: 'bg-transparent shadow-none',
   },
-  // A quiet filled action that still holds its shape beside a default button.
-  tonal: {
+  secondary: {
     label: 'text-foreground',
     root: 'bg-secondary shadow-none',
   },
@@ -163,14 +136,33 @@ const variantStyles: Record<ButtonVariant, { label: string; root: string; shadow
 
 const ButtonVariantContext = createContext<ButtonVariant>('default');
 const ButtonSizeContext = createContext<ButtonSize>('default');
+const ButtonUnderlineContext = createContext<boolean>(false);
 
 function resolveButtonPressScale(variant: ButtonVariant): number {
-  return variant === 'link' || variant === 'text' ? 1 : pressMotion.scale;
+  return variant === 'link' ? 1 : pressMotion.scale;
+}
+
+function resolvePressedSurfaceClass(variant: ButtonVariant, pressed: boolean): string | undefined {
+  if (!pressed) {
+    return undefined;
+  }
+  switch (variant) {
+    case 'secondary':
+      return 'bg-secondary-active';
+    case 'ghost':
+      return 'bg-secondary';
+    case 'default':
+    case 'destructive':
+      return 'opacity-90';
+    case 'link':
+      return 'opacity-65';
+  }
 }
 
 function ButtonLabel({ ref, ...props }: ButtonLabelProps) {
   const variant = use(ButtonVariantContext);
   const size = use(ButtonSizeContext);
+  const underline = use(ButtonUnderlineContext);
 
   return (
     <Text
@@ -179,6 +171,7 @@ function ButtonLabel({ ref, ...props }: ButtonLabelProps) {
         'min-w-0 shrink text-center font-medium',
         sizeStyles[size].label,
         variantStyles[variant].label,
+        variant === 'link' && underline && 'underline',
       )}
       ref={ref}
     />
@@ -204,19 +197,21 @@ function ButtonRoot({
   disabled = false,
   haptic,
   hitSlop,
+  touchTarget,
   icon,
   loading = false,
   onPress,
   onPressIn,
   onPressOut,
   ref,
-  shape = 'rounded',
+  shape,
   size = 'default',
+  underline = false,
   variant = 'default',
   ...props
 }: ButtonProps) {
   const shouldUseNativePresses = use(MenuInteraction)?.shouldUseNativePresses === true;
-  const resolvedSize = size === 'footer' && Platform.OS !== 'android' ? 'lg' : size;
+  const resolvedShape: ButtonShape = shape ?? (size === 'lg' ? 'pill' : 'rounded');
   const isDisabled = disabled || loading;
   const hasPressInteraction = Boolean(onPress || onPressIn || onPressOut);
   const {
@@ -228,16 +223,18 @@ function ButtonRoot({
     scaleTo: resolveButtonPressScale(variant),
   });
   const isIconOnly = icon !== undefined && children == null;
-  const resolvedHitSlop = hitSlop ?? (size === 'xs' ? 8 : undefined);
+  const resolvedHitSlop = resolveButtonHitSlop({
+    children,
+    hitSlop,
+    icon,
+    size,
+    touchTarget,
+  });
   const labelStyle = useResolveClassNames(variantStyles[variant].label);
   const spinnerColor = typeof labelStyle.color === 'string' ? labelStyle.color : undefined;
   const iconElement = icon
     ? cloneElement(icon, {
-        className: cn(
-          sizeStyles[resolvedSize].icon,
-          variantStyles[variant].label,
-          icon.props.className,
-        ),
+        className: cn(sizeStyles[size].icon, variantStyles[variant].label, icon.props.className),
       })
     : null;
   const mergedAccessibilityState = {
@@ -253,7 +250,7 @@ function ButtonRoot({
           accessibilityElementsHidden
           color={spinnerColor}
           importantForAccessibility="no"
-          size={sizeStyles[resolvedSize].spinner}
+          size={sizeStyles[size].spinner}
         />
       ) : null}
       {!loading ? iconElement : null}
@@ -270,15 +267,21 @@ function ButtonRoot({
     const surfaceClassName = cn(
       surfaceBaseStyles,
       root,
-      shapeStyles[shape],
-      sizeStyles[resolvedSize].root,
-      isIconOnly ? sizeStyles[resolvedSize].iconOnly : undefined,
-      pressed && variant === 'ghost' && 'bg-secondary',
+      shapeStyles[resolvedShape],
+      sizeStyles[size].root,
+      isIconOnly ? sizeStyles[size].iconOnly : undefined,
+      !isDisabled && !shadow && resolvePressedSurfaceClass(variant, pressed),
     );
 
     return shadow ? (
       <Animated.View
-        className={cn(shapeStyles[shape], root, shadow, interactionClassName)}
+        className={cn(
+          shapeStyles[resolvedShape],
+          root,
+          shadow,
+          !isDisabled && pressed && 'opacity-90',
+          interactionClassName,
+        )}
         style={animatedStyle}
       >
         <View className={surfaceClassName}>{content}</View>
@@ -338,15 +341,9 @@ function ButtonRoot({
         ref={ref as GesturePressableProps['ref']}
       >
         {({ pressed }) =>
-          // Uniwind's interactive selectors belong to RN Pressable. Keep pressed/disabled
+          // Uniwind's interactive selectors belong to RN Pressable. Keep disabled
           // opacity on the surface view when running inside native-press overlays.
-          renderSurface(
-            pressed,
-            cn(
-              pressed && (variant === 'link' || variant === 'text' ? 'opacity-70' : 'opacity-80'),
-              isDisabled && 'opacity-40',
-            ),
-          )
+          renderSurface(pressed, cn(isDisabled && 'opacity-40'))
         }
       </GesturePressable>
     );
@@ -357,10 +354,7 @@ function ButtonRoot({
         {...props}
         accessibilityRole={accessibilityRole}
         accessibilityState={mergedAccessibilityState}
-        className={cn(
-          'active:opacity-80 disabled:opacity-40',
-          (variant === 'link' || variant === 'text') && 'active:opacity-70',
-        )}
+        className="disabled:opacity-40"
         disabled={isDisabled}
         hitSlop={resolvedHitSlop}
         onPress={handlePress}
@@ -375,7 +369,9 @@ function ButtonRoot({
 
   return (
     <ButtonVariantContext value={variant}>
-      <ButtonSizeContext value={resolvedSize}>{control}</ButtonSizeContext>
+      <ButtonSizeContext value={size}>
+        <ButtonUnderlineContext value={underline}>{control}</ButtonUnderlineContext>
+      </ButtonSizeContext>
     </ButtonVariantContext>
   );
 }

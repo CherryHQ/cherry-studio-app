@@ -935,12 +935,10 @@ arbitrary filesystem paths, local MCP processes, and executable Skill trees are 
 exclusions; a script reaches the app only through the Agent's own tools.
 Streamable HTTP MCP and device/application capability adapters are semantic ports.
 
-The PC Agent Controller reuses the normalized application presentation of a tool or
-approval, but PC tools remain owned and executed by the PC Agent Runtime. The mobile adapter maps
-their opaque identities, lifecycle, approval requests, and resource results into Agent Protocol
-values; it does not register them as local `RuntimeTool` callbacks. They are different from a local
-Agent's Streamable HTTP MCP tools: the latter remain in the local Host/Pi tool loop, while only their
-individual MCP request crosses to a remote endpoint.
+[Desktop conversations](./README.md#desktop-conversations) share the tool and approval UI.
+Desktop tools run on the desktop. Mobile displays the requests and sends the user's decisions
+through `Backend.remoteAgent`. A local Agent's Streamable HTTP MCP tools stay in the local
+Host/Pi tool loop. Only the individual MCP request crosses to a remote endpoint.
 
 Desktop also keeps pending approvals in process memory, emits a terminal denied tool output when the
 user refuses a call, finalizes non-terminal tool parts when a stream is interrupted, and omits an

@@ -167,7 +167,7 @@ describe('0020 session family and file indexes', () => {
       'agent_session_root_agent_family_activity_idx',
       `
       SELECT id FROM agent_session
-      WHERE forked_from_session_id IS NULL AND agent_id = 'agent'
+      WHERE forked_from_session_id IS NULL AND deleted_at IS NULL AND agent_id = 'agent'
       ORDER BY family_last_activity_at DESC, id DESC LIMIT 10
     `,
     ],
@@ -175,14 +175,14 @@ describe('0020 session family and file indexes', () => {
       'agent_session_root_family_activity_idx',
       `
       SELECT id FROM agent_session INDEXED BY agent_session_root_family_activity_idx
-      WHERE forked_from_session_id IS NULL
+      WHERE forked_from_session_id IS NULL AND deleted_at IS NULL
       ORDER BY family_last_activity_at DESC, id DESC LIMIT 10
     `,
     ],
     [
       'agent_session_root_session_activity_idx',
       `
-      SELECT max(last_activity_at) FROM agent_session WHERE root_session_id = 'main'
+      SELECT max(last_activity_at) FROM agent_session WHERE root_session_id = 'main' AND deleted_at IS NULL
     `,
     ],
     [
@@ -205,5 +205,36 @@ describe('0020 session family and file indexes', () => {
     expect(detail).toMatch(new RegExp(`(?:SEARCH|SCAN) .* USING (COVERING )?INDEX ${index}`));
     expect(detail).not.toMatch(/\bSCAN\s+\S+\s*$/m);
     expect(detail).not.toContain('TEMP B-TREE');
+  });
+
+  test('excludes trashed sessions from family recency and rebuilds families on restore regardless of order', () => {
+    applyMigrations(db, 20);
+    insert('root', null, 10);
+    insert('child', 'root', 30);
+    insert('grandchild', 'child', 20);
+    expect(family('root')).toEqual(['root', 30]);
+
+    db.exec("UPDATE agent_session SET deleted_at = 100 WHERE id = 'child'");
+    expect(family('child')).toEqual(['child', 0]);
+    expect(family('root')).toEqual(['root', 20]);
+
+    db.exec("UPDATE agent_session SET deleted_at = NULL WHERE id = 'child'");
+    expect(family('root')).toEqual(['root', 30]);
+    expect(family('child')).toEqual(['root', 0]);
+
+    // Trash the entire tree together, then restore in child-before-root order.
+    db.exec("UPDATE agent_session SET deleted_at = 200, trashed_with = 'agent'");
+    expect(family('root')).toEqual(['root', 0]);
+    expect(family('child')).toEqual(['child', 0]);
+    expect(family('grandchild')).toEqual(['grandchild', 0]);
+
+    db.exec(
+      "UPDATE agent_session SET deleted_at = NULL, trashed_with = NULL WHERE id = 'grandchild'",
+    );
+    db.exec("UPDATE agent_session SET deleted_at = NULL, trashed_with = NULL WHERE id = 'child'");
+    db.exec("UPDATE agent_session SET deleted_at = NULL, trashed_with = NULL WHERE id = 'root'");
+    expect(family('root')).toEqual(['root', 30]);
+    expect(family('child')).toEqual(['root', 0]);
+    expect(family('grandchild')).toEqual(['root', 0]);
   });
 });

@@ -1,28 +1,19 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { ModalOverlay } from '../../dialog/modal-overlay';
 import { Alert } from '../components/alert/alert.android';
 
-jest.mock('heroui-native/dialog', () => {
+jest.mock('../../dialog/modal-overlay', () => {
   const React = require('react');
-  const { Text, View } = require('react-native');
+  const { View } = require('react-native');
 
-  function Dialog(props: object) {
-    return React.createElement(View, { ...props, mockComponent: 'hero-dialog' });
-  }
-
-  Dialog.Portal = (props: object) =>
-    React.createElement(View, { ...props, mockComponent: 'hero-dialog-portal' });
-  Dialog.Overlay = (props: object) =>
-    React.createElement(View, { ...props, mockComponent: 'hero-dialog-overlay' });
-  Dialog.Content = (props: object) =>
-    React.createElement(View, { ...props, mockComponent: 'hero-dialog-content' });
-  Dialog.Title = (props: object) =>
-    React.createElement(Text, { ...props, mockComponent: 'hero-dialog-title' });
-  Dialog.Description = (props: object) =>
-    React.createElement(Text, { ...props, mockComponent: 'hero-dialog-description' });
-
-  return { Dialog };
+  return {
+    ModalOverlay: ({ children, open, ...props }: { children?: React.ReactNode; open?: boolean }) =>
+      open
+        ? React.createElement(View, { ...props, mockComponent: 'modal-overlay', open }, children)
+        : null,
+  };
 });
 
 jest.mock('../../button', () => {
@@ -68,7 +59,9 @@ describe('Alert (Android)', () => {
     renderer = undefined;
   });
 
-  test('renders the default HeroUI dialog anatomy', () => {
+  test('renders the pure CherryUI modal overlay and alert anatomy', () => {
+    expect(ModalOverlay).toBeDefined();
+
     act(() => {
       renderer = create(
         <Alert
@@ -82,22 +75,17 @@ describe('Alert (Android)', () => {
       );
     });
 
-    const root = renderer!.root.findByProps({ mockComponent: 'hero-dialog' });
+    const overlay = renderer!.root.findByProps({ mockComponent: 'modal-overlay' });
 
-    expect(root.props.isOpen).toBe(true);
-    expect(root.props.testID).toBe('connection-alert');
-    expect(
-      renderer!.root.findByProps({ mockComponent: 'hero-dialog-overlay' }).props.isCloseOnPress,
-    ).toBe(false);
-    expect(
-      renderer!.root.findByProps({ mockComponent: 'hero-dialog-content' }).props.isSwipeable,
-    ).toBe(false);
+    expect(overlay.props.open).toBe(true);
+    expect(overlay.props.testID).toBe('connection-alert');
+    expect(overlay.props.contentClassName).toBe('max-w-120');
     expect(renderer!.root.findAllByType(Text).map((node) => node.props.children)).toEqual(
       expect.arrayContaining(['Connection failed', 'Try again later.', 'OK']),
     );
   });
 
-  test('invokes an action before closing and maps its role to the Button variant', () => {
+  test('invokes an action before closing and maps its role to the pill Button variant', () => {
     const order: string[] = [];
     const onOpenChange = jest.fn(() => order.push('close'));
     const onPress = jest.fn(() => order.push('action'));
@@ -115,6 +103,7 @@ describe('Alert (Android)', () => {
 
     const button = renderer!.root.findByProps({ mockComponent: 'cherry-button' });
 
+    expect(button.props.shape).toBe('pill');
     expect(button.props.size).toBe('sm');
     expect(button.props.variant).toBe('destructive');
     act(() => button.props.onPress());

@@ -277,6 +277,22 @@ describe('ProviderService', () => {
     expect(tx.delete).toHaveBeenCalledTimes(1);
   });
 
+  test('session affinity survives other calls and reordering, but never uses a disabled key', async () => {
+    const keys = [apiKey('a', 'key-a'), apiKey('b', 'key-b'), apiKey('c', 'key-c')];
+    const service = await createRotationService(keys);
+    const select = async () =>
+      (await service.resolveApiKey('custom-provider', undefined, { affinityKey: 'session' })).value;
+    const initial = await select();
+    expect(await select()).toBe(initial);
+    await expect(service.getRotatedApiKey('custom-provider')).resolves.toBe('key-a');
+    keys.reverse();
+    expect(await select()).toBe(initial);
+    keys.find((key) => key.key === initial)!.isEnabled = false;
+    const next = await select();
+    expect(next).not.toBe(initial);
+    expect(await select()).toBe(next);
+  });
+
   test('rotates enabled API keys round-robin', async () => {
     const service = await createRotationService([
       apiKey('a', 'key-a'),
@@ -434,6 +450,52 @@ describe('ProviderService', () => {
     });
     await expect((await createService(canonicalTx)).delete('canonical')).resolves.toBeUndefined();
     expect(canonicalTx.delete).toHaveBeenCalledTimes(1);
+  });
+
+  test('maps, normalizes, and validates provider logoKey', async () => {
+    const existingRow = createProviderRow(
+      {},
+      { logoKey: 'icon:openai', name: 'Custom provider', providerId: 'custom-provider' },
+    );
+    const readService = await createReadService(
+      {},
+      jest.fn(async () => [sqliteProviderRow(existingRow)]),
+    );
+    await expect(readService.list()).resolves.toEqual([
+      expect.objectContaining({ id: 'custom-provider', logoKey: 'icon:openai' }),
+    ]);
+
+    let updatedValues: Partial<UserProviderRow> | undefined;
+    const tx = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [existingRow],
+          }),
+        }),
+      }),
+      update: () => ({
+        set: (values: Partial<UserProviderRow>) => {
+          updatedValues = values;
+          return {
+            where: () => ({
+              returning: async () => [{ ...existingRow, ...values }],
+            }),
+          };
+        },
+      }),
+    };
+
+    const writeService = await createService(tx);
+    const updated = await writeService.update('custom-provider', { logoKey: ' icon:anthropic ' });
+    expect(updatedValues?.logoKey).toBe('icon:anthropic');
+    expect(updated.logoKey).toBe('icon:anthropic');
+
+    await expect(
+      writeService.update('custom-provider', { logoKey: 'invalid-logo' }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
   });
 });
 

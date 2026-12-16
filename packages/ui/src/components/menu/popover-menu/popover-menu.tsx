@@ -43,7 +43,8 @@ export type PopoverMenuProps = {
   onHeaderPress?: () => void;
   preferredAlign?: 'start' | 'end';
   preferredPlacement?: 'above' | 'below';
-  preferredWidth?: number;
+  /** Allow space for the two-line identity header while respecting screen edges. */
+  preferredWidth?: number | 'identity';
   testID?: string;
 };
 
@@ -99,7 +100,7 @@ export function PopoverMenu({
           onHeaderPress={onHeaderPress}
           preferredAlign={preferredAlign}
           preferredPlacement={preferredPlacement}
-          preferredWidth={preferredWidth}
+          preferredWidth={preferredWidth === 'identity' ? 256 : preferredWidth}
         />
       ) : null}
     </>
@@ -207,7 +208,7 @@ function PopoverMenuHeader({
 }) {
   const { close, isOpen, shouldUseNativePresses } = useMenuInteraction();
   if (!onPress) {
-    return <View className="rounded-xl px-3 py-2">{children}</View>;
+    return <View className="rounded-xl border-continuous px-3 py-2">{children}</View>;
   }
 
   const handlePress = () => {
@@ -223,7 +224,12 @@ function PopoverMenuHeader({
         testID={testID}
       >
         {({ pressed }) => (
-          <View className={cn('rounded-xl px-3 py-2', pressed && 'bg-secondary-active')}>
+          <View
+            className={cn(
+              'rounded-xl border-continuous px-3 py-2',
+              pressed && 'bg-secondary-active',
+            )}
+          >
             {children}
           </View>
         )}
@@ -235,7 +241,7 @@ function PopoverMenuHeader({
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      className="rounded-xl px-3 py-2 active:bg-secondary-active"
+      className="rounded-xl border-continuous px-3 py-2 active:bg-secondary-active"
       onPress={handlePress}
       testID={testID}
     >

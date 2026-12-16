@@ -1,9 +1,9 @@
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Usage, Section, Typography } from '@cherrystudio/ui/components';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, Text, View } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -76,7 +76,7 @@ export function CloudUsageScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{
         title: t('cloud.subscription'),
         rightActions: [
@@ -134,41 +134,26 @@ export function CloudUsageScreen() {
         <>
           <Section>
             {summary.isSubscribed ? (
-              <View className="flex-row flex-wrap items-center justify-between gap-2.5 px-4 py-3">
-                <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
-                  <View className="size-10 shrink-0 overflow-hidden rounded-xl border border-border bg-secondary">
-                    <Image
-                      accessibilityIgnoresInvertColors
-                      className="size-full"
-                      source={getAppLogo()}
-                    />
-                  </View>
-                  <View className="min-w-0 flex-1 gap-0.5">
-                    {summary.activePlan ? (
-                      <Text className="text-base font-semibold text-foreground" numberOfLines={1}>
-                        {summary.activePlan.display_name}
-                      </Text>
-                    ) : null}
-                    <View className="flex-row items-center gap-1.5">
-                      <View className="size-2 shrink-0 rounded-full bg-success" />
-                      <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
-                        {expiryDate
-                          ? t('cloud.sheet.activeUntil', { date: expiryDate })
-                          : t('cloud.sheet.activeStatus')}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-                <Button
-                  onPress={() => openSubscriptionSheet({ source: 'usage' })}
-                  shape="pill"
-                  size="sm"
-                  testID="cloud-usage-manage-subscription"
-                  variant="tonal"
-                >
-                  {t('cloud.sheet.manageSubscription')}
-                </Button>
-              </View>
+              <Usage.Account
+                source={getAppLogo()}
+                title={summary.activePlan?.display_name}
+                status={
+                  expiryDate
+                    ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                    : t('cloud.sheet.activeStatus')
+                }
+                action={
+                  <Button
+                    onPress={() => openSubscriptionSheet({ source: 'usage' })}
+                    shape="pill"
+                    size="sm"
+                    testID="cloud-usage-manage-subscription"
+                    variant="secondary"
+                  >
+                    {t('cloud.sheet.manageSubscription')}
+                  </Button>
+                }
+              />
             ) : null}
             {summary.activeQuotaWindows.map((entry) => (
               <CloudQuotaBlock
@@ -189,11 +174,7 @@ export function CloudUsageScreen() {
           </Section>
 
           {displayModels.length > 0 ? (
-            <Section
-              contentClassName="overflow-hidden rounded-2xl bg-card py-1"
-              title={t('cloud.usage.includedModels')}
-              variant="plain"
-            >
+            <Section separators={false} title={t('cloud.usage.includedModels')}>
               {displayModels.map((model) => {
                 const isLocked = !summary.isSubscribed && !model.is_free;
                 const canPromptUpgrade = isLocked && canShowUpgrade;
@@ -210,7 +191,7 @@ export function CloudUsageScreen() {
                       content: isLocked ? (
                         <CloudModelLock label={label} />
                       ) : (
-                        <Text className="shrink-0 text-xs text-muted-foreground">{label}</Text>
+                        <Typography.Caption fit="fixed">{label}</Typography.Caption>
                       ),
                     }}
                     isCloudFree={model.is_free}
@@ -249,19 +230,11 @@ function CloudQuotaBlock({ entry }: { entry: CloudQuotaWindowEntry }) {
   });
 
   return (
-    <View className="gap-2.5 px-4 py-3.5">
-      <View className="flex-row items-center justify-between gap-3">
-        <Text className="flex-1 text-base font-medium text-foreground">{title}</Text>
-        {resetLabel ? (
-          <Text className="max-w-1/2 text-right text-xs text-muted-foreground tabular-nums">
-            {resetLabel}
-          </Text>
-        ) : null}
-      </View>
-      <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-        <View className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
-      </View>
-      <Text className="text-sm text-muted-foreground tabular-nums">{remainingLabel}</Text>
-    </View>
+    <Usage.Window
+      title={title}
+      percent={percent}
+      resetLabel={resetLabel}
+      remainingLabel={remainingLabel}
+    />
   );
 }

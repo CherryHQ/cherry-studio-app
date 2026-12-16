@@ -49,11 +49,6 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 jest.mock('../menu-overlay', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');

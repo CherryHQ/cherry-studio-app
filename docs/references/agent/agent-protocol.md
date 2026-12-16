@@ -9,14 +9,9 @@ answer streams; retries, deletion, and forks still require idle. The per-turn lo
 behavior descriptions below are historical where they conflict with the migration document. The PC
 adapter keeps its existing operations and transport.
 
-> Status: Version 1 is as-built for device-local execution. A PC Agent Controller extension is
-> implemented as the separate application-facing version 2 contract; device verification is pending.
-
-This document defines the application-facing contract consumed by the Agent Client. Today that
-contract is provided in process by the Mobile Agent Host. The PC Agent Controller keeps the
-contract next to the application while a separate adapter translates between it and a PC-owned
-Agent Runtime. This document does not define either the local [Agent Runtime](./agent-runtime.md) or
-the separately versioned PC connection protocol.
+The in-process Mobile Agent Host provides the local Agent Protocol.
+[Desktop conversations](./README.md#desktop-conversations) use a separate application contract.
+[Remote Access](../remote-access/README.md) documents the deployed transport and sync protocol.
 
 ## Scope
 
@@ -30,39 +25,22 @@ JSON-safe values validated at the boundary. Subscription callbacks and unsubscri
 process-local transport mechanics, not protocol data. JSON safety keeps application values
 portable; this document does not define a network wire protocol.
 
-For the PC Agent Controller, the PC owns the Agent, Session, conversation, execution, tool,
-approval, task, and persistence state. Mobile consumes normalized application events, maintains
-only the projection needed by its UI, and sends user intent such as a message, cancellation, or
-approval decision back through the adapter. The adapter may eventually use WebSocket, WebRTC, or
-another transport; that choice does not change the Agent Protocol.
-
-Version 1 remains local-only and its TypeScript shapes below are still the as-built contract. The
-PC extension is documented separately in [PC Agent Controller extension](#pc-agent-controller-extension).
-The implemented subset and PC gaps are specified in [PC Agent Controller](./pc-agent-controller.md).
-See also [Agent Architecture](./README.md#pc-agent-controller-boundary).
+Desktop Agents, Sessions, tools, approvals and tasks are owned by the desktop. The
+[remote Agent module](../../../src/shared/contracts/remoteAgent/module.ts) supplies reads,
+observations and commands. Its [runtime](../../../src/backend/services/remoteAgent/RemoteAgentRuntime.ts)
+retains pending operations across route changes.
 
 The protocol does not expose provider SDK objects, Runtime-native events, SQLite rows,
 `AbortSignal`, streams, callbacks inside values, or implementation-specific Pi/provider-SDK state.
 
-## Ownership
+## Desktop design goals
 
-| Layer | Owns | Does not own |
-| --- | --- | --- |
-| PC Agent Runtime | Agent execution, authoritative Session state, tools, approvals, tasks, and persistence | Mobile rendering and network adaptation |
-| Mobile PC Agent Adapter | Transport, authentication handoff, ordering, reconnection, replay, and mapping PC data into application values | Agent execution semantics and UI presentation |
-| Agent Protocol | Normalized views, application events, user commands, capabilities, and application-level errors | WebSocket/WebRTC frames, acknowledgements, heartbeats, or Runtime-native events |
-| Mobile UI | Rendering a temporary projection and collecting user intent | Authoritative conversation or execution state |
+> Status: design. For implemented operations, see the
+> [remote contract](../../../src/shared/contracts/remoteAgent/module.ts) and
+> [read-only task queries](../../../src/shared/contracts/remoteAgent/tasks.ts).
 
-The local path still uses the Mobile Agent Host and Pi Runtime in process. The PC adapter is a
-separate path; the table does not retroactively describe Version 1 internals.
-
-## PC Agent Controller extension
-
-This section records the broader target contract. The implemented version 2 contract is
-`src/shared/contracts/agent/controller.ts`, translated by `RemoteAgentAdapter`. Current PC wire v1
-provides full snapshots, admission receipts and on-demand details rather than deltas, replay, or
-background-task control. Those differences are explicit in [the implementation](./pc-agent-controller.md);
-the requirements below must not be interpreted as already supported PC capabilities.
+Mobile can list scheduled tasks and read their Sessions. Background-task control below is a goal.
+The prototype Controller was [removed](./pc-agent-controller.md).
 
 ### Required application semantics
 
@@ -380,13 +358,12 @@ and attachments, and captures these settings in the ordinary assistant inference
 results are assistant artifact file parts in the same Session; they do not enter painting history.
 
 Every accepted assistant placeholder carries the selected `modelId` and a versioned inference
-snapshot committed in the same reservation transaction. The snapshot is Agent-owned and does not
-reuse the Chat `MessageSnapshot`: it records only request model facts, explicit inference options,
-and the frozen tool identity/policy catalog. It never records credentials, endpoints, headers,
-tool schemas, callbacks, Data URLs, or device paths. A missing value is a pre-snapshot message and
-stays `null`; an unknown or invalid persisted version is projected as `unsupported` with its raw
-JSON preserved rather than making the message unreadable or reconstructing it from current Agent
-configuration.
+snapshot committed in the same reservation transaction. `AgentInferenceSnapshotV1` records
+request model facts, explicit inference options and the frozen tool identity and policy catalog.
+It excludes credentials, endpoints, headers, tool schemas, callbacks, Data URLs and device paths.
+Messages created before snapshots keep `null`. For unknown or invalid versions, reads return
+`unsupported` and preserve the raw JSON. The message remains readable even if the current Agent
+configuration has changed.
 
 ### Input and approval
 
@@ -891,20 +868,17 @@ An in-place replacement keeps the answer's message id and tree position and take
 which its sibling answers share. The original user message is reused; retry never creates a
 Session or navigates away. Model context stops at that original question.
 
-A **resumed** retry applies to a failed, interrupted, or cancelled answer that completed at least
-one tool call. Its recorded prefix through the last completed tool result survives; the unfinished
-model response after it is discarded. Pi continues from the original input and those
-tool-call/result pairs without a synthetic user message. Tool errors stay visible so the model can
-recover; interrupted calls have unknown outcomes and must not be blindly repeated. The prefix keeps
-the tool record alone: the previous attempt's compaction anchors are dropped, because the
-replacement plans context afresh and emits its own. The prefix is budgeted as current-turn input,
-so compaction can summarize history around it but never the prefix itself.
+- **Resume** an unfinished leaf with a completed tool prefix. Pi imports the original question
+  once and the retained prefix through the last completed tool result. A continuation input asks
+  for the rest of the answer without quoting the question again. The prefix counts as current
+  input during compaction. The replacement drops the earlier attempt's compaction anchors.
+- **Restart** a sibling or a leaf without a completed tool prefix. The model receives the original
+  question without the earlier answer. Siblings remain selectable in Cherry.
 
-A **restarted** retry applies to a successful answer, and to an unfinished one with no completed
-tool call. The old answer is discarded outright and the message restarts empty. Because that
-discarded attempt may already have changed the outside world without leaving any trace the model
-can read, the system prompt tells it to inspect current state before repeating an externally
-visible action. Retry does not undo tool effects and promises nothing about exactly-once execution.
+For standard language turns the Host attaches recovery instructions to the retry submission.
+Pi adds them to that run's model requests only. A queued follow-up starts without them. The
+model should reuse confirmed results and inspect external state before repeating an uncertain
+action. Retry cannot undo tool effects or guarantee exactly-once execution.
 
 Approvals and tool availability are resolved afresh. The original model and inference parameters
 are reused when the snapshot is supported; current credentials, instructions, permissions, and
@@ -1057,3 +1031,10 @@ signal (`ToolPark` / `UserQuestionAnswerSignal`) across process restarts until a
 while in-turn confirmation flows such as `adapt_skill` use Host memory-only waiters (resetting under
 ordinary interrupted-tool reconciliation after restart); both paths enforce the same single-pending-
 question limit across the conversation.
+
+Local questions may include a `control` with `selection: "single"`, empty `options` and no
+`textChanges`. An `integer` or `slider` needs integer bounds `0 <= min < max <= 1000000`.
+A `switch` represents a boolean preference. The existing answer stores canonical decimal digits
+or `"true"` / `"false"` in `text`, with no selected IDs. Skipping clears the text. Merely viewing
+a control leaves it unanswered. Next or Submit confirms its displayed value. The same validator
+checks live responses, resumed tool calls and history. These controls grant no execution rights.

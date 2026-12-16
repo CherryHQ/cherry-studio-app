@@ -72,6 +72,27 @@ describe('ActionMenu.android', () => {
     expect(renderer!.root.findByProps({ testID: 'menu-content' }).props.isOpen).toBe(true);
   });
 
+  it('commits selection once even if the trigger disappears before dismissal completes', () => {
+    const select = jest.fn();
+    act(() => {
+      renderer = create(
+        <ActionMenu actionTiming="onSelect" items={items}>
+          <View />
+        </ActionMenu>,
+      );
+    });
+    act(() => findTrigger().props.onPress());
+    const menu = renderer!.root.findByProps({ testID: 'menu-content' });
+    act(() => {
+      menu.props.onClose(select);
+      menu.props.onClose(select);
+    });
+    expect(menu.props.isOpen).toBe(false);
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
   it('does not open a disabled trigger', () => {
     act(() => {
       renderer = create(
@@ -145,5 +166,34 @@ describe('ActionMenu.android', () => {
     expect(renderer!.root.findAll((node) => typeof node.props.onPress === 'function')).toHaveLength(
       0,
     );
+  });
+
+  it('forwards accessibilityValue and control touch target hitSlop from compact button triggers', () => {
+    const MockButton = (_props: {
+      accessibilityLabel?: string;
+      accessibilityValue?: { text: string };
+      icon?: React.ReactElement;
+      size?: 'sm';
+      touchTarget?: 'control';
+    }) => <View />;
+
+    act(() => {
+      renderer = create(
+        <ActionMenu items={items}>
+          <MockButton
+            accessibilityLabel="Filter"
+            accessibilityValue={{ text: 'Vision' }}
+            icon={<View />}
+            size="sm"
+            touchTarget="control"
+          />
+        </ActionMenu>,
+      );
+    });
+
+    const trigger = findTrigger();
+    expect(trigger.props.accessibilityLabel).toBe('Filter');
+    expect(trigger.props.accessibilityValue).toEqual({ text: 'Vision' });
+    expect(trigger.props.hitSlop).toBe(6);
   });
 });

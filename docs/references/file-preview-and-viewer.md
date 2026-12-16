@@ -81,7 +81,7 @@ same menu. Share opens the unified `/share` panel through `appShell/sharing`. Sa
 uses the add-only permission flow shared with the painting viewer.
 
 Image, document and text viewers receive the existing `sourceChat` from the route or chat pane.
-When `useAddFileToChat.returnsToSourceChat` is true, a shared `FileViewerFooter` shows a text-only
+When `useAddFileToChat.returnsToSourceChat` is true, the shared `PageFooter` shows a text-only
 Add to current chat button, disabled while `isResolving` is true. It returns to the source chat
 and adds the whole file once through the existing attachment handoff, preserving draft text and
 existing attachments without sending. Missing, unavailable or unsupported source chats offer no
@@ -181,8 +181,8 @@ HTML's:
 - Content-process termination or a load failure replaces the page with Retry and Open file with.
 
 Dark mode adds the package's `dark` class; `--background`, `--foreground`, `--primary`, `--border`,
-`--border-subtle` and `--ring` use the same app tokens, `--muted` uses `secondary` (HeroUI reserves
-`muted`) and `--muted-foreground` uses `muted-foreground`. Toolbar buttons are 44 points and the
+`--border-subtle` and `--ring` use the same app tokens, `--muted` uses `secondary` (CherryUI standardizes
+on `secondary` rather than exposing `muted`) and `--muted-foreground` uses `muted-foreground`. Toolbar buttons are 44 points and the
 trailing inset is the bottom safe area. The locale is the resolved app language.
 
 The page enables the package's opt-in host options: the bottom inset is trailing space inside each

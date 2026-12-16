@@ -35,7 +35,6 @@ import type { RemoteTaskCatalogQueries } from './remoteTaskContracts';
 type Opaque<Tag extends string> = string & { readonly __tag: Tag };
 export type MessageRef = Opaque<'conversation-message'>;
 export type ExecutionRef = Opaque<'conversation-execution'>;
-export type InteractionRef = Opaque<'conversation-interaction'>;
 export type HistoryVersion = Opaque<'conversation-history-version'>;
 export type HistoryCursor = Opaque<'conversation-history-cursor'>;
 export type OperationId = Opaque<'conversation-operation'>;
@@ -115,6 +114,7 @@ export type HistoryPosition = Readonly<{
 export type RemoteTurnPage = {
   items: readonly { id: string; preview: string; position: HistoryPosition }[];
   next?: HistoryPosition;
+  totalCount?: number;
 };
 export interface HistoryWindow {
   readonly scope: QueryScope;

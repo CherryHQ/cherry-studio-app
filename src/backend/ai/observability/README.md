@@ -105,6 +105,15 @@ pure estimate (`pi_estimate`) from prior usage plus estimated trailing messages
 Estimates precede provider serialization and additional native web-tool continuations; they are not
 exact provider token counts and must not be presented as proof of overflow. These facts do not
 change request budgets, compaction or retry policy.
+`gen_ai.request.payload_bytes` records the latest serialized size measured by the transport guard,
+including requests rejected locally before sending. Transports that bypass the guard omit this field.
+
+After a generation error, `pi.compaction_decision` records the application's overflow hook result
+in `pi.compaction.decision`: `delegate` uses Pi's fallback, `attachment_too_large` stops recovery,
+`context_length` selects token-based recovery, and `payload_too_large` selects byte-based recovery.
+`pi.compaction.keep_recent_bytes` records the requested recent-history budget for byte-based recovery.
+The plan precedes Pi's policy, history checks and escalation. The compaction observer records actual
+tasks and committed summaries.
 
 Tool traces project the built-in tools' app-owned status envelope into `tool.result.status`:
 `ok`, `error`, `partial`, `choice_required`, or `requires_user_action`. Returned business errors

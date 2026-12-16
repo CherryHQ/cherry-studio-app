@@ -1,31 +1,23 @@
 import { type ReactNode, useLayoutEffect } from 'react';
+import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Portal } from '../../portal';
 import { ToastProvider, useToast } from '../toast';
 
-const mockHide = jest.fn();
-const mockShow = jest.fn();
-const mockHero = { show: mockShow, hide: mockHide };
-jest.mock('heroui-native/toast', () => {
-  const React = jest.requireActual('react');
-  const Root = ({ children }: { children: ReactNode }) =>
-    React.createElement('Toast', {}, children);
-  return {
-    Toast: Object.assign(Root, { Title: Root, Close: Root }),
-    ToastProvider: Root,
-    useToast: () => ({ toast: mockHero }),
-  };
-});
 jest.mock('../../button', () => ({
   Button: (props: object) => jest.requireActual('react').createElement('Action', props),
 }));
 jest.mock('react-native-keyboard-controller', () => ({
-  KeyboardStickyView: ({ children }: { children: ReactNode }) => children,
+  KeyboardStickyView: ({ children }: { children?: ReactNode }) => children,
 }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 16 }) }));
-jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => true }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 16, top: 24 }),
+}));
+jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => true }));
 
 let toast: ReturnType<typeof useToast>['toast'];
+
 function Probe() {
   const current = useToast();
   useLayoutEffect(() => {
@@ -34,41 +26,98 @@ function Probe() {
   return null;
 }
 
-test('an action dismisses its own toast before invoking the selected action, without touching others', () => {
-  const calls: string[] = [];
-  const enable = jest.fn(() => calls.push('enable'));
-  const ignore = jest.fn();
-  mockShow.mockReturnValue('owned-hint');
-  mockHide.mockImplementation((id: string) => calls.push(`hide:${id}`));
-  let provider!: ReactTestRenderer;
-  let content!: ReactTestRenderer;
-  act(() => {
-    provider = create(
-      <ToastProvider>
-        <Probe />
-      </ToastProvider>,
-    );
+describe('Toast', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
   });
-  let id!: string;
-  act(() => {
-    id = toast.show({
-      label: 'Hint',
-      actions: [
-        { label: 'Enable', onPress: enable },
-        { label: 'Ignore', onPress: ignore },
-      ],
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('an action dismisses its own toast before invoking the selected action, without touching others', () => {
+    const calls: string[] = [];
+    const enable = jest.fn(() => calls.push('enable'));
+    const ignore = jest.fn();
+
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <Portal.Provider>
+          <ToastProvider>
+            <Probe />
+          </ToastProvider>
+        </Portal.Provider>,
+      );
     });
+
+    let id!: string;
+    act(() => {
+      id = toast.show({
+        label: 'Hint',
+        actions: [
+          { label: 'Enable', onPress: enable },
+          { label: 'Ignore', onPress: ignore },
+        ],
+      });
+    });
+
+    expect(id).toBeTruthy();
+    const actions = tree.root.findAllByType('Action' as any);
+    expect(actions).toHaveLength(2);
+    expect(actions[0]?.props.shape).toBe('pill');
+
+    act(() => actions[0]?.props.onPress());
+    calls.push('after');
+    expect(enable).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual(['enable', 'after']);
+    expect(ignore).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType('Action' as any)).toHaveLength(0);
+
+    act(() => tree.unmount());
   });
-  const Content = mockShow.mock.calls[0][0].component;
-  act(() => {
-    content = create(<Content id={id} hide={mockHide} />);
-  });
-  const actions = content.root.findAllByType('Action' as any);
-  act(() => actions[0].props.onPress());
-  expect(calls).toEqual(['hide:owned-hint', 'enable']);
-  expect(ignore).not.toHaveBeenCalled();
-  act(() => {
-    provider.unmount();
-    content.unmount();
+
+  test('auto-dismisses after duration and supports explicit hide', () => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <Portal.Provider>
+          <ToastProvider>
+            <Probe />
+          </ToastProvider>
+        </Portal.Provider>,
+      );
+    });
+
+    act(() => {
+      toast.show({ duration: 1500, label: 'Copied' });
+    });
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Copied')).toBe(
+      true,
+    );
+
+    act(() => {
+      jest.advanceTimersByTime(1500);
+    });
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Copied')).toBe(
+      false,
+    );
+
+    let persistentId = '';
+    act(() => {
+      persistentId = toast.show({ duration: 0, label: 'Syncing' });
+    });
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Syncing')).toBe(
+      true,
+    );
+
+    act(() => {
+      toast.hide(persistentId);
+    });
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Syncing')).toBe(
+      false,
+    );
+
+    act(() => tree.unmount());
   });
 });

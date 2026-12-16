@@ -32,7 +32,7 @@ export const GeneratedFileStrip = memo(function GeneratedFileStrip({
     if (renderFile) {
       const content = renderFile(key, part);
       return content ? (
-        <BackgroundPressExclusion className="w-full" key={key}>
+        <BackgroundPressExclusion fullWidth key={key}>
           {content}
         </BackgroundPressExclusion>
       ) : null;
@@ -64,7 +64,7 @@ function GeneratedFile({
   if (!isLoading && !data && !(entry && fileEntryPreviewKind(entry) === 'image')) return null;
 
   return (
-    <BackgroundPressExclusion className="w-full">
+    <BackgroundPressExclusion fullWidth>
       <FileEntryAttachment entryId={entryId} initialAspectRatio={initialAspectRatio} />
     </BackgroundPressExclusion>
   );

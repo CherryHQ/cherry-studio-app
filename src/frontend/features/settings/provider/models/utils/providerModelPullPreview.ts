@@ -1,5 +1,5 @@
 import type { ModelPullPreview } from '@/shared/contracts';
-import type { Model } from '@/shared/data/types/model';
+import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 export type ProviderModelPullPreview = ModelPullPreview;
 
@@ -80,4 +80,11 @@ export function buildProviderModelPullListItems(
   }
 
   return items;
+}
+
+export function getRemovableModelIds(
+  models: readonly Model[],
+  protectedIds: ReadonlySet<UniqueModelId>,
+): UniqueModelId[] {
+  return models.filter((model) => !protectedIds.has(model.id)).map((model) => model.id);
 }

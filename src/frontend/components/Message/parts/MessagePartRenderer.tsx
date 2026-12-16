@@ -20,6 +20,7 @@ import { UnknownPart } from './UnknownPart';
 type MessagePartRendererProps = {
   sessionId?: string;
   partId?: string;
+  answerKey?: string;
   messageId?: string;
   isStreaming: boolean;
   messageParts?: readonly CherryMessagePart[];
@@ -32,6 +33,7 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   isStreaming,
   sessionId,
   partId,
+  answerKey,
   messageId,
   messageParts,
   part,
@@ -56,6 +58,7 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
     case 'text':
       return (
         <TextPart
+          answerKey={answerKey}
           isStreaming={isStreaming && part.state !== 'done'}
           messageId={messageId}
           part={part}

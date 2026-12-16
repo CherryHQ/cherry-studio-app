@@ -1,8 +1,9 @@
 import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { FileEntrySchema } from '@/shared/data/types/file';
+import { FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
+import { createWriteFileTool } from '../writeFileTool';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 const folderId = id(9);
@@ -43,13 +44,32 @@ function setup(workspace: string | null = folderId) {
     createTextEntry: jest.fn(async (_input: unknown, _signal?: AbortSignal) => entry),
     rewriteTextEntry: jest.fn(async (_input: unknown, _signal?: AbortSignal) => entry),
   };
+  const files = {
+    resolveAvailable: jest.fn(
+      async () =>
+        new Map([
+          [
+            sourceId,
+            {
+              fileEntryId: sourceId as FileEntryId,
+              name: 'Notes.md',
+              size: 3,
+              mediaType: 'text/markdown',
+              revision: 1,
+            },
+          ],
+        ]),
+    ),
+    readAsBytes: jest.fn(async () => new TextEncoder().encode('old')),
+  };
   const access = new WorkspaceFileAccess(
     workspace,
     resources,
     library as unknown as FileLibraryService,
     content,
+    files,
   );
-  return { access, resources, fileEntryIds, library, content };
+  return { files, access, resources, fileEntryIds, library, content };
 }
 
 describe('turn workspace file access', () => {
@@ -100,6 +120,71 @@ describe('turn workspace file access', () => {
       }),
       signal,
     );
+  });
+
+  it.each([false, true])(
+    'appends only to the validated base, rewriting drafts in place (draft=%s)',
+    async (draft) => {
+      const { access, files, content, resources, library } = setup();
+      if (draft) (resources.draftFileEntryIds as Set<string>).add(sourceId);
+      library.contains.mockResolvedValue(true);
+      const input = {
+        name: 'Notes.md',
+        path: 'Notes.md',
+        data: ' + new',
+        mediaType: 'text/markdown',
+        baseFileEntryId: sourceId,
+        baseUpdatedAt: 1,
+        mode: 'append' as const,
+      };
+      await expect(access.write({ ...input, mode: 'create' }, signal)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      await expect(access.write({ ...input, baseUpdatedAt: 0 }, signal)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(files.readAsBytes).not.toHaveBeenCalled();
+      await createWriteFileTool(content, access).execute({
+        input: {
+          filename: input.path,
+          content: input.data,
+          mode: input.mode,
+          base_file_entry_id: sourceId,
+          base_revision: input.baseUpdatedAt,
+        },
+        signal,
+        turnId: 'turn',
+        toolCallId: 'append',
+      });
+      expect(draft ? content.rewriteTextEntry : content.createTextEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ data: 'old + new', aiOperation: 'edit', baseUpdatedAt: 1 }),
+        signal,
+      );
+      expect(draft ? content.createTextEntry : content.rewriteTextEntry).not.toHaveBeenCalled();
+      expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('refuses binary data and over-budget append results before storage', async () => {
+    const { access, files, content } = setup();
+    const input = {
+      name: 'Notes.md',
+      data: 'new',
+      mediaType: 'text/markdown',
+      baseFileEntryId: sourceId,
+      baseUpdatedAt: 1,
+      mode: 'append' as const,
+    };
+    for (const bytes of [
+      new Uint8Array([0]),
+      new Uint8Array([255]),
+      new Uint8Array(1048576).fill(97),
+    ]) {
+      files.readAsBytes.mockResolvedValueOnce(bytes);
+      await expect(access.write(input, signal)).rejects.toThrow();
+    }
+    expect(content.createTextEntry).not.toHaveBeenCalled();
+    expect(content.rewriteTextEntry).not.toHaveBeenCalled();
   });
 
   it('keeps plain outputs at root without a workspace and refuses directory paths', async () => {

@@ -11,6 +11,9 @@ clients without it can open the original store but cannot create or restore back
   the control record. All paths must remain inside private app storage.
 - On Android, `restartAfterRestore` starts a temporary Activity in a separate process, terminates
   the current process, and opens the app in a fresh process. iOS does not expose this method.
+- On Android, `saveToDownloads` copies a private backup archive into the public Downloads directory
+  (`MediaStore.Downloads` on API 29+, or public `DIRECTORY_DOWNLOADS` + media scan on API 26–28).
+  iOS does not expose this method.
 
 The module never closes SQLite handles. JavaScript owns the
 [restore state machine](../../src/backend/data/storage/README.md). An error after rename can be

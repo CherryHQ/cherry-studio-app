@@ -1,9 +1,3 @@
-import {
-  buildFirstUserMessageTitle,
-  normalizeConversationTitle,
-  sanitizeConversationTitle,
-} from '@cherrystudio/universal/utils/conversationTitle';
-
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ProviderService } from '@/backend/data/services/ProviderService';
@@ -19,6 +13,11 @@ import { isUniqueModelId, parseUniqueModelId, type UniqueModelId } from '@/share
 
 import type { RuntimeTextGenerator, RuntimeUsageReport } from '../runtime';
 import type { AgentSessionStore } from '../sessionStore/AgentSessionStore';
+import {
+  buildFirstUserMessageTitle,
+  normalizeConversationTitle,
+  sanitizeConversationTitle,
+} from './conversationTitle';
 
 const logger = loggerService.withContext('AgentSessionNaming');
 

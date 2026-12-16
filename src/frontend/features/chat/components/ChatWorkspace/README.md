@@ -60,6 +60,10 @@ component inside the workspace's providers rather than a route, so menus, sheets
 above it as they do over the transcript. Android back belongs to it only while the chat is focused;
 a route pushed over the chat, such as settings from a permanent sidebar, keeps back for itself.
 
+`AnswerCarousel` owns the folded card, compact navigation and full reader. The workspace supplies
+translated labels, message content, toolbar actions and the branch selected by the transcript.
+`FullScreenLayerHost` and the coverage hooks are shared through `@cherrystudio/ui/layout`.
+
 The layer grows from the card's frame and shrinks back onto the shown card on the shared settle
 spring, which starts from rest and lands exactly without overshoot. Its content lays out once at the
 final size, before the motion starts, and is clipped by the growing frame; near the card the
@@ -72,7 +76,7 @@ on close, the floating dock returns as soon as the layer shrinks below half whil
 elevated until the closing settle spring finishes, so nothing on screen re-lays out mid-motion and
 the region is released before the closed layer is removed. The closing settle spring uses a tighter
 energy threshold so it finishes on visual arrival rather than lingering in an invisible tail. A new action takes
-over from the current progress. With reduced motion the layer fades in and out in place. The
+over from the current progress. With reduced motion the layer switches directly between its settled states. The
 transcript keeps its size and header inset throughout, so nothing under the layer moves.
 While the workspace is elevated, the transcript is clipped above the measured composer footprint
 without resizing its viewport. The shrinking answer and fading scrim reveal the mounted composer

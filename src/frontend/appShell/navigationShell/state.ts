@@ -1,3 +1,10 @@
+import type {
+  DockDragController,
+  DockRect,
+  NavDragLayout as DockDragLayout,
+  NavDragMetrics,
+  NavDragPosition,
+} from '@cherrystudio/ui/components';
 import type { Href } from 'expo-router';
 import { NavigationContext } from 'expo-router/react-navigation';
 import {
@@ -9,7 +16,6 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import type { SharedValue } from 'react-native-reanimated';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
@@ -65,24 +71,11 @@ export {
 } from './shellMode';
 export type { SidebarNavDestination } from './navRouteManifest';
 
-export type DockRect = {
-  height: number;
-  width: number;
-  x: number;
-  y: number;
-};
-
 export type NavPinPopoverState = {
   id: NavigationPinTabId;
   source: 'dock' | 'more';
   x: number;
   y: number;
-};
-
-export type NavDragMetrics = {
-  draggingOut: boolean;
-  insertIndex: number;
-  overDock: boolean;
 };
 
 /** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
@@ -91,25 +84,8 @@ export type NavDragState = NavDragMetrics & {
   source: 'dock' | 'more';
 };
 
-export type NavDragPosition = {
-  x: SharedValue<number>;
-  y: SharedValue<number>;
-};
-
-export type NavDragLayout = {
-  pinnedCount: number;
-  orientation: 'horizontal' | 'vertical';
-  removableTabs: NavigationPinTabId[];
-};
-
-type NavigationShellDragController = {
-  activateDrag: (id: NavigationPinTabId, source: 'dock' | 'more', metrics: NavDragMetrics) => void;
-  dragDockRect: SharedValue<DockRect | null>;
-  dragLayout: SharedValue<NavDragLayout>;
-  dragPosition: NavDragPosition;
-  updateDragMetrics: (metrics: NavDragMetrics) => void;
-};
-
+export type NavDragLayout = DockDragLayout<NavigationPinTabId>;
+type NavigationShellDragController = DockDragController<NavigationPinTabId>;
 export const NavigationShellDragContext = createContext<NavigationShellDragController | null>(null);
 
 export type NavigationNavigateOptions = {
@@ -378,3 +354,4 @@ export function useRootNavigationDockClearance(): number {
   const layout = useOptionalNavigationShellLayout();
   return layout?.restingDockClearance ?? 0;
 }
+export type { DockRect, NavDragMetrics, NavDragPosition } from '@cherrystudio/ui/components';

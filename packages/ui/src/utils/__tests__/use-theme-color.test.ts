@@ -1,0 +1,25 @@
+import { useThemeColor } from '../use-theme-color';
+
+/**
+ * A type-level guard, not a behaviour test. Neither wrapper is ever called —
+ * they exist so `tsc` checks the call expression inside them, and
+ * `@ts-expect-error` fails `pnpm typecheck` if the error stops occurring.
+ * Widening the parameter back to `string` therefore breaks this file rather
+ * than going unnoticed until a screen paints `'invalid'`. They are named
+ * `use*` because a function that calls a hook is one, by React's rules.
+ */
+describe('useThemeColor', () => {
+  test('rejects names the theme contract does not declare', () => {
+    const useBridgeName = () =>
+      // @ts-expect-error `separator` is an undeclared legacy token name with no
+      // `--color-separator` variable, so `useThemeColor` would hand back `'invalid'`.
+      useThemeColor('separator');
+    const useBridgeNameTuple = () =>
+      // @ts-expect-error Same for the tuple overload, which is how three of the
+      // six original call sites were written.
+      useThemeColor(['background-secondary', 'default-foreground']);
+
+    expect(useBridgeName).toBeInstanceOf(Function);
+    expect(useBridgeNameTuple).toBeInstanceOf(Function);
+  });
+});

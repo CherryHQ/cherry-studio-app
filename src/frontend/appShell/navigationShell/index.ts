@@ -1,9 +1,8 @@
-export { AppStatusBar } from './AppStatusBar';
+export { SurfaceStatusBar as AppStatusBar } from '@cherrystudio/ui/shell';
 export { BackgroundKeyboardDismissBridge } from './BackgroundKeyboardDismissBridge';
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
 export { MainTabsNavigator } from './MainTabsNavigator';
-export { getMainTabHeaderOptions } from './mainTabHeaderOptions';
 export {
   mainModuleStackRouterOverride,
   mainTabsRouterOverride,

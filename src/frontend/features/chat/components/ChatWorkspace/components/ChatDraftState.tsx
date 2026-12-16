@@ -1,9 +1,14 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
+import {
+  Composer,
+  BackgroundPressExclusion,
+  Button,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -15,8 +20,6 @@ import {
 import { useModelChoice } from '@/frontend/components/Policy';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
-
-import { ChatComposerClearance } from './ChatComposerClearance';
 
 export type ChatDraftModelSetup = {
   modelId: UniqueModelId | null;
@@ -53,16 +56,13 @@ export function ChatDraftState({
   };
 
   return (
-    <ChatComposerClearance
-      className="flex-1 items-center justify-center px-6"
-      contentBottomInset={contentBottomInset}
-    >
+    <Composer.Clearance layout="greeting" contentBottomInset={contentBottomInset}>
       {modelSetup ? (
         <LocalDraftContent {...modelSetup} {...avatarProps} />
       ) : (
         <DraftGreeting {...avatarProps} />
       )}
-    </ChatComposerClearance>
+    </Composer.Clearance>
   );
 }
 
@@ -75,20 +75,20 @@ function DraftGreeting({
   const { t } = useTranslation();
 
   return (
-    <View className="w-full max-w-xs items-center gap-6">
+    <ContentStack size="narrow" align="center" gap="section">
       {assistantName ? (
         <AgentAvatar
           avatar={assistantAvatar}
           emoji={assistantEmoji}
           name={assistantName}
-          size={48}
+          size={avatarMetrics.featured}
           uri={assistantAvatarUri}
         />
       ) : null}
-      <Text className="text-center font-medium text-foreground text-xl" numberOfLines={2}>
+      <Typography.SubsectionTitle align="center" emphasis="medium" numberOfLines={2}>
         {t('chat.draft.greeting')}
-      </Text>
-    </View>
+      </Typography.SubsectionTitle>
+    </ContentStack>
   );
 }
 
@@ -130,21 +130,21 @@ function LocalDraftContent({
 
   if (!canAddProvider) {
     return (
-      <View className="w-full max-w-xs items-center gap-2">
-        <Text className="text-center font-semibold text-foreground text-xl" numberOfLines={2}>
+      <ContentStack size="narrow" align="center" gap="compact">
+        <Typography.SubsectionTitle align="center" numberOfLines={2}>
           {t('chat.draft.noAvailableModel')}
-        </Text>
-      </View>
+        </Typography.SubsectionTitle>
+      </ContentStack>
     );
   }
 
   return (
-    <View className="w-full max-w-xs items-center gap-5">
-      <Text className="text-center font-semibold text-foreground text-xl" numberOfLines={2}>
+    <ContentStack size="narrow" align="center" gap="panel">
+      <Typography.SubsectionTitle align="center" numberOfLines={2}>
         {t('chat.draft.noProviderTitle')}
-      </Text>
+      </Typography.SubsectionTitle>
       <BackgroundPressExclusion>
-        <View className="flex-row flex-wrap items-center justify-center gap-2.5">
+        <Inline gap="control" justify="center" wrap>
           <Button
             haptic="light"
             icon={<PlusIcon />}
@@ -152,7 +152,7 @@ function LocalDraftContent({
             shape="pill"
             size="sm"
             testID="chat-draft-add-provider"
-            variant="tonal"
+            variant="secondary"
           >
             {t('modelPicker.addProvider')}
           </Button>
@@ -168,12 +168,12 @@ function LocalDraftContent({
             shape="pill"
             size="sm"
             testID="chat-draft-desktop-sync"
-            variant="tonal"
+            variant="secondary"
           >
             {t('settings.provider.desktopSync.title')}
           </Button>
-        </View>
+        </Inline>
       </BackgroundPressExclusion>
-    </View>
+    </ContentStack>
   );
 }

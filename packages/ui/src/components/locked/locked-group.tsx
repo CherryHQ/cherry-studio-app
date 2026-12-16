@@ -30,12 +30,14 @@ export function LockedGroup({
   children,
   className,
   contentClassName,
+  layout,
   testID,
 }: {
   children: ReactNode;
   className?: string;
   /** Spacing for free-form content; sections inside bring their own. */
   contentClassName?: string;
+  layout?: 'sections' | 'document';
   testID?: string;
 }) {
   return (
@@ -47,7 +49,16 @@ export function LockedGroup({
       <LockedGroupHeader />
       <LockedScope>
         <LockedGroupNesting>
-          <View className={cn('pb-1', contentClassName)}>{children}</View>
+          <View
+            className={cn(
+              'pb-1',
+              layout === 'sections' && 'gap-6',
+              layout === 'document' && 'gap-4 px-4 pt-3 pb-3',
+              contentClassName,
+            )}
+          >
+            {children}
+          </View>
         </LockedGroupNesting>
       </LockedScope>
     </View>

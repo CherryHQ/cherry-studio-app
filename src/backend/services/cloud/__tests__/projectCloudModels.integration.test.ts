@@ -206,3 +206,30 @@ test('batches new models and writes only changed or newly withdrawn catalog rows
   await project(next);
   expect(update).not.toHaveBeenCalled();
 });
+
+test('clears persisted 8,192 / 128,000 token limits to null when the next Cloud catalog omits them', async () => {
+  await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
+  const origin = 'https://cloud.example';
+  const [template] = cloudSnapshot().models;
+  const initial = [
+    { ...template, id: 'cloud-dynamic', context_window: 128_000, max_output_tokens: 8_192 },
+  ];
+  const [id] = await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(tx, origin, initial, () => {}),
+  );
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, id!)),
+  ).toMatchObject([{ contextWindow: 128_000, maxOutputTokens: 8_192 }]);
+
+  await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(
+      tx,
+      origin,
+      [{ ...template, id: 'cloud-dynamic', context_window: null, max_output_tokens: null }],
+      () => {},
+    ),
+  );
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, id!)),
+  ).toMatchObject([{ contextWindow: null, maxOutputTokens: null }]);
+});

@@ -1,9 +1,12 @@
 import type {
+  SubagentCommand,
+  SubagentSummary,
   AgentReplyPartEdit,
   AgentUserAnswers,
   AgentUserQuestions,
 } from '@/shared/contracts/agent';
 import { MAX_PARALLEL_ANSWERS } from '@/shared/contracts/agent/inputs';
+import { summarizeDiagnosticZodIssues } from '@/shared/utils/diagnosticSchemaIssue';
 
 import type { TraceSpan } from '../../observability';
 import type {
@@ -35,11 +38,13 @@ export const DURABLE_QUESTION_TOOL_NAME = 'ask_user_question';
 /** Durable lane payload or configuration failed schema validation and must be isolated. */
 export class RuntimeCorruptLaneError extends Error {
   readonly lane?: RuntimeLane;
+  readonly schemaIssue?: string;
 
   constructor(message: string, options?: { lane?: RuntimeLane; cause?: unknown }) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'RuntimeCorruptLaneError';
     this.lane = options?.lane;
+    this.schemaIssue = summarizeDiagnosticZodIssues(options?.cause);
   }
 }
 
@@ -176,8 +181,23 @@ export type RuntimeImageProcessor = {
   ): Promise<RuntimePreparedImage | undefined>;
 };
 
+// The engine keeps these identifiers stable across replays of the same tool task.
+export type RuntimeSubagentCall = {
+  callId: string;
+  taskId: number;
+  sessionId: string;
+  userId: string;
+  answerId: string;
+};
+
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
+  subagent?(
+    identity: RuntimeExecutionIdentity,
+    call: RuntimeSubagentCall,
+    command: SubagentCommand,
+    signal: AbortSignal,
+  ): Promise<SubagentSummary | SubagentSummary[]>;
   scriptSandbox?: RuntimeScriptSandbox;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(
@@ -191,7 +211,10 @@ export type RuntimeExecutionPorts = {
   shouldRestoreLane?(lane: RuntimeLane): boolean;
   /** Preserve an unreadable working copy while the Host isolates its Session before resume. */
   onRecoveryFailure?(lane: RuntimeLane, error: unknown): Promise<void>;
-  traceModel?(owner: RuntimeUsageOwner): Promise<TraceSpan | undefined>;
+  traceModel?(
+    owner: RuntimeUsageOwner,
+    operation?: 'pi.compaction_decision',
+  ): Promise<TraceSpan | undefined>;
   assertExecutionAllowed(owner: RuntimeUsageOwner, signal: AbortSignal): Promise<void>;
   resolveTool(
     identity: RuntimeExecutionIdentity,
@@ -252,6 +275,8 @@ export type RuntimeConversationConfiguration = {
   /** Host-owned replaceable system sections, seeded once for this configuration. */
   initialInstructions?: readonly { key: string; text: string }[];
   options: RuntimeOptions;
+  /** Only standard, single-answer turns may delegate tasks. */
+  subagents?: boolean;
   /** The current offered schema/catalog; execution resolves the owning durable run through ports. */
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];
@@ -261,6 +286,7 @@ export type RuntimeConversationConfiguration = {
 };
 
 export type RuntimeConversationSeed = {
+  ownerTaskId?: number;
   lane: RuntimeLane;
   /** Cherry-owned history revision. A different revision must never resume this working copy. */
   revision: number;
@@ -299,6 +325,8 @@ export type RuntimeDurableSubmission = {
   assistantMessageId: string;
   createdAt: number;
   input: RuntimeInputPart[];
+  /** Request-only guidance for this retry, never part of shared conversation instructions. */
+  retryInstructions?: string;
   /** Completed tool prefix imported into a replacement working copy; never execute it again. */
   resume?: RuntimeMessagePart[];
   /** Host retained prior non-empty reply parts that are merged back at display projection. */
@@ -329,6 +357,8 @@ export type RuntimeDurableTurn = {
   hasAssistant: boolean;
   /** A provider attempt failed and the engine is retrying it automatically. */
   isRetrying?: boolean;
+  /** Scheduled retry deadline in epoch milliseconds. */
+  retryAt?: number;
   /** Repeated process interruptions paused execution; the input is still durable. */
   isPaused?: boolean;
 };
@@ -393,16 +423,32 @@ export type RuntimeConversationEvent =
   | { type: 'projection.failed'; error: unknown }
   | { type: 'turn.updated'; turn: RuntimeDurableTurn }
   | { type: 'context.updated'; status: 'compacting' | 'compaction-failed' | null }
+  | { type: 'compaction.committed'; entryId: number }
   | { type: 'context.usage.updated'; usage: RuntimeContextUsage | null }
   | { type: 'queue.updated'; queue: readonly RuntimeDurableTurn[] }
   | { type: 'approvals.updated'; approvals: readonly RuntimePendingApproval[] }
   | { type: 'question.updated'; question: RuntimePendingQuestion | null };
+
+/** Global recovery diagnostics. Only aggregate counts and scheduler reason codes leave the runtime. */
+export type RuntimeUnfinishedWork = {
+  boundLanes: number;
+  unboundConversations: number;
+  tasks: {
+    total: number;
+    blocked: number;
+    sleeping: number;
+    blockedReasons: readonly string[];
+  };
+  submissions: { queuedInputs: number; queuedWrites: number; placedInputs: number };
+};
 
 /** Persistent execution working copies. Cherry owns the user transcript and its lifecycle. */
 export interface DurableAgentRuntime {
   /** Inspect existing storage without opening it, scheduling tasks or resuming work. */
   inspectStorage?(signal: AbortSignal): Promise<'ready' | 'not_initialized' | 'failed'>;
   drainUsage(): Promise<void>;
+  /** True when any durable usage receipt still awaits delivery to Cherry. */
+  hasPendingUsage?(): Promise<boolean>;
   readonly descriptor: RuntimeDescriptor;
   preflightModel(model: RuntimeModel): Promise<RuntimeModelPreflight>;
   /** Estimate a missing working copy from the same saved context a rebuild imports; no execution. */
@@ -514,7 +560,7 @@ export interface DurableAgentRuntime {
   exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options?: { currentContext?: boolean },
+    options?: { currentContext?: boolean; includeUnanswered?: boolean },
   ): Promise<{ contextCheckpoint: RuntimeContextCheckpoint | null }>;
   respondApproval?(
     lane: RuntimeLane,
@@ -540,5 +586,9 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     requestId: string,
   ): Promise<'aborted' | 'already-placed' | 'settled' | 'not-found'>;
+  /** Withdraw only proven stranded writes, including those without a bound lane. */
+  reconcileStrandedWork?(): Promise<number>;
+  /** Read-only diagnostics. The global idleness check remains authoritative. */
+  describeUnfinishedWork?(): Promise<RuntimeUnfinishedWork>;
   hasUnfinishedWork(): Promise<boolean>;
 }

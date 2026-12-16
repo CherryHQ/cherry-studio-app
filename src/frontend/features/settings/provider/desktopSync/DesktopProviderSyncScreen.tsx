@@ -6,10 +6,10 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type Href, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import {
@@ -112,62 +112,53 @@ function DesktopProviderSync({
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-4"
+      fill
+      gap="group"
       headerProps={{
         onBack: close,
         title: t('settings.provider.desktopSync.title'),
       }}
     >
       {isLoading ? (
-        <View className="py-16">
-          <ContentState.Loading title={t('settings.provider.desktopSync.loadingDevices')} />
-        </View>
+        <ContentState.Loading title={t('settings.provider.desktopSync.loadingDevices')} />
       ) : error ? (
-        <View className="py-16">
-          <ContentState.Error
-            description={desktopConnectionErrorMessage(error, t)}
-            primaryAction={{
-              children: t('settings.provider.desktopSync.retry'),
-              onPress: () => void refetch(),
-            }}
-            title={t('settings.provider.desktopSync.loadDevicesFailed')}
-          />
-        </View>
+        <ContentState.Error
+          description={desktopConnectionErrorMessage(error, t)}
+          primaryAction={{
+            children: t('settings.provider.desktopSync.retry'),
+            onPress: () => void refetch(),
+          }}
+          title={t('settings.provider.desktopSync.loadDevicesFailed')}
+        />
       ) : availableConnections.length === 0 ? (
-        <View className="py-16">
-          <ContentState.Empty
-            description={t(
-              connectionId
-                ? 'settings.provider.desktopSync.deviceUnavailableDescription'
-                : 'settings.provider.desktopSync.noDeviceDescription',
-            )}
-            primaryAction={{
-              children: t('settings.provider.desktopSync.openDeviceConnections'),
-              onPress: openDeviceConnections,
-            }}
-            title={t(
-              connectionId
-                ? 'settings.provider.desktopSync.deviceUnavailable'
-                : 'settings.provider.desktopSync.noDevice',
-            )}
-          />
-        </View>
+        <ContentState.Empty
+          description={t(
+            connectionId
+              ? 'settings.provider.desktopSync.deviceUnavailableDescription'
+              : 'settings.provider.desktopSync.noDeviceDescription',
+          )}
+          primaryAction={{
+            children: t('settings.provider.desktopSync.openDeviceConnections'),
+            onPress: openDeviceConnections,
+          }}
+          title={t(
+            connectionId
+              ? 'settings.provider.desktopSync.deviceUnavailable'
+              : 'settings.provider.desktopSync.noDevice',
+          )}
+        />
       ) : (availableConnections.length === 1 && !loadedPreview && !previewError) ||
         (isPreviewing && !loadedPreview) ? (
-        <View className="py-16">
-          <ContentState.Loading title={t('settings.provider.desktopSync.fetching')} />
-        </View>
+        <ContentState.Loading title={t('settings.provider.desktopSync.fetching')} />
       ) : previewError ? (
-        <View className="py-16">
-          <ContentState.Error
-            description={desktopConnectionErrorMessage(previewError, t)}
-            primaryAction={{
-              children: t('settings.provider.desktopSync.retry'),
-              onPress: retryPreview,
-            }}
-            title={t('settings.provider.desktopSync.fetchFailed')}
-          />
-        </View>
+        <ContentState.Error
+          description={desktopConnectionErrorMessage(previewError, t)}
+          primaryAction={{
+            children: t('settings.provider.desktopSync.retry'),
+            onPress: retryPreview,
+          }}
+          title={t('settings.provider.desktopSync.fetchFailed')}
+        />
       ) : loadedPreview ? (
         <ProviderSelection
           loadedPreview={loadedPreview}
@@ -235,11 +226,11 @@ function ProviderSelection({
 
   return (
     <>
-      <Text className="px-3 text-sm text-muted-foreground">
+      <Section.Note>
         {t('settings.provider.desktopSync.source', {
           name: loadedPreview.connection.name,
         })}
-      </Text>
+      </Section.Note>
       <Section>
         {loadedPreview.preview.providers.map((provider) => {
           const isUnavailable = Boolean(provider.unavailableReason);
@@ -274,14 +265,12 @@ function ProviderSelection({
           );
         })}
       </Section>
-      <View className="gap-3">
-        <Text className="px-3 text-center text-xs text-muted-foreground">
-          {t('settings.provider.desktopSync.credentialsNotice')}
-        </Text>
+      <ContentStack gap="item">
+        <Section.Note caption>{t('settings.provider.desktopSync.credentialsNotice')}</Section.Note>
         <Button disabled={selectedProviderIds.size === 0} loading={isImporting} onPress={onApply}>
           {t('settings.provider.desktopSync.apply', { count: selectedProviderIds.size })}
         </Button>
-      </View>
+      </ContentStack>
     </>
   );
 }

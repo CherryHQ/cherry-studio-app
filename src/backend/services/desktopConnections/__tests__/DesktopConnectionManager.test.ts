@@ -971,6 +971,72 @@ describe('DesktopConnectionManager ownership', () => {
     expect(await agent.ready(signal())).toBe(next);
   });
 
+  it('resumes a background lease on the persistent session without dialing again', async () => {
+    manager.enablePersistentConnections();
+    const channel = session();
+    connect.mockResolvedValue(channel as never);
+    const first = await manager.retain(row.id, 'agent', signal());
+    await first.ready(signal());
+    appState('background');
+    first.release();
+
+    const next = await manager.retain(row.id, 'agent', signal());
+    expect(next.getSnapshot()).toEqual({ status: 'suspended' });
+    const changed = jest.fn();
+    next.subscribe(changed);
+    appState('active');
+
+    expect(next.getSnapshot()).toEqual({ status: 'ready' });
+    expect(changed).toHaveBeenCalledTimes(1);
+    await expect(next.ready(signal())).resolves.toBe(channel);
+    expect(first.getSnapshot().status).toBe('retired');
+    expect(channel.close).not.toHaveBeenCalled();
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a background lease retired when its grant was revoked on the open session', async () => {
+    manager.enablePersistentConnections();
+    const channel = session();
+    connect.mockResolvedValue(channel as never);
+    const agent = await manager.retain(row.id, 'agent', signal());
+    await agent.ready(signal());
+    appState('background');
+    const config = await manager.retain(row.id, 'configuration', signal());
+    expect(config.getSnapshot().status).toBe('suspended');
+    await manager.revoke(row.id, 'configuration', config.grantId);
+    appState('active');
+
+    expect(config.getSnapshot()).toEqual({ status: 'retired', reason: 'not-authorized' });
+    await expect(config.ready(signal())).rejects.toMatchObject({ reason: 'GRANT_REVOKED' });
+    await expect(agent.ready(signal())).resolves.toBe(channel);
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('retires a background lease acquired mid-refresh instead of promoting an outdated grant', async () => {
+    manager.enablePersistentConnections();
+    const channel = session();
+    connect.mockResolvedValue(channel as never);
+    const agent = await manager.retain(row.id, 'agent', signal());
+    await agent.ready(signal());
+    appState('background');
+
+    const write = deferred<void>();
+    store.updateStatus.mockImplementationOnce(async () => write.promise);
+    channel.refresh({ grants: [grants[1]] });
+
+    const staleConfig = await manager.retain(row.id, 'configuration', signal());
+    expect(staleConfig.getSnapshot().status).toBe('suspended');
+
+    appState('active');
+    expect(staleConfig.getSnapshot()).toEqual({ status: 'retired', reason: 'not-authorized' });
+    await expect(staleConfig.ready(signal())).rejects.toMatchObject({ reason: 'GRANT_REVOKED' });
+    expect(agent.getSnapshot().status).toBe('ready');
+
+    write.resolve();
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(agent.ready(signal())).resolves.toBe(channel);
+  });
+
   it('ends background demand after the desktop stays unreachable for a minute', async () => {
     const first = session();
     const next = session();
@@ -1148,12 +1214,13 @@ describe('DesktopConnectionManager ownership', () => {
     expect(lease.signal.aborted).toBe(false);
     await expect(lease.ready(signal())).rejects.toMatchObject({ name: 'DesktopUnreachableError' });
     appState('background');
+    const other = await manager.retain(row.id, 'configuration', signal());
     appState('active');
     mockDiscoveryReceive({ type: 'network' });
-    const other = await manager.retain(row.id, 'configuration', signal());
     await jest.advanceTimersByTimeAsync(120_000);
     expect(connect).toHaveBeenCalledTimes(1);
     expect(other.getSnapshot()).toEqual({ status: 'suspended', reason: 'disconnected' });
+    await expect(other.ready(signal())).rejects.toMatchObject({ name: 'DesktopUnreachableError' });
     manager.reconnect(row.id);
     await expect(lease.ready(signal())).resolves.toBe(next);
     await expect(other.ready(signal())).resolves.toBe(next);

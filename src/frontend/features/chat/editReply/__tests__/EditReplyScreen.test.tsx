@@ -68,7 +68,6 @@ jest.mock('@/frontend/appShell/header', () => ({
   },
 }));
 jest.mock('@/frontend/components/Message', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- Resolve inside the hoisted mock factory, preserving Jest's native mocks.
   const { Text } = require('react-native');
   return {
     MessagePartRenderer: ({ part }: { part: { type: string } }) => (
@@ -80,8 +79,19 @@ jest.mock('@/frontend/components/Message', () => {
     useMessageProcessTitle: () => 'process',
   };
 });
+jest.mock('@test/cherry-ui/section', () =>
+  jest.requireActual('@test/cherry-ui').forward('Section'),
+);
+jest.mock('@test/cherry-ui/input-root', () =>
+  jest.requireActual('@test/cherry-ui').forward('Input'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  FormPage: jest.requireActual('@cherrystudio/ui/components').FormPage,
+  LongText: jest.requireActual('@cherrystudio/ui/components').LongText,
+
   ContentState: { Error: () => null, Loading: () => null },
+  Input: jest.requireActual('react-native').TextInput,
   MessagePart: { Process: ({ children }: { children: ReactNode }) => children },
   Section: ({ children }: { children: ReactNode }) => children,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
@@ -93,7 +103,6 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/data/hooks', () => ({
   useQuery: () => ({ data: { items: [mockMessage] }, isError: false, isLoading: false }),
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));

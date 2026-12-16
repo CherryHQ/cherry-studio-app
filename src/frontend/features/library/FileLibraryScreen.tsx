@@ -1,14 +1,14 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { Chip, ContentState, Tabs } from '@cherrystudio/ui/components';
+import SearchIcon from '@cherrystudio/app-icons/icons/search';
+import { ContentState, Tabs, FileCollection } from '@cherrystudio/ui/components';
+import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useLocalEdgeBack } from '@/frontend/appShell/navigationShell/state';
 import {
   FileFolderBreadcrumbs,
@@ -27,6 +27,8 @@ import { FileLibraryList } from './components/FileLibraryList';
 import { useAudioTranscription } from './hooks/useAudioTranscription';
 import type { FileLibraryFilter } from './hooks/useFileEntries';
 import { useFileLibraryItemActions } from './hooks/useFileLibraryItemActions';
+import { useFileLibrarySearch } from './hooks/useFileLibrarySearch';
+import { useOpenLibraryFile } from './hooks/useOpenLibraryFile';
 import type { FileLibraryBrowseMode } from './utils/constants';
 
 const filterOrder: readonly FileLibraryFilter[] = ['all', 'image', 'document', 'sharing'];
@@ -41,7 +43,7 @@ const filterLabelKeys: Record<FileLibraryFilter, string> = {
 function FileLibraryScreenBody() {
   const { t } = useTranslation();
   const router = useRouter();
-  const contentTopInset = resolveHeaderContentInset(useHeaderHeight());
+  const contentTopInset = useHeaderInset(useHeaderHeight());
   const [browseMode, setBrowseMode] = useState<FileLibraryBrowseMode>('recent');
   const isBrowsingFolders = browseMode === 'folders';
   const [folderId, setFolderId] = useState<string | null>(null);
@@ -66,10 +68,13 @@ function FileLibraryScreenBody() {
       ]),
     );
   }, [folders.data]);
-  const { left, right } = useSafeAreaInsets();
+
   const [filter, setFilter] = useState<FileLibraryFilter>('all');
   const { enterEditing, exitEditing } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
+  // Share one request-token owner between the list and full-library search so stale opens cannot win.
+  const openLibraryFile = useOpenLibraryFile();
+  const openLibrarySearch = useFileLibrarySearch(folderPaths, openLibraryFile);
 
   const openFolder = useCallback(
     (id: string | null) => {
@@ -90,6 +95,15 @@ function FileLibraryScreenBody() {
 
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
+      {
+        accessibilityLabel: t('library.search'),
+        icon: SearchIcon,
+        key: 'library-search',
+        nativeIcon: require('@/assets/header-toolbar/search.png'),
+        onPress: openLibrarySearch,
+        testID: 'file-library-search',
+        type: 'icon',
+      },
       {
         accessibilityLabel: t('common.more'),
         icon: EllipsisIcon,
@@ -116,7 +130,7 @@ function FileLibraryScreenBody() {
         type: 'menu',
       },
     ],
-    [enterEditing, isBrowsingFolders, isCreating, requestCreate, router, t],
+    [enterEditing, isBrowsingFolders, isCreating, openLibrarySearch, requestCreate, router, t],
   );
   return (
     <>
@@ -126,12 +140,9 @@ function FileLibraryScreenBody() {
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
         title={isBrowsingFolders ? (currentFolder?.name ?? t('library.title')) : t('library.title')}
       />
-      <View
-        className="flex-1"
-        style={{ paddingLeft: left, paddingRight: right, paddingTop: contentTopInset }}
-      >
+      <FileCollection topInset={contentTopInset}>
         {isEditing ? null : (
-          <View className="gap-4 px-4 pt-2 pb-4">
+          <FileCollection.Header>
             <Tabs
               accessibilityLabel={t('library.browse.label')}
               items={[
@@ -153,40 +164,19 @@ function FileLibraryScreenBody() {
               testID="file-library-browse"
               value={browseMode}
             />
-            <ScrollView
+            <FileCollection.Filters
               accessibilityLabel={t('library.filter.label')}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-            >
-              {/* A quiet single-choice filter under the browse tabs: only the selection gets a fill. */}
-              <View className="flex-row items-center gap-1">
-                {filterOrder.map((value) => {
-                  const selected = filter === value;
-                  return (
-                    <Chip.Selectable
-                      accessibilityRole="radio"
-                      className={
-                        selected ? 'border-transparent' : 'border-transparent bg-transparent'
-                      }
-                      hitSlop={6}
-                      key={value}
-                      onSelectedChange={() => {
-                        exitEditing();
-                        setFilter(value);
-                      }}
-                      selected={selected}
-                      testID={`file-library-filter-${value}`}
-                    >
-                      <Chip.Label
-                        className={selected ? 'text-foreground' : 'text-muted-foreground'}
-                      >
-                        {t(filterLabelKeys[value])}
-                      </Chip.Label>
-                    </Chip.Selectable>
-                  );
-                })}
-              </View>
-            </ScrollView>
+              value={filter}
+              items={filterOrder.map((value) => ({
+                value,
+                label: t(filterLabelKeys[value]),
+                testID: `file-library-filter-${value}`,
+              }))}
+              onValueChange={(value) => {
+                exitEditing();
+                setFilter(value);
+              }}
+            />
             {isBrowsingFolders && folderId ? (
               <FileFolderBreadcrumbs
                 folderId={folderId}
@@ -203,7 +193,7 @@ function FileLibraryScreenBody() {
                 }}
               />
             ) : null}
-          </View>
+          </FileCollection.Header>
         )}
         <FileLibraryList
           directory={directory}
@@ -211,8 +201,9 @@ function FileLibraryScreenBody() {
           folderPaths={isBrowsingFolders ? undefined : folderPaths}
           getMenuItems={itemActions.getMenuItems}
           filter={filter}
+          openLibraryFile={openLibraryFile}
         />
-      </View>
+      </FileCollection>
       {transcription.state ? (
         <AudioTranscriptionSheet
           state={transcription.state}

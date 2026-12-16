@@ -1,6 +1,4 @@
 import { ModelListSchema } from '@cherrystudio/provider-registry';
-import models from '@cherrystudio/provider-registry/data/models.json';
-import providerModels from '@cherrystudio/provider-registry/data/provider-models.json';
 
 import {
   isCatalogManifestCompatible,
@@ -8,6 +6,9 @@ import {
   REGISTRY_DESKTOP_COMPATIBILITY_VERSION,
   REGISTRY_SCHEMA_VERSION,
 } from '../MobileRegistryLoader';
+import { providerRegistryTestFixtures } from '../providerRegistryTestSnapshot';
+
+const { models, providerModels } = providerRegistryTestFixtures;
 
 function downloadedLoader(): MobileRegistryLoader {
   const loader = new MobileRegistryLoader();

@@ -1,37 +1,18 @@
 # Remote Access
 
-Status: slices 1–3 (packages, pairing, configuration sync) are implemented. The slices 4–6
-migration now includes the shared Agent protocol, domain leases, desktop snapshot sync, durable
-command recovery, and frontend conversation adapters. Local chat history, message actions, approvals and
-both share routes consume the common contract. The remote chat/sidebar screens now use
-the same source/catalog/session boundary; the old Controller entry and `agent-version` gate have been removed after
-switching consumers and focused regression checks. This is not device acceptance of the new implementation.
+Pairing uses a temporary encrypted channel. After pairing, configuration sync and Agent
+access share a managed connection per desktop. [Ownership](#ownership) maps each operation
+to the service that handles it.
+[Desktop location and stable pairing](./connectivity.md) covers discovery, explicit addresses
+and the network-independent pairing migration.
 
-The desktop counterpart is Cherry Studio PR #20717 (`zhangjiadi225/lan-agent-remote-design`).
-Mobile #997 keeps #1055 as its stacked base. The approved conversation design replaces the old
-controller boundary as well as its transport; pairing and provider synchronization retain their
-product interfaces.
+## Migration history
 
-## Connection foundation ownership
-
-PR #1055 owns `DesktopConnectionManager`, domain leases, authorization invalidation notifications,
-foreground lifecycle, endpoint resolution, native discovery, pairing and provider sync.
-Agent subscriptions, in-memory read state and the MMKV command journal remain in PR #997.
-See [Desktop location and stable pairing](./connectivity.md) for the discovery and address migration contract.
-
-## What exists and what is replaced
-
-| Today | Replacement |
-| --- | --- |
-| `main`: `POST /pair` + `GET /v1/export/providers` over plain HTTP (`desktopConnectionClient.ts`), bearer token in SecureStore | One encrypted WebSocket per desktop; pairing and configuration export are JSON-RPC methods inside it; no bearer token |
-| PR #997: `secureChannel.ts` (TweetNaCl box), `protocol.ts` (hand-written schemas), `session.snapshot` full overlays, `messages.parts.get`, `artifacts.read` | Noise XX from the shared transport, schemas and reducer from `@cherrystudio/remote-protocol`, journaled events with checkpoints, `parts.list` + `content.read` |
-| PR #997: `AgentController` contract, `RemoteAgentRuntime`/`Adapter`/`Actions`, `RemoteAgentCommandJournal`, drawer Local/Remote group, shared chat UI, approval sheets | Replace the controller with frontend conversation consumption and the narrow `Backend.remoteAgent` module; preserve local execution and existing presentation components |
-
-The desktop removed the HTTP routes outright, so a mobile release without this work cannot pair
-with a current desktop. Configuration sync therefore ships in the first slice, before Agent access.
-
-See [desktop location and stable pairing](./connectivity.md) for DNS-SD, explicit addresses,
-native module ownership and the network-independent pairing migration.
+The desktop removed HTTP pairing and provider export. The connection foundation (#1055)
+replaced both with encrypted WebSocket methods. Agent access (#997) replaced the prototype
+Controller and private protocol with the shared protocol, checkpoint sync and a command
+journal. See [Controller migration](../agent/pc-agent-controller.md) for the frontend switch
+and [desktop PR #20717](https://github.com/CherryHQ/cherry-studio/pull/20717) for the counterpart.
 
 ## Desktop contract
 
@@ -64,10 +45,12 @@ native module ownership and the network-independent pairing migration.
 
 ## Shared packages
 
-- `@cherrystudio/remote-protocol@0.10.0` comes from npm. Its published exports include the Agent,
+[package.json](../../../package.json) pins both published dependencies.
+
+- `@cherrystudio/remote-protocol` comes from npm. Its published exports include the Agent,
   read-only Task, configuration, failure, connection, and v2/v3 pairing QR contracts; Mobile owns only
   its consumers and adapters.
-- `@cherrystudio/remote-transport@0.2.8` comes from npm and depends on the matching protocol
+- `@cherrystudio/remote-transport` depends on the matching protocol
   version. The app loads it through dynamic `import()` so the ESM `@libp2p/*` chain never rides
   along with the service registry. Metro applies the libp2p legacy browser maps so native bundles
   use the pure-JS entries. Android pairing and configuration sync were verified against the former

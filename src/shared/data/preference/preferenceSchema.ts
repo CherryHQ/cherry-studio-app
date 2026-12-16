@@ -16,7 +16,13 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
+import {
+  DEFAULT_SPEECH_PLAYBACK_RATE,
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  type SpeechPlaybackRate,
+  type VoiceEngineId,
+} from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
@@ -101,6 +107,7 @@ export interface PreferenceSchema {
   'chat.completion_notifications.enabled': boolean;
   'chat.multi_model.cards_enabled': boolean;
   'chat.process.auto_collapse': boolean;
+  'agent.subagents.enabled': boolean;
   'agent.default_model_id': string | null;
   'chat.web_search.compression.cutoff_limit': number;
   'chat.web_search.compression.method': WebSearchCompressionMethod;
@@ -122,6 +129,7 @@ export interface PreferenceSchema {
   'feature.voice.dictation_language': LanguageVarious | null;
   /** Null uses the first engine this device supports. */
   'feature.voice.speech_engine': VoiceEngineId | null;
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
   /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
@@ -140,8 +148,10 @@ export interface PreferenceSchema {
   'agent.session_naming.model_id': string | null;
 
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
+  'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
   'ui.navigation.pinned_tabs': NavigationPinTabId[];
+  'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
   'ui.sidebar.collapsed': boolean;
   'ui.sidebar.recent_view_mode': 'agents' | 'sessions';
@@ -172,6 +182,7 @@ export const PreferenceDefaults = {
   'chat.completion_notifications.enabled': true,
   'chat.multi_model.cards_enabled': true,
   'chat.process.auto_collapse': true,
+  'agent.subagents.enabled': true,
   'agent.default_model_id': null,
   'chat.web_search.compression.cutoff_limit': 2000,
   'chat.web_search.compression.method': 'cutoff',
@@ -190,6 +201,7 @@ export const PreferenceDefaults = {
   'feature.voice.dictation_engine': null,
   'feature.voice.dictation_language': null,
   'feature.voice.speech_engine': null,
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': 'stella',
@@ -204,8 +216,10 @@ export const PreferenceDefaults = {
   'agent.session_naming.model_id': null,
 
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
+  'ui.chat.background': null,
   'ui.font_size_step': 0,
   'ui.navigation.pinned_tabs': ['agents'],
+  'ui.sidebar.background': null,
   'ui.sidebar.collapsed': false,
   'ui.sidebar.recent_view_mode': 'sessions',
   'ui.sidebar.session_tree_enabled': true,
@@ -256,8 +270,11 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   // Engine support and system voices differ per device.
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
   'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
+  'ui.chat.background',
+  'ui.sidebar.background',
   'ui.sidebar.collapsed',
 ] as const satisfies readonly PreferenceKeyType[];

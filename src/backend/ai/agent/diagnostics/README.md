@@ -30,7 +30,7 @@ The only implementation export is `createDiagnosticAgent` from this module's roo
 the existing runtime's `preflightModel`/`open` capabilities and usage recorder once. Each `run` opens
 its own memory session, collects its own evidence, and closes its session and joins admitted work
 before returning.
-ESLint protects the implementation files and definition resource from external deep imports.
+Oxlint protects the implementation files and definition resource from external deep imports.
 
 [diagnosticSession](../../../../shared/contracts/diagnosticSession.ts) owns the pure interfaces:
 
