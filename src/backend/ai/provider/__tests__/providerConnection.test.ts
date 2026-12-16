@@ -98,7 +98,9 @@ describe('resolveProviderConnection', () => {
       endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
     };
 
-    expect(resolveProviderConnection(provider, model).headers['X-Pplx-Integration']).toBeUndefined();
+    expect(
+      resolveProviderConnection(provider, model).headers['X-Pplx-Integration'],
+    ).toBeUndefined();
   });
 
   it('preserves user-supplied X-Pplx-Integration headers case-insensitively', () => {
