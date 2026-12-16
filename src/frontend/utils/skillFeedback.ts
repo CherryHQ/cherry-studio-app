@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 
 import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import {
+  BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   type Skill,
   type SkillPackageIssue,
@@ -12,9 +13,11 @@ export function formatSkillDescription(
   skill: Pick<Skill, 'name' | 'source' | 'description'>,
   t: TFunction,
 ): string {
-  return skill.source === 'builtin' && skill.name === BUILT_IN_OFFICE_SKILL_NAME
-    ? t('skills.builtIn.office')
-    : skill.description;
+  if (skill.source === 'builtin') {
+    if (skill.name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
+    if (skill.name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
+  }
+  return skill.description;
 }
 
 export type SkillErrorSummary = Pick<SkillsError, 'details' | 'issues'> & {

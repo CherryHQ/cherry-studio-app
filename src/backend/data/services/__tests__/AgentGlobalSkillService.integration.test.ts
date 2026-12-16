@@ -121,48 +121,62 @@ describe('AgentGlobalSkillService', () => {
     }
   });
 
-  it('exposes only the current built-in, keeps bindings on upgrades and protects its files', async () => {
-    const agent = await agentService.create({ name: 'Writer' });
-    const office = { ...record('cherry-office'), source: 'builtin' as const, sourceUrl: null };
-    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, office));
-    const skill = (await service.findByFolderName(office.name))!;
-    expect(skill.source).toBe('builtin');
-    expect(await service.countLibrary()).toBe(1);
-    expect((await service.list({ scope: 'library' })).items[0].skill.id).toBe(skill.id);
-    expect(await service.listUsableForAgent(agent.id)).toEqual([]);
-    await service.replaceBindings(agent.id, { updates: [{ skillId: skill.id, isEnabled: true }] });
-    const revision = { ...office, contentHash: 'directory-sha256:new' };
-    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, revision));
-    expect(await service.listUsableForAgent(agent.id)).toMatchObject([
-      { skill: { id: skill.id, contentHash: revision.contentHash } },
-    ]);
-    expect((await service.list({ scope: 'composer', agentId: agent.id })).items).toHaveLength(1);
-    expect((await service.listBindings(agent.id)).items).toHaveLength(1);
-    await expect(install(record(office.name))).rejects.toMatchObject({ code: 'CONFLICT' });
-    await expect(
-      testDb.dbService.withWriteTx((tx) => service.deleteTx(tx, skill.id)),
-    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
-    await expect(
-      testDb.dbService.withWriteTx((tx) =>
-        service.updateRevisionTx(tx, skill.id, record(office.name)),
-      ),
-    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
-    await service.replaceBindings(agent.id, { updates: [{ skillId: skill.id, isEnabled: false }] });
-    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, office));
-    expect(await service.listUsableForAgent(agent.id)).toEqual([]);
-    expect((await service.listBindings(agent.id)).items[0].isEnabled).toBe(false);
-  });
+  it.each(['cherry-office', 'cherry-html'])(
+    'protects the app-owned %s and keeps bindings on upgrades',
+    async (name) => {
+      const agent = await agentService.create({ name: 'Writer' });
+      const bundled = { ...record(name), source: 'builtin' as const, sourceUrl: null };
+      await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, bundled));
+      const skill = (await service.findByFolderName(name))!;
+      expect(skill.source).toBe('builtin');
+      expect(await service.countLibrary()).toBe(1);
+      expect((await service.list({ scope: 'library' })).items[0].skill.id).toBe(skill.id);
+      expect(await service.listUsableForAgent(agent.id)).toEqual([]);
+      await service.replaceBindings(agent.id, {
+        updates: [{ skillId: skill.id, isEnabled: true }],
+      });
+      const revision = { ...bundled, contentHash: 'directory-sha256:new' };
+      await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, revision));
+      expect(await service.listUsableForAgent(agent.id)).toMatchObject([
+        { skill: { id: skill.id, contentHash: revision.contentHash } },
+      ]);
+      expect((await service.list({ scope: 'composer', agentId: agent.id })).items).toHaveLength(1);
+      expect((await service.listBindings(agent.id)).items).toHaveLength(1);
+      await expect(install(record(name))).rejects.toMatchObject({ code: 'CONFLICT' });
+      await expect(
+        testDb.dbService.withWriteTx((tx) => service.deleteTx(tx, skill.id)),
+      ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+      await expect(
+        testDb.dbService.withWriteTx((tx) => service.updateRevisionTx(tx, skill.id, record(name))),
+      ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+      await service.replaceBindings(agent.id, {
+        updates: [{ skillId: skill.id, isEnabled: false }],
+      });
+      await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, bundled));
+      expect(await service.listUsableForAgent(agent.id)).toEqual([]);
+      expect((await service.listBindings(agent.id)).items[0].isEnabled).toBe(false);
+    },
+  );
 
   it('only offers the unbound app package to a writable Agent, and flags other library choices', async () => {
     const a = await agentService.create({ name: 'A' });
     const b = await agentService.create({ name: 'B' });
-    expect(await service.findOfficeOffer(a.id)).toBeNull();
+    expect(await service.findBuiltInOffer(a.id, 'cherry-office')).toBeNull();
     await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, record('cherry-office')));
-    const offered = (await service.findOfficeOffer(a.id))!;
+    expect(await service.findBuiltInOffer(a.id, 'cherry-html')).toBeNull();
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, record('cherry-html')));
+    const html = (await service.findBuiltInOffer(a.id, 'cherry-html'))!;
+    expect(html).toMatchObject({ folderName: 'cherry-html', checkLibrary: false });
+    await expect(install(record('cherry-html'))).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      testDb.dbService.withWriteTx((tx) => service.deleteTx(tx, html.id)),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+    const offered = (await service.findBuiltInOffer(a.id, 'cherry-office'))!;
+    expect(offered.id).not.toBe(html.id);
     expect(offered).toMatchObject({ folderName: 'cherry-office', checkLibrary: false });
     const personal = await install(record('quarterly-decks'), [a.id]);
-    expect((await service.findOfficeOffer(a.id))?.checkLibrary).toBe(false);
-    expect((await service.findOfficeOffer(b.id))?.checkLibrary).toBe(true);
+    expect((await service.findBuiltInOffer(a.id, 'cherry-office'))?.checkLibrary).toBe(false);
+    expect((await service.findBuiltInOffer(b.id, 'cherry-office'))?.checkLibrary).toBe(true);
     const manual = await install(
       {
         ...record('manual-reports'),
@@ -170,17 +184,17 @@ describe('AgentGlobalSkillService', () => {
       },
       [a.id],
     );
-    expect((await service.findOfficeOffer(a.id))?.checkLibrary).toBe(true);
+    expect((await service.findBuiltInOffer(a.id, 'cherry-office'))?.checkLibrary).toBe(true);
     await service.replaceBindings(a.id, { updates: [{ skillId: offered.id, isEnabled: false }] });
-    expect(await service.findOfficeOffer(a.id)).toBeNull();
+    expect(await service.findBuiltInOffer(a.id, 'cherry-office')).toBeNull();
     expect((await service.listUsableForAgent(a.id)).map(({ skill }) => skill.id).sort()).toEqual(
       [personal.id, manual.id].sort(),
     );
     sqlite.prepare('UPDATE agent_global_skill SET is_enabled = 0 WHERE id = ?').run(offered.id);
-    expect(await service.findOfficeOffer(b.id)).toBeNull();
+    expect(await service.findBuiltInOffer(b.id, 'cherry-office')).toBeNull();
     sqlite.prepare('UPDATE agent_global_skill SET is_enabled = 1 WHERE id = ?').run(offered.id);
     sqlite.prepare("UPDATE agent SET managed_remote_id = '7' WHERE id = ?").run(b.id);
-    expect(await service.findOfficeOffer(b.id)).toBeNull();
+    expect(await service.findBuiltInOffer(b.id, 'cherry-office')).toBeNull();
   });
 
   it('keeps legacy built-in packages outside user library, binding, and runtime scopes', async () => {

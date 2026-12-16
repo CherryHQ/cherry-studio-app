@@ -48,10 +48,15 @@ test.each<[number, string, string]>([
   expect(formatByteSize(bytes, 'en-US', { rounding: 'ceil' })).toBe(ceil);
 });
 
-test('localizes the app-owned Office description without relabeling user skills', () => {
-  const skill = { name: 'cherry-office', description: 'Custom instructions' };
+test.each([
+  ['cherry-office', '演示文稿'],
+  ['cherry-html', 'HTML'],
+])('localizes app-owned %s without relabeling user skills', (name, label) => {
+  const skill = { name, description: 'Custom instructions' };
   const t = i18n.getFixedT('zh-CN');
-  expect(formatSkillDescription({ ...skill, source: 'builtin' }, t)).toContain('官方内置');
+  const description = formatSkillDescription({ ...skill, source: 'builtin' }, t);
+  expect(description).toContain('官方内置');
+  expect(description).toContain(label);
   expect(formatSkillDescription({ ...skill, source: 'marketplace' }, t)).toBe(skill.description);
 });
 

@@ -35,7 +35,8 @@ import {
 import {
   type AgentSkillBinding,
   AgentSkillBindingSchema,
-  BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_NAMES,
+  type BuiltInSkillName,
   EMPTY_SKILL_PROFILE,
   type Skill,
   type SkillInvocation,
@@ -143,7 +144,7 @@ function escapeLike(term: string): string {
 function currentBuiltIn() {
   return and(
     eq(agentGlobalSkillTable.source, 'builtin'),
-    eq(agentGlobalSkillTable.folderName, BUILT_IN_OFFICE_SKILL_NAME),
+    inArray(agentGlobalSkillTable.folderName, [...BUILT_IN_SKILL_NAMES]),
     isNull(agentGlobalSkillTable.managedRemoteId),
   );
 }
@@ -385,7 +386,7 @@ export class AgentGlobalSkillService {
   }
 
   /** A suggestion never grants a read. Even a disabled binding is an existing user choice. */
-  async findOfficeOffer(agentId: string, db: Database = this.db) {
+  async findBuiltInOffer(agentId: string, name: BuiltInSkillName, db: Database = this.db) {
     const otherSkills = db
       .select({ id: agentGlobalSkillTable.id })
       .from(agentGlobalSkillTable)
@@ -419,6 +420,7 @@ export class AgentGlobalSkillService {
       .where(
         and(
           currentBuiltIn(),
+          eq(agentGlobalSkillTable.folderName, name),
           eq(agentGlobalSkillTable.isEnabled, true),
           isNull(agentSkillTable.skillId),
           isNull(agentTable.deletedAt),
@@ -455,7 +457,8 @@ export class AgentGlobalSkillService {
       .limit(1);
     if (
       existing &&
-      (existing.source === 'marketplace' || record.name === BUILT_IN_OFFICE_SKILL_NAME)
+      (existing.source === 'marketplace' ||
+        BUILT_IN_SKILL_NAMES.some((name) => name === record.name))
     ) {
       throw DataApiErrorFactory.conflict('Skill is already installed', record.name);
     }
@@ -569,7 +572,7 @@ export class AgentGlobalSkillService {
       })
       .from(agentGlobalSkillTable)
       .where(eq(agentGlobalSkillTable.id, skillId));
-    if (skill?.source === 'builtin' && skill.folder === BUILT_IN_OFFICE_SKILL_NAME) {
+    if (skill?.source === 'builtin' && BUILT_IN_SKILL_NAMES.some((name) => name === skill.folder)) {
       throw DataApiErrorFactory.invalidOperation('skill.modify', 'Built-in Skills are app-owned');
     }
     return managedRowPolicy(skill);

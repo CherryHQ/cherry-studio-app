@@ -3146,6 +3146,7 @@
   "skills.approval.hideDetails": "詳細を閉じる",
   "skills.approval.installDescription": "以下の提供元からスキルをダウンロードしてライブラリに保存し、現在のエージェントで有効にします。",
   "skills.approval.showDetails": "すべての詳細を確認",
+  "skills.builtIn.html": "Cherry Studio の公式組み込みスキルです。単独で開ける HTML ファイルを作成・編集できます。",
   "skills.builtIn.office": "Cherry Studio 公式の組み込みスキルです。編集可能な PowerPoint、Word、Excel ファイルを作成し、内容やレイアウトを整えます。",
   "skills.candidate.install": "インストール",
   "skills.candidate.installing": "インストール中…",

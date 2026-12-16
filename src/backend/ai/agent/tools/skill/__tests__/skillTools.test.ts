@@ -1,11 +1,15 @@
 import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
-import { SKILL_ACTIVE_MAX_CHARACTERS } from '@/shared/data/types/skill';
+import {
+  BUILT_IN_SKILL_NAMES,
+  BUILT_IN_SKILL_TITLES,
+  SKILL_ACTIVE_MAX_CHARACTERS,
+} from '@/shared/data/types/skill';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
 
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { createExpandingSkillScope } from '../../../host/skillScope';
 import type { RuntimeTool } from '../../../runtime';
-import { officeSkillQuestion } from '../officeSkillQuestion';
+import { builtInSkillQuestion } from '../builtInSkillQuestion';
 import { createSkillTools } from '../skillTools';
 
 const encoder = new TextEncoder();
@@ -65,18 +69,20 @@ describe('skill tools', () => {
   });
 
   it.each(APP_LANGUAGES)('offers a valid single choice in $value', ({ value }) => {
-    const { questions } = AgentUserQuestionsSchema.parse(officeSkillQuestion(value));
-    expect(questions).toEqual([
-      expect.objectContaining({
-        id: 'cherry-office',
-        question: expect.stringContaining('Cherry Office'),
-        selection: 'single',
-        options: [
-          expect.objectContaining({ id: 'enable' }),
-          expect.objectContaining({ id: 'continue' }),
-        ],
-      }),
-    ]);
+    for (const name of BUILT_IN_SKILL_NAMES) {
+      const { questions } = AgentUserQuestionsSchema.parse(builtInSkillQuestion(value, name));
+      expect(questions).toEqual([
+        expect.objectContaining({
+          id: name,
+          question: expect.stringContaining(BUILT_IN_SKILL_TITLES[name]),
+          selection: 'single',
+          options: [
+            expect.objectContaining({ id: 'enable' }),
+            expect.objectContaining({ id: 'continue' }),
+          ],
+        }),
+      ]);
+    }
   });
 
   it('does not request consent when the current instruction budget is already full', async () => {
@@ -84,7 +90,8 @@ describe('skill tools', () => {
     const claim = jest.fn();
     const limited = createSkillTools(scope, {
       instructionCharacters: SKILL_ACTIVE_MAX_CHARACTERS,
-      office: {
+      suggestion: {
+        name: 'cherry-office',
         id: 'office',
         language: 'en-US',
         askUser,

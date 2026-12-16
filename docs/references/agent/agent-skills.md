@@ -33,29 +33,44 @@ An enabled binding makes a Skill available for the model to choose when relevant
 requests its use and supplies its full instructions for that turn; it is not a request to install
 the Skill or open a file viewer.
 
-Cherry Office (`cherry-office`) ships in the app. Startup validates and publishes the bundled
-package into the active library offline. It does not bind any Agent. App updates keep the local
-installation ID and Agent choices. The library labels it as built in and omits update and uninstall.
-An existing user installation keeps its own folder and identity. Retired notes, research-brief and
-daily-agenda packages remain backup-only and do not reserve their names.
+Cherry Office (`cherry-office`) and Cherry HTML (`cherry-html`) ship in the app. Startup validates
+and publishes the bundled packages into the active library offline. It does not bind any Agent.
+App updates keep local installation IDs and Agent choices. The library labels the packages as
+built in and omits update and uninstall. An existing personal installation keeps its own folder
+and identity without blocking the other package. Retired notes, research-brief and daily-agenda
+packages remain backup-only and do not reserve their names.
 
-The entry routes the current task to one short reference for PowerPoint, Word or Excel.
+Cherry Office routes the current task to one short reference for PowerPoint, Word or Excel.
 Each example runs through the same Office script job as a model-written script in tests.
 The examples demonstrate editable charts, document structure and cached formulas. They do not
-prescribe a theme or run automatically. All file access and generation still use the turn's
-permitted tools. File checks verify package structure. Visual fit needs separate review.
+prescribe a theme or run automatically.
 
-For an eligible standard Agent without a Cherry Office binding, the Host adds a suggestion to
-the four on-demand Office authoring tool descriptions. This keeps the offer ID and copy out of
-the initial prompt and the read and inspection tools. The model judges whether the user is
-creating or substantially redesigning an Office file and should prefer matching personal Skills.
-When the library includes manual-only, disabled or unbound personal packages, the suggestion
-calls for checking their descriptions first. This routing is model guidance. The app enforces consent.
+Cherry HTML covers explicitly requested standalone pages. Its references cover visual layout,
+filtered reports, interactive tools, web presentations and file delivery. A portable page uses
+inline assets and works without an app bridge or access to local files. The [viewer](../../../src/frontend/utils/readFileText.ts)
+and [conversion](../html-conversion.md) retain the 1 MiB preview limit. In-chat interaction stays with OpenUI or
+Markdown. Even when the Skill is active, a question about code, a chart or an unsupported card
+does not request a file. All file access and generation still use the turn's permitted tools.
+
+On an eligible standard turn the Host can expose one optional suggestion for a built-in Skill
+without an existing binding.
+
+- `write_file` is visible without tool discovery. To avoid advertising HTML on every turn, the
+  Host considers it only when current user text names HTML, HTML5, .html or .htm, ignoring common
+  fenced code and web links. Only an available writer carries the suggestion. This format check
+  never authorizes a file write or changes the routing of bound Skills.
+- Otherwise only the four on-demand Office authoring tools can carry the Office suggestion.
+  The initial prompt, readers and inspection tools stay free of this offer.
+
+The model must still recognize a request to create or substantially redesign the file and prefer
+matching personal Skills. When the library includes manual-only, disabled or unbound personal
+packages, the suggestion calls for checking their descriptions first. The app enforces consent.
 
 Only a direct `load_skill` request for the offered ID opens the app's localized question.
 This also applies in automatic tool mode. The Host shares the decision across concurrent calls.
 Just before asking, the app reserves the suggestion once per built-in Skill and local profile
 in a device-local preference. Preparing a turn or discovering a tool does not consume it.
+An interruption after this write can consume the suggestion before the dialog appears.
 Declining, skipping, cancelling or giving a custom answer never enables the Skill. A later chat,
 another Agent or an app restart cannot repeat that prompt. If the preference cannot be saved,
 the app skips the question. Regular tools remain available. Users can always add the Skill in

@@ -3176,6 +3176,7 @@
   "skills.approval.hideDetails": "Hide details",
   "skills.approval.installDescription": "Download the skill from the source below, save it to your library, and enable it for the current agent.",
   "skills.approval.showDetails": "View all details",
+  "skills.builtIn.html": "Built into Cherry Studio. Create and edit standalone HTML pages.",
   "skills.builtIn.office": "Built into Cherry Studio. Create and refine editable PowerPoint, Word and Excel files.",
   "skills.candidate.install": "Install",
   "skills.candidate.installing": "Installing…",

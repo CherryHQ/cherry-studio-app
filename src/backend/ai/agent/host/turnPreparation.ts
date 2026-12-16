@@ -10,7 +10,7 @@
 
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
-import type { AgentSkillWorkflow, OfficeSkillOffer } from '@/backend/services/skill';
+import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
   type AgentErrorView,
@@ -30,7 +30,10 @@ import {
 } from '@/shared/data/types/builtInToolNames';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
+  BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_TITLES,
+  type BuiltInSkillName,
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
@@ -73,6 +76,7 @@ import {
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
 } from '../tools/workflowTool';
+import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
 import { validateRuntimeContextCheckpointCandidate } from './contextCheckpoints';
@@ -832,16 +836,19 @@ export async function prepareResolvedTurn(
   }
   if (canUseSkills) {
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
-    const office =
+    const target = mentionsHtml(parsed.parts)
+      ? BUILT_IN_HTML_SKILL_NAME
+      : BUILT_IN_OFFICE_SKILL_NAME;
+    const offer =
       !scope.recovering &&
       !parsed.skillAction &&
       !skills.selected.length &&
       skills !== EMPTY_TURN_SKILL_PLAN &&
-      !skills.scope.entries.some(({ name }) => name === BUILT_IN_OFFICE_SKILL_NAME) &&
-      systemTools.some(canSuggestOfficeSkill)
-        ? await resolveOfficeOffer(dependencies, agent.id, parsed.sessionId, signal)
+      !skills.scope.entries.some(({ name }) => name === target) &&
+      systemTools.some((tool) => canSuggestSkill(tool, target))
+        ? await resolveBuiltInOffer(dependencies, agent.id, parsed.sessionId, target, signal)
         : null;
-    if (office) systemTools = withOfficeSkillOffer(systemTools, office);
+    if (offer) systemTools = withBuiltInOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -871,17 +878,15 @@ export async function prepareResolvedTurn(
         instructionLengths: new Map(
           loaded.map(({ entry, instructions }) => [entry.id, [...instructions].length]),
         ),
-        ...(office && source
+        ...(offer && source
           ? {
-              office: {
-                id: office.id,
-                claim: office.claim,
-                enable: office.enable,
+              suggestion: {
+                ...offer,
                 language,
                 askUser: dependencies.askUser,
                 async refresh(signal) {
                   const fresh = await source.resolve({ agentId: agent.id, signal });
-                  return expanding.include(fresh, office.id, office.contentHash);
+                  return expanding.include(fresh, offer.id, offer.contentHash);
                 },
               },
             }
@@ -1226,41 +1231,58 @@ function buildTurnUserParts(
   return userParts;
 }
 
-function canSuggestOfficeSkill(tool: RuntimeTool) {
-  return (
-    tool.ref.source === 'builtin' &&
-    tool.deferred &&
-    tool.approval !== 'deny' &&
-    OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId)
+// write_file is always visible. A format mention in this request only makes an
+// optional suggestion discoverable. The model still has to check the deliverable.
+function mentionsHtml(parts: readonly AgentInputPart[]) {
+  return parts.some(
+    (part) =>
+      part.type === 'text' &&
+      /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i.test(
+        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
+      ),
   );
 }
 
-// Keep suggestions off the initial prompt and the always-visible Skill readers.
-function withOfficeSkillOffer(tools: readonly RuntimeTool[], offer: OfficeSkillOffer) {
-  const guidance = `For creation or substantial redesign, prefer matching personal Skills.${offer.checkLibrary ? ' Check list_installed_skills with include_descriptions for matches first. Respect manual, disabled and unbound choices.' : ''} Only if none fits, load_skill with skill_id "${offer.id}" can offer Cherry Office once. Do not ask separately. Skip reads, small edits and declined offers.`;
+function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
+  if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
+  return name === BUILT_IN_HTML_SKILL_NAME
+    ? tool.ref.capabilityId === WRITE_FILE_TOOL_NAME
+    : tool.deferred && OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId);
+}
+
+function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
+  const purpose =
+    offer.name === BUILT_IN_HTML_SKILL_NAME
+      ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations.'
+      : 'an Office file.';
+  const personal = offer.checkLibrary
+    ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
+    : '';
+  const guidance = `Consider the optional ${BUILT_IN_SKILL_TITLES[offer.name]} Skill only when creating or substantially redesigning ${purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
   return tools.map((tool) =>
-    canSuggestOfficeSkill(tool)
+    canSuggestSkill(tool, offer.name)
       ? { ...tool, description: `${tool.description} ${guidance}` }
       : tool,
   );
 }
 
-async function resolveOfficeOffer(
+async function resolveBuiltInOffer(
   deps: TurnPreparationDependencies,
   agentId: string,
   sessionId: string,
+  name: BuiltInSkillName,
   signal: AbortSignal,
 ) {
   if (!deps.skillWorkflow || deps.inheritedTask?.(sessionId)) return null;
   try {
-    const offer = await raceAbort(deps.skillWorkflow.getOfficeOffer(agentId), signal);
-    if (!offer) return null;
+    const offer = await raceAbort(deps.skillWorkflow.getBuiltInOffer(agentId, name), signal);
+    if (offer?.name !== name) return null;
     if (deps.store.subagents && (await raceAbort(deps.store.subagents.parentId(sessionId), signal)))
       return null;
     return offer;
   } catch (error) {
     signal.throwIfAborted();
-    logger.warn('Skipping the optional Office Skill suggestion', error as Error);
+    logger.warn('Skipping the optional built-in Skill suggestion', error as Error);
     return null;
   }
 }

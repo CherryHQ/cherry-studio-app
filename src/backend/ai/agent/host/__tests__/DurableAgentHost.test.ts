@@ -2062,7 +2062,8 @@ describe('durable tool diagnostics', () => {
       },
     });
     state.host.configureSkills({
-      getOfficeOffer: async () => ({
+      getBuiltInOffer: async () => ({
+        name: 'cherry-office',
         id,
         claim: async () => true,
         contentHash: office.contentHash,
