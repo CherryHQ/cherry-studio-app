@@ -761,12 +761,18 @@ caller to supply the exact text without this option.
 
 A single create, overwrite or append accepts up to 1 MiB of UTF-8 input. Prefer one call
 when the response and the file fit. Markdown and HTML must leave room for generated metadata.
-For a long file,
-send `mode: "part"` starting at `part: 1`, then use the returned path and `nextPart`. Include
+For a long file, send `mode: "part"` starting at `part: 1`, then use the returned path and `nextPart`. Include
 separators in the content. Send `finish` with the next number and the final section or empty text.
 Only `finish` publishes. Supply both base fields at that point for a workspace overwrite.
 Each part can hold 512 KiB. A file can have up to 512 parts. The completed text, including
 generated metadata, must fit 5 MiB for segmented writes, appends and edits.
+
+When both scripting and segmented writes are available, the prompt includes a sequential
+example for computed exports. Generate and validate the data in local script variables, keep
+complete records together, check each staged receipt and return after the final save. A request
+to create a named source file requires saving the source. Running it alone creates no file.
+For a file-only request, confirm the saved name briefly after required checks. Read back a
+specific range when requested or needed for a subsequent operation.
 
 The tool stages complete sections in the app cache for the active profile, session, assistant
 message, workspace and path. An identical retry is safe. Gaps and conflicting retries fail.
@@ -892,10 +898,11 @@ application callback. The Code Mode prompt section describes temporary working d
 output paths. It also tells the model to hand a file's content to another tool by reading it inside
 the script (`read_file` `offset`/`max_characters`, joined until `complete`) rather than retyping it
 into tool arguments; model output is the costly and lossy channel, while scripts pass strings at no
-model cost. The live parent shows
-bounded child-call summaries. The completed parent retains upstream summaries and managed artifacts;
-child outputs are not copied into separate model-history messages. Unsafe child execution is not
-promised exactly once after a crash.
+model cost. The live parent shows bounded child-call summaries. The completed parent retains
+upstream summaries and managed artifacts. Pi sends output blocks to the model, so the Runtime
+includes confirmed artifact metadata there even if the script omits the child result or later
+reports a script error. The error stays visible. Child outputs do not get separate model-history
+messages. Unsafe child execution is not promised exactly once after a crash.
 Confirmed MCP child results have separate display receipts, preserving their App launchers, resource
 authority and media in the transcript even when the parent is cancelled or its task documents retire.
 
@@ -913,11 +920,9 @@ and WeakRef/FinalizationRegistry are absent. Engine, driver/prelude, platform an
 reject incompatible unfinished replay. The VM transports JSON and invokes only upstream's prelude;
 its native message and clock callbacks are not globals available to scripts.
 
-Full output and script images become generated managed files. `managed-file:<id>` paths denote
-`read_file`'s `file_entry_id`; they are not device paths. A saved text over `read_file`'s 5 MiB
-source limit keeps its start and ends with a note of the cut; the tool result already holds the
-output's start and end. Each file has a deterministic replay receipt and receives the same file
-authorization checks.
+Console text overflow uses the bounded working cache. Script images become generated managed
+files. A `managed-file:<id>` path identifies a `file_entry_id` for `read_file`. Each file has
+a deterministic replay receipt and receives the same file authorization checks.
 Confirmed nested artifacts also have data-only Pi entries, so they reach Cherry's file message
 parts even if the parent is cancelled or interrupted. They do not turn an interrupted tool into
 a successful result or add child outputs to model history. A crash between file creation and its
