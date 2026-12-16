@@ -7,6 +7,7 @@ import type { SkillPackageIssue } from '@/shared/data/types/skill';
 
 import {
   formatByteSize,
+  formatSkillDescription,
   formatSkillError,
   formatSkillErrorToast,
   formatSkillIssue,
@@ -45,6 +46,13 @@ test.each<[number, string, string]>([
 ])('rounds %i bytes up for an actual measurement', (bytes, nearest, ceil) => {
   expect(formatByteSize(bytes, 'en-US')).toBe(nearest);
   expect(formatByteSize(bytes, 'en-US', { rounding: 'ceil' })).toBe(ceil);
+});
+
+test('localizes the app-owned Office description without relabeling user skills', () => {
+  const skill = { name: 'cherry-office', description: 'Custom instructions' };
+  const t = i18n.getFixedT('zh-CN');
+  expect(formatSkillDescription({ ...skill, source: 'builtin' }, t)).toContain('官方内置');
+  expect(formatSkillDescription({ ...skill, source: 'marketplace' }, t)).toBe(skill.description);
 });
 
 test('uses the active language for decimal separators', () => {

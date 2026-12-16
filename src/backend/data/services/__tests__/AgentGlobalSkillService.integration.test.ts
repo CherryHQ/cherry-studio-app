@@ -121,6 +121,38 @@ describe('AgentGlobalSkillService', () => {
     }
   });
 
+  it('exposes only the current built-in, keeps bindings on upgrades and protects its files', async () => {
+    const agent = await agentService.create({ name: 'Writer' });
+    const office = { ...record('cherry-office'), source: 'builtin' as const, sourceUrl: null };
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, office));
+    const skill = (await service.findByFolderName(office.name))!;
+    expect(skill.source).toBe('builtin');
+    expect(await service.countLibrary()).toBe(1);
+    expect((await service.list({ scope: 'library' })).items[0].skill.id).toBe(skill.id);
+    expect(await service.listUsableForAgent(agent.id)).toEqual([]);
+    await service.replaceBindings(agent.id, { updates: [{ skillId: skill.id, isEnabled: true }] });
+    const revision = { ...office, contentHash: 'directory-sha256:new' };
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, revision));
+    expect(await service.listUsableForAgent(agent.id)).toMatchObject([
+      { skill: { id: skill.id, contentHash: revision.contentHash } },
+    ]);
+    expect((await service.list({ scope: 'composer', agentId: agent.id })).items).toHaveLength(1);
+    expect((await service.listBindings(agent.id)).items).toHaveLength(1);
+    await expect(install(record(office.name))).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      testDb.dbService.withWriteTx((tx) => service.deleteTx(tx, skill.id)),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+    await expect(
+      testDb.dbService.withWriteTx((tx) =>
+        service.updateRevisionTx(tx, skill.id, record(office.name)),
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+    await service.replaceBindings(agent.id, { updates: [{ skillId: skill.id, isEnabled: false }] });
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, office));
+    expect(await service.listUsableForAgent(agent.id)).toEqual([]);
+    expect((await service.listBindings(agent.id)).items[0].isEnabled).toBe(false);
+  });
+
   it('keeps legacy built-in packages outside user library, binding, and runtime scopes', async () => {
     const agent = await agentService.create({ name: 'Writer' });
     const internal = await install(

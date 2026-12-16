@@ -24,15 +24,21 @@ import {
   type SkillUpdateResult,
 } from '@/shared/contracts/skills';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
-import type { Skill, SkillCandidate } from '@/shared/data/types/skill';
+import {
+  BUILT_IN_OFFICE_SKILL_NAME,
+  type Skill,
+  type SkillCandidate,
+} from '@/shared/data/types/skill';
 import { cherryinSkillUrl, parseCherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
+import { cherryOfficeFiles } from './cherryOffice';
 import { adaptSkillPackage } from './skillAdaptation';
 import type { SkillCollectionArchive } from './skillArchive';
 import { authorSkillPackage } from './skillAuthoring';
 import { deriveSkillProfile, evaluateSkillLimitations } from './skillCompatibility';
 import type { SkillMarketplace } from './skillMarketplace';
 import {
+  computeContentHash,
   decodeUtf8,
   parseSkillEntry,
   validateSkillPackage,
@@ -73,7 +79,7 @@ type CandidateGroup = {
 export type SkillsBackend = SkillsModule & {
   availability: SkillAvailabilityReader;
   instructionReader: SkillInstructionReader;
-  /** Startup-only cleanup, before any installations or Agent turns can start. */
+  /** Reconcile storage and provision app content before installations or Agent turns. */
   reconcileStorage(): Promise<void>;
 };
 
@@ -241,17 +247,17 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
   }
 
   function toRecord(
-    candidate: SkillSourceCandidate,
     pkg: ValidatedSkillPackage,
+    candidate?: SkillSourceCandidate,
   ): SkillInstallRecord {
     return {
       name: pkg.name,
       description: pkg.description,
       source: 'marketplace',
-      sourceUrl: candidate.source.url,
-      author: pkg.author ?? candidate.author,
-      version: pkg.version ?? candidate.version,
-      tags: pkg.tags.length > 0 ? pkg.tags : candidate.tags,
+      sourceUrl: candidate?.source.url ?? null,
+      author: pkg.author ?? candidate?.author ?? null,
+      version: pkg.version ?? candidate?.version ?? null,
+      tags: pkg.tags.length > 0 ? pkg.tags : (candidate?.tags ?? []),
       contentHash: pkg.contentHash,
       manifest: pkg.manifest,
       // Read from the bytes once, here; reads only compare stored facts with the app's capabilities.
@@ -365,7 +371,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
             folderName: pkg.name,
             contentHash: pkg.contentHash,
           });
-          return deps.skills.createTx(tx, toRecord(candidate, pkg), input.agentIds ?? []);
+          return deps.skills.createTx(tx, toRecord(pkg, candidate), input.agentIds ?? []);
         });
         const key = candidate.archiveMember?.key ?? candidate.candidateId;
         const group = candidateGroups.get(key);
@@ -427,7 +433,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
             folderName: current.folderName,
             contentHash: pkg.contentHash,
           });
-          return deps.skills.updateRevisionTx(tx, skillId, toRecord(candidate, pkg));
+          return deps.skills.updateRevisionTx(tx, skillId, toRecord(pkg, candidate));
         });
         changes.fire();
         // The previous revision stays until reconciliation so an active turn can finish reading it.
@@ -451,23 +457,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
             folderName: pkg.name,
             contentHash: pkg.contentHash,
           });
-          return deps.skills.createTx(
-            tx,
-            {
-              name: pkg.name,
-              description: pkg.description,
-              source: 'marketplace',
-              sourceUrl: null,
-              author: pkg.author,
-              version: pkg.version,
-              tags: pkg.tags,
-              contentHash: pkg.contentHash,
-              manifest: pkg.manifest,
-              profile: deriveSkillProfile(pkg),
-              invocation: pkg.invocation,
-            },
-            [],
-          );
+          return deps.skills.createTx(tx, toRecord(pkg), []);
         });
         changes.fire();
         return skill;
@@ -535,6 +525,35 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     async reconcileStorage() {
       const live = await deps.skills.listStorageReferences();
       deps.storage.reconcile(live);
+      const installed = await deps.skills.findByFolderName(BUILT_IN_OFFICE_SKILL_NAME);
+      if (installed && installed.source !== 'builtin') return;
+      const files = cherryOfficeFiles();
+      if (
+        installed &&
+        deps.storage.hasRevision(installed) &&
+        installed.contentHash === (await computeContentHash(files))
+      )
+        return;
+      const validation = await validateSkillPackage(files, {
+        expectedName: BUILT_IN_OFFICE_SKILL_NAME,
+      });
+      if (!validation.ok)
+        throw new SkillsError('package-invalid', 'Invalid Cherry Office package.');
+      const record = toRecord(validation.package);
+      const handle = await deps.storage.stage(files);
+      try {
+        await deps.db.withWriteTx(async (tx) => {
+          await deps.storage.publish(handle, {
+            folderName: record.name,
+            contentHash: record.contentHash,
+          });
+          await deps.skills.saveBuiltInTx(tx, record);
+        });
+        changes.fire();
+      } catch (error) {
+        deps.storage.discardStaging(handle);
+        throw error;
+      }
     },
   };
   return module;

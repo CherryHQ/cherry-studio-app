@@ -33,12 +33,17 @@ An enabled binding makes a Skill available for the model to choose when relevant
 requests its use and supplies its full instructions for that turn; it is not a request to install
 the Skill or open a file viewer.
 
-The app ships no system workflows of its own. Former notes, research-brief and daily-agenda
-workflows only restated the web research rules or formats models already produce, while costing
-every request about 740 tokens. Earlier `builtin` installation records and package bytes remain available to
-backups, but are excluded from user reads, binding updates and installed runtime scope. Installing a
-user package with the same folder name replaces that hidden legacy record and its bindings; its old
-bytes follow ordinary storage reconciliation.
+Cherry Office (`cherry-office`) ships in the app. Startup validates and publishes the bundled
+package into the active library offline. It does not bind any Agent. App updates keep the local
+installation ID and Agent choices. The library labels it as built in and omits update and uninstall.
+An existing user installation keeps its own folder and identity. Retired notes, research-brief and
+daily-agenda packages remain backup-only and do not reserve their names.
+
+The entry routes the current task to one short reference for PowerPoint, Word or Excel.
+Each example runs through the same Office script job as a model-written script in tests.
+The examples demonstrate editable charts, document structure and cached formulas. They do not
+prescribe a theme or run automatically. All file access and generation still use the turn's
+permitted tools. File checks verify package structure. Visual fit needs separate review.
 
 ## Ownership And Authority
 
@@ -275,10 +280,10 @@ and claim success. Explicit upstream updates still replace current local content
 ## Persistence And Lifecycle
 
 `agent_global_skill` and `agent_skill` match desktop's columns, defaults and index names. Mobile
-writes `source` as `marketplace` (CherryIN, GitHub and generated user-library packages); `builtin` remains readable for legacy
-installations and backups. It writes `source_url` as the URL updates re-resolve. Mobile has no
-global enablement control, so `is_enabled` and conversation bindings are written enabled. Desktop's `namespace` is absent
-because Mobile has no app-owned Skill installations.
+writes `source` as `marketplace` for CherryIN, GitHub and generated user-library packages.
+Only the current app-owned package is visible from the `builtin` source. The folder name is the
+installation key. Mobile has no desktop `namespace` column. An upstream `source_url` lets updates
+re-resolve marketplace packages. Local and bundled packages have no upstream URL.
 Three mobile columns follow the shared ones: `manifest` lists accepted files for backup completeness and package-local reads,
 `profile` holds the tool names the package declares, and
 `invocation` lets list queries filter by invocation policy. Installation binds nothing unless

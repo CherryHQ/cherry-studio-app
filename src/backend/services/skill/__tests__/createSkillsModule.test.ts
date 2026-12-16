@@ -85,6 +85,9 @@ function createFakes() {
       fakes.bound.push(...agentIds.map((agentId) => `${agentId}:${id}`));
       return skill;
     },
+    saveBuiltInTx: async (_tx: unknown, record: SkillInstallRecord) => {
+      rows.set('office', toSkill({ ...record, source: 'builtin' }, 'office', record.name));
+    },
     updateRevisionTx: async (_tx: unknown, id: string, record: SkillInstallRecord) => {
       const skill = toSkill(record, id, rows.get(id)!.folderName);
       rows.set(id, skill);
@@ -584,6 +587,29 @@ describe('createSkillsModule', () => {
     expect(fakes.published).toHaveLength(3); // Active turns retain immutable revisions.
     await module.reconcileStorage();
     expect(fakes.storage.reconcile).toHaveBeenCalledWith([]);
+  });
+
+  it('installs Cherry Office offline once, without a binding, and restores a missing package', async () => {
+    const fakes = createFakes();
+    const module = createModule(fakes, []);
+    await module.reconcileStorage();
+    expect(fakes.published).toHaveLength(1);
+    const [skill] = [...fakes.rows.values()];
+    expect(skill).toMatchObject({
+      name: 'cherry-office',
+      source: 'builtin',
+      author: 'Cherry Studio',
+      sourceUrl: null,
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(await module.instructionReader.read(skill)).toContain('read_skill_file');
+    expect(fakes.bound).toEqual([]);
+    await module.reconcileStorage();
+    expect(fakes.published).toHaveLength(1);
+    fakes.storage.hasRevision = () => false;
+    await module.reconcileStorage();
+    expect(fakes.published).toEqual([fakes.published[0], fakes.published[0]]);
+    expect(fakes.staged.size).toBe(0);
   });
 
   it('records what a package asks of the app at installation and again on update', async () => {

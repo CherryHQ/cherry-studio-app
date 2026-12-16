@@ -3236,6 +3236,7 @@
   "skills.approval.hideDetails": "Скрыть подробности",
   "skills.approval.installDescription": "Скачать навык из указанного ниже источника, сохранить в библиотеку и включить для текущего агента.",
   "skills.approval.showDetails": "Посмотреть все подробности",
+  "skills.builtIn.office": "Встроенный навык Cherry Studio. Создаёт и дорабатывает редактируемые файлы PowerPoint, Word и Excel.",
   "skills.candidate.install": "Установить",
   "skills.candidate.installing": "Установка…",
   "skills.candidate.invalidPackage": "Этот пакет нельзя установить.",

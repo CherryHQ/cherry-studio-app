@@ -3206,6 +3206,7 @@
   "skills.approval.hideDetails": "Ascundeți detaliile",
   "skills.approval.installDescription": "Descărcați abilitatea din sursa de mai jos, salvați-o în bibliotecă și activați-o pentru agentul curent.",
   "skills.approval.showDetails": "Vedeți toate detaliile",
+  "skills.builtIn.office": "Funcție integrată în Cherry Studio. Creează și îmbunătățește fișiere editabile PowerPoint, Word și Excel.",
   "skills.candidate.install": "Instalează",
   "skills.candidate.installing": "Se instalează…",
   "skills.candidate.invalidPackage": "Acest pachet nu poate fi instalat.",

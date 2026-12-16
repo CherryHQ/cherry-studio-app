@@ -277,6 +277,7 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
     expect(scripted).toContain('`run_office_script`');
+    expect(scripted).toContain('custom slide layouts, editable charts');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
