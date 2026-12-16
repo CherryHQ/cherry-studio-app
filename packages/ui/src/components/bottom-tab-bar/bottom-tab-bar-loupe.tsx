@@ -37,6 +37,7 @@ import { useUniwind } from 'uniwind';
 import { haptics } from '../../haptics';
 import { duration, easing, pressMotion, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { BottomTabBarLensFrame } from './bottom-tab-bar-lens-frame/bottom-tab-bar-lens-frame';
 import { getBottomTabBarLoupeEffect } from './bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
 import {
@@ -189,6 +190,7 @@ export function BottomTabBarLoupe<TValue extends string>({
   value,
 }: BottomTabBarProps<TValue>) {
   const reducedMotion = useLiveReducedMotion();
+  const reducedTransparency = useLiveReducedTransparency();
   const { theme } = useUniwind();
   const isRTL = I18nManager.isRTL;
   const [rowWidth, setRowWidth] = useState(0);
@@ -225,7 +227,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     [value, visibleItems],
   );
   const showIndicator = !suppressIndicator && rowWidth > 0 && activeVisibleIndex >= 0;
-  const showLoupeCanvas = showIndicator && !reducedMotion;
+  const showLoupeCanvas = showIndicator && !reducedMotion && !reducedTransparency;
   const shouldCaptureSnapshot = showLoupeCanvas && interactive;
 
   const pillX = useSharedValue(0);

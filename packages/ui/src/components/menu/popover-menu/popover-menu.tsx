@@ -16,6 +16,7 @@ import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reani
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { cn } from '../../../utils';
 import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
@@ -177,7 +178,9 @@ function PopoverMenuContent({
 }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
-  const usesNativeLiquidGlass = Platform.OS === 'ios' && supportsLiquidGlass();
+  const reducedTransparency = useLiveReducedTransparency();
+  const usesNativeLiquidGlass =
+    Platform.OS === 'ios' && supportsLiquidGlass() && !reducedTransparency;
   const [panelHeight, setPanelHeight] = useState(0);
   const [isOverlayShown, setIsOverlayShown] = useState(false);
   const [presentationKey, setPresentationKey] = useState(0);

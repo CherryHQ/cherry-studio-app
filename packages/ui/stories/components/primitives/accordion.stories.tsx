@@ -18,13 +18,13 @@ function AccordionSample({
         </Text>
         <Accordion defaultValue="first" type="single" variant={variant}>
           <Accordion.Item value="first">
-            <Accordion.Trigger subtitle="Optical chrome header + quiet body">
+            <Accordion.Trigger subtitle="Quiet card surface + tactile trigger">
               Reading Discipline
             </Accordion.Trigger>
             <Accordion.Content>
               <Text className="text-sm text-muted-foreground">
-                Collapsed pills carry subtle optical elevation; expanded content drops cleanly to
-                calm prose.
+                Collapsed pills rest on standard card tokens with subtle borders; expanded items
+                widen their corner radius and reveal calm prose.
               </Text>
             </Accordion.Content>
           </Accordion.Item>

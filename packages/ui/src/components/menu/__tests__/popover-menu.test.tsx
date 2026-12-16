@@ -11,6 +11,7 @@ let mockAnchor = { height: 44, pageX: 16, pageY: 700, width: 44 };
 let mockProgress = 1;
 let mockIsVisible = true;
 let mockSupportsLiquidGlass = true;
+let mockReducedTransparency = false;
 let mockSurfaceMountCount = 0;
 let mockDeferDismiss = false;
 let latestOnShow: (() => void) | undefined;
@@ -32,6 +33,10 @@ jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 
 jest.mock('../../../materials/glass-capability', () => ({
   supportsLiquidGlass: () => mockSupportsLiquidGlass,
+}));
+
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
 jest.mock('../use-menu-motion', () => ({
@@ -146,6 +151,7 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     mockProgress = 1;
     mockIsVisible = true;
     mockSupportsLiquidGlass = true;
+    mockReducedTransparency = false;
     mockSurfaceMountCount = 0;
     mockDeferDismiss = false;
     latestOnShow = undefined;
@@ -370,6 +376,12 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     // Fallback/non-glass surface fades smoothly during open as well.
     mockSupportsLiquidGlass = false;
     mockProgress = 0.2;
+    act(() => renderer!.update(renderTree()));
+    expect(StyleSheet.flatten(menuContainer().props.style).opacity).toBeCloseTo(0.6, 4);
+
+    // Reduce Transparency forces the same non-glass fallback even when Liquid Glass is supported.
+    mockSupportsLiquidGlass = true;
+    mockReducedTransparency = true;
     act(() => renderer!.update(renderTree()));
     expect(StyleSheet.flatten(menuContainer().props.style).opacity).toBeCloseTo(0.6, 4);
   });

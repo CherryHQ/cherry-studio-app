@@ -19,6 +19,7 @@ const mockSharedValueGet = jest.fn();
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 let mockCommittedImage: unknown;
 let mockReducedMotion = false;
+let mockReducedTransparency = false;
 
 jest.mock('../../../haptics', () => ({
   haptics: {
@@ -110,6 +111,10 @@ jest.mock('react-native-gesture-handler', () => {
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
+}));
+
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -269,6 +274,7 @@ describe('BottomTabBar.ios', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockReducedMotion = false;
+    mockReducedTransparency = false;
     mockMakeImageFromView.mockReset().mockResolvedValue({ dispose: mockDisposeSnapshot });
   });
 
@@ -976,5 +982,19 @@ describe('BottomTabBar.ios', () => {
     expect(onValueChange).toHaveBeenCalledWith('more');
     expect(reanimated.withSequence).not.toHaveBeenCalled();
     expect(reanimated.withSpring).not.toHaveBeenCalled();
+  });
+
+  it('omits the loupe Canvas when Reduce Transparency is enabled', async () => {
+    mockReducedTransparency = true;
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+    expect(renderer!.root.findByProps({ testID: 'dock-resting-pill' })).toBeTruthy();
   });
 });
