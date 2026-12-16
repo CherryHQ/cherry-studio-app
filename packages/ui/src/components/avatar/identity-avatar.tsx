@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import type { AvatarImageProps } from './avatar.types';
 import { Avatar } from './components/avatar';
 
@@ -10,12 +12,14 @@ export type IdentityAvatarProps = {
   cachePolicy?: AvatarImageProps['cachePolicy'];
   initial?: string;
   emoji?: string;
+  fallbackContent?: ReactNode;
 };
 
 export function IdentityAvatar({
   accessibilityLabel,
   source,
   emoji,
+  fallbackContent,
   initial,
   size = 40,
   testID,
@@ -32,6 +36,8 @@ export function IdentityAvatar({
           recyclingKey={recyclingKey}
           source={source}
         />
+      ) : fallbackContent ? (
+        <Avatar.Fallback>{fallbackContent}</Avatar.Fallback>
       ) : (
         <Avatar.Fallback
           textProps={{ style: { fontSize: Math.round(size * (emoji ? 0.58 : 0.42)) } }}

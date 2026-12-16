@@ -252,6 +252,9 @@ importers:
       '@cherrystudio/app-icons':
         specifier: workspace:*
         version: link:packages/app-icons
+      '@cherrystudio/cherry-avatar':
+        specifier: 0.1.0
+        version: 0.1.0
       '@cherrystudio/design-tokens':
         specifier: workspace:*
         version: link:packages/design-tokens
@@ -943,6 +946,9 @@ importers:
       '@cherrystudio/app-icons':
         specifier: workspace:*
         version: link:../app-icons
+      '@cherrystudio/cherry-avatar':
+        specifier: '*'
+        version: 0.1.0
       '@expo/ui':
         specifier: '*'
         version: 58.0.26(@babel/core@7.29.7(supports-color@8.1.1))(expo@58.0.22)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -1915,6 +1921,9 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  '@cherrystudio/cherry-avatar@0.1.0':
+    resolution: {integrity: sha512-N5/3rOyQ0yP+C9ijdTRsSXdUQYBay2p9oZv07r9tGEnckGhIawW7ifOuKX/dDP+zIOI4TkLB3pk64CgKdb4FOQ==}
 
   '@cherrystudio/file-preview@0.5.8':
     resolution: {integrity: sha512-buTsiP7f1Qj5+R8jN2rTlud9p/ddRplB0kt+L4PqP4ylfVmbYb6jpi/54PJPLdu6XwGTVMpHdnFzZ+7eZBsVPg==}
@@ -12622,6 +12631,8 @@ snapshots:
   '@cherrystudio/analytics-client@1.4.0(typescript@7.0.2)':
     optionalDependencies:
       typescript: 7.0.2
+
+  '@cherrystudio/cherry-avatar@0.1.0': {}
 
   '@cherrystudio/file-preview@0.5.8(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:

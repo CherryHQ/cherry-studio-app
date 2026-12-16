@@ -1,10 +1,12 @@
+import { tagCherryIpAvatar } from '@cherrystudio/cherry-avatar';
+
 import type { AgentService } from '@/backend/data/services/AgentService';
 import type { UserContentImageStorage } from '@/backend/services/file/userContentImageStorage';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { SetAgentAvatarDto } from '@/shared/data/api/schemas/agents';
 import type { Agent } from '@/shared/data/types/agent';
 
-import { replaceAgentAvatar, resolveAgentAvatarUri } from './agentAvatarStorage';
+import { removeAgentAvatar, replaceAgentAvatar, resolveAgentAvatarUri } from './agentAvatarStorage';
 
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
 
@@ -54,6 +56,16 @@ export function createAgentAvatars(dependencies: {
         throw DataApiErrorFactory.conflict(
           'The Agent changed. Read it again before changing its avatar.',
         );
+      if ('preset' in input) {
+        const updated = await agents.setAvatar(
+          id,
+          tagCherryIpAvatar(input.preset, input.color),
+          options,
+        );
+        await removeAgentAvatar(images, current.avatar, id);
+        return withUri(updated);
+      }
+
       const updated = await replaceAgentAvatar(
         images,
         id,

@@ -1,7 +1,10 @@
 import type { CreateAgentDto } from '@/shared/data/api/schemas/agents';
 import {
   type Agent,
+  AgentCherryIpAvatarSchema,
+  AgentEmojiAvatarSchema,
   type AgentMode,
+  DEEPSEEK_AGENT_AVATAR,
   DEFAULT_AGENT_MODE,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
   type AgentToolApprovalMode,
@@ -10,6 +13,8 @@ import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 export type AgentFormState = {
+  /** Persisted preset/emoji avatar value; managed image uploads go through `avatarUri`. */
+  avatar: string | null;
   /**
    * Draft avatar image URI. Seeded from the record's resolved `avatarUri`, so a
    * value that still equals the seed means "unchanged" and needs no file write.
@@ -30,11 +35,21 @@ type BuildAgentDtoOptions = {
   inheritDefaultModel?: boolean;
 };
 
+function isCreateAvatarLiteral(value: string | null): value is string {
+  if (!value) return false;
+  return (
+    value === DEEPSEEK_AGENT_AVATAR ||
+    AgentCherryIpAvatarSchema.safeParse(value).success ||
+    AgentEmojiAvatarSchema.safeParse(value).success
+  );
+}
+
 export function createAgentFormState(
   agent?: Agent,
-  template?: Pick<AgentTemplate, 'name' | 'prompt'>,
+  template?: Pick<AgentTemplate, 'name' | 'prompt'> & { emoji?: string },
 ): AgentFormState {
   return {
+    avatar: agent?.avatar ?? template?.emoji ?? null,
     avatarUri: agent?.avatarUri ?? null,
     defaultSshProfileId: agent?.defaultSshProfileId ?? null,
     defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
@@ -59,6 +74,7 @@ export function buildAgentDto(
   return {
     ok: true,
     value: {
+      ...(isCreateAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
       ...(form.mode === 'standard' && form.defaultSshProfileId
         ? { defaultSshProfileId: form.defaultSshProfileId }
         : {}),

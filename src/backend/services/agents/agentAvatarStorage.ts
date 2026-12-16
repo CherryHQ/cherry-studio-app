@@ -52,7 +52,7 @@ export async function resolveAgentAvatarUri(
   return storedName ? images.resolve(storedName) : undefined;
 }
 
-/** Best-effort removal of a managed Agent avatar file after permanent Agent deletion. */
+/** Best-effort removal of a managed Agent avatar file after permanent deletion or replacement. */
 export async function removeAgentAvatar(
   images: UserContentImageStorage,
   avatar: null | string,
@@ -105,18 +105,7 @@ export async function replaceAgentAvatar<TPersisted>(
     throw error;
   }
 
-  const previousName = previousAvatar ? storedAvatarName(previousAvatar) : undefined;
-
-  if (previousName) {
-    try {
-      await images.remove(previousName);
-    } catch (error) {
-      logger.warn('Failed to delete the replaced agent avatar', error as Error, {
-        agentId,
-        storedName: previousName,
-      });
-    }
-  }
+  await removeAgentAvatar(images, previousAvatar, agentId);
 
   return persisted;
 }

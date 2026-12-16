@@ -1,3 +1,10 @@
+import {
+  CHERRY_IP_AVATAR_PREFIX,
+  CHERRY_IP_COLOR_IDS,
+  CHERRY_IP_OUTFIT_IDS,
+  isCherryIpColorId,
+  isCherryIpOutfitId,
+} from '@cherrystudio/cherry-avatar';
 import * as z from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
@@ -26,6 +33,20 @@ export const AgentEmojiAvatarSchema = z
   .max(32)
   .emoji()
   .refine((value) => /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(value));
+
+export const CherryIpOutfitIdSchema = z.enum(CHERRY_IP_OUTFIT_IDS);
+export const CherryIpColorIdSchema = z.enum(CHERRY_IP_COLOR_IDS);
+
+/** Strict write-side validation for serialized `cherry-ip:<outfit>[:<color>]` preset tags. */
+export const AgentCherryIpAvatarSchema = z.string().refine((value) => {
+  if (!value.startsWith(CHERRY_IP_AVATAR_PREFIX)) return false;
+  const parts = value.slice(CHERRY_IP_AVATAR_PREFIX.length).split(':');
+  if (parts.length === 1) return isCherryIpOutfitId(parts[0] ?? '');
+  if (parts.length === 2) {
+    return isCherryIpOutfitId(parts[0] ?? '') && isCherryIpColorId(parts[1] ?? '');
+  }
+  return false;
+});
 
 export const AgentIdSchema = z.uuid();
 

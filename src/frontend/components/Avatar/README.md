@@ -15,10 +15,20 @@ icon registry. A custom logo or a model-specific canvas keeps its native proport
   Compact identity rows can request `artwork="brand"` to prefer the model maker's original mark
   and its shared logo inset; model-specific artwork remains the default and the fallback when no
   maker mark exists.
-- `AgentAvatar` renders an Agent's image, then explicit desktop emoji or a persisted emoji avatar,
-  then the name's initial on the neutral fallback fill, which stays empty for an unnamed draft. It
-  stays round across these presentations. Data-URL images, including Team portraits, use memory
-  caching only; ordinary persisted avatar URIs retain their existing cache policy.
+- `AgentAvatar` renders an Agent's image, then a Cherry IP vector preset
+  (`cherry-ip:<outfit>[:<color>]` via `CherryIpAvatar`, static by default and animated only when
+  explicitly requested), then explicit desktop emoji or a persisted emoji avatar, then the name's
+  initial on the neutral fallback fill, which stays empty for an unnamed draft. It stays round
+  across these presentations. Data-URL images, including Team portraits, use memory caching only;
+  ordinary persisted avatar URIs retain their existing cache policy.
+- `CherryIpAvatar` (exported from `@cherrystudio/ui/components`) renders the 11 minimal-flat Cherry
+  IP characters and 8 palettes using `react-native-svg` from `@cherrystudio/cherry-avatar`,
+  adapting to dark mode, OS Reduce Motion, and app foreground state.
+- `AgentAvatarPickerSheet` (built on `AvatarPresetPickerSheet` from `@cherrystudio/ui/components`)
+  presents the BottomSheet character/palette picker alongside camera and photo library selection for
+  Agent avatars.
+- `deriveCherryIpStateFromMessage` maps mobile message status and streaming parts to a semantic
+  `CherryIpState`.
 - `AvatarImagePicker` owns the shared camera/library and square-crop interaction while leaving
   persistence to its caller.
 - `ProfileAvatarImage` resolves the persisted user avatar. Wrap it in `Profile.EditableAvatar`
