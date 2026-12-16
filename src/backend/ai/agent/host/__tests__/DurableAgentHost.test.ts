@@ -2064,6 +2064,7 @@ describe('durable tool diagnostics', () => {
     state.host.configureSkills({
       getOfficeOffer: async () => ({
         id,
+        claim: async () => true,
         contentHash: office.contentHash,
         checkLibrary: false,
         enable,

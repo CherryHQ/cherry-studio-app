@@ -68,6 +68,10 @@ export type SkillsModuleDependencies = {
   };
   agentExists(agentId: string): Promise<boolean>;
   readAuthor(): Promise<string>;
+  suggestions: {
+    read(): readonly string[];
+    write(names: string[]): Promise<void>;
+  };
 };
 
 type CandidateGroup = {
@@ -81,6 +85,7 @@ export type OfficeSkillOffer = {
   id: string;
   contentHash: string;
   checkLibrary: boolean;
+  claim(signal: AbortSignal): Promise<boolean>;
   enable(signal: AbortSignal): Promise<boolean>;
 };
 
@@ -98,6 +103,8 @@ export type SkillsBackend = AgentSkillWorkflow & {
 export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBackend {
   const candidateGroups = new Map<string, CandidateGroup>();
   const changes = new Emitter<void>();
+  // Concurrent turns can prepare the same offer before either asks.
+  let claimingSuggestion = false;
 
   async function prepareAdaptation(input: AdaptSkillInput, signal?: AbortSignal) {
     const skill = await deps.skills.getById(input.skillId);
@@ -280,23 +287,40 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
 
   const module: SkillsBackend = {
     async getOfficeOffer(agentId) {
+      if (deps.suggestions.read().includes(BUILT_IN_OFFICE_SKILL_NAME)) return null;
       const offer = await deps.skills.findOfficeOffer(agentId);
       if (!offer || !deps.storage.hasRevision(offer)) return null;
-      const { id, contentHash, checkLibrary } = offer;
+      const { id, contentHash, checkLibrary, folderName } = offer;
+      const isCurrent = async (tx?: Database) => {
+        const current = await deps.skills.findOfficeOffer(agentId, tx);
+        return (
+          current?.id === id &&
+          current.contentHash === contentHash &&
+          deps.storage.hasRevision(current)
+        );
+      };
       return {
         id,
         contentHash,
         checkLibrary,
+        async claim(signal) {
+          signal.throwIfAborted();
+          const seen = deps.suggestions.read();
+          if (claimingSuggestion || seen.includes(folderName)) return false;
+          claimingSuggestion = true;
+          try {
+            if (!(await isCurrent())) return false;
+            signal.throwIfAborted();
+            await deps.suggestions.write([...seen, folderName]);
+            return true;
+          } finally {
+            claimingSuggestion = false;
+          }
+        },
         async enable(signal) {
           signal.throwIfAborted();
           const enabled = await deps.db.withWriteTx(async (tx) => {
-            const current = await deps.skills.findOfficeOffer(agentId, tx);
-            if (
-              current?.id !== id ||
-              current.contentHash !== contentHash ||
-              !deps.storage.hasRevision(current)
-            )
-              return false;
+            if (!(await isCurrent(tx))) return false;
             signal.throwIfAborted();
             await deps.skills.applyBindingUpdatesTx(tx, agentId, [
               { skillId: id, isEnabled: true },

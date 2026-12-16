@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { strToU8, zipSync } from 'fflate';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import {
   AgentGlobalSkillService,
@@ -150,8 +150,19 @@ const marketplace = {
   },
 };
 
+function suggestionHistory(): SkillsModuleDependencies['suggestions'] {
+  let seen: string[] = [];
+  return {
+    read: () => seen,
+    write: async (names) => {
+      seen = names;
+    },
+  };
+}
+
 function createModule(
-  fakes: Pick<SkillsModuleDependencies, 'db' | 'skills' | 'storage'>,
+  fakes: Pick<SkillsModuleDependencies, 'db' | 'skills' | 'storage'> &
+    Partial<Pick<SkillsModuleDependencies, 'suggestions'>>,
   packages: TestPackage[],
   cherryin?: ReturnType<typeof createCherryinSkillSource>,
 ) {
@@ -171,6 +182,7 @@ function createModule(
       },
     }));
   return createSkillsModule({
+    suggestions: fakes.suggestions ?? suggestionHistory(),
     readAuthor: async () => 'Current user',
     marketplace: { ...marketplace, resolveUrl: cherryin?.resolveUrl ?? (async () => candidates()) },
     db: fakes.db,
@@ -363,6 +375,7 @@ describe('createSkillsModule', () => {
     });
     const module = createSkillsModule({
       ...fakes,
+      suggestions: suggestionHistory(),
       readAuthor: async () => 'Current user',
       marketplace: { ...marketplace, resolveUrl: async () => [candidate()] },
       sources: {
@@ -619,6 +632,56 @@ describe('createSkillsModule', () => {
     expect(fakes.staged.size).toBe(0);
   });
 
+  it('only offers once across concurrent Agents and restarts without binding either Agent', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    const { dbService } = createTestDb(sqlite);
+    await installTestHost({
+      DbService: dbService,
+      PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
+    });
+    try {
+      const skills = new AgentGlobalSkillService();
+      const { storage } = createFakes();
+      const open = async () => {
+        const preferences = new PreferenceService(dbService);
+        await preferences._doInit();
+        const suggestions: SkillsModuleDependencies['suggestions'] = {
+          read: () => preferences.readCached('app.skills.suggestions_seen'),
+          write: (names) =>
+            preferences.set('app.skills.suggestions_seen', names, { optimistic: false }),
+        };
+        return {
+          module: createModule({ skills, storage, db: dbService, suggestions }, []),
+          suggestions,
+        };
+      };
+      const { module, suggestions } = await open();
+      await module.reconcileStorage();
+      const a = await agentService.create({ name: 'A' });
+      const b = await agentService.create({ name: 'B' });
+      const first = (await module.getOfficeOffer(a.id))!;
+      const second = (await module.getOfficeOffer(b.id))!;
+      expect(suggestions.read()).toEqual([]);
+      const { signal } = new AbortController();
+      const results = await Promise.all([first.claim(signal), second.claim(signal)]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(suggestions.read()).toEqual(['cherry-office']);
+      expect(await second.claim(signal)).toBe(false);
+      const { module: reopened, suggestions: saved } = await open();
+      expect(saved.read()).toEqual(['cherry-office']);
+      expect(await reopened.getOfficeOffer(a.id)).toBeNull();
+      expect(await reopened.getOfficeOffer(b.id)).toBeNull();
+      expect((await skills.listBindings(a.id)).items).toEqual([]);
+      expect((await skills.listBindings(b.id)).items).toEqual([]);
+      await skills.replaceBindings(a.id, { updates: [{ skillId: first.id, isEnabled: true }] });
+      expect(await skills.listUsableForAgent(a.id)).toHaveLength(1);
+      expect(await skills.listUsableForAgent(b.id)).toHaveLength(0);
+    } finally {
+      await uninstallTestHost();
+      sqlite.close();
+    }
+  });
+
   it('rechecks consent in the serialized binding write and preserves other Agent choices', async () => {
     const sqlite = new DatabaseSync(':memory:');
     const { dbService } = createTestDb(sqlite);
@@ -697,6 +760,7 @@ describe('createSkillsModule', () => {
       },
     };
     const module = createSkillsModule({
+      suggestions: suggestionHistory(),
       readAuthor: async () => 'Current user',
       marketplace: { ...marketplace, resolveUrl: async () => [candidate] },
       db: fakes.db,

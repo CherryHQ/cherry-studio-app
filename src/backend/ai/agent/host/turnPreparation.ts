@@ -875,6 +875,7 @@ export async function prepareResolvedTurn(
           ? {
               office: {
                 id: office.id,
+                claim: office.claim,
                 enable: office.enable,
                 language,
                 askUser: dependencies.askUser,
@@ -1236,7 +1237,7 @@ function canSuggestOfficeSkill(tool: RuntimeTool) {
 
 // Keep suggestions off the initial prompt and the always-visible Skill readers.
 function withOfficeSkillOffer(tools: readonly RuntimeTool[], offer: OfficeSkillOffer) {
-  const guidance = `For creation or substantial redesign, prefer matching personal Skills.${offer.checkLibrary ? ' Check list_installed_skills with include_descriptions for matches first. Respect manual, disabled and unbound choices.' : ''} If none fits, call load_skill with skill_id "${offer.id}" before drafting to ask about enabling Cherry Office for this Agent. Skip reads, small edits and declined offers.`;
+  const guidance = `For creation or substantial redesign, prefer matching personal Skills.${offer.checkLibrary ? ' Check list_installed_skills with include_descriptions for matches first. Respect manual, disabled and unbound choices.' : ''} Only if none fits, load_skill with skill_id "${offer.id}" can offer Cherry Office once. Do not ask separately. Skip reads, small edits and declined offers.`;
   return tools.map((tool) =>
     canSuggestOfficeSkill(tool)
       ? { ...tool, description: `${tool.description} ${guidance}` }

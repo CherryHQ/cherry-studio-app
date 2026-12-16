@@ -11,6 +11,7 @@
 import * as z from 'zod';
 
 import { decodeUtf8, type OfficeSkillOffer } from '@/backend/services/skill';
+import type { AgentUserAnswer } from '@/shared/contracts/agent';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
@@ -85,11 +86,22 @@ const readFileInputSchema = z.strictObject({
     .describe(`Maximum lines to return. Defaults to ${READ_FILE_DEFAULT_LINE_LIMIT}.`),
 });
 
-type OfficeConsent = Pick<OfficeSkillOffer, 'id' | 'enable'> & {
+type OfficeConsent = Pick<OfficeSkillOffer, 'id' | 'claim' | 'enable'> & {
   askUser: AskUserQuestion;
   language: AppLanguage;
   refresh(signal: AbortSignal): Promise<boolean>;
 };
+
+function skipSuggestion(answers?: AgentUserAnswer[]): RuntimeToolResult {
+  return {
+    value: {
+      status: 'skipped',
+      ...(answers ? { answers } : {}),
+      next: 'Continue with the available tools. Do not ask again or change Skill settings.',
+    },
+    artifacts: [],
+  };
+}
 
 export function createSkillTools(
   scope: SkillTurnScope,
@@ -123,6 +135,9 @@ export function createSkillTools(
       return invalid(
         'The active Skill instruction budget is full. Continue with the already loaded Skills.',
       );
+    const claimed = await offer.claim(call.signal).catch(() => false);
+    call.signal.throwIfAborted();
+    if (!claimed) return skipSuggestion();
     const { answers } = await offer.askUser(officeSkillQuestion(offer.language), call);
     call.signal.throwIfAborted();
     const [answer] = answers;
@@ -134,14 +149,7 @@ export function createSkillTools(
       answer.selectedOptionIds.length !== 1 ||
       answer.selectedOptionIds[0] !== 'enable'
     )
-      return {
-        value: {
-          status: 'skipped',
-          answers,
-          next: 'Continue this request with the available Office tools. Do not ask again or change Skill settings.',
-        },
-        artifacts: [],
-      };
+      return skipSuggestion(answers);
     if (!(await offer.enable(call.signal)))
       return invalid('Skill settings changed. Continue with the available Office tools.');
     try {

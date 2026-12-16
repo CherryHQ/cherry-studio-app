@@ -73,6 +73,16 @@ describe('buildAgentSystemPrompt', () => {
     ]);
   });
 
+  test('an ordinary task without a Skill continues without asking about installation', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('find_skills'), tool('write_file')],
+    });
+    expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
+    expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',

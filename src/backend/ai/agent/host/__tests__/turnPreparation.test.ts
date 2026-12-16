@@ -1467,8 +1467,10 @@ describe('Skill turn preparation', () => {
       files: ['SKILL.md', 'references/presentation.md'],
     };
     const enabled = jest.fn(async () => true);
+    const claim = jest.fn(async () => true);
     const getOfficeOffer = jest.fn(async () => ({
       id,
+      claim,
       contentHash: office.contentHash,
       checkLibrary: true,
       enable: enabled,
@@ -1507,12 +1509,13 @@ describe('Skill turn preparation', () => {
     const signal = new AbortController().signal;
     const call = { turnId: 'turn', toolCallId: 'read', signal, input: { skill_id: id } };
     const prepare = () => prepareTurn(harness.dependencies, textInput(), signal);
-    return { ...harness, ask, enabled, id, getOfficeOffer, call, prepare };
+    return { ...harness, ask, enabled, id, claim, getOfficeOffer, call, prepare };
   }
 
   test('only deferred Office authoring tools advertise the offer, outside the initial prompt', async () => {
     const h = officeHarness();
     const plan = await h.prepare();
+    expect(h.claim).not.toHaveBeenCalled();
     const advertising = plan.tools.filter((tool) => tool.description.includes(h.id));
     expect(advertising.map((tool) => tool.providerName)).toEqual([
       'run_office_script',
@@ -1635,6 +1638,23 @@ describe('Skill turn preparation', () => {
     expect(h.ask).not.toHaveBeenCalled();
     expect(h.enabled).not.toHaveBeenCalled();
   });
+
+  test.each(['already offered', 'cannot record'])(
+    'continues silently when a prepared suggestion is %s',
+    async (reason) => {
+      const h = officeHarness();
+      if (reason === 'cannot record') h.claim.mockRejectedValueOnce(new Error('Unavailable'));
+      else h.claim.mockResolvedValueOnce(false);
+      const plan = await h.prepare();
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      const result = await load.execute(h.call);
+      expect(result.value).toMatchObject({ status: 'skipped' });
+      expect(result.instructions).toBeUndefined();
+      expect(h.ask).not.toHaveBeenCalled();
+      expect(h.enabled).not.toHaveBeenCalled();
+      expect(plan.skills.scope.entries).toEqual(scope.entries);
+    },
+  );
 
   test('does not save an answer after the user cancels the turn', async () => {
     const h = officeHarness();

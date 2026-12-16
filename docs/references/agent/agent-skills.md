@@ -54,8 +54,12 @@ calls for checking their descriptions first. This routing is model guidance. The
 
 Only a direct `load_skill` request for the offered ID opens the app's localized question.
 This also applies in automatic tool mode. The Host shares the decision across concurrent calls.
-Declining, skipping or giving a custom answer leaves settings unchanged and the regular tools
-available. A later request can offer it again. A disabled binding suppresses the offer. Explicit
+Just before asking, the app reserves the suggestion once per built-in Skill and local profile
+in a device-local preference. Preparing a turn or discovering a tool does not consume it.
+Declining, skipping, cancelling or giving a custom answer never enables the Skill. A later chat,
+another Agent or an app restart cannot repeat that prompt. If the preference cannot be saved,
+the app skips the question. Regular tools remain available. Users can always add the Skill in
+Agent settings. A disabled binding suppresses the offer. Explicit
 Skill choices, management requests, child tasks, parallel answers and recovery skip suggestions.
 
 On confirmation, the Skills service checks the Agent, absent binding and package revision again

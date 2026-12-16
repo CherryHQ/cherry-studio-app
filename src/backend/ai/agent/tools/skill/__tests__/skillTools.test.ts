@@ -81,14 +81,23 @@ describe('skill tools', () => {
 
   it('does not request consent when the current instruction budget is already full', async () => {
     const askUser = jest.fn();
+    const claim = jest.fn();
     const limited = createSkillTools(scope, {
       instructionCharacters: SKILL_ACTIVE_MAX_CHARACTERS,
-      office: { id: 'office', language: 'en-US', askUser, enable: jest.fn(), refresh: jest.fn() },
+      office: {
+        id: 'office',
+        language: 'en-US',
+        askUser,
+        claim,
+        enable: jest.fn(),
+        refresh: jest.fn(),
+      },
     });
     expect(await run(toolNamed(limited, 'load_skill'), { skill_id: 'office' })).toMatchObject({
       status: 'error',
       message: expect.stringContaining('budget'),
     });
+    expect(claim).not.toHaveBeenCalled();
     expect(askUser).not.toHaveBeenCalled();
   });
 
