@@ -1955,7 +1955,7 @@ packages:
     resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
 
   '@cherrystudio/voice-runtime@file:vendor/cherrystudio-voice-runtime-0.1.0.tgz':
-    resolution: {integrity: sha512-HOAFEQ+KYP3Nr5jHxiJPGG5fHrMREhnFkUcjLHMTgDOQvB52CVGaW5WFGDaDRtCwrL7rnskB5hu5BbdIThxh1g==, tarball: file:vendor/cherrystudio-voice-runtime-0.1.0.tgz}
+    resolution: {integrity: sha512-l+rkP4XG+f3bnPrAbxeEasYe43A/d/2m8rGRBN79aFX7injLZ24DQfLWdyBMx5CyognkMzaWTyE7fgcV/BJwIA==, tarball: file:vendor/cherrystudio-voice-runtime-0.1.0.tgz}
     version: 0.1.0
 
   '@cherrystudio/web-search@0.9.1':
