@@ -3,6 +3,7 @@ export { BackgroundKeyboardDismissBridge } from './BackgroundKeyboardDismissBrid
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
 export { MainTabsNavigator } from './MainTabsNavigator';
+export { getMainTabHeaderOptions, type MainTabHeaderOptionsInput } from './mainTabHeaderOptions';
 export {
   mainModuleStackRouterOverride,
   mainTabsRouterOverride,

@@ -2,7 +2,7 @@ import { Button, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
@@ -19,14 +19,17 @@ import { useTemplateEntries } from './useTemplateEntries';
 export function AgentTemplateCatalog({
   browseHeader,
   query,
+  topHeader,
 }: {
   browseHeader: ReactNode;
   query: string;
+  topHeader?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
+  const bottomInset = Platform.OS === 'ios' ? 0 : bottom;
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
   const toEntry = useTemplateEntries(language);
@@ -62,6 +65,7 @@ export function AgentTemplateCatalog({
   if (keywords.length)
     return (
       <MarketplaceList
+        contentInsetAdjustmentBehavior="automatic"
         empty={state}
         entries={templates
           .filter((template) =>
@@ -73,21 +77,31 @@ export function AgentTemplateCatalog({
             ]),
           )
           .map(toEntry)}
-        header={staleNote}
+        header={
+          topHeader || staleNote ? (
+            <>
+              {topHeader}
+              {staleNote}
+            </>
+          ) : null
+        }
         testID="marketplace-templates"
       />
     );
 
   return (
     <ScrollView
+      alwaysBounceVertical={false}
       className="flex-1"
-      contentContainerClassName="gap-4 pt-2"
-      contentContainerStyle={{ paddingBottom: bottom + dockClearance + 24 }}
-      contentInsetAdjustmentBehavior="never"
+      contentContainerClassName="gap-4"
+      contentContainerStyle={{ paddingBottom: bottomInset + dockClearance + 24 }}
+      contentInsetAdjustmentBehavior="automatic"
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
       testID="marketplace-templates"
     >
+      {topHeader}
       {browseHeader}
       {staleNote}
       {templates.length ? null : <View className="px-8 py-10">{state}</View>}

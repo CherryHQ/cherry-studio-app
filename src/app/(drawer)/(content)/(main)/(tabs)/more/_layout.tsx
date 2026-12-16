@@ -1,13 +1,12 @@
 import { Stack } from 'expo-router';
 
-import { headerScreenOptions } from '@/frontend/appShell/header';
-import { getRootHeaderStyle } from '@/frontend/appShell/navigation';
 import {
+  getMainTabHeaderOptions,
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
+  withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 export default function MoreStackLayout() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
@@ -15,14 +14,9 @@ export default function MoreStackLayout() {
   return (
     <NavRouteHeaderScope destination="more">
       <Stack
-        screenOptions={{
-          ...headerScreenOptions,
-          contentStyle: { backgroundColor },
-          headerStyle: getRootHeaderStyle(backgroundColor),
-          headerTransparent: isLiquidGlassAvailable,
-          headerTintColor: foregroundColor,
-          scrollEdgeEffects: isLiquidGlassAvailable ? ({ top: 'soft' } as const) : undefined,
-        }}
+        screenOptions={withCrossTabStackOptions(
+          getMainTabHeaderOptions({ backgroundColor, foregroundColor }),
+        )}
         UNSTABLE_router={mainModuleStackRouterOverride}
       />
     </NavRouteHeaderScope>

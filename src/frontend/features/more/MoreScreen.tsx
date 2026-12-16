@@ -3,7 +3,7 @@ import { ScrollInteractionBoundary } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -115,6 +115,7 @@ export function MoreScreen() {
         accessibilityLabel: t('navigation.settings'),
         icon: SettingsIcon,
         key: 'more-settings',
+        nativeIcon: require('@/assets/header-toolbar/settings.png'),
         onPress: () => router.push('/settings'),
         testID: 'more-settings-button',
         type: 'icon' as const,
@@ -130,9 +131,9 @@ export function MoreScreen() {
         {(scrollHandlers) => (
           <ScrollView
             {...scrollHandlers}
+            alwaysBounceVertical={false}
             contentContainerStyle={{
-              flexGrow: 1,
-              paddingBottom: insets.bottom + dockClearance + 24,
+              paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + dockClearance + 24,
               paddingLeft: insets.left + 16,
               paddingRight: insets.right + 16,
               paddingTop: 12,
@@ -143,7 +144,7 @@ export function MoreScreen() {
           >
             <View className="mx-auto w-full max-w-[720px] pb-2">
               {modules.length === 0 ? (
-                <View className="flex-1 items-center justify-center py-16">
+                <View className="items-center justify-center py-16">
                   <Text className="text-muted-foreground text-center text-sm leading-6">
                     {t('navigation.moreEmpty')}
                   </Text>

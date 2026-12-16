@@ -37,34 +37,40 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-6"
+      contentClassName="gap-6"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >
       {isLoading ? (
-        <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        <View className="py-16">
+          <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        </View>
       ) : error ? (
-        <ContentState.Error
-          description={t('settings.deviceConnections.loadFailedDescription')}
-          primaryAction={{
-            children: t('settings.deviceConnections.retry'),
-            onPress: () => void refetch(),
-          }}
-          title={t('settings.deviceConnections.loadFailed')}
-        />
+        <View className="py-16">
+          <ContentState.Error
+            description={t('settings.deviceConnections.loadFailedDescription')}
+            primaryAction={{
+              children: t('settings.deviceConnections.retry'),
+              onPress: () => void refetch(),
+            }}
+            title={t('settings.deviceConnections.loadFailed')}
+          />
+        </View>
       ) : connections.length === 0 ? (
-        <ContentState.Empty
-          description={t('settings.deviceConnections.emptyDescription')}
-          icon={
-            <ContentState.Icon>
-              <NetworkIcon className="size-7 text-foreground" />
-            </ContentState.Icon>
-          }
-          primaryAction={{
-            children: t('settings.deviceConnections.scan.action'),
-            onPress: () => router.push(`${baseRoute}/scan`),
-          }}
-          title={t('settings.deviceConnections.empty')}
-        />
+        <View className="py-16">
+          <ContentState.Empty
+            description={t('settings.deviceConnections.emptyDescription')}
+            icon={
+              <ContentState.Icon>
+                <NetworkIcon className="size-7 text-foreground" />
+              </ContentState.Icon>
+            }
+            primaryAction={{
+              children: t('settings.deviceConnections.scan.action'),
+              onPress: () => router.push(`${baseRoute}/scan`),
+            }}
+            title={t('settings.deviceConnections.empty')}
+          />
+        </View>
       ) : (
         <View className="overflow-hidden rounded-2xl bg-card" style={styles.card}>
           {connections.map((connection, index) => (

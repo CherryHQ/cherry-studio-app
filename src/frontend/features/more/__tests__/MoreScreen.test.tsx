@@ -10,6 +10,7 @@ const mockUsePinDragGesture = jest.fn();
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockShellMode: NavigationShellLayoutState['shellMode'];
 let mockPinnedTabs: NavigationShellLayoutState['pinnedTabs'];
+let capturedHeaderProps: { rightActions?: { nativeIcon?: unknown }[] } | undefined;
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -52,7 +53,12 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
 }));
 jest.mock('react-native-gesture-handler', () => ({ GestureDetector: 'GestureDetector' }));
-jest.mock('@/frontend/appShell/header', () => ({ RouteHeader: () => null }));
+jest.mock('@/frontend/appShell/header', () => ({
+  RouteHeader: (props: { rightActions?: { nativeIcon?: unknown }[] }) => {
+    capturedHeaderProps = props;
+    return null;
+  },
+}));
 jest.mock('@/frontend/appShell/layout', () => ({
   useFoldRegion: () => null,
   useWindowClass: () => 'compact',
@@ -78,6 +84,7 @@ describe('MoreScreen tab customization', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    capturedHeaderProps = undefined;
     mockPlatformOS = 'ios';
     mockShellMode = 'compact-dock';
     mockPinnedTabs = ['agents'];
@@ -98,13 +105,18 @@ describe('MoreScreen tab customization', () => {
       card.props.onPress();
     });
     expect(mockPush).toHaveBeenCalledWith('/plugins');
+    expect(capturedHeaderProps?.rightActions?.[0]?.nativeIcon).toBeDefined();
     expect(screen.findAllByType('ScrollInteractionBoundary' as never)).toHaveLength(1);
-    expect(screen.findByType(ScrollView).props).toMatchObject({
+    const scrollProps = screen.findByType(ScrollView).props;
+    expect(scrollProps).toMatchObject({
+      alwaysBounceVertical: false,
       contentInsetAdjustmentBehavior: 'automatic',
-      contentContainerStyle: { paddingBottom: 126 },
+      contentContainerStyle: { paddingBottom: 92 },
       onScrollBeginDrag: expect.any(Function),
       scrollEnabled: true,
+      showsVerticalScrollIndicator: false,
     });
+    expect(scrollProps.contentContainerStyle.flexGrow).toBeUndefined();
     expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
       'navigation.moreHint',
     );
@@ -119,9 +131,9 @@ describe('MoreScreen tab customization', () => {
   });
 
   test.each([
-    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
+    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 92],
     ['android', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
-    ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 58],
+    ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 24],
   ] as const)(
     'keeps drag-to-pin on %s in %s posture',
     (platform, mode, pinnedTabs, hint, paddingBottom) => {

@@ -32,6 +32,22 @@ export function MarketplaceScreen() {
     </View>
   );
 
+  const topHeader = (
+    <View className="px-4 pt-2 pb-2">
+      <Tabs
+        accessibilityLabel={t('marketplace.title')}
+        items={[
+          { value: 'skills', label: t('skills.title'), testID: 'marketplace-tab-skills' },
+          { value: 'agents', label: t('navigation.agents'), testID: 'marketplace-tab-agents' },
+        ]}
+        layout="hug"
+        onValueChange={setTab}
+        value={tab}
+        variant="pill"
+      />
+    </View>
+  );
+
   function changeQuery(value: string) {
     setQueries((current) => ({ ...current, [tab]: value }));
   }
@@ -41,23 +57,10 @@ export function MarketplaceScreen() {
       <RouteHeader title={t('marketplace.title')} />
       <View className="flex-1 bg-background">
         <InlineSearch onChangeText={changeQuery} value={query} />
-        <View className="px-4 pt-2 pb-2">
-          <Tabs
-            accessibilityLabel={t('marketplace.title')}
-            items={[
-              { value: 'skills', label: t('skills.title'), testID: 'marketplace-tab-skills' },
-              { value: 'agents', label: t('navigation.agents'), testID: 'marketplace-tab-agents' },
-            ]}
-            layout="hug"
-            onValueChange={setTab}
-            value={tab}
-            variant="pill"
-          />
-        </View>
         {isSkills ? (
-          <MarketplaceSkills browseHeader={browseHeader} query={query} />
+          <MarketplaceSkills browseHeader={browseHeader} query={query} topHeader={topHeader} />
         ) : (
-          <AgentTemplateCatalog browseHeader={browseHeader} query={query} />
+          <AgentTemplateCatalog browseHeader={browseHeader} query={query} topHeader={topHeader} />
         )}
       </View>
     </>

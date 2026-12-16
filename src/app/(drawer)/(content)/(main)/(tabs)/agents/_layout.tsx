@@ -1,14 +1,13 @@
 import { Stack } from 'expo-router';
 
-import { headerScreenOptions } from '@/frontend/appShell/header';
 import { FormContentFrame, useIsFormContentConstrained } from '@/frontend/appShell/layout';
 import {
+  getMainTabHeaderOptions,
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function AgentsStackLayout() {
@@ -21,7 +20,11 @@ export default function AgentsStackLayout() {
   // reports an estimate until the native header measures itself — the content
   // would settle into place a frame after the push finished. The provider form
   // this screen is styled after already sits under an opaque header.
-  const formScreen = { headerTransparent: false };
+  const formScreen = getMainTabHeaderOptions({
+    backgroundColor,
+    foregroundColor,
+    opaque: true,
+  });
 
   // Every screen here keeps the ordinary page background, which the grouped
   // cards of both the list and the editor sit on, as in settings.
@@ -29,16 +32,14 @@ export default function AgentsStackLayout() {
     <NavRouteHeaderScope destination="agents">
       <Stack
         screenLayout={FormContentFrame}
-        screenOptions={withCrossTabStackOptions({
-          ...headerScreenOptions,
-          contentStyle: { backgroundColor },
-          // Wide-window search is a content row; the header must reserve its own space.
-          headerTransparent: isLiquidGlassAvailable && !isFormContentConstrained,
-          headerTintColor: foregroundColor,
-          scrollEdgeEffects: isLiquidGlassAvailable
-            ? ({ top: isFormContentConstrained ? 'automatic' : 'soft' } as const)
-            : undefined,
-        })}
+        screenOptions={withCrossTabStackOptions(
+          getMainTabHeaderOptions({
+            backgroundColor,
+            foregroundColor,
+            // Wide-window search is a content row; the header must reserve its own space.
+            opaque: isFormContentConstrained,
+          }),
+        )}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />

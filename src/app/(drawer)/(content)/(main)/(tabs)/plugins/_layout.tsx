@@ -1,8 +1,8 @@
 import { Stack } from 'expo-router';
 
-import { headerScreenOptions } from '@/frontend/appShell/header';
 import { FormContentFrame } from '@/frontend/appShell/layout';
 import {
+  getMainTabHeaderOptions,
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
   withCrossTabStackOptions,
@@ -16,14 +16,22 @@ export default function PluginsStackLayout() {
     <NavRouteHeaderScope destination="plugins">
       <Stack
         screenLayout={FormContentFrame}
-        screenOptions={withCrossTabStackOptions({
-          ...headerScreenOptions,
-          headerTransparent: false,
-          headerTintColor: foreground,
-          contentStyle: { backgroundColor: background },
-        })}
+        screenOptions={withCrossTabStackOptions(
+          getMainTabHeaderOptions({
+            backgroundColor: background,
+            foregroundColor: foreground,
+            opaque: true,
+          }),
+        )}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
+        <Stack.Screen
+          name="index"
+          options={getMainTabHeaderOptions({
+            backgroundColor: background,
+            foregroundColor: foreground,
+          })}
+        />
         <Stack.Screen
           name="mcp/oauth-callback"
           options={{ animation: 'none', headerShown: false }}

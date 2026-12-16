@@ -13,7 +13,7 @@ export function PluginListScreen() {
   return (
     <>
       <RouteHeader title={t('plugins.title')} />
-      <PluginPage testID="plugins-list">
+      <PluginPage contentInsetAdjustmentBehavior="automatic" testID="plugins-list">
         <PluginCatalogGroup />
         <McpServerGroup />
         <SshConnectionGroup />
