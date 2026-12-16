@@ -230,6 +230,7 @@ export function FileLibraryList({
     <>
       <LegendList
         ref={listRef}
+        alwaysBounceVertical={false}
         contentContainerStyle={contentContainerStyle}
         contentInsetAdjustmentBehavior="never"
         data={listItems}

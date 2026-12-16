@@ -32,12 +32,14 @@ export function SkillPage({
         style={{ flex: 1 }}
       >
         <ScrollView
+          alwaysBounceVertical={false}
           className="flex-1 bg-background"
           contentContainerClassName={cn('flex-grow gap-6 px-6 py-6', contentClassName)}
           contentContainerStyle={footer ? undefined : { paddingBottom: bottom + 24 }}
           contentInsetAdjustmentBehavior="never"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
           testID={testID}
         >
           {children}

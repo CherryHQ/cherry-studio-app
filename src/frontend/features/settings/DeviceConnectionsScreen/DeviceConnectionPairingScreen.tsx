@@ -40,17 +40,19 @@ export function DeviceConnectionPairingScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-8"
+      contentClassName="gap-8"
       headerProps={{ onBack: cancel, title: t('settings.deviceConnections.pairing.title') }}
     >
       {!input ? (
-        <ContentState.Empty
-          title={t('settings.deviceConnections.pairing.scanAgain')}
-          primaryAction={{
-            children: t('settings.deviceConnections.scan.action'),
-            onPress: scanAgain,
-          }}
-        />
+        <View className="py-16">
+          <ContentState.Empty
+            title={t('settings.deviceConnections.pairing.scanAgain')}
+            primaryAction={{
+              children: t('settings.deviceConnections.scan.action'),
+              onPress: scanAgain,
+            }}
+          />
+        </View>
       ) : (
         <>
           <View className="gap-2">

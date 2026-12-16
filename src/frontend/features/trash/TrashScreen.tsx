@@ -4,7 +4,7 @@ import { LegendList } from '@legendapp/list/react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -66,13 +66,13 @@ export function TrashScreen() {
         <LegendList
           style={{ flex: 1 }}
           contentContainerStyle={{
-            flexGrow: 1,
             paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 24,
+            paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + 24,
           }}
           contentInsetAdjustmentBehavior="automatic"
           data={entries}
           recycleItems
+          showsVerticalScrollIndicator={false}
           keyExtractor={(item) => `${item.kind}:${item.id}`}
           extraData={{ actions, now }}
           ListHeaderComponent={
@@ -104,7 +104,7 @@ export function TrashScreen() {
             </View>
           )}
           ListEmptyComponent={
-            <View className="flex-1 justify-center py-8">
+            <View className="justify-center py-16">
               {list.isLoading ? (
                 <ContentState.Loading />
               ) : error ? (

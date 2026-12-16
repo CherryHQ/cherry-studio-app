@@ -112,52 +112,62 @@ function DesktopProviderSync({
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-4"
+      contentClassName="gap-4"
       headerProps={{
         onBack: close,
         title: t('settings.provider.desktopSync.title'),
       }}
     >
       {isLoading ? (
-        <ContentState.Loading title={t('settings.provider.desktopSync.loadingDevices')} />
+        <View className="py-16">
+          <ContentState.Loading title={t('settings.provider.desktopSync.loadingDevices')} />
+        </View>
       ) : error ? (
-        <ContentState.Error
-          description={desktopConnectionErrorMessage(error, t)}
-          primaryAction={{
-            children: t('settings.provider.desktopSync.retry'),
-            onPress: () => void refetch(),
-          }}
-          title={t('settings.provider.desktopSync.loadDevicesFailed')}
-        />
+        <View className="py-16">
+          <ContentState.Error
+            description={desktopConnectionErrorMessage(error, t)}
+            primaryAction={{
+              children: t('settings.provider.desktopSync.retry'),
+              onPress: () => void refetch(),
+            }}
+            title={t('settings.provider.desktopSync.loadDevicesFailed')}
+          />
+        </View>
       ) : availableConnections.length === 0 ? (
-        <ContentState.Empty
-          description={t(
-            connectionId
-              ? 'settings.provider.desktopSync.deviceUnavailableDescription'
-              : 'settings.provider.desktopSync.noDeviceDescription',
-          )}
-          primaryAction={{
-            children: t('settings.provider.desktopSync.openDeviceConnections'),
-            onPress: openDeviceConnections,
-          }}
-          title={t(
-            connectionId
-              ? 'settings.provider.desktopSync.deviceUnavailable'
-              : 'settings.provider.desktopSync.noDevice',
-          )}
-        />
+        <View className="py-16">
+          <ContentState.Empty
+            description={t(
+              connectionId
+                ? 'settings.provider.desktopSync.deviceUnavailableDescription'
+                : 'settings.provider.desktopSync.noDeviceDescription',
+            )}
+            primaryAction={{
+              children: t('settings.provider.desktopSync.openDeviceConnections'),
+              onPress: openDeviceConnections,
+            }}
+            title={t(
+              connectionId
+                ? 'settings.provider.desktopSync.deviceUnavailable'
+                : 'settings.provider.desktopSync.noDevice',
+            )}
+          />
+        </View>
       ) : (availableConnections.length === 1 && !loadedPreview && !previewError) ||
         (isPreviewing && !loadedPreview) ? (
-        <ContentState.Loading title={t('settings.provider.desktopSync.fetching')} />
+        <View className="py-16">
+          <ContentState.Loading title={t('settings.provider.desktopSync.fetching')} />
+        </View>
       ) : previewError ? (
-        <ContentState.Error
-          description={desktopConnectionErrorMessage(previewError, t)}
-          primaryAction={{
-            children: t('settings.provider.desktopSync.retry'),
-            onPress: retryPreview,
-          }}
-          title={t('settings.provider.desktopSync.fetchFailed')}
-        />
+        <View className="py-16">
+          <ContentState.Error
+            description={desktopConnectionErrorMessage(previewError, t)}
+            primaryAction={{
+              children: t('settings.provider.desktopSync.retry'),
+              onPress: retryPreview,
+            }}
+            title={t('settings.provider.desktopSync.fetchFailed')}
+          />
+        </View>
       ) : loadedPreview ? (
         <ProviderSelection
           loadedPreview={loadedPreview}

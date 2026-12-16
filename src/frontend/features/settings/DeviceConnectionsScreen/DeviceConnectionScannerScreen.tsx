@@ -62,8 +62,10 @@ export function DeviceConnectionScannerScreen() {
         )}
       />
       <ScrollView
+        alwaysBounceVertical={false}
         contentContainerClassName="gap-5 px-4 pt-3"
         contentContainerStyle={{ paddingBottom: insets.bottom + 8 }}
+        showsVerticalScrollIndicator={false}
       >
         <View
           className={

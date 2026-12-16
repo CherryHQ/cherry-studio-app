@@ -199,6 +199,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
       >
         <FlashList
           key={columns}
+          alwaysBounceVertical={false}
           contentContainerStyle={contentContainerStyle}
           contentInsetAdjustmentBehavior="automatic"
           data={rest}

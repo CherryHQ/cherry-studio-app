@@ -101,9 +101,11 @@ function AgentTemplatePage({ language, template }: { language: string; template:
       />
       <View className="flex-1 bg-background">
         <ScrollView
+          alwaysBounceVertical={false}
           className="flex-1"
           contentContainerClassName="gap-8 px-4 pt-6 pb-8"
           contentInsetAdjustmentBehavior="never"
+          showsVerticalScrollIndicator={false}
           testID="template-details-content"
         >
           <View className="gap-4">
