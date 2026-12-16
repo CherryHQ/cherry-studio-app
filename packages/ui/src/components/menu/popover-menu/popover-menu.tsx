@@ -2,6 +2,7 @@ import { type ReactElement, type ReactNode, useEffect, useRef, useState } from '
 import {
   type AccessibilityState,
   type AccessibilityValue,
+  type LayoutChangeEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -27,6 +28,7 @@ import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
 
 const POPOVER_MOTION = { closeMotion: popoverCloseMotion, openMotion: popoverOpenMotion } as const;
+const fillStyle = { height: '100%', width: '100%' } as const;
 
 export type PopoverMenuItem = Readonly<{
   accessibilityValue?: AccessibilityValue;
@@ -166,7 +168,8 @@ function PopoverMenuContent({
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const [panelHeight, setPanelHeight] = useState(0);
-  const { isVisible, progress } = useMenuMotion(isOpen, panelHeight > 0, POPOVER_MOTION);
+  const isMeasured = panelHeight > 0;
+  const { isVisible, progress } = useMenuMotion(isOpen, isMeasured, POPOVER_MOTION);
 
   useEffect(() => {
     if (Platform.OS !== 'android' || !isOpen) return;
@@ -182,6 +185,7 @@ function PopoverMenuContent({
     maxHeight,
     opensAbove,
     top,
+    visibleHeight,
     width: menuWidth,
   } = getAnchoredPanelLayout({
     anchor,
@@ -194,15 +198,60 @@ function PopoverMenuContent({
     preferredWidth,
     width,
   });
+  const handleLayout = ({ nativeEvent }: LayoutChangeEvent) => {
+    const nextHeight = Math.ceil(nativeEvent.layout.height);
+    setPanelHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
+  };
   const lift = opensAbove ? 6 : -6;
-  const panelStyle = useAnimatedStyle(() => {
+  const containerStyle = useAnimatedStyle(() => ({
+    opacity: isOpen ? 1 : Math.min(1, Math.max(0, progress.value)),
+  }));
+  const contentStyle = useAnimatedStyle(() => {
     const value = Math.min(1, Math.max(0, progress.value));
     return {
       opacity: value,
-      transform: [{ translateY: lift * (1 - value) }, { scale: 0.96 + 0.04 * value }],
+      transform: [{ translateY: lift * (1 - value) }],
     };
   });
   const itemGroups = groupPopoverItems(items);
+  const menuBody = (
+    <ScrollView
+      bounces={false}
+      className="shrink"
+      contentContainerClassName="gap-0.5 p-2"
+      keyboardShouldPersistTaps="handled"
+    >
+      <View className="gap-1.5">
+        {header ? (
+          <PopoverMenuHeader
+            accessibilityLabel={headerAccessibilityLabel}
+            onPress={onHeaderPress}
+            testID={headerTestID}
+          >
+            {header}
+          </PopoverMenuHeader>
+        ) : null}
+        {itemGroups.map((group) => (
+          <View className="gap-0.5" key={group[0].id}>
+            {group.map((item) => (
+              <MenuRow
+                accessibilityValue={item.accessibilityValue}
+                destructive={item.destructive}
+                disabled={item.disabled}
+                icon={item.icon}
+                key={item.id}
+                label={item.label}
+                onPress={item.onPress}
+                testID={item.testID}
+                trailing={item.trailing}
+                variant="compact"
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
 
   return (
     <MenuOverlay
@@ -212,59 +261,45 @@ function PopoverMenuContent({
       onClosed={onClosed}
       testID={menuTestID}
     >
-      <Animated.View
-        accessibilityElementsHidden={!isOpen}
-        className="absolute"
-        importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
-        onLayout={({ nativeEvent }) => {
-          const nextHeight = Math.ceil(nativeEvent.layout.height);
-          setPanelHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
-        }}
-        pointerEvents={isOpen ? 'auto' : 'none'}
-        role="menu"
-        style={[{ left, maxHeight, top, width: menuWidth }, panelStyle]}
-        testID={menuTestID}
-      >
-        <MenuSurface>
-          <ScrollView
-            bounces={false}
-            className="shrink"
-            contentContainerClassName="gap-0.5 p-2"
-            keyboardShouldPersistTaps="handled"
-            style={{ maxHeight }}
-          >
-            <View className="gap-1.5">
-              {header ? (
-                <PopoverMenuHeader
-                  accessibilityLabel={headerAccessibilityLabel}
-                  onPress={onHeaderPress}
-                  testID={headerTestID}
-                >
-                  {header}
-                </PopoverMenuHeader>
-              ) : null}
-              {itemGroups.map((group) => (
-                <View className="gap-0.5" key={group[0].id}>
-                  {group.map((item) => (
-                    <MenuRow
-                      accessibilityValue={item.accessibilityValue}
-                      destructive={item.destructive}
-                      disabled={item.disabled}
-                      icon={item.icon}
-                      key={item.id}
-                      label={item.label}
-                      onPress={item.onPress}
-                      testID={item.testID}
-                      trailing={item.trailing}
-                      variant="compact"
-                    />
-                  ))}
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-        </MenuSurface>
-      </Animated.View>
+      {isMeasured ? (
+        <Animated.View
+          className="absolute"
+          role="menu"
+          style={[{ height: visibleHeight, left, top, width: menuWidth }, containerStyle]}
+        >
+          <MenuSurface contentStyle={fillStyle} style={fillStyle} tintClassName="bg-popover">
+            <Animated.View
+              accessibilityElementsHidden={!isOpen}
+              importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+              onLayout={handleLayout}
+              pointerEvents={isOpen ? 'auto' : 'none'}
+              style={[
+                {
+                  maxHeight,
+                  position: 'absolute',
+                  width: menuWidth,
+                  ...(opensAbove ? { bottom: 0 } : { top: 0 }),
+                },
+                contentStyle,
+              ]}
+              testID={menuTestID}
+            >
+              {menuBody}
+            </Animated.View>
+          </MenuSurface>
+        </Animated.View>
+      ) : (
+        <View
+          accessibilityElementsHidden
+          className="absolute opacity-0"
+          importantForAccessibility="no-hide-descendants"
+          onLayout={handleLayout}
+          pointerEvents="none"
+          style={{ left, maxHeight, top, width: menuWidth }}
+        >
+          {menuBody}
+        </View>
+      )}
     </MenuOverlay>
   );
 }

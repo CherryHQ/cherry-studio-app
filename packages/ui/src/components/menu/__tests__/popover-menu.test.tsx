@@ -59,36 +59,37 @@ jest.mock('../menu-overlay', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
   const { MenuInteraction } = jest.requireActual('../menu-interaction');
-  return {
-    MenuOverlay: ({
-      children,
-      isOpen,
-      onClose,
-      onClosed,
-      ...props
-    }: {
-      children: React.ReactNode;
-      isOpen: boolean;
-      onClose: () => void;
-      onClosed: () => void;
-    }) => {
-      const wasOpen = React.useRef(isOpen);
-      React.useEffect(() => {
-        if (wasOpen.current && !isOpen) onClosed();
-        wasOpen.current = isOpen;
-      }, [isOpen, onClosed]);
-      return React.createElement(
-        MenuInteraction,
-        {
-          value: {
-            isOpen,
-            close: onClose,
-            shouldUseNativePresses: mockShouldUseNativePresses,
-          },
+  const MockOverlay = ({
+    children,
+    isOpen,
+    onClose,
+    onClosed,
+    ...props
+  }: {
+    children: React.ReactNode;
+    isOpen: boolean;
+    onClose: () => void;
+    onClosed: () => void;
+  }) => {
+    const wasOpen = React.useRef(isOpen);
+    React.useEffect(() => {
+      if (wasOpen.current && !isOpen) onClosed();
+      wasOpen.current = isOpen;
+    }, [isOpen, onClosed]);
+    return React.createElement(
+      MenuInteraction,
+      {
+        value: {
+          isOpen,
+          close: onClose,
+          shouldUseNativePresses: mockShouldUseNativePresses,
         },
-        React.createElement(MockView, props, children),
-      );
-    },
+      },
+      React.createElement(MockView, props, children),
+    );
+  };
+  return {
+    MenuOverlay: MockOverlay,
   };
 });
 
@@ -177,9 +178,16 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' })).toHaveLength(0);
 
     const openTrigger = () => renderer!.root.findByType('AnchoredTriggerMock' as never);
+    const measureView = () =>
+      renderer!.root
+        .findAllByType(View)
+        .find((node) => node.props.className === 'absolute opacity-0')!;
 
     act(() => {
       openTrigger().props.onPress();
+    });
+    act(() => {
+      measureView().props.onLayout({ nativeEvent: { layout: { height: 180 } } });
     });
 
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' }).length).toBeGreaterThan(0);
@@ -203,6 +211,9 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
 
     act(() => {
       openTrigger().props.onPress();
+    });
+    act(() => {
+      measureView().props.onLayout({ nativeEvent: { layout: { height: 180 } } });
     });
     act(() => {
       renderer!.root
@@ -235,15 +246,11 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
       renderer!.root.findByType('AnchoredTriggerMock' as never).props.onPress();
     });
 
-    const menuNode = () => renderer!.root.findByProps({ role: 'menu', testID: 'account-popover' });
-    const overlaySlot = renderer!.root
+    const measureView = renderer!.root
       .findAllByType(View)
-      .find(
-        (node) =>
-          node.props.className === 'absolute' &&
-          node.findAllByProps({ role: 'menu', testID: 'account-popover' }).length > 0,
-      );
-    expect(overlaySlot).toBeTruthy();
+      .find((node) => node.props.className === 'absolute opacity-0');
+    expect(measureView).toBeTruthy();
+    expect(renderer!.root.findAllByProps({ role: 'menu' })).toHaveLength(0);
     expect(mockUseMenuMotionCalls.at(-1)).toEqual({
       isOpen: true,
       isMeasured: false,
@@ -253,34 +260,73 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     expect(popoverCloseMotion.easing).toBe(easing.settle);
 
     act(() => {
-      menuNode().props.onLayout({ nativeEvent: { layout: { height: 180 } } });
+      measureView!.props.onLayout({ nativeEvent: { layout: { height: 180 } } });
     });
     expect(mockUseMenuMotionCalls.at(-1)).toMatchObject({ isOpen: true, isMeasured: true });
 
+    const menuContainer = () => renderer!.root.findByProps({ role: 'menu' });
+    const menuContent = () =>
+      renderer!.root
+        .findAllByProps({ testID: 'account-popover' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
+    const surfaceNode = menuContainer().findAll(
+      (node) =>
+        Boolean(node.props.contentStyle) &&
+        node.findAllByProps({ testID: 'account-popover' }).length > 0,
+    )[0];
+    const overlaySlot = renderer!.root
+      .findAllByType(View)
+      .find(
+        (node) =>
+          node.props.className === 'absolute' &&
+          node.findAllByProps({ testID: 'account-popover' }).length > 0,
+      );
+    expect(overlaySlot).toBeTruthy();
+    expect(surfaceNode?.props).toMatchObject({
+      contentStyle: { height: '100%', width: '100%' },
+      style: { height: '100%', width: '100%' },
+      tintClassName: 'bg-popover',
+    });
+
     mockProgress = 1.2;
     act(() => renderer!.update(renderTree()));
-    const settledStyle = StyleSheet.flatten(menuNode().props.style);
-    expect(settledStyle).toMatchObject({
+    const settledContainerStyle = StyleSheet.flatten(menuContainer().props.style);
+    expect(settledContainerStyle).toEqual({
+      height: 180,
       left: 16,
-      maxHeight: 480,
       opacity: 1,
       top: 512,
-      transform: [{ translateY: 0 }, { scale: 1 }],
       width: 256,
     });
-    expect(settledStyle).not.toHaveProperty('height');
+    expect(settledContainerStyle).not.toHaveProperty('transform');
+    expect(StyleSheet.flatten(menuContent().props.style)).toMatchObject({
+      bottom: 0,
+      maxHeight: 480,
+      opacity: 1,
+      position: 'absolute',
+      transform: [{ translateY: 0 }],
+      width: 256,
+    });
 
     mockProgress = 0.5;
     act(() => renderer!.update(renderTree()));
-    const midStyle = StyleSheet.flatten(menuNode().props.style);
-    expect(midStyle).toMatchObject({
+    const midContainerStyle = StyleSheet.flatten(menuContainer().props.style);
+    expect(midContainerStyle).toEqual({
+      height: 180,
       left: 16,
-      opacity: 0.5,
+      opacity: 1,
       top: 512,
-      transform: [{ translateY: 3 }, { scale: 0.98 }],
       width: 256,
     });
-    expect(midStyle).not.toHaveProperty('height');
+    expect(midContainerStyle).not.toHaveProperty('transform');
+    expect(StyleSheet.flatten(menuContent().props.style)).toMatchObject({
+      bottom: 0,
+      maxHeight: 480,
+      opacity: 0.5,
+      position: 'absolute',
+      transform: [{ translateY: 3 }],
+      width: 256,
+    });
   });
 
   it('dismisses the Android popover when the keyboard moves the trigger', () => {
