@@ -50,9 +50,11 @@ function createSearchBarSyncRef(
 function NativeInlineSearch({
   hideNavigationBar = true,
   maxLength,
+  onBlur,
   onCancel,
   onChangeText,
   onClear,
+  onFocus,
   onSubmit,
   placeholder,
   value,
@@ -96,6 +98,7 @@ function NativeInlineSearch({
     <Stack.SearchBar
       {...appearance}
       hideNavigationBar={hideNavigationBar}
+      onBlur={onBlur ? () => onBlur() : undefined}
       onCancelButtonPress={() => {
         const previousValue = nativeValueRef.current ?? clampedValue;
         nativeValueRef.current = '';
@@ -121,6 +124,7 @@ function NativeInlineSearch({
           onClear?.();
         }
       }}
+      onFocus={onFocus ? () => onFocus() : undefined}
       onSearchButtonPress={
         onSubmit
           ? (event) => {

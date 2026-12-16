@@ -6,8 +6,10 @@ export function InlineSearchField({
   layout = 'screen',
   leadingIcon,
   maxLength,
+  onBlur,
   onChangeText,
   onClear,
+  onFocus,
   onSubmit,
   placeholder,
   testID,
@@ -18,8 +20,10 @@ export function InlineSearchField({
     <SearchRow
       leadingIcon={leadingIcon}
       maxLength={maxLength}
+      onBlur={onBlur}
       onChangeText={onChangeText}
       onClear={onClear}
+      onFocus={onFocus}
       onSubmit={onSubmit}
       placeholder={placeholder}
       placement={layout}

@@ -1488,7 +1488,6 @@
   "navigation.library": "Files",
   "navigation.manageDevices": "Manage devices",
   "navigation.messages": "Messages",
-  "navigation.moreEmpty": "All modules are already pinned to the bottom bar",
   "navigation.moreHint": "Press and hold to pin or drag to the bottom bar",
   "navigation.moreHintFull": "Bottom bar is full — press and hold a bottom icon to unpin or reorder",
   "navigation.moveLeft": "Move left",

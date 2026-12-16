@@ -33,6 +33,7 @@ export type InlineSearchProps = {
   layout?: InlineSearchLayout;
   leadingIcon?: ReactNode;
   maxLength?: number;
+  onBlur?: () => void;
   onCancel?: () => void;
   /**
    * Called with the current query on every edit, including clears.
@@ -42,6 +43,7 @@ export type InlineSearchProps = {
    */
   onChangeText: (value: string) => void;
   onClear?: () => void;
+  onFocus?: () => void;
   onSubmit?: (value: string) => void;
   placeholder?: string;
   testID?: string;

@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from 'react';
-import { ScrollView, type ScrollViewProps, View } from 'react-native';
+import { Platform, ScrollView, type ScrollViewProps, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cn } from '../utils';
@@ -10,19 +10,19 @@ export type ScrollPageProps = Pick<
   'contentInsetAdjustmentBehavior' | 'keyboardDismissMode' | 'keyboardShouldPersistTaps' | 'testID'
 > & {
   children?: ReactNode;
+  bottomClearance?: number;
   /** Height of persistent chrome overlaying this page, in addition to the native header. */
   topClearance?: number;
   layout?: 'standard' | 'overview';
   gap?: LayoutGap;
-  fill?: boolean;
 };
 
 const verticalPadding = 20;
 
 export function ScrollPage({
+  bottomClearance = 0,
   children,
   contentInsetAdjustmentBehavior = 'automatic',
-  fill,
   gap,
   layout = 'standard',
   topClearance = 0,
@@ -30,12 +30,14 @@ export function ScrollPage({
 }: ScrollPageProps) {
   const { bottom } = useSafeAreaInsets();
   const overview = layout === 'overview';
+  const safeBottom =
+    Platform.OS === 'ios' && contentInsetAdjustmentBehavior === 'automatic' ? 0 : bottom;
   const contentContainerStyle = useMemo(
     () => ({
-      paddingBottom: bottom + (overview ? 24 : verticalPadding),
+      paddingBottom: safeBottom + bottomClearance + (overview ? 24 : verticalPadding),
       paddingTop: (overview ? 0 : verticalPadding) + topClearance,
     }),
-    [bottom, overview, topClearance],
+    [bottomClearance, overview, safeBottom, topClearance],
   );
   return (
     <ScrollView
@@ -43,8 +45,7 @@ export function ScrollPage({
       alwaysBounceVertical={false}
       className={overview ? undefined : 'flex-1'}
       contentContainerClassName={
-        cn(!overview && 'px-4', fill && 'flex-grow', !overview && gap && layoutGaps[gap]) ||
-        undefined
+        cn(!overview && 'px-4', !overview && gap && layoutGaps[gap]) || undefined
       }
       contentContainerStyle={contentContainerStyle}
       contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}

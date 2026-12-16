@@ -1,7 +1,8 @@
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/skillFeedback';
@@ -23,11 +24,17 @@ export const SKILL_SOURCE_TITLES = {
 
 /** Each source previews as a section; a pasted link resolves to its package on its own. */
 export function MarketplaceSkills({
+  alwaysBounceVertical = false,
   browseHeader,
+  contentInsetAdjustmentBehavior = 'never',
   query,
+  topHeader,
 }: {
+  alwaysBounceVertical?: boolean;
   browseHeader: ReactNode;
+  contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
+  topHeader?: ReactElement | null;
 }) {
   const router = useRouter();
   const dockClearance = useRootNavigationDockClearance();
@@ -42,16 +49,26 @@ export function MarketplaceSkills({
   if (isLink)
     return (
       <MarketplaceList
+        alwaysBounceVertical={alwaysBounceVertical}
+        contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
         empty={<SkillDiscoveryState discovery={discoveries.cherryin} isSettling={isSettling} />}
         entries={isSettling ? [] : discoveries.cherryin.entries}
+        header={topHeader}
         testID="marketplace-skills"
       />
     );
 
   return (
     <Catalog.Browse
+      alwaysBounceVertical={alwaysBounceVertical}
       bottomClearance={dockClearance}
-      header={browseHeader}
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
+      header={
+        <>
+          {topHeader}
+          {browseHeader}
+        </>
+      }
       testID="marketplace-skills"
     >
       {(Object.keys(SKILL_SOURCE_TITLES) as SkillDiscoverySource[]).map((source) => (

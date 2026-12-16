@@ -3,6 +3,21 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SettingsScrollPage } from '../SettingsScrollPage';
 
+let mockPlatformOS: 'ios' | 'android' = 'ios';
+
+jest.mock('react-native', () => {
+  const actual = jest.requireActual('react-native');
+  return Object.defineProperty(Object.create(actual), 'Platform', {
+    value: Object.defineProperties(Object.create(actual.Platform), {
+      OS: { get: () => mockPlatformOS },
+      select: {
+        value: <T,>(spec: Partial<Record<'ios' | 'android' | 'default', T>>) =>
+          spec[mockPlatformOS] ?? spec.default,
+      },
+    }),
+  });
+});
+
 jest.mock('@cherrystudio/ui/utils', () => ({
   cn: (...values: (string | false | null | undefined)[]) => values.filter(Boolean).join(' '),
 }));
@@ -22,17 +37,24 @@ jest.mock('@/frontend/appShell/speechPlayback', () => ({
 describe('SettingsScrollPage', () => {
   let renderer: ReactTestRenderer | undefined;
 
+  beforeEach(() => {
+    mockPlatformOS = 'ios';
+  });
+
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
   });
 
   it.each([
-    ['standard', 54, 64],
-    ['overview', 58, 44],
+    ['ios', 'standard', 20, 64],
+    ['ios', 'overview', 24, 44],
+    ['android', 'standard', 54, 64],
+    ['android', 'overview', 58, 44],
   ] as const)(
-    'combines safe area and speech clearance for %s',
-    (layout, paddingBottom, paddingTop) => {
+    'combines safe area and speech clearance on %s for %s',
+    (platform, layout, paddingBottom, paddingTop) => {
+      mockPlatformOS = platform;
       act(() => {
         renderer = create(
           <SettingsScrollPage layout={layout} headerProps={{ title: 'General' }}>

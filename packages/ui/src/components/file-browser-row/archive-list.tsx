@@ -1,8 +1,15 @@
 import FileIcon from '@cherrystudio/app-icons/icons/file';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { LegendList, type LegendListProps } from '@legendapp/list/react-native';
-import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import {
+  createElement,
+  isValidElement,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
+import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack } from '../../layout/content-stack';
@@ -19,34 +26,75 @@ type ArchiveListProps<T> = FileListProps<T> &
     filters?: ReactNode;
     notice: string;
     summary?: string;
+    topInset?: number;
   };
 
 function List<T>({
   applyHorizontalInsets = true,
   filters,
+  ListEmptyComponent,
   notice,
   summary,
+  topInset = 0,
   ...props
 }: ArchiveListProps<T>) {
   const { bottom, left, right } = useSafeAreaInsets();
+  const [listHeight, setListHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const onListLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextHeight = event.nativeEvent.layout.height;
+    setListHeight((current) => (current === nextHeight ? current : nextHeight));
+  }, []);
+  const onHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextHeight = event.nativeEvent.layout.height;
+    setHeaderHeight((current) => (current === nextHeight ? current : nextHeight));
+  }, []);
+  const containerStyle = useMemo(
+    () => (applyHorizontalInsets ? { paddingLeft: left, paddingRight: right } : undefined),
+    [applyHorizontalInsets, left, right],
+  );
+  const safeBottom = Platform.OS === 'ios' ? 0 : bottom;
+  const paddingBottom = safeBottom + layoutSpacing.listBottomPadding;
+  const contentContainerStyle = useMemo(
+    () => ({
+      paddingHorizontal: layoutSpacing.pageGutter,
+      paddingBottom,
+    }),
+    [paddingBottom],
+  );
+  const automaticBottomInset = Platform.OS === 'ios' ? bottom : 0;
+  const emptyMinHeight =
+    props.data.length === 0 && listHeight > 0
+      ? Math.max(0, listHeight - topInset - automaticBottomInset - headerHeight - paddingBottom)
+      : undefined;
+  const emptyContainerStyle = useMemo(
+    () => (emptyMinHeight !== undefined ? { minHeight: emptyMinHeight } : undefined),
+    [emptyMinHeight],
+  );
+  const emptyElement = isValidElement(ListEmptyComponent)
+    ? ListEmptyComponent
+    : ListEmptyComponent
+      ? createElement(ListEmptyComponent)
+      : null;
   return (
-    <View
-      className="flex-1"
-      style={applyHorizontalInsets ? { paddingLeft: left, paddingRight: right } : undefined}
-    >
+    <View className="flex-1" onLayout={onListLayout} style={containerStyle}>
       <LegendList
         {...props}
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingHorizontal: layoutSpacing.pageGutter,
-          paddingBottom: bottom + layoutSpacing.listBottomPadding,
-        }}
+        style={styles.list}
+        contentContainerStyle={contentContainerStyle}
         contentInsetAdjustmentBehavior="automatic"
         recycleItems
         onEndReachedThreshold={0.5}
+        showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          emptyElement ? (
+            <View className="justify-center" style={emptyContainerStyle}>
+              {emptyElement}
+            </View>
+          ) : undefined
+        }
         ListHeaderComponent={
-          <View className="gap-3 pt-2 pb-4">
+          <View className="gap-3 pt-2 pb-4" onLayout={onHeaderLayout}>
             <View className="gap-1 rounded-xl border-continuous border border-border px-4 py-3">
               <Typography.Body tone="muted">{notice}</Typography.Body>
               {summary ? <Typography.Description>{summary}</Typography.Description> : null}
@@ -167,3 +215,7 @@ function Thumbnail({
 }
 
 export const ArchiveList = Object.assign(List, { Item, Preview, Thumbnail });
+
+const styles = StyleSheet.create({
+  list: { flex: 1 },
+});

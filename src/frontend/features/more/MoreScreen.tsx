@@ -1,6 +1,5 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { ScrollInteractionBoundary, ShortcutGrid } from '@cherrystudio/ui/components';
-import { PageContainer } from '@cherrystudio/ui/layout';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -79,6 +78,7 @@ export function MoreScreen() {
         accessibilityLabel: t('navigation.settings'),
         icon: SettingsIcon,
         key: 'more-settings',
+        nativeIcon: require('@/assets/header-toolbar/settings.png'),
         onPress: () => router.push('/settings'),
         testID: 'more-settings-button',
         type: 'icon' as const,
@@ -88,13 +88,12 @@ export function MoreScreen() {
   );
 
   return (
-    <PageContainer flex gutter="none" surface="background">
+    <>
       <RouteHeader rightActions={rightActions} title={t('common.more')} />
       <ScrollInteractionBoundary>
         {(scrollHandlers) => (
           <ShortcutGrid
             bottomClearance={dockClearance}
-            emptyLabel={t('navigation.moreEmpty')}
             hint={hint}
             hintTestID="more-pin-hint"
             scrollEnabled={!dragState && !armedCardId}
@@ -114,6 +113,6 @@ export function MoreScreen() {
           </ShortcutGrid>
         )}
       </ScrollInteractionBoundary>
-    </PageContainer>
+    </>
   );
 }

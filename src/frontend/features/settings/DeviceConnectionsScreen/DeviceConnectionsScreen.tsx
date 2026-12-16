@@ -1,12 +1,16 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import NetworkIcon from '@cherrystudio/app-icons/icons/network';
 import { ContentState, Section, Badge, Typography, Glyph } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import {
+  useOptionalNavigationShell,
+  useRootNavigationDockClearance,
+} from '@/frontend/appShell/navigationShell/state';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -16,8 +20,9 @@ export function DeviceConnectionsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const shell = useOptionalNavigationShell();
-  const baseRoute =
-    shell?.activeDestination === 'devices' ? '/devices' : '/settings/device-connections';
+  const isDevicesTab = shell?.activeDestination === 'devices';
+  const baseRoute = isDevicesTab ? '/devices' : '/settings/device-connections';
+  const dockClearance = useRootNavigationDockClearance();
   const { connections, error, isLoading, refetch } = useDesktopConnections();
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
@@ -35,37 +40,41 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
-      fill
+      bottomClearance={isDevicesTab ? dockClearance : 0}
       gap="section"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >
       {isLoading ? (
-        <ContentState.Loading layout="page" title={t('settings.deviceConnections.loading')} />
+        <StateRegion spacing="page">
+          <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        </StateRegion>
       ) : error ? (
-        <ContentState.Error
-          layout="page"
-          description={t('settings.deviceConnections.loadFailedDescription')}
-          primaryAction={{
-            children: t('settings.deviceConnections.retry'),
-            onPress: () => void refetch(),
-          }}
-          title={t('settings.deviceConnections.loadFailed')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Error
+            description={t('settings.deviceConnections.loadFailedDescription')}
+            primaryAction={{
+              children: t('settings.deviceConnections.retry'),
+              onPress: () => void refetch(),
+            }}
+            title={t('settings.deviceConnections.loadFailed')}
+          />
+        </StateRegion>
       ) : connections.length === 0 ? (
-        <ContentState.Empty
-          layout="page"
-          description={t('settings.deviceConnections.emptyDescription')}
-          icon={
-            <ContentState.Icon>
-              <Glyph icon={NetworkIcon} size="preview" />
-            </ContentState.Icon>
-          }
-          primaryAction={{
-            children: t('settings.deviceConnections.scan.action'),
-            onPress: () => router.push(`${baseRoute}/scan`),
-          }}
-          title={t('settings.deviceConnections.empty')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Empty
+            description={t('settings.deviceConnections.emptyDescription')}
+            icon={
+              <ContentState.Icon>
+                <Glyph icon={NetworkIcon} size="preview" />
+              </ContentState.Icon>
+            }
+            primaryAction={{
+              children: t('settings.deviceConnections.scan.action'),
+              onPress: () => router.push(`${baseRoute}/scan`),
+            }}
+            title={t('settings.deviceConnections.empty')}
+          />
+        </StateRegion>
       ) : (
         <Section>
           {connections.map((connection) => {

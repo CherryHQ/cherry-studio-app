@@ -15,7 +15,7 @@ export default function DrawingsStackLayout() {
   return (
     <NavRouteHeaderScope destination="drawings">
       <Stack
-        screenOptions={withCrossTabStackOptions(appearance.page)}
+        screenOptions={withCrossTabStackOptions(appearance.moduleStack)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />
