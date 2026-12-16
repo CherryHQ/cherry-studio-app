@@ -18,6 +18,7 @@ import {
   buildFileReadInstructions,
   createReadFileContentReader,
   createReadFileTool,
+  lineEnd,
   readFileInputSchema,
   READ_FILE_MAX_SOURCE_BYTES,
   READ_FILE_MAX_TEXT_BYTES,
@@ -255,6 +256,23 @@ const contentSearchSchema = z.strictObject({
   context_lines: z.int().min(0).max(3).optional(),
 });
 
+/** Only retain the requested context around a match, even for files with millions of lines. */
+function matchContext(text: string, start: number, next: number, count: number) {
+  const before: string[] = [];
+  const after: string[] = [];
+  while (start > 0 && before.length < count) {
+    const end = start - 1;
+    start = end === 0 ? 0 : text.lastIndexOf('\n', end - 1) + 1;
+    before.unshift(text.slice(start, Math.min(start + 400, end)));
+  }
+  while (next < text.length && after.length < count) {
+    const end = lineEnd(text, next);
+    after.push(text.slice(next, Math.min(next + 400, end)));
+    next = end + 1;
+  }
+  return { before, after };
+}
+
 export function createSearchFileContentTool(
   access: WorkspaceFileAccess,
   files: ManagedFileResolver,
@@ -332,13 +350,16 @@ export function createSearchFileContentTool(
             continue;
           }
           if (content.kind !== 'text') continue;
-          const { lines } = content;
-          for (let i = 0; i < lines.length; i++) {
+          const { text } = content;
+          for (let i = 0, next = 0; i === 0 || next < text.length; i++) {
             if (i > 0 && i % 8192 === 0) {
               await yieldToRuntime();
               signal.throwIfAborted();
             }
-            const line = lines[i];
+            const from = next;
+            const end = lineEnd(text, from);
+            const line = text.slice(from, end);
+            next = end + 1;
             const hit = pattern.exec(line);
             if (!hit) continue;
             if (matches.length >= max_matches) return true;
@@ -351,16 +372,7 @@ export function createSearchFileContentTool(
               column: hit.index + 1,
               text: line.slice(start, start + 800),
               ...(start || line.length > 800 ? { lineTruncated: true } : {}),
-              ...(context_lines
-                ? {
-                    before: lines
-                      .slice(Math.max(0, i - context_lines), i)
-                      .map((value) => value.slice(0, 400)),
-                    after: lines
-                      .slice(i + 1, i + 1 + context_lines)
-                      .map((value) => value.slice(0, 400)),
-                  }
-                : {}),
+              ...(context_lines ? matchContext(text, from, next, context_lines) : {}),
             };
             bytes += encoder.encode(JSON.stringify(match)).length + 1;
             if (bytes > READ_FILE_MAX_TEXT_BYTES) return true;

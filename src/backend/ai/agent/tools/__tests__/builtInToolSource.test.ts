@@ -972,6 +972,35 @@ describe('createSystemCapabilitySource', () => {
     }
   });
 
+  test('advertises staged writes before the assistant is reserved but stages nothing without that binding', async () => {
+    const grantFile = jest.fn();
+    const tools = await createSystemCapabilitySource(SERVICES, dependencies({})).getTools({
+      acceptsImages: true,
+      askUser: noAskUser,
+      documentParserMode: 'builtin',
+      model: MODEL,
+      sessionId: 'session',
+      resolveUsageAttribution: () => ({
+        source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
+        messageRef: null,
+      }),
+      resources: { ...TURN_RESOURCES, grantFile },
+    });
+    const writeFile = tools.find((tool) => tool.providerName === 'write_file')!;
+    expect(writeFile.inputSchema).toMatchObject({ properties: { part: { type: 'integer' } } });
+    const result = await writeFile.execute({
+      input: { mode: 'part', part: 1, content: 'start', filename: 'report.txt' },
+      signal: new AbortController().signal,
+      toolCallId: 'call-1',
+      turnId: 'turn-1',
+    });
+    expect(result).toMatchObject({
+      value: { status: 'error', code: 'write_unavailable' },
+      artifacts: [],
+    });
+    expect(grantFile).not.toHaveBeenCalled();
+  });
+
   test('grants a created artifact before returning the built-in tool result', async () => {
     const entry = FileEntrySchema.parse({
       createdAt: 1,
@@ -1199,6 +1228,8 @@ describe('createSystemCapabilitySource', () => {
         aiOperation: 'edit',
         data: 'new',
         id: draftId,
+        folderId: null,
+        expectedName: 'notes.txt',
         baseUpdatedAt: undefined,
         workspaceFolderId: null,
       },

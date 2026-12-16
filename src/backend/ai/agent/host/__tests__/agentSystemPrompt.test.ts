@@ -208,7 +208,22 @@ describe('buildAgentSystemPrompt', () => {
     expect(withFile).toContain('never invent an absolute path');
     expect(withFile).toContain('call `edit_file` with its `file_entry_id`');
     expect(withFile).toContain('supply the last read version and revision');
+    expect(withFile).toContain('draft_updated');
+    expect(withFile).toContain('without another artifact');
     expect(withoutFile).not.toContain('## Managed Files');
+  });
+
+  test('limits save and edit guidance to enabled tools in this turn', () => {
+    const prompt = (tools: RuntimeTool[]) =>
+      buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools });
+    const edit = prompt([tool('edit_file'), { ...tool('write_file'), approval: 'deny' }]);
+    expect(edit).toContain('Group related replacements');
+    expect(edit).not.toContain('For append or overwrite');
+    const write = prompt([tool('write_file')]);
+    expect(write).toContain('Preserve the workspace directory');
+    expect(write).toContain('draft_updated');
+    expect(write).not.toContain('call `edit_file`');
+    expect(prompt([{ ...tool('write_file'), approval: 'deny' }])).not.toContain('## Managed Files');
   });
 
   test('includes Office guidance only for available capabilities', () => {

@@ -111,6 +111,7 @@ import type {
   ReserveSubmissionResult,
 } from '../sessionStore/AgentSessionStore';
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
+import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {
@@ -5438,7 +5439,6 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 type WriteTarget = { scope: string; resources: string[] };
 
 const fileOutputExtensions = new Map([
-  ['write_file', 'txt'],
   ['create_document', 'docx'],
   ['edit_document', 'docx'],
   ['create_workbook', 'xlsx'],
@@ -5462,14 +5462,24 @@ function resolveWriteTarget(
   const independent =
     id === 'download_file' || id === 'generate_image' || id === 'transcribe_audio';
   const suffix = fileOutputExtensions.get(id);
-  if (!independent && !suffix && id !== 'edit_file' && id !== 'run_office_script')
+  if (
+    !independent &&
+    !suffix &&
+    id !== WRITE_FILE_TOOL_NAME &&
+    id !== 'edit_file' &&
+    id !== 'run_office_script'
+  )
     return { scope, resources };
 
   if (input && typeof input === 'object' && !Array.isArray(input)) {
     const path = input.filename ?? input.path ?? (id === 'download_file' ? input.name : undefined);
     if (typeof path === 'string' && path.trim()) {
       try {
-        const name = id === 'write_file' ? path.trim().replace(/[\s.]+$/, '') : path.trim();
+        const name =
+          id === WRITE_FILE_TOOL_NAME
+            ? resolveWriteFilePath(path.trim(), input)?.path
+            : path.trim();
+        if (!name) return { scope, resources: [] };
         const parts = workspacePathSegments(name);
         const filename = parts.at(-1);
         if (filename) {

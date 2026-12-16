@@ -331,6 +331,33 @@ test('searches only authorized ids, shares revision windows and bounds regex con
   expect(files.readAsBytes).toHaveBeenCalledTimes(1);
 });
 
+test('keeps empty context lines, excludes the trailing newline and refreshes search on revision changes', async () => {
+  const { files, source } = setup();
+  Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain', revision: 1 });
+  const long = '中'.repeat(410);
+  const bytes = new TextEncoder().encode(`\n🍒目标\n${long}\r\n\n目标\n`);
+  source.size = bytes.length;
+  files.readAsBytes.mockResolvedValueOnce(bytes);
+  const access = {
+    folderId: null,
+    resolveRead: async () => FILE_ID,
+  } as unknown as WorkspaceFileAccess;
+  const search = createSearchFileContentTool(access, files, createReadFileContentReader(files));
+  const args = { query: '目标', file_entry_ids: [FILE_ID], context_lines: 3 };
+  const preview = long.slice(0, 400);
+  expect((await execute(search, args)).value).toMatchObject({
+    matches: [
+      { line: 2, column: 3, before: [''], after: [preview, '', '目标'] },
+      { line: 5, column: 1, before: ['🍒目标', preview, ''], after: [] },
+    ],
+    truncated: false,
+  });
+  source.revision = 2;
+  files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('changed'));
+  expect((await execute(search, args)).value).toMatchObject({ matches: [] });
+  expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+});
+
 test('searches paged workspace descendants by relative prefix, skipping binaries and limiting serialized results', async () => {
   const { files, source } = setup();
   Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain' });
