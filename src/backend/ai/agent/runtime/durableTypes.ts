@@ -325,6 +325,8 @@ export type RuntimeDurableSubmission = {
   assistantMessageId: string;
   createdAt: number;
   input: RuntimeInputPart[];
+  /** Request-only guidance for this retry, never part of shared conversation instructions. */
+  retryInstructions?: string;
   /** Completed tool prefix imported into a replacement working copy; never execute it again. */
   resume?: RuntimeMessagePart[];
   /** Host retained prior non-empty reply parts that are merged back at display projection. */

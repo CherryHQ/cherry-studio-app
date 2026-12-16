@@ -10,7 +10,7 @@ caller-preserving sign-in/setup return flows.
 - Open drawer from chat header button `testID:main-header-open-sidebar` (or swipe from screen edge;
   docked beside chat on wide window classes).
 - Sidebar root: `testID:sidebar`.
-- Header controls: search trigger `testID:sidebar-search` (opens `testID:app-search-input` /
+- Header controls: search trigger `tap testID:sidebar-search` (opens `testID:app-search-input` /
   `testID:app-search-close`) and device switcher `testID:sidebar-device-switcher`.
 - Sidebar destination entries: `testID:sidebar-scheduled-tasks`, `testID:sidebar-settings`, and
   new-conversation action `testID:sidebar-new-chat`.
@@ -57,6 +57,8 @@ caller-preserving sign-in/setup return flows.
 
 - Opening the sidebar displays `testID:sidebar`, shows the cached subscription when available,
   and navigates cleanly to each destination without leaving orphaned overlays.
+- If loading more matches fails, existing results stay in place. Retry requests the same page
+  for the affected group. Changing the query clears the old retry action.
 - Completing sign-in or provider setup triggered from a nested route returns to the caller route
   instead of dumping the user back to an unexpected root screen.
 - On Android, hardware back dismisses open sheets/layers before popping the underlying route.

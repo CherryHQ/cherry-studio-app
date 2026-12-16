@@ -1525,7 +1525,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           beforeRequest: async (request, api, context) => {
             // The harness derives this context from the same invocation signal it forwards to Models.
             const signal = requireSignal(context);
-            this.requestOwners.set(signal, await this.taskIdentity(lane, api, context));
+            const { identity, initial } = await this.taskOwner(lane, api, context);
+            this.requestOwners.set(signal, identity);
             this.webRequests.delete(signal);
             const nativeGroup = routes.nativeFailureGroup ?? PI_WEB_FAILURE_GROUP;
             if (
@@ -1561,7 +1562,24 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 });
               },
             });
-            return omitRejectedInlinePdfs(request.messages, api, context);
+            const filtered = await omitRejectedInlinePdfs(request.messages, api, context);
+            if (!initial.retryInstructions) return filtered;
+            // Addition-only transports read initial tool declarations from the leading message.
+            const messages = [...(filtered?.messages ?? request.messages)];
+            const first = messages[0];
+            if (first?.role === 'system') {
+              messages[0] = {
+                ...first,
+                sections: { ...first.sections, 'cherry-answer-retry': initial.retryInstructions },
+              };
+            } else {
+              messages.unshift({
+                role: 'system',
+                content: initial.retryInstructions,
+                timestamp: initial.createdAt,
+              });
+            }
+            return { messages };
           },
           afterResponse: (message, api) => {
             if (
@@ -1711,11 +1729,23 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     api: Pick<HookApi, 'conversationId' | 'snapshot'>,
     context: Context,
   ): Promise<RuntimeExecutionIdentity> {
+    return (await this.taskOwner(lane, api, context)).identity;
+  }
+
+  private async taskOwner(
+    lane: RuntimeLane,
+    api: Pick<HookApi, 'conversationId' | 'snapshot'>,
+    context: Context,
+  ) {
     const inputs = await this.requireRuntime().inputsForTask(api, context);
     const input = inputs.at(-1);
     if (!input) throw new Error('The Pi task has no owning input.');
     const stored = readPiSubmission(input.metadata);
-    return { ...lane, turnId: stored.turnId, requestId: stored.requestId };
+    // Steers take ownership of usage and tools, while the first input defines the retry.
+    return {
+      identity: { ...lane, turnId: stored.turnId, requestId: stored.requestId },
+      initial: inputs.length > 1 ? readPiSubmission(inputs[0]!.metadata) : stored,
+    };
   }
 
   private async bindProvider(lane: RuntimeLane) {

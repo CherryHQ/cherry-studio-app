@@ -1,3 +1,4 @@
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -90,14 +91,11 @@ describe('MoreScreen tab customization', () => {
     renderer = undefined;
   });
 
-  test('renders draggable unpinned cards on iOS compact mode with dock clearance padding', () => {
+  test('opens an unpinned card while keeping scroll interaction enabled', () => {
     const screen = render();
     const [card] = screen.findAllByProps({ testID: 'more-module-card-plugins' });
     const labels = card.findAll((node: ReactTestInstance) => node.props.numberOfLines === 2);
     expect(labels.length).toBeGreaterThan(0);
-    expect(mockUsePinDragGesture).toHaveBeenCalledWith('plugins', 'more', expect.any(Object));
-    expect(screen.findAllByType('GestureDetector' as never).length).toBeGreaterThan(0);
-
     act(() => {
       card.props.onPress();
     });
@@ -105,30 +103,19 @@ describe('MoreScreen tab customization', () => {
     expect(screen.findAllByType('ScrollInteractionBoundary' as never)).toHaveLength(1);
     expect(screen.findByType(ScrollView).props).toMatchObject({
       contentInsetAdjustmentBehavior: 'automatic',
-      contentContainerStyle: { paddingBottom: 126 },
       onScrollBeginDrag: expect.any(Function),
       scrollEnabled: true,
     });
-    expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
-      'navigation.moreHint',
-    );
-  });
-
-  test('shows the full hint when the bottom bar is full', () => {
-    mockPinnedTabs = ['agents', 'plugins', 'files'];
-    const screen = render();
-    expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
-      'navigation.moreHintFull',
-    );
   });
 
   test.each([
-    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
-    ['android', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
-    ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 58],
+    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 68],
+    ['android', 'compact-dock', ['agents'], 'navigation.moreHint', 68],
+    ['ios', 'compact-dock', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 68],
+    ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 0],
   ] as const)(
-    'keeps drag-to-pin on %s in %s posture',
-    (platform, mode, pinnedTabs, hint, paddingBottom) => {
+    'keeps drag-to-pin on %s in %s with %j pinned',
+    (platform, mode, pinnedTabs, hint, dockClearance) => {
       mockPlatformOS = platform;
       mockShellMode = mode;
       mockPinnedTabs = [...pinnedTabs];
@@ -144,7 +131,7 @@ describe('MoreScreen tab customization', () => {
       }
       expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(hint);
       expect(screen.findByType(ScrollView).props.contentContainerStyle.paddingBottom).toBe(
-        paddingBottom,
+        34 + layoutSpacing.listBottomPadding + dockClearance,
       );
     },
   );

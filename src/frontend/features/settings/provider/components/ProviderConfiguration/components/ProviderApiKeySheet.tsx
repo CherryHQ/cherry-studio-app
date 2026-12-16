@@ -44,6 +44,7 @@ export function ProviderApiKeySheet({
   return (
     <BottomSheet
       avoidKeyboard
+      dismissible={!disabled}
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
         <ContentStack gap="compact">

@@ -115,23 +115,20 @@ When choosing between `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `M
 
 ## Automated dependency boundaries
 
-[Oxlint](../../oxlint.config.mts) applies layer restrictions to resolved import targets as well as alias spellings. Relative
-imports and `@src` aliases follow the same rules. Independent `frontend/features/<name>` page trees
-cannot import each other, including through root barrels or type-only imports. Shared frontend
-owners cannot import page trees. Frontend cannot import AI SDK or database implementation packages;
-`shared/contracts`, `shared/data`, and `shared/utils` remain React- and platform-independent.
-Package restrictions also cover `import()` and `require()` with string literals or template literals
-without substitutions, using the same package patterns as static imports.
+[Oxlint](../../oxlint.config.mts) checks resolved dependencies, imports through a module's own
+index and [inferred table types](./naming-conventions.md). The
+[boundary plugin](../../scripts/oxlint/plugins/cherry-boundaries.cjs) also checks that deferred
+backend loads use the same module for their type and runtime value. Layer rules still apply.
 
-The frontend data owner exposes imperative `useApiClient` from `@/frontend/data`; consumers do not
-reach into `DataApiProvider`. ModelPicker consumers use its root or declared `badges` sub-entry.
-Oxlint protects these public boundaries as well as the layer rules. Add equivalent restrictions
-when a module declares a private surface, preserving any documented pure-logic entry.
+Declare private surfaces and exceptions in the config. Keep the frontend data client public
+through `@/frontend/data` and the ModelPicker badge entry independent of its full UI.
+`backend/core/application/serviceRegistry.ts` may name service implementations.
+`piModelResolver.ts` connects runtime-neutral requests to persisted configuration and native transport.
 
-The existing composition exceptions remain explicit: `backend/core/application/serviceRegistry.ts`
-may name service implementations, and `piModelResolver.ts` bridges runtime-neutral requests to
-persisted configuration and native transport. Boundary regression cases live in
-`scripts/__tests__/architectureBoundaries.test.ts` and run in both local Jest and PR CI.
+[Cross-file checks](../../scripts/checkCodeOrganization.ts) compare Jest aliases with TypeScript
+and enforce the [universal inventory](./universal-package.md). These run in the static PR checks.
+[Boundary fixtures](../../scripts/__tests__/architectureBoundaries.test.ts) run in targeted Jest
+and full CI.
 
 Enterprise implementation lives under `backend/services/enterprise`. Common backend modules cannot
 import it; bootstrap and `serviceRegistry.ts` assemble it. See [Enterprise Edition](./enterprise.md).

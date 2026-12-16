@@ -441,6 +441,38 @@ describe('Section', () => {
     );
   });
 
+  test('exposes explicit values on editable, read-only and policy-locked rows', () => {
+    const tree = render(
+      <LockedAppearanceProvider value={{ icon: () => null, reason: 'Managed by Acme' }}>
+        <Section>
+          <Section.Item
+            label="Device"
+            accessibilityValue={{ text: 'Laptop' }}
+            onPress={jest.fn()}
+          />
+          <Section.Item label="Progress" accessibilityValue={{ min: 0, now: 8, max: 10 }} />
+          <Section.SelectItem
+            label="Model"
+            value="Short"
+            accessibilityValue={{ text: 'Full model name' }}
+            locked
+            onPress={jest.fn()}
+          />
+        </Section>
+      </LockedAppearanceProvider>,
+    );
+    const row = (label: string) =>
+      tree.root.find(
+        (node) => typeof node.type === 'string' && node.props.accessibilityLabel === label,
+      ).props;
+    expect(row('Device').accessibilityValue).toEqual({ text: 'Laptop' });
+    expect(row('Progress')).toMatchObject({
+      accessible: true,
+      accessibilityValue: { min: 0, now: 8, max: 10 },
+    });
+    expect(row('Model, Managed by Acme').accessibilityValue).toEqual({ text: 'Full model name' });
+  });
+
   test('composes a current value and down indicator for selection rows', () => {
     const onPress = jest.fn();
     const tree = render(
@@ -461,6 +493,7 @@ describe('Section', () => {
     const value = tree.root.findByProps({ children: 'English' });
 
     expect(row.props.accessibilityLabel).toBe('Language');
+    expect(row.props.accessibilityValue).toEqual({ text: 'English' });
     expect(value.props.className).toContain('text-right text-base text-foreground');
     expect(tree.root.findByProps({ testID: 'language-value-icon' })).toBeDefined();
     expect(
@@ -591,6 +624,9 @@ describe('Section', () => {
     const host = (match: (node: ReactTestInstance) => boolean) =>
       tree.root.findAll((node) => typeof node.type === 'string' && match(node));
 
+    expect(
+      host((node) => node.props.accessibilityLabel === 'Model')[0]?.props.accessibilityValue,
+    ).toEqual({ text: 'GPT' });
     // Only the group header carries the mark; its rows just lose their edit affordances.
     expect(host((node) => node.props.testID === 'locked-mark-icon')).toHaveLength(1);
     expect(host((node) => node.props.testID === 'section-locked-mark')).toHaveLength(0);

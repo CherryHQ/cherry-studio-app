@@ -4,7 +4,8 @@
 
 1. Choose the intended `main` commit and review the net diff since the previous release, folding
    same-cycle refinements and follow-up fixes for newly added features into single release entries.
-   Open the version PR that updates `expo.version` in `app.json`, and prepare
+   In the version PR, update `expo.version` in `app.json` and pin any new
+   [migration signatures](../../migrations/README.md). Prepare
    `release-notes-en.md` and `release-notes-zh-CN.md` in the local version directory following
    [Release Notes And Channel Coverage](#release-notes-and-channel-coverage). Present the
    release-notes preview for maintainer review alongside the version PR; do not commit release

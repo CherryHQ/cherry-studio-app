@@ -113,7 +113,11 @@ import type {
 import { settleInterruptedAssistantParts } from '../sessionStore/messageSettlement';
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
-import { buildInitialSkillInstructions, buildAgentSystemPrompt } from './agentSystemPrompt';
+import {
+  answerRetryInstructions,
+  buildInitialSkillInstructions,
+  buildAgentSystemPrompt,
+} from './agentSystemPrompt';
 import {
   durableRuntimeTiming,
   DurableTurnMetadataSchema,
@@ -2007,6 +2011,14 @@ export class DurableAgentHost implements AgentProtocol {
                       : `[Image input: ${part.filename ?? part.fileEntryId}]`,
                 }))
               : toRuntimeInputParts(plan.inputParts, plan.resources, attachments[index]!),
+            ...(plan.retry && !plan.imageGeneration && plan.agent.mode === 'standard'
+              ? {
+                  retryInstructions:
+                    answerRetryInstructions[
+                      plan.retry.resumeParts.length ? 'resumed' : 'restarted'
+                    ],
+                }
+              : {}),
             ...(plan.retry?.resumeParts.length
               ? {
                   resume: toRuntimeHistory([
@@ -2316,6 +2328,7 @@ export class DurableAgentHost implements AgentProtocol {
         };
         const [choice] = await this.chooseLanes(source.id, parent, 1, current);
         const target = await this.planAnswer(choice, regenerate, signal, { through: parent });
+        target.plan.retry = { resumeParts: [] };
         await this.submitTargets(regenerate, parent, [target], signal, undefined, () =>
           this.store.reserveAnswer({
             sessionId: source.id,
@@ -2382,10 +2395,8 @@ export class DurableAgentHost implements AgentProtocol {
               }
               return index <= lastTool && part.type !== 'data-error';
             });
-      if (retained.length) {
-        plan.history.push(user, { ...assistant, parts: retained });
-        plan.retry = { resumeParts: retained };
-      }
+      if (retained.length) plan.history.push(user, { ...assistant, parts: retained });
+      plan.retry = { resumeParts: retained };
       const reserved = await this.store.reserveRetry({
         ...retry,
         userParts: plan.userParts,

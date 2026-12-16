@@ -13,7 +13,11 @@ import { streamSimple as streamCompletions } from '@earendil-works/pi-ai/api/ope
 import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
-import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import {
+  getCurrentSystemPrompt,
+  getCurrentTools,
+  resolveTranscriptTools,
+} from '@earendil-works/pi-ai/utils/transcript';
 import {
   AgentDoc,
   createRegistry,
@@ -3006,7 +3010,8 @@ describe('Persistent Agent facade', () => {
           completed.resolve();
       });
       try {
-        await runtime.submit(lane, input('first'));
+        const retryInstructions = 'Check the previous receipt before sending.';
+        await runtime.submit(lane, { ...input('first'), retryInstructions });
         await entered[0].promise;
         await runtime.submit(lane, {
           ...input('waiting'),
@@ -3026,6 +3031,10 @@ describe('Persistent Agent facade', () => {
           });
         release[0].resolve();
         await entered[1].promise;
+        expect(getCurrentSystemPrompt(state.requests[0]!.messages)).toContain(retryInstructions);
+        expect(getCurrentSystemPrompt(state.requests[1]!.messages)).not.toContain(
+          retryInstructions,
+        );
         const order = [
           'first',
           ...Array.from({ length: count }, (_, index) => `guided-${index + 1}`),
@@ -3158,7 +3167,8 @@ describe('Persistent Agent facade', () => {
         completed.resolve();
     });
     try {
-      await runtime.submit(lane, input('first'));
+      const retryInstructions = 'Inspect any earlier result before acting.';
+      await runtime.submit(lane, { ...input('first'), retryInstructions });
       await entered.promise;
       await runtime.submit(lane, {
         ...input('second'),
@@ -3183,6 +3193,12 @@ describe('Persistent Agent facade', () => {
       releaseGuidedModel.resolve();
       await completed.promise;
       expect(owners).toEqual(['first', 'second:steer']);
+      for (const { messages } of state.requests) {
+        expect(getCurrentSystemPrompt(messages)).toContain(retryInstructions);
+        expect(resolveTranscriptTools(messages, 'additions').requestTools).toContainEqual(
+          expect.objectContaining({ name: 'read_file' }),
+        );
+      }
       expect(JSON.stringify(state.requests[1])).toContain('Question second');
       await observation.unsubscribe();
       await runtime.close();
@@ -5779,6 +5795,7 @@ describe('Persistent Agent facade', () => {
         const messages = state.requests.at(-1)!.messages;
         const users = messages.filter(({ role }) => role === 'user').map(({ content }) => content);
         if (next === 'retry') {
+          expect(getCurrentSystemPrompt(messages)).toContain('## Answer Retry');
           expect(users).toEqual([oldQuestion, recentQuestion, cancelledQuestion]);
         } else {
           expect(users).toEqual([

@@ -87,6 +87,21 @@ describe('AlertProvider', () => {
     await confirmation.promise;
   });
 
+  it.each(['confirm', 'cancel', 'dismiss'])('settles a confirmation once on %s', (decision) => {
+    const onCancel = jest.fn();
+    const onConfirm = jest.fn();
+    act(() =>
+      alertController?.confirm({ confirmLabel: 'Save', onCancel, onConfirm, title: 'Save?' }),
+    );
+    const alert = renderer!.root.findByProps({ mockComponent: 'alert' });
+    act(() => {
+      if (decision !== 'dismiss') alert.props.actions[decision === 'confirm' ? 1 : 0].onPress?.();
+      alert.props.onOpenChange(false);
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(decision === 'confirm' ? 1 : 0);
+    expect(onCancel).toHaveBeenCalledTimes(decision === 'confirm' ? 0 : 1);
+  });
+
   it('keeps the active alert until native close and then advances the queue', async () => {
     const onConfirm = jest.fn(() => alertController?.show({ title: 'Delete failed' }));
 

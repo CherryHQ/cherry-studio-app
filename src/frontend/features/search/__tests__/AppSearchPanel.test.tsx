@@ -38,6 +38,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {
     SearchPanel: jest.requireActual('@cherrystudio/ui/components').SearchPanel,
+    RecoveryNotice: () => null,
     Button: () => null,
     ContentState: { Loading: ({ title }: { title: string }) => <MockText>{title}</MockText> },
     SearchField: () => null,
@@ -92,12 +93,23 @@ describe('AppSearchPanel', () => {
   let renderer: ReactTestRenderer | undefined;
   const onSelect = jest.fn();
   const onClose = jest.fn();
+  const loadMore = jest.fn();
 
   function render(
     phase: 'loading' | 'ready',
     results: AppSearchGroup<string>[] = groups,
     resultVersion = 1,
-    { query = 'plan', matchedQuery = 'plan' } = {},
+    {
+      query = 'plan',
+      matchedQuery = 'plan',
+      failedGroupKeys = [],
+      request: panelRequest = request,
+    }: {
+      query?: string;
+      matchedQuery?: string;
+      failedGroupKeys?: (string | null)[];
+      request?: AppSearchRequest<string>;
+    } = {},
   ) {
     jest.mocked(useAppSearchResults).mockReturnValue({
       changeFilters: jest.fn(),
@@ -105,14 +117,15 @@ describe('AppSearchPanel', () => {
       filters: undefined,
       groups: results,
       loadingGroupKey: undefined,
-      loadMore: jest.fn(),
+      loadMore,
+      failedGroupKeys,
       matchedQuery,
       phase,
       query,
       resultVersion,
       retry: jest.fn(),
     });
-    const panel = <AppSearchPanel onClose={onClose} onSelect={onSelect} request={request} />;
+    const panel = <AppSearchPanel onClose={onClose} onSelect={onSelect} request={panelRequest} />;
     act(() => {
       if (renderer) renderer.update(panel);
       else renderer = create(panel);
@@ -123,6 +136,7 @@ describe('AppSearchPanel', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    loadMore.mockClear();
     onSelect.mockClear();
     mockScrollToOffset.mockClear();
     renderResult.mockClear();
@@ -139,6 +153,18 @@ describe('AppSearchPanel', () => {
       expect.objectContaining({ type: 'more', groupKey: 'paged', hasResults: false }),
       expect.objectContaining({ type: 'result', item: result }),
     ]);
+  });
+
+  test.each([null, 'paged'])('retries only the failed continuation %s', (groupKey) => {
+    const panel = render('ready', [...groups, { key: 'paged', items: [], nextCursor: 'next' }], 1, {
+      failedGroupKeys: [groupKey],
+    });
+    const list = panel.findByType(LegendList);
+    if (groupKey === null) expect(list.props.onEndReached).toBeUndefined();
+    const retry = panel.findByProps({ message: 'appSearch.loadFailed' }).props.retry;
+    expect(retry.label).toBe('appSearch.retry');
+    act(() => retry.onPress());
+    expect(loadMore).toHaveBeenCalledWith(groupKey ?? undefined);
   });
 
   test('dims mounted stale rows and blocks selection until the results are ready', () => {
@@ -228,35 +254,23 @@ describe('AppSearchPanel', () => {
   });
 
   test('disables selection and syncs accessibility state for unavailable results', () => {
-    jest.mocked(useAppSearchResults).mockReturnValue({
-      changeFilters: jest.fn(),
-      changeQuery: jest.fn(),
-      filters: undefined,
-      groups: [{ key: 'results', items: ['Unavailable.pdf', 'Ready.pdf'] }],
-      loadingGroupKey: undefined,
-      loadMore: jest.fn(),
-      matchedQuery: 'pdf',
-      phase: 'ready',
-      query: 'pdf',
-      resultVersion: 1,
-      retry: jest.fn(),
-    });
-    const disabledRequest: AppSearchRequest<string> = {
-      ...request,
-      isItemDisabled: (item) => item === 'Unavailable.pdf',
-    };
-    act(() => {
-      renderer = create(
-        <AppSearchPanel onClose={onClose} onSelect={onSelect} request={disabledRequest} />,
-      );
-    });
+    const panel = render(
+      'ready',
+      [{ key: 'results', items: ['Unavailable.pdf', 'Ready.pdf'] }],
+      1,
+      {
+        query: 'pdf',
+        matchedQuery: 'pdf',
+        request: { ...request, isItemDisabled: (item) => item === 'Unavailable.pdf' },
+      },
+    );
 
-    const unavailableRow = renderer!.root.find(
+    const unavailableRow = panel.find(
       (node) =>
         node.props.accessibilityLabel === 'Unavailable.pdf' &&
         node.props.accessibilityRole === 'button',
     );
-    const readyRow = renderer!.root.find(
+    const readyRow = panel.find(
       (node) =>
         node.props.accessibilityLabel === 'Ready.pdf' && node.props.accessibilityRole === 'button',
     );

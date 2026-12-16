@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { parseSync, Visitor } from 'oxc-parser';
+
 import {
   MORE_MODULE_IDS,
   WIDE_RAIL_DESTINATIONS,
@@ -45,6 +47,7 @@ export interface FeatureMapIssue {
   kind:
     | 'missing-section'
     | 'missing-testid'
+    | 'unsupported-action'
     | 'missing-flow'
     | 'missing-maestro-testid'
     | 'unindexed-page';
@@ -337,8 +340,68 @@ const testIdOptions = new Map<string, readonly string[]>([
   ['wide-rail-tab-', WIDE_RAIL_DESTINATIONS],
 ]);
 
-function collectSourceTestIds(rootDir: string): Set<string> {
+function collectSourceTestIds(rootDir: string) {
   const ids = new Set<string>();
+  const controls = new Map<string, string>();
+  const instances = new Map<string, string[]>();
+  const children: { owner: string; suffix: string; action: string }[] = [];
+
+  function collectControls(filename: string, source: string) {
+    if (!filename.endsWith('.tsx') || !/\btestID\s*=/u.test(source)) return;
+    const owners: string[] = [];
+    new Visitor({
+      FunctionDeclaration(node) {
+        owners.push(node.id?.name ?? '');
+      },
+      'FunctionDeclaration:exit'() {
+        owners.pop();
+      },
+      JSXOpeningElement(node) {
+        const attrs = node.attributes.filter((attr) => attr.type === 'JSXAttribute');
+        const value = attrs.find((attr) => attr.name.name === 'testID')?.value;
+        if (!value) return;
+        const tag = source.slice(node.name.start, node.name.end);
+        const hasHandler = (name: string) =>
+          attrs.some((attr) => {
+            if (attr.name.name !== name || attr.value?.type !== 'JSXExpressionContainer')
+              return false;
+            const handler = attr.value.expression;
+            return (
+              handler.type !== 'Literal' &&
+              !(handler.type === 'Identifier' && handler.name === 'undefined')
+            );
+          });
+        const action = hasHandler('onPress')
+          ? 'tap'
+          : ['Input', 'TextInput', 'SearchField', 'SearchRow'].includes(tag) &&
+              hasHandler('onChangeText')
+            ? 'fill'
+            : undefined;
+        const id = value.type === 'JSXExpressionContainer' ? value.expression : value;
+        if (id.type === 'Literal' && typeof id.value === 'string') {
+          if (action) controls.set(id.value, action);
+          const names = instances.get(tag) ?? [];
+          names.push(id.value);
+          instances.set(tag, names);
+          return;
+        }
+        // A child like `${testID}-input` belongs only to callers of its named component.
+        const owner = owners.at(-1);
+        if (!owner || !action || id.type !== 'TemplateLiteral' || id.expressions.length !== 1)
+          return;
+        const [base] = id.expressions;
+        const suffix = id.quasis[1].value.cooked;
+        if (
+          base.type === 'Identifier' &&
+          base.name === 'testID' &&
+          !id.quasis[0].value.raw &&
+          suffix
+        )
+          children.push({ owner, suffix, action });
+      },
+    }).visit(parseSync(filename, source).program);
+  }
+
   const roots = [
     path.join(rootDir, 'src', 'frontend'),
     path.join(rootDir, 'packages', 'ui', 'src'),
@@ -353,6 +416,7 @@ function collectSourceTestIds(rootDir: string): Set<string> {
         walk(fullPath);
       } else if (/\.(ts|tsx)$/u.test(entry.name) && !/\.test\.(ts|tsx)$/u.test(entry.name)) {
         const content = fs.readFileSync(fullPath, 'utf8');
+        collectControls(fullPath, content);
         const addToken = (raw: string) => {
           const [prefix, expression] = raw.split('${', 2);
           if (!prefix) return;
@@ -381,7 +445,13 @@ function collectSourceTestIds(rootDir: string): Set<string> {
   };
 
   for (const dir of roots) walk(dir);
-  return ids;
+  for (const { owner, suffix, action } of children) {
+    for (const prefix of instances.get(owner) ?? []) {
+      ids.add(prefix + suffix);
+      controls.set(prefix + suffix, action);
+    }
+  }
+  return { ids, controls };
 }
 
 export function checkFeatureMap(
@@ -407,7 +477,7 @@ export function checkFeatureMap(
 
   const indexPath = path.join(featureDir, 'README.md');
   const indexContent = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
-  const sourceTestIds = collectSourceTestIds(rootDir);
+  const { ids: sourceTestIds, controls } = collectSourceTestIds(rootDir);
   const hasSourceTestId = (testId: string) =>
     sourceTestIds.has(testId) ||
     [...sourceTestIds].some((prefix) => prefix.endsWith('-') && testId.startsWith(prefix));
@@ -456,14 +526,21 @@ export function checkFeatureMap(
       }
     }
 
-    for (const match of content.matchAll(/`testID:([A-Za-z0-9_.:-]+)`/gu)) {
-      const testId = match[1];
+    for (const [, action, testId] of content.matchAll(
+      /`(?:([a-zA-Z]+)\s+)?testID:([A-Za-z0-9_.:-]+)`/gu,
+    )) {
       checkedTestIds += 1;
       if (!hasSourceTestId(testId)) {
         issues.push({
           file: relFile,
           kind: 'missing-testid',
           detail: `Referenced testID "${testId}" was not found in src/frontend/ or packages/ui/src/.`,
+        });
+      } else if (action && controls.get(testId) !== action) {
+        issues.push({
+          file: relFile,
+          kind: 'unsupported-action',
+          detail: `Cannot verify "${action}" for testID "${testId}". Check the control and its handler.`,
         });
       }
     }

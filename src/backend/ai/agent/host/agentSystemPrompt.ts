@@ -64,12 +64,6 @@ export type BuildAgentSystemPromptInput = {
   pluginGuides?: readonly PluginGuideSnapshot[];
   skills?: TurnSkillPlan;
   toolDiscoveryWarnings?: readonly string[];
-  /**
-   * Set when this turn replaces an earlier answer to the same question:
-   * `resumed` keeps that attempt's tool calls and results, `restarted` drops
-   * them (agent-protocol.md "Manual answer retry").
-   */
-  retry?: 'resumed' | 'restarted';
 };
 
 /** Build one Host-owned application prompt from fixed policy and the frozen tool snapshot. */
@@ -82,7 +76,6 @@ export function buildAgentSystemPrompt({
   pluginGuides = [],
   skills,
   toolDiscoveryWarnings = [],
-  retry,
 }: BuildAgentSystemPromptInput): string {
   const sections = [
     mode === 'minimal' ? MINIMAL_CHAT_RULES : MOBILE_RUNTIME_RULES,
@@ -91,7 +84,7 @@ export function buildAgentSystemPrompt({
   if (mode === 'standard') {
     if (kind === 'language') sections.push(generativeUIPrompt);
     sections.push(
-      ...buildCapabilitySections({ tools, pluginGuides, skills, toolDiscoveryWarnings, retry }),
+      ...buildCapabilitySections({ tools, pluginGuides, skills, toolDiscoveryWarnings }),
     );
   } else {
     sections.push(...buildWebSections(tools));
@@ -126,25 +119,24 @@ function buildWebSections(tools: readonly RuntimeTool[]): string[] {
   ];
 }
 
+export const answerRetryInstructions = {
+  resumed: `## Answer Recovery
+
+The user asked to finish this answer. Reuse successful results from the original question. Recover from earlier tool failures using current tools and approvals. Interrupted actions have unknown outcomes. Inspect the current state before repeating a write and explain any uncertainty. Do not repeat completed actions.`,
+  restarted: `## Answer Retry
+
+The user requested a fresh answer. An earlier attempt is hidden and may already have changed external state. Before any write, delete, send or other external action, inspect the current state. Do not repeat completed actions. If you cannot establish the outcome, explain the uncertainty and avoid repeating the action.`,
+};
+
 /** Compose standard-mode guidance for the turn's capabilities. */
 function buildCapabilitySections({
   tools,
   pluginGuides,
   skills,
   toolDiscoveryWarnings,
-  retry,
 }: Required<Pick<BuildAgentSystemPromptInput, 'tools' | 'pluginGuides' | 'toolDiscoveryWarnings'>> &
-  Pick<BuildAgentSystemPromptInput, 'retry' | 'skills'>): string[] {
+  Pick<BuildAgentSystemPromptInput, 'skills'>): string[] {
   const sections: string[] = [];
-  if (retry === 'resumed') {
-    sections.push(`## Answer Recovery
-
-The user explicitly requested a retry of this unfinished answer. The retained assistant tool calls and results belong to the same original question. Reuse successful results and finish answering that question. Previous tool failures belong to the earlier attempt; recover using the currently available tools and current approval rules. An interrupted tool call has an unknown external outcome: inspect the current state before repeating a write, and explain any outcome you cannot safely establish. Do not repeat completed external actions.`);
-  } else if (retry === 'restarted') {
-    sections.push(`## Answer Retry
-
-The user explicitly requested a fresh answer to this question and discarded the previous one. That earlier attempt is not shown to you, but it may already have called tools and changed the outside world. Before any write, delete, send, or other externally visible action, inspect the current state and treat it as possibly already done rather than repeating it blindly. Read-only work may be redone freely.`);
-  }
   if (toolDiscoveryWarnings.length > 0) {
     sections.push(`## Tool Availability
 
