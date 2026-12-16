@@ -261,8 +261,14 @@ describe('writeFileTool', () => {
     });
     expect(tool.inputSchema).toMatchObject({
       properties: {
-        mode: { enum: expect.arrayContaining(['part', 'status', 'finish', 'discard']) },
+        mode: { enum: ['create', 'append', 'part', 'finish', 'status', 'discard'] },
         part: { type: 'integer' },
+      },
+    });
+    const workspace = { folderId: 'reports' } as WorkspaceFileAccess;
+    expect(createWriteFileTool(files, workspace, write).inputSchema).toMatchObject({
+      properties: {
+        mode: { enum: ['create', 'overwrite', 'append', 'part', 'finish', 'status', 'discard'] },
       },
     });
     expect((await execute(tool, first)).value).toMatchObject({ status: 'staged' });
@@ -299,11 +305,9 @@ describe('writeFileTool', () => {
       type: 'object',
       properties: {
         content: expect.objectContaining({ type: 'string' }),
-        mode: expect.objectContaining({ enum: ['create', 'overwrite', 'append'] }),
+        mode: expect.objectContaining({ enum: ['create'] }),
         filename: expect.objectContaining({ type: 'string' }),
         exact_filename: expect.objectContaining({ type: 'boolean' }),
-        base_file_entry_id: expect.objectContaining({ type: 'string' }),
-        base_revision: expect.objectContaining({ type: 'integer' }),
       },
       required: expect.arrayContaining(['content', 'filename']),
       additionalProperties: false,

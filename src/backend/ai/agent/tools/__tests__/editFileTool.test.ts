@@ -932,11 +932,9 @@ describe('editFileTool', () => {
         new_string: expect.objectContaining({ type: 'string' }),
         replace_all: expect.objectContaining({ type: 'boolean' }),
         edits: expect.objectContaining({ type: 'array', minItems: 1 }),
-        path: expect.objectContaining({ type: 'string' }),
-        base_file_entry_id: expect.objectContaining({ type: 'string' }),
         base_revision: expect.objectContaining({ type: 'integer' }),
       },
-
+      required: ['file_entry_id'],
       additionalProperties: false,
     });
     expect(schema).not.toMatchObject({

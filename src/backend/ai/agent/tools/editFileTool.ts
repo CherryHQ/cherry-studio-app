@@ -44,48 +44,57 @@ const replacementSchema = z.strictObject({
 });
 type Replacement = z.infer<typeof replacementSchema>;
 
-export const editFileInputSchema = z
-  .strictObject({
-    // Keep provider JSON Schema free of `format: uuid`; some strict
-    // OpenAI-compatible providers reject that keyword before any tool runs.
-    file_entry_id: z
-      .string()
-      .refine((value) => FileEntryIdSchema.safeParse(value).success, 'Must be a managed file UUID.')
-      .describe('Managed version id from an attachment or an earlier file tool result.')
-      .optional(),
-    path: z
-      .string()
-      .min(1)
-      .max(4096)
-      .optional()
-      .describe('Relative workspace path, instead of file_entry_id.'),
-    base_file_entry_id: z
-      .string()
-      .optional()
-      .describe(
-        'Required with path: the version id returned by the last read. A newer version causes a conflict.',
-      ),
-    base_revision: z
-      .int()
-      .nonnegative()
-      .optional()
-      .describe('Required with path: the revision returned by read_file.'),
-    ...replacementSchema.partial().shape,
-    edits: z
-      .array(replacementSchema)
-      .min(1)
-      .optional()
-      .describe(
-        'Ordered, atomic replacements instead of top-level old_string/new_string/replace_all.',
-      ),
-  })
-  .refine(
-    ({ edits, old_string, new_string, replace_all }) =>
-      edits
-        ? old_string === undefined && new_string === undefined && replace_all === undefined
-        : old_string !== undefined && new_string !== undefined,
-    'Provide either old_string and new_string (optional replace_all), or a non-empty edits array, never both.',
-  );
+const editFileFields = z.strictObject({
+  // Keep provider JSON Schema free of `format: uuid`; some strict
+  // OpenAI-compatible providers reject that keyword before any tool runs.
+  file_entry_id: z
+    .string()
+    .refine((value) => FileEntryIdSchema.safeParse(value).success, 'Must be a managed file UUID.')
+    .describe('Managed version id from an attachment or an earlier file tool result.')
+    .optional(),
+  path: z
+    .string()
+    .min(1)
+    .max(4096)
+    .optional()
+    .describe('Relative workspace path, instead of file_entry_id.'),
+  base_file_entry_id: z
+    .string()
+    .optional()
+    .describe(
+      'Required with path: the version id returned by the last read. A newer version causes a conflict.',
+    ),
+  base_revision: z
+    .int()
+    .nonnegative()
+    .optional()
+    .describe('Required with path: the revision returned by read_file.'),
+  ...replacementSchema.partial().shape,
+  edits: z
+    .array(replacementSchema)
+    .min(1)
+    .optional()
+    .describe(
+      'Ordered, atomic replacements instead of top-level old_string/new_string/replace_all.',
+    ),
+});
+
+const editFileByIdSchema = editFileFields
+  .omit({ path: true, base_file_entry_id: true })
+  .required({ file_entry_id: true })
+  .extend({
+    base_revision: editFileFields.shape.base_revision.describe(
+      'Optional revision from the last read of this file.',
+    ),
+  });
+
+export const editFileInputSchema = editFileFields.refine(
+  ({ edits, old_string, new_string, replace_all }) =>
+    edits
+      ? old_string === undefined && new_string === undefined && replace_all === undefined
+      : old_string !== undefined && new_string !== undefined,
+  'Provide either old_string and new_string (optional replace_all), or a non-empty edits array, never both.',
+);
 
 export type EditFileFiles = {
   createTextEntry(
@@ -364,8 +373,12 @@ export function createEditFileTool(
     providerName: EDIT_FILE_TOOL_NAME,
     displayName: 'Edit file',
     description:
-      'Replace text in a managed UTF-8 file by file_entry_id, or workspace path with base_file_entry_id and base_revision from the last read. Same-turn drafts keep their id. Other files advance to a new version or an outside source becomes a copy. Use old_string and new_string, or edits in order for one atomic save (5 MiB maximum). Single matches in files up to 1 MiB tolerate line endings and, in prose, typography. Larger files and replace_all require exact text. On a match error, candidateLines are one-based in the temporary text after preceding edits. Correct and resubmit the whole batch. Re-read on conflict. snippetStartLine locates the last edited region for read_file.',
-    inputSchema: toRuntimeInputSchema(editFileInputSchema),
+      'Edit UTF-8 text by file_entry_id' +
+      (access?.folderId
+        ? ' or workspace path with base_file_entry_id and base_revision from the last read'
+        : '') +
+      '. Same-turn drafts keep their id. Existing files get a new version or a copy for outside sources. Use old_string and new_string or an ordered, atomic edits array (5 MiB max). Single matches in files up to 1 MiB tolerate line endings and prose typography. Larger files and replace_all require exact text. On a match error, candidateLines are one-based after preceding edits. Correct the batch and resubmit it. Re-read on conflict. snippetStartLine locates the last edit.',
+    inputSchema: toRuntimeInputSchema(access?.folderId ? editFileInputSchema : editFileByIdSchema),
     inputPreview: { textField: 'new_string' },
     approval: 'auto',
     async execute({ input, signal }) {
