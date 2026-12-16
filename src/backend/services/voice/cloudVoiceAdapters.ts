@@ -165,9 +165,7 @@ export function createCloudVoiceAdapters({
         (vendor === 'openai-compatible' && provider.authOptional) ||
         (vendor === 'volcengine' && accessToken)
       ) ||
-      (vendor === 'volcengine' &&
-        (capability === 'realtime' || modelId === 'seed-tts-1.1') &&
-        !appId)
+      (vendor === 'volcengine' && modelId === 'seed-tts-1.1' && !appId)
     )
       return undefined;
     return {

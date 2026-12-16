@@ -348,11 +348,18 @@ test('Realtime voice discovery is restricted to supported vendors and capability
   await expect(
     blocked.adapters.listVoices(blocked.model.id, 'realtime', signal),
   ).rejects.toMatchObject({ code: 'provider-not-configured' });
-  const allowed = setup(MODEL_CAPABILITY.REALTIME, 'doubao-realtime', 'volcengine-speech', {
-    settings: { extraHeaders: { 'X-Api-App-Id': 'app-id' } },
-  });
+  const allowed = setup(MODEL_CAPABILITY.REALTIME, 'doubao-realtime', 'volcengine-speech');
   const voices = await allowed.adapters.listVoices(allowed.model.id, 'realtime', signal);
   expect(voices.map((voice) => voice.id)).toContain('zh_female_vv_jupiter_bigtts');
   expect(voices.map((voice) => voice.id)).not.toContain('zh_female_vv_uranus_bigtts');
   expect(allowed.fetch).not.toHaveBeenCalled();
+
+  const session = await allowed.adapters.resolveRealtime(allowed.model.id, signal);
+  expect(session.credential).toMatchObject({ apiKey: 'selected-key' });
+  expect(session.credential.appId).toBeUndefined();
+
+  const legacyV1 = setup(MODEL_CAPABILITY.AUDIO_GENERATION, 'seed-tts-1.1', 'volcengine-speech');
+  await expect(legacyV1.adapters.speech(legacyV1.model.id).status(signal)).resolves.toBe(
+    'needs-service',
+  );
 });
