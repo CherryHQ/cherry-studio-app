@@ -176,7 +176,7 @@ function ActionButton({
         <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
       ) : null}
       <Button
-        variant={variant === 'secondary' ? 'secondary' : 'tonal'}
+        variant={variant === 'primary' ? 'default' : 'secondary'}
         disabled={disabled}
         loading={running || (text === result?.text && result?.status === 'sending')}
         onPress={press}

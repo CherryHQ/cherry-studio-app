@@ -181,8 +181,8 @@ HTML's:
 - Content-process termination or a load failure replaces the page with Retry and Open file with.
 
 Dark mode adds the package's `dark` class; `--background`, `--foreground`, `--primary`, `--border`,
-`--border-subtle` and `--ring` use the same app tokens, `--muted` uses `secondary` (HeroUI reserves
-`muted`) and `--muted-foreground` uses `muted-foreground`. Toolbar buttons are 44 points and the
+`--border-subtle` and `--ring` use the same app tokens, `--muted` uses `secondary` (CherryUI standardizes
+on `secondary` rather than exposing `muted`) and `--muted-foreground` uses `muted-foreground`. Toolbar buttons are 44 points and the
 trailing inset is the bottom safe area. The locale is the resolved app language.
 
 The page enables the package's opt-in host options: the bottom inset is trailing space inside each

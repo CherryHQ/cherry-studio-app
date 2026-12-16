@@ -23,7 +23,7 @@ export function SearchRow({
   testID,
   trailing,
   value,
-  variant = 'default',
+  variant = 'surface',
 }: SearchRowProps) {
   const { t } = useTranslation();
   const resolvedPlaceholder = placeholder ?? t('navigation.search');

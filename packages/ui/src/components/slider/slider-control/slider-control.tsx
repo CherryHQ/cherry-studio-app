@@ -281,7 +281,7 @@ export function SliderControl({
         aria-valuemin={isWeb ? min : 0}
         aria-valuenow={isWeb ? value : percentNow}
         aria-valuetext={String(value)}
-        className={cn('min-h-12 justify-center', disabled && 'opacity-50')}
+        className={cn('min-h-12 justify-center', disabled && 'opacity-40')}
         onAccessibilityAction={disabled ? undefined : handleAccessibilityAction}
         onLayout={handleLayout}
         style={style}

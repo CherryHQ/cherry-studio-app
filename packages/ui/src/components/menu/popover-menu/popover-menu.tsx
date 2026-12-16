@@ -208,7 +208,7 @@ function PopoverMenuHeader({
 }) {
   const { close, isOpen, shouldUseNativePresses } = useMenuInteraction();
   if (!onPress) {
-    return <View className="rounded-xl px-3 py-2">{children}</View>;
+    return <View className="rounded-xl border-continuous px-3 py-2">{children}</View>;
   }
 
   const handlePress = () => {
@@ -224,7 +224,12 @@ function PopoverMenuHeader({
         testID={testID}
       >
         {({ pressed }) => (
-          <View className={cn('rounded-xl px-3 py-2', pressed && 'bg-secondary-active')}>
+          <View
+            className={cn(
+              'rounded-xl border-continuous px-3 py-2',
+              pressed && 'bg-secondary-active',
+            )}
+          >
             {children}
           </View>
         )}
@@ -236,7 +241,7 @@ function PopoverMenuHeader({
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      className="rounded-xl px-3 py-2 active:bg-secondary-active"
+      className="rounded-xl border-continuous px-3 py-2 active:bg-secondary-active"
       onPress={handlePress}
       testID={testID}
     >

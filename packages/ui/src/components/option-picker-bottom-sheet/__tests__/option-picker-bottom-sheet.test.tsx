@@ -6,14 +6,6 @@ import { BottomSheet } from '../../bottom-sheet';
 import { Section } from '../../section';
 import { OptionPickerBottomSheet } from '../option-picker-bottom-sheet';
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = require('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = require('react');
   const { View } = require('react-native');

@@ -53,7 +53,7 @@ function TranscriptionAvailability() {
         needsSettings ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onPress={() =>
               router.push(
                 status.data === 'needs-service'

@@ -4,14 +4,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { LockedAppearanceProvider, LockedGroup } from '../../locked';
 import { Section, type SectionItemPressProps } from '../section';
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -672,5 +664,24 @@ describe('Section', () => {
 
     expect(row).toBeDefined();
     expect(contentContainer).toBeDefined();
+  });
+
+  test('omits separators inside grouped section when separators={false}', () => {
+    const tree = render(
+      <Section separators={false}>
+        <Section.Item label="First" />
+        <Section.Item label="Second" />
+      </Section>,
+    );
+
+    expect(
+      tree.root.findAll((node) => node.type === View && node.props.testID === 'section-separator'),
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAll(
+        (node) =>
+          typeof node.props.className === 'string' && node.props.className.includes('bg-card'),
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });

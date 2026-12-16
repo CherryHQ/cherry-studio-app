@@ -1,2 +1,2 @@
 export { SearchField } from './search-field';
-export type { SearchFieldProps } from './search-field.types';
+export type { SearchFieldProps, SearchFieldVariant } from './search-field.types';

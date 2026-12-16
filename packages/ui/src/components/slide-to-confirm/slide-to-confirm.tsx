@@ -137,7 +137,7 @@ export function SlideToConfirm({
         }
         accessibilityLabel={confirmAccessibilityLabel}
         accessibilityRole="button"
-        className={cn(TRACK_CLASSES, trackFill, disabled && 'opacity-50')}
+        className={cn(TRACK_CLASSES, trackFill, disabled && 'opacity-40')}
         disabled={disabled}
         onAccessibilityAction={activate}
         onAccessibilityTap={activate}

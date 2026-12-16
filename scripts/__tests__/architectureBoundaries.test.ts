@@ -283,6 +283,7 @@ const pageEffectForbiddenCases: ReadonlyArray<readonly [string, string]> = [
     "import React from 'react'; export const ref = React.useEffect;",
   ],
   // Verify override rule composition keeps retiredImports, tombstones, toSorted, and timers active.
+  ['src/frontend/features/chat/probe.ts', "import 'heroui-native';"],
   ['src/frontend/features/chat/probe.ts', "import 'heroui-native/toast';"],
   ['src/frontend/features/chat/probe.ts', "import '@/features/chat';"],
 ];

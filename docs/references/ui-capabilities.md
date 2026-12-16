@@ -12,6 +12,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Use case | Public exports |
 | --- | --- |
 | Standard action, fixed primary action with a hint, or custom press target | `Button`, `PageAction`, `TactilePressable` |
+| Selectable chip or static tag | `Chip`, `Badge` |
 | Text roles, validation and editable input | `Typography`, `TextField`, `Input`, `NumericInput` |
 | Grouped settings, compact values and protected actions | `Section`, `ValueRow`, `LockedGroup`, `LockedTrigger` |
 | One choice, binary state, bounded value or calendar range | `RadioGroup`, `Switch`, `Slider`, `Stepper`, `DateRangePicker` |
@@ -38,8 +39,10 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
 | Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter` |
 
-Choose `destructive-outline` for a lower-emphasis destructive action or `destructive` for a filled
-button. `RadioGroup` needs `options` when the value can be absent or deselected. With
+Use `size="lg"` for a standalone primary button. It defaults to a pill. Smaller buttons default to
+rounded corners for compact layouts and forms. Use `variant="destructive"` for destructive actions.
+
+`RadioGroup` needs `options` when the value can be absent or deselected. With
 `allowDeselect`, pressing the selected item calls `onValueChange(undefined)`.
 
 For product lists, compare [a catalog](../../src/frontend/features/marketplace/components/MarketplaceList.tsx)

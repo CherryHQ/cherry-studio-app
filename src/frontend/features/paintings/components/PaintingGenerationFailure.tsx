@@ -80,7 +80,7 @@ export function PaintingGenerationFailure({
             shape="pill"
             size="sm"
             testID="painting-generation-edit-retry"
-            variant="tonal"
+            variant="secondary"
           >
             <Button.Label>{t('painting.status.editRetry')}</Button.Label>
           </Button>
@@ -92,7 +92,7 @@ export function PaintingGenerationFailure({
             onPress={() => setIsDetailOpen(true)}
             shape="pill"
             size="sm"
-            variant="tonal"
+            variant="secondary"
           />
         ) : null}
       </Inline>

@@ -349,7 +349,7 @@ export function ProviderCatalogContent({
                     <Button
                       onPress={() => setShowsAllProviders(true)}
                       testID="onboarding-provider-show-all"
-                      variant="outline"
+                      variant="secondary"
                     >
                       {t('onboarding.provider.showAll')}
                     </Button>
@@ -358,7 +358,7 @@ export function ProviderCatalogContent({
                     disabled={importPending}
                     onPress={openCustomProvider}
                     testID="onboarding-provider-custom"
-                    variant="outline"
+                    variant="secondary"
                   >
                     {t('settings.provider.catalog.custom')}
                   </Button>

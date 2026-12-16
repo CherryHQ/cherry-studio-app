@@ -143,7 +143,6 @@
     "expo-paste-input": "*",
     "expo-status-bar": "*",
     "expo-widgets": "*",
-    "heroui-native": "*",
     "markdown-it": "*",
     "@cherrystudio/app-icons": "workspace:*",
     "react": "*",

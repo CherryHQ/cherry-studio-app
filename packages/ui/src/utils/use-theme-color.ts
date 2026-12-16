@@ -10,7 +10,7 @@ export function useProductColorScheme(): 'light' | 'dark' {
 }
 
 /**
- * Accept only product colour tokens. Bare HeroUI variables have no --color- counterpart.
+ * Accept only public product and shadcn colour tokens declared with `--color-*` counterparts.
  * Keep the contract import type-only. Its build script must never enter the native bundle.
  */
 export type ThemeColorName =

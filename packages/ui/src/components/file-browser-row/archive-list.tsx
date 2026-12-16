@@ -47,7 +47,7 @@ function List<T>({
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <View className="gap-3 pt-2 pb-4">
-            <View className="gap-1 rounded-xl border border-border px-4 py-3">
+            <View className="gap-1 rounded-xl border-continuous border border-border px-4 py-3">
               <Typography.Body tone="muted">{notice}</Typography.Body>
               {summary ? <Typography.Description>{summary}</Typography.Description> : null}
             </View>
@@ -148,7 +148,7 @@ function Thumbnail({
   return (
     <View
       accessibilityElementsHidden
-      className="size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-secondary"
+      className="size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border-continuous bg-secondary"
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
     >

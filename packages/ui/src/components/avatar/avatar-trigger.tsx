@@ -71,7 +71,7 @@ function Action({
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      className="active:opacity-60"
+      className="active:opacity-60 disabled:opacity-40"
       disabled={disabled}
       onPress={onPress}
       testID={testID}

@@ -16,10 +16,6 @@ jest.mock('../slider-control/slider-control', () => {
   };
 });
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: (string | false | null | undefined)[]) => values.filter(Boolean).join(' '),
-}));
-
 jest.mock('react-native-reanimated', () => ({
   useSharedValue: <T,>(initial: T) => {
     let current = initial;

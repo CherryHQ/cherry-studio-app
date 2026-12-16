@@ -13,24 +13,12 @@ jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
 }));
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('uniwind', () => ({
   useCSSVariable: (names: string[]) => names.map(() => '#000000'),
   useResolveClassNames: () => ({ color: '#111827', fontSize: 16 }),
   useUniwind: () => ({ theme: 'light' }),
   withUniwind: (component: unknown) => component,
 }));
-jest.mock('heroui-native/portal', () => {
-  const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
-
-  return {
-    Portal: ({ children }: { children?: ReactNode }) =>
-      React.createElement(MockView, null, children),
-  };
-});
 jest.mock('expo-glass-effect', () => {
   const React = jest.requireActual('react');
 

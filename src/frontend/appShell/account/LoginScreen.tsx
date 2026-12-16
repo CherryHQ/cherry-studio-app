@@ -89,7 +89,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
               icon={<ChevronLeftIcon />}
               onPress={form.changeServer}
               shape="pill"
-              variant="tonal"
+              variant="secondary"
             />
           ) : (
             <Button
@@ -98,7 +98,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
               icon={<XIcon />}
               onPress={onLeave}
               shape="pill"
-              variant="tonal"
+              variant="secondary"
             />
           )
         ) : null
@@ -129,7 +129,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
             loading={form.submitting === 'password'}
             onPress={signIn}
             size="lg"
-            variant={offersSso ? 'tonal' : 'default'}
+            variant={offersSso ? 'secondary' : 'default'}
           >
             {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
           </Button>

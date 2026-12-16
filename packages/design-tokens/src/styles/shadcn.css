@@ -48,7 +48,7 @@
   /* Controls */
   --border: var(--gray-alpha-200);
   --input: var(--gray-alpha-200);
-  /* HeroUI focus follows the action color, independently of logo artwork. */
+  /* Focus rings follow the action color, independently of logo artwork. */
   --ring: color-mix(in srgb, var(--primary) 40%, transparent);
 
   /* Categorical charts use the accepted cool palette. Labels and position also

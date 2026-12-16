@@ -272,7 +272,7 @@ function BackgroundEditor({
                 onPress={choosePhoto}
                 shape="pill"
                 testID={sidebar ? 'sidebar-background-choose' : 'chat-background-choose'}
-                variant={photo ? 'tonal' : 'default'}
+                variant={photo ? 'secondary' : 'default'}
               >
                 {photo ? t('settings.chatBackground.replace') : t('settings.chatBackground.choose')}
               </Button>

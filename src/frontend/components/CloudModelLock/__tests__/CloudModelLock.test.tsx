@@ -172,7 +172,7 @@ describe('CloudModelLock', () => {
       (node) => node.type === View && node.props.testID === 'cloud-model-lock-tag',
     );
     expect(tag.props.className).toContain('bg-tag-amber');
-    expect(tag.props.className).toContain('rounded-xl');
+    expect(tag.props.className).toContain('rounded-md');
     expect(tag.props.accessibilityElementsHidden).toBe(true);
     expect(tag.props.importantForAccessibility).toBe('no-hide-descendants');
 

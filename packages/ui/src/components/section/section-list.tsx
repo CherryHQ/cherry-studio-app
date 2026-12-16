@@ -44,6 +44,9 @@ export function SectionSeparator({
   testID = 'section-separator',
 }: SectionSeparatorProps) {
   return (
-    <View className={cn(insets[inset], 'h-px bg-border', hidden && 'opacity-0')} testID={testID} />
+    <View
+      className={cn(insets[inset], 'h-px bg-border-subtle', hidden && 'opacity-0')}
+      testID={testID}
+    />
   );
 }

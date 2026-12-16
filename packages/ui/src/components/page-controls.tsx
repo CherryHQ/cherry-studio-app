@@ -65,7 +65,10 @@ export function PageControls({
     </>
   );
   return inFooter ? (
-    <View testID={navigationID} className="min-h-11 flex-row items-center rounded-xl bg-secondary">
+    <View
+      testID={navigationID}
+      className="min-h-11 flex-row items-center rounded-xl border-continuous bg-secondary"
+    >
       {controls}
     </View>
   ) : (

@@ -65,7 +65,7 @@ export type {
   CatalogPreviewProps,
 } from './catalog/catalog';
 export { Chip } from './chip';
-export type { ChipLabelProps, ChipRemovableProps, ChipSelectableProps, ChipTagProps } from './chip';
+export type { ChipLabelProps, ChipSelectableProps } from './chip';
 export {
   COMPOSER_MAX_TEXT_HEIGHT,
   Composer,
@@ -262,7 +262,7 @@ export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';
 export type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface';
 export { SearchField } from './search-field';
-export type { SearchFieldProps } from './search-field';
+export type { SearchFieldProps, SearchFieldVariant } from './search-field';
 export { ScrollInteractionBoundary } from './scroll-interaction';
 export type {
   ScrollInteractionBoundaryProps,
@@ -343,7 +343,7 @@ export type {
 export { Switch } from './switch';
 export type { SwitchProps, SwitchSize } from './switch';
 export { Tabs } from './tabs';
-export type { TabsItem, TabsItemState, TabsLayout, TabsProps } from './tabs';
+export type { TabsItem, TabsItemState, TabsLayout, TabsProps, TabsVariant } from './tabs';
 export { TactilePressable, useTactilePress, useTactilePressScale } from './tactile-pressable';
 export type { TactilePressableProps } from './tactile-pressable';
 export { TextAnimation } from './text-animation';

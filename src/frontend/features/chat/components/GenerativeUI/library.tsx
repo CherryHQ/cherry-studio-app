@@ -1,4 +1,4 @@
-import { BarChart, Chip, LineChart, Typography } from '@cherrystudio/ui/components';
+import { Badge, BarChart, LineChart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { createLibrary, defineComponent } from '@openuidev/react-lang';
 import { useState } from 'react';
@@ -96,9 +96,7 @@ const content = {
     component: ({ props }) =>
       props.text == null ? null : (
         <Inline>
-          <Chip.Tag>
-            <Chip.Label>{value.parse(props.text)}</Chip.Label>
-          </Chip.Tag>
+          <Badge accessible label={String(value.parse(props.text))} />
         </Inline>
       ),
   }),

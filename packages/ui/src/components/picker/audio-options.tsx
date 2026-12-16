@@ -70,7 +70,7 @@ export function AudioOptions({ options }: { options: readonly AudioOption[] }) {
                   shape="pill"
                   size="sm"
                   testID={previewTestID}
-                  variant={isPreviewing ? 'default' : 'tonal'}
+                  variant={isPreviewing ? 'default' : 'secondary'}
                 />
                 <ContentStack size="remaining">
                   <Section.RadioItem

@@ -29,7 +29,7 @@ function Plans() {
       }
     >
       <Tabs
-        variant="capsule"
+        variant="segmented"
         value={value}
         onValueChange={setValue}
         items={[
