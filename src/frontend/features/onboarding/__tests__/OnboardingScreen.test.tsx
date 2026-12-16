@@ -254,6 +254,7 @@ beforeEach(() => {
   mockAccount.inspectPrivateServer.mockResolvedValue({
     address: 'https://enterprise.example.com',
     sso: false,
+    canUsePassword: true,
   });
 });
 

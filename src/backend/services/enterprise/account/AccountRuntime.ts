@@ -236,10 +236,9 @@ export class AccountRuntime implements AccountModule {
   readonly inspectPrivateServer = async (address: string): Promise<PrivateServer> => {
     const enterpriseAddress = normalizeEnterpriseAddress(address);
     const methods = await this.readSignInMethods(this.options.createPrivateApi(enterpriseAddress));
-    return {
-      address: enterpriseAddress,
-      sso: methods.sso !== null && this.options.privateSsoCallback !== undefined,
-    };
+    const sso = methods.sso !== null && this.options.privateSsoCallback !== undefined;
+    // A build that cannot open single sign-on keeps the password form rather than offer nothing.
+    return { address: enterpriseAddress, sso, canUsePassword: methods.canUsePassword || !sso };
   };
 
   private async readSignInMethods(api: PrivateAccountApi): Promise<PrivateSignInMethods> {

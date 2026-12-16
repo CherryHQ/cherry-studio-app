@@ -26,7 +26,7 @@ export function useAccountSignInForm({
   const [isPrivate, setIsPrivate] = useState(Boolean(lockedAddress));
   const [address, setAddress] = useState(state.privateAddress ?? '');
   const [server, setServer] = useState<PrivateServer | null>(
-    lockedAddress ? { address: lockedAddress, sso: false } : null,
+    lockedAddress ? { address: lockedAddress, sso: false, canUsePassword: true } : null,
   );
   const [isInspecting, setIsInspecting] = useState(false);
   const inspection = useRef(0);
@@ -41,7 +41,7 @@ export function useAccountSignInForm({
     let current = true;
     account.inspectPrivateServer(lockedAddress).then(
       (inspected) => {
-        if (current) setServer({ address: lockedAddress, sso: inspected.sso });
+        if (current) setServer({ ...inspected, address: lockedAddress });
       },
       () => {},
     );

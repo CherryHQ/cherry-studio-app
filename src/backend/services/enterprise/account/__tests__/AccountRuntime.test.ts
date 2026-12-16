@@ -123,7 +123,12 @@ function setup(
         accessToken: 'rotated-token',
         refreshToken: 'refresh-2',
       })),
-      readSignInMethods: jest.fn(async (): Promise<PrivateSignInMethods> => ({ sso: 'token' })),
+      readSignInMethods: jest.fn(
+        async (): Promise<PrivateSignInMethods> => ({
+          sso: 'token',
+          canUsePassword: true,
+        }),
+      ),
       tokenSsoUrl: jest.fn((redirectUri: string) => `https://sso.example.com/?to=${redirectUri}`),
       codeSsoUrl: jest.fn(
         (input: { redirectUri: string; state: string; codeChallenge: string }) =>
@@ -851,16 +856,18 @@ describe('AccountRuntime', () => {
       await expect(runtime.inspectPrivateServer('private.example.com/api/')).resolves.toEqual({
         address: 'https://private.example.com/api',
         sso: true,
+        canUsePassword: true,
       });
       expect(options.createPrivateApi).toHaveBeenLastCalledWith('https://private.example.com/api');
 
       const api = options.createPrivateApi();
-      api.readSignInMethods.mockResolvedValueOnce({ sso: null });
+      api.readSignInMethods.mockResolvedValueOnce({ sso: null, canUsePassword: true });
       api.readSignInMethods.mockRejectedValueOnce(new HttpError('Offline', { kind: 'network' }));
       options.createPrivateApi.mockReturnValue(api);
       await expect(runtime.inspectPrivateServer('private.example.com')).resolves.toEqual({
         address: 'https://private.example.com',
         sso: false,
+        canUsePassword: true,
       });
       await expect(runtime.inspectPrivateServer('private.example.com')).rejects.toMatchObject({
         code: 'connection',
@@ -870,7 +877,7 @@ describe('AccountRuntime', () => {
     it('does not open a browser for a deployment that no longer offers single sign-on', async () => {
       const { runtime, options } = setup({ _tag: 'signedOut' });
       const api = options.createPrivateApi();
-      api.readSignInMethods.mockResolvedValueOnce({ sso: null });
+      api.readSignInMethods.mockResolvedValueOnce({ sso: null, canUsePassword: true });
       api.readSignInMethods.mockRejectedValueOnce(new HttpError('Offline', { kind: 'network' }));
       options.createPrivateApi.mockReturnValue(api);
       // The server withdrew single sign-on; this is not the app's missing cloud sign-in.
@@ -883,12 +890,36 @@ describe('AccountRuntime', () => {
       expect(options.openBrowser).not.toHaveBeenCalled();
     });
 
+    it('offers only single sign-on when the server requires it and the build can open it', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      const api = options.createPrivateApi();
+      api.readSignInMethods.mockResolvedValue({ sso: 'code', canUsePassword: false });
+      options.createPrivateApi.mockReturnValue(api);
+      await expect(
+        new AccountRuntime(options).inspectPrivateServer('private.example.com'),
+      ).resolves.toEqual({
+        address: 'https://private.example.com',
+        sso: true,
+        canUsePassword: false,
+      });
+      await expect(
+        new AccountRuntime({ ...options, privateSsoCallback: undefined }).inspectPrivateServer(
+          'private.example.com',
+        ),
+      ).resolves.toEqual({
+        address: 'https://private.example.com',
+        sso: false,
+        canUsePassword: true,
+      });
+    });
+
     it('offers no single sign-on where the build has no callback', async () => {
       const { options } = setup({ _tag: 'signedOut' });
       const runtime = new AccountRuntime({ ...options, privateSsoCallback: undefined });
       await expect(runtime.inspectPrivateServer('private.example.com')).resolves.toEqual({
         address: 'https://private.example.com',
         sso: false,
+        canUsePassword: true,
       });
       await expect(
         runtime.signIn({ method: 'sso', address: 'private.example.com' }),
@@ -1051,7 +1082,7 @@ describe('AccountRuntime', () => {
       const codeSetup = () => {
         const context = setup({ _tag: 'signedOut' });
         const api = context.options.createPrivateApi();
-        api.readSignInMethods.mockResolvedValue({ sso: 'code' });
+        api.readSignInMethods.mockResolvedValue({ sso: 'code', canUsePassword: true });
         context.options.createPrivateApi.mockReturnValue(api);
         context.options.profiles.resolve.mockReturnValue(privateProfile);
         return {
