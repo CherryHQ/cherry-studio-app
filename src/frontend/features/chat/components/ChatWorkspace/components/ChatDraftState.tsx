@@ -152,7 +152,7 @@ function LocalDraftContent({
             shape="pill"
             size="sm"
             testID="chat-draft-add-provider"
-            variant="tonal"
+            variant="secondary"
           >
             {t('modelPicker.addProvider')}
           </Button>
@@ -168,7 +168,7 @@ function LocalDraftContent({
             shape="pill"
             size="sm"
             testID="chat-draft-desktop-sync"
-            variant="tonal"
+            variant="secondary"
           >
             {t('settings.provider.desktopSync.title')}
           </Button>

@@ -49,7 +49,7 @@ function AttachmentStrip({
       {attachments.map((attachment) => (
         <View
           accessibilityLabel={attachment.name}
-          className="size-20 overflow-hidden rounded-2xl bg-surface-secondary"
+          className="size-20 overflow-hidden rounded-2xl bg-secondary"
           key={attachment.id}
         >
           <Image className="size-20" resizeMode="cover" source={{ uri: attachment.uri }} />

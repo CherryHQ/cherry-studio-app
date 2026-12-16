@@ -636,7 +636,7 @@ function AgentEditForm({
               disabled={isSaving}
               loading={isSaving}
               onPress={() => void handleSave()}
-              size="footer"
+              size="lg"
               testID="agent-create-and-chat"
             >
               {t('marketplace.templates.createAndChat')}

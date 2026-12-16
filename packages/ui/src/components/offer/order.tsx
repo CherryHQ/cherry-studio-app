@@ -27,7 +27,7 @@ function Header({
           shape="pill"
           size="sm"
           testID={back.testID}
-          variant="tonal"
+          variant="secondary"
         />
       </View>
       <Typography.Body accessibilityRole="header" align="center" emphasis="strong" fit="fill">
@@ -47,7 +47,7 @@ type SummaryProps = {
 function Summary({ title, source, intervalLabel, amount, details }: SummaryProps) {
   return (
     <>
-      <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+      <View className="flex-row items-center justify-between gap-3 rounded-2xl border-continuous border border-border bg-card px-4 py-3">
         <Inline gap="control" size="remaining">
           <Usage.Mark size="order" source={source} />
           <ContentStack size="remaining">
@@ -61,7 +61,7 @@ function Summary({ title, source, intervalLabel, amount, details }: SummaryProps
           </Typography.Heading>
         ) : null}
       </View>
-      <View className="rounded-2xl border border-border bg-card">
+      <View className="rounded-2xl border-continuous border border-border bg-card">
         {details.map(({ label, value }, index) => (
           <View key={label}>
             {index > 0 ? <View className="h-px bg-border/60" /> : null}
@@ -100,7 +100,7 @@ function Status({
   return (
     <View
       accessibilityLiveRegion="polite"
-      className="items-center gap-1.5 rounded-2xl border border-border bg-secondary px-4 py-3.5"
+      className="items-center gap-1.5 rounded-2xl border-continuous border border-border bg-secondary px-4 py-3.5"
       testID={testID}
     >
       {busy ? <Spinner color={foregroundColor} size="sm" /> : null}

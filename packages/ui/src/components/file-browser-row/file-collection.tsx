@@ -101,7 +101,11 @@ function Entry({
           {active === undefined ? (
             row
           ) : (
-            <View className={active ? 'bg-secondary-active -mx-2 rounded-2xl px-2' : undefined}>
+            <View
+              className={
+                active ? 'bg-secondary-active -mx-2 rounded-2xl border-continuous px-2' : undefined
+              }
+            >
               {row}
             </View>
           )}

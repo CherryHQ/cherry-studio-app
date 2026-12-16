@@ -232,7 +232,7 @@ function CloudAiFailureMessage({
             shape="pill"
             size="xs"
             testID="ai-failure-view-usage"
-            variant="tonal"
+            variant="secondary"
           >
             {t('cloud.error.viewUsage')}
           </Button>

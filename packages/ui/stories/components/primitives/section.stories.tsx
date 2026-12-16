@@ -100,6 +100,22 @@ function ThemePreview({ label, theme }: { label: string; theme: 'dark' | 'light'
             showChevron={false}
           />
         </Section>
+
+        <Section separators={false} title="Borderless grouped cards">
+          <Section.Item
+            label="Tokens used"
+            trailing={<Text className="text-muted-foreground">12.4k</Text>}
+          />
+          <Section.Item
+            label="Plan tier"
+            trailing={<Text className="text-muted-foreground">Pro</Text>}
+          />
+        </Section>
+
+        <Section variant="plain" title="Plain rows">
+          <Section.Item label="Terms of service" onPress={fn()} />
+          <Section.Item label="Privacy policy" onPress={fn()} />
+        </Section>
       </View>
     </ScopedTheme>
   );

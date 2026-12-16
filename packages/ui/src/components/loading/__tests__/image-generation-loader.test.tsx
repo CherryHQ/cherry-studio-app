@@ -20,10 +20,6 @@ jest.mock('uniwind', () => ({
   useCSSVariable: jest.fn(() => '#f5f5f5'),
 }));
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { Text: NativeText, View: NativeView } = jest.requireActual('react-native');

@@ -5,7 +5,7 @@ import MailIcon from '@cherrystudio/app-icons/icons/mail';
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import {
-  Chip,
+  Badge,
   Section,
   useToast,
   Typography,
@@ -105,7 +105,7 @@ export default function AboutSettingsScreen() {
               testID="settings-check-update"
               trailing={
                 hasAvailableUpdate ? (
-                  <Chip.Note testID="settings-update-new">{t('appUpdate.newBadge')}</Chip.Note>
+                  <Badge label={t('appUpdate.newBadge')} testID="settings-update-new" />
                 ) : undefined
               }
             />

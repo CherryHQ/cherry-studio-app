@@ -1,4 +1,4 @@
-import { Chip, Section, Typography } from '@cherrystudio/ui/components';
+import { Badge, Section, Typography } from '@cherrystudio/ui/components';
 import { Inline } from '@cherrystudio/ui/layout';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 import { useState } from 'react';
@@ -186,7 +186,7 @@ function CustomAddressRows({
               <Inline gap="compact">
                 <Typography.Body fit="shrink">{label}</Typography.Body>
                 {url && endpoint === address.defaultChatEndpoint ? (
-                  <Chip.Note>{t('settings.provider.apiService.defaultEndpoint')}</Chip.Note>
+                  <Badge label={t('settings.provider.apiService.defaultEndpoint')} />
                 ) : null}
               </Inline>
             }

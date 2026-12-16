@@ -188,7 +188,7 @@ function AssistantMessageFooter({
                   plan: subscriptionPrompt.planName || 'CherryAI',
                 })}
               </Typography.Caption>
-              <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="tonal">
+              <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="secondary">
                 {t('cloud.subscription.useModel')}
               </Button>
             </Inline>

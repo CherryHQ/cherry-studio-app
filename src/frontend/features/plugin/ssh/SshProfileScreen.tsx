@@ -438,7 +438,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               {profile.fingerprint ?? t('ssh.untrusted')}
             </Typography.Description>
             <Button
-              variant="outline"
+              variant="secondary"
               disabled={action.busy || hasChanges || !profile.isEnabled || !ssh.isAvailable()}
               onPress={() => void probe()}
             >

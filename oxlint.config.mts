@@ -125,6 +125,10 @@ const tombstonePatterns = [
     message:
       'Resource data moved to shared/data and the Data API. shared/contracts now contains workflow/session capabilities only.',
   },
+  {
+    group: ['heroui-native/*', 'heroui-native/*/**'],
+    message: 'heroui-native has been retired. Use primitives from @cherrystudio/ui/components.',
+  },
 ];
 
 const directExpoHapticsImport = {
@@ -143,8 +147,8 @@ const retiredImports = [
   directExpoHapticsImport,
   directExpoWebBrowserImport,
   {
-    name: 'heroui-native/toast',
-    message: 'Use Toast and useToast from @cherrystudio/ui/components.',
+    name: 'heroui-native',
+    message: 'heroui-native has been retired. Use primitives from @cherrystudio/ui/components.',
   },
   {
     name: '@/frontend/data',

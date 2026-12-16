@@ -107,7 +107,7 @@ export function SubagentDetail({ task, onClose, onStop }: SubagentDetailProps) {
           loading={stopping}
           onPress={stop}
           testID="subagent-stop"
-          variant="destructive-outline"
+          variant="destructive"
         >
           {stopping ? t('chat.subagent.stopping') : t('chat.subagent.stopTask')}
         </Button>

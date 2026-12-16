@@ -24,7 +24,7 @@ function renderMatch(match: Match) {
 export function DrawerResult({ title, description }: { title: Match; description: Match }) {
   return (
     <View className="flex-row items-center gap-4 py-3">
-      <View className="size-11 items-center justify-center rounded-xl border border-border">
+      <View className="size-11 items-center justify-center rounded-xl border-continuous border border-border">
         <MessageCircleIcon className="size-6 text-foreground" />
       </View>
       <ContentStack gap="detail" size="fill">

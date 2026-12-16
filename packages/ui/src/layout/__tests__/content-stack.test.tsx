@@ -3,8 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ContentStack, Inline } from '../content-stack';
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 let renderer: ReactTestRenderer;
 
 afterEach(() => act(() => renderer.unmount()));

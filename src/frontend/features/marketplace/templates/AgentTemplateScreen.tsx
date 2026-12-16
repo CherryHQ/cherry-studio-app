@@ -133,7 +133,7 @@ function AgentTemplatePage({ language, template }: { language: string; template:
           ) : null}
         </Catalog.Details>
         <PageFooter divided>
-          <Button onPress={createFromTemplate} size="footer" testID="template-create">
+          <Button onPress={createFromTemplate} size="lg" testID="template-create">
             {t('marketplace.templates.create')}
           </Button>
         </PageFooter>

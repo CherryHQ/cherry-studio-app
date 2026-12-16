@@ -27,7 +27,7 @@ type ModelPickerListProps = {
   /** The containing surface can own the gutter when embedding the list. */
   contentInset?: 'default' | 'none';
   density?: ModelPickerDensity;
-  emptyAction?: { label: string; onPress: () => void; variant?: 'default' | 'secondary' | 'text' };
+  emptyAction?: { label: string; onPress: () => void; variant?: 'default' | 'secondary' | 'link' };
   emptyIcon?: ReactNode;
   emptyText?: string;
   isLoading?: boolean;

@@ -34,7 +34,7 @@ export function ModelPickerCherryAiEntry({
               size="sm"
               testID="model-picker-cherryai-reauth"
               touchTarget="control"
-              variant="tonal"
+              variant="secondary"
             >
               {t('account.login.reSignIn')}
             </Button>

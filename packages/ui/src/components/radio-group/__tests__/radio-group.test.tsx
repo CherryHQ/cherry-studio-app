@@ -282,4 +282,80 @@ describe('RadioGroup', () => {
       ),
     ).toThrow('RadioGroup.Item must be used within a RadioGroup.');
   });
+
+  describe('RadioGroup.Segments', () => {
+    const segmentOptions = [
+      { value: 'light', label: 'Light' },
+      { value: 'dark', label: 'Dark' },
+    ] as const;
+
+    it('matches segmented pill geometry, touch target expansion, and selection behavior', () => {
+      const onChange = jest.fn();
+      render(
+        <RadioGroup.Segments
+          accessibilityLabel="Theme"
+          options={segmentOptions}
+          value="light"
+          onValueChange={onChange}
+        />,
+      );
+
+      const group = renderer.root.findByProps({ accessibilityRole: 'radiogroup' });
+      expect(group.props.className).toContain('rounded-full');
+      expect(group.props.className).not.toContain('opacity-40');
+
+      const items = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+      expect(items).toHaveLength(2);
+      expect(items[0].props.hitSlop).toEqual({ bottom: 6, top: 6 });
+
+      const views = items.map((item) => {
+        const inner = item.findByType(Text).parent;
+        if (!inner) throw new Error('Expected inner pill View');
+        return inner;
+      });
+      expect(views[0].props.className).toContain('min-h-8');
+      expect(views[0].props.className).toContain('bg-card');
+      expect(views[0].props.className).toContain('dark:bg-secondary-active');
+      expect(views[1].props.className).not.toContain('bg-card');
+
+      act(() => items[1].props.onPress());
+      expect(onChange).toHaveBeenCalledWith('dark');
+    });
+
+    it('supports allowDeselect and disabled opacity-40', () => {
+      const onChange = jest.fn();
+      render(
+        <RadioGroup.Segments
+          accessibilityLabel="Mode"
+          allowDeselect
+          disabled
+          options={segmentOptions}
+          value="light"
+          onValueChange={onChange}
+        />,
+      );
+
+      const group = renderer.root.findByProps({ accessibilityRole: 'radiogroup' });
+      expect(group.props.className).toContain('opacity-40');
+
+      const items = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+      act(() => items[0].props.onPress());
+      expect(onChange).not.toHaveBeenCalled();
+
+      act(() =>
+        renderer.update(
+          <RadioGroup.Segments
+            accessibilityLabel="Mode"
+            allowDeselect
+            options={segmentOptions}
+            value="light"
+            onValueChange={onChange}
+          />,
+        ),
+      );
+
+      act(() => items[0].props.onPress());
+      expect(onChange).toHaveBeenCalledWith(undefined);
+    });
+  });
 });

@@ -18,11 +18,6 @@ jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ borderRadius: 32 }),
 }));
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 describe('MenuSurface', () => {
   let renderer: ReactTestRenderer | undefined;
 

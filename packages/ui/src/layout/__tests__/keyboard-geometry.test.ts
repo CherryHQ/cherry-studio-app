@@ -4,8 +4,6 @@ jest.mock('react-native-keyboard-controller', () => {
   throw new Error('Reading keyboard geometry must not initialize native views');
 });
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 describe('computeKeyboardLift', () => {
   it('replaces the bottom inset with the default clearance as the keyboard rises', () => {
     expect(KEYBOARD_CLEARANCE_GAP).toBe(12);

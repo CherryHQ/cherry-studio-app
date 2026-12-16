@@ -8,10 +8,6 @@ const mockCancelAnimation = jest.fn();
 const mockWithTiming = jest.fn((value: number, _config?: unknown) => value);
 const mockWithSpring = jest.fn((value: number, _config?: unknown) => value);
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
   useAmbientMotion: (active: boolean) => active && !mockReducedMotion,

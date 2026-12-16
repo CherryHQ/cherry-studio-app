@@ -21,12 +21,12 @@ function Notice({
   }
   if (variant === 'failure') {
     return (
-      <Text accessibilityRole="alert" className="px-5 py-2 text-danger">
+      <Text accessibilityRole="alert" className="px-5 py-2 text-error">
         {children}
       </Text>
     );
   }
-  return <Text className="px-4 text-sm text-danger">{children}</Text>;
+  return <Text className="px-4 text-sm text-error">{children}</Text>;
 }
 
 function Retry({

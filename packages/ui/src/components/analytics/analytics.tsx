@@ -49,7 +49,7 @@ function Heading({
 type Metric = { id: string; label: string; value: string; unit: string; caption: string };
 function Metrics({ header, items }: { header: ReactNode; items: readonly Metric[] }) {
   return (
-    <View className="gap-6 rounded-3xl bg-card p-5">
+    <View className="gap-6 rounded-3xl border-continuous bg-card p-5">
       {header}
       <Inline align="stretch" gap="section" wrap>
         {items.map((item) => (

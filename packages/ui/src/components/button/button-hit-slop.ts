@@ -1,6 +1,6 @@
-import { Platform, type PressableProps } from 'react-native';
+import type { PressableProps } from 'react-native';
 
-export type ButtonHitSlopSize = 'default' | 'field' | 'footer' | 'inline' | 'lg' | 'sm' | 'xs';
+export type ButtonHitSlopSize = 'default' | 'inline' | 'lg' | 'sm' | 'xs';
 export type ButtonTouchTarget = 'control' | 'body' | 'compact' | 'caption';
 
 // Match the text line height plus the inline button's vertical padding at default scale.
@@ -12,7 +12,6 @@ function buttonHitSlop(size: ButtonHitSlopSize, iconOnly: boolean, target?: Butt
   if (size === 'xs') return 8;
   if (!target) return undefined;
   if (size === 'sm') return iconOnly ? 6 : 4;
-  if (size === 'default' && iconOnly) return 2;
   return undefined;
 }
 
@@ -30,7 +29,6 @@ export function resolveButtonHitSlop({
   touchTarget?: ButtonTouchTarget;
 }) {
   if (hitSlop !== undefined) return hitSlop;
-  const resolvedSize = size === 'footer' && Platform.OS !== 'android' ? 'lg' : size;
   const isIconOnly = icon !== undefined && children == null;
-  return buttonHitSlop(resolvedSize, isIconOnly, touchTarget);
+  return buttonHitSlop(size, isIconOnly, touchTarget);
 }

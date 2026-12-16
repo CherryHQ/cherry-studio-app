@@ -20,11 +20,6 @@ const mockFail = jest.fn();
 const mockLightHaptic = jest.fn();
 const mockSelectionHaptic = jest.fn();
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/check', () => 'MockCheckIcon');
 jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => 'MockChevronDownIcon');
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'MockChevronRightIcon');

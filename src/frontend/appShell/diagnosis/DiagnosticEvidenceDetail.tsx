@@ -172,7 +172,7 @@ export function DiagnosticEvidenceDetail({
               onPress={copyRawData}
               size="inline"
               testID={`diagnosis-evidence-${evidence.id}-copy`}
-              variant="text"
+              variant="link"
             >
               {t('diagnosis.copyRawData')}
             </Button>

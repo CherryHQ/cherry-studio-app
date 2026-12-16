@@ -5,10 +5,6 @@ import { Avatar } from '../components/avatar';
 
 const mockImage = jest.fn((_props: unknown) => null);
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
 jest.mock('../../image', () => ({
   Image: (props: unknown) => mockImage(props),
 }));

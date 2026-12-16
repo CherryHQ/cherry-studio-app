@@ -35,7 +35,7 @@ function Tile({
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      className="min-h-20 min-w-0 flex-1 items-center justify-center gap-3 rounded-2xl bg-secondary px-2 py-4 active:opacity-60 disabled:opacity-40"
+      className="min-h-20 min-w-0 flex-1 items-center justify-center gap-3 rounded-2xl border-continuous bg-secondary px-2 py-4 active:opacity-60 disabled:opacity-40"
       disabled={disabled}
       onPress={onPress}
       ref={ref}
@@ -86,7 +86,7 @@ function Row({
       <View
         accessible
         accessibilityLabel={value ? `${label}, ${value}` : label}
-        className="min-h-14 flex-row items-center gap-3 rounded-xl py-2"
+        className="min-h-14 flex-row items-center gap-3 rounded-xl border-continuous py-2"
         ref={ref}
         testID={testID}
       >
@@ -98,7 +98,7 @@ function Row({
   return (
     <Pressable
       accessibilityRole="button"
-      className="min-h-14 flex-row items-center gap-3 rounded-xl py-2 active:opacity-60"
+      className="min-h-14 flex-row items-center gap-3 rounded-xl border-continuous py-2 active:opacity-60"
       onPress={onPress}
       ref={ref}
       testID={testID}

@@ -45,7 +45,7 @@ export function HeaderIconButton({
       className={cn(
         HEADER_ICON_ACTION_CLASS_NAMES[targetSize],
         'active:opacity-60',
-        disabled && 'opacity-50',
+        disabled && 'opacity-40',
         className,
       )}
       disabled={disabled}
@@ -83,7 +83,7 @@ export function HeaderAction({
             accessibilityLabel={action.accessibilityLabel}
             accessibilityRole="button"
             accessibilityState={{ disabled: action.disabled }}
-            className={cn(iconActionClassName, action.disabled && 'opacity-50')}
+            className={cn(iconActionClassName, action.disabled && 'opacity-40')}
             pointerEvents={action.disabled ? 'none' : 'auto'}
             testID={action.testID}
           >
@@ -103,7 +103,7 @@ export function HeaderAction({
             HEADER_ACTION_BASE_CLASS_NAME,
             targetSize === 'touch-target' ? 'min-h-12 min-w-16' : 'min-h-10',
             'px-3 active:opacity-60',
-            action.disabled && 'opacity-50',
+            action.disabled && 'opacity-40',
           )}
           disabled={action.disabled}
           onPress={action.onPress}

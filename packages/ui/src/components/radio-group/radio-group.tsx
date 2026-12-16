@@ -2,6 +2,7 @@ import { createContext, type ReactElement, use, useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { haptics } from '../../haptics';
+import { cn } from '../../utils';
 import type { RadioGroupItemProps, RadioGroupProps, RadioGroupValue } from './radio-group.types';
 
 const RadioGroupContext = createContext<{
@@ -105,7 +106,10 @@ function Segments<Value extends RadioGroupValue>({
     <RadioGroupRoot<Value>
       accessibilityLabel={accessibilityLabel}
       allowDeselect={allowDeselect}
-      className="flex-row rounded-lg bg-secondary p-0.5"
+      className={cn(
+        'flex-row items-center overflow-hidden rounded-full bg-secondary p-0.5',
+        disabled && 'opacity-40',
+      )}
       disabled={disabled}
       options={options.map((option) => option.value)}
       value={value}
@@ -118,13 +122,23 @@ function Segments<Value extends RadioGroupValue>({
             key={optionValue}
             value={optionValue}
             accessibilityLabel={option.accessibilityLabel ?? option.label}
+            className="active:opacity-70"
+            hitSlop={{ bottom: 6, top: 6 }}
           >
             {({ selected }) => (
               <View
-                className={`min-h-7 items-center justify-center rounded-md px-2.5 ${selected ? 'bg-popover shadow-xs' : ''}`}
+                className={cn(
+                  'min-h-8 items-center justify-center rounded-full px-3',
+                  selected && 'bg-card shadow-xs dark:bg-secondary-active',
+                )}
               >
                 <Text
-                  className={`text-xs ${selected ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                  className={cn(
+                    'text-xs',
+                    selected
+                      ? 'font-semibold text-foreground'
+                      : 'font-medium text-muted-foreground',
+                  )}
                   numberOfLines={1}
                 >
                   {option.label}

@@ -46,12 +46,16 @@ const colorLiteralAllowlist: Record<string, string> = {
 
 const forbiddenPatterns = [
   /\b(?:bg|border|text)-accent(?:[/'"\s]|$)/,
-  // `muted` alone is HeroUI's secondary-text role; only `muted-foreground` is a
-  // Cherry utility. The lookahead lets the latter through.
+  // CherryUI standardizes on `secondary` (fill) and `muted-foreground` (secondary text);
+  // bare `muted` is not exposed as a Cherry utility. The lookahead lets `muted-foreground` through.
   /\b(?:bg|border|text)-muted(?![a-z-])/,
   /accent-muted(?!-foreground)/,
   /foreground-(?:secondary|muted)/,
-  /import\s*\{[^}]*\buseThemeColor\b[^}]*\}\s*from\s*['"]heroui-native\/hooks['"]/s,
+  /\b(?:bg|border)-field(?![a-z-])/,
+  /\btext-field-foreground\b/,
+  /\b(?:bg|border|text)-(?:default|surface|overlay|segment|danger|separator)\b/,
+  /\bopacity-disabled\b/,
+  /from\s+['"]heroui-native(?:\/[^'"]*)?['"]/,
 ];
 
 const colorLiteralPattern = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/;
@@ -123,27 +127,6 @@ async function main() {
   if (staleExemptions.length > 0) {
     throw new Error(
       `[design-tokens] colour-literal allowlist entries no longer match anything:\n${staleExemptions.join('\n')}`,
-    );
-  }
-
-  const globalCss = await readFile(path.join(repoRoot, 'src/frontend/styles/global.css'), 'utf8');
-  if (!globalCss.includes('@theme static {')) {
-    throw new Error('[design-tokens] HeroUI host colors must be statically available to JS');
-  }
-  for (const declaration of [
-    '--color-accent: var(--primary);',
-    '--color-accent-foreground: var(--primary-foreground);',
-    '--color-muted: var(--muted-foreground);',
-  ]) {
-    if (!globalCss.includes(declaration)) {
-      throw new Error(`[design-tokens] missing HeroUI host mapping: ${declaration}`);
-    }
-  }
-
-  const workspace = await readFile(path.join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
-  if (/heroui-native@[^:]+:\s+patches\//.test(workspace)) {
-    throw new Error(
-      '[design-tokens] HeroUI must be adapted by the app host, not a dependency patch',
     );
   }
 

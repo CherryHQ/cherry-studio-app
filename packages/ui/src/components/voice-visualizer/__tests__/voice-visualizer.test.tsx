@@ -18,11 +18,9 @@ jest.mock('../../../haptics', () => ({
   haptics: { light: jest.fn() },
 }));
 
-jest.mock('heroui-native/spinner', () => ({
-  Spinner: 'HeroSpinner',
-}));
-
 jest.mock('uniwind', () => ({
+  useCSSVariable: (names: string | string[]) =>
+    Array.isArray(names) ? names.map(() => '#000000') : '#000000',
   useResolveClassNames: (className: string) => ({
     backgroundColor: `resolved:${className}`,
     borderColor: `resolved:${className}`,

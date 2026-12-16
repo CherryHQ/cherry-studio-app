@@ -6,12 +6,13 @@ export type SectionProps = Omit<ViewProps, 'children'> & {
   className?: string;
   contentClassName?: string;
   padded?: boolean;
+  separators?: boolean;
   footer?: ReactNode;
   title?: ReactNode;
   variant?: SectionVariant;
 };
 
-export type SectionVariant = 'grouped' | 'plain' | 'card';
+export type SectionVariant = 'grouped' | 'plain';
 
 export type SectionHeaderProps = Omit<ViewProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;

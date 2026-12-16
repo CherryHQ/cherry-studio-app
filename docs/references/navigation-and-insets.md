@@ -82,9 +82,9 @@ Before enabling it, verify:
 
 ## Current Navigation Shape
 
-- `src/app/_layout.tsx` owns the app root wrappers: gesture handler root, keyboard provider, HeroUI
-  provider, `QueryProvider`, `AppBootstrapProvider`, `AppBootstrapGate`, navigation theme, bottom
-  sheet provider, and the root Stack.
+- `src/app/_layout.tsx` owns the app root wrappers: gesture handler root, keyboard provider,
+  `QueryProvider`, `AppBootstrapProvider`, `AppBootstrapGate`, navigation theme, bottom sheet
+  provider, and the root Stack.
 - The root Stack hosts the `(drawer)` group (header hidden) plus window-level `login`,
   `auth/callback`, `home`, `onboarding`, `search`, `files/[fileEntryId]`, and the transparent `share`
   modal, which cover the whole

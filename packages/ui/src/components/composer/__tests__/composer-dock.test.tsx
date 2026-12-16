@@ -24,18 +24,6 @@ jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
 }));
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
-jest.mock('heroui-native/portal', () => {
-  const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
-  return {
-    Portal: ({ children }: { children?: unknown }) => React.createElement(MockView, null, children),
-  };
-});
-
 let mockNativeEdge: 'system' | 'glass' | undefined;
 jest.mock('../../../../../../modules/liquid-material', () => ({
   LiquidBackdropHostView: 'LiquidBackdropHostView',

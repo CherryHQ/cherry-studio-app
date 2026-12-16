@@ -29,7 +29,7 @@ export const Recovery: Story = {
             <Button onPress={fn()} shape="pill" size="sm">
               <Button.Label>Retry</Button.Label>
             </Button>
-            <Button onPress={fn()} shape="pill" size="sm" variant="tonal">
+            <Button onPress={fn()} shape="pill" size="sm" variant="secondary">
               <Button.Label>Edit</Button.Label>
             </Button>
           </Inline>
@@ -72,7 +72,7 @@ export const Details: Story = {
       <MediaDetails.Excerpt
         label="Request"
         action={
-          <Button onPress={fn()} variant="tonal" size="xs">
+          <Button onPress={fn()} variant="secondary" size="xs">
             <Button.Label>Copy</Button.Label>
           </Button>
         }
