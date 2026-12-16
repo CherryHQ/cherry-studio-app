@@ -1,7 +1,8 @@
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
@@ -14,11 +15,17 @@ import { useTemplateEntries } from './useTemplateEntries';
 
 /** Templates preview by category; a search lists every match in one place. */
 export function AgentTemplateCatalog({
+  alwaysBounceVertical = false,
   browseHeader,
+  contentInsetAdjustmentBehavior = 'never',
   query,
+  topHeader,
 }: {
+  alwaysBounceVertical?: boolean;
   browseHeader: ReactNode;
+  contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
+  topHeader?: ReactElement | null;
 }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
@@ -53,6 +60,8 @@ export function AgentTemplateCatalog({
   if (keywords.length)
     return (
       <MarketplaceList
+        alwaysBounceVertical={alwaysBounceVertical}
+        contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
         empty={state}
         entries={templates
           .filter((template) =>
@@ -64,16 +73,26 @@ export function AgentTemplateCatalog({
             ]),
           )
           .map(toEntry)}
-        header={staleNote}
+        header={
+          topHeader || staleNote ? (
+            <>
+              {topHeader}
+              {staleNote}
+            </>
+          ) : null
+        }
         testID="marketplace-templates"
       />
     );
 
   return (
     <Catalog.Browse
+      alwaysBounceVertical={alwaysBounceVertical}
       bottomClearance={dockClearance}
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
       header={
         <>
+          {topHeader}
           {browseHeader}
           {staleNote}
         </>

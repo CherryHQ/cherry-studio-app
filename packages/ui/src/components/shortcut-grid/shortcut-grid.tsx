@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import type { GestureType } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +14,7 @@ export type ShortcutGridProps = {
   children: ReactNode;
   wide: boolean;
   bottomClearance: number;
-  emptyLabel: string;
+  emptyLabel?: string;
   hint: string;
   hintTestID?: string;
   scrollEnabled: boolean;
@@ -32,12 +32,15 @@ function ShortcutGridRoot({
   scrollHandlers,
 }: ShortcutGridProps) {
   const { bottom, left, right } = useSafeAreaInsets();
+  const safeBottom = Platform.OS === 'ios' ? 0 : bottom;
   return (
     <ScrollView
       {...scrollHandlers}
-      contentContainerClassName="grow pt-3"
+      alwaysBounceVertical={false}
+      className="flex-1 bg-background"
+      contentContainerClassName="pt-3"
       contentContainerStyle={{
-        paddingBottom: bottom + bottomClearance + layoutSpacing.listBottomPadding,
+        paddingBottom: safeBottom + bottomClearance + layoutSpacing.listBottomPadding,
         paddingLeft: left + layoutSpacing.pageGutter,
         paddingRight: right + layoutSpacing.pageGutter,
       }}
@@ -50,11 +53,13 @@ function ShortcutGridRoot({
           columns={wide ? 3 : 2}
           gap="item"
           empty={
-            <View className="flex-1 items-center justify-center py-16">
-              <Text className="text-center text-sm leading-6 text-muted-foreground">
-                {emptyLabel}
-              </Text>
-            </View>
+            emptyLabel ? (
+              <View className="items-center justify-center py-16">
+                <Text className="text-center text-sm leading-6 text-muted-foreground">
+                  {emptyLabel}
+                </Text>
+              </View>
+            ) : undefined
           }
         >
           {children}

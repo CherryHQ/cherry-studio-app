@@ -1,7 +1,7 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { LegendList } from '@legendapp/list/react-native';
 import { type ComponentType, type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, type ScrollViewProps, Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
@@ -163,7 +163,9 @@ function Preview<T extends EntryKey>({
 }
 
 export type CatalogListProps<T extends EntryKey> = Collection<T> & {
+  alwaysBounceVertical?: boolean;
   bottomClearance: number;
+  contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   empty: ReactElement;
   footer?: ReactElement | null;
   header?: ReactElement | null;
@@ -175,7 +177,9 @@ function keyOf(entry: EntryKey) {
 }
 
 function List<T extends EntryKey>({
+  alwaysBounceVertical = false,
   bottomClearance,
+  contentInsetAdjustmentBehavior = 'never',
   empty,
   entries,
   footer,
@@ -190,26 +194,31 @@ function List<T extends EntryKey>({
   const listStyle = useResolveClassNames(
     wide ? `${CONTENT_WIDTH_CLASSES.gallery} flex-1 self-center` : 'flex-1',
   );
-  const contentStyle = useResolveClassNames(wide ? 'px-2 pt-1' : 'pt-1');
+  // Match `Catalog.Browse` top padding (`pt-2`) and avoid extra horizontal padding so headers stay aligned.
+  const contentStyle = useResolveClassNames('pt-2');
+  const safeBottom =
+    Platform.OS === 'ios' && contentInsetAdjustmentBehavior === 'automatic' ? 0 : bottom;
   const insets = useMemo(
     () => ({
       ...contentStyle,
-      paddingBottom: bottom + bottomClearance + layoutSpacing.listBottomPadding,
+      paddingBottom: safeBottom + bottomClearance + layoutSpacing.listBottomPadding,
     }),
-    [bottom, bottomClearance, contentStyle],
+    [bottomClearance, contentStyle, safeBottom],
   );
   const renderItem = useCallback(
-    ({ item }: { item: T }) => (
-      <View className={wide ? 'px-2 py-1.5' : 'px-4'}>{renderEntry(item, wide)}</View>
+    ({ index, item }: { index: number; item: T }) => (
+      <View className={wide ? (index % 2 === 0 ? 'py-1.5 pr-2 pl-4' : 'py-1.5 pr-4 pl-2') : 'px-4'}>
+        {renderEntry(item, wide)}
+      </View>
     ),
     [renderEntry, wide],
   );
   return (
     <LegendList
       key={columns}
-      alwaysBounceVertical={false}
+      alwaysBounceVertical={alwaysBounceVertical}
       contentContainerStyle={insets}
-      contentInsetAdjustmentBehavior="never"
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
       data={entries}
       estimatedItemSize={72}
       keyboardDismissMode="on-drag"
@@ -232,25 +241,39 @@ function List<T extends EntryKey>({
 }
 
 export type CatalogBrowseProps = {
+  alwaysBounceVertical?: boolean;
   bottomClearance: number;
   children: ReactNode;
+  contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   header?: ReactNode;
   empty?: ReactNode;
   testID?: string;
 };
 
-function Browse({ bottomClearance, children, empty, header, testID }: CatalogBrowseProps) {
+function Browse({
+  alwaysBounceVertical = false,
+  bottomClearance,
+  children,
+  contentInsetAdjustmentBehavior = 'never',
+  empty,
+  header,
+  testID,
+}: CatalogBrowseProps) {
   const { bottom } = useSafeAreaInsets();
+  const safeBottom =
+    Platform.OS === 'ios' && contentInsetAdjustmentBehavior === 'automatic' ? 0 : bottom;
   return (
     <ScrollView
+      alwaysBounceVertical={alwaysBounceVertical}
       className="flex-1"
       contentContainerClassName="gap-4 pt-2"
       contentContainerStyle={{
-        paddingBottom: bottom + bottomClearance + layoutSpacing.listBottomPadding,
+        paddingBottom: safeBottom + bottomClearance + layoutSpacing.listBottomPadding,
       }}
-      contentInsetAdjustmentBehavior="never"
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
       testID={testID}
     >
       {header}
@@ -298,9 +321,11 @@ function Retry({
 function Details({ children, testID }: { children: ReactNode; testID?: string }) {
   return (
     <ScrollView
+      alwaysBounceVertical={false}
       className="flex-1"
       contentContainerClassName="gap-8 px-4 pt-6 pb-8"
       contentInsetAdjustmentBehavior="never"
+      showsVerticalScrollIndicator={false}
       testID={testID}
     >
       {children}

@@ -63,6 +63,7 @@ export function CollectionList<T>({
   return (
     <LegendList
       {...props}
+      alwaysBounceVertical={false}
       contentContainerStyle={contentContainerStyle}
       contentInsetAdjustmentBehavior="never"
       estimatedItemSize={rowEstimates.attachments}

@@ -24,7 +24,7 @@ export function useStackAppearance() {
     const home = { ...header, headerTransparent: glass };
     const page = { ...home, contentStyle, scrollEdgeEffects: softEdge };
     const moduleStack = { ...page, headerStyle };
-    const form = { ...header, contentStyle, ...routeOptions.opaqueHeader };
+    const form = { ...header, headerStyle, contentStyle, ...routeOptions.opaqueHeader };
     const conversation = {
       contentStyle: { backgroundColor: conversationBackground },
       headerStyle: Platform.OS === 'ios' ? undefined : transparent,

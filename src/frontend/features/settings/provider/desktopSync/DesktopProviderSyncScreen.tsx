@@ -6,7 +6,7 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type Href, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -112,7 +112,6 @@ function DesktopProviderSync({
 
   return (
     <SettingsScrollPage
-      fill
       gap="group"
       headerProps={{
         onBack: close,
@@ -120,45 +119,55 @@ function DesktopProviderSync({
       }}
     >
       {isLoading ? (
-        <ContentState.Loading title={t('settings.provider.desktopSync.loadingDevices')} />
+        <StateRegion spacing="page">
+          <ContentState.Loading title={t('settings.provider.desktopSync.loadingDevices')} />
+        </StateRegion>
       ) : error ? (
-        <ContentState.Error
-          description={desktopConnectionErrorMessage(error, t)}
-          primaryAction={{
-            children: t('settings.provider.desktopSync.retry'),
-            onPress: () => void refetch(),
-          }}
-          title={t('settings.provider.desktopSync.loadDevicesFailed')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Error
+            description={desktopConnectionErrorMessage(error, t)}
+            primaryAction={{
+              children: t('settings.provider.desktopSync.retry'),
+              onPress: () => void refetch(),
+            }}
+            title={t('settings.provider.desktopSync.loadDevicesFailed')}
+          />
+        </StateRegion>
       ) : availableConnections.length === 0 ? (
-        <ContentState.Empty
-          description={t(
-            connectionId
-              ? 'settings.provider.desktopSync.deviceUnavailableDescription'
-              : 'settings.provider.desktopSync.noDeviceDescription',
-          )}
-          primaryAction={{
-            children: t('settings.provider.desktopSync.openDeviceConnections'),
-            onPress: openDeviceConnections,
-          }}
-          title={t(
-            connectionId
-              ? 'settings.provider.desktopSync.deviceUnavailable'
-              : 'settings.provider.desktopSync.noDevice',
-          )}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Empty
+            description={t(
+              connectionId
+                ? 'settings.provider.desktopSync.deviceUnavailableDescription'
+                : 'settings.provider.desktopSync.noDeviceDescription',
+            )}
+            primaryAction={{
+              children: t('settings.provider.desktopSync.openDeviceConnections'),
+              onPress: openDeviceConnections,
+            }}
+            title={t(
+              connectionId
+                ? 'settings.provider.desktopSync.deviceUnavailable'
+                : 'settings.provider.desktopSync.noDevice',
+            )}
+          />
+        </StateRegion>
       ) : (availableConnections.length === 1 && !loadedPreview && !previewError) ||
         (isPreviewing && !loadedPreview) ? (
-        <ContentState.Loading title={t('settings.provider.desktopSync.fetching')} />
+        <StateRegion spacing="page">
+          <ContentState.Loading title={t('settings.provider.desktopSync.fetching')} />
+        </StateRegion>
       ) : previewError ? (
-        <ContentState.Error
-          description={desktopConnectionErrorMessage(previewError, t)}
-          primaryAction={{
-            children: t('settings.provider.desktopSync.retry'),
-            onPress: retryPreview,
-          }}
-          title={t('settings.provider.desktopSync.fetchFailed')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Error
+            description={desktopConnectionErrorMessage(previewError, t)}
+            primaryAction={{
+              children: t('settings.provider.desktopSync.retry'),
+              onPress: retryPreview,
+            }}
+            title={t('settings.provider.desktopSync.fetchFailed')}
+          />
+        </StateRegion>
       ) : loadedPreview ? (
         <ProviderSelection
           loadedPreview={loadedPreview}
@@ -212,15 +221,17 @@ function ProviderSelection({
 
   if (loadedPreview.preview.providers.length === 0) {
     return (
-      <ContentState.Empty
-        description={t('settings.provider.desktopSync.emptyDescription')}
-        primaryAction={{
-          children: t('settings.provider.desktopSync.retry'),
-          loading: isPreviewing,
-          onPress: onReload,
-        }}
-        title={t('settings.provider.desktopSync.empty')}
-      />
+      <StateRegion spacing="page">
+        <ContentState.Empty
+          description={t('settings.provider.desktopSync.emptyDescription')}
+          primaryAction={{
+            children: t('settings.provider.desktopSync.retry'),
+            loading: isPreviewing,
+            onPress: onReload,
+          }}
+          title={t('settings.provider.desktopSync.empty')}
+        />
+      </StateRegion>
     );
   }
 

@@ -1,4 +1,8 @@
-import { ReadingFrame, useStackAppearance } from '@cherrystudio/ui/layout';
+import {
+  ReadingFrame,
+  useReadingWidthConstrained,
+  useStackAppearance,
+} from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import {
@@ -10,6 +14,7 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function SkillsStackLayout() {
   const appearance = useStackAppearance();
+  const isReadingWidthConstrained = useReadingWidthConstrained();
 
   return (
     <NavRouteHeaderScope destination="marketplace">
@@ -18,7 +23,10 @@ export default function SkillsStackLayout() {
         screenOptions={withCrossTabStackOptions(appearance.form)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
-        <Stack.Screen name="index" />
+        <Stack.Screen
+          name="index"
+          options={isReadingWidthConstrained ? appearance.constrained : appearance.moduleStack}
+        />
         <Stack.Screen
           name="templates/[templateId]"
           getId={({ params }) =>

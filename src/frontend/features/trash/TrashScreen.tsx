@@ -5,8 +5,10 @@ import {
   EmptyIllustration,
   FileCollection,
 } from '@cherrystudio/ui/components';
-import { StateRegion } from '@cherrystudio/ui/layout';
+import { StateRegion, useHeaderInset } from '@cherrystudio/ui/layout';
+import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { useFocusEffect, useIsFocused } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState } from 'react-native';
@@ -93,6 +95,9 @@ export function TrashScreen({
     },
   ];
 
+  const reportedTopInset = useHeaderInset(useHeaderHeight());
+  const topInset = supportsLiquidGlass() ? reportedTopInset : 0;
+
   return (
     <>
       <RouteHeader rightActions={rightActions} title={t('trash.title')} />
@@ -108,6 +113,7 @@ export function TrashScreen({
         }
         notice={t('trash.retention')}
         summary={summary.data?.files ? t('trash.fileBytes', { size }) : undefined}
+        topInset={topInset}
         data={entries}
         keyExtractor={(item) => `${item.kind}:${item.id}`}
         extraData={{ actions, now }}
@@ -123,7 +129,7 @@ export function TrashScreen({
           />
         )}
         ListEmptyComponent={
-          <StateRegion placement="fill" spacing="section">
+          <StateRegion placement="flow" spacing="section">
             {list.isLoading ? (
               <ContentState.Loading />
             ) : error ? (

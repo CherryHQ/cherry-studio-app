@@ -1469,7 +1469,6 @@
   "navigation.library": "ファイル",
   "navigation.manageDevices": "デバイスを管理",
   "navigation.messages": "メッセージ",
-  "navigation.moreEmpty": "すべてのモジュールはすでに下部バーに固定されています",
   "navigation.moreHint": "長押しして固定、または下部バーへドラッグ",
   "navigation.moreHintFull": "下部バーがいっぱいです — 下部アイコンを長押しして解除または並べ替えできます",
   "navigation.moveLeft": "左へ移動",

@@ -31,8 +31,10 @@ caller-preserving sign-in/setup return flows.
   Both surfaces support drag-to-pin, reorder, and unpin.
 - More hub module cards include `testID:more-module-card-drawings`, `testID:more-module-card-plugins`,
   `testID:more-module-card-marketplace`, `testID:more-module-card-files`, and
-  `testID:more-module-card-devices`. The settings shortcut uses `testID:more-settings-button` and
-  the pin popover uses `testID:nav-pin-popover`.
+  `testID:more-module-card-devices`. The settings shortcut renders as a native
+  `Stack.Toolbar.Button` addressed by its accessibility label on iOS 26+ and keeps
+  `testID:more-settings-button` on earlier iOS versions and Android; the pin popover uses
+  `testID:nav-pin-popover`.
 - Wide icon rail (`testID:wide-nav-rail`): `testID:wide-rail-tab-chat`,
   `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-drawings`, `testID:wide-rail-tab-plugins`,
   `testID:wide-rail-tab-marketplace`, `testID:wide-rail-tab-files`, `testID:wide-rail-tab-devices`,

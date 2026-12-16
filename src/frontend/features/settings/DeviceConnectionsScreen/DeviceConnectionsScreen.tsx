@@ -1,6 +1,7 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import NetworkIcon from '@cherrystudio/app-icons/icons/network';
 import { ContentState, Section, Badge, Typography, Glyph } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,37 +36,40 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
-      fill
       gap="section"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >
       {isLoading ? (
-        <ContentState.Loading layout="page" title={t('settings.deviceConnections.loading')} />
+        <StateRegion spacing="page">
+          <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        </StateRegion>
       ) : error ? (
-        <ContentState.Error
-          layout="page"
-          description={t('settings.deviceConnections.loadFailedDescription')}
-          primaryAction={{
-            children: t('settings.deviceConnections.retry'),
-            onPress: () => void refetch(),
-          }}
-          title={t('settings.deviceConnections.loadFailed')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Error
+            description={t('settings.deviceConnections.loadFailedDescription')}
+            primaryAction={{
+              children: t('settings.deviceConnections.retry'),
+              onPress: () => void refetch(),
+            }}
+            title={t('settings.deviceConnections.loadFailed')}
+          />
+        </StateRegion>
       ) : connections.length === 0 ? (
-        <ContentState.Empty
-          layout="page"
-          description={t('settings.deviceConnections.emptyDescription')}
-          icon={
-            <ContentState.Icon>
-              <Glyph icon={NetworkIcon} size="preview" />
-            </ContentState.Icon>
-          }
-          primaryAction={{
-            children: t('settings.deviceConnections.scan.action'),
-            onPress: () => router.push(`${baseRoute}/scan`),
-          }}
-          title={t('settings.deviceConnections.empty')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Empty
+            description={t('settings.deviceConnections.emptyDescription')}
+            icon={
+              <ContentState.Icon>
+                <Glyph icon={NetworkIcon} size="preview" />
+              </ContentState.Icon>
+            }
+            primaryAction={{
+              children: t('settings.deviceConnections.scan.action'),
+              onPress: () => router.push(`${baseRoute}/scan`),
+            }}
+            title={t('settings.deviceConnections.empty')}
+          />
+        </StateRegion>
       ) : (
         <Section>
           {connections.map((connection) => {

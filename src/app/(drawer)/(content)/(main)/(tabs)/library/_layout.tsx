@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
+  withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 
@@ -14,7 +15,10 @@ export default function LibraryStackLayout() {
 
   return (
     <NavRouteHeaderScope destination="files">
-      <Stack screenOptions={appearance.page} UNSTABLE_router={mainModuleStackRouterOverride}>
+      <Stack
+        screenOptions={withCrossTabStackOptions(appearance.moduleStack)}
+        UNSTABLE_router={mainModuleStackRouterOverride}
+      >
         <Stack.Screen name="index" options={{ headerShown: !isWideRail }} />
       </Stack>
     </NavRouteHeaderScope>
