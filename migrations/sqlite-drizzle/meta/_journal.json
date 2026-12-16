@@ -197,6 +197,13 @@
       "when": 1797314580702,
       "tag": "0027_agent_session_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1797414511748,
+      "tag": "0028_agent_session_auto_model_choice",
+      "breakpoints": true
     }
   ]
 }

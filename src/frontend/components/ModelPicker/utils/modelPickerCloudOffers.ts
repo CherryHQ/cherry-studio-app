@@ -1,6 +1,10 @@
 import { toCloudModelPreview, type CloudModelOffer } from '@/frontend/appShell/cloud';
 import { matchesSearchKeywords } from '@/frontend/utils/search';
-import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  CLOUD_PROVIDER_NAME,
+} from '@/shared/contracts/cloud';
 
 import { matchesModelPickerBadges, type ModelPickerBadge } from './modelPickerBadges';
 import type { ModelPickerGroup, ModelPickerModelItem } from './modelPickerData';
@@ -61,7 +65,12 @@ export function addCloudOffers(
       const offer = offers.get(item.model.modelId);
       return offer && !offer.reason;
     }) ?? [];
-  const items = [...locked, ...available];
+  const merged = [...locked, ...available];
+  const autoIndex = merged.findIndex((item) => item.model.modelId === CLOUD_AUTO_MODEL_ID);
+  const items =
+    autoIndex > 0
+      ? [merged[autoIndex]!, ...merged.slice(0, autoIndex), ...merged.slice(autoIndex + 1)]
+      : merged;
   if (!group) return items.length ? [{ ...EMPTY_CHERRY_AI_GROUP, items }, ...groups] : groups;
   return groups.flatMap<LocalModelPickerGroup>((item) =>
     item !== group ? [item] : items.length ? [{ ...item, items }] : [],

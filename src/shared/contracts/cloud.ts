@@ -7,7 +7,14 @@ export type { CloudDistributionChannel } from './cloudDistributionChannel';
 export const CLOUD_PROVIDER_ID = 'cherryai-subscription';
 export const CLOUD_PROVIDER_NAME = 'CherryAI';
 export const CLOUD_DEFAULT_CHAT_ENDPOINT = 'anthropic-messages' as const;
+export const CLOUD_AUTO_MODEL_ID = 'auto';
+export const DEFAULT_AUTO_MODEL_CONTEXT_WINDOW = 128_000;
+export const DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS = 8_192;
 export type CloudModelUse = 'agent' | 'general';
+
+export function isCloudAutoModelId(modelId: string): boolean {
+  return modelId === CLOUD_AUTO_MODEL_ID;
+}
 
 const UnitsSchema = z.number().int().nonnegative();
 export const CloudQuotaWindowSchema = z.object({
@@ -335,6 +342,203 @@ const ModelStringListSchema = z
   .catch([])
   .transform((values) => values.filter((value) => typeof value === 'string'));
 
+export const CLOUD_AUTO_MODEL_FALLBACK_ERRORS = [
+  'upstream_unavailable',
+  'timeout',
+  'rate_limited',
+  'quota_exhausted',
+  'model_unavailable',
+] as const;
+export type CloudAutoModelFallbackError = (typeof CLOUD_AUTO_MODEL_FALLBACK_ERRORS)[number];
+
+export const CLOUD_AUTO_MODEL_PROFILES = ['chat', 'agent', 'translate', 'quick'] as const;
+export type CloudAutoModelProfileKey = (typeof CLOUD_AUTO_MODEL_PROFILES)[number];
+
+export type CloudAutoModelStickyChoice = Readonly<{
+  identityKey: string;
+  modelId: string;
+  version: string;
+}>;
+
+export const CloudAutoModelStickinessSchema = z.object({
+  mode: z.enum(['none', 'conversation', 'upgrade_only']).catch('none'),
+  reset_on_policy_revision_change: z.boolean().catch(false),
+});
+export type CloudAutoModelStickiness = z.infer<typeof CloudAutoModelStickinessSchema>;
+
+export const CloudAutoModelFallbackSchema = z.object({
+  max_attempts: z.number().int().min(1).max(5).catch(3),
+  retry_on_errors: ModelStringListSchema,
+  only_before_first_token: z.boolean().catch(true),
+});
+export type CloudAutoModelFallback = z.infer<typeof CloudAutoModelFallbackSchema>;
+
+export const CloudAutoModelCandidateSchema = z.object({
+  model_id: z.string().regex(/\S/),
+  display_name: z.string().trim().catch(''),
+  endpoint_type: z.string().min(1),
+  label: z.string().trim().optional().catch(undefined),
+  health: z.enum(['healthy', 'degraded']).catch('healthy'),
+  is_free: z.boolean().catch(false),
+  capabilities: ModelStringListSchema,
+  context_window: z.number().int().positive().catch(DEFAULT_AUTO_MODEL_CONTEXT_WINDOW),
+  max_output_tokens: z.number().int().positive().catch(DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS),
+  min_context_tokens: z.number().int().nonnegative().optional().catch(undefined),
+  max_context_tokens: z.number().int().positive().optional().catch(undefined),
+  required_capabilities: ModelStringListSchema.optional(),
+  when_reasoning: z.enum(['', 'required', 'preferred', 'avoid']).optional().catch(undefined),
+});
+export type CloudAutoModelCandidate = z.infer<typeof CloudAutoModelCandidateSchema>;
+
+export const CloudAutoModelProfileSchema = z.object({
+  candidates: z.array(CloudAutoModelCandidateSchema).catch([]),
+  fallback_model_ids: ModelStringListSchema,
+});
+export type CloudAutoModelProfile = z.infer<typeof CloudAutoModelProfileSchema>;
+
+export const CloudAutoModelMetaSchema = z.object({
+  id: z.literal(CLOUD_AUTO_MODEL_ID),
+  display_name: z.string().trim().min(1).catch('Auto'),
+  description: z.string().trim().optional().catch(undefined),
+  is_default: z.boolean().catch(false),
+  is_free: z.boolean().catch(false),
+  capabilities: ModelStringListSchema,
+  available_features: ModelStringListSchema,
+  context_window: z.number().int().positive().catch(DEFAULT_AUTO_MODEL_CONTEXT_WINDOW),
+  max_output_tokens: z.number().int().positive().catch(DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS),
+});
+export type CloudAutoModelMeta = z.infer<typeof CloudAutoModelMetaSchema>;
+
+const RawAutoModelPolicyHeaderSchema = z.object({
+  schema_version: z.number().int().optional(),
+  enabled: z.boolean().optional(),
+  generated_at: z.string().optional(),
+  refresh_interval_seconds: z.number().int().min(60).max(86400).catch(300),
+  router_mode: z.string().optional(),
+});
+
+const EnabledAutoModelPolicySchema = z.object({
+  schema_version: z.literal(1),
+  enabled: z.literal(true),
+  scope: z.enum(['global', 'plan']).catch('global'),
+  plan_id: z.string().min(1).optional(),
+  revision: z.number().int().min(1).optional(),
+  policy_hash: z.string().min(1).optional(),
+  generated_at: z.string().catch(''),
+  refresh_interval_seconds: z.number().int().min(60).max(86400).catch(300),
+  router_mode: z.literal('policy'),
+  auto_model: CloudAutoModelMetaSchema,
+  default_profile: z.enum(CLOUD_AUTO_MODEL_PROFILES).catch('chat'),
+  session_stickiness: CloudAutoModelStickinessSchema.catch({
+    mode: 'none',
+    reset_on_policy_revision_change: false,
+  }),
+  fallback: CloudAutoModelFallbackSchema.catch({
+    max_attempts: 3,
+    retry_on_errors: [],
+    only_before_first_token: true,
+  }),
+  profiles: z.record(z.string(), CloudAutoModelProfileSchema).catch({}),
+});
+
+export type CloudEnabledAutoModelPolicy = z.infer<typeof EnabledAutoModelPolicySchema>;
+export type CloudDisabledAutoModelPolicy = Readonly<{
+  schema_version: number;
+  enabled: false;
+  generated_at?: string;
+  refresh_interval_seconds: number;
+  router_mode?: string;
+}>;
+export type CloudEffectiveAutoModelPolicy =
+  | CloudEnabledAutoModelPolicy
+  | CloudDisabledAutoModelPolicy;
+
+function hasAnyUsableProfile(policy: CloudEnabledAutoModelPolicy): boolean {
+  return CLOUD_AUTO_MODEL_PROFILES.some((key) => {
+    const profile = policy.profiles[key];
+    return profile && (profile.candidates.length > 0 || profile.fallback_model_ids.length > 0);
+  });
+}
+
+/**
+ * Parses `/v1/auto-model/policy`, normalizing disabled, unsupported `schema_version`,
+ * unknown `router_mode`, or empty-profile payloads to `{ enabled: false }`.
+ */
+export function parseCloudAutoModelPolicy(raw: unknown): CloudEffectiveAutoModelPolicy {
+  const header = RawAutoModelPolicyHeaderSchema.safeParse(raw);
+  const refreshInterval = header.success ? header.data.refresh_interval_seconds : 300;
+  const generatedAt = header.success ? header.data.generated_at : undefined;
+  const schemaVersion = header.success ? (header.data.schema_version ?? 1) : 1;
+  const routerMode = header.success ? header.data.router_mode : undefined;
+
+  if (
+    !header.success ||
+    header.data.enabled !== true ||
+    schemaVersion !== 1 ||
+    routerMode !== 'policy'
+  ) {
+    return {
+      schema_version: schemaVersion,
+      enabled: false,
+      ...(generatedAt ? { generated_at: generatedAt } : {}),
+      refresh_interval_seconds: refreshInterval,
+      ...(routerMode ? { router_mode: routerMode } : {}),
+    };
+  }
+
+  const parsed = EnabledAutoModelPolicySchema.safeParse(raw);
+  if (!parsed.success || !hasAnyUsableProfile(parsed.data)) {
+    return {
+      schema_version: 1,
+      enabled: false,
+      ...(generatedAt ? { generated_at: generatedAt } : {}),
+      refresh_interval_seconds: refreshInterval,
+      router_mode: 'policy',
+    };
+  }
+
+  return parsed.data;
+}
+
+export function isCloudAutoFallbackError(value: string): value is CloudAutoModelFallbackError {
+  return (CLOUD_AUTO_MODEL_FALLBACK_ERRORS as readonly string[]).includes(value);
+}
+
+export function resolveAutoPolicyProfile(
+  policy: CloudEnabledAutoModelPolicy,
+  preferred: CloudAutoModelProfileKey,
+): CloudAutoModelProfile | undefined {
+  return (
+    policy.profiles[preferred] ??
+    (preferred === 'quick' ? policy.profiles.chat : undefined) ??
+    policy.profiles[policy.default_profile]
+  );
+}
+
+export function toCloudAutoCatalogModel(
+  policy: CloudEnabledAutoModelPolicy,
+  requiresLogin = false,
+): CloudModel {
+  return {
+    id: CLOUD_AUTO_MODEL_ID,
+    endpoint_type: CLOUD_DEFAULT_CHAT_ENDPOINT,
+    display_name: policy.auto_model.display_name,
+    ...(policy.auto_model.description ? { description: policy.auto_model.description } : {}),
+    context_window: policy.auto_model.context_window,
+    max_output_tokens: policy.auto_model.max_output_tokens,
+    capabilities: policy.auto_model.capabilities,
+    available_features: policy.auto_model.available_features,
+    requires_login: requiresLogin,
+    requires_plan: false,
+    is_free: policy.auto_model.is_free,
+    is_default: policy.auto_model.is_default,
+    standalone: false,
+    provider: null,
+    activation_required: false,
+    activation_endpoint: null,
+  };
+}
+
 export const CloudModelSchema = z
   .object({
     id: z.string().regex(/\S/),
@@ -342,6 +546,7 @@ export const CloudModelSchema = z
       .enum([CLOUD_DEFAULT_CHAT_ENDPOINT, 'openai-chat-completions'])
       .catch(CLOUD_DEFAULT_CHAT_ENDPOINT),
     display_name: z.string().trim().catch(''),
+    description: z.string().trim().optional().catch(undefined),
     context_window: z.number().int().positive().nullable().catch(null),
     max_output_tokens: z.number().int().positive().nullable().catch(null),
     capabilities: ModelStringListSchema,
@@ -411,6 +616,8 @@ export type CloudState = Readonly<{
   accountClosure?: Readonly<{ target: CloudAccountClosureTarget; enabled: boolean }>;
   accountIssue?: 'reauth_required' | 'account_disabled';
   models: readonly CloudModel[];
+  /** Effective Auto model routing policy for the current identity; held in memory only. */
+  autoPolicy?: CloudEffectiveAutoModelPolicy | null;
   /** Status for the AMD setup flow. The signed model catalog owns availability. */
   amd?: CloudAmdState;
   guestCatalog?: 'loading' | 'ready' | 'error';
@@ -425,6 +632,7 @@ export interface CloudModule {
   subscribe(listener: () => void): () => void;
   subscribeDefaultModelSwitch?(listener: (model: CloudDefaultModelSwitch) => void): () => void;
   refresh(mode?: CloudRefreshMode): Promise<void>;
+  refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
   refreshProvider(): Promise<void>;
   refreshAccountClosure(target: CloudAccountClosureTarget): Promise<boolean>;
   refreshAmd(): Promise<void>;
@@ -492,6 +700,26 @@ export function cloudModelUnavailable(
   use: CloudModelUse,
   now = Date.now(),
 ): CloudUnavailableReason | undefined {
+  if (isCloudAutoModelId(modelId)) {
+    if (state.phase === 'signed_out') {
+      if (state.guestCatalog !== 'ready') return 'unavailable';
+    } else {
+      if (state.accountIssue) return state.accountIssue;
+      if (state.phase !== 'ready' || !state.account) return 'unavailable';
+      if (state.account.account.status === 'disabled') return 'account_disabled';
+    }
+    const policy = state.autoPolicy;
+    if (!policy?.enabled) return 'unavailable';
+    const profileKey: CloudAutoModelProfileKey = use === 'agent' ? 'agent' : 'translate';
+    const profile = resolveAutoPolicyProfile(policy, profileKey);
+    const hasProfileModels = Boolean(
+      profile && (profile.candidates.length > 0 || profile.fallback_model_ids.length > 0),
+    );
+    if (!hasProfileModels) return 'not_entitled';
+    return supportsCloudModelUse(toCloudAutoCatalogModel(policy, state.phase !== 'signed_out'), use)
+      ? undefined
+      : 'not_entitled';
+  }
   const model = state.models.find((entry) => entry.id === modelId);
   if (!model) return 'unavailable';
   if (state.phase === 'signed_out') {
@@ -553,6 +781,13 @@ export function getAvailableCloudSubscriptionModelIds(
 }
 
 export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()): string | null {
+  if (
+    state.autoPolicy?.enabled &&
+    state.autoPolicy.auto_model.is_default &&
+    cloudModelUnavailable(state, CLOUD_AUTO_MODEL_ID, 'agent', now) === undefined
+  ) {
+    return CLOUD_AUTO_MODEL_ID;
+  }
   if (state.phase !== 'ready' || !state.account) return null;
   const account = state.account;
   const usableDefaults = state.models.filter(

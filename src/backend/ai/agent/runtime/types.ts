@@ -76,6 +76,7 @@ export interface RuntimeTextGenerator {
       instructions: string;
       text: string;
       options: RuntimeOptions;
+      autoModelAction?: 'translation' | 'quick_action';
     },
     options?: {
       signal?: AbortSignal;

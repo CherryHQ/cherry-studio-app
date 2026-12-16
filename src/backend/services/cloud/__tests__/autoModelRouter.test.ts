@@ -1,0 +1,340 @@
+import {
+  type CloudEnabledAutoModelPolicy,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
+
+import {
+  buildAutoModelTurnPlan,
+  computeNextAutoModelChoice,
+  getExhaustedQuotaPoolModelIds,
+  mapReasoningEffortToAutoPreference,
+  profileForAutoAction,
+} from '../autoModelRouter';
+import { cloudSnapshot } from './_cloudFixtures';
+
+function makePolicy(overrides: Record<string, unknown> = {}): CloudEnabledAutoModelPolicy {
+  const parsed = parseCloudAutoModelPolicy({
+    schema_version: 1,
+    enabled: true,
+    scope: 'plan',
+    plan_id: 'plan-1',
+    revision: 4,
+    policy_hash: '36e4fbf5f848abe2',
+    generated_at: '2026-12-15T12:00:00Z',
+    refresh_interval_seconds: 300,
+    router_mode: 'policy',
+    auto_model: {
+      id: 'auto',
+      display_name: '默认',
+      description: 'Auto model',
+      is_default: true,
+      is_free: false,
+      capabilities: ['function-call', 'reasoning', 'file-input', 'image-recognition'],
+      available_features: ['agent', 'chat', 'translate'],
+      context_window: 128000,
+      max_output_tokens: 8192,
+    },
+    default_profile: 'chat',
+    session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+    fallback: {
+      max_attempts: 3,
+      retry_on_errors: ['timeout', 'upstream_unavailable'],
+      only_before_first_token: true,
+    },
+    profiles: {
+      chat: {
+        candidates: [
+          {
+            model_id: 'flash-chat',
+            display_name: 'Flash Chat',
+            endpoint_type: 'openai-chat-completions',
+            health: 'healthy',
+            is_free: false,
+            capabilities: ['function-call'],
+            context_window: 64000,
+            max_output_tokens: 4096,
+            min_context_tokens: 0,
+            max_context_tokens: 16000,
+          },
+          {
+            model_id: 'reason-chat',
+            display_name: 'Reason Chat',
+            endpoint_type: 'anthropic-messages',
+            health: 'healthy',
+            is_free: false,
+            capabilities: ['function-call', 'reasoning', 'file-input', 'image-recognition'],
+            context_window: 128000,
+            max_output_tokens: 8192,
+            when_reasoning: 'required',
+          },
+        ],
+        fallback_model_ids: ['cloud-model'],
+      },
+    },
+    ...overrides,
+  });
+  if (!parsed.enabled) throw new Error('Expected enabled test policy');
+  return parsed;
+}
+
+describe('autoModelRouter', () => {
+  test('maps actions and reasoning efforts to protocol profiles and preferences', () => {
+    expect(profileForAutoAction('agent')).toBe('agent');
+    expect(profileForAutoAction('translation')).toBe('translate');
+    expect(profileForAutoAction('quick_action')).toBe('quick');
+
+    expect(mapReasoningEffortToAutoPreference(undefined)).toBe('');
+    expect(mapReasoningEffortToAutoPreference('none')).toBe('avoid');
+    expect(mapReasoningEffortToAutoPreference('off')).toBe('avoid');
+    expect(mapReasoningEffortToAutoPreference('auto')).toBe('preferred');
+    expect(mapReasoningEffortToAutoPreference('default')).toBe('preferred');
+    expect(mapReasoningEffortToAutoPreference('low')).toBe('required');
+    expect(mapReasoningEffortToAutoPreference('high')).toBe('required');
+  });
+
+  test('falls back from missing agent/translate/quick profiles to chat or default_profile', () => {
+    const state = cloudSnapshot();
+    const policy = makePolicy();
+    const agentPlan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 1000,
+        maxOutputTokens: 2048,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: true,
+        reasoningPreference: '',
+      },
+      identityKey: 'id-a',
+    });
+    expect(agentPlan.attempts.map((a) => a.modelId)).toEqual([
+      'flash-chat',
+      'reason-chat',
+      'cloud-model',
+    ]);
+
+    const quickWithTranslateDefault = makePolicy({
+      default_profile: 'translate',
+      profiles: {
+        translate: {
+          candidates: [
+            {
+              model_id: 'translator-fast',
+              display_name: 'Translator Fast',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: false,
+              capabilities: [],
+              context_window: 32000,
+              max_output_tokens: 4096,
+            },
+          ],
+          fallback_model_ids: [],
+        },
+      },
+    });
+    const quickPlan = buildAutoModelTurnPlan({
+      policy: quickWithTranslateDefault,
+      cloudState: state,
+      requirements: {
+        actionKind: 'quick_action',
+        estimatedInputTokens: 500,
+        maxOutputTokens: 512,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: false,
+        reasoningPreference: 'avoid',
+      },
+      identityKey: 'id-a',
+    });
+    expect(quickPlan.attempts.map((a) => a.modelId)).toEqual(['translator-fast']);
+  });
+
+  test('orders strict matches ahead of relaxed hard-matches and entitled fallback_model_ids', () => {
+    const state = cloudSnapshot();
+    const policy = makePolicy({
+      profiles: {
+        agent: {
+          candidates: [
+            {
+              model_id: 'flash-chat',
+              display_name: 'Flash Chat',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call'],
+              context_window: 64000,
+              max_output_tokens: 4096,
+              min_context_tokens: 0,
+              max_context_tokens: 2000,
+            },
+            {
+              model_id: 'long-chat',
+              display_name: 'Long Chat',
+              endpoint_type: 'anthropic-messages',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call'],
+              context_window: 128000,
+              max_output_tokens: 8192,
+              min_context_tokens: 2001,
+              max_context_tokens: 60000,
+            },
+            {
+              model_id: 'unsupported-proto',
+              display_name: 'Unsupported Proto',
+              endpoint_type: 'google-generative-ai',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call'],
+              context_window: 128000,
+              max_output_tokens: 8192,
+            },
+          ],
+          fallback_model_ids: ['cloud-model', 'unowned-model'],
+        },
+      },
+    });
+
+    const plan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 5000,
+        maxOutputTokens: 2000,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: true,
+        reasoningPreference: '',
+      },
+      identityKey: 'id-a',
+    });
+
+    expect(plan.attempts.map((a) => [a.modelId, a.source])).toEqual([
+      ['long-chat', 'strict'],
+      ['flash-chat', 'relaxed'],
+      ['cloud-model', 'fallback'],
+    ]);
+  });
+
+  test('enforces file-input, image-recognition, reasoning, and window hard constraints', () => {
+    const state = cloudSnapshot();
+    const policy = makePolicy();
+    const plan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 65000,
+        maxOutputTokens: 4096,
+        sendsImages: true,
+        sendsFiles: true,
+        hasTools: true,
+        reasoningPreference: 'required',
+      },
+      identityKey: 'id-a',
+    });
+    expect(plan.attempts.map((a) => a.modelId)).toEqual(['reason-chat']);
+  });
+
+  test('handles upgrade_only, conversation, none stickiness and identity/revision resets', () => {
+    const state = cloudSnapshot();
+    const policy = makePolicy();
+    const requirements = {
+      actionKind: 'agent' as const,
+      estimatedInputTokens: 1000,
+      maxOutputTokens: 1024,
+      sendsImages: false,
+      sendsFiles: false,
+      hasTools: true,
+      reasoningPreference: '' as const,
+    };
+
+    const plan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements,
+      stickyChoice: { identityKey: 'id-a', modelId: 'reason-chat', version: 'plan/plan-1/4' },
+      identityKey: 'id-a',
+    });
+    expect(plan.sticky?.modelId).toBe('reason-chat');
+    expect(plan.attempts[0]?.modelId).toBe('reason-chat');
+
+    // Under upgrade_only, falling back temporarily to flash-chat keeps reason-chat sticky.
+    expect(computeNextAutoModelChoice(plan, 'flash-chat', 'id-a')).toEqual({
+      identityKey: 'id-a',
+      modelId: 'reason-chat',
+      version: 'plan/plan-1/4',
+    });
+
+    // Under conversation mode, falling back commits the new actual model.
+    const convoPlan = buildAutoModelTurnPlan({
+      policy: makePolicy({
+        session_stickiness: { mode: 'conversation', reset_on_policy_revision_change: true },
+      }),
+      cloudState: state,
+      requirements,
+      stickyChoice: { identityKey: 'id-a', modelId: 'reason-chat', version: 'plan/plan-1/4' },
+      identityKey: 'id-a',
+    });
+    expect(computeNextAutoModelChoice(convoPlan, 'flash-chat', 'id-a')).toEqual({
+      identityKey: 'id-a',
+      modelId: 'flash-chat',
+      version: 'plan/plan-1/4',
+    });
+
+    // Different identity or changed revision when reset=true clears sticky priority.
+    const mismatchIdentity = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements,
+      stickyChoice: { identityKey: 'id-b', modelId: 'reason-chat', version: 'plan/plan-1/4' },
+      identityKey: 'id-a',
+    });
+    expect(mismatchIdentity.sticky).toBeUndefined();
+    expect(mismatchIdentity.attempts[0]?.modelId).toBe('flash-chat');
+
+    const resetRevision = buildAutoModelTurnPlan({
+      policy: makePolicy({
+        session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: true },
+      }),
+      cloudState: state,
+      requirements,
+      stickyChoice: { identityKey: 'id-a', modelId: 'reason-chat', version: 'plan/plan-1/3' },
+      identityKey: 'id-a',
+    });
+    expect(resetRevision.sticky).toBeUndefined();
+  });
+
+  test('identifies sibling models sharing only exhausted quota pools', () => {
+    const state = cloudSnapshot();
+    const basePool = state.account!.quota_pools[0]!;
+    state.account!.quota_pools = [
+      {
+        ...basePool,
+        allocation_id: 'pool-shared',
+        model_ids: ['model-a', 'model-b', 'model-c'],
+        windows: [
+          { ...basePool.windows[0]!, limit_units: 100, used_units: 100, remaining_units: 0 },
+        ],
+      },
+      {
+        ...basePool,
+        allocation_id: 'pool-backup',
+        model_ids: ['model-c', 'model-d'],
+        windows: [
+          { ...basePool.windows[0]!, limit_units: 100, used_units: 10, remaining_units: 90 },
+        ],
+      },
+    ];
+
+    const skipped = getExhaustedQuotaPoolModelIds(state.account, 'model-a');
+    expect(skipped.has('model-a')).toBe(true);
+    expect(skipped.has('model-b')).toBe(true);
+    expect(skipped.has('model-c')).toBe(false);
+    expect(skipped.has('model-d')).toBe(false);
+  });
+});

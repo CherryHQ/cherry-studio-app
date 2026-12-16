@@ -1,7 +1,13 @@
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ProviderService } from '@/backend/data/services/ProviderService';
-import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  CloudModelSchema,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import type { LanguageVarious } from '@/shared/data/preference';
 
 import type { RuntimeTextGenerator, RuntimeUsageReport } from '../../runtime';
@@ -413,5 +419,77 @@ describe('AgentSessionNaming', () => {
       name: 'First question',
       isNameManuallyEdited: false,
     });
+  });
+
+  test('passes quick_action autoModelAction when naming uses Cherry Cloud auto model', async () => {
+    const autoId = `${CLOUD_PROVIDER_ID}::${CLOUD_AUTO_MODEL_ID}`;
+    const { createEmptySession, generateText, naming } = createNaming({
+      namingModelId: autoId,
+      cloudState: {
+        phase: 'signed_out',
+        guestCatalog: 'ready',
+        account: null,
+        plans: null,
+        isRefreshing: false,
+        models: [],
+        autoPolicy: parseCloudAutoModelPolicy({
+          schema_version: 1,
+          enabled: true,
+          router_mode: 'policy',
+          scope: 'plan',
+          auto_model: {
+            id: CLOUD_AUTO_MODEL_ID,
+            display_name: '默认',
+            description: '',
+            is_default: true,
+            is_free: false,
+            capabilities: [],
+            available_features: ['agent'],
+            context_window: 64_000,
+            max_output_tokens: 4_096,
+          },
+          default_profile: 'agent',
+          session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
+          fallback: {
+            max_attempts: 2,
+            retry_on_errors: ['timeout'],
+            only_before_first_token: true,
+          },
+          profiles: {
+            agent: {
+              candidates: [
+                {
+                  model_id: 'fast-namer',
+                  display_name: 'Fast Namer',
+                  endpoint_type: 'openai-chat-completions',
+                  health: 'healthy',
+                  is_free: true,
+                  capabilities: [],
+                  context_window: 64_000,
+                  max_output_tokens: 4_096,
+                },
+              ],
+              fallback_model_ids: [],
+            },
+          },
+        }),
+      },
+    });
+    const session = await createEmptySession();
+    const userParts = [{ type: 'text' as const, text: 'First question' }];
+    await naming.maybeRenameFromFirstUserMessage(session.id, userParts);
+    await naming.maybeRenameFromConversationSummary({
+      sessionId: session.id,
+      userParts,
+      assistantParts: [{ id: 'a1', type: 'text', text: 'Answer', state: 'done' }],
+    });
+
+    expect(generateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+        autoModelAction: 'quick_action',
+      }),
+      expect.any(Object),
+    );
   });
 });

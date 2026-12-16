@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { type AnySQLiteColumn, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
+import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
+
 import { createUpdateDeleteTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
 import { agentTable } from './agent';
 import { fileFolderTable } from './fileLibrary';
@@ -26,6 +28,8 @@ export const agentSessionTable = sqliteTable(
       .references(() => agentTable.id, { onDelete: 'restrict' }),
     /** Per-session model override; null follows the Agent's default. */
     model: text().references(() => userModelTable.id, { onDelete: 'set null' }),
+    /** Backend-owned stickiness record for Cherry Cloud Auto routing. */
+    autoModelChoice: text({ mode: 'json' }).$type<CloudAutoModelStickyChoice | null>(),
     name: text().notNull().default(''),
     workspaceFolderId: text().references(() => fileFolderTable.id, { onDelete: 'set null' }),
     // Whether the name was manually edited by user

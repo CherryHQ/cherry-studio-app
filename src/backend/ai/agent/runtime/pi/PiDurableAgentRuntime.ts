@@ -30,8 +30,19 @@ import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
-import type { AgentUserAnswers } from '@/shared/contracts/agent';
+import type { AgentInferenceSnapshotV1, AgentUserAnswers } from '@/shared/contracts/agent';
+import {
+  CLOUD_PROVIDER_ID,
+  type CloudRefreshMode,
+  type CloudState,
+} from '@/shared/contracts/cloud';
+import {
+  buildAutoModelTurnPlan,
+  type AutoModelAttempt,
+  type AutoModelTurnPlan,
+} from '@/shared/contracts/cloudAutoRouter';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import { createUniqueModelId } from '@/shared/data/types/model';
 
 import {
   LANES_PER_SESSION,
@@ -299,6 +310,22 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestPayloadBudgets = new WeakMap<AbortSignal, PiStreamPayloadBudget>();
   private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
+  private readonly observerListeners = new Set<{
+    lane: RuntimeLane;
+    listener: (event: RuntimeConversationEvent) => void;
+  }>();
+  private readonly lockedAutoAttemptByRequestId = new Map<string, AutoModelAttempt>();
+  private readonly lastLockedAutoAttemptByLane = new Map<string, AutoModelAttempt>();
+  private readonly autoTurnStateByRequestId = new Map<
+    string,
+    { switchingModelName: string | null; resolvedAutoModel?: AgentInferenceSnapshotV1['model'] }
+  >();
+  private readonly cloud:
+    | {
+        getState(): CloudState;
+        refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
+      }
+    | undefined;
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
   private codemodeSandbox: CodemodeSandboxBase | undefined;
@@ -308,10 +335,17 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     private readonly createStorage: (
       database: RuntimeSqlDatabase,
     ) => Promise<Storage> = SqliteStorage.open,
-    options?: { readonly maxRequestPayloadBytes?: number },
+    options?: {
+      readonly maxRequestPayloadBytes?: number;
+      readonly cloud?: {
+        getState(): CloudState;
+        refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
+      };
+    },
   ) {
     this.maxRequestPayloadBytes =
       options?.maxRequestPayloadBytes ?? DEFAULT_MAX_REQUEST_PAYLOAD_BYTES;
+    this.cloud = options?.cloud;
     this.models = createPiDurableModels(
       dependencies,
       async (providerId, signal) => {
@@ -347,6 +381,70 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
       this.maxRequestPayloadBytes,
       (signal) => (signal ? this.requestPayloadBudgets.get(signal) : undefined),
+      async (providerId, signal) => {
+        const owner = this.executionOwner(providerId, signal);
+        const cloudState = this.cloud?.getState();
+        if (!owner.requestId) {
+          const lockedAttempt = this.lastLockedAutoAttemptByLane.get(laneKey(owner));
+          if (lockedAttempt) {
+            return {
+              lockedAttempt,
+              account: cloudState?.account ?? null,
+            };
+          }
+          if (cloudState?.autoPolicy?.enabled) {
+            return {
+              plan: buildAutoModelTurnPlan({
+                policy: cloudState.autoPolicy,
+                cloudState,
+                requirements: {
+                  actionKind: 'agent',
+                  estimatedInputTokens: 0,
+                  maxOutputTokens: 1,
+                  sendsImages: false,
+                  sendsFiles: false,
+                  hasTools: false,
+                  reasoningPreference: '',
+                },
+                identityKey: 'compaction',
+              }),
+              account: cloudState.account ?? null,
+            };
+          }
+          return { account: cloudState?.account ?? null };
+        }
+        const locked = this.lockedAutoAttemptByRequestId.get(owner.requestId);
+        if (locked) {
+          return { lockedAttempt: locked, account: cloudState?.account ?? null };
+        }
+        const record = await this.requireRuntime().inputRecord(laneKey(owner), owner.requestId);
+        if (!record) return {};
+        const stored = readPiSubmission(await this.requireRuntime().submissionMetadata(record));
+        const plan = stored.metadata.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
+        return {
+          plan,
+          account: this.cloud?.getState().account ?? null,
+          onSwitching: (displayName) =>
+            this.publishAutoModelUpdate(owner, owner.requestId!, displayName),
+          onLocked: (attempt) => {
+            if (this.lockedAutoAttemptByRequestId.size >= 200) {
+              const oldest = this.lockedAutoAttemptByRequestId.keys().next().value;
+              if (oldest) this.lockedAutoAttemptByRequestId.delete(oldest);
+            }
+            this.lockedAutoAttemptByRequestId.set(owner.requestId!, attempt);
+            this.lastLockedAutoAttemptByLane.set(laneKey(owner), attempt);
+            this.publishAutoModelUpdate(owner, owner.requestId!, null, {
+              uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, attempt.modelId),
+              providerId: CLOUD_PROVIDER_ID,
+              modelId: attempt.modelId,
+              name: attempt.displayName,
+            });
+          },
+          onModelUnavailable: () => {
+            void this.cloud?.refreshAutoPolicy?.('manual').catch(() => {});
+          },
+        };
+      },
     );
   }
 
@@ -813,11 +911,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       await this.configuration(lane);
       const observer = new PiDurableObserver(runtime, lane, listener);
       const snapshot = await observer.start();
+      const listenerEntry = { lane, listener };
       this.observers.add(observer);
+      this.observerListeners.add(listenerEntry);
       return {
         snapshot,
         unsubscribe: async () => {
           this.observers.delete(observer);
+          this.observerListeners.delete(listenerEntry);
           await observer.stop();
         },
       };
@@ -1160,7 +1261,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           record.status === 'done' &&
           next.record.entry! <= record.answer));
     const active = !next && record.conversationId === conversation.id && record.status === 'placed';
-    return projectPiTurn({
+    const turn = projectPiTurn({
       lane,
       record,
       metadata,
@@ -1173,6 +1274,37 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       fullReasoning: options?.fullReasoning,
       inherited: record.conversationId !== conversation.id,
     });
+    const autoState = record.requestId
+      ? this.autoTurnStateByRequestId.get(record.requestId)
+      : undefined;
+    return autoState ? { ...turn, ...autoState } : turn;
+  }
+
+  private publishAutoModelUpdate(
+    lane: RuntimeLane,
+    requestId: string,
+    switchingModelName: string | null,
+    resolvedModel?: AgentInferenceSnapshotV1['model'],
+  ): void {
+    if (this.autoTurnStateByRequestId.size >= 200) {
+      const oldest = this.autoTurnStateByRequestId.keys().next().value;
+      if (oldest) this.autoTurnStateByRequestId.delete(oldest);
+    }
+    const previous = this.autoTurnStateByRequestId.get(requestId);
+    const nextResolved = resolvedModel ?? previous?.resolvedAutoModel;
+    this.autoTurnStateByRequestId.set(requestId, {
+      switchingModelName,
+      ...(nextResolved ? { resolvedAutoModel: nextResolved } : {}),
+    });
+    const event: RuntimeConversationEvent = {
+      type: 'auto.model.updated',
+      requestId,
+      switchingModelName,
+      ...(nextResolved ? { resolvedModel: nextResolved } : {}),
+    };
+    for (const entry of this.observerListeners) {
+      if (sameLane(entry.lane, lane)) entry.listener(event);
+    }
   }
 
   private async restoreLane(lane: RuntimeLane, signal?: AbortSignal) {

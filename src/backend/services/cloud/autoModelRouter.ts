@@ -1,0 +1,15 @@
+export {
+  buildAutoModelTurnPlan,
+  computeNextAutoModelChoice,
+  getExhaustedQuotaPoolModelIds,
+  mapReasoningEffortToAutoPreference,
+  profileForAutoAction,
+  supportsLocalAutoEndpoint,
+  type AutoModelActionKind,
+  type AutoModelAttempt,
+  type AutoModelAttemptSource,
+  type AutoModelReasoningPreference,
+  type AutoModelStickyChoice,
+  type AutoModelTurnPlan,
+  type AutoModelTurnRequirements,
+} from '@/shared/contracts/cloudAutoRouter';

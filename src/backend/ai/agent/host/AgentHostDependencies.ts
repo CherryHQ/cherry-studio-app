@@ -69,6 +69,7 @@ import {
 import type { FileLibraryTrashAccess } from '../tools/fileLibraryManagementTools';
 import { createAgentRuntimeToolResolver } from '../tools/runtimeTools';
 import { type AgentDefinitionSource, createAgentTableDefinitionSource } from './agentDefinitions';
+import type { CloudAutoPolicyPort } from './agentHostTypes';
 import { createAgentImageGeneration } from './agentImageGeneration';
 import { AgentSessionNaming } from './AgentSessionNaming';
 import { AgentSessionUsageRecorder } from './AgentSessionUsageRecorder';
@@ -144,6 +145,11 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   };
   readonly files = managedFileResolver;
   readonly inferenceModel = createAgentInferenceModelResolver(modelService);
+  readonly cloud: CloudAutoPolicyPort = {
+    getState: () => application.get('CloudRuntime').getState(),
+    refreshAutoPolicy: (mode) => application.get('CloudRuntime').refreshAutoPolicy(mode),
+    getAutoIdentityKey: () => application.get('CloudRuntime').getAutoIdentityKey(),
+  };
   readonly runtimeTools;
   readonly skills;
   readonly imageGeneration;
