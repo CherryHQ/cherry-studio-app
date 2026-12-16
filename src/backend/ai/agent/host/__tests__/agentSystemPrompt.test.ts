@@ -218,12 +218,32 @@ describe('buildAgentSystemPrompt', () => {
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools });
     const edit = prompt([tool('edit_file'), { ...tool('write_file'), approval: 'deny' }]);
     expect(edit).toContain('Group related replacements');
-    expect(edit).not.toContain('For append or overwrite');
+    expect(edit).not.toContain('line_ending');
     const write = prompt([tool('write_file')]);
     expect(write).toContain('Preserve the workspace directory');
     expect(write).toContain('draft_updated');
     expect(write).not.toContain('call `edit_file`');
     expect(prompt([{ ...tool('write_file'), approval: 'deny' }])).not.toContain('## Managed Files');
+  });
+
+  test('only recommends a computed export when both scripting and the file writer are available', () => {
+    const prompt = (tools: RuntimeTool[]) =>
+      buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'zh-CN', tools });
+    const write = tool('write_file');
+    const compute = tool('run_js');
+    const paired = prompt([write, compute]);
+    expect(paired).toContain('await tools.write_file({filename, content})');
+    expect(paired).toContain('line_ending');
+    expect(paired).toContain('all required checks');
+    const denied = prompt([write, { ...compute, approval: 'deny' }]);
+    expect(denied).not.toContain('## JavaScript Sandbox');
+    for (const text of [
+      denied,
+      prompt([write]),
+      prompt([compute, { ...write, approval: 'deny' }]),
+      prompt([compute, tool('edit_file')]),
+    ])
+      expect(text).not.toContain('tools.write_file(');
   });
 
   test('includes Office guidance only for available capabilities', () => {
