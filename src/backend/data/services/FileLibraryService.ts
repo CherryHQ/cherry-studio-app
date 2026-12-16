@@ -342,7 +342,7 @@ export class FileLibraryService {
           }),
         };
       }
-      const libraryFileId = await placeLibraryVersion(
+      const { id: libraryFileId } = await placeLibraryVersion(
         tx,
         { id: entry.id, filename: entry.filename },
         { folderId: requestedFolderId ?? null },

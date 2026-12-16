@@ -43,6 +43,12 @@ export type FilePlacement = {
   saveToLibrary?: boolean;
 };
 
+/** A draft rewrite must check the same revision and location before and after preparing its bytes. */
+export type FileVersionGuard = Pick<
+  FilePlacement,
+  'workspaceFolderId' | 'baseUpdatedAt' | 'expectedName' | 'folderId'
+>;
+
 /** Readable paths use a platform-independent namespace, including for non-Latin names. */
 export function fileNameKey(name: string): string {
   return name.normalize('NFC').toLowerCase();

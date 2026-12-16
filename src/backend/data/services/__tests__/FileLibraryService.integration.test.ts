@@ -204,6 +204,37 @@ describe('file library folders, versions, and workspaces', () => {
     validate();
   });
 
+  it('returns the assigned workspace copy name and keeps the original version name', async () => {
+    const folder = await library.createFolder(null, 'Workspace');
+    const original = await create(1, { folderId: folder.id });
+    const copy = await create(2, { folderId: folder.id, workspaceFolderId: folder.id });
+    expect(copy.filename).toBe('Notes (2).md');
+    expect((await library.resolvePath(folder.id, copy.filename)).file?.currentEntryId).toBe(
+      copy.id,
+    );
+    expect((await entries.getById(original.id)).filename).toBe('Notes.md');
+    const imported = await create(3, { folderId: folder.id, provenance: 'imported' });
+    expect(imported.filename).toBe('Notes.md');
+    validate();
+  });
+
+  it('rejects draft and version writes when the expected folder or filename is stale', async () => {
+    const folder = await library.createFolder(null, 'Workspace');
+    const draft = await create(1, { folderId: folder.id });
+    for (const placement of [{ expectedName: 'Renamed.md' }, { folderId: null }]) {
+      await expect(
+        entries.withWriteTx((tx) =>
+          entries.assertCurrentTx(tx, draft.id, { ...placement, baseUpdatedAt: draft.updatedAt }),
+        ),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+      await expect(
+        create(2, { ...placement, baseFileEntryId: draft.id, baseUpdatedAt: draft.updatedAt }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+    }
+    expect((await library.history(draft.id)).map((entry) => entry.id)).toEqual([draft.id]);
+    validate();
+  });
+
   it('checks mutable draft revisions and destination ancestry in the commit transaction', async () => {
     const root = await library.createFolder(null, 'Workspace');
     const child = await library.createFolder(root.id, 'Reports');
