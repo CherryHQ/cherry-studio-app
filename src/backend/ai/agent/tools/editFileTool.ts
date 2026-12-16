@@ -1,11 +1,8 @@
 /**
  * `edit_file`: atomic replacements in a managed UTF-8 file.
  *
- * Where the result lands depends on who produced the source. A file this turn
- * created is the turn's draft and is rewritten in place, so a turn ends with
- * one artifact however many edits it took. Any other file is history: the edit
- * saves a new version at the same logical path and the source is never
- * changed (docs/references/agent/agent-tools-and-resources.md).
+ * Same-turn drafts are rewritten in place. Other edits preserve the original
+ * entry and commit a new version or copy.
  */
 
 import * as z from 'zod';
@@ -18,20 +15,27 @@ import {
   takeCodePoints,
 } from '@/backend/services/file/utf8Text';
 import type { FileEntry, FileEntryId, FileEntryProvenance } from '@/shared/data/types/file';
-import { FileEntryIdSchema } from '@/shared/data/types/file';
+import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
 import type { FilePlacement } from '@/shared/data/types/fileLibrary';
 import { aiContentTextForEdit, aiContentTextType } from '@/shared/utils/aiContentText';
+import { MAX_TEXT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
 import type { ManagedFileFact, TurnResourceLedger } from '../resources/managedFileResolver';
-import type { RuntimeTool, RuntimeToolResult } from '../runtime';
-import { toRuntimeInputSchema } from './runtimeToolSchema';
-import type { WorkspaceFileAccess } from './workspaceFileAccess';
+import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../runtime';
+import { toolValidationError, toRuntimeInputSchema } from './runtimeToolSchema';
+import type { FileEditTarget, TextWrite, WorkspaceFileAccess } from './workspaceFileAccess';
+import {
+  assertPreparedTextSize,
+  oversizedTextBytes,
+  WRITE_FILE_MAX_CONTENT_BYTES,
+} from './writeFileTool';
 
 export const EDIT_FILE_TOOL_NAME = 'edit_file';
-export const EDIT_FILE_MAX_CONTENT_BYTES = 1_048_576;
+export const EDIT_FILE_MAX_CONTENT_BYTES = MAX_TEXT_ATTACHMENT_BYTES;
 /** Enough to show the change with context; never a second copy of the file. */
 export const EDIT_FILE_SNIPPET_MAX_CHARACTERS = 1_200;
 const SNIPPET_CONTEXT_LINES = 2;
+const MAX_CANDIDATE_LINES = 3;
 
 const replacementSchema = z.strictObject({
   old_string: z.string().min(1).describe('Exact, case-sensitive text to replace.'),
@@ -155,7 +159,7 @@ export function createEditFileTool(
 
   const edit = async (
     queue: FileEditQueue,
-    requestedId: FileEntryId,
+    { id: requestedId, location }: FileEditTarget,
     edits: Replacement[],
     signal: AbortSignal,
     expected?: FileBase,
@@ -183,7 +187,7 @@ export function createEditFileTool(
     if (source.size > EDIT_FILE_MAX_CONTENT_BYTES) {
       return invalid(
         'file_too_large',
-        `The source file exceeds the ${EDIT_FILE_MAX_CONTENT_BYTES}-byte limit.`,
+        describeManagedTextFailure('file-bytes', EDIT_FILE_MAX_CONTENT_BYTES),
       );
     }
 
@@ -212,24 +216,32 @@ export function createEditFileTool(
       throw error;
     }
 
-    let editedText = decoded.text;
-    let replacementCount = 0;
-    let original = 0;
-    let replacement = '';
     const tooLarge = () =>
       invalid(
         'file_too_large',
         'The edited file exceeds the ' + EDIT_FILE_MAX_CONTENT_BYTES + '-byte limit.',
       );
-    for (const change of edits) {
-      const match = findReplacement(editedText, source.mediaType, change);
-      if (!match)
-        return invalid('old_string_not_found', 'old_string was not found in the source file.');
-      if (match.ambiguous)
+    let editedText = decoded.text;
+    let replacementCount = 0;
+    let original = 0;
+    let replacement = '';
+    for (const [indexInBatch, change] of edits.entries()) {
+      const match = findReplacement(editedText, source, change);
+      if (!match || match.ambiguity) {
+        const reason = match
+          ? 'old_string appears multiple times. Include more surrounding text.'
+          : 'old_string was not found. Check the exact text and the preceding edits.';
         return invalid(
-          'old_string_ambiguous',
-          'old_string appears multiple times. Include more surrounding text or use replace_all for exact matches.',
+          match ? 'old_string_ambiguous' : 'old_string_not_found',
+          `Edit ${indexInBatch + 1}/${edits.length}: ${reason} Nothing was written. Resubmit all edits together after correcting the match.`,
+          {
+            failedEditNumber: indexInBatch + 1,
+            editCount: edits.length,
+            commitState: 'not_started',
+            ...(match?.ambiguity ?? { matchCount: 0 }),
+          },
         );
+      }
       const { text, index, length, count } = match;
       original = index;
       replacement = match.replacement;
@@ -238,17 +250,18 @@ export function createEditFileTool(
         return tooLarge();
       editedText =
         count > 1
-          ? text.split(change.old_string).join(replacement)
+          ? text.replaceAll(change.old_string, () => replacement)
           : text.slice(0, index) + replacement + text.slice(index + length);
       replacementCount += count;
     }
     const data = decoded.hasBom ? '\uFEFF' + editedText : editedText;
-    if (new TextEncoder().encode(data).byteLength > EDIT_FILE_MAX_CONTENT_BYTES) return tooLarge();
+    if (oversizedTextBytes(data, EDIT_FILE_MAX_CONTENT_BYTES) !== undefined) return tooLarge();
 
     let finalText = editedText;
     const prepared = aiContentTextType(source.mediaType)
       ? {
           onPreparedText: (text: string) => {
+            assertPreparedTextSize(text, EDIT_FILE_MAX_CONTENT_BYTES);
             finalText = text.replace(/^\uFEFF/, '');
           },
         }
@@ -278,82 +291,71 @@ export function createEditFileTool(
     };
 
     signal.throwIfAborted();
+    let saved: TextWrite;
     if (rewritable) {
-      const entry = await (access
-        ? access.rewrite(
-            { data, ...prepared, id: sourceFileEntryId, baseUpdatedAt: source.revision },
-            signal,
-          )
-        : files.rewriteTextEntry(
-            { data, ...prepared, id: sourceFileEntryId, aiOperation: 'edit' },
-            signal,
-          ));
-      recordWrite(source, entry);
-      return {
-        value: {
-          status: 'edited',
-          sourceFileEntryId,
-          fileEntryId: entry.id,
-          revision: entry.updatedAt,
-          filename: entry.filename,
-          size: entry.size,
-          replacements: replacementCount,
-          ...labeledSnippet(),
-        },
-        // The draft's artifact part already exists; a second one would show
-        // the same file twice.
-        artifacts: [],
-      };
-    }
-
-    const entry = access
-      ? await access.createVersion(
-          sourceFileEntryId,
-          {
-            data,
-            ...prepared,
-            mediaType: source.mediaType,
-            name: source.name,
-            baseUpdatedAt: source.revision,
-          },
+      const draft = { data, ...prepared, id: sourceFileEntryId };
+      if (access) {
+        saved = await access.rewrite(
+          { ...draft, baseUpdatedAt: source.revision },
           signal,
-        )
-      : await files.createTextEntry(
+          location,
+        );
+      } else {
+        const entry = await files.rewriteTextEntry({ ...draft, aiOperation: 'edit' }, signal);
+        saved = { entry, filename: entry.filename, effect: 'draft_updated' };
+      }
+    } else {
+      const version = {
+        data,
+        ...prepared,
+        mediaType: source.mediaType,
+        name: source.name,
+        baseUpdatedAt: source.revision,
+      };
+      if (access) {
+        saved = await access.createVersion(sourceFileEntryId, version, signal, location);
+      } else {
+        const entry = await files.createTextEntry(
           {
-            data,
-            ...prepared,
-            mediaType: source.mediaType,
-            name: source.name,
+            ...version,
             baseFileEntryId: sourceFileEntryId,
-            baseUpdatedAt: source.revision,
             provenance: 'generated',
             aiOperation: 'edit',
           },
           signal,
         );
-    queue.draftId = entry.id;
-    queues.set(entry.id, queue);
+        saved = { entry, filename: entry.filename, effect: 'version_created' };
+      }
+      queue.draftId = saved.entry.id;
+      queues.set(saved.entry.id, queue);
+    }
+    const { entry, filename, effect } = saved;
     recordWrite(source, entry);
-
     return {
       value: {
         status: 'edited',
+        operation: 'edit',
+        effect,
         sourceFileEntryId,
+        ...(source.revision !== undefined ? { previousRevision: source.revision } : {}),
         fileEntryId: entry.id,
         revision: entry.updatedAt,
-        filename: entry.filename,
+        filename,
         size: entry.size,
         replacements: replacementCount,
         ...labeledSnippet(),
       },
-      artifacts: [
-        {
-          ref: { kind: 'managed-file', fileEntryId: entry.id },
-          mediaType: entry.mediaType,
-          name: entry.filename,
-          kind: 'derived',
-        },
-      ],
+      // In-place changes keep the one artifact the draft already has.
+      artifacts: rewritable
+        ? []
+        : [
+            {
+              ref: { kind: 'managed-file', fileEntryId: entry.id },
+              mediaType: entry.mediaType,
+              name: filename,
+              kind: 'derived',
+            },
+          ],
     };
   };
 
@@ -362,16 +364,14 @@ export function createEditFileTool(
     providerName: EDIT_FILE_TOOL_NAME,
     displayName: 'Edit file',
     description:
-      'Replace exact text in a Cherry-managed UTF-8 file. Use file_entry_id from an attachment or an earlier file tool result. A file created earlier in this same turn is updated in place and keeps its id; any other file is preserved as an immutable historical version. Editing a workspace file advances its stable path; editing an approved outside source saves a new workspace copy. A path edit requires base_file_entry_id and base_revision from the last read. Use either old_string and new_string, or edits for multiple ordered replacements in one atomic save. A unique line-ending or typographic match is accepted when exact text is missing. A conflict requires re-reading. Use replace_all only when every exact occurrence should change. The result includes a snippet of the edited region and the one-based line it starts at, usable as read_file start_line.',
+      'Replace text in a managed UTF-8 file by file_entry_id, or workspace path with base_file_entry_id and base_revision from the last read. Same-turn drafts keep their id. Other files advance to a new version or an outside source becomes a copy. Use old_string and new_string, or edits in order for one atomic save (5 MiB maximum). Single matches in files up to 1 MiB tolerate line endings and, in prose, typography. Larger files and replace_all require exact text. On a match error, candidateLines are one-based in the temporary text after preceding edits. Correct and resubmit the whole batch. Re-read on conflict. snippetStartLine locates the last edited region for read_file.',
     inputSchema: toRuntimeInputSchema(editFileInputSchema),
     inputPreview: { textField: 'new_string' },
     approval: 'auto',
     async execute({ input, signal }) {
       const parsed = editFileInputSchema.safeParse(input);
       if (!parsed.success) {
-        return Promise.resolve(
-          invalid('invalid_tool_input', `Invalid input: ${z.prettifyError(parsed.error)}`),
-        );
+        return invalid('invalid_tool_input', toolValidationError(parsed.error));
       }
       const {
         base_file_entry_id,
@@ -386,13 +386,14 @@ export function createEditFileTool(
       ];
       if (!access && (!file_entry_id || parsed.data.path))
         return invalid('invalid_tool_input', 'Provide a managed file_entry_id.');
-      for (const item of edits) {
-        if (item.old_string === item.new_string)
-          return invalid('invalid_tool_input', 'old_string and new_string must be different.');
-        if (item.new_string.includes('\0'))
+      for (const [index, item] of edits.entries()) {
+        if (item.old_string === item.new_string || item.new_string.includes('\0'))
           return invalid(
             'invalid_tool_input',
-            'new_string contains NUL characters. Remove them; a text file cannot hold NUL.',
+            item.old_string === item.new_string
+              ? 'old_string and new_string must be different.'
+              : 'new_string contains NUL characters. Remove them; a text file cannot hold NUL.',
+            { failedEditNumber: index + 1, editCount: edits.length, commitState: 'not_started' },
           );
       }
       // Valid references carry an entry id, even in path mode. Missing ids fail
@@ -406,8 +407,8 @@ export function createEditFileTool(
           base_file_entry_id !== undefined && base_revision !== undefined
             ? latestBase({ fileEntryId: base_file_entry_id, revision: base_revision })
             : undefined;
-        const requestedId = access
-          ? await access.resolveEdit(
+        const target = access
+          ? await access.resolveEditTarget(
               base
                 ? {
                     ...parsed.data,
@@ -416,14 +417,14 @@ export function createEditFileTool(
                   }
                 : parsed.data,
             )
-          : FileEntryIdSchema.parse(file_entry_id);
-        if (!access && !scope.fileEntryIds.has(requestedId))
+          : { id: FileEntryIdSchema.parse(file_entry_id) };
+        if (!access && !scope.fileEntryIds.has(target.id))
           return invalid('file_not_in_scope', 'The file is not part of this conversation.');
         const expected =
           base_revision === undefined
             ? undefined
-            : { fileEntryId: base_file_entry_id ?? requestedId, revision: base_revision };
-        return edit(queue, requestedId, edits, signal, expected);
+            : { fileEntryId: base_file_entry_id ?? target.id, revision: base_revision };
+        return edit(queue, target, edits, signal, expected);
       });
     },
   };
@@ -517,7 +518,33 @@ function countOccurrences(content: string, search: string): number {
   return count;
 }
 
-function findReplacement(text: string, mediaType: string, change: Replacement) {
+/** Stop at the first omitted occurrence, even in a file full of overlapping matches. */
+function ambiguousMatch(
+  content: string,
+  search: string,
+  first: number,
+  original = content,
+  positions?: Uint32Array,
+): Record<string, RuntimeJsonValue> | undefined {
+  let next = content.indexOf(search, first + 1);
+  if (next === -1) return undefined;
+  const offsets = [first];
+  while (next !== -1 && offsets.length < MAX_CANDIDATE_LINES) {
+    offsets.push(next);
+    next = content.indexOf(search, next + 1);
+  }
+  const locations = {
+    lineBasis: 'before_failed_edit',
+    candidateLines: offsets.map(
+      (offset) => countLines(original.slice(0, positions?.[offset] ?? offset)) + 1,
+    ),
+  };
+  return next === -1
+    ? { ...locations, matchCount: offsets.length }
+    : { ...locations, moreMatches: true };
+}
+
+function findReplacement(text: string, source: ManagedFileFact, change: Replacement) {
   const { old_string: needle, new_string: replacement, replace_all } = change;
   const exact = (content: string) => {
     const index = content.indexOf(needle);
@@ -528,19 +555,30 @@ function findReplacement(text: string, mediaType: string, change: Replacement) {
       length: needle.length,
       replacement,
       count: replace_all ? countOccurrences(content, needle) : 1,
-      ambiguous: !replace_all && content.indexOf(needle, index + 1) >= 0,
+      ambiguity: replace_all ? undefined : ambiguousMatch(content, needle, index),
     };
   };
   const raw = exact(text);
   if (raw) return raw;
-  const logical = aiContentTextForEdit(text, mediaType, needle);
+  const logical = aiContentTextForEdit(text, source.mediaType, needle);
   if (logical !== text) {
     const clean = exact(logical);
     if (clean) return clean;
   }
+  // Mapping every normalized character back to a large source would cost several times its size.
+  if (
+    replace_all ||
+    source.size > WRITE_FILE_MAX_CONTENT_BYTES ||
+    text.length > WRITE_FILE_MAX_CONTENT_BYTES
+  )
+    return undefined;
+  const prose =
+    aiContentTextType(source.mediaType) === 'text/markdown' ||
+    filenameExtension(source.name) === 'txt';
   // Only search in normalized text. Map the match back to its original UTF-16 span
   // so unrelated line endings, punctuation and trailing spaces survive byte for byte.
   for (const fuzzy of [false, true]) {
+    if (fuzzy && !prose) break;
     const search = normalizeEditText(needle, fuzzy);
     if (!search.trim()) continue;
     const positions = new Uint32Array(logical.length + 1);
@@ -557,7 +595,7 @@ function findReplacement(text: string, mediaType: string, change: Replacement) {
       length: end - index,
       count: 1,
       replacement: replacement.replace(/\r\n?|\n/g, newline),
-      ambiguous: normalized.indexOf(search, start + 1) >= 0,
+      ambiguity: ambiguousMatch(normalized, search, start, logical, positions),
     };
   }
   return undefined;
@@ -596,6 +634,10 @@ function baseKey({ fileEntryId, revision }: FileBase): string {
 }
 
 /** The code is the diagnostic cause; the message is what the model reads. */
-function invalid(code: string, message: string): RuntimeToolResult {
-  return { value: { status: 'error', code, message }, artifacts: [] };
+function invalid(
+  code: string,
+  message: string,
+  details?: Record<string, RuntimeJsonValue>,
+): RuntimeToolResult {
+  return { value: { status: 'error', code, message, ...details }, artifacts: [] };
 }

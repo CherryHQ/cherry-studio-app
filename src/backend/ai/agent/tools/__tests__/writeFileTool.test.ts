@@ -1,6 +1,7 @@
 import { type FileEntryProvenance, FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeJsonValue, RuntimeToolResult } from '../../runtime';
+import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 import {
   createWriteFileTool,
   WRITE_FILE_MAX_CONTENT_BYTES,
@@ -21,12 +22,15 @@ describe('writeFileTool', () => {
         name: 'report.md',
         provenance: 'generated',
         aiOperation: 'generate',
+        onPreparedText: expect.any(Function),
       },
       expect.any(AbortSignal),
     );
     expect(output).toEqual({
       value: {
         status: 'created',
+        operation: 'create',
+        effect: 'file_created',
         fileEntryId: '00000000-0000-7000-8000-000000000001',
         filename: 'report.md',
         revision: 1,
@@ -67,6 +71,43 @@ describe('writeFileTool', () => {
     );
   });
 
+  test.each(['.gitignore', '.env', 'Dockerfile', 'Makefile'])(
+    'keeps the literal project filename %s',
+    async (filename) => {
+      const output = await execute(createWriteFileTool(createFilesPort()), {
+        filename,
+        content: 'x',
+      });
+      expect(output.value).toMatchObject({ filename });
+      expect(output.artifacts[0]).toMatchObject({ name: filename, mediaType: 'text/plain' });
+    },
+  );
+
+  test('can save an arbitrary extensionless name exactly', async () => {
+    const output = await execute(createWriteFileTool(createFilesPort()), {
+      filename: 'bootstrap',
+      exact_filename: true,
+      content: '',
+    });
+    expect(output.value).toMatchObject({ filename: 'bootstrap', size: 0 });
+  });
+
+  test.each([
+    'budget.XLSX',
+    'notes.docx',
+    'slides.pptx',
+    'paper.pdf',
+    'photo.png',
+    'clip.mp3',
+    'data.zip',
+  ])('refuses to publish plain text under the binary filename %s', async (filename) => {
+    const files = createFilesPort();
+    const output = await execute(createWriteFileTool(files), { filename, content: 'one,two' });
+    expect(output.value).toMatchObject({ status: 'error', code: 'unsupported_file_format' });
+    expect(output.artifacts).toEqual([]);
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+  });
+
   test('drops a trailing dot rather than storing an empty extension', async () => {
     const files = createFilesPort();
 
@@ -102,6 +143,7 @@ describe('writeFileTool', () => {
     ['a path separator', 'docs/report.md'],
     ['a parent directory', '..'],
     ['only whitespace', '   '],
+    ['a path beyond the schema limit', 'a'.repeat(4097)],
     ['a name that cannot fit an extension', `${'a'.repeat(255)}`],
   ])('rejects %s without writing', async (_case, filename) => {
     const files = createFilesPort();
@@ -109,7 +151,11 @@ describe('writeFileTool', () => {
     const output = await execute(createWriteFileTool(files), { content: 'x', filename });
 
     expect(output).toEqual({
-      value: { status: 'error', message: expect.stringContaining('filename') },
+      value: {
+        status: 'error',
+        code: 'invalid_filename',
+        message: expect.stringContaining('filename'),
+      },
       artifacts: [],
     });
     expect(files.createTextEntry).not.toHaveBeenCalled();
@@ -125,10 +171,28 @@ describe('writeFileTool', () => {
     });
 
     expect(output).toEqual({
-      value: { status: 'error', message: expect.stringContaining('Invalid input') },
+      value: {
+        status: 'error',
+        code: 'invalid_tool_input',
+        message: expect.stringContaining('Invalid input'),
+      },
       artifacts: [],
     });
     expect(files.createTextEntry).not.toHaveBeenCalled();
+  });
+
+  test('allows the exact UTF-8 limit and reports the byte count one byte over it', async () => {
+    const files = createFilesPort();
+    const tool = createWriteFileTool(files);
+    const filename = 'exact.txt';
+    const content = '🍒'.repeat(WRITE_FILE_MAX_CONTENT_BYTES / 4);
+    expect((await execute(tool, { content, filename })).value).toMatchObject({ status: 'created' });
+    expect((await execute(tool, { content: content + '!', filename })).value).toMatchObject({
+      status: 'error',
+      code: 'file_too_large',
+      message: expect.stringContaining(String(WRITE_FILE_MAX_CONTENT_BYTES + 1)),
+    });
+    expect(files.createTextEntry).toHaveBeenCalledTimes(1);
   });
 
   test('measures the content limit in bytes, not characters', async () => {
@@ -139,7 +203,7 @@ describe('writeFileTool', () => {
     const output = await execute(createWriteFileTool(files), { content, filename: 'big.txt' });
 
     expect(output).toEqual({
-      value: { status: 'error', message: expect.stringContaining('limit') },
+      value: { status: 'error', code: 'file_too_large', message: expect.stringContaining('limit') },
       artifacts: [],
     });
     expect(files.createTextEntry).not.toHaveBeenCalled();
@@ -154,7 +218,7 @@ describe('writeFileTool', () => {
     });
 
     expect(output).toEqual({
-      value: { status: 'error', message: expect.stringContaining('NUL') },
+      value: { status: 'error', code: 'not_text', message: expect.stringContaining('NUL') },
       artifacts: [],
     });
     expect(files.createTextEntry).not.toHaveBeenCalled();
@@ -186,6 +250,48 @@ describe('writeFileTool', () => {
     expect(files.createTextEntry).not.toHaveBeenCalled();
   });
 
+  test('only advertises staged writes with a bound conversation and checks the path before staging', async () => {
+    const files = createFilesPort();
+    const write = jest.fn(async () => ({ value: { status: 'staged' }, artifacts: [] }));
+    const access = { folderId: null } as WorkspaceFileAccess;
+    const tool = createWriteFileTool(files, access, write);
+    const first = { filename: 'long', content: 'Introduction', mode: 'part', part: 1 };
+    expect((await execute(createWriteFileTool(files), first)).value).toMatchObject({
+      status: 'error',
+    });
+    expect(tool.inputSchema).toMatchObject({
+      properties: {
+        mode: { enum: expect.arrayContaining(['part', 'status', 'finish', 'discard']) },
+        part: { type: 'integer' },
+      },
+    });
+    expect((await execute(tool, first)).value).toMatchObject({ status: 'staged' });
+    expect(write).toHaveBeenCalledWith(
+      { path: 'long.txt', content: first.content, mode: 'part', part: 1 },
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    for (const input of [
+      { ...first, filename: 'report.docx' },
+      { ...first, filename: '../outside.txt' },
+      { ...first, content: 'abc\0' },
+      { ...first, mode: 'create' },
+      { ...first, mode: 'status' },
+      { ...first, base_revision: 1 },
+      {
+        ...first,
+        mode: 'finish',
+        base_file_entry_id: '00000000-0000-7000-8000-000000000001',
+        base_revision: 1,
+      },
+      { ...first, part: 0 },
+      { mode: 'part', filename: 'long', content: 'no number' },
+    ])
+      expect((await execute(tool, input)).value).toMatchObject({ status: 'error' });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(files.createTextEntry).not.toHaveBeenCalled();
+  });
+
   test('exposes a portable JSON Schema that forbids extra keys', () => {
     const { inputSchema } = createWriteFileTool(createFilesPort());
 
@@ -195,6 +301,7 @@ describe('writeFileTool', () => {
         content: expect.objectContaining({ type: 'string' }),
         mode: expect.objectContaining({ enum: ['create', 'overwrite', 'append'] }),
         filename: expect.objectContaining({ type: 'string' }),
+        exact_filename: expect.objectContaining({ type: 'boolean' }),
         base_file_entry_id: expect.objectContaining({ type: 'string' }),
         base_revision: expect.objectContaining({ type: 'integer' }),
       },

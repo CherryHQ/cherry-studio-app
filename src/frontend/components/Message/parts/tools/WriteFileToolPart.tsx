@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
-import { formatFileToolSize, getFileToolRejection } from './fileToolContentPresentation';
+import {
+  fileSaveStatusKey,
+  formatFileToolSize,
+  getFileToolRejection,
+} from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
 import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
 
@@ -57,6 +61,7 @@ export function WriteFileToolPart({ part }: WriteFileToolPartProps) {
   }
 
   if (createdWrite !== null) {
+    const statusText = t(createdWrite.statusKey);
     const details = {
       [t('chat.builtinTool.file.filename')]: createdWrite.filename,
       ...(createdWrite.size === undefined
@@ -67,11 +72,11 @@ export function WriteFileToolPart({ part }: WriteFileToolPartProps) {
     return (
       <MessagePart.Tool
         state="complete"
-        statusText={t('chat.builtinTool.file.created')}
+        statusText={statusText}
         testID="write-file-tool-part"
         title={t('chat.builtinTool.file.write')}
       >
-        <MessagePart.ValueSection title={t('chat.builtinTool.file.created')} value={details} />
+        <MessagePart.ValueSection title={statusText} value={details} />
       </MessagePart.Tool>
     );
   }
@@ -99,6 +104,7 @@ export function isWriteFileToolPart(part: ToolMessagePart) {
 
 type CreatedWrite = {
   filename: string;
+  statusKey: ReturnType<typeof fileSaveStatusKey>;
   size?: number;
 };
 
@@ -120,5 +126,5 @@ function parseCreatedWrite(output: unknown): CreatedWrite | null {
     typeof output.size === 'number' && Number.isFinite(output.size) && output.size >= 0
       ? output.size
       : undefined;
-  return { filename, size };
+  return { filename, size, statusKey: fileSaveStatusKey(output.status, output.effect) };
 }

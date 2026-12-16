@@ -22,6 +22,7 @@ import { ToolGroupPart } from './tools/ToolGroupPart';
 import {
   getToolDisplayState,
   getToolName,
+  hasFileWriteIssue,
   isSubagentToolPart,
   type ToolMessagePart,
 } from './tools/toolPartState';
@@ -153,6 +154,10 @@ export const ProcessGroupPart = memo(
       );
     const expanded =
       isStreaming || (userExpanded ?? (message.status !== 'success' || !isAutoCollapseEnabled));
+    const showWriteIssue =
+      !expanded &&
+      !tools.some((part) => part.state === 'approval-requested') &&
+      hasFileWriteIssue(tools);
     const content =
       expanded &&
       groups.map((group) => {
@@ -185,7 +190,8 @@ export const ProcessGroupPart = memo(
         onDisclosureToggle={handleDisclosureToggle}
         onExpandedChange={setUserExpanded}
         state={isStreaming ? 'running' : 'complete'}
-        statusText={statusText}
+        statusText={showWriteIssue ? t('chat.process.fileWriteIssue') : statusText}
+        statusTone={showWriteIssue ? 'warning' : undefined}
         title={title}
       >
         {content}

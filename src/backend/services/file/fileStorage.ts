@@ -18,7 +18,7 @@ import {
   SafeExtSchema,
   SafeNameSchema,
 } from '@/shared/data/types/file';
-import type { FilePlacement } from '@/shared/data/types/fileLibrary';
+import type { FilePlacement, FileVersionGuard } from '@/shared/data/types/fileLibrary';
 import { aiContentTextType } from '@/shared/utils/aiContentText';
 import { resolveAudioImportMediaType } from '@/shared/utils/audioFileTypes';
 import { resolveDocumentImportMediaType } from '@/shared/utils/documentFileTypes';
@@ -286,13 +286,11 @@ export async function rewriteInternalTextEntry(
     FileEntryService,
     'findByIdTx' | 'updateSizeTx' | 'withWriteTx' | 'assertCurrentTx'
   >,
-  input: {
+  input: FileVersionGuard & {
     data: string;
     id: FileEntryId;
     aiOperation?: AiContentWrite['aiOperation'];
     onPreparedText?: (text: string) => void;
-    workspaceFolderId?: string | null;
-    baseUpdatedAt?: number;
   },
   signal?: AbortSignal,
 ): Promise<FileEntry> {
@@ -349,6 +347,8 @@ export async function rewriteInternalTextEntry(
       }
       await entries.assertCurrentTx(tx, entry.id, {
         workspaceFolderId: input.workspaceFolderId,
+        folderId: input.folderId,
+        expectedName: input.expectedName,
         baseUpdatedAt: input.baseUpdatedAt ?? entry.updatedAt,
       });
       signal?.throwIfAborted();

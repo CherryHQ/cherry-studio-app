@@ -147,9 +147,13 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
   }
   sections.push(...buildWebSections(tools));
 
-  if (findBuiltInToolNames(tools, MANAGED_FILE_TOOL_NAMES).length > 0) {
-    sections.push(buildManagedFilesSection(tools));
-  }
+  const fileTools = tools.filter(
+    (tool) =>
+      tool.ref.source === 'builtin' &&
+      tool.approval !== 'deny' &&
+      MANAGED_FILE_TOOL_NAMES.has(tool.ref.capabilityId),
+  );
+  if (fileTools.length) sections.push(buildManagedFilesSection(fileTools));
   // Only a conversation with a workspace receives the workspace tools.
   if (
     tools.some(
@@ -362,14 +366,30 @@ Results from ${tools} carry an \`id\` for each source. When a factual statement 
 function buildManagedFilesSection(tools: readonly RuntimeTool[]): string {
   const officeTools = findBuiltInToolNames(tools, OFFICE_TOOL_NAMES);
   const canEditOffice = officeTools.some((name) => name.startsWith('edit_'));
-  const canEdit = tools.some(
+  const edit = tools.find(
     (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === EDIT_FILE_TOOL_NAME,
   );
-  return `## Managed Files
-
-Write, generate or edit files only when the user explicitly asks to save, export, download, create or edit a file; otherwise provide the requested answer, draft or example in chat. Only a successful tool result with its returned artifact proves a file exists; use its name, never invent an absolute path or link.${
-    canEdit
-      ? ` For existing text, call \`${EDIT_FILE_TOOL_NAME}\` with its \`file_entry_id\`. Group related replacements in one atomic \`edits\` array. For an explicit append or overwrite, supply the last read version and revision to \`${WRITE_FILE_TOOL_NAME}\`.`
-      : ''
-  }${officeTools.length ? ` Use Office tools for Office packages; \`write_file\` and \`edit_file\` accept text only. Follow tool schemas and version 1 generation specs. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for large workbooks or rich documents instead of reading cells in batches.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.` : ''}`;
+  const write = tools.find(
+    (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === WRITE_FILE_TOOL_NAME,
+  );
+  const guidance = [
+    'Write, generate or edit files only when the user explicitly asks to save, export, download, create or edit a file. Otherwise provide the requested answer, draft or example in chat. Confirm new files from successful results and their artifacts. Use the saved name, never invent an absolute path or link.',
+  ];
+  if (edit)
+    guidance.push(
+      `For existing text, call \`${edit.providerName}\` with its \`file_entry_id\`. Group related replacements in one atomic \`edits\` array.`,
+    );
+  if (write)
+    guidance.push(
+      `For append or overwrite, supply the last read version and revision to \`${write.providerName}\`. Preserve the workspace directory when reusing the saved filename. Without a workspace only this turn's root drafts allow append, and overwrite is unavailable.`,
+    );
+  if (edit || write)
+    guidance.push(
+      'A successful draft_updated result confirms an in-place save without another artifact. Continue from the returned fileEntryId and revision. Re-read on conflict. Never repeat a write just because its confirmation or a later check is missing.',
+    );
+  if (officeTools.length)
+    guidance.push(
+      `Use Office tools for Office packages. Follow tool schemas and version 1 generation specs. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for large workbooks or rich documents instead of reading cells in batches.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.`,
+    );
+  return `## Managed Files\n\n${guidance.join(' ')}`;
 }

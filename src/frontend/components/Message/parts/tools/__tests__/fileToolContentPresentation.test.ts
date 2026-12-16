@@ -37,6 +37,18 @@ test('uses authoritative final input instead of a stale live preview', () => {
   });
 });
 
+test('uses the confirmed filename and type once a note is saved', () => {
+  expect(
+    getFileToolContent(
+      tool({
+        state: 'output-available',
+        input: { filename: 'meeting notes', content: 'Minutes' },
+        output: { status: 'created', filename: 'meeting notes.txt' },
+      }),
+    ),
+  ).toMatchObject({ name: 'meeting notes.txt', text: 'Minutes', isCode: false });
+});
+
 test('shows replacement text, not the old text or serialized edit arguments', () => {
   expect(
     getFileToolContent(
@@ -47,6 +59,25 @@ test('shows replacement text, not the old text or serialized edit arguments', ()
       }),
     ),
   ).toMatchObject({ text: 'after' });
+});
+
+test.each([
+  { old_string: 'drop', new_string: '' },
+  { edits: [{ old_string: 'before', new_string: 'after' }] },
+])('shows the stored excerpt for a deletion or batch only after a successful edit', (input) => {
+  const output = { filename: 'notes.md', snippet: 'context\nafter', snippetStartLine: 9 };
+  const edit = { toolName: 'edit_file', state: 'output-available' as const, input };
+  expect(
+    getFileToolContent(tool({ ...edit, output: { ...output, status: 'edited' } })),
+  ).toMatchObject({
+    name: 'notes.md',
+    text: output.snippet,
+    isCode: false,
+    excerptStartLine: 9,
+  });
+  expect(
+    getFileToolContent(tool({ ...edit, output: { ...output, status: 'error' } })),
+  ).toBeUndefined();
 });
 
 test('retains the visible partial content after an interrupted call', () => {

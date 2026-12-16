@@ -27,7 +27,7 @@ import {
   SafeNameSchema,
   TimestampSchema,
 } from '@/shared/data/types/file';
-import type { FilePlacement } from '@/shared/data/types/fileLibrary';
+import type { FilePlacement, FileVersionGuard } from '@/shared/data/types/fileLibrary';
 
 import { readDocumentUriText } from './documentText';
 import { editFileImage } from './editFileImage';
@@ -291,11 +291,9 @@ export const fileContent = {
    * a draft; the caller (the edit tool) proves that through its turn ledger.
    */
   rewriteTextEntry: (
-    input: {
+    input: FileVersionGuard & {
       data: string;
       id: FileEntryId;
-      workspaceFolderId?: string | null;
-      baseUpdatedAt?: number;
       aiOperation?: AiContentOperation;
       onPreparedText?: (text: string) => void;
     },

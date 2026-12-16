@@ -3528,17 +3528,18 @@ describe('durable tool diagnostics', () => {
     try {
       const signal = new AbortController().signal;
       const tool = await state.execution()!.resolveTool(turn.identity, write.ref, signal);
-      const run = (toolCallId: string, filename: string, base_file_entry_id: string) =>
+      const run = (toolCallId: string, filename: string, base_file_entry_id?: string) =>
         tool.execute({
           toolCallId,
           signal,
           turnId: turn.identity.turnId,
-          input: { filename, base_file_entry_id },
+          input: base_file_entry_id ? { filename, base_file_entry_id } : { filename },
         });
-      const first = run('first', 'sub/../Notes.txt', 'old');
+      // New notes acquire .txt, but an existing extensionless file stays distinct.
+      const first = run('first', 'sub/../Notes');
       const samePath = run('path', './notes.txt', 'next');
       const sameEntry = run('entry', 'other.txt', 'next');
-      await run('independent', 'independent.txt', 'other');
+      await run('independent', 'notes', 'other');
       const structural = await state.execution()!.resolveTool(turn.identity, move.ref, signal);
       const barrier = structural.execute({
         toolCallId: 'move',
