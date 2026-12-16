@@ -18,6 +18,8 @@ export type { BlurBackdropProps, BlurBackdropTint } from './blur-backdrop';
 export { EdgeScrim } from './edge-scrim';
 export type { EdgeScrimDirection, EdgeScrimProps } from './edge-scrim';
 export { isLiquidGlassAvailable, supportsLiquidGlass } from './glass-capability';
+export { type GlassCapabilities, useGlassCapabilities } from './use-glass-capabilities';
+export { useLiveReducedTransparency } from '../transparency-preferences';
 export { EdgeGuard } from './edge-guard';
 export { getSidebarSurface } from './sidebar-surface';
 export { TranscriptEdges } from './transcript-edges';

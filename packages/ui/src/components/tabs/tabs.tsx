@@ -39,7 +39,9 @@ function SegmentedTabs<TValue extends string>({
   const [hugSegments, setHugSegments] = useState<Record<string, Segment>>({});
   const reducedMotion = useLiveReducedMotion();
   const hasPositionedRef = useRef(false);
+  const previousSegmentRef = useRef<Segment | undefined>(undefined);
   const translateX = useSharedValue(TRACK_INSET);
+  const scaleX = useSharedValue(1);
   const selectedIndex = Math.max(
     0,
     items.findIndex((item) => item.value === value),
@@ -54,17 +56,28 @@ function SegmentedTabs<TValue extends string>({
       return;
     }
 
-    if (reducedMotion || !hasPositionedRef.current) {
+    const previousSegment = previousSegmentRef.current;
+    previousSegmentRef.current = segment;
+
+    if (reducedMotion || !hasPositionedRef.current || !previousSegment || segment.width <= 0) {
       hasPositionedRef.current = true;
       translateX.set(indicatorX);
+      scaleX.set(1);
       return;
     }
 
+    // Seed visual bounds from the previous pill using compositor-only `translateX` + `scaleX`
+    // so changing widths never mutate layout properties inside `useAnimatedStyle`.
+    const startScaleX = previousSegment.width / segment.width;
+    const startTranslateX = previousSegment.x + (previousSegment.width - segment.width) / 2;
+    translateX.set(startTranslateX);
+    scaleX.set(startScaleX);
     translateX.set(withSpring(indicatorX, TAB_SLIDE_SPRING));
-  }, [indicatorX, reducedMotion, segment, translateX]);
+    scaleX.set(withSpring(1, TAB_SLIDE_SPRING));
+  }, [indicatorX, reducedMotion, scaleX, segment, translateX]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.get() }],
+    transform: [{ translateX: translateX.get() }, { scaleX: scaleX.get() }],
   }));
 
   return (

@@ -203,4 +203,51 @@ describe('Tabs', () => {
       'Disabled',
     ]);
   });
+
+  test('springs both translateX and scaleX across unequal hug segments without layout animation', () => {
+    act(() => {
+      renderer = create(
+        <Tabs
+          accessibilityLabel="Hug sections"
+          items={items}
+          layout="hug"
+          onValueChange={jest.fn()}
+          testID="hug-tabs"
+          value="models"
+        />,
+      );
+    });
+
+    act(() => {
+      renderer!.root
+        .findByProps({ testID: 'tab-models' })
+        .props.onLayout({ nativeEvent: { layout: { width: 72, x: 4 } } });
+      renderer!.root
+        .findByProps({ testID: 'tab-providers' })
+        .props.onLayout({ nativeEvent: { layout: { width: 116, x: 76 } } });
+    });
+    expect(withSpring).not.toHaveBeenCalled();
+
+    act(() => {
+      renderer!.update(
+        <Tabs
+          accessibilityLabel="Hug sections"
+          items={items}
+          layout="hug"
+          onValueChange={jest.fn()}
+          testID="hug-tabs"
+          value="providers"
+        />,
+      );
+    });
+
+    expect(withSpring).toHaveBeenCalledWith(76, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
+    expect(withSpring).toHaveBeenCalledWith(1, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
+  });
 });

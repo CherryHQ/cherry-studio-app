@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
@@ -9,6 +9,7 @@ import {
 import { SurfaceFrame } from '../surface-frame.android';
 
 let mockSupportsAndroidGpuMaterial = true;
+let mockReduceTransparency = false;
 
 jest.mock('../../../../../../../modules/liquid-material', () => {
   const React = jest.requireActual('react');
@@ -36,6 +37,15 @@ jest.mock('uniwind', () => ({
 
 describe('SurfaceFrame.android', () => {
   let renderer: ReactTestRenderer | undefined;
+
+  beforeEach(() => {
+    mockReduceTransparency = false;
+    (
+      AccessibilityInfo as typeof AccessibilityInfo & {
+        isReduceTransparencyEnabled?: () => Promise<boolean>;
+      }
+    ).isReduceTransparencyEnabled = jest.fn(async () => mockReduceTransparency);
+  });
 
   afterEach(() => {
     act(() => renderer?.unmount());
@@ -150,5 +160,30 @@ describe('SurfaceFrame.android', () => {
       top: 0,
     });
     expect(frameChildren[1]?.props.testID).toBe('surface-content');
+  });
+
+  it('falls back to a crisp opaque View inside a backdrop scope when Reduce Transparency is enabled', async () => {
+    mockReduceTransparency = true;
+
+    await act(async () => {
+      renderer = create(
+        <LiquidBackdropScope backdropId="chat-scope">
+          <SurfaceFrame
+            className="bg-popover rounded-4xl"
+            cornerRadius={32}
+            fallbackOverlayClassName="dark:bg-secondary"
+            testID="surface-frame"
+          >
+            <View testID="surface-content" />
+          </SurfaceFrame>
+        </LiquidBackdropScope>,
+      );
+    });
+
+    expect(renderer!.root.findAllByType('LiquidGlassSurfaceView' as never)).toHaveLength(0);
+    const frame = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'surface-frame',
+    );
+    expect(frame.props.className).toBe('bg-popover rounded-4xl');
   });
 });

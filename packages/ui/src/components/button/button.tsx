@@ -33,6 +33,7 @@ import {
   type ButtonTouchTarget,
   resolveButtonHitSlop,
 } from './button-hit-slop';
+import { ButtonStatus } from './button-status';
 import { useTactilePress } from './use-tactile-press';
 
 export type ButtonVariant = 'default' | 'destructive' | 'ghost' | 'link' | 'secondary';
@@ -380,4 +381,5 @@ ButtonRoot.displayName = 'Button';
 
 export const Button = Object.assign(ButtonRoot, {
   Label: ButtonLabel,
+  Status: ButtonStatus,
 });

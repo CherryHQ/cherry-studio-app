@@ -23,6 +23,26 @@ const mockWithSpring = jest.fn(
 );
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/check', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+  return (props: object) =>
+    React.createElement(NativeView, { ...props, testID: 'slide-check-icon' });
+});
+jest.mock('@cherrystudio/app-icons/icons/circle-alert', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+  return (props: object) =>
+    React.createElement(NativeView, { ...props, testID: 'slide-alert-icon' });
+});
+jest.mock('../../loading/spinner', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+  return {
+    Spinner: (props: object) =>
+      React.createElement(NativeView, { ...props, testID: 'slide-spinner' }),
+  };
+});
 jest.mock('../../../haptics', () => ({ haptics: { medium: () => mockMedium() } }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock('react-native-gesture-handler', () => ({
@@ -248,5 +268,57 @@ describe('SlideToConfirm', () => {
     await renderSlider();
     expect(track().props.onPress).toBeUndefined();
     expect(pan().enabled).toBe(true);
+  });
+
+  it('renders async feedback states without active drag thumb', async () => {
+    await act(async () => {
+      renderer = create(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Confirm"
+          errorLabel="Try again"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          state="pending"
+          successLabel="Done"
+        />,
+      );
+    });
+
+    expect(pan().enabled).toBe(false);
+    expect(renderer!.root.findByType(Text).props.children).toBe('Applying...');
+    expect(renderer!.root.findByProps({ testID: 'slide-spinner' })).toBeDefined();
+
+    await act(async () => {
+      renderer!.update(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Confirm"
+          errorLabel="Try again"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          state="success"
+          successLabel="Done"
+        />,
+      );
+    });
+    expect(renderer!.root.findByType(Text).props.children).toBe('Done');
+    expect(renderer!.root.findByProps({ testID: 'slide-check-icon' })).toBeDefined();
+
+    await act(async () => {
+      renderer!.update(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Confirm"
+          errorLabel="Try again"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          state="error"
+          successLabel="Done"
+        />,
+      );
+    });
+    expect(renderer!.root.findByType(Text).props.children).toBe('Try again');
+    expect(renderer!.root.findByProps({ testID: 'slide-alert-icon' })).toBeDefined();
   });
 });

@@ -1,3 +1,13 @@
+export { Accordion } from './accordion';
+export type {
+  AccordionContentProps,
+  AccordionItemProps,
+  AccordionMultipleProps,
+  AccordionProps,
+  AccordionSingleProps,
+  AccordionTriggerProps,
+  AccordionVariant,
+} from './accordion';
 export { Alert, useAlert } from './alert';
 export type {
   AlertConfirmOptions,
@@ -47,8 +57,19 @@ export type {
   ButtonProps,
   ButtonShape,
   ButtonSize,
+  ButtonStatusLabels,
+  ButtonStatusProps,
+  ButtonStatusValue,
   ButtonVariant,
 } from './button';
+export { ButtonGroup } from './button-group';
+export type {
+  ButtonGroupItemProps,
+  ButtonGroupProps,
+  ButtonGroupSeparatorProps,
+  ButtonGroupShape,
+  ButtonGroupSize,
+} from './button-group';
 export { PageAction } from './button/page-action';
 export type { PageActionProps } from './button/page-action';
 export { CardStack } from './card-stack';
@@ -305,7 +326,7 @@ export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid/short
 export { Skeleton } from './skeleton';
 export type { SkeletonAnimation, SkeletonAnimationContextValue, SkeletonProps } from './skeleton';
 export { SlideToConfirm } from './slide-to-confirm';
-export type { SlideToConfirmProps } from './slide-to-confirm';
+export type { SlideToConfirmProps, SlideToConfirmState } from './slide-to-confirm';
 export { Stepper } from './slider/stepper';
 export type { StepperProps } from './slider/stepper';
 export { Slider } from './slider';
