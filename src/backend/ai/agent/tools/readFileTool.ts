@@ -101,6 +101,10 @@ export const readFileInputSchema = z.strictObject({
     ),
 });
 
+export const readFileByIdSchema = readFileInputSchema
+  .omit({ path: true })
+  .required({ file_entry_id: true });
+
 export type ReadFileFiles = {
   readImage?: ManagedFileResolver['readImage'];
   readImageText: ManagedFileResolver['readImageText'];
@@ -313,7 +317,7 @@ export function createReadFileTool(
     providerName: READ_FILE_TOOL_NAME,
     displayName: 'Read file',
     description: `Read a Cherry-managed file referenced in this conversation. Use file_entry_id from an attachment or an earlier file tool result. ${buildFileReadInstructions(readContent.documentParserMode, acceptsImages, readContent.ocrEngine)}`,
-    inputSchema: toRuntimeInputSchema(readFileInputSchema),
+    inputSchema: toRuntimeInputSchema(access?.folderId ? readFileInputSchema : readFileByIdSchema),
     executionSettingsKey: readContent.executionSettingsKey,
     approval: 'auto',
     async execute({ input, signal, toolCallId }): Promise<RuntimeToolResult> {
