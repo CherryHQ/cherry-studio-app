@@ -125,13 +125,14 @@ export function MoreScreen() {
   );
 
   return (
-    <View className="bg-background flex-1">
+    <>
       <RouteHeader rightActions={rightActions} title={t('common.more')} />
       <ScrollInteractionBoundary>
         {(scrollHandlers) => (
           <ScrollView
             {...scrollHandlers}
             alwaysBounceVertical={false}
+            className="flex-1 bg-background"
             contentContainerStyle={{
               paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + dockClearance + 24,
               paddingLeft: insets.left + 16,
@@ -189,6 +190,6 @@ export function MoreScreen() {
           </ScrollView>
         )}
       </ScrollInteractionBoundary>
-    </View>
+    </>
   );
 }
