@@ -105,21 +105,80 @@ describe('Composer expansion', () => {
     expect(expansion.state).toEqual({ isExpanded: false, isPresented: false });
   });
 
-  it('uses live keyboard geometry only while this composer owns keyboard tracking', () => {
+  it('computes fixed expanded height below topInset and GPU slide offsets across progress', () => {
+    act(() => {
+      renderer.unmount();
+      renderer = create(
+        <ComposerExpansion topInset={100}>
+          <Probe />
+        </ComposerExpansion>,
+      );
+    });
+
     act(() => {
       renderer.root.findByType(View).props.onLayout({ nativeEvent: { layout: { height: 844 } } });
-      expansion.meta.compactDockHeight.set(150);
-      expansion.actions.expand();
+      expansion.meta.compactDockHeight.set(180);
+      expansion.meta.extraBottomOffset.set(30);
     });
-    expect(expansion.meta.extraHeight.get()).toBe(638);
+    expect(expansion.meta.extraHeight.get()).toBe(0);
+    expect(expansion.meta.sheetOffset.get()).toBe(0);
 
+    act(() => expansion.actions.expand());
+    // availableHeight = 844 - (100 + 12) = 732; compactDockHeight = 180 (includes 30pt extraBottomOffset).
+    // extraHeight stays fixed at 732 - 180 = 552 regardless of progress.
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+    // When mock progress jumps immediately to 1, sheetOffset settles at 0.
+    expect(expansion.meta.sheetOffset.get()).toBe(0);
+
+    // Mid-flight at progress = 0: sheetOffset aligns expanded sheet top with compact top.
+    expansion.meta.progress.set(0);
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.sheetOffset.get()).toBe(552);
+
+    // Mid-flight at progress = 0.5: sheetOffset interpolates linearly without changing extraHeight.
+    expansion.meta.progress.set(0.5);
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+    expect(expansion.meta.sheetOffset.get()).toBe(276);
+
+    // Live keyboard geometry reduces availableHeight only while this composer owns tracking.
+    expansion.meta.progress.set(1);
     mockKeyboardHeight = -300;
     mockKeyboardProgress = 1;
     expansion.meta.keyboardTrackingEnabled.set(true);
-    expect(expansion.meta.extraHeight.get()).toBe(364);
+    // stickyTranslation = (-300 + 26) + min(30, 274) = -244 -> availableHeight = 732 - 244 = 488 -> extra = 308.
+    expect(expansion.meta.extraHeight.get()).toBe(308);
 
     expansion.meta.keyboardTrackingEnabled.set(false);
-    expect(expansion.meta.extraHeight.get()).toBe(638);
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+  });
+
+  it('tracks accessories reservation and resizeContent without mutating compactDockHeight', () => {
+    act(() => {
+      renderer.root.findByType(View).props.onLayout({ nativeEvent: { layout: { height: 844 } } });
+      expansion.meta.compactDockHeight.set(150);
+      expansion.meta.hasAccessoriesRow.set(true);
+      expansion.meta.accessoriesCompactHeight.set(0);
+      expansion.meta.accessoriesLiveHeight.set(0);
+      expansion.actions.expand();
+    });
+    // availableHeight = 844 - (44 + 12) = 788; accessoriesDelta = 40 - 0 = 40 -> 788 - 150 - 40 = 598.
+    expect(expansion.meta.extraHeight.get()).toBe(598);
+    expect(expansion.meta.compactDockHeight.get()).toBe(150);
+
+    // At progress = 0, accessoryLift lifts the field by 40pt so it starts at the compact text top.
+    expansion.meta.progress.set(0);
+    expect(expansion.meta.accessoryLift.get()).toBe(-40);
+
+    // Adding an attachment row (60pt) while expanded grows expanded content and shrinks extraHeight
+    // without touching compactDockHeight.
+    expansion.meta.accessoriesLiveHeight.set(60);
+    expect(expansion.meta.extraHeight.get()).toBe(578);
+    expect(expansion.meta.compactDockHeight.get()).toBe(150);
+
+    // resizeContent adjusts expanded height without mutating compactDockHeight.
+    act(() => expansion.actions.resizeContent(24));
+    expect(expansion.meta.extraHeight.get()).toBe(554);
+    expect(expansion.meta.compactDockHeight.get()).toBe(150);
   });
 
   it('lets Back hide the keyboard before collapsing the editing surface', () => {

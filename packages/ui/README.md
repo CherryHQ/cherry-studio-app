@@ -1334,13 +1334,15 @@ const dock = useComposerDockLayout();
 ```
 
 For a screen that supports manual large-editor presentation, wrap its content and header in
-`Composer.Expansion` and use `Composer.Dock layoutMode="expandable"`. Its flow placeholder reserves
+`Composer.Expansion` (supplying `topInset` when a persistent top header stays visible) and use
+`Composer.Dock layoutMode="expandable"`. Its flow placeholder reserves
 only compact input space; expansion stays in the same native subtree above the transcript.
 Chat uses `layoutMode="expandable-overlay"` instead: there is no flow placeholder, and
 `useComposerExpansion().meta.contentInset` publishes the dock's measured height for the keyboard
 list's `contentInsetEndAdjustment`. Keyboard motion and editor growth then share one inset owner
 without resizing the list viewport or rerendering the screen for every height sample. The inset
-stays fixed through manual expansion and clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
+and `dockLift` stay fixed through manual expansion so background content does not shift, and the
+inset clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
 a short fade below the compact input. The dock omits that floor on native glass and
 hides it during expansion. Omit `surface` when the host already supplies the backdrop.
 `useComposerExpansion()` exposes separate state/actions/meta for the header and feature controls,
@@ -1348,8 +1350,10 @@ returning `null` outside that screen-local boundary. The dock follows live keybo
 or only while an optional `keyboardTracking` shared value is true. The dock reads it on the UI
 thread, so focus can lift the dock on the keyboard's first frame instead of after a React commit.
 Pass the translated `collapseLabel` for its backdrop.
-The expanded dock removes its horizontal gutter and fills through the bottom safe area, keeping
-the footer and controls inside one opaque surface with only the top corners rounded.
+The expanded dock adopts its final full-width opaque layout in one commit below `topInset + 12` and
+animates smoothly with GPU `translateY` and `opacity` (`easing.sheet`, 250ms), keeping the footer
+and controls anchored inside one opaque surface with only the top corners rounded and avoiding
+per-frame layout reflow.
 `Composer.Editor` owns the shared compact-to-editing frame, keeping primary actions in one resting
 row and moving the caller-composed toolbar below the full-width field during editing. Its `active`
 state is caller-owned; an optional action-sized `compactAccessory` previews an attachment without

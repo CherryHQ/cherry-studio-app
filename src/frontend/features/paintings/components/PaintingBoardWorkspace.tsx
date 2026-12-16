@@ -9,12 +9,20 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
+import {
+  ContentStack,
+  Inline,
+  StateRegion,
+  toolbarMetrics,
+  useHeaderInset,
+} from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useHeaderHeight } from 'expo-router/react-navigation';
+import { type PropsWithChildren, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   feedbackFailureContext,
@@ -100,6 +108,21 @@ type Focus = { imageIndex: number; nodeId: string };
  * overview shows every generation and how they connect, and the composer
  * stays mounted across both so a draft survives moving around the board.
  */
+function StackHeaderPaintingBoardExpansion({ children }: PropsWithChildren) {
+  const headerHeight = useHeaderHeight();
+  const { top } = useSafeAreaInsets();
+  const topInset = useHeaderInset(headerHeight, 'overlay') || top + toolbarMetrics.rowHeight;
+  return <Composer.Expansion topInset={topInset}>{children}</Composer.Expansion>;
+}
+
+function PaintingBoardExpansion({ children }: PropsWithChildren) {
+  const isInPane = usePaneChrome() !== null;
+  if (isInPane) {
+    return <Composer.Expansion topInset={toolbarMetrics.rowHeight}>{children}</Composer.Expansion>;
+  }
+  return <StackHeaderPaintingBoardExpansion>{children}</StackHeaderPaintingBoardExpansion>;
+}
+
 export function PaintingBoardWorkspace({
   boardId,
   initialFocus,
@@ -113,7 +136,7 @@ export function PaintingBoardWorkspace({
 }) {
   return (
     <ComposerSessionProvider retainEditing>
-      <Composer.Expansion>
+      <PaintingBoardExpansion>
         {/* The board attaches the focused image itself; a sent image never lingers. */}
         <PaintingInputProvider adoptSubmittedReference={false}>
           <PaintingBoardContent
@@ -123,7 +146,7 @@ export function PaintingBoardWorkspace({
             onReceipt={onReceipt}
           />
         </PaintingInputProvider>
-      </Composer.Expansion>
+      </PaintingBoardExpansion>
     </ComposerSessionProvider>
   );
 }
@@ -715,7 +738,7 @@ function PaintingBoardContent({
   return (
     <>
       <MediaWorkspace immersive={isImmersiveFocus}>
-        {showBoardChrome && !isSelectingImages && !isImmersiveFocus ? (
+        {!isSelectingImages && !isImmersiveFocus ? (
           mode === 'overview' ? (
             <PaintingOverviewChrome
               nodeCount={board.graph.nodes.length}
@@ -759,9 +782,7 @@ function PaintingBoardContent({
           )
         ) : null}
         {/* iOS toolbar composition forces the native header visible while mounted. */}
-        <Stack.Screen
-          options={{ headerShown: isSelectingImages || (showBoardChrome && !isImmersiveFocus) }}
-        />
+        <Stack.Screen options={{ headerShown: isSelectingImages || !isImmersiveFocus }} />
         {isSelectingImages ? (
           <PaintingImageSelection
             fileIds={imageIds}
@@ -776,7 +797,7 @@ function PaintingBoardContent({
         <MediaWorkspace.Canvas blocked={isEditorPresented || isSelectingImages}>
           {canvas}
         </MediaWorkspace.Canvas>
-        {showBoardChrome && !isSelectingImages && isImmersiveFocus ? (
+        {!isSelectingImages && isImmersiveFocus ? (
           <PaintingFocusChrome
             boardTitle={boardTitle}
             groupFileEntryIds={focusedNode?.painting?.files.output}
@@ -828,7 +849,12 @@ function PaintingBoardContent({
         <MediaWorkspace.Dock
           hidden={isSelectingImages}
           renderDock={(onHeightChange) => (
-            <ComposerDock layoutMode="expandable" onHeightChange={onHeightChange}>
+            <ComposerDock
+              layoutMode="expandable"
+              onHeightChange={(height) => {
+                if (!isEditorPresented) onHeightChange(height);
+              }}
+            >
               <PaintingWorkspaceInput
                 headerBanner={
                   editingRetryTarget ? (

@@ -36,13 +36,18 @@ import {
   surfacePaddingHorizontal,
   surfacePaddingTop,
 } from '../utils/composer-layout';
-import { ComposerExpansionMeasure, useComposerExpansion } from './composer-expansion';
+import { composerExpansionAccessorySlot, useComposerExpansion } from './composer-expansion';
 
 const restingInputHeight = composerActionSize;
 const fieldContentStyle = { minHeight: restingInputHeight };
-const restingActionSlotWidth = restingInputHeight + 8;
+const restingActionSlotWidth = composerExpansionAccessorySlot;
 const activeToolbarGap = 10;
 const fieldActionInsetStyle = { paddingRight: restingActionSlotWidth };
+const expandedAccessoriesRowStyle = {
+  minHeight: composerExpansionAccessorySlot,
+  paddingRight: composerExpansionAccessorySlot,
+} as const;
+const expandedFooterMaskStyle = { height: 1200, top: -activeToolbarGap } as const;
 // Shorter than the keyboard on purpose: the editor finishes its shape early in the keyboard's
 // travel, so the transcript reads one motion with a small early growth instead of two
 // overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
@@ -80,6 +85,13 @@ type EditorContextValue = {
 
 const EditorContext = createContext<EditorContextValue | null>(null);
 
+function ComposerExpansionSpacer({ extraHeight }: { extraHeight: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => ({
+    height: extraHeight.get(),
+  }));
+  return <Animated.View pointerEvents="none" style={style} testID="composer-expansion-spacer" />;
+}
+
 /**
  * The compact-to-editing layout shared by input contexts. The caller supplies
  * its native field and composes the toolbar as children.
@@ -112,15 +124,15 @@ export function ComposerEditor({
   const expansion = useComposerExpansion();
   const composerFocus = use(ComposerFocusContext);
   const focusOwnerRef = useRef({});
-  const isExpanded = expansion?.state.isExpanded ?? false;
-  const isInputActive = active || isExpanded;
+  const isPresented = expansion?.state.isPresented ?? false;
+  const isInputActive = active || isPresented;
   const lastMeasuredHeight = useRef(restingInputHeight);
   const editorTopRef = useRef(surfacePaddingTop);
   const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
-    () => isExpanded || (typeof activation === 'boolean' ? activation : activation.get()),
+    () => isPresented || (typeof activation === 'boolean' ? activation : activation.get()),
   );
   const activeProgress = useDerivedValue<number>(() =>
     withTiming(editingTarget.get() ? 1 : 0, activeTransitionMotion),
@@ -131,18 +143,15 @@ export function ComposerEditor({
     (morphing) => editorMorphing?.set(morphing),
   );
   const expansionHeight = expansion?.meta.extraHeight;
-  const fieldFrameHeight = useDerivedValue(
-    () => naturalFieldHeight.get() + (expansionHeight?.get() ?? 0),
-  );
   const collapseEditor = expansion?.actions.collapse;
   const canExpand = expansion !== null;
   const hasCompactAccessory = compactAccessory != null;
   const context = useMemo(
     () => ({
-      state: { active: isInputActive, isExpanded, canExpand },
+      state: { active: isInputActive, isExpanded: isPresented, canExpand },
       meta: { progress: activeProgress },
     }),
-    [activeProgress, canExpand, isExpanded, isInputActive],
+    [activeProgress, canExpand, isInputActive, isPresented],
   );
 
   useEffect(() => () => collapseEditor?.(), [collapseEditor]);
@@ -150,7 +159,7 @@ export function ComposerEditor({
 
   const publishFieldFocusRect = useCallback(() => {
     if (!composerFocus) return;
-    const fieldHeight = isExpanded
+    const fieldHeight = isPresented
       ? Math.max(
           restingInputHeight,
           editorHeightRef.current - (restingInputHeight + activeToolbarGap),
@@ -166,7 +175,7 @@ export function ComposerEditor({
         restingTrailingActionCount,
       ),
     );
-  }, [composerFocus, hasCompactAccessory, isExpanded, isInputActive, restingTrailingActionCount]);
+  }, [composerFocus, hasCompactAccessory, isInputActive, isPresented, restingTrailingActionCount]);
 
   useLayoutEffect(() => {
     publishFieldFocusRect();
@@ -192,15 +201,27 @@ export function ComposerEditor({
   );
 
   const morphFrameStyle = useAnimatedStyle(() => ({
-    height: fieldFrameHeight.get() + activeProgress.get() * (restingInputHeight + activeToolbarGap),
+    height:
+      naturalFieldHeight.get() + activeProgress.get() * (restingInputHeight + activeToolbarGap),
   }));
   const fieldFrameStyle = useAnimatedStyle(() => ({
-    height: fieldFrameHeight.get(),
+    bottom: activeProgress.get() * (restingInputHeight + activeToolbarGap),
     // A width change rewraps the native field. Commit its target width once and clip the morph.
     left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
     right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
   }));
   const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
+  const accessoryLift = expansion?.meta.accessoryLift;
+  const sheetOffset = expansion?.meta.sheetOffset;
+  const fieldLiftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: accessoryLift?.get() ?? 0 }],
+  }));
+  const toolbarRowStyle = useAnimatedStyle(() => {
+    const offset = -(sheetOffset?.get() ?? 0);
+    return {
+      transform: [{ translateY: offset === 0 ? 0 : offset }],
+    };
+  });
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const nextHeight = Math.max(
@@ -209,40 +230,42 @@ export function ComposerEditor({
       );
       const previousHeight = lastMeasuredHeight.current;
       if (previousHeight === nextHeight) return;
-      if (expansion?.state.isPresented) {
-        expansion.actions.resizeContent(nextHeight - previousHeight);
-      }
       lastMeasuredHeight.current = nextHeight;
       naturalFieldHeight.set(nextHeight);
       publishFieldFocusRect();
     },
-    [expansion, naturalFieldHeight, publishFieldFocusRect],
+    [naturalFieldHeight, publishFieldFocusRect],
   );
 
   return (
     <EditorContext value={context}>
-      <Animated.View
-        className="relative overflow-hidden"
+      <View
+        collapsable={false}
+        className={isPresented ? 'relative' : 'relative overflow-hidden'}
         onLayout={composerFocus ? handleEditorLayout : undefined}
         pointerEvents="box-none"
-        style={morphFrameStyle}
       >
+        <Animated.View pointerEvents="none" style={morphFrameStyle} />
         <Animated.View
-          className="absolute top-0 overflow-hidden"
+          collapsable={false}
+          className={isPresented ? 'absolute top-0' : 'absolute top-0 overflow-hidden'}
           pointerEvents="box-none"
           style={fieldFrameStyle}
         >
           <Animated.View
             className={
-              isExpanded ? 'absolute inset-0' : 'absolute top-0 right-0 left-0 justify-center'
+              isPresented ? 'absolute inset-0' : 'absolute top-0 right-0 left-0 justify-center'
             }
-            onLayout={isExpanded ? undefined : handleFieldLayout}
+            onLayout={isPresented ? undefined : handleFieldLayout}
             pointerEvents="box-none"
-            style={fieldContentStyle}
+            style={[fieldContentStyle, fieldLiftStyle]}
           >
             {field}
           </Animated.View>
         </Animated.View>
+        {isPresented && expansionHeight ? (
+          <ComposerExpansionSpacer extraHeight={expansionHeight} />
+        ) : null}
         {hasCompactAccessory ? (
           <Animated.View
             accessibilityElementsHidden={isInputActive}
@@ -254,7 +277,7 @@ export function ComposerEditor({
             {compactAccessory}
           </Animated.View>
         ) : null}
-        {expansion && isInputActive && !isExpanded ? (
+        {expansion && isInputActive && !isPresented ? (
           <Pressable
             accessibilityLabel={expandLabel}
             accessibilityRole="button"
@@ -267,13 +290,21 @@ export function ComposerEditor({
             <Maximize2Icon className="size-4 text-muted-foreground" />
           </Pressable>
         ) : null}
-        <View
+        <Animated.View
           className="absolute right-0 bottom-0 left-0 flex-row items-center gap-2"
           pointerEvents="box-none"
+          style={isPresented ? toolbarRowStyle : undefined}
         >
+          {isPresented ? (
+            <View
+              className="absolute -right-4 -left-4 bg-popover"
+              pointerEvents="none"
+              style={expandedFooterMaskStyle}
+            />
+          ) : null}
           {children}
-        </View>
-      </Animated.View>
+        </Animated.View>
+      </View>
     </EditorContext>
   );
 }
@@ -342,38 +373,66 @@ export function ComposerEditorAccessories({
 }: PropsWithChildren<{ collapseLabel: string; testID?: string }>) {
   const expansion = useComposerExpansion();
   const isExpanded = expansion?.state.isExpanded ?? false;
+  const isPresented = expansion?.state.isPresented ?? false;
+  const isPresentedRef = useRef(isPresented);
   const progress = expansion?.meta.progress;
-  const rowStyle = useAnimatedStyle(() => ({
-    minHeight: restingActionSlotWidth * (progress?.get() ?? 0),
-    paddingRight: restingActionSlotWidth * (progress?.get() ?? 0),
-  }));
+  const hasAccessoriesRow = expansion?.meta.hasAccessoriesRow;
+  const accessoriesCompactHeight = expansion?.meta.accessoriesCompactHeight;
+  const accessoriesLiveHeight = expansion?.meta.accessoriesLiveHeight;
+
+  useLayoutEffect(() => {
+    isPresentedRef.current = isPresented;
+    if (!isPresented && accessoriesCompactHeight && accessoriesLiveHeight) {
+      accessoriesCompactHeight.set(accessoriesLiveHeight.get());
+    }
+  }, [accessoriesCompactHeight, accessoriesLiveHeight, isPresented]);
+
+  useLayoutEffect(() => {
+    if (!hasAccessoriesRow) return;
+    hasAccessoriesRow.set(true);
+    return () => {
+      hasAccessoriesRow.set(false);
+      accessoriesCompactHeight?.set(0);
+      accessoriesLiveHeight?.set(0);
+    };
+  }, [accessoriesCompactHeight, accessoriesLiveHeight, hasAccessoriesRow]);
+
+  const handleContentLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const measuredHeight = Math.ceil(event.nativeEvent.layout.height);
+      accessoriesLiveHeight?.set(measuredHeight);
+      if (!isPresentedRef.current) {
+        accessoriesCompactHeight?.set(measuredHeight);
+      }
+    },
+    [accessoriesCompactHeight, accessoriesLiveHeight],
+  );
+
   const actionStyle = useAnimatedStyle(() => ({ opacity: progress?.get() ?? 0 }));
   return (
-    <ComposerExpansionMeasure>
-      <Animated.View className="relative" style={rowStyle}>
-        {children}
-        {expansion ? (
-          <Animated.View
-            accessibilityElementsHidden={!isExpanded}
-            className="absolute top-0 right-0 size-8"
-            importantForAccessibility={isExpanded ? 'auto' : 'no-hide-descendants'}
-            pointerEvents={isExpanded ? 'auto' : 'none'}
-            style={actionStyle}
+    <View className="relative" style={isPresented ? expandedAccessoriesRowStyle : undefined}>
+      <View onLayout={expansion ? handleContentLayout : undefined}>{children}</View>
+      {expansion ? (
+        <Animated.View
+          accessibilityElementsHidden={!isExpanded}
+          className="absolute top-0 right-0 size-8"
+          importantForAccessibility={isExpanded ? 'auto' : 'no-hide-descendants'}
+          pointerEvents={isExpanded ? 'auto' : 'none'}
+          style={actionStyle}
+        >
+          <Pressable
+            accessibilityLabel={collapseLabel}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isExpanded }}
+            className="flex-1 items-center justify-center"
+            hitSlop={6}
+            onPress={expansion.actions.collapse}
+            testID={testID}
           >
-            <Pressable
-              accessibilityLabel={collapseLabel}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: isExpanded }}
-              className="flex-1 items-center justify-center"
-              hitSlop={6}
-              onPress={expansion.actions.collapse}
-              testID={testID}
-            >
-              <Minimize2Icon className="size-5 text-muted-foreground" />
-            </Pressable>
-          </Animated.View>
-        ) : null}
-      </Animated.View>
-    </ComposerExpansionMeasure>
+            <Minimize2Icon className="size-5 text-muted-foreground" />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+    </View>
   );
 }

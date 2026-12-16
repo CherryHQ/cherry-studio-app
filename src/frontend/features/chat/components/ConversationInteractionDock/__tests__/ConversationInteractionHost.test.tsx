@@ -936,6 +936,35 @@ it('keeps composer mounted and syncs expanded dock height to transcript clearanc
   expect(composerMountCount).toBe(1);
 });
 
+it('ignores expanded composer height samples and keeps compactDockHeight unchanged across composer collapse', async () => {
+  const test = fixture();
+  test.update({ ...test.snapshot, interactions: [] });
+  const onHeightChange = jest.fn();
+
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(84));
+  mockComposerExpansion.meta.compactDockHeight.set(84);
+  expect(onHeightChange).toHaveBeenLastCalledWith(84);
+
+  // Composer opens full-screen expansion and reports an expanded dock height (620).
+  mockComposerExpansion.state = { isExpanded: true, isPresented: true };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(620));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).not.toHaveBeenCalledWith(620);
+
+  // Mid-collapse (isExpanded=false, isPresented=true) and settled collapse keep compact height 84.
+  mockComposerExpansion.state = { isExpanded: false, isPresented: true };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(620));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).not.toHaveBeenCalledWith(620);
+
+  mockComposerExpansion.state = { isExpanded: false, isPresented: false };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+});
+
 it('unblocks the local composer when approval is collapsed and blocks it again on expand', async () => {
   const test = fixture();
   await renderHost(test);
