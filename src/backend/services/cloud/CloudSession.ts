@@ -128,7 +128,8 @@ export class CloudSession {
           this.tokens = undefined;
           return this.enterOrRefresh();
         });
-      this.trackEntry(promise, false);
+      await this.trackEntry(promise, false);
+      return;
     }
     await this.ensureTokens();
   }

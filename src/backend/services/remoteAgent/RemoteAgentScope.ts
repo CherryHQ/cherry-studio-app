@@ -410,7 +410,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     observation: Observation,
     outcome?: 'completed' | 'failed' | 'cancelled',
   ): void {
-    if (outcome) observation.reply?.finish(outcome);
+    if (outcome) void observation.reply?.finish(outcome);
     else observation.reply?.retire();
     observation.reply = undefined;
     observation.backgroundInteractionKey = undefined;
@@ -459,7 +459,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     const uploads = this.actions.cancelUpload(id);
     if (!uploads) return;
     if (active?.id === id) active.controller.abort();
-    this.track(
+    void this.track(
       Promise.allSettled(
         uploads.map((entry) =>
           this.request(

@@ -7,11 +7,8 @@ const nativeDebugId = '1a4cb2bb-ae99-4af1-ac49-4af95c4b62ae';
 function loadIntegration(os: 'android' | 'ios') {
   let processEvent: ((event: Event) => Event) | undefined;
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the isolated registry's Platform
     jest.replaceProperty(require('react-native').Platform, 'OS', os);
-    const sentryDebugMeta: typeof import('../sentryDebugMeta') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- reload per platform
-      require('../sentryDebugMeta');
+    const sentryDebugMeta: typeof import('../sentryDebugMeta') = require('../sentryDebugMeta');
     processEvent = sentryDebugMeta.debugMetaIntegration().processEvent;
   });
   return processEvent!;

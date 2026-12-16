@@ -76,7 +76,7 @@ function List<T, A extends Target>({
       return;
     }
     const frame = requestAnimationFrame(() => {
-      listRef.current?.scrollToIndex({
+      void listRef.current?.scrollToIndex({
         animated: false,
         index: selectedIndex,
         viewPosition: 0.35,
