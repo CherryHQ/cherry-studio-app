@@ -42,6 +42,7 @@ jest.mock('react-native-reanimated', () => {
       View: ({ children, ...props }: { children?: ReactNode }) =>
         React.createElement(NativeView, props, children),
     },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue,
@@ -232,7 +233,9 @@ describe('Accordion', () => {
     expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
     expect(renderer!.root.findByProps({ testID: 'stateful-label' }).props.children).toBe('mount:1');
     expect(mountCount).toBe(1);
-    const itemA = renderer!.root.findByProps({ testID: 'item-a' });
+    const itemA = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'item-a',
+    );
     expect(itemA.findAll((node) => node.props.tone === 'chrome')).toHaveLength(0);
     expect(itemA.props.className).toContain('bg-card');
     expect(itemA.props.className).toContain('rounded-2xl');

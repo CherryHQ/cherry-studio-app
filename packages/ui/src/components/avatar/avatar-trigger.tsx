@@ -142,19 +142,19 @@ function Row({
 
 function CapsuleSegment({
   accessibilityLabel,
+  buttonTestID,
   children,
   className,
   disabled,
   onPress,
   shrink = false,
-  testID,
 }: PropsWithChildren<{
   accessibilityLabel: string;
+  buttonTestID?: string;
   className: string;
   disabled: boolean;
   onPress: () => void;
   shrink?: boolean;
-  testID?: string;
 }>) {
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     disabled,
@@ -171,7 +171,7 @@ function CapsuleSegment({
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       style={shrink ? { flexShrink: 1 } : undefined}
-      testID={testID}
+      testID={buttonTestID}
     >
       <Animated.View
         className={cn(
@@ -215,10 +215,10 @@ function Capsule({
         <View className="min-h-11 android:min-h-12 flex-row items-center">
           <CapsuleSegment
             accessibilityLabel={accessibilityLabel}
+            buttonTestID={testID}
             className="pr-1.5 pl-1"
             disabled={disabled}
             onPress={onPress}
-            testID={testID}
           >
             {children}
           </CapsuleSegment>
@@ -230,11 +230,11 @@ function Capsule({
           />
           <CapsuleSegment
             accessibilityLabel={actionAccessibilityLabel}
+            buttonTestID={actionTestID}
             className="shrink flex-row gap-1.5 pr-3.5 pl-2.5"
             disabled={actionDisabled}
             onPress={onActionPress}
             shrink
-            testID={actionTestID}
           >
             {action}
           </CapsuleSegment>

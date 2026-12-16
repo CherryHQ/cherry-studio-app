@@ -160,6 +160,7 @@ jest.mock('react-native-reanimated', () => {
       View: ({ children, ...props }: { children?: ReactNode }) =>
         React.createElement(NativeView, props, children),
     },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useReducedMotion: () => false,
