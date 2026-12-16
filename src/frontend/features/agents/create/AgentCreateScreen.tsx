@@ -307,6 +307,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
               name={draft.name}
               size={avatarSize}
               uri={draft.avatarUri}
+              variant="detail"
             />
           )}
           savingDone={progress.savingDone}
@@ -396,6 +397,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
               name={createdSummary.name}
               size={avatarSize}
               uri={createdSummary.avatarUri}
+              variant="detail"
             />
           )}
           rows={summaryRows}
@@ -440,6 +442,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
             name={draft.name}
             size={avatarSize}
             uri={draft.avatarUri}
+            variant="detail"
           />
         )}
         selectedModelIcon={

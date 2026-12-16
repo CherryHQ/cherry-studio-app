@@ -13,6 +13,7 @@ export const mainHeaderScreenOptions = routeOptions.hidden;
 
 export function MainHeaderView({
   agent,
+  agentActivity,
   onAgentPress,
   onAgentSwitch,
   onNewChat,
@@ -51,7 +52,15 @@ export function MainHeaderView({
       selectionLabel={
         selection ? t('common.selection.count', { count: selection.selectedCount }) : undefined
       }
-      identity={agent ? <MainHeaderAgentLabel agent={agent} onPress={onAgentPress} /> : null}
+      center={
+        agent ? (
+          <MainHeaderAgentLabel
+            agent={agent}
+            agentActivity={agentActivity}
+            onPress={onAgentPress}
+          />
+        ) : null
+      }
       accessory={onAgentSwitch ? <MainHeaderAgentSwitch onPress={onAgentSwitch} /> : null}
     />
   );

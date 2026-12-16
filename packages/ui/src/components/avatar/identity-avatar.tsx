@@ -5,6 +5,7 @@ import { Avatar } from './components/avatar';
 
 export type IdentityAvatarProps = {
   accessibilityLabel: string;
+  bare?: boolean;
   size?: number;
   testID?: string;
   source?: AvatarImageProps['source'];
@@ -17,6 +18,7 @@ export type IdentityAvatarProps = {
 
 export function IdentityAvatar({
   accessibilityLabel,
+  bare = false,
   source,
   emoji,
   fallbackContent,
@@ -27,7 +29,7 @@ export function IdentityAvatar({
   cachePolicy = 'memory-disk',
 }: IdentityAvatarProps) {
   return (
-    <Avatar accessibilityLabel={accessibilityLabel} size={size} testID={testID}>
+    <Avatar accessibilityLabel={accessibilityLabel} bare={bare} size={size} testID={testID}>
       {source ? (
         <Avatar.Image
           accessibilityIgnoresInvertColors

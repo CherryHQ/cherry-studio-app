@@ -1,3 +1,4 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
 import {
   ConversationFrame,
@@ -8,6 +9,10 @@ import { type ComponentType, type PropsWithChildren, type RefObject, useRef } fr
 import type { ViewInstance } from 'react-native';
 
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import {
+  ChatMirrorActivityScope,
+  useChatMirrorActivity,
+} from '@/frontend/hooks/useChatMirrorActivity';
 
 import { ChatShareSelectionScope, useChatShareHeaderSelection } from '../share/chatShareSelection';
 
@@ -19,13 +24,15 @@ export function ChatScreenFrame({
 }: ChatScreenFrameProps) {
   return (
     <ChatShareSelectionScope>
-      <Composer.Expansion>
-        <FullScreenLayerProvider>
-          <ChatScreenContent header={Header} headerPlacement={headerPlacement} surface={surface}>
-            {children}
-          </ChatScreenContent>
-        </FullScreenLayerProvider>
-      </Composer.Expansion>
+      <ChatMirrorActivityScope>
+        <Composer.Expansion>
+          <FullScreenLayerProvider>
+            <ChatScreenContent header={Header} headerPlacement={headerPlacement} surface={surface}>
+              {children}
+            </ChatScreenContent>
+          </FullScreenLayerProvider>
+        </Composer.Expansion>
+      </ChatMirrorActivityScope>
     </ChatShareSelectionScope>
   );
 }
@@ -72,6 +79,7 @@ function ChatScreenDockGuard({ hidden }: { hidden: boolean }) {
 }
 
 type ChatHeaderProps = {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
@@ -82,5 +90,6 @@ function ChatHeader({
   ...props
 }: ChatHeaderProps & { header: ComponentType<ChatHeaderProps> }) {
   const selection = useChatShareHeaderSelection();
-  return <Header {...props} selection={selection} />;
+  const agentActivity = useChatMirrorActivity();
+  return <Header {...props} agentActivity={agentActivity} selection={selection} />;
 }
