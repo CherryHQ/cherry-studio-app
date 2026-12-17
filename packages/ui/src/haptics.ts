@@ -1,21 +1,20 @@
 import { Platform } from 'react-native';
 
-import { createHapticsController } from './haptics/controller';
-import { emitHapticPrimitive } from './haptics/driver';
-import { resolveHardwareTier } from './haptics/hardware-tier';
+import { emitHapticPrimitive, resolveHardwareTier } from './haptics/platform';
 import type {
   HapticIntent,
   HapticsHardwareTier,
   HapticTriggerOptions,
   PressHapticIntent,
-} from './haptics/types';
+} from './haptics/policy';
+import { createHapticsController } from './haptics/scheduler';
 
 export type { HapticIntent, HapticsHardwareTier, HapticTriggerOptions, PressHapticIntent };
 
 const defaultController = createHapticsController({
   emit: emitHapticPrimitive,
   hasNativeNotificationPatterns: () => Platform.OS === 'ios',
-  resolveTier: () => resolveHardwareTier(),
+  resolveTier: resolveHardwareTier,
 });
 
 /**

@@ -1,7 +1,44 @@
 import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
 
-import type { HapticPrimitive } from './types';
+import { getNativeHapticsMotorTier } from '../../../../modules/system-integration/haptics';
+import type { HapticPrimitive, HapticsHardwareTier } from './policy';
+
+let cachedAndroidTier: HapticsHardwareTier | undefined;
+
+/**
+ * Resolves the active device's haptic motor tier:
+ * - iOS -> `'linear'` (Taptic Engine on all supported iOS versions)
+ * - Android -> native capability probe via `SystemIntegration`, degrading conservatively to
+ *   `'rotor'` when an older development client lacks `getHapticsMotorCapability`
+ * - Web / non-mobile -> `'none'`
+ */
+export function resolveHardwareTier(): HapticsHardwareTier {
+  if (Platform.OS === 'ios') {
+    return 'linear';
+  }
+  if (Platform.OS !== 'android') {
+    return 'none';
+  }
+  if (cachedAndroidTier !== undefined) {
+    return cachedAndroidTier;
+  }
+
+  let probed: HapticsHardwareTier | null = null;
+  try {
+    probed = getNativeHapticsMotorTier();
+  } catch {
+    probed = null;
+  }
+
+  cachedAndroidTier =
+    probed === 'linear' || probed === 'rotor' || probed === 'none' ? probed : 'rotor';
+  return cachedAndroidTier;
+}
+
+export function resetHardwareTierCache(): void {
+  cachedAndroidTier = undefined;
+}
 
 function readAndroidApiLevel(): number {
   if (typeof Platform.Version === 'number') {

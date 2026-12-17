@@ -8,7 +8,7 @@ import {
   setHapticsEnabled,
   triggerHaptic,
 } from '../haptics';
-import { resetHardwareTierCache } from '../haptics/hardware-tier';
+import { resetHardwareTierCache } from '../haptics/platform';
 
 const mockSelectionAsync = jest.fn(async () => undefined);
 const mockImpactAsync = jest.fn(async (_style?: unknown) => undefined);

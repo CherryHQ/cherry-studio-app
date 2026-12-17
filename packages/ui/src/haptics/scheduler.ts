@@ -1,15 +1,33 @@
-import type {
-  HapticCooldownBucket,
-  HapticPlan,
-  HapticPrimitive,
-  HapticsSchedulerClock,
-  HapticsTimerHandle,
-} from './types';
+import {
+  type HapticCooldownBucket,
+  type HapticIntent,
+  type HapticPlan,
+  type HapticPrimitive,
+  type HapticsHardwareTier,
+  type HapticTriggerOptions,
+  resolveHapticPlan,
+} from './policy';
+
+export type HapticsTimerHandle = ReturnType<typeof setTimeout>;
+
+export type HapticsSchedulerClock = {
+  readonly now: () => number;
+  readonly setTimeout: (callback: () => void, delayMs: number) => HapticsTimerHandle;
+  readonly clearTimeout: (handle: HapticsTimerHandle) => void;
+};
 
 export type HapticScheduler = {
   schedule: (plan: HapticPlan) => boolean;
   cancel: () => void;
-  reset: () => void;
+  hasPendingBeats: () => boolean;
+};
+
+export type HapticsController = {
+  trigger: (intent: HapticIntent, options?: HapticTriggerOptions) => void;
+  cancel: () => void;
+  setEnabled: (enabled: boolean) => void;
+  isEnabled: () => boolean;
+  getHardwareTier: () => HapticsHardwareTier;
   hasPendingBeats: () => boolean;
 };
 
@@ -39,14 +57,6 @@ export function createHapticScheduler(options: {
       clock.clearTimeout(handle);
     }
     pendingTimers.clear();
-  };
-
-  const reset = () => {
-    cancel();
-    delete lastFiredAt.tick;
-    delete lastFiredAt.tap;
-    delete lastFiredAt.complete;
-    delete lastFiredAt.alert;
   };
 
   const schedule = (plan: HapticPlan): boolean => {
@@ -92,7 +102,51 @@ export function createHapticScheduler(options: {
   return {
     cancel,
     hasPendingBeats: () => pendingTimers.size > 0,
-    reset,
     schedule,
+  };
+}
+
+/**
+ * Platform-independent controller uniting user toggle state, hardware tier resolution,
+ * intent policy lookup, and cancellable rhythm scheduling.
+ */
+export function createHapticsController(options: {
+  emit: (primitive: HapticPrimitive) => void;
+  resolveTier: () => HapticsHardwareTier;
+  hasNativeNotificationPatterns: () => boolean;
+  clock?: HapticsSchedulerClock;
+}): HapticsController {
+  const { clock, emit, hasNativeNotificationPatterns, resolveTier } = options;
+  let enabled = true;
+
+  const scheduler = createHapticScheduler({
+    canEmit: () => enabled,
+    clock,
+    emit,
+  });
+
+  return {
+    cancel: scheduler.cancel,
+    getHardwareTier: resolveTier,
+    hasPendingBeats: scheduler.hasPendingBeats,
+    isEnabled: () => enabled,
+    setEnabled: (next: boolean) => {
+      enabled = next;
+      if (!next) {
+        scheduler.cancel();
+      }
+    },
+    trigger: (intent: HapticIntent, triggerOptions?: HapticTriggerOptions) => {
+      if (!enabled) {
+        return;
+      }
+      const plan = resolveHapticPlan(intent, resolveTier(), {
+        continuous: triggerOptions?.continuous,
+        hasNativeNotificationPatterns: hasNativeNotificationPatterns(),
+      });
+      if (plan) {
+        scheduler.schedule(plan);
+      }
+    },
   };
 }

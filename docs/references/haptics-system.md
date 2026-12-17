@@ -17,11 +17,9 @@ flowchart LR
 
   subgraph UI["CherryUI Package (packages/ui/src/)"]
     Entry["haptics.ts\n(@cherrystudio/ui/haptics)"]
-    Ctrl["haptics/controller.ts\n(Pure TS)"]
-    Policy["haptics/policy.ts\n(Pure TS)"]
-    Sched["haptics/scheduler.ts\n(Pure TS)"]
-    Tier["haptics/hardware-tier.ts"]
-    Driver["haptics/driver.ts\n(expo-haptics)"]
+    Policy["haptics/policy.ts\n(Pure TS types & matrix)"]
+    Sched["haptics/scheduler.ts\n(Pure TS scheduler & controller)"]
+    Platform["haptics/platform.ts\n(Tier probe & expo-haptics driver)"]
     Controls["UI Primitives\nSwitch / Section.SwitchItem /\nSlider / BottomSheet"]
   end
 
@@ -35,19 +33,17 @@ flowchart LR
   Obs -->|"setHapticsEnabled() / cancelHaptics()"| Entry
   Moments --> Entry
   Controls --> Entry
-  Entry --> Ctrl
-  Ctrl --> Policy
-  Ctrl --> Sched
-  Ctrl --> Tier
-  Sched --> Driver
-  Tier --> ProbeJS
+  Entry --> Sched
+  Sched --> Policy
+  Sched --> Platform
+  Platform --> ProbeJS
   ProbeJS -. "optional native call" .-> ProbeKt
 ```
 
 ### Hard Boundary Invariants
 
 1. **Zero `packages/ui -> src/` dependency inversion.** `packages/ui/src/haptics.ts` and all files under `packages/ui/src/haptics/` never import app stores, preference hooks, or i18n. The app layer pushes state downward via `setHapticsEnabled(enabled)` and `cancelHaptics()`.
-2. **Pure-TS policy & scheduler core.** `packages/ui/src/haptics/types.ts`, `policy.ts`, `scheduler.ts`, and `controller.ts` import zero React, React Native, or Expo modules and are unit-tested deterministically with injected clocks and timers.
+2. **Pure-TS policy & scheduler core.** `packages/ui/src/haptics/policy.ts` and `packages/ui/src/haptics/scheduler.ts` import zero React, React Native, or Expo modules and are unit-tested deterministically with injected clocks and timers.
 3. **100% backward compatibility.** Existing callers of `haptics.selection()`, `haptics.light()`, `haptics.medium()`, `haptics.success()`, `haptics.warning()`, `haptics.error()`, `haptics.trigger(...)`, `triggerHaptic(...)`, `PressHapticIntent`, and `HapticIntent` keep exact signatures and iOS mappings.
 4. **No direct `expo-haptics` in app code.** Oxlint (`no-restricted-imports` + `cherry-haptics/no-press-in-trigger`) continues to route all product haptics through `@cherrystudio/ui/haptics` and blocks triggers inside `onPressIn`.
 5. **No `packages/universal` edits.** Tactile execution is strictly a mobile UI/platform concern.
@@ -83,7 +79,7 @@ flowchart LR
 1. Looks up `requireOptionalNativeModule<SystemIntegrationNativeModule>('SystemIntegration')` inside `try / catch`.
 2. Calls `native?.getHapticsMotorCapability?.()` using optional chaining.
 3. Validates the return value is strictly `'linear' | 'rotor' | 'none'`; otherwise returns `null`.
-4. `packages/ui/src/haptics/hardware-tier.ts` maps `null` on Android conservatively to `'rotor'`, guaranteeing that OTA updates running on older native development clients never throw and never buzz muddily on budget ERM motors.
+4. `packages/ui/src/haptics/platform.ts` maps `null` on Android conservatively to `'rotor'`, guaranteeing that OTA updates running on older native development clients never throw and never buzz muddily on budget ERM motors.
 
 ## Complete Semantic Intent x Motor Tier Matrix
 
@@ -104,7 +100,7 @@ flowchart LR
 | `warning` | Soft limit / caution outcome | 1 beat: `NotificationFeedbackType.Warning` | 1 beat: `Reject` (API 30+) | 1 beat: `Reject` (API 30+) | `null` | `alert`: `0ms` / `200ms` | Yes |
 | `error` | Confirmed operation or execution failure | 1 beat: `NotificationFeedbackType.Error` (native iOS multi-pulse error) | **3 beats (triple short pulse):** `0ms Virtual_Key`, `55ms Virtual_Key`, `110ms Reject` (API 30+) / `Context_Click` | **Collapsed to 1 beat:** `Reject` (API 30+) | `null` | `alert`: `0ms` / `200ms` | Yes |
 
-### Android API-Level Primitive Mapping (`packages/ui/src/haptics/driver.ts`)
+### Android API-Level Primitive Mapping (`packages/ui/src/haptics/platform.ts`)
 
 | `HapticPrimitive` | iOS (`expo-haptics`) | Android API >= 34 | Android API 30–33 | Android API < 30 |
 | --- | --- | --- | --- | --- |
@@ -175,12 +171,9 @@ Owned by `createHapticScheduler` in `packages/ui/src/haptics/scheduler.ts`:
 - `modules/system-integration/index.ts`
 - `modules/system-integration/README.md`
 - `modules/system-integration/__tests__/hapticsCapability.test.ts`
-- `packages/ui/src/haptics/types.ts`
 - `packages/ui/src/haptics/policy.ts`
 - `packages/ui/src/haptics/scheduler.ts`
-- `packages/ui/src/haptics/controller.ts`
-- `packages/ui/src/haptics/hardware-tier.ts`
-- `packages/ui/src/haptics/driver.ts`
+- `packages/ui/src/haptics/platform.ts`
 - `packages/ui/src/haptics.ts`
 - `packages/ui/src/haptics/__tests__/haptics-engine.test.ts`
 - `packages/ui/src/__tests__/haptics.test.ts`

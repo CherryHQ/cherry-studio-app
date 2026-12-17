@@ -1,13 +1,15 @@
-import { createHapticsController } from '../controller';
-import { resolveHapticPlan } from '../policy';
-import { createHapticScheduler } from '../scheduler';
-import type {
-  HapticIntent,
-  HapticPrimitive,
-  HapticsHardwareTier,
-  HapticsSchedulerClock,
-  HapticsTimerHandle,
-} from '../types';
+import {
+  type HapticIntent,
+  type HapticPrimitive,
+  type HapticsHardwareTier,
+  resolveHapticPlan,
+} from '../policy';
+import {
+  createHapticsController,
+  createHapticScheduler,
+  type HapticsSchedulerClock,
+  type HapticsTimerHandle,
+} from '../scheduler';
 
 type ScheduledTimer = {
   readonly id: number;

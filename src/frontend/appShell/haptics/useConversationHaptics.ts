@@ -24,6 +24,17 @@ function isWaitingState(state: ExecutionState | undefined): boolean {
   return state === 'awaiting-approval' || state === 'awaiting-input';
 }
 
+function didTransitionFromActive(
+  executions: ConversationSnapshot['executions'],
+  previousStates: ReadonlyMap<string, ExecutionState>,
+  target: 'completed' | 'cancelled',
+): boolean {
+  return executions.some((run) => {
+    const prior = previousStates.get(run.id);
+    return run.state === target && prior !== undefined && ACTIVE_EXECUTION_STATES.has(prior);
+  });
+}
+
 function captureBaseline(
   scope: string,
   executions: ConversationSnapshot['executions'],
@@ -81,20 +92,12 @@ export function useConversationHaptics(scope: string, snapshot: ConversationSnap
       return;
     }
 
-    const hasNewCompletion = executions.some((run) => {
-      const prior = last.executionStates.get(run.id);
-      return run.state === 'completed' && prior !== undefined && ACTIVE_EXECUTION_STATES.has(prior);
-    });
-    if (hasNewCompletion) {
+    if (didTransitionFromActive(executions, last.executionStates, 'completed')) {
       haptics.complete();
       return;
     }
 
-    const hasNewCancellation = executions.some((run) => {
-      const prior = last.executionStates.get(run.id);
-      return run.state === 'cancelled' && prior !== undefined && ACTIVE_EXECUTION_STATES.has(prior);
-    });
-    if (hasNewCancellation) {
+    if (didTransitionFromActive(executions, last.executionStates, 'cancelled')) {
       cancelHaptics();
     }
   }, [executions, freshness.state, interactions, isFocused, scope]);
