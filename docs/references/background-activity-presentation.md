@@ -30,7 +30,7 @@ manager checks native identity before updates and retirement: a card removed by 
 system stays dismissed for that round. Removal does not cancel execution. ActivityKit remains a
 presentation mechanism, not an execution guarantee.
 
-On iOS, **Settings → Notifications → Cherry progress cards** controls Cherry's fallback Live
+On iOS, **Settings → Notifications → Dynamic Island & Live Activities** controls Cherry's fallback Live
 Activities on the Dynamic Island and Lock Screen. A new system long-task request reserves the
 matching task destination before presentation starts. While admission is pending, Cherry waits.
 On admission, iOS supplies progress and cancellation and Cherry retires its fallback cards across
@@ -223,7 +223,7 @@ revocation from system-UI cancellation. The
 Agent Host suspends without aborting unfinished turns and resumes them on foreground return;
 explicit in-app stop remains terminal. Jobs retain their interruption policy. Questions and
 approvals retain the conversation lease until settlement. Restored or automatically retried work
-uses the existing finite UIKit allowance and consented audio fallback. The Cherry progress cards
+uses the existing finite UIKit allowance and consented audio fallback. The Dynamic Island & Live Activities
 preference independently governs fallback presentation.
 
 Real speech/capture takes priority over the loop; capture still stops on background entry. Finite
