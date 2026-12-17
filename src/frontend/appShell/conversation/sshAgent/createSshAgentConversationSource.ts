@@ -146,7 +146,7 @@ export function createSshAgentConversationSource(
           execute: async () => {
             if (disposed) return { state: 'rejected', failure: { code: 'retired', retry: 'none' } };
             try {
-              await module.stopSession(profileId, address.sessionId, true);
+              await module.deleteSession(profileId, address.sessionId);
               return { state: 'applied', value: undefined };
             } catch {
               return {

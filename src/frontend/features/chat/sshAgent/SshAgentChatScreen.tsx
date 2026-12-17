@@ -111,7 +111,7 @@ export function SshAgentChatScreen() {
   const { composerHeight, composerDockProps, keyboardOffset, contentBottomInset } =
     useConversationLayout({ dockClearance: navDockClearance, surface: 'conversation' });
 
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsPhase, setDetailsPhase] = useState<'closed' | 'open' | 'closing'>('closed');
   const [startingSession, setStartingSession] = useState(false);
 
   const profile = target.profileId
@@ -165,6 +165,13 @@ export function SshAgentChatScreen() {
 
   const handleStartNewSession = useCallback(async () => {
     if (!target.profileId || startingSession) return;
+    if (resolvedEngineId === 'acp') {
+      router.push({
+        pathname: '/ssh/[profileId]',
+        params: { profileId: target.profileId },
+      });
+      return;
+    }
     setStartingSession(true);
     try {
       const created = await module.startSession({
@@ -188,6 +195,7 @@ export function SshAgentChatScreen() {
     openSshAgent,
     profile,
     resolvedEngineId,
+    router,
     setStartingSession,
     startingSession,
     state,
@@ -208,7 +216,7 @@ export function SshAgentChatScreen() {
         conversation && state
           ? () => {
               Keyboard.dismiss();
-              setDetailsOpen(true);
+              setDetailsPhase('open');
             }
           : target.profileId
             ? () =>
@@ -223,7 +231,7 @@ export function SshAgentChatScreen() {
       displayName,
       handleStartNewSession,
       router,
-      setDetailsOpen,
+      setDetailsPhase,
       state,
       target.profileId,
     ],
@@ -359,7 +367,7 @@ export function SshAgentChatScreen() {
                   module={module}
                   onOpenSettings={() => {
                     Keyboard.dismiss();
-                    setDetailsOpen(true);
+                    setDetailsPhase('open');
                   }}
                   state={state}
                 />
@@ -368,11 +376,13 @@ export function SshAgentChatScreen() {
           </ComposerSessionProvider>
         </ChatShareSelectionProvider>
 
-        {detailsOpen ? (
+        {detailsPhase !== 'closed' ? (
           <SshAgentSessionSheet
             conversation={conversation}
             engineDisplayName={engineDisplayName}
-            onClose={() => setDetailsOpen(false)}
+            open={detailsPhase === 'open'}
+            onClose={() => setDetailsPhase('closing')}
+            onClosed={() => setDetailsPhase('closed')}
             onStopSession={() => module.stopSession(state.profileId, state.sessionId, true)}
             state={state}
           />

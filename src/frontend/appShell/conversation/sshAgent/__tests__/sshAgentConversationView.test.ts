@@ -45,6 +45,7 @@ describe('createSshAgentConversationProjector', () => {
           parts: [
             { id: 'm1:r', type: 'reasoning', text: 'Check tests first', state: 'done' },
             { id: 'm1:t1', type: 'tool', toolId: 'bash_1' },
+            { id: 'm1:missing', type: 'tool', toolId: 'missing_tool_id' },
             { id: 'm1:t2', type: 'tool', toolId: 'edit_1' },
             { id: 'm1:txt', type: 'text', text: 'Updated index.ts.', state: 'done' },
           ],
@@ -90,6 +91,7 @@ describe('createSshAgentConversationProjector', () => {
     expect(projected.actions).toEqual({});
 
     const parts = projected.display.data.parts ?? [];
+    expect(projected.display.data.partKeys).toHaveLength(parts.length);
     expect(parts[0]).toEqual({ type: 'reasoning', text: 'Check tests first', state: 'done' });
     expect(parts[1]).toMatchObject({
       type: 'dynamic-tool',

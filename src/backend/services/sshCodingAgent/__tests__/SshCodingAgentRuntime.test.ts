@@ -252,4 +252,58 @@ describe('SshCodingAgentRuntime', () => {
 
     handle.dispose();
   });
+
+  it('hydrates cold-opened sessions once and deletes sessions from both host state and snapshots', async () => {
+    let listCalls = 0;
+    const remoteMeta = JSON.stringify({
+      sessionId: 'ca_cold01',
+      engineId: 'codex',
+      workingDirectory: '/srv/app',
+      permissionMode: 'plan',
+      createdAt: '2026-12-17T09:00:00.000Z',
+      updatedAt: '2026-12-17T09:30:00.000Z',
+      title: 'Cold-opened Codex',
+    });
+
+    execute.mockImplementation(async (_ref, input) => {
+      if (input.command.includes('for d in "$ROOT"/*')) {
+        listCalls += 1;
+        return okResult(
+          [BRIDGE_BEGIN_MARKER, `ROW|idle|tmux|1|${remoteMeta}`, BRIDGE_END_MARKER].join('\n'),
+        );
+      }
+      if (input.command.includes('rm -rf -- "$DIR"')) {
+        return okResult([BRIDGE_BEGIN_MARKER, 'DELETED|1', BRIDGE_END_MARKER].join('\n'));
+      }
+      return okResult(
+        [
+          BRIDGE_BEGIN_MARKER,
+          'SUPERVISOR|tmux',
+          'STATUS|idle',
+          'ALIVE|0',
+          'TOTAL|1',
+          BRIDGE_END_MARKER,
+        ].join('\n'),
+      );
+    });
+
+    const handle = runtime.openConversation(profile.id, 'ca_cold01');
+    await handle.refresh();
+    expect(handle.getState().engineId).toBe('codex');
+    expect(runtime.getHostSnapshot(profile.id)?.sessions.map((s) => s.sessionId)).toEqual([
+      'ca_cold01',
+    ]);
+    expect(listCalls).toBe(1);
+
+    // Subsequent polls must not re-run host session listing.
+    await handle.refresh();
+    expect(listCalls).toBe(1);
+
+    runtime.writeDraft(`ssh-agent:${profile.id}:ca_cold01`, 'unsent draft');
+    await runtime.deleteSession(profile.id, 'ca_cold01');
+    expect(handle.getState().phase).toBe('retired');
+    expect(runtime.getHostSnapshot(profile.id)?.sessions).toEqual([]);
+    expect(runtime.readDraft(`ssh-agent:${profile.id}:ca_cold01`)).toBe('');
+    handle.dispose();
+  });
 });

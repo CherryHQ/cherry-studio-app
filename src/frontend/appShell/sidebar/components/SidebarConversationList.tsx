@@ -488,7 +488,7 @@ function SidebarAgentRowContent({
       <Inline gap="snug" size="remaining">
         <Drawer.Label>{agent.name}</Drawer.Label>
         {isCloud ? <CloudMark /> : null}
-        {isSshAgent ? <Glyph icon={TerminalIcon} size="xs" tone="muted" /> : null}
+        {isSshAgent ? <Glyph icon={TerminalIcon} size="indicator" tone="muted" /> : null}
       </Inline>
       {status ? <SidebarSessionStatus status={status} /> : null}
       {children}

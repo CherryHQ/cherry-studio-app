@@ -2,6 +2,7 @@ export {
   BRIDGE_BEGIN_MARKER,
   BRIDGE_END_MARKER,
   BRIDGE_STATE_ROOT,
+  buildBridgeDeleteSessionCommand,
   buildBridgeDispatchTurnCommand,
   buildBridgeInitSessionCommand,
   buildBridgeListSessionsCommand,

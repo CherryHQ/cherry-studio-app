@@ -586,3 +586,24 @@ export function buildBridgeStopCommand(options: { sessionId: string; force?: boo
     `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
   ].join('\n');
 }
+
+/** Terminates any running supervisor and permanently deletes the remote session state directory. */
+export function buildBridgeDeleteSessionCommand(options: { sessionId: string }): string {
+  const sessionId = validateSafeSessionId(options.sessionId);
+  const dir = sessionDirExpr(sessionId);
+  const tmuxName = tmuxSessionName(sessionId);
+
+  return [
+    'set +e',
+    `DIR=${dir}`,
+    'if [ -f "$DIR/pid" ]; then',
+    '  PID=$(cat "$DIR/pid" 2>/dev/null | head -n 1)',
+    '  if [ -n "$PID" ]; then kill -TERM "$PID" 2>/dev/null || true; fi',
+    'fi',
+    `if command -v tmux >/dev/null 2>&1; then tmux kill-session -t ${escapePosixShellArg(tmuxName)} 2>/dev/null || true; fi`,
+    'if [ -d "$DIR" ]; then rm -rf -- "$DIR"; fi',
+    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
+    'printf "DELETED|1\\n"',
+    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
+  ].join('\n');
+}

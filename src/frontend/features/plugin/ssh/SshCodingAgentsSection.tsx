@@ -258,7 +258,7 @@ export function SshCodingAgentsSection({
               trailing={
                 <Button
                   size="sm"
-                  variant={probed?.installed ? 'primary' : 'secondary'}
+                  variant={probed?.installed ? 'default' : 'secondary'}
                   disabled={!canLaunch}
                   icon={<Glyph icon={PlayIcon} size="inherit" />}
                   onPress={() => void handleStartSession(engine.id)}
@@ -278,7 +278,7 @@ export function SshCodingAgentsSection({
             <Section.Item
               key={session.sessionId}
               density="compact"
-              leading={<Glyph icon={TerminalIcon} size="sm" tone="muted" />}
+              leading={<Glyph icon={TerminalIcon} size="inline" tone="muted" />}
               label={
                 <Typography.Compact numberOfLines={1}>
                   {session.title || session.engineId}

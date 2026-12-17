@@ -268,6 +268,7 @@ export interface SshCodingAgentModule {
     signal?: AbortSignal,
   ): Promise<SshCodingAgentSessionSummary>;
   stopSession(profileId: string, sessionId: string, force?: boolean): Promise<void>;
+  deleteSession(profileId: string, sessionId: string): Promise<void>;
   openConversation(profileId: string, sessionId: string): SshCodingAgentConversation;
   getSessionStatus(profileId: string, sessionId: string): SshCodingAgentSessionStatus | undefined;
   subscribeSessionStatus(profileId: string, sessionId: string, listener: () => void): () => void;

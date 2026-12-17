@@ -1,6 +1,7 @@
 import {
   BRIDGE_BEGIN_MARKER,
   BRIDGE_END_MARKER,
+  buildBridgeDeleteSessionCommand,
   buildBridgeDispatchTurnCommand,
   buildBridgeInitSessionCommand,
   buildBridgeListSessionsCommand,
@@ -97,6 +98,21 @@ describe('bridgeSupervisor', () => {
 
       expect(stdin).toBe(hugeQuotes);
       expect(command.length).toBeLessThan(32_768);
+      expect(command).toContain(`'\\''--'\\'' "$PROMPT"`);
+    });
+
+    it('guards leading-dash prompts on positional CLI engines with an explicit "--" terminator', () => {
+      const { command, stdin } = buildBridgeDispatchTurnCommand({
+        sessionId: 'ca_dash01',
+        turnId: 'turn_dash',
+        engineId: 'opencode',
+        workingDirectory: '/workspace',
+        prompt: '- list all failing tests\n--permission auto-edit',
+        permissionMode: 'read-only',
+      });
+
+      expect(stdin).toBe('- list all failing tests\n--permission auto-edit');
+      expect(command).toContain(`'\\''--'\\'' "$PROMPT"`);
     });
 
     it('dispatches custom ACP turns with JSON-RPC NDJSON on stdin and rejects NUL bytes', () => {
@@ -257,7 +273,7 @@ describe('bridgeSupervisor', () => {
     });
   });
 
-  describe('buildBridgeStopCommand', () => {
+  describe('buildBridgeStopCommand and buildBridgeDeleteSessionCommand', () => {
     it('supports graceful interrupt and forced termination', () => {
       const graceful = buildBridgeStopCommand({ sessionId: 'ca_stop01', force: false });
       expect(graceful).toContain('kill -INT');
@@ -266,6 +282,17 @@ describe('bridgeSupervisor', () => {
       const forced = buildBridgeStopCommand({ sessionId: 'ca_stop01', force: true });
       expect(forced).toContain('kill -TERM');
       expect(forced).toContain("tmux kill-session -t 'cherry_ca_ca_stop01'");
+    });
+
+    it('stops supervisors, removes the session directory, and rejects unsafe session IDs on delete', () => {
+      const del = buildBridgeDeleteSessionCommand({ sessionId: 'ca_del01' });
+      expect(del).toContain('kill -TERM');
+      expect(del).toContain("tmux kill-session -t 'cherry_ca_ca_del01'");
+      expect(del).toContain('rm -rf -- "$DIR"');
+      expect(del).toContain('DELETED|1');
+      expect(() => buildBridgeDeleteSessionCommand({ sessionId: '../etc' })).toThrow(
+        /Invalid session ID/,
+      );
     });
   });
 });

@@ -114,6 +114,10 @@ export type NormalizedSessionEvent =
     }
   | {
       type: 'heartbeat';
+    }
+  | {
+      type: 'batch';
+      events: readonly NormalizedSessionEvent[];
     };
 
 export type NormalizedEnvelope = {
@@ -546,35 +550,39 @@ function normalizeClaudeStreamEvent(
   }
   if (type === 'assistant' && isRecord(parsed.message) && Array.isArray(parsed.message.content)) {
     const blocks = parsed.message.content;
-    const textParts: string[] = [];
-    for (const block of blocks) {
+    const events: NormalizedSessionEvent[] = [];
+    for (let index = 0; index < blocks.length; index += 1) {
+      const block = blocks[index];
       if (!isRecord(block)) continue;
-      if (block.type === 'text' && typeof block.text === 'string') {
-        textParts.push(block.text);
-      } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
-        return { seq, timestamp, event: { type: 'reasoning.delta', delta: block.thinking } };
+      if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
+        events.push({ type: 'text.delta', delta: block.text });
+      } else if (
+        block.type === 'thinking' &&
+        typeof block.thinking === 'string' &&
+        block.thinking.length > 0
+      ) {
+        events.push({ type: 'reasoning.delta', delta: block.thinking });
       } else if (block.type === 'tool_use') {
-        const id = readString(block.id) ?? `tool-${seq}`;
+        const id = readString(block.id) ?? `tool-${seq}-${index}`;
         const name = readString(block.name) ?? 'tool';
         const diff = extractFileDiffFromPayload(block.input);
-        return {
-          seq,
-          timestamp,
-          event: {
-            type: 'tool.start',
-            tool: {
-              id,
-              name,
-              state: 'input-ready',
-              ...(block.input !== undefined ? { input: block.input } : {}),
-              ...(diff ? { diff } : {}),
-            },
+        events.push({
+          type: 'tool.start',
+          tool: {
+            id,
+            name,
+            state: 'input-ready',
+            ...(block.input !== undefined ? { input: block.input } : {}),
+            ...(diff ? { diff } : {}),
           },
-        };
+        });
       }
     }
-    if (textParts.length > 0) {
-      return { seq, timestamp, event: { type: 'text.delta', delta: textParts.join('') } };
+    if (events.length === 1) {
+      return { seq, timestamp, event: events[0] };
+    }
+    if (events.length > 1) {
+      return { seq, timestamp, event: { type: 'batch', events } };
     }
   }
   if (type === 'tool_result' || (type === 'user' && isRecord(parsed.message))) {
@@ -1094,9 +1102,24 @@ export function applyNormalizedEnvelope(
   if (envelope.seq <= projection.lastSeq) return projection;
 
   const base: SessionProjection = { ...projection, lastSeq: envelope.seq };
-  const { event, timestamp, seq } = envelope;
+  return applyNormalizedEvent(base, envelope.event, envelope.timestamp, envelope.seq);
+}
 
+function applyNormalizedEvent(
+  base: SessionProjection,
+  event: NormalizedSessionEvent,
+  timestamp: string,
+  seq: number,
+): SessionProjection {
   switch (event.type) {
+    case 'batch': {
+      let current = base;
+      for (const child of event.events) {
+        current = applyNormalizedEvent(current, child, timestamp, seq);
+      }
+      return current;
+    }
+
     case 'heartbeat':
       return base;
 

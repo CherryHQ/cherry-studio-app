@@ -86,29 +86,36 @@ export function createSshAgentConversationProjector(scope: string) {
       };
     });
 
-    const parts = message.parts.flatMap((part): CherryMessagePart[] => {
+    const parts: CherryMessagePart[] = [];
+    const partKeys: string[] = [];
+    for (const part of message.parts) {
       if (part.type === 'text') {
-        return [{ type: 'text', text: part.text, state: part.state }];
+        parts.push({ type: 'text', text: part.text, state: part.state });
+        partKeys.push(keyOf(part.id));
+        continue;
       }
       if (part.type === 'reasoning') {
-        return [{ type: 'reasoning', text: part.text, state: part.state }];
+        parts.push({ type: 'reasoning', text: part.text, state: part.state });
+        partKeys.push(keyOf(part.id));
+        continue;
       }
       const tool = message.tools.find((item) => item.id === part.toolId);
-      if (!tool) return [];
+      if (!tool) continue;
       const base = {
         type: 'dynamic-tool' as const,
         toolName: tool.diff ? 'file_diff' : 'ssh_agent_tool',
         toolCallId: keyOf(tool.id),
         input: undefined,
       };
-      return [
+      parts.push(
         tool.state === 'failed'
           ? { ...base, state: 'output-error', errorText: tool.errorText ?? '' }
           : tool.state === 'completed'
             ? { ...base, state: 'output-available', output: undefined }
             : { ...base, state: 'input-available' },
-      ];
-    });
+      );
+      partKeys.push(keyOf(part.id));
+    }
 
     const result: ConversationMessage = {
       key: keyOf(message.id),
@@ -125,7 +132,7 @@ export function createSshAgentConversationProjector(scope: string) {
             : message.status === 'cancelled'
               ? 'paused'
               : message.status,
-        data: { parts, partKeys: message.parts.map((part) => keyOf(part.id)) },
+        data: { parts, partKeys },
       },
       actions: {},
       tools,

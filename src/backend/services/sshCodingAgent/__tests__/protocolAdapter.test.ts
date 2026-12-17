@@ -101,7 +101,21 @@ describe('engineCatalog mappings', () => {
       externalSessionId: 'thread_99',
     });
     expect(shellCmd).toContain("'-c' 'model_reasoning_effort=medium'");
-    expect(shellCmd.endsWith('"$PROMPT"')).toBe(true);
+    expect(shellCmd.endsWith(`'--' "$PROMPT"`)).toBe(true);
+
+    const codexDashArgv = buildEngineTurnArgv({
+      engineId: 'codex',
+      prompt: '--sandbox danger-full-access',
+      permissionMode: 'read-only',
+    });
+    expect(codexDashArgv.slice(-2)).toEqual(['--', '--sandbox danger-full-access']);
+
+    const opencodeDashArgv = buildEngineTurnArgv({
+      engineId: 'opencode',
+      prompt: '- fix bug in parser',
+      permissionMode: 'ask',
+    });
+    expect(opencodeDashArgv.slice(-2)).toEqual(['--', '- fix bug in parser']);
 
     expect(() =>
       buildEngineTurnArgv({
@@ -316,6 +330,43 @@ describe('protocolAdapter', () => {
     if (questionReq?.event.type === 'interaction.request') {
       expect(questionReq.event.interaction.kind).toBe('question');
     }
+
+    const multiBlock = normalizeEngineLine(
+      'claude-code',
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'thinking', thinking: 'Plan the edit' },
+            { type: 'text', text: 'Applying edit now.' },
+            {
+              type: 'tool_use',
+              id: 'toolu_multi',
+              name: 'Bash',
+              input: { command: 'pnpm typecheck' },
+            },
+          ],
+        },
+      }),
+      4,
+      ts,
+    );
+    expect(multiBlock?.event.type).toBe('batch');
+    let projection = createInitialSessionProjection({
+      sessionId: 'ca_multi',
+      engineId: 'claude-code',
+      workingDirectory: '/repo',
+      permissionMode: 'ask',
+    });
+    projection = applyNormalizedEnvelope(projection, multiBlock!);
+    expect(projection.messages).toHaveLength(1);
+    expect(projection.messages[0].parts.map((part) => part.type)).toEqual([
+      'reasoning',
+      'text',
+      'tool',
+    ]);
+    expect(projection.messages[0].tools).toHaveLength(1);
+    expect(projection.messages[0].tools[0].id).toBe('toolu_multi');
   });
 
   it('normalizes Codex, Gemini CLI, OpenCode, and Qwen Code streams', () => {

@@ -399,6 +399,7 @@ function buildEngineTurnParts(
         '--json',
         ...permissionFlags,
         ...effortFlags,
+        '--',
         PROMPT_SLOT_SENTINEL,
       ];
     case 'gemini-cli':
@@ -419,6 +420,7 @@ function buildEngineTurnParts(
         'json',
         ...(safeExternalSessionId ? ['--session', safeExternalSessionId] : []),
         ...permissionFlags,
+        '--',
         PROMPT_SLOT_SENTINEL,
       ];
     case 'qwen-code':

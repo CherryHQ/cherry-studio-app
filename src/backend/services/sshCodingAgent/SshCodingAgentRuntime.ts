@@ -7,8 +7,9 @@ import type {
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply/backgroundReplyTypes';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type {
-  SshCodingAgentConversation,
+import {
+  sshCodingAgentDraftKey,
+  type SshCodingAgentConversation,
   SshCodingAgentConversationState,
   SshCodingAgentEngineId,
   SshCodingAgentHostProbeReport,
@@ -34,6 +35,7 @@ import {
 } from '@/shared/data/types/ssh';
 
 import {
+  buildBridgeDeleteSessionCommand,
   buildBridgeDispatchTurnCommand,
   buildBridgeInitSessionCommand,
   buildBridgeListSessionsCommand,
@@ -104,6 +106,7 @@ type ManagedSession = {
   customAcpArgv?: readonly string[];
   projection: SessionProjection;
   phase: SshCodingAgentConversationState['phase'];
+  hydrated: boolean;
   alive: boolean;
   submitting: boolean;
   errorCode?: string;
@@ -516,6 +519,38 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     });
   };
 
+  deleteSession = async (profileId: string, sessionId: string): Promise<void> => {
+    const profile = await this.resolveVerifiedProfile(profileId);
+    const command = buildBridgeDeleteSessionCommand({ sessionId });
+    const result = await this.executeSerialized(profile, {
+      command,
+      timeout_seconds: CONTROL_TIMEOUT_SECONDS,
+    });
+    if (result.state !== 'exited' || result.error) {
+      throw new SshError(result.error ?? 'command');
+    }
+    const key = sessionKey(profileId, sessionId);
+    const managed = this.sessions.get(key);
+    if (managed) {
+      this.clearPollTimer(managed);
+      managed.backgroundTurn?.retire();
+      managed.backgroundTurn = undefined;
+      managed.alive = false;
+      managed.phase = 'retired';
+      this.emitSessionUpdate(managed);
+      this.sessions.delete(key);
+    }
+    this.sessionCustomArgv.delete(key);
+    this.drafts.delete(sshCodingAgentDraftKey(profileId, sessionId));
+    const host = this.hosts.get(profileId);
+    if (host) {
+      this.setHostSnapshot({
+        ...host,
+        sessions: host.sessions.filter((item) => item.sessionId !== sessionId),
+      });
+    }
+  };
+
   openConversation = (profileId: string, sessionId: string): SshCodingAgentConversation => {
     const key = sessionKey(profileId, sessionId);
     let managed = this.sessions.get(key);
@@ -545,6 +580,7 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
           externalSessionId: summary?.externalSessionId,
         }),
         phase: 'loading',
+        hydrated: Boolean(summary),
         alive: false,
         submitting: false,
         refCount: 0,
@@ -1008,28 +1044,40 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
       managed.profileRevision = profile.revision;
       managed.profileName = profile.name;
 
-      // Hydrate engine metadata if opened directly from a deep link before host listing.
-      if (
-        !this.hosts.get(managed.profileId)?.sessions.some((s) => s.sessionId === managed.sessionId)
-      ) {
-        const discovered = await this.fetchSessionsForProfile(profile).catch(() => []);
-        const match = discovered.find((item) => item.sessionId === managed.sessionId);
-        if (match) {
-          managed.engineId = match.engineId;
-          managed.supervisor = match.supervisor;
-          managed.workingDirectory = match.workingDirectory;
-          managed.customAcpArgv =
-            this.sessionCustomArgv.get(sessionKey(managed.profileId, managed.sessionId)) ??
-            managed.customAcpArgv;
-          managed.projection = {
-            ...managed.projection,
-            engineId: match.engineId,
-            workingDirectory: match.workingDirectory,
-            permissionMode: match.permissionMode,
-            slashCommands: getEngineDescriptor(match.engineId).capabilities.slashCommands,
-            ...(match.reasoningEffort ? { reasoningEffort: match.reasoningEffort } : {}),
-            ...(match.externalSessionId ? { externalSessionId: match.externalSessionId } : {}),
-          };
+      // Hydrate engine metadata once if opened directly from a deep link before host listing.
+      if (!managed.hydrated) {
+        const discovered = await this.fetchSessionsForProfile(profile).catch(() => null);
+        if (discovered !== null) {
+          managed.hydrated = true;
+          const existingHost = this.hosts.get(profile.id);
+          this.setHostSnapshot({
+            profileId: profile.id,
+            profileRevision: profile.revision,
+            profileName: profile.name,
+            hostLabel: formatHostLabel(profile),
+            probeState:
+              existingHost?.profileRevision === profile.revision ? existingHost.probeState : 'idle',
+            report: existingHost?.profileRevision === profile.revision ? existingHost.report : null,
+            sessions: discovered,
+          });
+          const match = discovered.find((item) => item.sessionId === managed.sessionId);
+          if (match) {
+            managed.engineId = match.engineId;
+            managed.supervisor = match.supervisor;
+            managed.workingDirectory = match.workingDirectory;
+            managed.customAcpArgv =
+              this.sessionCustomArgv.get(sessionKey(managed.profileId, managed.sessionId)) ??
+              managed.customAcpArgv;
+            managed.projection = {
+              ...managed.projection,
+              engineId: match.engineId,
+              workingDirectory: match.workingDirectory,
+              permissionMode: match.permissionMode,
+              slashCommands: getEngineDescriptor(match.engineId).capabilities.slashCommands,
+              ...(match.reasoningEffort ? { reasoningEffort: match.reasoningEffort } : {}),
+              ...(match.externalSessionId ? { externalSessionId: match.externalSessionId } : {}),
+            };
+          }
         }
       }
 

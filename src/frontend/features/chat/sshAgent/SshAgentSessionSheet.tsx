@@ -39,13 +39,17 @@ const EFFORT_LABEL_KEYS = {
 export function SshAgentSessionSheet({
   conversation,
   engineDisplayName,
+  open,
   onClose,
+  onClosed,
   onStopSession,
   state,
 }: {
   conversation: SshCodingAgentConversation;
   engineDisplayName: string;
+  open: boolean;
   onClose(): void;
+  onClosed(): void;
   onStopSession(): Promise<void>;
   state: SshCodingAgentConversationState;
 }) {
@@ -111,9 +115,9 @@ export function SshAgentSessionSheet({
 
   return (
     <BottomSheet
-      open
+      open={open}
       onClose={onClose}
-      presentation="overlay"
+      onClosed={onClosed}
       size="medium"
       title={t('sshCodingAgent.sessionDetails')}
     >
