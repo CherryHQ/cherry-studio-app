@@ -6,7 +6,6 @@ import type {
   JsonValue,
   Model,
 } from '@earendil-works/pi-ai';
-import type { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 
@@ -26,7 +25,7 @@ export function redactResponsesFileEcho(text: string): string {
 
 /** Sanitize provider diagnostics before Pi commits progress or terminal messages to its history. */
 export async function* protectPiDurableStream(
-  source: AssistantMessageEventStream,
+  source: AsyncIterable<AssistantMessageEvent>,
   model: Model<Api>,
   secrets: readonly string[],
   signal?: AbortSignal,

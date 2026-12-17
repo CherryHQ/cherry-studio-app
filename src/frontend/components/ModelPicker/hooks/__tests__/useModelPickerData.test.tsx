@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { act, create } from 'react-test-renderer';
 
-import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  CloudModelSchema,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -290,6 +296,95 @@ describe('useModelPickerData', () => {
     expect(result?.modelItems).toHaveLength(0);
     expect(result?.hasLoadedCatalog).toBe(false);
     expect(result?.isLoading).toBe(false);
+  });
+
+  test('pins Cherry Cloud Auto model first with policy description and isCloudFree badge', () => {
+    const autoPolicy = parseCloudAutoModelPolicy({
+      schema_version: 1,
+      enabled: true,
+      router_mode: 'policy',
+      scope: 'plan',
+      auto_model: {
+        id: CLOUD_AUTO_MODEL_ID,
+        display_name: '默认',
+        description: 'Smart model selection',
+        is_default: true,
+        is_free: true,
+        capabilities: ['function-call'],
+        available_features: ['agent', 'chat'],
+        context_window: 128_000,
+        max_output_tokens: 8_192,
+      },
+      default_profile: 'agent',
+      session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+      fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+      profiles: {
+        agent: {
+          candidates: [
+            {
+              model_id: 'cand-1',
+              display_name: 'Candidate 1',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: true,
+              capabilities: ['function-call'],
+              context_window: 128_000,
+              max_output_tokens: 8_192,
+            },
+          ],
+          fallback_model_ids: [],
+        },
+      },
+    });
+    mockProviders = [cloudProvider];
+    mockModels = [
+      {
+        id: `${CLOUD_PROVIDER_ID}::alpha`,
+        modelId: 'alpha',
+        providerId: CLOUD_PROVIDER_ID,
+        name: 'Alpha',
+        isEnabled: true,
+        isHidden: false,
+        supportsStreaming: true,
+        capabilities: [],
+      },
+      {
+        id: `${CLOUD_PROVIDER_ID}::${CLOUD_AUTO_MODEL_ID}`,
+        modelId: CLOUD_AUTO_MODEL_ID,
+        providerId: CLOUD_PROVIDER_ID,
+        name: '默认',
+        isEnabled: true,
+        isHidden: false,
+        supportsStreaming: true,
+        capabilities: ['function-call'],
+      },
+    ] as unknown as Model[];
+    mockCloudState = {
+      ...signedOut,
+      guestCatalog: 'ready',
+      models: [
+        CloudModelSchema.parse({
+          id: 'alpha',
+          display_name: 'Alpha',
+          requires_login: false,
+          requires_plan: false,
+          is_free: false,
+          available_features: ['chat'],
+        }),
+      ],
+      autoPolicy,
+    };
+
+    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    const cloudGroup = result?.groups.find((group) => group.provider.id === CLOUD_PROVIDER_ID);
+    expect(cloudGroup?.items.map((item) => item.model.modelId)).toEqual([
+      CLOUD_AUTO_MODEL_ID,
+      'alpha',
+    ]);
+    expect(cloudGroup?.items[0]).toMatchObject({
+      isCloudFree: true,
+      model: { description: 'Smart model selection' },
+    });
   });
 });
 

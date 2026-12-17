@@ -3,6 +3,7 @@ import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ProviderService } from '@/backend/data/services/ProviderService';
 import type { AgentInputPart, AgentMessagePart, AgentSessionView } from '@/shared/contracts/agent';
 import {
+  CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
   type CloudState,
   isCloudModelDefinitelyUnavailable,
@@ -144,12 +145,17 @@ export class AgentSessionNaming {
         { mainText: userText, role: 'user' },
         { mainText: assistantText, role: 'assistant' },
       ]);
+      const parsedModel = parseUniqueModelId(uniqueModelId);
       const { finishReason, text } = await this.dependencies.ai.generateText(
         {
-          model: parseUniqueModelId(uniqueModelId),
+          model: parsedModel,
           instructions: system,
           text: prompt,
           options: { reasoningEffort: 'none' },
+          ...(parsedModel.providerId === CLOUD_PROVIDER_ID &&
+          parsedModel.modelId === CLOUD_AUTO_MODEL_ID
+            ? { autoModelAction: 'quick_action' as const }
+            : {}),
         },
         { signal: this.dependencies.signal, onUsage: this.dependencies.onUsage },
       );
@@ -223,7 +229,11 @@ export class AgentSessionNaming {
 
       if (
         providerId === CLOUD_PROVIDER_ID &&
-        isCloudModelDefinitelyUnavailable(this.dependencies.getCloudState(), modelId, 'general')
+        isCloudModelDefinitelyUnavailable(
+          this.dependencies.getCloudState(),
+          modelId,
+          modelId === CLOUD_AUTO_MODEL_ID ? 'agent' : 'general',
+        )
       )
         continue;
       return candidate.value;

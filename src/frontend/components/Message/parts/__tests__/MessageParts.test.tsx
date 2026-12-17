@@ -597,6 +597,30 @@ describe('MessageParts', () => {
       );
     },
   );
+
+  test('shows Auto switching reason while waiting before first content and hides once content arrives', () => {
+    const switchingMessage: MessageListItem = {
+      ...makeMessage('pending'),
+      data: { parts: [] },
+      switchingModelName: 'GPT-5 Mini',
+    };
+    const renderer = render(<MessageParts message={switchingMessage} />);
+    const pending = renderer.root.findByType('Pending');
+    expect(pending.props.reason).toBe('chat.message.switchingModel');
+    expect(pending.props.accessibilityLabel).toBe('chat.message.switchingModel');
+
+    act(() => {
+      renderer.update(
+        <MessageParts
+          message={{
+            ...switchingMessage,
+            data: { parts: [{ type: 'text', text: 'Started' }] },
+          }}
+        />,
+      );
+    });
+    expect(renderer.root.findAllByType('Pending')).toHaveLength(0);
+  });
 });
 
 function makeFilePart(fileEntryId: string, filename: string, mediaType = 'text/markdown') {

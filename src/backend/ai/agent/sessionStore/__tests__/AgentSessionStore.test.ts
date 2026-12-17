@@ -4038,4 +4038,61 @@ describe('SqliteAgentSessionStore message tree', () => {
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  test('persists and clears session autoModelChoice and updates resolved model on finalizeAssistantMessage', async () => {
+    const resolvedModelId = 'mock-provider::resolved-model' as const;
+    harness.seedModel(resolvedModelId);
+
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+
+    await store.setSessionAutoModelChoice?.(sessionId, {
+      identityKey: 'account-a',
+      modelId: 'resolved-model',
+      version: 'plan/p1/4',
+    });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual({
+      identityKey: 'account-a',
+      modelId: 'resolved-model',
+      version: 'plan/p1/4',
+    });
+
+    const reserved = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId,
+      userParts: [{ id: 'input-auto', type: 'text', text: 'Auto question', state: 'done' }],
+    });
+
+    const updatedSnapshot: AgentInferenceSnapshotV1 = {
+      ...INFERENCE_SNAPSHOT,
+      model: {
+        uniqueModelId: resolvedModelId,
+        providerId: 'mock-provider',
+        modelId: 'resolved-model',
+        name: 'Resolved Model',
+      },
+    };
+    const finalized = await store.finalizeAssistantMessage({
+      assistantMessageId: reserved.assistantMessage.id,
+      turnId: reserved.turnId,
+      status: 'success',
+      parts: [{ id: 'reply-auto', type: 'text', text: 'Resolved answer', state: 'done' }],
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+      modelId: resolvedModelId,
+      inferenceSnapshot: updatedSnapshot,
+    });
+    expect(finalized.modelId).toBe(resolvedModelId);
+    expect(finalized.inferenceSnapshot).toEqual({
+      status: 'supported',
+      snapshot: updatedSnapshot,
+    });
+
+    await store.clearAutoModelChoicesForIdentity?.('account-b');
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).not.toBeNull();
+    await store.clearAutoModelChoicesForIdentity?.('account-a');
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+  });
 });

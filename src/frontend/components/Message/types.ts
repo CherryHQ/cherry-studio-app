@@ -36,6 +36,8 @@ export type MessageListItem = Readonly<{
   imageGeneration?: Readonly<{ paramValues: ParamValues }>;
   /** Model identity captured by this message's immutable inference snapshot. */
   model?: Readonly<Pick<Model, 'id' | 'modelId' | 'name' | 'providerId'>>;
+  /** Candidate model display name when Auto mode is switching before the first token. */
+  switchingModelName?: string;
   /**
    * The answers to this answer's question, oldest first and including this
    * answer, when there is more than one.

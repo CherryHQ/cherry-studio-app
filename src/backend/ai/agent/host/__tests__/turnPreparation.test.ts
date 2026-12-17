@@ -5,6 +5,12 @@ import type {
   AgentSessionView,
   AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
@@ -1807,3 +1813,145 @@ function textMessage(id: string, turnId: string): AgentMessageView {
     updatedAt: NOW,
   };
 }
+
+describe('Auto model routing', () => {
+  function autoCloudState(enabled = true, maxContext = 16_000): CloudState {
+    return {
+      phase: 'ready',
+      account: {
+        measured_at: NOW,
+        account: { id: 'u1', status: 'active' },
+        device: { id: 'd1' },
+        entitlements: [],
+        quota_pools: [],
+      },
+      plans: null,
+      isRefreshing: false,
+      models: [],
+      autoPolicy: parseCloudAutoModelPolicy({
+        schema_version: 1,
+        enabled,
+        router_mode: 'policy',
+        scope: 'plan',
+        plan_id: 'p1',
+        revision: 2,
+        auto_model: {
+          id: CLOUD_AUTO_MODEL_ID,
+          display_name: '默认',
+          description: '',
+          is_default: true,
+          is_free: false,
+          capabilities: ['function-call'],
+          available_features: ['agent'],
+          context_window: maxContext,
+          max_output_tokens: 4_096,
+        },
+        default_profile: 'agent',
+        session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+        fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+        profiles: {
+          agent: {
+            candidates: [
+              {
+                model_id: 'auto-primary',
+                display_name: 'Auto Primary',
+                endpoint_type: 'anthropic-messages',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call', 'reasoning'],
+                context_window: maxContext,
+                max_output_tokens: 4_096,
+              },
+              {
+                model_id: 'auto-backup',
+                display_name: 'Auto Backup',
+                endpoint_type: 'openai-chat-completions',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call', 'reasoning'],
+                context_window: maxContext,
+                max_output_tokens: 4_096,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
+      }),
+    };
+  }
+
+  test('builds agent-profile autoModelPlan, freezes attempts[0] in inferenceSnapshot, and honors stickiness', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const getSessionAutoModelChoice = jest.fn(async () => ({
+      identityKey: 'account:u1',
+      modelId: 'auto-backup',
+      version: 'plan/p1/2',
+    }));
+    const refreshAutoPolicy = jest.fn(async () => {});
+    const cloudState = autoCloudState(true);
+    const deps: TurnPreparationDependencies = {
+      ...harness.dependencies,
+      cloud: {
+        getState: () => cloudState,
+        refreshAutoPolicy,
+        getAutoIdentityKey: () => 'account:u1',
+      },
+      store: {
+        ...harness.dependencies.store,
+        getSessionAutoModelChoice,
+      },
+    };
+
+    const plan = await prepareTurn(deps, textInput(), new AbortController().signal);
+    expect(refreshAutoPolicy).toHaveBeenCalledWith('if-stale');
+    expect(getSessionAutoModelChoice).toHaveBeenCalledWith(SESSION_ID);
+    expect(plan.autoModelPlan?.attempts.map((a) => a.modelId)).toEqual([
+      'auto-backup',
+      'auto-primary',
+    ]);
+    expect(plan.inferenceSnapshot.model).toMatchObject({
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: 'auto-backup',
+      uniqueModelId: `${CLOUD_PROVIDER_ID}::auto-backup`,
+    });
+  });
+
+  test('rejects before reservation when Auto policy is disabled or no candidate fits', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: { maxOutputTokens: 100_000 },
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+
+    const disabledState = autoCloudState(false);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => disabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        textInput(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'EXECUTION_UNAVAILABLE' } });
+
+    const enabledState = autoCloudState(true);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => enabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        textInput(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+});

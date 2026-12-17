@@ -134,6 +134,14 @@ function reply(account: string, path: string) {
   if (path === '/api/v1/account/plans') return state.plans;
   if (path === billingPath) return billingMethods;
   if (path === '/v1/models?limit=1000&catalog=full') return { data: state.models };
+  if (path === '/v1/auto-model/policy') {
+    return {
+      schema_version: 1,
+      enabled: false,
+      refresh_interval_seconds: 300,
+      router_mode: 'policy',
+    };
+  }
   throw new Error(`Unexpected Cloud endpoint: ${path}`);
 }
 
@@ -913,7 +921,7 @@ test.each(['paid', 'unsubscribed', 'failed'])(
     });
     const { runtime } = await setup();
     await jest.advanceTimersByTimeAsync(0);
-    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 2 : 3);
+    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 3 : 4);
     expect(runtime.getState()).toMatchObject({
       phase: result === 'failed' ? 'error' : 'ready',
       isRefreshing: false,
@@ -927,7 +935,7 @@ test.each(['paid', 'unsubscribed', 'failed'])(
     changeAppState('background');
     changeAppState('active');
     await jest.advanceTimersByTimeAsync(120_000);
-    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 2 : 3);
+    expect(mockGet).toHaveBeenCalledTimes(result === 'failed' ? 3 : 4);
     await runtime._doStop();
   },
 );
@@ -943,18 +951,18 @@ test('cold start waits for account restoration and ignores repeated identity not
   expect(runtime.getState().phase).toBe('ready');
   change({ ...identity });
   await jest.advanceTimersByTimeAsync(120_000);
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await runtime._doStop();
 });
 
 test('a new cold-start runtime checks the same saved account again', async () => {
   const first = await setup();
   await jest.advanceTimersByTimeAsync(0);
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await first.runtime._doStop();
   const second = await setup();
   await jest.advanceTimersByTimeAsync(0);
-  expect(mockGet).toHaveBeenCalledTimes(6);
+  expect(mockGet).toHaveBeenCalledTimes(8);
   await second.runtime._doStop();
 });
 
@@ -993,18 +1001,41 @@ test('withdraws persisted model availability on signed-out cold start', async ()
 
 test('if-stale refresh can recover a signed-out catalog after a failed cold start', async () => {
   mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
-  mockPublicRequest
-    .mockRejectedValueOnce(new Error('Temporarily unavailable'))
-    .mockResolvedValue({ data: { data: [] } });
+  mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+    if (path === '/v1/auto-model/policy') {
+      return {
+        data: {
+          schema_version: 1,
+          enabled: false,
+          refresh_interval_seconds: 300,
+          router_mode: 'policy',
+        },
+      };
+    }
+    throw new Error('Temporarily unavailable');
+  });
   const { runtime } = await setup(null);
   try {
     await jest.advanceTimersByTimeAsync(0);
     expect(runtime.getState().guestCatalog).toBe('error');
 
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => ({
+      data:
+        path === '/v1/auto-model/policy'
+          ? {
+              schema_version: 1,
+              enabled: false,
+              refresh_interval_seconds: 300,
+              router_mode: 'policy',
+            }
+          : { data: [] },
+    }));
     await runtime.refresh('if-stale');
     expect(runtime.getState().guestCatalog).toBe('ready');
     await runtime.refresh('if-stale');
-    expect(mockPublicRequest).toHaveBeenCalledTimes(4);
+    expect(
+      mockPublicRequest.mock.calls.filter(([req]) => req.path !== '/v1/auto-model/policy'),
+    ).toHaveLength(4);
   } finally {
     await runtime._doStop();
   }
@@ -1047,11 +1078,11 @@ test('reuses recently verified model access across requests and revalidates it w
     });
   await request();
   await request();
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await jest.advanceTimersByTimeAsync(120_000);
-  expect(mockGet).toHaveBeenCalledTimes(3);
+  expect(mockGet).toHaveBeenCalledTimes(4);
   await request();
-  expect(mockGet).toHaveBeenCalledTimes(5);
+  expect(mockGet).toHaveBeenCalledTimes(6);
   await runtime._doStop();
 });
 
@@ -2878,4 +2909,156 @@ test('emits redacted schema diagnostics when Alipay quote or purchase payloads f
     uninstall();
     await runtime._doStop();
   }
+});
+
+describe('auto model policy', () => {
+  function enabledAutoPolicy(overrides: Record<string, unknown> = {}) {
+    return {
+      schema_version: 1,
+      enabled: true,
+      scope: 'plan',
+      plan_id: '11111111-1111-4111-8111-111111111111',
+      revision: 4,
+      policy_hash: '36e4fbf5f848abe2',
+      generated_at: '2026-12-15T12:00:00Z',
+      refresh_interval_seconds: 300,
+      router_mode: 'policy',
+      auto_model: {
+        id: 'auto',
+        display_name: '默认',
+        description: '按当前任务自动选择模型',
+        is_default: true,
+        is_free: false,
+        context_window: 128000,
+        max_output_tokens: 8192,
+        capabilities: ['function-call', 'reasoning', 'file-input'],
+        available_features: ['chat', 'agent'],
+      },
+      default_profile: 'chat',
+      session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+      fallback: {
+        max_attempts: 3,
+        retry_on_errors: ['timeout', 'upstream_unavailable'],
+        only_before_first_token: true,
+      },
+      profiles: {
+        chat: {
+          candidates: [
+            {
+              model_id: 'cloud-model',
+              display_name: 'Cloud Model',
+              endpoint_type: 'anthropic-messages',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call', 'reasoning'],
+              context_window: 128000,
+              max_output_tokens: 8192,
+            },
+          ],
+          fallback_model_ids: ['cloud-model'],
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  test('loads signed-in auto policy, projects virtual auto model, adopts auto default, and deduplicates by policy_hash', async () => {
+    let currentPolicy = enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? currentPolicy : reply(account, path),
+    );
+    const { runtime } = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: '36e4fbf5f848abe2',
+      });
+      expect(mockProject.mock.calls.at(-1)?.[2]?.[0]).toMatchObject({
+        id: 'auto',
+        display_name: '默认',
+      });
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+
+      mockProject.mockClear();
+      await runtime.refresh('if-stale');
+      expect(mockProject).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(301_000);
+      await runtime.refresh('if-stale');
+      expect(mockProject).not.toHaveBeenCalled();
+
+      currentPolicy = enabledAutoPolicy({
+        policy_hash: 'ff1ab731f98de3c0',
+        auto_model: {
+          ...enabledAutoPolicy().auto_model,
+          display_name: 'Auto Pro',
+        },
+      });
+      await runtime.refreshAutoPolicy('manual');
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: 'ff1ab731f98de3c0',
+      });
+      expect(mockProject).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('loads guest auto policy with HMAC signature and adopts guest auto default', async () => {
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === '/v1/auto-model/policy') {
+        return { data: enabledAutoPolicy({ scope: 'global', plan_id: undefined }) };
+      }
+      return { data: { data: [] } };
+    });
+
+    const { runtime } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().guestCatalog).toBe('ready');
+      expect(runtime.getState().autoPolicy).toMatchObject({ enabled: true, scope: 'global' });
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+      expect(mockClientSignatureHeaders).toHaveBeenCalledWith('GET', '/v1/auto-model/policy', '');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('treats 404 as disabled, retains cached policy on transient failure/429, and clears on identity switch', async () => {
+    let policyHandler: () => Promise<unknown> = async () => enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? policyHandler() : reply(account, path),
+    );
+    const { runtime, change } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+
+      policyHandler = async () => {
+        throw new HttpError('rate limited', { kind: 'http', status: 429, retryAfter: '60' });
+      };
+      await runtime.refreshAutoPolicy('manual');
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+
+      await jest.advanceTimersByTimeAsync(61_000);
+      policyHandler = async () => {
+        throw new HttpError('not found', { kind: 'http', status: 404 });
+      };
+      await runtime.refreshAutoPolicy('manual');
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+
+      policyHandler = async () => enabledAutoPolicy();
+      change({ key: 'b', profileId: 'account-b', ...replacementService });
+      expect(runtime.getState().autoPolicy).toBeUndefined();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+    } finally {
+      await runtime._doStop();
+    }
+  });
 });

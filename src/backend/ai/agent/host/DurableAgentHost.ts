@@ -7,6 +7,7 @@ import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
+import { computeNextAutoModelChoice } from '@/backend/services/cloud/autoModelRouter';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
@@ -222,6 +223,13 @@ type LiveSession = {
     }
   >;
   durableQuestion: AgentPendingQuestion | null;
+  autoTurnStates: Map<
+    string,
+    {
+      switchingModelName: string | null;
+      resolvedAutoModel?: RuntimeDurableTurn['resolvedAutoModel'];
+    }
+  >;
 };
 
 function pendingApprovals(state: LiveSession): AgentApprovalView[] {
@@ -2040,6 +2048,12 @@ export class DurableAgentHost implements AgentProtocol {
               hasHistoryBeforeActiveTurn: plan.hasMessages,
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
+              ...(plan.autoModelPlan
+                ? { autoModelPlan: plan.autoModelPlan as unknown as RuntimeJsonValue }
+                : {}),
+              ...(plan.autoModelIdentityKey
+                ? { autoModelIdentityKey: plan.autoModelIdentityKey }
+                : {}),
               ...(targets.length > 1 ? { readOnlyTools: true } : {}),
             },
           });
@@ -3246,6 +3260,7 @@ export class DurableAgentHost implements AgentProtocol {
       inheritedTask: (id) => this.subagents?.get(id),
       systemCapabilities: this.ports.tools,
       webTools: this.ports.webTools ? () => this.ports.webTools!() : undefined,
+      ...(this.ports.cloud ? { cloud: this.ports.cloud } : {}),
       ...(this.ports.skills ? { skills: this.ports.skills } : {}),
       ...(this.skillWorkflow ? { skillWorkflow: this.skillWorkflow } : {}),
     };
@@ -3911,43 +3926,75 @@ export class DurableAgentHost implements AgentProtocol {
       this.clearPrepared(key);
       return;
     }
-    const { assistant, turn: view } = projectDurableHostTurn(turn);
-    const status = turn.status;
+    const liveTurn = this.timed(turn, this.live.get(laneKey(turn.identity)));
+    const { assistant, turn: view } = projectDurableHostTurn(liveTurn);
+    const status = liveTurn.status;
     if (!assistant || status === 'running' || status === 'queued') return;
     await this.traceOperation(
       'ai.settlement',
-      { ...turn.identity, messageId: assistant.id },
+      { ...liveTurn.identity, messageId: assistant.id },
       async () => {
         const persistNonSuccessCheckpoint =
-          status !== 'completed' && canAnchorCurrentContextCheckpoint(turn);
+          status !== 'completed' && canAnchorCurrentContextCheckpoint(liveTurn);
         const artifacts =
           status === 'completed'
-            ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId)
+            ? await this.conversations.exportTurn(liveTurn.identity, liveTurn.identity.requestId)
             : persistNonSuccessCheckpoint
-              ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId, {
-                  includeUnanswered: true,
-                })
+              ? await this.conversations.exportTurn(
+                  liveTurn.identity,
+                  liveTurn.identity.requestId,
+                  {
+                    includeUnanswered: true,
+                  },
+                )
               : { contextCheckpoint: null };
         signal?.throwIfAborted();
-        this.assertSessionRecovered(turn.identity.sessionId);
-        const timing = durableRuntimeTiming(turn) ?? { startedAt: turn.createdAt, spans: [] };
+        this.assertSessionRecovered(liveTurn.identity.sessionId);
+        const timing = durableRuntimeTiming(liveTurn) ?? {
+          startedAt: liveTurn.createdAt,
+          spans: [],
+        };
         await this.store.finalizeAssistantMessage({
           assistantMessageId: assistant.id,
-          turnId: turn.identity.turnId,
+          turnId: liveTurn.identity.turnId,
           status: status === 'completed' ? 'success' : status === 'failed' ? 'error' : status,
           parts: assistant.parts,
-          usage: turn.usage,
+          usage: liveTurn.usage,
           error: view.error,
           ...artifacts,
           ...(persistNonSuccessCheckpoint ? { persistNonSuccessCheckpoint: true } : {}),
+          ...(liveTurn.resolvedAutoModel && assistant.inferenceSnapshot?.status === 'supported'
+            ? {
+                modelId: liveTurn.resolvedAutoModel.uniqueModelId,
+                inferenceSnapshot: assistant.inferenceSnapshot.snapshot,
+              }
+            : {}),
           runtimeStats: {
-            ...(turn.contextTokens !== undefined ? { contextTokens: turn.contextTokens } : {}),
+            ...(liveTurn.contextTokens !== undefined
+              ? { contextTokens: liveTurn.contextTokens }
+              : {}),
             runtimeTiming: {
               ...timing,
-              completedAt: Math.max(timing.startedAt, timing.completedAt ?? turn.updatedAt),
+              completedAt: Math.max(timing.startedAt, timing.completedAt ?? liveTurn.updatedAt),
             },
           },
         });
+        const metadata = DurableTurnMetadataSchema.safeParse(liveTurn.metadata);
+        if (
+          status === 'completed' &&
+          metadata.success &&
+          metadata.data.autoModelPlan &&
+          metadata.data.autoModelIdentityKey
+        ) {
+          const actualModelId =
+            liveTurn.resolvedAutoModel?.modelId ?? metadata.data.inferenceSnapshot.model.modelId;
+          const nextChoice = computeNextAutoModelChoice(
+            metadata.data.autoModelPlan,
+            actualModelId,
+            metadata.data.autoModelIdentityKey,
+          );
+          await this.store.setSessionAutoModelChoice?.(liveTurn.identity.sessionId, nextChoice);
+        }
         signal?.throwIfAborted();
         this.ports.durableStorage?.notifyTranscript(turn.identity.sessionId);
         if (hasTurnStateMutationTool(assistant.parts)) {
@@ -4037,6 +4084,7 @@ export class DurableAgentHost implements AgentProtocol {
     this.completedPartWrites.delete(key);
     this.clearPrepared(key);
     this.approvalWaits.delete(key);
+    this.live.get(laneKey(turn.identity))?.autoTurnStates.delete(turn.identity.requestId);
   }
 
   private async attach(copy: RuntimeLane): Promise<LiveSession> {
@@ -4080,6 +4128,7 @@ export class DurableAgentHost implements AgentProtocol {
           durableApprovalWaits: new Map(),
           durableApprovalResponses: new Map(),
           durableQuestion: null,
+          autoTurnStates: new Map(),
         };
         // The engine's exact watch is acquired before scheduling. App route listeners are independent.
         let installed = false;
@@ -4212,7 +4261,7 @@ export class DurableAgentHost implements AgentProtocol {
     const previousRequestId = state.active?.identity.requestId;
     try {
       if (event.type === 'snapshot') {
-        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
+        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn, state);
         this.updateDurableInteractions(
           state,
           event.snapshot.pendingApprovals ?? [],
@@ -4224,6 +4273,24 @@ export class DurableAgentHost implements AgentProtocol {
         this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
         this.publishContextUsages(sessionId);
         if (state.active) this.present(state.active, state);
+      } else if (event.type === 'auto.model.updated') {
+        const previous = state.autoTurnStates.get(event.requestId);
+        const resolvedAutoModel = event.resolvedModel ?? previous?.resolvedAutoModel;
+        state.autoTurnStates.set(event.requestId, {
+          switchingModelName: event.switchingModelName,
+          ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
+        });
+        if (state.active?.identity.requestId === event.requestId) {
+          state.active = this.timed(
+            {
+              ...state.active,
+              switchingModelName: event.switchingModelName,
+              ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
+            },
+            state,
+          );
+          this.present(state.active, state);
+        }
       } else if (event.type === 'context.updated') {
         state.contextStatus = event.status;
         this.publish(sessionId, event);
@@ -4240,7 +4307,7 @@ export class DurableAgentHost implements AgentProtocol {
       } else if (event.type === 'question.updated') {
         this.updateDurableInteractions(state, undefined, event.question);
       } else {
-        const turn = this.timed(event.turn);
+        const turn = this.timed(event.turn, state);
         if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
           state.admittingNonQueued.set(turn.identity.requestId, true);
         if (
@@ -4378,12 +4445,29 @@ export class DurableAgentHost implements AgentProtocol {
     this.publishCurrentStatus(sessionId, state);
   }
 
-  private timed(turn: RuntimeDurableTurn): RuntimeDurableTurn {
+  private timed(turn: RuntimeDurableTurn, state?: LiveSession): RuntimeDurableTurn {
     const approvals = this.approvalWaits.get(executionKey(turn.identity, turn.identity.requestId));
-    if (!approvals?.length || !turn.timing) return turn;
+    const autoState = state?.autoTurnStates.get(turn.identity.requestId);
+    const hasTiming = Boolean(approvals?.length && turn.timing);
+    const switchingModelName =
+      turn.switchingModelName !== undefined
+        ? turn.switchingModelName
+        : autoState?.switchingModelName;
+    const resolvedAutoModel = turn.resolvedAutoModel ?? autoState?.resolvedAutoModel;
+    if (
+      !hasTiming &&
+      switchingModelName === turn.switchingModelName &&
+      resolvedAutoModel === turn.resolvedAutoModel
+    ) {
+      return turn;
+    }
     return {
       ...turn,
-      timing: { ...turn.timing, approvals: approvals.map((wait) => ({ ...wait })) },
+      ...(switchingModelName !== undefined ? { switchingModelName } : {}),
+      ...(resolvedAutoModel !== undefined ? { resolvedAutoModel } : {}),
+      ...(hasTiming && turn.timing
+        ? { timing: { ...turn.timing, approvals: approvals!.map((wait) => ({ ...wait })) } }
+        : {}),
     };
   }
 

@@ -79,6 +79,7 @@ import {
   type AgentReadToolOutputInput,
   type AgentSessionView,
 } from '@/shared/contracts/agent';
+import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
@@ -1796,6 +1797,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             input.status === 'success' || input.persistNonSuccessCheckpoint === true
               ? input.contextCheckpoint
               : null,
+          ...(input.modelId !== undefined ? { modelId: input.modelId } : {}),
+          ...(input.inferenceSnapshot !== undefined
+            ? { inferenceSnapshot: input.inferenceSnapshot }
+            : {}),
         })
         .where(eq(agentSessionMessageTable.id, input.assistantMessageId))
         .returning(agentMessageViewColumns);
@@ -1822,6 +1827,71 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     });
     publishDataApiChanges(['/agent-sessions', `/agent-sessions/${message.sessionId}`]);
     return message;
+  }
+
+  async getSessionAutoModelChoice(sessionId: string): Promise<CloudAutoModelStickyChoice | null> {
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ autoModelChoice: string | null }>(
+        sqlite,
+        sql`SELECT ${agentSessionTable.autoModelChoice} AS "autoModelChoice" FROM ${agentSessionTable} WHERE ${eq(agentSessionTable.id, sessionId)} LIMIT 1`,
+      ),
+    );
+    if (!row?.autoModelChoice) return null;
+    try {
+      const parsed = JSON.parse(row.autoModelChoice) as Partial<CloudAutoModelStickyChoice>;
+      if (
+        typeof parsed?.identityKey === 'string' &&
+        typeof parsed?.modelId === 'string' &&
+        typeof parsed?.version === 'string'
+      ) {
+        return {
+          identityKey: parsed.identityKey,
+          modelId: parsed.modelId,
+          version: parsed.version,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setSessionAutoModelChoice(
+    sessionId: string,
+    choice: CloudAutoModelStickyChoice | null,
+  ): Promise<void> {
+    await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentSessionTable)
+        .set({
+          autoModelChoice: choice,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(eq(agentSessionTable.id, sessionId)),
+    );
+  }
+
+  async clearAutoModelChoicesForIdentity(identityKey: string): Promise<void> {
+    await this.dbService.withWriteTx(async (tx) => {
+      const rows = await tx
+        .select({
+          id: agentSessionTable.id,
+          autoModelChoice: agentSessionTable.autoModelChoice,
+        })
+        .from(agentSessionTable)
+        .where(isNotNull(agentSessionTable.autoModelChoice));
+      const matchingIds = rows
+        .filter((row) => row.autoModelChoice?.identityKey === identityKey)
+        .map((row) => row.id);
+      if (matchingIds.length === 0) return;
+      await tx
+        .update(agentSessionTable)
+        .set({
+          autoModelChoice: null,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(inArray(agentSessionTable.id, matchingIds));
+    });
   }
 }
 

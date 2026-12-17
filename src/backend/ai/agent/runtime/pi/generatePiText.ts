@@ -1,10 +1,23 @@
+import type { Api, AssistantMessageEvent, Model } from '@earendil-works/pi-ai';
+import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  type CloudRefreshMode,
+  type CloudState,
+} from '@/shared/contracts/cloud';
+import {
+  buildAutoModelTurnPlan,
+  mapReasoningEffortToAutoPreference,
+} from '@/shared/contracts/cloudAutoRouter';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
-import type { RuntimeTextGenerator } from '../types';
+import type { RuntimeModel, RuntimeTextGenerator } from '../types';
+import { createAutoModelFallbackStream } from './piAutoModelFallback';
 import { measuredStream } from './piDurableModels';
 import { protectPiDurableStream } from './piDurableStream';
 import {
@@ -12,10 +25,29 @@ import {
   piModelTerminalErrorAttributes,
   type PiModelFailureStage,
 } from './piModelDiagnostics';
-import type { PiRuntimeDependencies } from './piModelTypes';
+import type { PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
 import { positiveTokenCount } from './piOutputReservation';
 
+type CloudAutoPolicyPort = {
+  getState(): CloudState;
+  refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
+  getAutoIdentityKey?(): string;
+};
+
 const logger = loggerService.withContext('PiTextGeneration');
+
+function resolveReasoningLevel(
+  resolved: PiModelResolution,
+  effort: Parameters<RuntimeTextGenerator['generateText']>[0]['options']['reasoningEffort'],
+) {
+  return !resolved.model.reasoning || effort === 'none' || effort === 'off'
+    ? undefined
+    : effort === undefined || effort === 'default' || effort === 'auto'
+      ? resolved.defaultThinkingLevel === 'off'
+        ? undefined
+        : resolved.defaultThinkingLevel
+      : effort;
+}
 
 /** Reuse the bound provider's auth and transport without opening a conversation or model loop. */
 export async function generatePiText(
@@ -26,6 +58,7 @@ export async function generatePiText(
     onText,
     onUsage,
   }: Parameters<RuntimeTextGenerator['generateText']>[1] = {},
+  cloud?: CloudAutoPolicyPort,
 ): ReturnType<RuntimeTextGenerator['generateText']> {
   const controller = new AbortController();
   const signal = callerSignal
@@ -35,67 +68,164 @@ export async function generatePiText(
   const startedAt = Date.now();
   let secrets: readonly string[] = [];
   let failureStage: PiModelFailureStage = 'model_resolution';
+  let activeModel: RuntimeModel = request.model;
   try {
     signal.throwIfAborted();
-    const resolved = await raceAbort(
-      dependencies.resolveModel(
-        request.model,
-        request.options,
-        requestId,
-        undefined,
+    const isAuto =
+      request.model.providerId === CLOUD_PROVIDER_ID &&
+      request.model.modelId === CLOUD_AUTO_MODEL_ID;
+    const normalizedMessages = normalizeContext({
+      messages: [
+        { role: 'system', content: request.instructions, timestamp: Date.now() },
+        { role: 'user', content: request.text, timestamp: Date.now() },
+      ],
+    });
+
+    let activeResolution: PiModelResolution | undefined;
+    let events: AsyncIterable<AssistantMessageEvent>;
+
+    if (isAuto) {
+      if (!cloud) {
+        throw new Error('Cherry Cloud auto model policy is unavailable.');
+      }
+      if (cloud.refreshAutoPolicy) {
+        await raceAbort(cloud.refreshAutoPolicy('if-stale'), signal);
+      }
+      const cloudState = cloud.getState();
+      if (!cloudState.autoPolicy?.enabled) {
+        throw new Error('Cherry Cloud auto model is currently unavailable.');
+      }
+      const plan = buildAutoModelTurnPlan({
+        policy: cloudState.autoPolicy,
+        cloudState,
+        identityKey: cloud.getAutoIdentityKey?.() ?? 'guest',
+        requirements: {
+          actionKind: request.autoModelAction ?? 'quick_action',
+          estimatedInputTokens:
+            estimateTextTokens(request.instructions) + estimateTextTokens(request.text),
+          maxOutputTokens: request.options.maxOutputTokens ?? 1,
+          sendsImages: false,
+          sendsFiles: false,
+          hasTools: false,
+          reasoningPreference: mapReasoningEffortToAutoPreference(request.options.reasoningEffort),
+        },
+      });
+      if (plan.attempts.length === 0) {
+        throw new Error('No Cherry Cloud auto model candidate satisfies the requirements.');
+      }
+      const firstAttempt = plan.attempts[0]!;
+      const placeholderModel = {
+        api: 'openai-completions',
+        id: CLOUD_AUTO_MODEL_ID,
+        name: plan.autoDisplayName,
+        provider: CLOUD_PROVIDER_ID,
+        baseUrl: '',
+        reasoning: false,
+        input: ['text'],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: firstAttempt.contextWindow,
+        maxTokens: firstAttempt.maxOutputTokens,
+      } satisfies Model<Api>;
+
+      failureStage = 'stream';
+      const requestedMaxTokens = positiveTokenCount(request.options.maxOutputTokens);
+      events = createAutoModelFallbackStream({
+        plan,
+        placeholderModel,
         signal,
-        'general',
-      ),
-      signal,
-    );
-    secrets = resolved.redactionValues;
-    failureStage = 'stream';
-    const effort = request.options.reasoningEffort;
-    const reasoning =
-      !resolved.model.reasoning || effort === 'none' || effort === 'off'
-        ? undefined
-        : effort === undefined || effort === 'default' || effort === 'auto'
-          ? resolved.defaultThinkingLevel === 'off'
-            ? undefined
-            : resolved.defaultThinkingLevel
-          : effort;
-    const requestedMaxTokens = positiveTokenCount(request.options.maxOutputTokens);
-    const source = await raceAbort(
-      resolved.streamFn(
-        resolved.model,
-        normalizeContext({
-          messages: [
-            { role: 'system', content: request.instructions, timestamp: Date.now() },
-            { role: 'user', content: request.text, timestamp: Date.now() },
-          ],
-        }),
-        {
+        account: cloudState.account,
+        startAttempt: async (attempt, attemptSignal) => {
+          const candidateModel: RuntimeModel = {
+            providerId: CLOUD_PROVIDER_ID,
+            modelId: attempt.modelId,
+          };
+          const resolved = await raceAbort(
+            dependencies.resolveModel(
+              candidateModel,
+              request.options,
+              requestId,
+              undefined,
+              attemptSignal,
+              'general',
+            ),
+            attemptSignal,
+          );
+          secrets = [...new Set([...secrets, ...resolved.redactionValues])];
+          activeModel = candidateModel;
+          const stream = await raceAbort(
+            resolved.streamFn(resolved.model, normalizedMessages, {
+              signal: attemptSignal,
+              sessionId: requestId,
+              reasoning: resolveReasoningLevel(resolved, request.options.reasoningEffort),
+              ...(requestedMaxTokens !== undefined ? { maxTokens: requestedMaxTokens } : {}),
+              temperature: request.options.temperature,
+            }),
+            attemptSignal,
+          );
+          return { resolution: resolved, stream };
+        },
+        callbacks: {
+          onLocked: (attempt, resolved) => {
+            activeResolution = resolved;
+            activeModel = { providerId: CLOUD_PROVIDER_ID, modelId: attempt.modelId };
+          },
+          onUsage: async (_attempt, resolved, usage, metrics) => {
+            await onUsage?.({
+              requestId,
+              context: resolved.usageContext,
+              usage,
+              completedAt: Date.now(),
+              metrics,
+            });
+          },
+        },
+      });
+    } else {
+      const resolved = await raceAbort(
+        dependencies.resolveModel(
+          request.model,
+          request.options,
+          requestId,
+          undefined,
+          signal,
+          'general',
+        ),
+        signal,
+      );
+      activeResolution = resolved;
+      secrets = resolved.redactionValues;
+      failureStage = 'stream';
+      const requestedMaxTokens = positiveTokenCount(request.options.maxOutputTokens);
+      const source = await raceAbort(
+        resolved.streamFn(resolved.model, normalizedMessages, {
           signal,
           sessionId: requestId,
-          reasoning,
+          reasoning: resolveReasoningLevel(resolved, request.options.reasoningEffort),
           ...(requestedMaxTokens !== undefined ? { maxTokens: requestedMaxTokens } : {}),
           temperature: request.options.temperature,
+        }),
+        signal,
+      );
+      events = measuredStream(
+        protectPiDurableStream(source, resolved.model, secrets, signal),
+        startedAt,
+        async (usage, metrics) => {
+          await onUsage?.({
+            requestId,
+            context: resolved.usageContext,
+            usage,
+            completedAt: Date.now(),
+            metrics,
+          });
         },
-      ),
-      signal,
-    );
+      );
+    }
+
     let text = '';
-    const events = measuredStream(
-      protectPiDurableStream(source, resolved.model, secrets, signal),
-      startedAt,
-      async (usage, metrics) => {
-        await onUsage?.({
-          requestId,
-          context: resolved.usageContext,
-          usage,
-          completedAt: Date.now(),
-          metrics,
-        });
-      },
-    );
     for await (const event of events) {
       signal.throwIfAborted();
-      if (event.type === 'text_delta' && resolved.shouldStream !== false) {
+      const shouldStream = activeResolution?.shouldStream !== false;
+      if (event.type === 'text_delta' && shouldStream) {
         text += event.delta;
         onText?.(text);
       }
@@ -106,7 +236,7 @@ export async function generatePiText(
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('');
-      if (resolved.shouldStream === false ? event.type === 'done' : content !== text) {
+      if (shouldStream === false ? event.type === 'done' : content !== text) {
         text = content;
         onText?.(text);
       }
@@ -128,11 +258,11 @@ export async function generatePiText(
     throw new Error('The model stream ended without a completion event.');
   } catch (error) {
     signal.throwIfAborted();
-    const failure = normalizeAiError(error, secrets, request.model);
+    const failure = normalizeAiError(error, secrets, activeModel);
     logger.warn('Text generation failed', {
       requestId,
-      providerId: request.model.providerId,
-      modelId: request.model.modelId,
+      providerId: activeModel.providerId,
+      modelId: activeModel.modelId,
       ...piModelErrorAttributes(failure, failureStage),
     });
     // oxlint-disable-next-line preserve-caught-error -- Raw provider errors can contain OAuth tokens.

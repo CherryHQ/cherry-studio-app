@@ -11,6 +11,11 @@
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
+  buildAutoModelTurnPlan,
+  mapReasoningEffortToAutoPreference,
+  type AutoModelTurnPlan,
+} from '@/backend/services/cloud/autoModelRouter';
+import {
   AgentProtocolError,
   type AgentErrorView,
   type AgentInputPart,
@@ -20,6 +25,7 @@ import {
   type AgentStartSessionInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -31,6 +37,7 @@ import {
   type SkillActivation,
 } from '@/shared/data/types/skill';
 import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
+import { isAiSupportedImageMediaType } from '@/shared/utils/imageFileTypes';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
@@ -68,6 +75,7 @@ import {
   restoreLoadedWorkflows,
 } from '../tools/workflowTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
+import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
 import { validateRuntimeContextCheckpointCandidate } from './contextCheckpoints';
 import {
@@ -100,6 +108,7 @@ export type TurnPreparationDependencies = {
   /** The Host's `ask_user_question` response channel; calls correlate by turn id. */
   askUser: AskUserQuestion;
   appLanguage?(): AppLanguage;
+  cloud?: CloudAutoPolicyPort;
   documentParserMode(): DocumentParserMode;
   files: ManagedFileResolver;
   inferenceModel: AgentInferenceModelResolver;
@@ -118,7 +127,15 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>>;
+    Partial<
+      Pick<
+        AgentSessionStore,
+        | 'loadDispatchedDesktopSessions'
+        | 'getMessage'
+        | 'getSessionAutoModelChoice'
+        | 'clearAutoModelChoicesForIdentity'
+      >
+    >;
   inheritedTask?(id: string): { fork: boolean; parentId: string; originId: string } | undefined;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
@@ -127,6 +144,8 @@ export type TurnPreparationDependencies = {
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
   agent: AgentDefinition;
+  autoModelPlan?: AutoModelTurnPlan;
+  autoModelIdentityKey?: string;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
   documentParserMode: DocumentParserMode;
@@ -611,13 +630,27 @@ export async function prepareQueuedTurn(
     agent.mode,
   );
   const { tools, webTools } = activeConfiguration;
+  const resolvedInference = await resolveTurnInferenceAndAutoPlan({
+    dependencies,
+    sessionId: parsed.sessionId,
+    agent,
+    history,
+    inputParts: parts,
+    runtimeContentAttachments,
+    tools,
+    signal,
+  });
   const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: await resolveTurnInferenceModel(dependencies, model, signal),
+    model: resolvedInference.model,
     options,
     tools,
   });
   return {
     ...basePlan,
+    ...(resolvedInference.autoModelPlan ? { autoModelPlan: resolvedInference.autoModelPlan } : {}),
+    ...(resolvedInference.autoModelIdentityKey
+      ? { autoModelIdentityKey: resolvedInference.autoModelIdentityKey }
+      : {}),
     inferenceSnapshot,
     modelPreflight,
     runtimeContextCheckpoint: null,
@@ -925,11 +958,6 @@ export async function prepareResolvedTurn(
   const webTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
-  const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
-    options: agent.options,
-    tools,
-  });
 
   assertAttachmentRequestSupported(
     runtime,
@@ -951,6 +979,22 @@ export async function prepareResolvedTurn(
     agent.mode,
   );
 
+  const resolvedInference = await resolveTurnInferenceAndAutoPlan({
+    dependencies,
+    sessionId: 'sessionId' in parsed ? parsed.sessionId : undefined,
+    agent,
+    history: storedTurnContext.history,
+    inputParts: parts,
+    runtimeContentAttachments,
+    tools,
+    signal,
+  });
+  const inferenceSnapshot = createAgentInferenceSnapshot({
+    model: resolvedInference.model,
+    options: agent.options,
+    tools,
+  });
+
   const userParts = buildTurnUserParts(
     parts,
     runtimeContentAttachments,
@@ -960,6 +1004,10 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    ...(resolvedInference.autoModelPlan ? { autoModelPlan: resolvedInference.autoModelPlan } : {}),
+    ...(resolvedInference.autoModelIdentityKey
+      ? { autoModelIdentityKey: resolvedInference.autoModelIdentityKey }
+      : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: storedTurnContext.hasMessages,
@@ -1045,6 +1093,173 @@ function resolveTurnManagedInput(
     });
   }
   return resolveManagedInput(dependencies.files, parts, history, signal);
+}
+
+async function resolveTurnInferenceAndAutoPlan({
+  dependencies,
+  sessionId,
+  agent,
+  history,
+  inputParts,
+  runtimeContentAttachments,
+  tools,
+  signal,
+}: {
+  dependencies: TurnPreparationDependencies;
+  sessionId?: string;
+  agent: AgentDefinition;
+  history: readonly AgentMessageView[];
+  inputParts: readonly AgentInputPart[];
+  runtimeContentAttachments: RuntimeAttachmentContents;
+  tools: readonly RuntimeTool[];
+  signal: AbortSignal;
+}): Promise<{
+  model: Awaited<ReturnType<AgentInferenceModelResolver>>;
+  autoModelPlan?: AutoModelTurnPlan;
+  autoModelIdentityKey?: string;
+}> {
+  if (agent.model.providerId !== CLOUD_PROVIDER_ID || agent.model.modelId !== CLOUD_AUTO_MODEL_ID) {
+    return { model: await resolveTurnInferenceModel(dependencies, agent.model, signal) };
+  }
+  const cloud = dependencies.cloud;
+  if (!cloud) {
+    fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model policy is unavailable.');
+  }
+  if (cloud.refreshAutoPolicy) {
+    await raceAbort(cloud.refreshAutoPolicy('if-stale'), signal);
+  }
+  const cloudState = cloud.getState();
+  const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
+  if (!cloudState.autoPolicy?.enabled) {
+    const existingChoice = sessionId
+      ? await raceAbort(
+          dependencies.store.getSessionAutoModelChoice?.(sessionId) ?? Promise.resolve(null),
+          signal,
+        )
+      : null;
+    if (existingChoice) {
+      await raceAbort(
+        dependencies.store.clearAutoModelChoicesForIdentity?.(identityKey) ?? Promise.resolve(),
+        signal,
+      );
+    }
+    fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model is currently unavailable.');
+  }
+
+  const stickyChoice = sessionId
+    ? await raceAbort(
+        dependencies.store.getSessionAutoModelChoice?.(sessionId) ?? Promise.resolve(null),
+        signal,
+      )
+    : null;
+  const sendsImages =
+    [...runtimeContentAttachments.values()].some(
+      (part) =>
+        part.type === 'file' || (part.type === 'document-attachment' && part.images.length > 0),
+    ) ||
+    history.some((message) =>
+      message.parts.some(
+        (part) =>
+          part.type === 'file' &&
+          part.purpose === 'input-attachment' &&
+          isAiSupportedImageMediaType(part.mediaType),
+      ),
+    );
+  const sendsFiles = [...runtimeContentAttachments.values()].some(
+    (part) => part.type === 'text-attachment' && part.inlinePdf === true,
+  );
+  const autoModelPlan = buildAutoModelTurnPlan({
+    policy: cloudState.autoPolicy,
+    cloudState,
+    stickyChoice,
+    identityKey,
+    requirements: {
+      actionKind: 'agent',
+      estimatedInputTokens: estimateAutoTurnInputTokens(
+        agent.instructions,
+        history,
+        inputParts,
+        runtimeContentAttachments,
+        tools,
+      ),
+      maxOutputTokens: agent.options.maxOutputTokens ?? 1,
+      sendsImages,
+      sendsFiles,
+      hasTools: tools.length > 0,
+      reasoningPreference: mapReasoningEffortToAutoPreference(agent.options.reasoningEffort),
+    },
+  });
+  const firstAttempt = autoModelPlan.attempts[0];
+  if (!firstAttempt) {
+    fail(
+      'CAPABILITY_UNSUPPORTED',
+      'No Cherry Cloud auto model candidate satisfies the requirements of this turn.',
+    );
+  }
+  const targetModel: RuntimeModel = {
+    providerId: CLOUD_PROVIDER_ID,
+    modelId: firstAttempt.modelId,
+  };
+  let modelSnapshot: Awaited<ReturnType<AgentInferenceModelResolver>>;
+  try {
+    modelSnapshot = await raceAbort(dependencies.inferenceModel(targetModel), signal);
+  } catch {
+    signal.throwIfAborted();
+    modelSnapshot = {
+      uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, firstAttempt.modelId),
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: firstAttempt.modelId,
+      name: firstAttempt.displayName,
+    };
+  }
+  return {
+    model: modelSnapshot,
+    autoModelPlan,
+    autoModelIdentityKey: identityKey,
+  };
+}
+
+function estimateTextTokens(text: string): number {
+  return text.length === 0 ? 0 : Math.ceil(text.length / 4);
+}
+
+function estimateAutoTurnInputTokens(
+  instructions: string,
+  history: readonly AgentMessageView[],
+  inputParts: readonly AgentInputPart[],
+  runtimeContentAttachments: RuntimeAttachmentContents,
+  tools: readonly RuntimeTool[],
+): number {
+  let tokens = estimateTextTokens(instructions);
+  for (const tool of tools) {
+    tokens += estimateTextTokens(`${tool.providerName}:${tool.description}`);
+  }
+  for (const message of history) {
+    for (const part of message.parts) {
+      if (part.type === 'text' || part.type === 'reasoning') {
+        tokens += estimateTextTokens(part.text);
+      } else if (part.type === 'dynamic-tool') {
+        tokens += estimateTextTokens(part.toolName) + 64;
+      }
+    }
+  }
+  for (const part of inputParts) {
+    if (part.type === 'text') {
+      tokens += estimateTextTokens(part.text);
+    } else {
+      const attachment = runtimeContentAttachments.get(part.fileEntryId);
+      if (attachment?.type === 'text-attachment') {
+        tokens += estimateTextTokens(attachment.text);
+      } else if (attachment?.type === 'document-attachment') {
+        tokens +=
+          estimateTextTokens(JSON.stringify({ ...attachment, images: undefined })) +
+          attachment.images.length * 512;
+      } else if (attachment?.type === 'file') {
+        tokens += 512;
+      }
+    }
+  }
+  return tokens;
 }
 
 async function resolveTurnInferenceModel(

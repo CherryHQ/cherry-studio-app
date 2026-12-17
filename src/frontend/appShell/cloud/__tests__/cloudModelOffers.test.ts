@@ -1,4 +1,9 @@
-import type { CloudModel, CloudState } from '@/shared/contracts/cloud';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  parseCloudAutoModelPolicy,
+  type CloudModel,
+  type CloudState,
+} from '@/shared/contracts/cloud';
 
 import { getCloudModelOffers, getCloudModelTapNotice } from '../cloudModelOffers';
 
@@ -179,4 +184,68 @@ test('attaches ready AMD status only to AMD offers', () => {
     const offers = getCloudModelOffers({ ...user, amd: amdState }, 'agent');
     expect(offers.get(amd.id)?.amdStatus).toBeUndefined();
   }
+});
+
+test('includes synthesized Auto offer when policy is enabled and respects use filters', () => {
+  const autoPolicy = parseCloudAutoModelPolicy({
+    schema_version: 1,
+    enabled: true,
+    router_mode: 'policy',
+    scope: 'plan',
+    auto_model: {
+      id: CLOUD_AUTO_MODEL_ID,
+      display_name: '默认',
+      description: 'Smart routing',
+      is_default: true,
+      is_free: false,
+      capabilities: ['function-call'],
+      available_features: ['agent', 'chat'],
+      context_window: 128_000,
+      max_output_tokens: 8_192,
+    },
+    default_profile: 'agent',
+    session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+    fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+    profiles: {
+      agent: {
+        candidates: [
+          {
+            model_id: 'cand-1',
+            display_name: 'Candidate 1',
+            endpoint_type: 'openai-chat-completions',
+            health: 'healthy',
+            is_free: false,
+            capabilities: ['function-call'],
+            context_window: 128_000,
+            max_output_tokens: 8_192,
+          },
+        ],
+        fallback_model_ids: [],
+      },
+    },
+  });
+
+  const agentOffers = getCloudModelOffers({ ...guest, autoPolicy }, 'agent');
+  expect(agentOffers.get(CLOUD_AUTO_MODEL_ID)).toMatchObject({
+    isAmd: false,
+    canViewUsage: false,
+    reason: undefined,
+    model: {
+      id: CLOUD_AUTO_MODEL_ID,
+      display_name: '默认',
+      description: 'Smart routing',
+    },
+  });
+  expect(getCloudModelOffers({ ...guest, autoPolicy }, 'general').has(CLOUD_AUTO_MODEL_ID)).toBe(
+    false,
+  );
+  expect(
+    getCloudModelOffers(
+      {
+        ...guest,
+        autoPolicy: { schema_version: 1, enabled: false, refresh_interval_seconds: 300 },
+      },
+      'agent',
+    ).has(CLOUD_AUTO_MODEL_ID),
+  ).toBe(false);
 });

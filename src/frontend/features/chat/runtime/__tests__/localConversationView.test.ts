@@ -508,3 +508,34 @@ test('snapshot preserves freshness and interactions identity across streaming me
   expect(second.freshness).toBe(first.freshness);
   expect(second.interactions).toBe(first.interactions);
 });
+
+test('propagates activeTurn switchingModelName onto active assistant display and clears when settled', () => {
+  const pending = {
+    ...message('live-1'),
+    status: 'pending' as const,
+    parts: [],
+  };
+  const f = fixture({
+    activeTurn: {
+      id: 'turn',
+      assistantMessageId: 'live-1',
+      status: 'running',
+      switchingModelName: 'GPT-5 Mini',
+    } as AgentSessionChatState['activeTurn'],
+    liveMessages: [pending],
+  });
+
+  const switching = f.projector.message(pending, f.state);
+  expect(switching.display.switchingModelName).toBe('GPT-5 Mini');
+
+  f.set({
+    activeTurn: {
+      id: 'turn',
+      assistantMessageId: 'live-1',
+      status: 'running',
+      switchingModelName: null,
+    } as AgentSessionChatState['activeTurn'],
+  });
+  const cleared = f.projector.message(pending, f.state);
+  expect(cleared.display.switchingModelName).toBeUndefined();
+});
