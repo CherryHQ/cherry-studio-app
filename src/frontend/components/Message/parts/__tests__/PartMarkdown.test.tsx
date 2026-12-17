@@ -1,7 +1,10 @@
 import { MessageListLiveTailProvider } from '@cherrystudio/ui/layout';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MessageSelectionActionProvider } from '../MessageSelectionActionContext';
+import {
+  MessageSelectionActionProvider,
+  MessageTextSelectableContext,
+} from '../MessageSelectionActionContext';
 import { PartMarkdown } from '../PartMarkdown';
 
 const mockMarkdownRenders: string[] = [];
@@ -154,10 +157,16 @@ describe('PartMarkdown', () => {
     ).toBeUndefined();
   });
 
-  test('defaults selectable to false and honors explicit selectable=true', () => {
-    render('Answer', false, true);
+  test('disables selection in a browsing row and restores it for standalone content', () => {
+    act(() => {
+      renderer = create(
+        <MessageTextSelectableContext value={false}>
+          <PartMarkdown isStreaming={false} markdown="Answer" />
+        </MessageTextSelectableContext>,
+      );
+    });
     expect(renderer!.root.findByType('MarkdownText' as never).props.selectable).toBe(false);
-    render('Answer', false, true, true);
+    render('Answer', false, true);
     expect(renderer!.root.findByType('MarkdownText' as never).props.selectable).toBe(true);
   });
 });

@@ -15,7 +15,7 @@ function getParser() {
 
 export type MarkdownPart =
   | { kind: 'markdown'; key: string; markdown: string }
-  | { kind: 'table'; key: string; markdown: string }
+  | { kind: 'table'; key: string; markdown: string; renderMarkdown?: string }
   | {
       kind: 'block';
       pending?: true;
@@ -174,9 +174,12 @@ export function splitMarkdownBlocks(
     .join('\n');
   return parts
     .filter((part) => part.kind !== 'markdown' || part.markdown.trim())
-    .map((part) =>
-      part.kind === 'markdown' && references
-        ? { ...part, markdown: `${references}\n\n${part.markdown}` }
-        : part,
-    );
+    .map((part) => {
+      if (!references || part.kind === 'block') return part;
+      const renderMarkdown = `${references}\n\n${part.markdown}`;
+      // The expand action exports the original table without document-level definitions.
+      return part.kind === 'table'
+        ? { ...part, renderMarkdown }
+        : { ...part, markdown: renderMarkdown };
+    });
 }

@@ -170,7 +170,7 @@ export function useFullscreenZoom({
     saved.set({ x: 0, y: 0 });
   }, [cancelMotion, pinchState, saved, scale, translateX, translateY, wasZoomed]);
 
-  const gesture = useMemo(() => {
+  const gestures = useMemo(() => {
     const pan = Gesture.Pan()
       .maxPointers(1)
       .onStart(() => {
@@ -261,7 +261,8 @@ export function useFullscreenZoom({
 
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
-      .onEnd((event) => {
+      .onEnd((event, success) => {
+        if (!success) return;
         if (scale.get() > 1.01) {
           resetAnimated();
           return;
@@ -277,7 +278,11 @@ export function useFullscreenZoom({
         markZoomed();
       });
 
-    return Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
+    return {
+      doubleTap,
+      gesture: Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan)),
+      pan,
+    };
   }, [
     cancelMotion,
     computeBounds,
@@ -302,7 +307,7 @@ export function useFullscreenZoom({
 
   return {
     animatedStyle,
-    gesture,
+    ...gestures,
     reset: resetFromJs,
     resetImmediate,
   };

@@ -87,10 +87,15 @@ export function useFullscreenExportActions({
   const onSaveImage = useCallback(() => {
     if (isSavingImage) return;
     setIsSavingImage(true);
-    void saveImagesToPhotos(async () => {
-      if (!stageRef.current) return null;
+    void saveImagesToPhotos(async (signal) => {
+      const stage = stageRef.current;
+      if (!stage || signal.aborted) return null;
       releaseTrackedCapture();
       const captured = await captureViewToPng(stageRef);
+      if (signal.aborted || stageRef.current !== stage) {
+        captured.release();
+        return null;
+      }
       captureReleaseRef.current = captured.release;
       return [{ uri: captured.uri }];
     })
@@ -102,28 +107,31 @@ export function useFullscreenExportActions({
     if (isSharing) return;
     setIsSharing(true);
     void (async () => {
+      let captured: Awaited<ReturnType<typeof captureViewToPng>> | undefined;
       try {
-        if (preferTextShare && shareFallbackText) {
-          await shareTextFile(async () => shareFallbackText);
-          return;
-        }
-        if (stageRef.current) {
-          const captured = await captureViewToPng(stageRef);
+        const stage = stageRef.current;
+        if (stage && !(preferTextShare && shareFallbackText)) {
           try {
-            await shareFile(
-              { filename: `${filenameBase}.png`, mediaType: 'image/png', uri: captured.uri },
-              { watermark: { kind: 'none' } },
-            );
-            return;
-          } finally {
-            captured.release();
+            captured = await captureViewToPng(stageRef);
+          } catch (error) {
+            if (!shareFallbackText) throw error;
           }
+          if (stageRef.current !== stage) return;
         }
-        if (shareFallbackText) await shareTextFile(async () => shareFallbackText);
+        // Once the system share sheet is invoked, cancellation must never start a second share.
+        if (captured) {
+          await shareFile(
+            { filename: `${filenameBase}.png`, mediaType: 'image/png', uri: captured.uri },
+            { watermark: { kind: 'none' } },
+          );
+        } else if (shareFallbackText) {
+          await shareTextFile(async () => shareFallbackText);
+        }
       } catch (error) {
         logger.warn('Fullscreen share failed', error as Error);
         toast.show({ label: t('chat.fullscreen.exportFailed'), variant: 'danger' });
       } finally {
+        captured?.release();
         setIsSharing(false);
       }
     })();

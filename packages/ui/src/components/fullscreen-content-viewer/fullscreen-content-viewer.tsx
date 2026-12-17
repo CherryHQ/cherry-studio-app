@@ -9,6 +9,7 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   type ComponentType,
   type Dispatch,
+  type ReactElement,
   type ReactNode,
   type Ref,
   type SetStateAction,
@@ -46,6 +47,7 @@ import {
   type FullscreenContentTriggerProps,
 } from './fullscreen-content-trigger';
 import { useFullscreenZoom } from './use-fullscreen-zoom';
+import { ZoomGestureContext } from './zoom-gesture-context';
 
 export type { FullscreenContentFrameProps, FullscreenContentTriggerProps };
 
@@ -78,6 +80,8 @@ export type FullscreenContentViewerProps = {
   onSaveImage?: () => void;
   onShare?: () => void;
   open: boolean;
+  /** A page that already hosts the content can expand it in place without reparenting it. */
+  previewTrigger?: ReactElement;
   testID?: string;
   title?: string;
 };
@@ -123,7 +127,7 @@ function updateDimensions(setSize: Dispatch<SetStateAction<Dimensions>>) {
 
 /**
  * Monochrome fullscreen viewer for tables, charts, images, and interactive HTML files.
- * Hosted in CherryUI's Portal so root Toasts and permission Alerts render above it cleanly.
+ * Overlay viewers use CherryUI's Portal. A page preview keeps one stage mounted across both modes.
  */
 function Viewer({
   captureRef,
@@ -138,6 +142,7 @@ function Viewer({
   onSaveImage,
   onShare,
   open,
+  previewTrigger,
   testID = 'fullscreen-content-viewer',
   title,
 }: FullscreenContentViewerProps) {
@@ -147,7 +152,7 @@ function Viewer({
   const [stageLayout, setStageLayout] = useState(ZERO_SIZE);
   const [contentLayout, setContentLayout] = useState(ZERO_SIZE);
 
-  usePortalBackgroundIsolation(open);
+  usePortalBackgroundIsolation(open && !previewTrigger);
   useNavigationOverlay(open, onClose, open);
 
   if (viewerState.open !== open) {
@@ -184,7 +189,7 @@ function Viewer({
     return () => subscription.remove();
   }, [onClose, open]);
 
-  if (!open) return null;
+  if (!open && !previewTrigger) return null;
 
   const toggleLandscape = () => {
     zoom.reset();
@@ -266,7 +271,7 @@ function Viewer({
       >
         {interaction === 'interactive' ? (
           <View
-            ref={captureRef}
+            ref={open ? captureRef : undefined}
             className="size-full bg-background"
             collapsable={false}
             testID={`${testID}-interactive-content`}
@@ -283,7 +288,9 @@ function Viewer({
               style={logicalViewport.width > 0 ? { minWidth: logicalViewport.width } : undefined}
               testID={`${testID}-zoom-content`}
             >
-              {children}
+              <ZoomGestureContext value={{ doubleTap: zoom.doubleTap, isZoomed, pan: zoom.pan }}>
+                {children}
+              </ZoomGestureContext>
             </View>
           </Animated.View>
         )}
@@ -291,16 +298,16 @@ function Viewer({
     </View>
   );
 
-  return (
-    <Portal name={`fullscreen-content-viewer-${portalId}`}>
-      <View
-        accessibilityViewIsModal
-        className="bg-background"
-        onAccessibilityEscape={onClose}
-        style={StyleSheet.absoluteFill}
-        testID={testID}
-      >
-        <SurfaceStatusBar />
+  const viewer = (
+    <View
+      accessibilityViewIsModal={open}
+      className="bg-background"
+      onAccessibilityEscape={open ? onClose : undefined}
+      style={StyleSheet.absoluteFill}
+      testID={open ? testID : undefined}
+    >
+      {open ? <SurfaceStatusBar /> : null}
+      {open ? (
         <View
           className="border-b border-border-subtle bg-background"
           style={{
@@ -364,47 +371,55 @@ function Viewer({
             </View>
           </View>
         </View>
+      ) : null}
 
-        {interaction === 'interactive' ? (
-          stage
-        ) : (
-          <GestureDetector gesture={zoom.gesture}>{stage}</GestureDetector>
-        )}
+      {interaction === 'interactive' ? (
+        stage
+      ) : (
+        <GestureDetector gesture={zoom.gesture}>{stage}</GestureDetector>
+      )}
 
-        {actions.length > 0 ? (
-          <View
-            className="border-t border-border-subtle bg-background"
-            style={{
-              paddingBottom: Math.max(insets.bottom, 12),
-              paddingLeft: insets.left,
-              paddingRight: insets.right,
-            }}
+      {open && actions.length > 0 ? (
+        <View
+          className="border-t border-border-subtle bg-background"
+          style={{
+            paddingBottom: Math.max(insets.bottom, 12),
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          }}
+        >
+          <ScrollView
+            contentContainerClassName="flex-row items-center gap-2 px-4 pt-2.5"
+            horizontal
+            showsHorizontalScrollIndicator={false}
           >
-            <ScrollView
-              contentContainerClassName="flex-row items-center gap-2 px-4 pt-2.5"
-              horizontal
-              showsHorizontalScrollIndicator={false}
-            >
-              {actions.map((action) => (
-                <Button
-                  key={action.id}
-                  haptic="light"
-                  icon={<Glyph icon={action.icon} size="inherit" />}
-                  loading={action.loading}
-                  onPress={action.onPress}
-                  shape="pill"
-                  size="sm"
-                  testID={`${testID}-${action.id}`}
-                  variant={action.variant}
-                >
-                  <Button.Label numberOfLines={1}>{action.label}</Button.Label>
-                </Button>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-      </View>
-    </Portal>
+            {actions.map((action) => (
+              <Button
+                key={action.id}
+                haptic="light"
+                icon={<Glyph icon={action.icon} size="inherit" />}
+                loading={action.loading}
+                onPress={action.onPress}
+                shape="pill"
+                size="sm"
+                testID={`${testID}-${action.id}`}
+                variant={action.variant}
+              >
+                <Button.Label numberOfLines={1}>{action.label}</Button.Label>
+              </Button>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  return previewTrigger ? (
+    <FullscreenContentFrame fill trigger={open ? null : previewTrigger}>
+      {viewer}
+    </FullscreenContentFrame>
+  ) : (
+    <Portal name={`fullscreen-content-viewer-${portalId}`}>{viewer}</Portal>
   );
 }
 

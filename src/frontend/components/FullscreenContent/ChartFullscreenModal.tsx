@@ -6,7 +6,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { formatSeriesAsCsv, formatSeriesAsMarkdownTable } from '@cherrystudio/ui/markdown';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useFullscreenExportActions } from './useFullscreenExportActions';
@@ -14,8 +14,10 @@ import { useFullscreenExportActions } from './useFullscreenExportActions';
 type ChartFullscreenModalProps = {
   kind: 'BarChart' | 'LineChart';
   onClose: () => void;
+  onSelectIndex: (index: number | undefined) => void;
   open: boolean;
   points: readonly { key: string; label: string; value: number }[];
+  selectedIndex?: number;
   title: string;
 };
 
@@ -23,15 +25,14 @@ type ChartFullscreenModalProps = {
 export function ChartFullscreenModal({
   kind,
   onClose,
+  onSelectIndex,
   open,
   points,
+  selectedIndex,
   title,
 }: ChartFullscreenModalProps) {
   const { t } = useTranslation();
-  const [selectedIndex, setSelectedIndex] = useState<number>();
-  const validIndex =
-    selectedIndex !== undefined && selectedIndex < points.length ? selectedIndex : undefined;
-  const activePoint = points[validIndex ?? points.length - 1];
+  const activePoint = points[selectedIndex ?? points.length - 1];
   const summary = activePoint ? `${activePoint.label} · ${activePoint.value}` : '';
 
   const headers = useMemo<readonly [string, string]>(
@@ -73,9 +74,9 @@ export function ChartFullscreenModal({
               accessibilityLabel={title}
               accessibilityValueText={summary}
               formatTick={String}
-              onSelectIndex={setSelectedIndex}
+              onSelectIndex={onSelectIndex}
               points={points}
-              selectedIndex={validIndex}
+              selectedIndex={selectedIndex}
               size="expanded"
             />
           </>

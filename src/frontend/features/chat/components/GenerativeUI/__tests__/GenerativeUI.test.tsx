@@ -1229,9 +1229,10 @@ test('toggling a Select control notifies the message list disclosure hook', () =
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
 });
 
-test('opens ChartFullscreenModal when tapping the expand trigger on BarChart or LineChart', () => {
+test('shares the selected bar between the inline chart and the fullscreen viewer', () => {
   const root = mount(coffee);
   expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
+  act(() => root.findByType('BarChart').props.onSelectIndex(0));
 
   const trigger = root.findByProps({ testID: 'generative-chart-expand' });
   expect(trigger.props.surface).toBe('inline');
@@ -1241,6 +1242,7 @@ test('opens ChartFullscreenModal when tapping the expand trigger on BarChart or 
   expect(modal.props).toMatchObject({
     kind: 'BarChart',
     open: true,
+    selectedIndex: 0,
     title: 'Daily',
   });
   expect(modal.props.points).toEqual([
@@ -1248,6 +1250,8 @@ test('opens ChartFullscreenModal when tapping the expand trigger on BarChart or 
     { key: '1', label: 'Costs', value: 550 },
   ]);
 
+  act(() => modal.props.onSelectIndex(1));
   act(() => modal.props.onClose());
+  expect(root.findByType('BarChart').props.selectedIndex).toBe(1);
   expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
 });

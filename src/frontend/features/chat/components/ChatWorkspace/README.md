@@ -82,11 +82,12 @@ While the workspace is elevated, the transcript is clipped above the measured co
 without resizing its viewport. The shrinking answer and fading scrim reveal the mounted composer
 during closing rather than leaving its area blank until the layer is released.
 
-Message rows do not attach a long-press context menu; long-pressing text belongs to native text
-selection. With message actions enabled, settled user messages render `UserMessageToolbar`
+Rows with message actions use a separate selection sheet to avoid competing with scroll and
+drawer gestures. Other rows retain native selection. Settled user messages render `UserMessageToolbar`
 right-aligned beneath the bubble (sharing one row with the question branch pager when sibling
 versions exist), exposing copy (when copyable text exists), edit question (when editable and text
-exists, disabled while the Session is busy or cannot accept edits), and share. Pending messages,
+exists, disabled while the Session is busy or cannot accept edits), and More for Select text and
+Share. Attachment-only messages keep direct Share. Pending messages,
 preview mode, and share-selection mode hide the toolbar.
 
 Deleting a turn is a toolbar action on the assistant toolbar. It shows on any row that carries a turn

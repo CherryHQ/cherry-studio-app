@@ -97,8 +97,10 @@ function chart(name: 'LineChart' | 'BarChart') {
             <ChartFullscreenModal
               kind={name}
               onClose={() => setIsFullscreen(false)}
+              onSelectIndex={setIndex}
               open
               points={points}
+              selectedIndex={selectedIndex}
               title={title}
             />
           ) : null}

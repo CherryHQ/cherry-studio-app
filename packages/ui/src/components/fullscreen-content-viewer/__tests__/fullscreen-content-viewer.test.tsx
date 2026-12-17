@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BackHandler, Platform, Text } from 'react-native';
+import { BackHandler, Keyboard, Platform, Pressable, Text } from 'react-native';
 import { cancelAnimation } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -217,8 +217,43 @@ describe('FullscreenContentViewer', () => {
     ).toHaveLength(0);
   });
 
-  test('Trigger renders only the 4-corner MaximizeIcon with accessible button semantics inside Frame', () => {
-    const onPress = jest.fn();
+  test('keeps the same interactive page mounted through expansion, rotation, and return', () => {
+    const page = (open: boolean) => (
+      <FullscreenContentViewer
+        interaction="interactive"
+        labels={labels}
+        onClose={jest.fn()}
+        onShare={jest.fn()}
+        open={open}
+        previewTrigger={<Text testID="expand">Expand</Text>}
+      >
+        <Text testID="page">Interactive page</Text>
+      </FullscreenContentViewer>
+    );
+    act(() => {
+      renderer = create(page(false));
+    });
+    const content = renderer!.root.findByProps({ testID: 'page' });
+    expect(renderer!.root.findByProps({ testID: 'expand' })).toBeDefined();
+    act(() => renderer!.update(page(true)));
+    expect(renderer!.root.findByProps({ testID: 'page' })).toBe(content);
+    expect(renderer!.root.findAllByProps({ testID: 'expand' })).toHaveLength(0);
+    expect(mockUsePortalBackgroundIsolation).toHaveBeenLastCalledWith(false);
+    act(() =>
+      renderer!.root.findByProps({ testID: 'fullscreen-content-viewer-landscape' }).props.onPress(),
+    );
+    expect(renderer!.root.findByProps({ testID: 'page' })).toBe(content);
+    act(() => renderer!.update(page(false)));
+    expect(renderer!.root.findByProps({ testID: 'page' })).toBe(content);
+    expect(renderer!.root.findByProps({ testID: 'expand' })).toBeDefined();
+    expect(
+      renderer!.root.findAllByProps({ testID: 'fullscreen-content-viewer-share' }),
+    ).toHaveLength(0);
+  });
+
+  test('the four-corner trigger dismisses the keyboard before opening the viewer', () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const onPress = jest.fn(() => expect(dismiss).toHaveBeenCalledTimes(1));
     act(() => {
       renderer = create(
         <FullscreenContentViewer.Frame
@@ -240,7 +275,7 @@ describe('FullscreenContentViewer', () => {
     expect(trigger.props.accessibilityLabel).toBe('View fullscreen');
     expect(trigger.findByType('MaximizeIcon' as never)).toBeDefined();
     expect(trigger.findAllByType(Text)).toHaveLength(0);
-    act(() => trigger.props.onPress());
+    act(() => trigger.findByType(Pressable).props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 

@@ -20,11 +20,11 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useMemo, useState } from 'react';
+import { use, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
-import type { MessageListItem } from '@/frontend/components/Message';
+import { type MessageListItem, MessageTextSelectableContext } from '@/frontend/components/Message';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
@@ -138,6 +138,7 @@ function VisibleMessageTranslation({
             <MarkdownText
               isStreaming={state.status === 'running'}
               markdown={resolved?.markdown ?? state.content}
+              selectable={use(MessageTextSelectableContext)}
             />
           ) : null}
           {state.status === 'error' || state.status === 'cancelled' ? (

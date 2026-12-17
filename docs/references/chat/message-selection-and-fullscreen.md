@@ -2,7 +2,7 @@
 
 > Status: M5 implementation & interaction audit reference
 >
-> Baseline: `origin/main` (`cce5bf99ec`) on branch `feat/m5-chat-gestures-fullscreen`.
+> PR #2563 review baseline was `6b262bd74e...d52a3135de` on `feat/m5-chat-gestures-fullscreen`.
 > Follows [Interaction And Gesture Arbitration](../interaction-and-gesture-arbitration.md),
 > [Chat Input Interaction](./input-interaction.md), [Design Spec](../../../DESIGN.md), and
 > [UI Development](../../guides/ui-development.md).
@@ -46,8 +46,11 @@ surfaces:
 
 ### Default Browsing Policy
 
-- `MarkdownText` (`@cherrystudio/ui/components` and `@/frontend/components/MarkdownText`),
-  `PartMarkdown`, and `TextPart` default to `selectable = false`.
+- Both public `MarkdownText` components default to native selection. `ChatMessage` sets
+  `MessageTextSelectableContext` to false for transcript rows with message actions and while
+  selecting messages for sharing. `TextPart`, `PartMarkdown` and inline translations pass that
+  policy to the renderer. Team chat disables the toolbar and keeps native selection. Standalone
+  readers such as `SkillDocumentPage` also retain selection.
 - When `selectable` is `false`, `MarkdownText` suppresses custom text-selection `contextMenuItems`
   while preserving `selectionMenuConfig` for native Markdown table block actions (Copy cell / Copy
   row / Copy as Markdown).
@@ -57,6 +60,21 @@ surfaces:
 - Whole-message copy remains one tap via the existing Copy action in `UserMessageToolbar` and
   `AssistantMessageToolbar`.
 
+### Known iOS limitation in `react-native-enriched-markdown@1.2.0`
+
+The iOS renderer applies `selectable={false}` to top-level text in `EnrichedMarkdown.mm`
+(lines 1226 and 1425–1432). `ENRMBlockquoteContainerView.mm` (lines 207–215) creates separate
+text views inside blockquotes without forwarding this value. Those views keep the
+`ENRMUIKit.h` default of enabled selection (line 289). A slow drawer swipe or scroll starting
+on `> quoted text` can therefore still compete with native selection, including in nested
+quotes. The missing propagation is confirmed in source. The frequency of unintended selection
+on devices is unknown. This pass leaves the native dependency unchanged.
+
+Retire this exception only after an upstream update or an explicitly authorized native patch
+propagates `selectable` recursively on both creation and property updates. Verify on iOS that
+swiping and scrolling from single and nested quotes avoid selection, links remain tappable,
+and switching selection back on restores the native handles.
+
 ### Arbitration Priority Order in Chat Transcript
 
 | Priority | Surface / Owner | Eligible Intent | Cancellation / Yield Rule |
@@ -64,8 +82,8 @@ surfaces:
 | 1 | OS system edges (iOS interactive pop, Android predictive back) | System navigation | Outranks all app-defined gestures in system edge zones |
 | 2 | Native horizontal scrollables inside messages (Markdown tables, code blocks, display math) | Horizontal pan across overflowing content | Claims horizontal drag at platform touch slop (~8dp / ~10pt), cancelling drawer pan |
 | 3 | `TranscriptList` + `ScrollInteractionBoundary` | Vertical drag & momentum | Vertical movement cancels drawer pan (`failOffsetY: [-16, 16]`), taps, and background presses |
-| 4 | Left sidebar drawer (`NavigationFrame` + `useDrawerAppearance`) | Horizontal right-swipe (`activeOffsetX: [-16, 16]`, `swipeMinDistance: 44`) | Commits cleanly over non-selectable prose with zero competing text-selection recognizer |
-| 5 | Interactive message controls wrapped in `BackgroundPressExclusion` (`MessageActions`, expand triggers, `ToolImageThumbnailStrip`, links, disclosures) | Tap activation | Excluded from `BackgroundPressArea`; never dismisses composer on control tap |
+| 4 | Left sidebar drawer (`NavigationFrame` + `useDrawerAppearance`) | Horizontal right-swipe (`activeOffsetX: [-16, 16]`, `swipeMinDistance: 44`) | Browsing rows request non-selectable prose, subject to the iOS exception above |
+| 5 | Interactive message controls wrapped in `BackgroundPressExclusion` (`MessageActions`, expand triggers, `ToolImageThumbnailStrip`, links, disclosures) | Tap activation | Controls handle their own taps. Fullscreen expand triggers explicitly dismiss the keyboard before opening |
 | 6 | `ComposerDismissArea` -> `BackgroundPressArea` | Completed unhandled tap on chat whitespace or non-selectable prose | Blurs composer and ends editing without interfering with scroll, momentum stop, or drawer pan |
 
 ### Preserved Contracts
@@ -80,9 +98,10 @@ To preserve full partial-text selection and quote-to-reply without breaking draw
 scrolling:
 
 1. **Toolbar Entry (`MessageActions`)**:
-   - **User messages (`UserMessageToolbar`)**: Adds a monochrome `Select text` ghost icon button
-     (`testID="user-message-select-text"`) directly after `Copy` whenever copyable text exists
-     (maximum 4 concise buttons: Copy, Select text, Edit, Share).
+   - **User messages (`UserMessageToolbar`)** keep Copy and eligible Edit actions visible.
+     More (`user-message-more`) offers Select text and Share. Attachment-only messages retain
+     direct Share. The user selection sheet offers Copy only. The backend checks every quoted
+     source ID against the stored assistant role, so forwarding a user ID would reject the send.
    - **Assistant messages (`AssistantMessageToolbar`)**: Registers `'selectText'` as a first-class
      `AssistantMessageActionId` in `src/shared/data/types/assistantMessageToolbar.ts`, preserving
      the baseline 5 pinned resting actions untouched (`['copy', 'readAloud', 'retry', 'answerWith', 'fork']`)
@@ -98,12 +117,14 @@ scrolling:
      - **iOS**: Read-only multiline `TextInput` (`editable={false}`, `scrollEnabled={false}`,
        `onSelectionChange`) tracks the live `{ start, end }` selection range while preserving native
        selection handles and system Copy without opening the software keyboard.
-     - **Android / Web**: Native `<Text selectable>` provides clean read-only cross-paragraph
-       selection via system `ActionMode` (`Copy`, `Select All`) without keyboard popup or
-       editable-only Cut/Paste actions.
+     - **Android** uses a controlled multiline `TextInput` with `showSoftInputOnFocus={false}`.
+       React Native 0.88.1 maps `editable={false}` to a disabled Android view and only reports
+       range changes while focused. The field stays enabled for selection, and its value and
+       the text sliced by the footer always come from the original message. No edits are saved.
+     - **Web** retains the browser selection menu on `<Text selectable>`.
    - **Direct Footer Actions**:
-     - **Quote** (secondary monochrome button, rendered when a host `MessageSelectionAction` is
-       active in chat): quotes the actively selected substring (when tracked) or the full message
+     - **Quote** (assistant messages with a host `MessageSelectionAction` only) quotes the
+       actively selected substring or, for a collapsed range, the full message
        text directly into the chat composer via `ChatQuoteProvider` and closes the sheet.
      - **Copy** (primary high-contrast monochrome button): copies the actively selected substring
        (when tracked) or the full message text directly to clipboard with haptic confirmation.
@@ -142,8 +163,9 @@ and `FullscreenContentViewer.Frame` (top-right corner overlay without any extra 
   - **Copy as CSV** (`onCopyCsv`)
   - **Save image** (`onSaveImage` — captures the unclipped stage via `captureRef` and saves through
     the existing `useSaveImagesToPhotos()` permission flow)
-  - **Share** (`onShare` — captures the stage PNG via `captureRef` and invokes existing `shareFile()`,
-    falling back to `shareTextFile()` for HTML/text export when needed)
+  - **Share** uses the original HTML file directly. Tables and charts fall back to Markdown and
+    CSV respectively if the stage is unavailable or capture fails. Once sharing starts, cancellation
+    or failure never launches a second chooser. Late captures after dismissal are released.
 
 ### Trigger Integrations
 
@@ -152,7 +174,8 @@ and `FullscreenContentViewer.Frame` (top-right corner overlay without any extra 
      (`hasMarkdownTable`), GFM table parser (`extractMarkdownTable`), and RFC 4180 CSV serializer
      (`formatMarkdownTableAsCsv`).
    - `splitMarkdownBlocks` optionally splits settled top-level GFM tables (`table_open`..`table_close`
-     at `level === 0`) without disturbing streaming tail tables.
+     at `level === 0`) without disturbing streaming tail tables. Rendered tables include reference
+     definitions from the document. Expansion and export receive only the original table.
    - `MarkdownText` keeps native `EnrichedMarkdownText` table rendering (preserving horizontal
      scroll and native cell/row copy) and floats only the quiet 4-corner
      `FullscreenContentViewer.Trigger` (`MaximizeIcon`, zero text label) inside the top-right corner
@@ -168,18 +191,22 @@ and `FullscreenContentViewer.Frame` (top-right corner overlay without any extra 
      header strip and keeping clear of `BarChart` Y-axis ticks.
    - Opens `ChartFullscreenModal` with expanded `BarChart` / `LineChart` stage, pinch-zoom, 2D pan,
      landscape toggle, Copy as Markdown (2-column data table), Copy as CSV, Save image, and Share.
+     The card owns the selected index across both views. A single tap waits for double-tap zoom
+     to fail. At original scale a horizontal chart drag scrubs bars. While zoomed the stage owns
+     panning, and accessibility adjustments remain available.
 3. **Interactive HTML Viewer (Zero Inline Chat WebView Sandbox)**:
    - `HtmlCodeFullscreenBlock` (`src/frontend/components/FullscreenContent/HtmlFullscreenModal.tsx`)
      keeps settled ```` ```html ```` fences in chat rendered as the standard native code block
      `fallback` inline — **never** mounting an inline `WebView` sandbox in chat bubbles (preserving
-     `GenerativeUI` as the sole inline interactive card surface) — and floats only the single
-     4-corner `FullscreenContentViewer.Trigger` in the top-right corner via
-     `FullscreenContentViewer.Frame` (zero extra header bar), mounting `HtmlFullscreenModal` only on
-     explicit tap.
-   - `FileTextViewer.tsx` (`FileHtmlBody`) shares `SandboxedHtmlSurface` (`htmlNavigationAction`
-     sandbox policy) and floats the same 4-corner `FullscreenContentViewer.Trigger` in the top-right
-     corner via `FullscreenContentViewer.Frame fill` (no extra text menu button), opening
-     `HtmlFullscreenModal` with landscape viewing, Copy HTML, Save image, and Share (`.html`).
+     `GenerativeUI` as the sole inline interactive card surface). The maximize trigger has its
+     own trailing slot above the native code header, clear of Copy and Wrap on both platforms.
+     The sandbox mounts only after an explicit tap.
+   - `FileTextViewer` supplies a `previewTrigger` to keep one `SandboxedHtmlSurface` mounted in
+     its page or detail pane. Expanding replaces the file header and footer with viewer controls
+     in place. Wide layouts temporarily collapse the file list if it was visible. Rotation and
+     dismissal keep the same WebView and live form state. Switching to
+     source or a renderer failure ends that page's lifetime. The sandbox retains its existing
+     navigation policy and has no message bridge.
 
 ## 5. Tool Image Thumbnail Strip Spec
 
@@ -216,9 +243,8 @@ and `FullscreenContentViewer.Frame` (top-right corner overlay without any extra 
       `ToolImageThumbnailStrip`) live in `packages/ui` with zero app-store or i18n imports and
       explicit named re-exports in `packages/ui/src/components/index.ts`.
 - [x] `docs/references/ui-capabilities.md` updated with new CherryUI exports.
-- [x] Strategy A locked: `MarkdownText`, `PartMarkdown`, and `TextPart` default to
-      `selectable={false}` in browsing mode; explicit monochrome `Select text` action added to
-      `UserMessageToolbar` and `AssistantMessageToolbar`.
+- [x] Chat rows with message actions request `selectable={false}` and offer Select text through
+      More. The iOS blockquote exception above remains open.
 - [x] Fullscreen viewer supports pinch-zoom, 2D pan, landscape toggle, Copy as Markdown / CSV,
       Save image, and Share across Markdown tables, `GenerativeUI` `BarChart`/`LineChart`, and
       interactive HTML previews.
@@ -234,7 +260,7 @@ and `FullscreenContentViewer.Frame` (top-right corner overlay without any extra 
 
 ## 7. Verification & Skipped Checks
 
-### Static Checks Run (Authorized)
+### Historical checks before the PR review fixes
 
 - `npx oxlint` on all 66 changed/new `.ts`/`.tsx` files (`0 warnings, 0 errors` across 232 rules).
 - `npx oxfmt --check` on all 79 changed/new files (passed with zero formatting diffs).

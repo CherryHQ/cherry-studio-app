@@ -118,11 +118,20 @@ jest.mock('@/frontend/components/Avatar', () => {
 });
 
 jest.mock('@/frontend/components/Message', () => {
-  const { createElement } = jest.requireActual('react');
+  const { createElement, use } = jest.requireActual('react');
+  const { MessageTextSelectableContext } = jest.requireActual(
+    '@/frontend/components/Message/parts/MessageSelectionActionContext',
+  );
   return {
+    MessageTextSelectableContext,
     AssistantMessage: ({ children, ...props }: { children: ReactNode }) =>
-      createElement('AssistantMessage', props, children),
-    UserMessage: () => createElement('UserMessage', null),
+      createElement(
+        'AssistantMessage',
+        { ...props, selectable: use(MessageTextSelectableContext) },
+        children,
+      ),
+    UserMessage: () =>
+      createElement('UserMessage', { selectable: use(MessageTextSelectableContext) }),
     useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
   };
 });
@@ -237,6 +246,21 @@ describe('ChatMessage', () => {
     expect(JSON.stringify(renderer!.toJSON())).toContain('42 Tokens');
     expect(mockLocalUsage).not.toHaveBeenCalled();
   });
+
+  test.each(['user', 'assistant'] as const)(
+    'keeps native selection on %s rows without message actions',
+    (role) => {
+      const message = { ...createMessage('success'), role };
+      const body = () =>
+        renderer!.root.findByType((role === 'user' ? 'UserMessage' : 'AssistantMessage') as never);
+      act(() => {
+        renderer = create(renderMessage(message, false));
+      });
+      expect(body().props.selectable).toBe(true);
+      act(() => renderer!.update(renderMessage(message, true)));
+      expect(body().props.selectable).toBe(false);
+    },
+  );
 
   test('renders UserMessageToolbar beside question branch controls for settled user messages', () => {
     mockCanSelectBranch = true;

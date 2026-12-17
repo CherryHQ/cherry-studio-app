@@ -238,6 +238,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
+  ...jest.requireActual('@/frontend/components/Message/parts/MessageSelectionActionContext'),
   MessageBlockContext: jest.requireActual('react').createContext(undefined),
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {

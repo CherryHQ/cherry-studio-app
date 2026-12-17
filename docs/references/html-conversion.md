@@ -49,7 +49,7 @@ and document export. The WebView keeps file access and
 cookie sharing disabled and blocks navigation. Only this conversion surface has a message bridge:
 messages carry a request id, bounded geometry and capture acknowledgments. Native code chooses the
 page order and output paths; HTML never receives managed-file paths, credentials or backend APIs.
-The interactive `FileHtmlBody` still has no message bridge.
+The interactive `SandboxedHtmlSurface` has no message bridge.
 
 `Backend.documentExport.convertHtml` owns serialization, cache files, managed persistence and
 foreground cancellation. It admits one HTML conversion at a time and waits for cleanup before

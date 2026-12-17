@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Platform, Text, TextInput } from 'react-native';
+import { Platform, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { TextSelectionSheet } from '../text-selection-sheet';
@@ -73,8 +73,8 @@ describe('TextSelectionSheet', () => {
     jest.restoreAllMocks();
   });
 
-  test('tracks native partial selection on iOS and copies/quotes only the selected range', () => {
-    jest.replaceProperty(Platform, 'OS', 'ios');
+  test.each(['ios', 'android'] as const)('copies and quotes the native selection on %s', (os) => {
+    jest.replaceProperty(Platform, 'OS', os);
     const onCopy = jest.fn();
     const onQuote = jest.fn();
 
@@ -86,13 +86,14 @@ describe('TextSelectionSheet', () => {
           onCopy={onCopy}
           onQuote={onQuote}
           open
-          text="First paragraph.\n\nSecond paragraph."
+          text={'First paragraph.\n\nSecond paragraph.'}
         />,
       );
     });
 
     const input = renderer!.root.findByType(TextInput);
-    expect(input.props.editable).toBe(false);
+    expect(input.props.editable).toBe(os === 'android');
+    expect(input.props.showSoftInputOnFocus).toBe(false);
     expect(input.props.multiline).toBe(true);
     expect(renderer!.root.findByProps({ testID: 'text-selection-sheet-hint' }).props.children).toBe(
       'Press and drag to select',
@@ -115,9 +116,21 @@ describe('TextSelectionSheet', () => {
     expect(onCopy).toHaveBeenLastCalledWith('First paragraph.');
     act(() => renderer!.root.findByProps({ testID: 'text-selection-sheet-quote' }).props.onPress());
     expect(onQuote).toHaveBeenLastCalledWith('First paragraph.');
+
+    act(() =>
+      input.props.onSelectionChange({ nativeEvent: { selection: { start: 16, end: 18 } } }),
+    );
+    expect(
+      renderer!.root.findByProps({ testID: 'text-selection-sheet-quote' }).props.disabled,
+    ).toBe(true);
+    act(() =>
+      input.props.onSelectionChange({ nativeEvent: { selection: { start: 18, end: 18 } } }),
+    );
+    act(() => renderer!.root.findByProps({ testID: 'text-selection-sheet-quote' }).props.onPress());
+    expect(onQuote).toHaveBeenLastCalledWith('First paragraph.\n\nSecond paragraph.');
   });
 
-  test('renders selectable Text on Android and omits Quote when onQuote is absent', () => {
+  test('copies a partial range on Android without a quote action', () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     const onCopy = jest.fn();
 
@@ -133,12 +146,13 @@ describe('TextSelectionSheet', () => {
       );
     });
 
-    const content = renderer!.root.findByProps({ testID: 'text-selection-sheet-content' });
-    expect(content.type).toBe(Text);
-    expect(content.props.selectable).toBe(true);
+    const content = renderer!.root.findByType(TextInput);
+    act(() =>
+      content.props.onSelectionChange({ nativeEvent: { selection: { start: 8, end: 15 } } }),
+    );
     expect(renderer!.root.findAllByProps({ testID: 'text-selection-sheet-quote' })).toHaveLength(0);
 
     act(() => renderer!.root.findByProps({ testID: 'text-selection-sheet-copy' }).props.onPress());
-    expect(onCopy).toHaveBeenCalledWith('Android message text');
+    expect(onCopy).toHaveBeenCalledWith('message');
   });
 });

@@ -93,7 +93,7 @@ function ConfiguredMarkdownText({
   fontSizeStep,
   isStreaming = false,
   markdown,
-  selectable = false,
+  selectable = true,
   selectionAction,
 }: MarkdownTextProps & { config: MarkdownTextConfig }) {
   const [expandedTable, setExpandedTable] = useState<string | null>(null);

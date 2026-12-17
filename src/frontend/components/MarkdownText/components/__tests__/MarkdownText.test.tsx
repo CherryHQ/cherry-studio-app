@@ -56,7 +56,7 @@ describe('MarkdownText adapter', () => {
         isStreaming: false,
         markdown: '[Cherry](https://cherry-ai.com)',
         onExpandTable: expect.any(Function),
-        selectable: false,
+        selectable: true,
         selectionMenuLabels: {
           copy: 'translated:common.copy',
           copyAsMarkdown: 'translated:common.copyAsMarkdown',

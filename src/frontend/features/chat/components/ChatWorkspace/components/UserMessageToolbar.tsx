@@ -1,14 +1,14 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
+import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
-import { Button, Glyph, MessageActions } from '@cherrystudio/ui/components';
+import { ActionMenu, Button, Glyph, MessageActions } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type MessageListItem, useMessageSelectionAction } from '@/frontend/components/Message';
+import type { MessageListItem } from '@/frontend/components/Message';
 
 import {
   useAssistantMessageActions,
@@ -23,10 +23,6 @@ type UserMessageToolbarProps = {
   message: MessageListItem;
 };
 
-/**
- * Exposes copy, free text selection, edit, and share directly beneath settled user messages so
- * transcript browsing stays free of accidental native selection during drawer swipes and scroll.
- */
 export const UserMessageToolbar = memo(function UserMessageToolbar({
   message,
 }: UserMessageToolbarProps) {
@@ -35,7 +31,6 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   const { canEditQuestion, isEditQuestionUnavailable } = useChatMessageRow(message.id);
   const { copyAssistantMessage, editQuestion, openTextSelection, shareAssistantMessage } =
     useAssistantMessageActions();
-  const selectionAction = useMessageSelectionAction();
   const isCopied = useIsMessageCopied(message.id);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
   const copyText = useMemo(
@@ -53,6 +48,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
     copyText && editQuestion && canEditQuestion
       ? () => editQuestion({ messageId: message.id })
       : undefined;
+  const share = () => shareAssistantMessage({ messageId: message.id });
 
   return (
     <MessageActions testID="user-message-toolbar">
@@ -74,25 +70,6 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
           variant="ghost"
         />
       ) : null}
-      {copyText && openTextSelection ? (
-        <Button
-          accessibilityLabel={t('chat.messageActions.selectText')}
-          icon={<Glyph icon={MessageSquareTextIcon} size="message" tone="muted" />}
-          onPress={() =>
-            openTextSelection({
-              messageId: message.id,
-              text: copyText,
-              onQuote: selectionAction
-                ? (selectedText) =>
-                    selectionAction.onPress({ messageId: message.id, text: selectedText })
-                : undefined,
-            })
-          }
-          size="xs"
-          testID="user-message-select-text"
-          variant="ghost"
-        />
-      ) : null}
       {onEditQuestion ? (
         <EditQuestionButton
           isUnavailable={isEditQuestionUnavailable}
@@ -100,14 +77,35 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
           onPress={onEditQuestion}
         />
       ) : null}
-      <Button
-        accessibilityLabel={t('chat.messageActions.share')}
-        icon={<Glyph icon={ShareIcon} size="message" tone="muted" />}
-        onPress={() => shareAssistantMessage({ messageId: message.id })}
-        size="xs"
-        testID="user-message-share"
-        variant="ghost"
-      />
+      {copyText && openTextSelection ? (
+        <ActionMenu
+          items={[
+            {
+              id: 'selectText',
+              label: t('chat.messageActions.selectText'),
+              onPress: () => openTextSelection({ messageId: message.id, text: copyText }),
+            },
+            { id: 'share', label: t('chat.messageActions.share'), onPress: share },
+          ]}
+        >
+          <Button
+            accessibilityLabel={t('common.more')}
+            icon={<Glyph icon={EllipsisIcon} size="message" tone="muted" />}
+            size="xs"
+            testID="user-message-more"
+            variant="ghost"
+          />
+        </ActionMenu>
+      ) : (
+        <Button
+          accessibilityLabel={t('chat.messageActions.share')}
+          icon={<Glyph icon={ShareIcon} size="message" tone="muted" />}
+          onPress={share}
+          size="xs"
+          testID="user-message-share"
+          variant="ghost"
+        />
+      )}
     </MessageActions>
   );
 });

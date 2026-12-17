@@ -63,7 +63,7 @@ export function TextSelectionSheet({
 
   const range = selectionState.range;
   const rawSelection = range.end > range.start ? text.slice(range.start, range.end) : '';
-  const hasSelection = rawSelection.trim().length > 0;
+  const hasSelection = rawSelection.length > 0;
   const targetText = hasSelection ? rawSelection : text;
   const scale = resolveTypographyScale(fontSizeStep).base;
   const textStyle = { fontSize: scale.fontSize, lineHeight: scale.lineHeight + 4 };
@@ -108,9 +108,7 @@ export function TextSelectionSheet({
   const quoteLabel =
     hasSelection && labels.quoteSelection ? labels.quoteSelection : (labels.quote ?? '');
   const hintLabel =
-    hasSelection && labels.selectedHint
-      ? labels.selectedHint(rawSelection.trim().length)
-      : labels.hint;
+    hasSelection && labels.selectedHint ? labels.selectedHint(rawSelection.length) : labels.hint;
 
   return (
     <BottomSheet
@@ -165,15 +163,19 @@ export function TextSelectionSheet({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator
       >
-        {Platform.OS === 'ios' ? (
+        {Platform.OS === 'ios' || Platform.OS === 'android' ? (
           <TextInput
             accessibilityLabel={labels.title}
+            autoCorrect={false}
             className="p-0 text-foreground"
-            editable={false}
+            // Android disables focus and selection events with editable=false. Keep the
+            // original text controlled and suppress the keyboard independently.
+            editable={Platform.OS === 'android'}
             multiline
             onSelectionChange={handleSelectionChange}
             scrollEnabled={false}
             selectionColor={selectionColor}
+            showSoftInputOnFocus={false}
             style={textStyle}
             testID={`${testID}-content`}
             value={text}

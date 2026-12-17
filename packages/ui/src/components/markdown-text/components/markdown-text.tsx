@@ -112,10 +112,7 @@ export type MarkdownTextProps = {
   onLinkPress: (url: string) => void;
   /** Lowercase fence languages. Omit to keep native Markdown rendering for the whole document. */
   blockRenderers?: Readonly<Record<string, MarkdownBlockRenderer>>;
-  /**
-   * Defaults to `false` so native text selection never intercepts drawer horizontal pan or
-   * vertical transcript scrolling. Pass `true` only inside dedicated selection/detail surfaces.
-   */
+  /** Defaults to native selection. Gesture-sensitive hosts can provide a separate selection surface. */
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
   selectionMenuLabels?: MarkdownSelectionMenuLabels;
@@ -430,7 +427,7 @@ function ThemedMarkdownContent({
   onExpandTable,
   onLinkPress,
   blockRenderers,
-  selectable = false,
+  selectable = true,
   selectionAction,
   selectionMenuLabels,
   sharedTheme,
@@ -539,7 +536,7 @@ function ThemedMarkdownContent({
         const isTail = index === parts.length - 1;
         if (part.kind === 'markdown') return renderMarkdown(part.markdown, part.key, isTail);
         if (part.kind === 'table') {
-          const tableNode = renderMarkdown(part.markdown, part.key, isTail);
+          const tableNode = renderMarkdown(part.renderMarkdown ?? part.markdown, part.key, isTail);
           if (!onExpandTable) return <Fragment key={part.key}>{tableNode}</Fragment>;
           return (
             <FullscreenContentFrame

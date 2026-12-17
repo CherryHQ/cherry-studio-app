@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { use, useLayoutEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { DRAG_SLOP } from '../../utils/drag-slop';
+import { ZoomGestureContext } from '../fullscreen-content-viewer/zoom-gesture-context';
 import { barColors } from './series';
 import { useMeasuredWidth } from './use-measured-width';
 
@@ -59,6 +60,7 @@ export function BarChart({
   const magnitude = max > 0 ? 10 ** Math.floor(Math.log10(max)) : 1;
   const ceiling = (Math.ceil((max / magnitude) * 2) * magnitude) / 2;
   const pointCount = bars.length;
+  const { doubleTap, isZoomed, pan: stagePan } = use(ZoomGestureContext) ?? {};
   const gesture = useMemo(() => {
     const select = (x: number) => {
       if (width <= 0) return;
@@ -75,7 +77,7 @@ export function BarChart({
       });
     // Let the native recognizer reject vertical swipes before the chart captures scrolling.
     const pan = Gesture.Pan()
-      .enabled(!isEmpty)
+      .enabled(!isEmpty && !isZoomed)
       .activeOffsetX([-DRAG_SLOP, DRAG_SLOP])
       .failOffsetY([-DRAG_SLOP, DRAG_SLOP])
       .runOnJS(true)
@@ -87,8 +89,23 @@ export function BarChart({
       .onEnd((_event, success) => {
         if (!success) onSelectIndex(beforeDrag.get());
       });
+    if (doubleTap && stagePan) {
+      tap.requireExternalGestureToFail(doubleTap);
+      pan.maxPointers(1);
+      if (!isZoomed) pan.blocksExternalGesture(stagePan);
+    }
     return Gesture.Race(pan, tap);
-  }, [beforeDrag, isEmpty, onSelectIndex, pointCount, selection, width]);
+  }, [
+    beforeDrag,
+    doubleTap,
+    isEmpty,
+    isZoomed,
+    onSelectIndex,
+    pointCount,
+    selection,
+    stagePan,
+    width,
+  ]);
 
   return (
     <View className="gap-2">

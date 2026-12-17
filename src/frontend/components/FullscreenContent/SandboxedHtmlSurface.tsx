@@ -1,5 +1,6 @@
 import { ContentState, WebSurface } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -20,6 +21,7 @@ type SandboxedHtmlSurfaceProps = {
  */
 export function SandboxedHtmlSurface({ html, onFailure }: SandboxedHtmlSurfaceProps) {
   const { t } = useTranslation();
+  const source = useMemo(() => ({ html }), [html]);
 
   return (
     <WebSurface
@@ -51,7 +53,7 @@ export function SandboxedHtmlSurface({ html, onFailure }: SandboxedHtmlSurfacePr
         </StateRegion>
       )}
       sharedCookiesEnabled={false}
-      source={{ html }}
+      source={source}
       startInLoadingState
       thirdPartyCookiesEnabled={false}
     />

@@ -154,7 +154,7 @@ describe('MarkdownText', () => {
           flavor: 'github',
           markdown: 'Hello',
           md4cFlags: { latexMath: true, superscript: true, underline: false },
-          selectable: false,
+          selectable: true,
           streamingAnimation: isStreaming,
         }),
       );
@@ -503,7 +503,7 @@ describe('MarkdownText', () => {
     act(() => renderer.update(view(prefix + '正文继续', false)));
     expect(blocks()[0]).toBe(first);
     expect(blocks()[1]).toBe(tail);
-    expect(blocks().every((b) => !b.props.selectable && !b.props.streamingAnimation)).toBe(true);
+    expect(blocks().every((b) => b.props.selectable && !b.props.streamingAnimation)).toBe(true);
     expect(
       blocks()
         .map((b) => b.props.markdown)
@@ -600,19 +600,20 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
-  test('disables native text selection and contextMenuItems by default, and restores both when selectable=true', () => {
+  test('explicitly disabling native selection suppresses menu items and clearing the override restores them', () => {
     const onSelectionAction = jest.fn();
     const renderer = render(
       <MarkdownText
         fontSizeStep={0}
         markdown="Browsing text"
         onLinkPress={jest.fn()}
+        selectable={false}
         selectionAction={{ label: 'Quote', onPress: onSelectionAction }}
       />,
     );
-    const defaultProps = renderer.root.findByType('EnrichedMarkdownText').props;
-    expect(defaultProps.selectable).toBe(false);
-    expect(defaultProps.contextMenuItems).toBeUndefined();
+    const browsingProps = renderer.root.findByType('EnrichedMarkdownText').props;
+    expect(browsingProps.selectable).toBe(false);
+    expect(browsingProps.contextMenuItems).toBeUndefined();
 
     act(() => {
       renderer.update(
@@ -620,7 +621,6 @@ describe('MarkdownText', () => {
           fontSizeStep={0}
           markdown="Browsing text"
           onLinkPress={jest.fn()}
-          selectable
           selectionAction={{ label: 'Quote', onPress: onSelectionAction }}
         />,
       );
@@ -633,19 +633,22 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
-  test('floats a pure 4-corner fullscreen icon trigger on settled GFM tables when onExpandTable is provided', () => {
+  test('renders referenced links in split tables and expands only the raw table source', () => {
     const onExpandTable = jest.fn();
-    const tableMarkdown = '| Metric | Value |\n| --- | ---: |\n| Latency | 42ms |';
+    const tableMarkdown = '| Metric | Value |\n| --- | ---: |\n| [Docs][d] | 42ms |';
     const renderer = render(
       <MarkdownText
         accessibilityLabels={{ table: { expand: 'Expand table' } }}
         fontSizeStep={0}
-        markdown={`Intro\n\n${tableMarkdown}\n\nOutro`}
+        markdown={`Intro\n\n${tableMarkdown}\n\n[d]: https://example.org/docs`}
         onExpandTable={onExpandTable}
         onLinkPress={jest.fn()}
       />,
     );
 
+    const renderedTable = renderer.root.findAllByType('EnrichedMarkdownText')[1].props.markdown;
+    expect(renderedTable).toContain('[D]: <https://example.org/docs>');
+    expect(renderedTable).toContain(tableMarkdown);
     const trigger = renderer.root.findByProps({ testID: 'markdown-table-expand' });
     expect(trigger.props.accessibilityLabel).toBe('Expand table');
     expect(trigger.findByType('MaximizeIcon' as never)).toBeDefined();

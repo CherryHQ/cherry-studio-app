@@ -1,4 +1,5 @@
 import { FullscreenContentViewer } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { type ReactElement, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,12 +11,21 @@ const HTML_MARKUP_RE = /<[a-z][\s\S]*>/i;
 type HtmlFullscreenModalProps = {
   html: string;
   onClose: () => void;
+  onFailure?: () => void;
   open: boolean;
+  previewTrigger?: ReactElement;
   title?: string;
 };
 
 /** Fullscreen interactive viewer for sandboxed HTML files and on-demand HTML code inspection. */
-export function HtmlFullscreenModal({ html, onClose, open, title }: HtmlFullscreenModalProps) {
+export function HtmlFullscreenModal({
+  html,
+  onClose,
+  onFailure,
+  open,
+  previewTrigger,
+  title,
+}: HtmlFullscreenModalProps) {
   const { t } = useTranslation();
   const shareFallbackText = useMemo(
     () => ({ filename: 'preview.html', mediaType: 'text/html', text: html }),
@@ -36,10 +46,11 @@ export function HtmlFullscreenModal({ html, onClose, open, title }: HtmlFullscre
       interaction="interactive"
       onClose={onClose}
       open={open}
+      previewTrigger={previewTrigger}
       testID="html-fullscreen-viewer"
       title={title ?? t('chat.fullscreen.htmlTitle')}
     >
-      <SandboxedHtmlSurface html={html} />
+      <SandboxedHtmlSurface html={html} onFailure={onFailure} />
     </FullscreenContentViewer>
   );
 }
@@ -62,17 +73,16 @@ export function HtmlCodeFullscreenBlock({
 
   return (
     <>
-      <FullscreenContentViewer.Frame
-        trigger={
-          <FullscreenContentViewer.Trigger
-            accessibilityLabel={t('chat.fullscreen.expandHtml')}
-            onPress={() => setIsFullscreen(true)}
-            testID="html-block-expand"
-          />
-        }
-      >
-        {fallback}
-      </FullscreenContentViewer.Frame>
+      {/* Native code blocks own the entire header, including Copy and Wrap on both platforms. */}
+      <Inline justify="end">
+        <FullscreenContentViewer.Trigger
+          accessibilityLabel={t('chat.fullscreen.expandHtml')}
+          onPress={() => setIsFullscreen(true)}
+          surface="inline"
+          testID="html-block-expand"
+        />
+      </Inline>
+      {fallback}
       {isFullscreen ? (
         <HtmlFullscreenModal html={source} onClose={() => setIsFullscreen(false)} open />
       ) : null}

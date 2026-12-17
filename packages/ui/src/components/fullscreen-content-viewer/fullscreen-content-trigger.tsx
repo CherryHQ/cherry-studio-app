@@ -1,6 +1,6 @@
 import MaximizeIcon from '@cherrystudio/app-icons/icons/maximize';
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 
 import { BackgroundPressExclusion } from '../background-press';
 import { TactilePressable } from '../tactile-pressable';
@@ -26,8 +26,8 @@ export type FullscreenContentFrameProps = {
 };
 
 /**
- * Pure four-corner fullscreen icon button (zero visible text label). Built on TactilePressable +
- * BackgroundPressExclusion so it stays isolated from composer dismissal and card submit buttons.
+ * The four-corner trigger owns keyboard dismissal so background taps and card submission
+ * stay independent of opening a viewer.
  */
 export function FullscreenContentTrigger({
   accessibilityLabel,
@@ -46,7 +46,10 @@ export function FullscreenContentTrigger({
             : 'size-7 items-center justify-center rounded-lg border border-border-subtle bg-background/85 active:bg-secondary'
         }
         hitSlop={8}
-        onPress={onPress}
+        onPress={() => {
+          Keyboard.dismiss();
+          onPress();
+        }}
         testID={testID}
       >
         <MaximizeIcon className="size-3.5 text-muted-foreground" />
@@ -57,7 +60,7 @@ export function FullscreenContentTrigger({
 
 /**
  * Corner-overlay frame that floats a single four-corner fullscreen trigger in the top-right corner
- * of a table, code block, or HTML view without adding an extra header bar above it.
+ * of a table or HTML file preview without adding an extra header bar above it.
  */
 export function FullscreenContentFrame({
   children,

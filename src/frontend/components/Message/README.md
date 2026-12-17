@@ -396,15 +396,12 @@ loading appears as a dedicated **Read Skill** activity with its icon and name. I
 the Skill's name and description. Instruction bodies, revision hashes and library navigation belong
 to the Skills library, not the transcript.
 
-Text selection uses React Native `Text` for user messages and the existing Markdown renderer for
-assistant messages. Message text is always selectable; there is no per-message selection toggle,
-because a message whose text cannot be selected has no remaining way to copy part of an answer. The
-system owns the long-press threshold, selection handles, and selection-menu timing; the app adds no
-second hold timer or movement threshold. The text exclusion remains mounted
-during streaming and after completion, so settling does not remount the native text. Streamdown
-retains its upstream selection policy while processing streamed content. Selection is local to each
-native text segment and cannot span independent Markdown blocks or message parts; whole-message
-copy remains available through message actions.
+Native text selection is available by default. Chat rows with a selection sheet disable it via
+`MessageTextSelectableContext` so the drawer and scrolling can claim drags. More → Select text
+opens a continuous copy projection that supports selection across message parts. Only assistant
+messages can add a quote action. Team chat keeps native selection because it hides message actions.
+See [message selection and fullscreen](../../../docs/references/chat/message-selection-and-fullscreen.md)
+for the iOS blockquote limitation.
 
 Android code menus explicitly cancel ancestor gesture recognizers before presenting. This also
 covers short, non-scrolling code blocks; moving focus to the native popup alone does not cancel

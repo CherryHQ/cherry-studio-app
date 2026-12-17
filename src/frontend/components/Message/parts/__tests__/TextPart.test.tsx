@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { splitToolMentions } from '@/frontend/utils/toolMentions';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { MessageTextSelectableContext } from '../MessageSelectionActionContext';
 import { TextPart } from '../TextPart';
 import { splitTextReferences } from '../textReferences';
 
@@ -65,9 +66,13 @@ describe('TextPart', () => {
     expect(markdown.props.isStreaming).toBe(false);
   });
 
-  test('renders ordinary text as non-selectable browsing Text by default and honors selectable=true', () => {
+  test('follows the transcript selection policy for ordinary text', () => {
     act(() => {
-      renderer = create(<TextPart isStreaming={false} part={part} renderMode="plainText" />);
+      renderer = create(
+        <MessageTextSelectableContext value={false}>
+          <TextPart isStreaming={false} part={part} renderMode="plainText" />
+        </MessageTextSelectableContext>,
+      );
     });
 
     expect(renderer!.root.findByType(Text).props).toMatchObject({
@@ -80,9 +85,7 @@ describe('TextPart', () => {
     expect(renderer!.root.findAllByType('AnchoredInfoPopover')).toHaveLength(0);
 
     act(() => {
-      renderer!.update(
-        <TextPart isStreaming={false} part={part} renderMode="plainText" selectable />,
-      );
+      renderer!.update(<TextPart isStreaming={false} part={part} renderMode="plainText" />);
     });
     expect(renderer!.root.findByType(Text).props.selectable).toBe(true);
   });
@@ -119,6 +122,7 @@ describe('TextPart', () => {
         <TextPart
           isStreaming={false}
           renderMode="plainText"
+          selectable={false}
           part={{ ...part, text, providerMetadata: { cherry: { references: [reference] } } }}
         />,
       );

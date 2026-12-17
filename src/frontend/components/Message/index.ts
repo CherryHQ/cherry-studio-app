@@ -6,6 +6,7 @@ export { MessageFileRendererProvider } from './parts/MessageFileRendererContext'
 export { MessagePartRenderer } from './parts/MessagePartRenderer';
 export {
   MessageSelectionActionProvider,
+  MessageTextSelectableContext,
   useMessageSelectionAction,
   type MessageSelectionAction,
 } from './parts/MessageSelectionActionContext';

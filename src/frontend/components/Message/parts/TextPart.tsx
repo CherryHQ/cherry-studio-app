@@ -19,6 +19,7 @@ import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { MessageBlockContext } from './MessageBlockContext';
 import type { MessagePartRenderMode } from './MessageParts';
+import { MessageTextSelectableContext } from './MessageSelectionActionContext';
 import { PartMarkdown } from './PartMarkdown';
 import { splitTextReferences } from './textReferences';
 
@@ -30,7 +31,6 @@ type TextPartProps = {
   part: Extract<CherryMessagePart, { type: 'text' }>;
   renderMode?: MessagePartRenderMode;
   resolvedText?: ResolvedCitationText;
-  /** Defaults to `false` in the chat transcript so scroll and drawer swipe never trigger accidental text selection. */
   selectable?: boolean;
 };
 
@@ -61,13 +61,13 @@ function PlainTextWithMentions({
   references,
   quotes,
   quoteAuthorName,
-  selectable = false,
+  selectable,
 }: {
   text: string;
   references?: unknown[];
   quotes?: unknown[];
   quoteAuthorName?: string;
-  selectable?: boolean;
+  selectable: boolean;
 }) {
   const { t } = useTranslation();
   const segments = splitTextReferences(text, references, quotes);
@@ -142,8 +142,9 @@ export function TextPart({
   part,
   renderMode = 'markdown',
   resolvedText,
-  selectable = false,
+  selectable: selectableOverride,
 }: TextPartProps) {
+  const selectable = selectableOverride ?? use(MessageTextSelectableContext);
   const getBlocks = use(MessageBlockContext);
   const blocks = useMemo(
     () => (messageId && answerKey && getBlocks ? getBlocks(messageId, answerKey) : undefined),
