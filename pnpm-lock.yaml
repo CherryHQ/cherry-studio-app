@@ -277,11 +277,11 @@ importers:
         specifier: 0.1.0
         version: 0.1.0
       '@cherrystudio/remote-protocol':
-        specifier: 0.13.0
-        version: 0.13.0(zod@4.6.6)
+        specifier: 0.14.1
+        version: 0.14.1(zod@4.6.6)
       '@cherrystudio/remote-transport':
-        specifier: 0.3.0
-        version: 0.3.0(zod@4.6.6)
+        specifier: 0.3.2
+        version: 0.3.2(zod@4.6.6)
       '@cherrystudio/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -1947,13 +1947,13 @@ packages:
   '@cherrystudio/relay-protocol@0.1.0':
     resolution: {integrity: sha512-u1hdLAdPbqf23HA2lEru69vLIqcv1XbNsUIk9vq66b+9Ww2uMBSxYIsqjQo8MKQGURrjg6Pl1VWCX9P41VMtwA==}
 
-  '@cherrystudio/remote-protocol@0.13.0':
-    resolution: {integrity: sha512-52y716DoLNKXur3XxhbNlCpWg1CJyE8bIzlyiI3dz/Zyvw9ZFdzaf5CZF36hjqNJbJAtCrCzF6yKpLkVKiYZ+Q==}
+  '@cherrystudio/remote-protocol@0.14.1':
+    resolution: {integrity: sha512-bWvCqcw1Pjp2jI5mWVc/Jgr4BkrHX8L2SGDrOZ+XZcr4T2p88UUqnZJPx3umdQgiunG6OgA/z9vJO/UDcV7bRQ==}
     peerDependencies:
       zod: ^4.3.4
 
-  '@cherrystudio/remote-transport@0.3.0':
-    resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
+  '@cherrystudio/remote-transport@0.3.2':
+    resolution: {integrity: sha512-BBBjMZVTcz6GezcWTYVucrbzXeP7FXZgHQ1tFh3/NJTo6CC56Ge3auUw5YhE1FC12PjdDuWGiLbcb4IbjYHuzg==}
 
   '@cherrystudio/web-search@0.9.1':
     resolution: {integrity: sha512-taXM6bRmSoDQ/Fm1NWQOHwHMWJJFz9Qi54KMJJzjf+GvdvTwbNuzq7djkJjVwuNDGnGFLyaNIi87blbE2hgrSg==}
@@ -12660,14 +12660,14 @@ snapshots:
 
   '@cherrystudio/relay-protocol@0.1.0': {}
 
-  '@cherrystudio/remote-protocol@0.13.0(zod@4.6.6)':
+  '@cherrystudio/remote-protocol@0.14.1(zod@4.6.6)':
     dependencies:
       json-canonicalize: 3.0.1
       zod: 4.6.6
 
-  '@cherrystudio/remote-transport@0.3.0(zod@4.6.6)':
+  '@cherrystudio/remote-transport@0.3.2(zod@4.6.6)':
     dependencies:
-      '@cherrystudio/remote-protocol': 0.13.0(zod@4.6.6)
+      '@cherrystudio/remote-protocol': 0.14.1(zod@4.6.6)
       '@libp2p/crypto': 5.1.23
       '@libp2p/interface': 3.3.0
       '@libp2p/noise': 17.0.2

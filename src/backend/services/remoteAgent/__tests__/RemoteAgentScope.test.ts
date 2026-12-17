@@ -218,25 +218,90 @@ it('reads avatars only on a capable session and leaves the catalog usable when t
   }
 });
 
-it('skips task-only pages while listing ordinary conversations', async () => {
+it('lists bound and reported task conversations directly in the ordinary session catalog', async () => {
   const test = fixture();
   const session = test.projection.session;
   const original = test.request.getMockImplementation()!;
   test.request.mockImplementation(async (method, params) => {
-    if (method === 'agent.tasks.list')
-      return { items: [{ taskId: 'task', agentId: 'a' }], nextCursor: null };
     if (method === 'agent.sessions.list') {
-      if (params.taskId)
-        return { items: [{ ...session, sessionId: 'task-result' }], nextCursor: null };
-      return params.cursor
-        ? { items: [session], nextCursor: null }
-        : { items: [{ ...session, sessionId: 'task-result' }], nextCursor: 'next' };
+      return {
+        items: [{ ...session, sessionId: 'task-bound' }, session],
+        nextCursor: 'next',
+      };
     }
     return original(method, params);
   });
   const page = await test.source.listSessions(undefined, undefined, new AbortController().signal);
-  expect(page.items.map((item) => item.id)).toEqual(['s']);
-  expect(page.next).toBeUndefined();
+  expect(page.items.map((item) => item.id)).toEqual(['task-bound', 's']);
+  expect(page.next).toBe('next');
+  expect(test.request).not.toHaveBeenCalledWith(
+    'agent.tasks.list',
+    expect.anything(),
+    expect.anything(),
+  );
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('extracts scheduled-task identity without report prose for historyIndex turn previews', async () => {
+  const test = fixture();
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.list') {
+      return {
+        items: [
+          {
+            messageId: 'm-report',
+            revision: '1',
+            role: 'user',
+            status: 'success',
+            partIds: ['p-report'],
+          },
+        ],
+        nextCursor: null,
+        userTurnCount: 1,
+      };
+    }
+    if (method === 'agent.parts.list') {
+      return {
+        items: [
+          {
+            partId: 'p-report',
+            revision: '1',
+            kind: 'data',
+            name: 'data-scheduled-run-report',
+            content: {
+              text: JSON.stringify({
+                data: {
+                  taskId: 'task-1',
+                  taskName: 'Morning brief',
+                  runId: 'run-1',
+                  firedAt: '2026-12-17T08:00:00.000Z',
+                  report: 'Private agent-only report body',
+                },
+              }),
+            },
+          },
+        ],
+        nextCursor: null,
+      };
+    }
+    return original(method, params);
+  });
+  const index = await test.source.historyIndex(
+    's',
+    '1',
+    undefined,
+    new AbortController().signal,
+    true,
+  );
+  expect(index.items).toEqual([
+    {
+      id: 'm-report',
+      role: 'user',
+      scheduledTask: { taskId: 'task-1', name: 'Morning brief' },
+    },
+  ]);
   test.source.dispose();
   await test.source.drain();
 });

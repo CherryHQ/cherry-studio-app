@@ -4,6 +4,7 @@ export { MessageBlockContext, type MessageBlockFactory } from './parts/MessageBl
 export { MessageFailureReportProvider } from './parts/MessageFailureReportContext';
 export { MessageFileRendererProvider } from './parts/MessageFileRendererContext';
 export { MessagePartRenderer } from './parts/MessagePartRenderer';
+export { ScheduledRunReportPart } from './parts/ScheduledRunReportPart';
 export {
   MessageSelectionActionProvider,
   useMessageSelectionAction,

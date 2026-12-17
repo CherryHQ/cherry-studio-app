@@ -1,5 +1,5 @@
 import ClockIcon from '@cherrystudio/app-icons/icons/clock';
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,6 +45,7 @@ function List({ children }: PropsWithChildren) {
 }
 
 function Group({
+  badge,
   children,
   expanded,
   onToggle,
@@ -53,6 +54,7 @@ function Group({
   testID,
   toggleTestID,
 }: PropsWithChildren<{
+  badge?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
   title: string;
@@ -86,14 +88,25 @@ function Group({
               <Typography.Body emphasis="medium" numberOfLines={1}>
                 {title}
               </Typography.Body>
-              <Typography.Caption numberOfLines={1}>{subtitle}</Typography.Caption>
+              <Typography.Caption numberOfLines={2}>{subtitle}</Typography.Caption>
             </ContentStack>
+            {badge}
             <DisclosureChevron expanded={expanded} />
           </View>
         )}
       </TactilePressable>
 
       <DisclosureContent>{expanded ? <View>{children}</View> : null}</DisclosureContent>
+    </View>
+  );
+}
+
+function SectionLabel({ children }: { children: string }) {
+  return (
+    <View className="pt-2 pr-3 pb-1 pl-13">
+      <Typography.Caption emphasis="medium" numberOfLines={1}>
+        {children}
+      </Typography.Caption>
     </View>
   );
 }
@@ -111,12 +124,55 @@ type ItemProps = Omit<
   'children' | 'style' | 'className' | 'contentStyle' | 'contentClassName'
 > & {
   title: string;
+  description?: string;
+  badge?: ReactNode;
   timestamp?: string;
   selected: boolean;
+  interactive?: boolean;
 };
 
 /** Pass through link events and refs injected by the host router. */
-function Item({ title, timestamp, selected, ...linkProps }: ItemProps) {
+function Item({
+  title,
+  description,
+  badge,
+  timestamp,
+  selected,
+  interactive = true,
+  ...linkProps
+}: ItemProps) {
+  const rowContent = (pressed: boolean) => (
+    <View
+      className={cn(
+        'flex-row items-start gap-3 px-3 py-2',
+        pressSurface.list.itemRadiusClassName,
+        interactive && (pressed || selected) && 'bg-secondary',
+      )}
+    >
+      <View className="w-7" />
+      <ContentStack gap="detail" size="remaining">
+        <View className="flex-row items-center gap-2">
+          <Typography.Body fit="remaining" numberOfLines={1}>
+            {title}
+          </Typography.Body>
+          {badge}
+          {timestamp ? <Typography.Caption>{timestamp}</Typography.Caption> : null}
+        </View>
+        {description ? (
+          <Typography.Caption numberOfLines={2}>{description}</Typography.Caption>
+        ) : null}
+      </ContentStack>
+    </View>
+  );
+
+  if (!interactive) {
+    return (
+      <View className="py-0.5" testID={linkProps.testID}>
+        {rowContent(false)}
+      </View>
+    );
+  }
+
   return (
     <TactilePressable
       accessibilityRole="link"
@@ -124,23 +180,9 @@ function Item({ title, timestamp, selected, ...linkProps }: ItemProps) {
       accessibilityState={{ selected }}
       className="py-0.5"
     >
-      {({ pressed }) => (
-        <View
-          className={cn(
-            'flex-row items-center gap-3 px-3 py-2',
-            pressSurface.list.itemRadiusClassName,
-            (pressed || selected) && 'bg-secondary',
-          )}
-        >
-          <View className="w-7" />
-          <Typography.Body fit="remaining" numberOfLines={1}>
-            {title}
-          </Typography.Body>
-          {timestamp ? <Typography.Caption>{timestamp}</Typography.Caption> : null}
-        </View>
-      )}
+      {({ pressed }) => rowContent(pressed)}
     </TactilePressable>
   );
 }
 
-export const SessionHistory = Object.assign(List, { Page, Group, State, Item });
+export const SessionHistory = Object.assign(List, { Page, Group, SectionLabel, State, Item });

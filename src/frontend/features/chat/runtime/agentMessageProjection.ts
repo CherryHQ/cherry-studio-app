@@ -181,6 +181,7 @@ function toDisplayPart(
       };
     case 'data-search-suggestions':
     case 'data-compaction-anchor':
+    case 'data-scheduled-run-report':
       return part;
     case 'text':
       return part.pluginReferences?.length ||

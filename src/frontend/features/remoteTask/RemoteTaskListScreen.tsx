@@ -1,4 +1,4 @@
-import { Button, ContentState, SessionHistory } from '@cherrystudio/ui/components';
+import { Badge, Button, ContentState, SessionHistory } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -10,7 +10,11 @@ import {
   useConversationSource,
   useConversationSourceState,
 } from '@/frontend/appShell/conversation';
-import { useRemoteTaskSessions, useRemoteTasks } from '@/frontend/appShell/conversation/remote';
+import {
+  useRemoteTaskRuns,
+  useRemoteTaskSessions,
+  useRemoteTasks,
+} from '@/frontend/appShell/conversation/remote';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
@@ -18,6 +22,12 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { RemoteTaskView } from '@/shared/contracts/remoteAgent';
 
 import { RemoteTaskBoundary } from './RemoteTaskBoundary';
+import {
+  formatTaskSubtitle,
+  formatTaskTimestamp,
+  taskRunPresentation,
+  taskStatusBadge,
+} from './taskRunSummary';
 import { taskSchedule } from './taskSchedule';
 
 export function RemoteTaskListScreen() {
@@ -152,11 +162,37 @@ function TaskGroup({
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
-  const sessions = useRemoteTaskSessions(task.id, expanded && focused);
+  const enabled = expanded && focused;
+  const sessions = useRemoteTaskSessions(task.id, enabled);
+  const runs = useRemoteTaskRuns(task.id, enabled);
+  const status = taskStatusBadge(task.status, t);
+  const subtitle = formatTaskSubtitle(task, agentName, schedule, dates, t);
+
+  const runsUnsupported =
+    runs.error instanceof ConversationReadError && runs.error.failure.code === 'upgrade-required';
+  const hasSessions = sessions.items.length > 0;
+  const hasRuns = runs.items.length > 0;
+  const hasRunsError = runs.isError && !runs.data && !runsUnsupported;
+  const isCombinedError = sessions.isError && !sessions.data && hasRunsError;
+  const isInitialLoading =
+    !hasSessions &&
+    !hasRuns &&
+    !sessions.isError &&
+    !hasRunsError &&
+    (sessions.isLoading || runs.isLoading);
+  const isEmpty =
+    sessions.isSuccess &&
+    (runs.isSuccess || runsUnsupported) &&
+    !hasSessions &&
+    !hasRuns &&
+    !sessions.hasNextPage &&
+    (runsUnsupported || !runs.hasNextPage);
+
   return (
     <SessionHistory.Group
       title={task.name || t('remoteTasks.untitled')}
-      subtitle={t('remoteTasks.subtitle', { agent: agentName, schedule })}
+      subtitle={subtitle}
+      badge={status ? <Badge label={status.label} tone={status.tone} /> : undefined}
       expanded={expanded}
       onToggle={() => setExpanded((value) => !value)}
       testID={`remote-task-${task.id}`}
@@ -164,58 +200,146 @@ function TaskGroup({
     >
       {expanded ? (
         <>
-          {sessions.isLoading ? (
+          {isInitialLoading ? (
             <SessionHistory.State>
-              <ContentState.Loading title={t('session.list.loading')} />
+              <ContentState.Loading title={t('remoteTasks.loadingActivity')} />
             </SessionHistory.State>
           ) : null}
-          {sessions.isError && !sessions.data ? (
+          {isCombinedError ? (
             <SessionHistory.State>
               <ContentState.Error
-                title={t('session.list.loadFailed')}
+                title={t('remoteTasks.loadActivityFailed')}
                 primaryAction={{
                   children: t('common.retry'),
-                  onPress: () => void sessions.refetch(),
+                  onPress: () => {
+                    void sessions.refetch();
+                    void runs.refetch();
+                  },
                 }}
               />
             </SessionHistory.State>
           ) : null}
-          {sessions.isSuccess && !sessions.items.length && !sessions.hasNextPage ? (
-            <SessionHistory.State>{t('remoteTasks.noSessions')}</SessionHistory.State>
+          {isEmpty ? (
+            <SessionHistory.State>{t('remoteTasks.noActivity')}</SessionHistory.State>
           ) : null}
-          {sessions.items.map((session) => (
-            <Link
-              key={session.ref.sessionId}
-              asChild
-              href={{
-                pathname: '/scheduled-tasks/[connectionId]/[taskId]/[sessionId]',
-                params: { connectionId, taskId: task.id, sessionId: session.ref.sessionId },
-              }}
-            >
-              <SessionHistory.Item
-                title={session.title || t('session.list.untitled')}
-                timestamp={
-                  session.updatedAt ? dates.format(new Date(session.updatedAt)) : undefined
-                }
-                accessibilityHint={t('remoteTasks.openSession')}
-                selected={selectedSession === session.ref.sessionId}
-                onPress={() => onSelect(session.ref.sessionId)}
-                testID={`remote-task-session-${session.ref.sessionId}`}
-              />
-            </Link>
-          ))}
-          {sessions.isError && sessions.data ? (
-            <Button variant="ghost" onPress={() => void sessions.refetch()}>
-              {t('common.retry')}
-            </Button>
-          ) : sessions.hasNextPage ? (
-            <Button
-              variant="ghost"
-              loading={sessions.isFetchingNextPage}
-              onPress={() => void sessions.fetchNextPage()}
-            >
-              {t('remoteTasks.loadMore')}
-            </Button>
+
+          {!isCombinedError && (hasSessions || (sessions.isError && !sessions.data)) ? (
+            <>
+              <SessionHistory.SectionLabel>
+                {t('remoteTasks.sections.conversations')}
+              </SessionHistory.SectionLabel>
+              {sessions.isError && !sessions.data ? (
+                <SessionHistory.State>
+                  <ContentState.Error
+                    title={t('session.list.loadFailed')}
+                    primaryAction={{
+                      children: t('common.retry'),
+                      onPress: () => void sessions.refetch(),
+                    }}
+                  />
+                </SessionHistory.State>
+              ) : null}
+              {sessions.items.map((session) => (
+                <Link
+                  key={session.ref.sessionId}
+                  asChild
+                  href={{
+                    pathname: '/scheduled-tasks/[connectionId]/[taskId]/[sessionId]',
+                    params: { connectionId, taskId: task.id, sessionId: session.ref.sessionId },
+                  }}
+                >
+                  <SessionHistory.Item
+                    title={session.title || t('session.list.untitled')}
+                    timestamp={formatTaskTimestamp(dates, session.updatedAt)}
+                    accessibilityHint={t('remoteTasks.openSession')}
+                    selected={selectedSession === session.ref.sessionId}
+                    onPress={() => onSelect(session.ref.sessionId)}
+                    testID={`remote-task-session-${session.ref.sessionId}`}
+                  />
+                </Link>
+              ))}
+              {sessions.isError && sessions.data ? (
+                <Button variant="ghost" onPress={() => void sessions.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              ) : sessions.hasNextPage ? (
+                <Button
+                  variant="ghost"
+                  loading={sessions.isFetchingNextPage}
+                  onPress={() => void sessions.fetchNextPage()}
+                >
+                  {t('remoteTasks.loadMore')}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+
+          {!isCombinedError && !runsUnsupported && (hasRuns || hasRunsError) ? (
+            <>
+              <SessionHistory.SectionLabel>
+                {t('remoteTasks.sections.runs')}
+              </SessionHistory.SectionLabel>
+              {hasRunsError ? (
+                <SessionHistory.State>
+                  <ContentState.Error
+                    title={t('remoteTasks.loadRunsFailed')}
+                    primaryAction={{
+                      children: t('common.retry'),
+                      onPress: () => void runs.refetch(),
+                    }}
+                  />
+                </SessionHistory.State>
+              ) : null}
+              {runs.items.map((run) => {
+                const view = taskRunPresentation(run, dates, t);
+                const badge = <Badge label={view.badgeLabel} tone={view.badgeTone} />;
+                return run.resultSessionId ? (
+                  <Link
+                    key={run.id}
+                    asChild
+                    href={{
+                      pathname: '/scheduled-tasks/[connectionId]/[taskId]/[sessionId]',
+                      params: { connectionId, taskId: task.id, sessionId: run.resultSessionId },
+                    }}
+                  >
+                    <SessionHistory.Item
+                      title={view.title}
+                      description={view.description}
+                      badge={badge}
+                      timestamp={view.timestamp}
+                      accessibilityHint={t('remoteTasks.openSession')}
+                      selected={selectedSession === run.resultSessionId}
+                      onPress={() => onSelect(run.resultSessionId!)}
+                      testID={`remote-task-run-${run.id}`}
+                    />
+                  </Link>
+                ) : (
+                  <SessionHistory.Item
+                    key={run.id}
+                    interactive={false}
+                    selected={false}
+                    title={view.title}
+                    description={view.description}
+                    badge={badge}
+                    timestamp={view.timestamp}
+                    testID={`remote-task-run-${run.id}`}
+                  />
+                );
+              })}
+              {runs.isError && runs.data ? (
+                <Button variant="ghost" onPress={() => void runs.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              ) : runs.hasNextPage ? (
+                <Button
+                  variant="ghost"
+                  loading={runs.isFetchingNextPage}
+                  onPress={() => void runs.fetchNextPage()}
+                >
+                  {t('remoteTasks.loadMore')}
+                </Button>
+              ) : null}
+            </>
           ) : null}
         </>
       ) : null}

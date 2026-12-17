@@ -474,9 +474,9 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
           assertActive();
           return scope.tasks.listSessions(...args);
         },
-        readSession: (...args) => {
+        listRuns: (...args) => {
           assertActive();
-          return scope.tasks.readSession(...args);
+          return scope.tasks.listRuns(...args);
         },
       },
       peekSession: (id) => {

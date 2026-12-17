@@ -76,4 +76,40 @@ describe('SessionHistory press surface geometry', () => {
     expect(itemClasses).toContain('border-continuous');
     expect(itemClasses).toContain('bg-secondary');
   });
+
+  it('renders passive non-interactive rows without TactilePressable and displays section labels and badges', () => {
+    act(() => {
+      renderer = create(
+        <SessionHistory>
+          <SessionHistory.Group
+            badge="Paused"
+            expanded
+            onToggle={jest.fn()}
+            subtitle="Daily"
+            title="Morning Brief"
+            toggleTestID="history-group"
+          >
+            <SessionHistory.SectionLabel>Recent runs</SessionHistory.SectionLabel>
+            <SessionHistory.Item
+              badge="Skipped"
+              description="No report was delivered"
+              interactive={false}
+              selected={false}
+              testID="passive-run-item"
+              timestamp="09:00"
+              title="Run 2"
+            />
+          </SessionHistory.Group>
+        </SessionHistory>,
+      );
+    });
+
+    const pressables = renderer!.root.findAllByType('TactilePressable' as never);
+    expect(pressables.map((node) => node.props.testID)).toEqual(['history-group']);
+    expect(renderer!.root.findByProps({ testID: 'passive-run-item' })).toBeTruthy();
+    const json = JSON.stringify(renderer!.toJSON());
+    expect(json).toContain('Recent runs');
+    expect(json).toContain('No report was delivered');
+    expect(json).toContain('Skipped');
+  });
 });

@@ -35,6 +35,7 @@ export type ChatExportOptions = {
     sources(count: number): string;
     file: string;
     status: string;
+    scheduledTask?(taskName?: string): string;
     translation(language: AppLanguage): string;
     messageStatuses: Record<AgentMessageView['status'], string>;
   };
@@ -124,6 +125,12 @@ export function toChatExportDocument(
           // Generated pictures belong beside the answer in transcript order.
           blocks.push({ kind: 'image', assetId, alt: name });
         } else attachments.push({ kind: 'attachment', name, mediaType: part.mediaType });
+      } else if (part.type === 'data-scheduled-run-report') {
+        const label =
+          options.labels.scheduledTask?.(part.data.taskName) ??
+          part.data.taskName ??
+          part.data.taskId;
+        if (label) blocks.push({ kind: 'text', text: label });
       } else if (part.type === 'text' && part.text.trim()) {
         const block: ExportBlock =
           message.role === 'user'
@@ -269,6 +276,7 @@ function finalTextIndex(parts: Readonly<TranscriptMessage['parts']>): number | u
       part.type === 'source-url' ||
       part.type === 'data-search-suggestions' ||
       part.type === 'data-compaction-anchor' ||
+      part.type === 'data-scheduled-run-report' ||
       ((part.type === 'text' || part.type === 'reasoning') && !part.text.trim())
     )
       continue;

@@ -4,6 +4,7 @@ import type { MessageListHandle } from '@/frontend/components/Message';
 export type ChatTurn = {
   id: string;
   preview: string;
+  scheduledTask?: { taskId: string; name?: string };
   activeNodeId?: string | null;
   position?: HistoryPosition;
 };
