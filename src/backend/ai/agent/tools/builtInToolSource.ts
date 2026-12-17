@@ -33,6 +33,7 @@ import type { WebSearchService } from '@/backend/services/webSearch/WebSearchSer
 import {
   canRequestDevicePermission,
   canUseDevicePermission,
+  type AgentBrowserModule,
   type PermissionStatuses,
 } from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
@@ -57,6 +58,7 @@ import {
 } from './agentConfigurationTools';
 import { createAgentManagementTools, type AgentManagementData } from './agentManagementTools';
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
+import { createSocialBrowserTools } from './browser';
 import {
   createDesktopDispatchTools,
   isDispatchDevice,
@@ -153,6 +155,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
   platform: string;
   preference: PaintingToolDependencies['preference'];
   supportsToolCalling(model: RuntimeModel): Promise<boolean>;
+  agentBrowser?: AgentBrowserModule;
   agentConfiguration?: AgentConfigurationAccess;
   desktopDispatch?: DesktopDispatchAccess;
 };
@@ -164,6 +167,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  * generations, so reaching for one here would capture a stale binding.
  */
 export type SystemCapabilityServices = {
+  agentBrowser?: AgentBrowserModule;
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   ssh?: SshToolAccess;
@@ -191,6 +195,7 @@ export function createSystemCapabilitySource(
       const tools = createWebTools({
         webSearch: deps.webSearch,
         serviceIdentities: scope.serviceIdentities,
+        agentBrowser: deps.agentBrowser,
       });
       return BUILT_IN_TOOL_DESCRIPTORS.filter(
         (descriptor) => descriptor.requiresWebSearchCapability,
@@ -428,7 +433,12 @@ function createCatalog(
     ...createReminderTools(deviceDeps),
     ...createHealthTools(deviceDeps),
     ...createLocationTools(deviceDeps),
-    ...createWebTools({ webSearch: deps.webSearch, serviceIdentities: scope.serviceIdentities }),
+    ...createWebTools({
+      webSearch: deps.webSearch,
+      serviceIdentities: scope.serviceIdentities,
+      agentBrowser: deps.agentBrowser,
+    }),
+    ...(deps.agentBrowser ? createSocialBrowserTools(deps.agentBrowser) : []),
     createHttpRequestTool(),
     createDownloadFileTool(fileAccess.folderId),
     createGenerateImageTool(
@@ -571,9 +581,10 @@ function resolveWebDependencies(
   overrides: Partial<SystemCapabilitySourceDependencies>,
 ): Pick<
   SystemCapabilitySourceDependencies,
-  'platform' | 'preference' | 'supportsToolCalling' | 'webSearch'
+  'agentBrowser' | 'platform' | 'preference' | 'supportsToolCalling' | 'webSearch'
 > {
   return {
+    agentBrowser: overrides.agentBrowser ?? services.agentBrowser,
     platform: overrides.platform ?? Platform.OS,
     preference: overrides.preference ?? services.preference,
     supportsToolCalling:

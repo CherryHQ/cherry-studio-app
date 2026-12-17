@@ -52,6 +52,7 @@ export const NAVIGATION_PINNABLE_TAB_IDS = [
   'builtinTools',
   'devices',
   'ssh',
+  'browser',
   'agentMarket',
 ] as const;
 export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];

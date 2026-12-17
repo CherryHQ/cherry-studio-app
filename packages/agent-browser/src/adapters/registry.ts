@@ -1,0 +1,175 @@
+import {
+  assertDraftOnlyScript,
+  assertPublishGateCompliance,
+  validateSocialPost,
+  validateSocialSearchResult,
+  validateSocialTrendingResult,
+} from '../publishGate';
+import { PerSiteSerialQueue, type SerialQueueOptions } from '../serialQueue';
+import {
+  BrowserActionError,
+  type BrowserPageBridge,
+  type SiteAdapter,
+  type SiteCommand,
+  type SiteCommandInputMap,
+  type SiteCommandOutputMap,
+  type SiteId,
+  type SocialDraftPreparationResult,
+  type SocialPost,
+  type SocialSearchResult,
+  type SocialTrendingResult,
+} from '../types';
+import { bilibiliAdapter } from './bilibili';
+import { jikeAdapter } from './jike';
+import { P1_SITE_ADAPTERS } from './p1Adapters';
+import { weiboAdapter } from './weibo';
+import { xAdapter } from './x';
+import { xiaohongshuAdapter } from './xiaohongshu';
+import { zhihuAdapter } from './zhihu';
+
+export function createDefaultSiteAdapters(): readonly SiteAdapter[] {
+  return [
+    xiaohongshuAdapter,
+    zhihuAdapter,
+    bilibiliAdapter,
+    weiboAdapter,
+    jikeAdapter,
+    xAdapter,
+    ...P1_SITE_ADAPTERS,
+  ];
+}
+
+export class SiteAdapterRegistry {
+  private readonly adapters = new Map<SiteId, SiteAdapter>();
+
+  constructor(initialAdapters: readonly SiteAdapter[] = createDefaultSiteAdapters()) {
+    for (const adapter of initialAdapters) {
+      this.register(adapter);
+    }
+  }
+
+  register(adapter: SiteAdapter): void {
+    this.adapters.set(adapter.site, adapter);
+  }
+
+  get(site: SiteId): SiteAdapter | undefined {
+    return this.adapters.get(site);
+  }
+
+  list(): readonly SiteAdapter[] {
+    return [...this.adapters.values()];
+  }
+
+  matchUrl(url: string): SiteAdapter | undefined {
+    for (const adapter of this.adapters.values()) {
+      if (adapter.matchUrl(url)) return adapter;
+    }
+    return undefined;
+  }
+}
+
+export function createDefaultSiteAdapterRegistry(): SiteAdapterRegistry {
+  return new SiteAdapterRegistry(createDefaultSiteAdapters());
+}
+
+export type SiteAdapterEngineOptions = {
+  registry?: SiteAdapterRegistry;
+  queue?: PerSiteSerialQueue;
+  queueOptions?: SerialQueueOptions;
+};
+
+/**
+ * Coordinates site adapter discovery, single-slot per-site serial throttling,
+ * in-page WebView execution, schema validation, and the hard draft-only publish gate.
+ */
+export class SiteAdapterEngine {
+  readonly registry: SiteAdapterRegistry;
+  readonly queue: PerSiteSerialQueue;
+
+  constructor(
+    private readonly bridge: BrowserPageBridge,
+    options?: SiteAdapterEngineOptions,
+  ) {
+    this.registry = options?.registry ?? createDefaultSiteAdapterRegistry();
+    this.queue = options?.queue ?? new PerSiteSerialQueue(options?.queueOptions);
+  }
+
+  isBridgeReady(): boolean {
+    return this.bridge.isReady();
+  }
+
+  matchUrl(url: string): SiteAdapter | undefined {
+    return this.registry.matchUrl(url);
+  }
+
+  async run<TCommand extends SiteCommand>(
+    site: SiteId,
+    command: TCommand,
+    input: SiteCommandInputMap[TCommand],
+    signal?: AbortSignal,
+  ): Promise<SiteCommandOutputMap[TCommand]> {
+    const adapter = this.registry.get(site);
+    if (!adapter) {
+      throw new BrowserActionError(
+        'adapter_unavailable',
+        `No site adapter registered for "${site}".`,
+        { siteId: site },
+      );
+    }
+
+    const plan = adapter.buildCommand(command, input);
+    if (command === 'prepare_publish') {
+      assertDraftOnlyScript(site, plan.script);
+    }
+
+    if (!this.bridge.isReady()) {
+      throw new BrowserActionError(
+        'bridge_unavailable',
+        'Persistent Agent Browser surface is not mounted yet. Open Agent Browser and try again.',
+        { siteId: site, url: plan.targetUrl },
+      );
+    }
+
+    const evalResult = await this.queue.enqueue(
+      site,
+      () =>
+        this.bridge.executeInPage(
+          {
+            url: plan.targetUrl,
+            script: plan.script,
+            siteId: site,
+            userAgentMode: plan.userAgentMode,
+            waitAfterLoadMs: plan.waitAfterLoadMs,
+            timeoutMs: plan.timeoutMs,
+            visible: plan.requiresVisibleSurface,
+          },
+          signal,
+        ),
+      signal,
+    );
+
+    const normalized = adapter.normalizeResult(
+      command,
+      evalResult.data,
+      evalResult.finalUrl || plan.targetUrl,
+      input,
+    );
+
+    switch (command) {
+      case 'search':
+        return validateSocialSearchResult(
+          normalized as SocialSearchResult,
+        ) as SiteCommandOutputMap[TCommand];
+      case 'read_post':
+        return validateSocialPost(normalized as SocialPost) as SiteCommandOutputMap[TCommand];
+      case 'trending':
+        return validateSocialTrendingResult(
+          normalized as SocialTrendingResult,
+        ) as SiteCommandOutputMap[TCommand];
+      case 'prepare_publish':
+        return assertPublishGateCompliance(
+          normalized as SocialDraftPreparationResult,
+        ) as SiteCommandOutputMap[TCommand];
+    }
+  }
+}

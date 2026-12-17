@@ -610,9 +610,10 @@ describe('createSkillsModule', () => {
   });
 
   it.each([
-    ['cherry-office', 'cherry-html'],
-    ['cherry-html', 'cherry-office'],
-  ])('keeps a personal %s and still installs %s', async (name, other) => {
+    ['cherry-office', ['cherry-html', 'cherry-social-research']],
+    ['cherry-html', ['cherry-office', 'cherry-social-research']],
+    ['cherry-social-research', ['cherry-office', 'cherry-html']],
+  ])('keeps a personal %s and still installs other built-in skills', async (name, others) => {
     const fakes = createFakes();
     const module = createModule(fakes, []);
     const saved = await module.create({
@@ -621,20 +622,23 @@ describe('createSkillsModule', () => {
       instructions: 'Keep my instructions.',
     });
     await module.reconcileStorage();
-    expect(fakes.rows.size).toBe(2);
+    expect(fakes.rows.size).toBe(3);
     expect(fakes.rows.get(saved.id)).toEqual(saved);
     expect(await module.instructionReader.read(saved)).toBe('Keep my instructions.');
-    expect(fakes.rows.get(other)).toMatchObject({ source: 'builtin' });
+    for (const other of others) {
+      expect(fakes.rows.get(other)).toMatchObject({ source: 'builtin' });
+    }
     expect(fakes.bound).toEqual([]);
   });
 
-  it('installs both app Skills offline, without bindings, and restores missing packages', async () => {
+  it('installs all app Skills offline, without bindings, and restores missing packages', async () => {
     const fakes = createFakes();
     const module = createModule(fakes, []);
     await module.reconcileStorage();
-    expect(fakes.published).toHaveLength(2);
+    expect(fakes.published).toHaveLength(3);
     const skill = fakes.rows.get('cherry-office')!;
     const html = fakes.rows.get('cherry-html')!;
+    const socialResearch = fakes.rows.get('cherry-social-research')!;
     expect(html).toMatchObject({
       name: 'cherry-html',
       source: 'builtin',
@@ -643,6 +647,16 @@ describe('createSkillsModule', () => {
       invocation: { modelInvocable: true, userInvocable: true },
     });
     expect(await module.instructionReader.read(html)).toContain('references/interactive.md');
+    expect(socialResearch).toMatchObject({
+      name: 'cherry-social-research',
+      source: 'builtin',
+      author: 'Cherry Studio',
+      sourceUrl: null,
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(await module.instructionReader.read(socialResearch)).toContain(
+      'references/cross-platform-research.md',
+    );
     expect(skill).toMatchObject({
       name: 'cherry-office',
       source: 'builtin',

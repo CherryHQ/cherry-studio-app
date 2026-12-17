@@ -127,6 +127,7 @@ describe('MoreScreen tab customization', () => {
       'more-module-card-builtinTools',
       'more-module-card-devices',
       'more-module-card-ssh',
+      'more-module-card-browser',
       'more-module-card-agentMarket',
     ]);
 

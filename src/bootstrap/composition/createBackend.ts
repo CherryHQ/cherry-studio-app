@@ -53,6 +53,7 @@ export type BackendComposition = {
   disposeSkills(): Promise<void>;
   disposeSystemEntry(): Promise<void>;
   disposeVoice(): Promise<void>;
+  disposeAgentBrowser(): Promise<void>;
   disposeAppUpdate(): Promise<void>;
   disposeAgentTemplates(): Promise<void>;
   disposeUuRemote(): Promise<void>;
@@ -75,7 +76,8 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'> &
+      Partial<Pick<AgentHostDependencies, 'configureAgentBrowser'>>;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -513,6 +515,14 @@ export function createBackend(
     });
   });
 
+  const getAgentBrowser = deferModule(() => {
+    const {
+      createAgentBrowserRuntime,
+    }: typeof import('@/backend/services/agentBrowser') = require('@/backend/services/agentBrowser');
+    return createAgentBrowserRuntime();
+  });
+  const agentBrowser = createLazyServicePort<Backend['agentBrowser']>(getAgentBrowser);
+
   let configuredAgent: MobileAgentHost | undefined;
   const acceptingListeners = new Set<() => void>();
   const notifyAccepting = () => {
@@ -524,6 +534,7 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureAgentBrowser?.(agentBrowser);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -664,6 +675,10 @@ export function createBackend(
   return {
     resolveAgent,
     disposeVoice: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
+    disposeAgentBrowser: () => {
+      getAgentBrowser.peek()?.dispose();
+      return Promise.resolve();
+    },
     disposeAppUpdate: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
     disposeAgentTemplates: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
     disposeUuRemote: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
@@ -703,6 +718,7 @@ export function createBackend(
       agent,
       agentAutoConfigure:
         createLazyServicePort<Backend['agentAutoConfigure']>(getAgentAutoConfigure),
+      agentBrowser,
       agentTemplates: createLazyServicePort<Backend['agentTemplates']>(getAgentTemplates),
       remoteAgent,
       get desktopConnections() {

@@ -20,6 +20,7 @@ const routeIds: NavTabId[] = [
   'builtinTools',
   'devices',
   'ssh',
+  'browser',
   'agentMarket',
   'more',
 ];

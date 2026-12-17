@@ -2,6 +2,7 @@ import {
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
+  BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME,
 } from '@cherrystudio/mobile-skills';
 import type { TFunction } from 'i18next';
 
@@ -11,6 +12,7 @@ import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/t
 function builtInDescription(name: string, t: TFunction) {
   if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
   if (name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
+  if (name === BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME) return t('skills.builtIn.socialResearch');
 }
 
 export function formatSkillDescription(

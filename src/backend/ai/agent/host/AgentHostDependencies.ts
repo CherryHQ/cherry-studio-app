@@ -52,6 +52,7 @@ import { skillStorage } from '@/backend/services/skill';
 import type { SshRuntime } from '@/backend/services/ssh';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { createBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
+import type { AgentBrowserModule } from '@/shared/contracts/agentBrowser';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -269,14 +270,21 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   private voice: VoiceModule | undefined;
+  private agentBrowser: AgentBrowserModule | undefined;
 
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
     this.lazyTools = undefined;
   }
 
+  configureAgentBrowser(agentBrowser: AgentBrowserModule): void {
+    this.agentBrowser = agentBrowser;
+    this.lazyTools = undefined;
+  }
+
   get tools(): SystemCapabilitySource {
     return (this.lazyTools ??= createSystemCapabilitySource({
+      agentBrowser: this.agentBrowser,
       agentConfiguration: {
         avatars: createAgentAvatars({ agents: agentService, images: agentAvatarImages }),
         bindings: agentToolBindingService,

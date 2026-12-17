@@ -95,6 +95,11 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   generate_image: 'chat.builtinTool.media.generateImage',
   web_search: 'chat.builtinTool.web.search',
   web_fetch: 'chat.builtinTool.web.fetch',
+  social_search: 'chat.builtinTool.social.search',
+  social_read_post: 'chat.builtinTool.social.readPost',
+  social_trending: 'chat.builtinTool.social.trending',
+  social_prepare_publish: 'chat.builtinTool.social.preparePublish',
+  browser_open_for_login: 'chat.builtinTool.browser.openForLogin',
   http_request: 'chat.builtinTool.http.request',
   run_js: 'chat.builtinTool.code.runJs',
   // Pi's Code Mode executes the JavaScript capability.

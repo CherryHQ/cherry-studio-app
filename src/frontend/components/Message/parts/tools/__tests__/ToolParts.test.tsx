@@ -75,6 +75,12 @@ jest.mock('../../TextPart', () => ({ TextPart: () => null }));
 jest.mock('../../TranslationPart', () => ({ TranslationPart: () => null }));
 jest.mock('../../UnknownPart', () => ({ UnknownPart: () => null }));
 
+jest.mock('../AgentBrowserToolPart', () => ({
+  AgentBrowserToolPart: () => null,
+  BrowserHandoffCard: () => null,
+  extractBrowserHandoffs: () => [],
+  isAgentBrowserToolPart: () => false,
+}));
 jest.mock('../DesktopTaskPipPart', () => ({ DesktopTaskPipPart: () => null }));
 jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => null }));
 jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));

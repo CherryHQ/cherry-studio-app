@@ -55,6 +55,7 @@ export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
   'builtinTools',
   'devices',
   'ssh',
+  'browser',
   'agentMarket',
 ] as const;
 

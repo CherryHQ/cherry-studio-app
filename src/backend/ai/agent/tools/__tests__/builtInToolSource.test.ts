@@ -1,5 +1,6 @@
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
+import { AgentBrowserRuntime } from '@/backend/services/agentBrowser';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
@@ -1397,6 +1398,7 @@ describe('createSystemCapabilitySource', () => {
           preference: { get: jest.fn(), set: jest.fn() },
           createTextArtifact: jest.fn(),
         },
+        agentBrowser: new AgentBrowserRuntime(),
       },
       {
         ...dependencies({

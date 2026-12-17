@@ -21,6 +21,7 @@ it already exists.
 | Remote file downloads | `downloadFile` in `src/backend/services/download`; bounded native transfer, progress and cancellation; mandatory SHA-256 for APK/models and explicit caller validation for private archives |
 | Fetch-shaped adapter for a protocol SDK | `createFetchBridge` in `src/backend/services/http` |
 | Remote web-search provider protocols and metadata | `@cherrystudio/web-search`; mobile transport and policy adapters in `src/backend/services/webSearch` |
+| Persistent-login Agent Browser, UA policy, per-site throttling, and social site adapters | `@cherrystudio/agent-browser` owns pure TS adapter scripts, UA policy, serial throttling, publish safety gate, and 3-tier `webLookup` routing; `src/backend/services/agentBrowser` owns the live WebView bridge, tab/channel state, and user takeover queue |
 | Identifying outbound headers | `defaultAppHeaders` in `src/backend/utils/defaultAppHeaders.ts` |
 | Combining abort signals | `linkAbortSignals` in `src/backend/utils/linkAbortSignals.ts` |
 | Cancelling a caller's wait without cancelling shared work | `raceAbort` in `src/backend/utils/raceAbort.ts` |

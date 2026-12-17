@@ -7,6 +7,7 @@ export type MoreModuleId = Exclude<NavigationPinTabId, 'agents'>;
 export type SidebarNavDestination =
   | 'agentMarket'
   | 'agents'
+  | 'browser'
   | 'builtinTools'
   | 'devices'
   | 'library'
@@ -118,6 +119,14 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'ssh',
     stackRoute: 'ssh',
     titleKey: 'ssh.title',
+  },
+  browser: {
+    exactRootPathnames: ['/browser'],
+    href: '/browser',
+    pathPrefixes: ['/browser'],
+    sidebarDestination: 'browser',
+    stackRoute: 'browser',
+    titleKey: 'browser.title',
   },
   more: {
     exactRootPathnames: ['/more'],

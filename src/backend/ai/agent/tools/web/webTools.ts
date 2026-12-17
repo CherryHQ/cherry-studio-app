@@ -32,6 +32,7 @@ import {
   searchWeb,
   WEB_FETCH_DESCRIPTION,
   WEB_SEARCH_DESCRIPTION,
+  type WebLookupBrowserPort,
   type WebLookupResult,
   webLookupToolResult,
 } from './webLookup';
@@ -40,6 +41,7 @@ import { webFetchInputSchema, webSearchInputSchema } from './webToolInput';
 export type WebSearchToolDependencies = {
   webSearch: Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
   serviceIdentities?: Partial<Record<WebSearchCapability, WebSearchServiceIdentity | null>>;
+  agentBrowser?: WebLookupBrowserPort;
 };
 
 function resolveWebToolFailureGroup(identity: WebSearchServiceIdentity | null | undefined): string {
@@ -75,6 +77,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
     providerId: fetchIdentity?.providerId,
     expectedServiceIdentity:
       fetchGroup !== WEB_FAILURE_GROUP ? (fetchIdentity ?? undefined) : undefined,
+    agentBrowser: deps.agentBrowser,
   };
   return [
     {
@@ -133,6 +136,7 @@ function lookupResults(
 ) {
   const failures = outputs.filter(isWebLookupError);
   const items = outputs.flatMap((output) => (isWebLookupError(output) ? output.results : output));
+  const handoffs = failures.flatMap((output) => output.handoffs ?? []);
   const results = capability === 'fetchUrls' ? boundWebFetchResults(items) : items;
   return webLookupToolResult(
     failures.length
@@ -141,6 +145,7 @@ function lookupResults(
           capability,
           results,
           failures[0].providerId,
+          handoffs,
         )
       : results,
     { serviceScoped },

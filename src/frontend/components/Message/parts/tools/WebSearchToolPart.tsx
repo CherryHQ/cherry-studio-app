@@ -1,4 +1,5 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +8,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { countWebSources, enrichWebSources, parseWebSources } from '../webSource';
 import { WebSourceCard } from '../WebSourceCard';
+import { BrowserHandoffCard, extractBrowserHandoffs } from './AgentBrowserToolPart';
 import { type MessageWebSearchStore, useMessageWebSearchSnapshot } from './MessageWebSearchContext';
 import { getToolName, getToolStatusTone, isRecord, type ToolMessagePart } from './toolPartState';
 
@@ -22,6 +24,7 @@ export function WebSearchToolPart({
 }: WebSearchSource & { part: ToolMessagePart }) {
   const { t } = useTranslation();
   const output = part.state === 'output-available' ? part.output : undefined;
+  const handoffs = useMemo(() => extractBrowserHandoffs(output), [output]);
   const resultCount = useMemo(() => countWebSources(output), [output]);
   const outputError =
     part.state === 'output-available' && isRecord(part.output) && part.output.status === 'error'
@@ -43,7 +46,7 @@ export function WebSearchToolPart({
       : actionTitle;
   const isSearching = part.state === 'input-streaming' || part.state === 'input-available';
 
-  return (
+  const toolNode = (
     <MessagePart.Tool
       detailTitle={detailTitle}
       detailVariant="source-list"
@@ -64,6 +67,17 @@ export function WebSearchToolPart({
         store={store}
       />
     </MessagePart.Tool>
+  );
+
+  if (handoffs.length === 0) return toolNode;
+
+  return (
+    <ContentStack gap="compact" size="fullWidth">
+      {toolNode}
+      {handoffs.map((handoff) => (
+        <BrowserHandoffCard key={`${handoff.reason}-${handoff.url}`} handoff={handoff} />
+      ))}
+    </ContentStack>
   );
 }
 

@@ -13,6 +13,7 @@ import {
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
   BUILT_IN_SKILL_TITLES,
+  BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME,
   type BuiltInSkillName,
 } from '@cherrystudio/mobile-skills';
 
@@ -862,7 +863,9 @@ export async function prepareResolvedTurn(
                 (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
                 !skills.scope.entries.some((entry) => entry.name === name) &&
                 systemTools.some((tool) => canSuggestSkill(tool, name)) &&
-                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
+                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)) &&
+                (name !== BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME ||
+                  mentionsSocialResearch(parsed.parts)),
             ),
             signal,
             live?.offers,
@@ -1279,9 +1282,25 @@ function mentionsHtml(parts: readonly AgentInputPart[]) {
   );
 }
 
+function mentionsSocialResearch(parts: readonly AgentInputPart[]) {
+  return parts.some(
+    (part) =>
+      part.type === 'text' &&
+      /(?:小红书|知乎|b站|bilibili|微博|即刻|微信公众号|豆瓣|v2ex|reddit|twitter|xiaohongshu|zhihu|weibo|jike|口碑|避坑|实测评价|帮我发笔记|发小红书|发微博|发即刻|发推)/i.test(
+        part.text,
+      ),
+  );
+}
+
 function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
   if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
   if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
+  if (name === BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME) {
+    return (
+      tool.ref.capabilityId === 'social_search' ||
+      tool.ref.capabilityId === 'social_prepare_publish'
+    );
+  }
   return (
     name === BUILT_IN_OFFICE_SKILL_NAME &&
     tool.deferred &&
@@ -1293,7 +1312,9 @@ function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffe
   const purpose =
     offer.name === BUILT_IN_HTML_SKILL_NAME
       ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
-      : 'an Office file.';
+      : offer.name === BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME
+        ? 'cross-platform social opinion research or drafting a social post.'
+        : 'an Office file.';
   const personal = offer.checkLibrary
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
     : '';
