@@ -25,6 +25,7 @@ export function ProviderValueSheet({
   children,
   description,
   error,
+  isSaving = false,
   keyboardType,
   label,
   multiline = false,
@@ -44,6 +45,7 @@ export function ProviderValueSheet({
   children?: ReactNode;
   description?: string;
   error?: string;
+  isSaving?: boolean;
   keyboardType?: InputKeyboardType;
   label: string;
   multiline?: boolean;
@@ -54,7 +56,7 @@ export function ProviderValueSheet({
   placeholder?: string;
   secondaryAction?: ProviderValueSheetAction;
   submitDisabled?: boolean;
-  testID?: string;
+  testID: string;
   title: string;
   value: string;
 }) {
@@ -63,15 +65,21 @@ export function ProviderValueSheet({
   return (
     <BottomSheet
       avoidKeyboard
+      dismissible={!isSaving}
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
         <ContentStack gap="compact">
-          <Button disabled={submitDisabled} onPress={onSubmit} testID={`${testID}-submit`}>
+          <Button
+            disabled={submitDisabled || isSaving}
+            loading={isSaving}
+            onPress={onSubmit}
+            testID={`${testID}-submit`}
+          >
             {t('common.save')}
           </Button>
           {secondaryAction ? (
             <Button
-              disabled={secondaryAction.disabled}
+              disabled={isSaving || secondaryAction.disabled}
               onPress={secondaryAction.onPress}
               variant="secondary"
             >
@@ -94,10 +102,11 @@ export function ProviderValueSheet({
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCapitalize === 'sentences'}
             autoFocus
+            disabled={isSaving}
             keyboardType={keyboardType}
             multiline={multiline}
             onChangeText={onChangeText}
-            onSubmitEditing={submitDisabled || multiline ? undefined : onSubmit}
+            onSubmitEditing={isSaving || submitDisabled || multiline ? undefined : onSubmit}
             placeholder={placeholder}
             returnKeyType="done"
             testID={`${testID}-input`}

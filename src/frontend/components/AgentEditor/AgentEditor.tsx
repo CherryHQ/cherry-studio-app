@@ -1,13 +1,19 @@
 import {
+  type CherryIpColorId,
+  type CherryIpOutfitId,
+  tagCherryIpAvatar,
+} from '@cherrystudio/cherry-avatar';
+import {
   BottomSheet,
   Button,
   ContentState,
   OptionPickerBottomSheet,
+  Profile,
   Section,
+  TactilePressable,
+  Typography,
   useAlert,
   useToast,
-  Typography,
-  Profile,
 } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion, avatarMetrics } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
@@ -29,7 +35,7 @@ import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
-import { AgentAvatar, AvatarImagePicker } from '@/frontend/components/Avatar';
+import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
@@ -74,7 +80,12 @@ import { AgentInstructionsSection } from './components/AgentInstructionsSection'
 import { AgentSkillsSection } from './components/AgentSkillsSection';
 import { AgentToolsSection } from './components/AgentToolsSection';
 import { useAgentAutoSave } from './hooks/useAgentAutoSave';
-import { type AgentFormState, buildAgentDto, createAgentFormState } from './utils/agentForm';
+import {
+  type AgentFormInitialDraft,
+  type AgentFormState,
+  buildAgentDto,
+  createAgentFormState,
+} from './utils/agentForm';
 import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
@@ -93,6 +104,7 @@ type AgentEditorPresentation =
 
 type AgentEditorProps = AgentEditorPresentation & {
   agentId?: string;
+  initialDraft?: AgentFormInitialDraft;
   loginReturnTo?: string;
   shouldStartChat?: boolean;
   template?: { content: AgentTemplate; language: string };
@@ -101,6 +113,7 @@ type AgentEditorProps = AgentEditorPresentation & {
 /** Shared editing workflow for the management page and the current chat Agent. */
 export function AgentEditor({
   agentId,
+  initialDraft,
   loginReturnTo,
   shouldStartChat = false,
   template,
@@ -176,6 +189,7 @@ export function AgentEditor({
           agentId={agentId}
           hasServersError={Boolean(serversError)}
           headerHeight={headerHeight}
+          initialDraft={agentId ? undefined : initialDraft}
           isFocused={focused}
           isServersLoading={areServersLoading}
           loginReturnTo={loginReturnTo}
@@ -233,6 +247,7 @@ function AgentEditForm({
   agentId,
   hasServersError,
   headerHeight,
+  initialDraft,
   isFocused,
   isServersLoading,
   loginReturnTo,
@@ -248,6 +263,7 @@ function AgentEditForm({
   agentId?: string;
   hasServersError: boolean;
   headerHeight: number;
+  initialDraft?: AgentFormInitialDraft;
   isFocused: boolean;
   isServersLoading: boolean;
   loginReturnTo?: string;
@@ -286,13 +302,14 @@ function AgentEditForm({
       : undefined;
   const openProviderSetup = useOpenProviderSetup(createReturnTo ?? loginReturnTo ?? pathname);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
   const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
-    createAgentFormState(agent, template?.content),
+    createAgentFormState(agent, template?.content, initialDraft),
   );
   const [syncedDefaultSshProfileId, setSyncedDefaultSshProfileId] = useState(
     agent?.defaultSshProfileId ?? null,
@@ -352,7 +369,7 @@ function AgentEditForm({
     createAgentToolBindingDraft(originalToolBindings),
   );
   const skillBindings = createAgentSkillBindingDraft(skills, skillBindingUpdates);
-  const [hasPickedModel, setHasPickedModel] = useState(false);
+  const [hasPickedModel, setHasPickedModel] = useState(() => Boolean(initialDraft?.model));
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
 
   const selectedModel = modelPickerData.getModelItem(form.model);
@@ -427,6 +444,14 @@ function AgentEditForm({
     (sourceUri: string) => updateForm('avatarUri', sourceUri),
     [updateForm],
   );
+  const handlePresetAvatarSelect = useCallback(
+    (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
+      const nextAvatar = tagCherryIpAvatar(outfit, color);
+      setForm((current) => ({ ...current, avatar: nextAvatar, avatarUri: null }));
+      saveField('avatar', nextAvatar);
+    },
+    [saveField],
+  );
   const handleToolBindingsChange = useCallback(
     (bindings: WriteAgentToolBinding[]) => {
       setToolBindings(bindings);
@@ -482,9 +507,7 @@ function AgentEditForm({
 
     creating.current = true;
     try {
-      savedAgentId = (
-        await createAgent({ ...dto.value, ...(template ? { avatar: template.content.emoji } : {}) })
-      ).id;
+      savedAgentId = (await createAgent(dto.value)).id;
     } catch {
       creating.current = false;
       toast.show({ label: t('agent.toast.saveFailed'), variant: 'danger' });
@@ -536,7 +559,6 @@ function AgentEditForm({
     t,
     toast,
     toolBindings,
-    template,
   ]);
   const confirmDelete = useCallback(
     (id: string) => {
@@ -636,7 +658,7 @@ function AgentEditForm({
               disabled={isSaving}
               loading={isSaving}
               onPress={() => void handleSave()}
-              size="footer"
+              size="lg"
               testID="agent-create-and-chat"
             >
               {t('marketplace.templates.createAndChat')}
@@ -652,30 +674,35 @@ function AgentEditForm({
               field="avatar"
               fallback={
                 <AgentAvatar
-                  avatar={agent?.avatar ?? template?.content.emoji}
+                  avatar={form.avatar}
                   name={form.name}
                   size={Profile.avatarSize}
                   uri={form.avatarUri}
+                  variant="detail"
                 />
               }
             >
-              <AvatarImagePicker
+              <TactilePressable
                 accessibilityLabel={t('agent.form.setAvatar')}
-                onBeforeOpen={Keyboard.dismiss}
-                onError={reportAvatarPickError}
-                onSelect={handleAvatarSelect}
-                size={Profile.avatarSize}
+                accessibilityRole="button"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setIsAvatarPickerOpen(true);
+                }}
+                testID="agent-editor-avatar-button"
               >
                 <Profile.EditableAvatar>
                   <AgentAvatar
                     accessibilityLabel={t('agent.form.setAvatar')}
-                    avatar={agent?.avatar ?? template?.content.emoji}
+                    animated={isFocused && !isAvatarPickerOpen}
+                    avatar={form.avatar}
                     name={form.name}
                     size={Profile.avatarSize}
                     uri={form.avatarUri}
+                    variant="detail"
                   />
                 </Profile.EditableAvatar>
-              </AvatarImagePicker>
+              </TactilePressable>
             </PolicyEditable>
             <Profile.Identity editing>
               <PolicyEditable
@@ -845,6 +872,16 @@ function AgentEditForm({
           ) : null}
         </ContentStack>
       </Profile.Editor>
+      <AgentAvatarPickerSheet
+        agentName={form.name}
+        currentAvatar={form.avatar}
+        currentAvatarUri={form.avatarUri}
+        onClose={() => setIsAvatarPickerOpen(false)}
+        onImagePickError={reportAvatarPickError}
+        onSelectImage={handleAvatarSelect}
+        onSelectPreset={handlePresetAvatarSelect}
+        open={isAvatarPickerOpen}
+      />
       <ModelPickerDrawer
         loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
         modelType={form.mode === 'minimal' ? 'text' : 'all'}
@@ -853,7 +890,6 @@ function AgentEditForm({
         onClose={closeModelPicker}
         onSelect={handleModelSelect}
         selectedModelId={form.model}
-        title={t('agent.form.modelSelect')}
       />
       <OptionPickerBottomSheet
         onClose={closeModePicker}

@@ -11,9 +11,8 @@ import { useThemeColor } from '../use-theme-color';
 describe('useThemeColor', () => {
   test('rejects names the theme contract does not declare', () => {
     const useBridgeName = () =>
-      // @ts-expect-error `separator` is a HeroUI bridge name declared bare in
-      // global.css, so `--color-separator` does not exist and the hook would
-      // hand back the literal string `'invalid'`.
+      // @ts-expect-error `separator` is an undeclared legacy token name with no
+      // `--color-separator` variable, so `useThemeColor` would hand back `'invalid'`.
       useThemeColor('separator');
     const useBridgeNameTuple = () =>
       // @ts-expect-error Same for the tuple overload, which is how three of the

@@ -27,18 +27,20 @@ const trayFill = {
   idle: '',
 } as const;
 
-type IosDockTabBarProps<Id extends string> = DockTabs<Id> & {
+type NativeDockTabBarProps<Id extends string> = DockTabs<Id> & {
   foregroundColor: string;
+  navigationPending?: boolean;
   visible: boolean;
   mutedForegroundColor: string;
   onLayout: (event: LayoutChangeEvent) => void;
   rowRef: RefObject<ViewInstance | null>;
 };
 
-function IosDockTabBar<Id extends string>({
+function NativeDockTabBar<Id extends string>({
   value,
   drag,
   foregroundColor,
+  navigationPending,
   visible,
   mutedForegroundColor,
   onLayout,
@@ -46,7 +48,7 @@ function IosDockTabBar<Id extends string>({
   items,
   wrapItem,
   rowRef,
-}: IosDockTabBarProps<Id>) {
+}: NativeDockTabBarProps<Id>) {
   const tabs = useMemo<BottomTabBarItem<Id>[]>(
     () =>
       items.map(({ accessibilityLabel, value, state, renderIcon }) => ({
@@ -79,6 +81,7 @@ function IosDockTabBar<Id extends string>({
       containerRef={rowRef}
       interactive={visible}
       items={tabs}
+      navigationPending={navigationPending}
       onLayout={onLayout}
       onValueChange={onValueChange}
       renderItemWrapper={renderItemWrapper}
@@ -91,6 +94,7 @@ function IosDockTabBar<Id extends string>({
 
 type BottomDockProps<Id extends string> = NavigationDockProps<Id> & {
   enabled: boolean;
+  navigationPending?: boolean;
   surface?: 'default' | 'chat';
   onHeightChange: (height: number) => void;
 };
@@ -98,6 +102,7 @@ type BottomDockProps<Id extends string> = NavigationDockProps<Id> & {
 /** Keep visibility separate from eligibility so a pushed route can fade a mounted dock. */
 export function BottomDock<Id extends string>({
   enabled,
+  navigationPending,
   surface,
   onHeightChange,
   atRoot,
@@ -166,10 +171,11 @@ export function BottomDock<Id extends string>({
             </Surface>
           </View>
         ) : null}
-        {Platform?.OS === 'ios' ? (
-          <IosDockTabBar
+        {Platform?.OS === 'ios' || Platform?.OS === 'android' ? (
+          <NativeDockTabBar
             {...tabs}
             foregroundColor={foregroundColor}
+            navigationPending={navigationPending}
             visible={visible}
             mutedForegroundColor={mutedForegroundColor}
             onLayout={handleRowLayout}

@@ -7,6 +7,10 @@ export default function HomeStackLayout() {
   return (
     <Stack screenLayout={ReadingFrame} screenOptions={appearance.home}>
       <Stack.Screen name="ai-usage" options={routeOptions.fullScreenGesture} />
+      <Stack.Screen
+        name="ai-usage-records"
+        options={{ ...appearance.form, ...routeOptions.fullScreenGesture }}
+      />
     </Stack>
   );
 }

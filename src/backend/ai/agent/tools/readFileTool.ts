@@ -56,7 +56,7 @@ export const READ_FILE_MAX_CHARACTERS = 100_000;
  * room for the other fields, so `nextOffset` never skips text the model was cut off from.
  */
 export const READ_FILE_MAX_TEXT_BYTES = 40 * 1024;
-/** Shared budget for decoded text, split lines and document metadata. */
+/** Shared budget for decoded text and document metadata. */
 export const READ_FILE_MAX_CACHED_BYTES = 8 * 1024 * 1024;
 
 export const readFileInputSchema = z.strictObject({
@@ -101,6 +101,10 @@ export const readFileInputSchema = z.strictObject({
     ),
 });
 
+export const readFileByIdSchema = readFileInputSchema
+  .omit({ path: true })
+  .required({ file_entry_id: true });
+
 export type ReadFileFiles = {
   readImage?: ManagedFileResolver['readImage'];
   readImageText: ManagedFileResolver['readImageText'];
@@ -110,7 +114,7 @@ export type ReadFileFiles = {
 };
 
 type ReadContent =
-  | (Extract<ReadAttachmentContent, { kind: 'text' }> & { lines: string[] })
+  | Extract<ReadAttachmentContent, { kind: 'text' }>
   | {
       kind: 'document';
       json: string;
@@ -194,7 +198,7 @@ export function createReadFileContentReader(
       documentParserMode,
     );
     signal.throwIfAborted();
-    if (content.kind === 'text') return { ...content, lines: splitLines(content.text) };
+    if (content.kind === 'text') return content;
     const { parsed } = content;
     // Paging only needs JSON and output metadata, not another copy of the IR or embedded bytes.
     return {
@@ -248,9 +252,7 @@ export function createReadFileContentReader(
             const bytes =
               content.kind === 'document'
                 ? 2 * (content.json.length + JSON.stringify(content.metadata).length)
-                : 4 * content.text.length +
-                  24 * content.lines.length +
-                  8 * (content.unrecognizedPages?.length ?? 0);
+                : 2 * content.text.length + 8 * (content.unrecognizedPages?.length ?? 0);
             if (isDocument) {
               if (lastDocumentKey) {
                 cachedBytes -= cache.get(lastDocumentKey)?.bytes ?? 0;
@@ -315,7 +317,7 @@ export function createReadFileTool(
     providerName: READ_FILE_TOOL_NAME,
     displayName: 'Read file',
     description: `Read a Cherry-managed file referenced in this conversation. Use file_entry_id from an attachment or an earlier file tool result. ${buildFileReadInstructions(readContent.documentParserMode, acceptsImages, readContent.ocrEngine)}`,
-    inputSchema: toRuntimeInputSchema(readFileInputSchema),
+    inputSchema: toRuntimeInputSchema(access?.folderId ? readFileInputSchema : readFileByIdSchema),
     executionSettingsKey: readContent.executionSettingsKey,
     approval: 'auto',
     async execute({ input, signal, toolCallId }): Promise<RuntimeToolResult> {
@@ -391,7 +393,6 @@ export function createReadFileTool(
         }
       }
       let text: string;
-      let lines: string[];
       let sourceTruncated: boolean;
       let unrecognizedPages: number[] | undefined;
       let parser: 'builtin' | 'native-pdf' | 'native-image-ocr' | 'deepseek-ocr' | undefined;
@@ -416,7 +417,7 @@ export function createReadFileTool(
             artifacts: [],
           };
         }
-        ({ text, lines, sourceTruncated, parser, unrecognizedPages } = content);
+        ({ text, sourceTruncated, parser, unrecognizedPages } = content);
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof FileAttachmentError) {
@@ -469,7 +470,7 @@ export function createReadFileTool(
           artifacts: [],
         };
       }
-      const window = lineWindow(lines, start_line, limit, parsed.data.include_line_numbers);
+      const window = lineWindow(text, start_line, limit, parsed.data.include_line_numbers);
       return {
         value: {
           ...header,
@@ -489,27 +490,28 @@ export function createReadFileTool(
   };
 }
 
-/** One linear scan; windows concatenate losslessly even through long strings and surrogate pairs. */
+/** Map code-point offsets to string indices without iterating every character as a string. */
 export function characterWindow(text: string, offset: number, maxCharacters: number) {
-  let totalCharacters = 0;
-  let utf16Offset = 0;
-  let start = text.length;
-  let end = text.length;
-  let stop: number | undefined;
-  let bytes = 0;
-  for (const character of text) {
-    if (totalCharacters === offset) start = utf16Offset;
-    if (totalCharacters >= offset && stop === undefined) {
-      bytes += serializedBytes(character);
-      if (totalCharacters === offset + maxCharacters || bytes > READ_FILE_MAX_TEXT_BYTES) {
-        stop = totalCharacters;
-        end = utf16Offset;
-      }
-    }
-    totalCharacters += 1;
-    utf16Offset += character.length;
+  let start = offset;
+  let totalCharacters = text.length;
+  // Only a paired surrogate contributes an extra UTF-16 code unit.
+  const first = text.search(/[\ud800-\udbff]/);
+  for (let i = first; i !== -1 && i < text.length; i++) {
+    if (text.codePointAt(i)! <= 0xffff) continue;
+    if (i < start) start++;
+    totalCharacters--;
+    i++;
   }
-  const characterCount = Math.max(0, (stop ?? totalCharacters) - offset);
+  let end = start;
+  let characterCount = 0;
+  let bytes = 0;
+  for (const character of text.slice(start, start + maxCharacters * 2)) {
+    if (characterCount === maxCharacters) break;
+    bytes += serializedBytes(character);
+    if (bytes > READ_FILE_MAX_TEXT_BYTES) break;
+    characterCount++;
+    end += character.length;
+  }
   const complete = offset + characterCount >= totalCharacters;
   return {
     offset,
@@ -552,14 +554,9 @@ type LineWindow = {
   truncated: boolean;
 };
 
-function splitLines(text: string) {
-  const lines = text.split('\n');
-  // A newline-terminated file ends with an empty trailing element that is not a
-  // line; counting it would over-report the file and cost an empty last page.
-  if (lines.length > 1 && lines[lines.length - 1] === '') {
-    lines.pop();
-  }
-  return lines;
+export function lineEnd(text: string, from: number): number {
+  const newline = text.indexOf('\n', from);
+  return newline === -1 ? text.length : newline;
 }
 
 /**
@@ -568,15 +565,24 @@ function splitLines(text: string) {
  * to ask for.
  */
 export function lineWindow(
-  text: string | readonly string[],
+  text: string,
   startLine: number,
   limit: number,
   includeLineNumbers = false,
 ): LineWindow {
-  const lines = typeof text === 'string' ? splitLines(text) : text;
-  const totalLines = lines.length;
   const start = startLine - 1;
-  const requested = lines.slice(start, start + limit);
+  // Count all lines, retaining only the requested rows. A trailing newline adds no row.
+  const requested: string[] = [];
+  let totalLines = 0;
+  let windowStart = 0;
+  let position = 0;
+  do {
+    const end = lineEnd(text, position);
+    if (totalLines === start) windowStart = position;
+    if (totalLines >= start && requested.length < limit) requested.push(text.slice(position, end));
+    totalLines++;
+    position = end + 1;
+  } while (position < text.length);
   const kept: string[] = [];
   // Serialized bytes never undercount UTF-16 length, so this budget also bounds characters.
   let bytes = 0;
@@ -599,7 +605,7 @@ export function lineWindow(
     const head = characterWindow(prefix(0) + requested[0]!, 0, READ_FILE_MAX_CHARACTERS);
     kept.push(head.text);
     if (!head.complete) {
-      const lineStart = start === 0 ? 0 : countCodePoints(lines.slice(0, start).join('\n')) + 1;
+      const lineStart = countCodePoints(text.slice(0, windowStart));
       nextOffset = lineStart + head.characterCount - prefix(0).length;
     }
   }

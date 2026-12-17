@@ -49,6 +49,12 @@ describe('preference schema', () => {
   });
 });
 
+test('built-in Skill suggestions start unseen and are local to the device', () => {
+  const key = 'app.skills.suggestions_seen';
+  expect(getDefaultValue(key)).toEqual([]);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
 test('shake feedback requires a device-local opt-in', () => {
   expect(getDefaultValue('app.feedback.shake_enabled')).toBe(false);
   expect(getDefaultValue('app.feedback.shake_hint_decision')).toBe('unseen');

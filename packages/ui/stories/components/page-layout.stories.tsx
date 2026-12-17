@@ -13,6 +13,7 @@ import {
   ReadingFrame,
   ScrollPage,
   PageFooter,
+  StateRegion,
 } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { Gesture } from 'react-native-gesture-handler';
@@ -48,12 +49,13 @@ function renderEntry(entry: (typeof entries)[number], isCard: boolean) {
 export const Scrolling: Story = {
   render: () => (
     <ReadingFrame>
-      <ScrollPage fill>
-        <ContentState.Empty
-          layout="page"
-          title="Connect a device"
-          description="Scan the code on the other device."
-        />
+      <ScrollPage>
+        <StateRegion spacing="page">
+          <ContentState.Empty
+            title="Connect a device"
+            description="Scan the code on the other device."
+          />
+        </StateRegion>
       </ScrollPage>
       <PageAction disabled={false} label="Scan" onPress={fn()} />
     </ReadingFrame>
@@ -155,7 +157,7 @@ export const CatalogDetails: Story = {
         </LockedGroup>
       </Catalog.Details>
       <PageFooter divided>
-        <Button size="footer">Create</Button>
+        <Button size="lg">Create</Button>
       </PageFooter>
     </>
   ),

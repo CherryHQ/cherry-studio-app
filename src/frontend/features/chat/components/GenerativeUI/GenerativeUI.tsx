@@ -53,7 +53,7 @@ function BoundContent({
       title={title}
       footer={
         query.errors.length ? (
-          <Button variant="tonal" loading={query.isRetrying} onPress={query.retry}>
+          <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
             {t('common.retry')}
           </Button>
         ) : canSubmit && !busy ? (

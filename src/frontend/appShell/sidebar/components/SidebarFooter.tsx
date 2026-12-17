@@ -3,7 +3,7 @@ import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -21,11 +21,10 @@ import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { SidebarProfileButton } from './SidebarProfileButton';
-import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 
 // Floats over the session list while the body owns enough bottom padding to
 // keep its final row reachable.
-export function SidebarFooter({
+export const SidebarFooter = memo(function SidebarFooter({
   accountMenuCovered,
   overPhoto,
   covered,
@@ -107,14 +106,13 @@ export function SidebarFooter({
         </>
       }
     >
-      {!isWideRail ? <SidebarSubscriptionButton disabled={normalDisabled} /> : null}
       {!isWideRail ? (
         <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
       ) : null}
       {hasNewChatAction ? <SidebarFooterNewChatButton disabled={normalDisabled} /> : null}
     </Drawer.Footer>
   );
-}
+});
 
 function SidebarFooterSettingsButton({
   disabled,

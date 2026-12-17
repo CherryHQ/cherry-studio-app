@@ -147,6 +147,7 @@ const PiSubmissionSchema = z.object({
   userMessageId: z.string().min(1),
   assistantMessageId: z.string().min(1),
   createdAt: z.number().finite().nonnegative(),
+  retryInstructions: z.string().optional(),
   hasRetainedOutput: z.boolean().optional(),
   metadata: z.record(z.string(), RuntimeJsonValueSchema),
   tools: z.array(PiToolBlueprintSchema),

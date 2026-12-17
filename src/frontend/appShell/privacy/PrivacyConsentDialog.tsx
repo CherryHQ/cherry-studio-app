@@ -41,6 +41,7 @@ export function PrivacyConsentDialog({
             accessibilityRole="link"
             onPress={() => void openExternalUrl(policyUrl)}
             size="inline"
+            underline
             variant="link"
           >
             {t('privacyConsent.readPolicy')}

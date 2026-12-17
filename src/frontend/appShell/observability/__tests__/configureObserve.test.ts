@@ -21,7 +21,6 @@ test.each([false, true])('optional Observe SDK (linked: %s)', (isLinked) => {
   jest.clearAllMocks();
   mockNativeModule.mockReturnValue(isLinked ? {} : null);
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolate native module availability
     const { configureObserve } = require('../configureObserve') as ObserveAdapter;
     configureObserve();
     expect(mockSdkLoaded).toHaveBeenCalledTimes(isLinked ? 1 : 0);

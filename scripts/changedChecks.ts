@@ -44,6 +44,8 @@ export type ChangedChecksPlan = {
   };
   specialized: {
     actionlint: boolean;
+    organization: boolean;
+    migrations: boolean;
     i18n: boolean;
     uiBoundaries: boolean;
     aiRuntimeBoundaries: boolean;
@@ -76,6 +78,7 @@ export type ParsedCliArgs = {
   base?: string;
   head?: string;
   full: boolean;
+  cache: boolean;
   noTests: boolean;
   json: boolean;
   dryRun: boolean;
@@ -110,9 +113,6 @@ const OXLINT_IGNORED_PREFIXES = [
   'patches/',
   'dist/',
   'web-build/',
-  'packages/ai-core/',
-  'packages/ai-sdk-provider/',
-  'packages/lucide-uniwind/src/icons/',
   'packages/design-tokens/src/styles/',
   'packages/ui/src/icons-webp/general/',
   'packages/ui/src/icons-webp/models/',
@@ -121,17 +121,11 @@ const OXLINT_IGNORED_PREFIXES = [
 
 const OXLINT_IGNORED_EXACT = new Set([
   '.rnstorybook/storybook.requires.ts',
-  'packages/lucide-uniwind/src/index.ts',
   'packages/ui/src/icons/desktop-routing.ts',
   'src/types/uniwind-types.d.ts',
 ]);
 
-const OXFMT_IGNORED_PREFIXES = [
-  ...OXLINT_IGNORED_PREFIXES,
-  'packages/ui/src/icons-webp/',
-  'packages/remote-protocol/',
-  'packages/remote-transport/',
-] as const;
+const OXFMT_IGNORED_PREFIXES = [...OXLINT_IGNORED_PREFIXES, 'packages/ui/src/icons-webp/'] as const;
 
 const OXFMT_IGNORED_EXACT = new Set([
   ...OXLINT_IGNORED_EXACT,
@@ -159,12 +153,12 @@ const APP_JEST_FULL_FILES = new Set([
 const AI_RUNTIME_VITEST_FULL_FILES = new Set([
   ...GLOBAL_BOTH_FULL_FILES,
   'packages/ai-runtime/package.json',
-  'packages/ai-runtime/vitest.config.ts',
+  'packages/ai-runtime/vitest.config.mts',
   'packages/ai-runtime/tsconfig.json',
   'packages/universal/package.json',
 ]);
 
-const LINT_FULL_FILES = new Set(['oxlint.config.mts']);
+const LINT_FULL_FILES = new Set(['oxlint.config.mts', 'tsconfig.json']);
 const FORMAT_FULL_FILES = new Set(['.oxfmtrc.json']);
 
 const ROOT_JEST_RELATED_FILES = new Set([
@@ -191,6 +185,16 @@ export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   {
+    description: 'Bundled mobile Skill content and executable examples',
+    matches: (filePath) => filePath.startsWith('packages/mobile-skills/skills/'),
+    tests: [
+      'packages/mobile-skills/src/__tests__/files.test.ts',
+      'src/backend/ai/agent/tools/skill/__tests__/skillTools.test.ts',
+      'src/backend/services/office/__tests__/cherryOffice.test.ts',
+      'src/backend/services/skill/__tests__/cherryHtml.test.ts',
+    ],
+  },
+  {
     description: 'Storybook entry wiring',
     matches: (filePath) =>
       [
@@ -213,6 +217,13 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     description: 'Composer placeholder contrast',
     matches: (filePath) => filePath === 'packages/design-tokens/src/styles/native.css',
     tests: ['packages/ui/src/components/composer/__tests__/composer.test.tsx'],
+  },
+  {
+    description: 'Concentric press-surface geometry',
+    matches: (filePath) =>
+      filePath === 'packages/design-tokens/src/styles/native.css' ||
+      filePath === 'packages/design-tokens/src/styles/shadcn.css',
+    tests: ['packages/ui/src/utils/__tests__/press-surface.test.ts'],
   },
   {
     description: 'Initial typography variables',
@@ -433,19 +444,11 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
   },
   {
-    description: 'Frozen universal production modules',
-    matches: (filePath) =>
-      filePath.startsWith('packages/universal/src/') &&
-      TSX_OR_TS_RE.test(filePath) &&
-      !isTestPath(filePath),
-    tests: ['scripts/__tests__/codeOrganizationContracts.test.ts'],
-  },
-  {
     description: 'database migrations',
-    matches: (filePath) => filePath.startsWith('migrations/'),
+    matches: isMigrationInput,
     tests: [
       'src/backend/data/db/__tests__/migrations.test.ts',
-      'src/backend/data/db/__tests__/releasedMigrationDigest.test.ts',
+      'src/backend/data/db/__tests__/backupMigrationLineage.test.ts',
       'src/backend/data/db/__tests__/customSql.test.ts',
       'src/backend/data/db/__tests__/backupDatabase.test.ts',
       'src/backend/data/db/__tests__/aiUsageRecordMigration.test.ts',
@@ -754,6 +757,7 @@ function isAppJestRelatedTarget(filePath: string): boolean {
     return !filePath.startsWith('scripts/__tests__/fixtures/');
   }
   if (filePath.startsWith('packages/')) {
+    if (AI_RUNTIME_VITEST_FULL_FILES.has(filePath)) return false;
     if (filePath.startsWith('packages/ai-runtime/') && isTestPath(filePath)) return false;
     if (filePath.startsWith('packages/design-tokens/src/styles/')) return false;
     return true;
@@ -761,15 +765,65 @@ function isAppJestRelatedTarget(filePath: string): boolean {
   return false;
 }
 
-function isI18nSourceFile(filePath: string): boolean {
-  if (filePath.startsWith('src/frontend/i18n/')) return true;
-  if (filePath === 'src/shared/utils/languages.ts') return true;
-  if (filePath.startsWith('scripts/i18n')) return true;
+function isMigrationInput(filePath: string): boolean {
   return (
-    filePath.startsWith('src/') &&
-    TSX_OR_TS_RE.test(filePath) &&
-    !isTestPath(filePath) &&
-    !/\.(stories|d)\.tsx?$/.test(filePath)
+    filePath.startsWith('migrations/sqlite-drizzle/') ||
+    filePath === 'src/backend/data/db/migrations.ts'
+  );
+}
+
+type SourceRule = (file: string) => 'full' | 'file' | undefined;
+
+const i18nScope: SourceRule = (file) => {
+  if (
+    file.startsWith('src/frontend/i18n/') ||
+    file === 'src/shared/utils/languages.ts' ||
+    file.startsWith('scripts/i18n')
+  )
+    return 'full';
+  if (
+    file.startsWith('src/') &&
+    TSX_OR_TS_RE.test(file) &&
+    !isTestPath(file) &&
+    !/\/(?:i18n|node_modules)\//.test(file) &&
+    !/\.(stories|d)\.tsx?$/.test(file)
+  )
+    return 'file';
+};
+
+const uiScope: SourceRule = (file) => {
+  if (file === 'docs/references/ui-capabilities.md' || file === 'packages/ui/package.json')
+    return 'full';
+  if (!TSX_OR_TS_RE.test(file) || isTestPath(file)) return;
+  if (file.startsWith('src/')) return 'file';
+  if (!file.startsWith('packages/ui/src/')) return;
+  // Public exports also affect app imports and the capabilities reference.
+  if (
+    file.startsWith('packages/ui/src/scripts/') ||
+    /^packages\/ui\/src\/[^/]+$/.test(file) ||
+    /\/index\.tsx?$/.test(file)
+  )
+    return 'full';
+  return 'file';
+};
+
+const themeScope: SourceRule = (file) => {
+  if (file.startsWith('packages/design-tokens/') || file === 'src/frontend/styles/global.css')
+    return 'full';
+  if (
+    TSX_OR_TS_RE.test(file) &&
+    (file.startsWith('src/') ||
+      file.startsWith('packages/ui/src/') ||
+      file.startsWith('packages/ui/stories/'))
+  )
+    return 'file';
+};
+
+function fullSourceCheck(file: string) {
+  return (
+    GLOBAL_BOTH_FULL_FILES.has(file) ||
+    file === 'tsconfig.json' ||
+    file === 'scripts/changedChecks.ts'
   );
 }
 
@@ -1008,33 +1062,29 @@ export function planChangedChecks(
 
   // Specialized checks
   const hasDeletedFile = changedFiles.some((file) => !file.exists);
+  const needsSourceCheck = (rule: SourceRule) =>
+    forcedFull || paths.some((file) => fullSourceCheck(file) || rule(file));
   const specialized = {
     actionlint:
       forcedFull ||
       paths.some((p) => p.startsWith('.github/workflows/') || p === '.github/actionlint.yaml'),
-    i18n: forcedFull || paths.some((p) => isI18nSourceFile(p)),
-    uiBoundaries:
+    organization:
       forcedFull ||
       paths.some(
         (p) =>
-          p === 'docs/references/ui-capabilities.md' ||
-          p.startsWith('packages/ui/') ||
-          (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
+          p === 'scripts/checkCodeOrganization.ts' ||
+          p === 'jest.config.js' ||
+          p === 'packages/ui/jest-adapters.cjs' ||
+          p === 'tsconfig.json' ||
+          (p.startsWith('packages/universal/src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
       ),
+    migrations:
+      forcedFull || paths.some((p) => isMigrationInput(p) || p === 'scripts/checkMigrations.ts'),
+    i18n: needsSourceCheck(i18nScope),
+    uiBoundaries: needsSourceCheck(uiScope),
     aiRuntimeBoundaries: forcedFull || paths.some((p) => p.startsWith('packages/ai-runtime/')),
     designTokens: forcedFull || paths.some((p) => p.startsWith('packages/design-tokens/')),
-    appTheme:
-      forcedFull ||
-      paths.some(
-        (p) =>
-          p.startsWith('packages/design-tokens/') ||
-          p === 'src/frontend/styles/global.css' ||
-          p === 'pnpm-workspace.yaml' ||
-          (TSX_OR_TS_RE.test(p) &&
-            (p.startsWith('src/') ||
-              p.startsWith('packages/ui/src/') ||
-              p.startsWith('packages/ui/stories/'))),
-      ),
+    appTheme: needsSourceCheck(themeScope),
     icons:
       forcedFull ||
       paths.some(
@@ -1090,15 +1140,7 @@ export function planChangedChecks(
   const runNodeLint =
     lintPlan.mode !== 'skip' ||
     formatPlan.mode !== 'skip' ||
-    specialized.i18n ||
-    specialized.uiBoundaries ||
-    specialized.aiRuntimeBoundaries ||
-    specialized.designTokens ||
-    specialized.appTheme ||
-    specialized.icons ||
-    specialized.docsLinks ||
-    specialized.features ||
-    specialized.skills;
+    Object.entries(specialized).some(([name, enabled]) => name !== 'actionlint' && enabled);
 
   return {
     mode: planMode,
@@ -1135,7 +1177,7 @@ function existingExplicitTests(
 
 export function buildExecutionCommands(
   plan: ChangedChecksPlan,
-  options: { rootDir?: string } = {},
+  options: { rootDir?: string; cache?: boolean } = {},
 ): Record<'test' | 'typecheck' | 'lint', SubprocessCommand[]> {
   const rootDir = options.rootDir;
   const testCommands: SubprocessCommand[] = [];
@@ -1215,6 +1257,7 @@ export function buildExecutionCommands(
   // Typecheck
   const { typecheck } = plan;
   if (
+    !options.cache &&
     typecheck.aiRuntime &&
     typecheck.filePreviewWebview &&
     typecheck.mermaidWebview &&
@@ -1292,15 +1335,45 @@ export function buildExecutionCommands(
     });
   }
 
+  // No arguments requests the complete check. Git reports a rename as deletion plus addition.
+  const sourceArgs = (scope: SourceRule) => {
+    if (plan.mode === 'full') return [];
+    const files: string[] = [];
+    for (const file of plan.changedFiles) {
+      const selected = scope(file.path);
+      if (fullSourceCheck(file.path) || selected === 'full' || (selected && !file.exists))
+        return [];
+      if (selected) files.push(file.path);
+    }
+    return files;
+  };
   const { specialized } = plan;
+  if (specialized.organization) {
+    lintCommands.push({
+      label: 'Code organization check',
+      command: 'node',
+      args: ['scripts/checkCodeOrganization.ts'],
+    });
+  }
+  if (specialized.migrations) {
+    lintCommands.push({
+      label: 'Migration integrity check',
+      command: 'node',
+      args: ['scripts/checkMigrations.ts'],
+    });
+  }
   if (specialized.i18n) {
-    lintCommands.push({ label: 'Translation check', command: 'pnpm', args: ['i18n:check'] });
+    lintCommands.push({
+      label: 'Translation check',
+      command: 'pnpm',
+      args: ['i18n:check', ...sourceArgs(i18nScope)],
+    });
   }
   if (specialized.uiBoundaries) {
     lintCommands.push({
       label: 'UI boundary check',
       command: 'pnpm',
-      args: ['ui:check-boundaries'],
+      args: ['ui:check-boundaries', ...sourceArgs(uiScope)],
     });
   }
   if (specialized.aiRuntimeBoundaries) {
@@ -1328,7 +1401,12 @@ export function buildExecutionCommands(
       lintCommands.push({
         label: 'App theme check',
         command: 'pnpm',
-        args: ['exec', 'tsx', 'packages/design-tokens/scripts/check-app-theme.ts'],
+        args: [
+          'exec',
+          'tsx',
+          'packages/design-tokens/scripts/check-app-theme.ts',
+          ...sourceArgs(themeScope),
+        ],
       });
     }
     if (specialized.icons) {
@@ -1351,6 +1429,15 @@ export function buildExecutionCommands(
   }
   if (specialized.skills) {
     lintCommands.push({ label: 'Skill check', command: 'pnpm', args: ['skills:check'] });
+  }
+
+  if (options.cache) {
+    for (const step of [...typecheckCommands, ...lintCommands]) {
+      const [script, ...args] = step.args;
+      if (step.command !== 'pnpm' || (script !== 'typecheck:app' && script !== 'i18n:check'))
+        continue;
+      step.args = ['dlx', '--package=vite-plus@1.10.0', 'vp', 'run', `cached:${script}`, ...args];
+    }
   }
 
   return {
@@ -1410,6 +1497,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let base: string | undefined;
   let head: string | undefined;
   let full = false;
+  let cache = false;
   let noTests = false;
   let json = false;
   let dryRun = false;
@@ -1419,6 +1507,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     const arg = args[index];
     if (arg === '--full') {
       full = true;
+    } else if (arg === '--cache') {
+      cache = true;
     } else if (arg === '--no-tests') {
       noTests = true;
     } else if (arg === '--json') {
@@ -1452,11 +1542,11 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   if (!command) {
     throw new Error(
-      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--no-tests] [--json] [--dry-run] [--github-outputs]',
+      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--cache] [--no-tests] [--json] [--dry-run] [--github-outputs]',
     );
   }
 
-  return { command, base, head, full, noTests, json, dryRun, githubOutputs };
+  return { command, base, head, full, cache, noTests, json, dryRun, githubOutputs };
 }
 
 function executeSubprocess(step: SubprocessCommand, rootDir: string, dryRun: boolean): number {
@@ -1517,7 +1607,7 @@ export function runCli(argv: readonly string[], rootDir = defaultRepoRoot()): nu
     return 0;
   }
 
-  const commandsByGroup = buildExecutionCommands(plan, { rootDir });
+  const commandsByGroup = buildExecutionCommands(plan, { rootDir, cache: parsed.cache });
   const selectedGroups: ('lint' | 'typecheck' | 'test')[] =
     parsed.command === 'all' ? ['lint', 'typecheck', 'test'] : [parsed.command];
 

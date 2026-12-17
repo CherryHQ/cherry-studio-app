@@ -6,8 +6,13 @@ import {
   useState,
 } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
+import { Pressable as GesturePressable } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 
+import { pressMotion } from '../../motion';
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
+import { cn } from '../../utils';
+import { useTactilePress } from '../button/use-tactile-press';
 import { Surface } from '../surface';
 import { Typography } from '../typography';
 import type { AvatarRingProps } from './avatar-ring';
@@ -71,7 +76,7 @@ function Action({
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      className="active:opacity-60"
+      className="active:opacity-60 disabled:opacity-40"
       disabled={disabled}
       onPress={onPress}
       testID={testID}
@@ -135,4 +140,113 @@ function Row({
   );
 }
 
-export const AvatarTrigger = Object.assign(Trigger, { Action, Target, Row });
+function CapsuleSegment({
+  accessibilityLabel,
+  buttonTestID,
+  children,
+  className,
+  disabled,
+  onPress,
+  shrink = false,
+}: PropsWithChildren<{
+  accessibilityLabel: string;
+  buttonTestID?: string;
+  className: string;
+  disabled: boolean;
+  onPress: () => void;
+  shrink?: boolean;
+}>) {
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.subtleScale,
+  });
+
+  return (
+    <GesturePressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={shrink ? { flexShrink: 1 } : undefined}
+      testID={buttonTestID}
+    >
+      <Animated.View
+        className={cn(
+          'min-h-11 android:min-h-12 items-center justify-center',
+          className,
+          disabled && 'opacity-40',
+        )}
+        style={animatedStyle}
+      >
+        {children}
+      </Animated.View>
+    </GesturePressable>
+  );
+}
+
+function Capsule({
+  accessibilityLabel,
+  action,
+  actionAccessibilityLabel,
+  actionDisabled = false,
+  actionTestID,
+  children,
+  disabled = false,
+  onActionPress,
+  onPress,
+  testID,
+}: PropsWithChildren<{
+  accessibilityLabel: string;
+  action: ReactNode;
+  actionAccessibilityLabel: string;
+  actionDisabled?: boolean;
+  actionTestID?: string;
+  disabled?: boolean;
+  onActionPress: () => void;
+  onPress: () => void;
+  testID?: string;
+}>) {
+  return (
+    <View className="min-w-0 shrink">
+      <Surface interactive shape="pill">
+        <View className="min-h-11 android:min-h-12 flex-row items-center">
+          <CapsuleSegment
+            accessibilityLabel={accessibilityLabel}
+            buttonTestID={testID}
+            className="pr-1.5 pl-1"
+            disabled={disabled}
+            onPress={onPress}
+          >
+            {children}
+          </CapsuleSegment>
+          <View
+            accessibilityElementsHidden
+            className="h-4 w-px bg-border-subtle"
+            importantForAccessibility="no"
+            pointerEvents="none"
+          />
+          <CapsuleSegment
+            accessibilityLabel={actionAccessibilityLabel}
+            buttonTestID={actionTestID}
+            className="shrink flex-row gap-1.5 pr-3.5 pl-2.5"
+            disabled={actionDisabled}
+            onPress={onActionPress}
+            shrink
+          >
+            {action}
+          </CapsuleSegment>
+        </View>
+      </Surface>
+    </View>
+  );
+}
+
+export const AvatarTrigger = Object.assign(Trigger, {
+  Action,
+  Capsule,
+  Target,
+  Row,
+});

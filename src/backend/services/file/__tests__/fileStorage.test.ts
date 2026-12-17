@@ -814,7 +814,12 @@ describe('fileStorage', () => {
       await write.call(this, ...args);
     });
     try {
-      const rewrite = rewriteInternalTextEntry(entries as never, { id: entry.id, data: 'new' });
+      const rewrite = rewriteInternalTextEntry(entries as never, {
+        id: entry.id,
+        data: 'new',
+        expectedName: entry.filename,
+        folderId: null,
+      });
       const result = expect(rewrite).rejects.toBe(conflict);
       await writing.promise;
       expect(activeWrites).toBe(0);
@@ -826,6 +831,8 @@ describe('fileStorage', () => {
       expect(entries.findByIdTx).toHaveBeenCalledTimes(2);
       expect(entries.assertCurrentTx).toHaveBeenLastCalledWith(expect.anything(), entry.id, {
         baseUpdatedAt: entry.updatedAt,
+        expectedName: entry.filename,
+        folderId: null,
         workspaceFolderId: undefined,
       });
       expect(entries.updateSizeTx).not.toHaveBeenCalled();

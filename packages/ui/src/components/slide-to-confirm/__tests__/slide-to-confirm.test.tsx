@@ -23,10 +23,27 @@ const mockWithSpring = jest.fn(
 );
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/check', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+  return (props: object) =>
+    React.createElement(NativeView, { ...props, testID: 'slide-check-icon' });
+});
+jest.mock('@cherrystudio/app-icons/icons/circle-alert', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+  return (props: object) =>
+    React.createElement(NativeView, { ...props, testID: 'slide-alert-icon' });
+});
+jest.mock('../../loading/spinner', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+  return {
+    Spinner: (props: object) =>
+      React.createElement(NativeView, { ...props, testID: 'slide-spinner' }),
+  };
+});
 jest.mock('../../../haptics', () => ({ haptics: { medium: () => mockMedium() } }));
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children: ReactNode }) => children,
@@ -251,5 +268,117 @@ describe('SlideToConfirm', () => {
     await renderSlider();
     expect(track().props.onPress).toBeUndefined();
     expect(pan().enabled).toBe(true);
+  });
+
+  it('exposes accurate accessibility labels, locks pending/success, and allows drag, tap, and a11y error retry', async () => {
+    await act(async () => {
+      renderer = create(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Erase local cache"
+          errorLabel="Slide to retry"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
+          state="pending"
+          successLabel="Done"
+        />,
+      );
+    });
+
+    expect(pan().enabled).toBe(false);
+    expect(track().props.disabled).toBe(true);
+    expect(track().props.accessibilityLabel).toBe('Applying...');
+    expect(track().props.accessibilityState).toEqual({ busy: true, disabled: true });
+    expect(renderer!.root.findByType(Text).props.children).toBe('Applying...');
+    expect(renderer!.root.findByProps({ testID: 'slide-spinner' })).toBeDefined();
+
+    await act(async () => {
+      renderer!.update(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Erase local cache"
+          errorLabel="Slide to retry"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
+          state="success"
+          successLabel="Done"
+        />,
+      );
+    });
+    expect(pan().enabled).toBe(false);
+    expect(track().props.disabled).toBe(true);
+    expect(track().props.accessibilityLabel).toBe('Done');
+    expect(track().props.accessibilityState).toEqual({ busy: false, disabled: true });
+    expect(renderer!.root.findByType(Text).props.children).toBe('Done');
+    expect(renderer!.root.findByProps({ testID: 'slide-check-icon' })).toBeDefined();
+
+    await act(async () => {
+      renderer!.update(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Erase local cache"
+          errorLabel="Slide to retry"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
+          state="error"
+          successLabel="Done"
+        />,
+      );
+    });
+    expect(pan().enabled).toBe(true);
+    expect(track().props.disabled).toBe(false);
+    expect(track().props.accessibilityLabel).toBe('Retry erasing local cache');
+    expect(track().props.accessibilityActions).toEqual([
+      { name: 'activate', label: 'Retry erasing local cache' },
+    ]);
+    expect(track().props.accessibilityState).toEqual({ busy: false, disabled: false });
+    expect(renderer!.root.findByType(Text).props.children).toBe('Slide to retry');
+    expect(renderer!.root.findByProps({ testID: 'slide-alert-icon' })).toBeDefined();
+
+    // Drag threshold retry fires confirmation once.
+    startDrag();
+    act(() => {
+      pan().onUpdate({ translationX: 160 });
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    // Screen reader activation on error state triggers confirmation cleanly.
+    act(() => {
+      track().props.onAccessibilityAction();
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses gesture-free retry label and press retry when Reduce Motion is enabled in error state', async () => {
+    mockReducedMotion = true;
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+
+    await act(async () => {
+      renderer = create(
+        <SlideToConfirm
+          confirmAccessibilityLabel="Erase local cache"
+          errorLabel="Slide to retry"
+          label="Slide to confirm"
+          onConfirm={onConfirm}
+          pendingLabel="Applying..."
+          retryAccessibilityLabel="Retry erasing local cache"
+          state="error"
+          successLabel="Done"
+        />,
+      );
+    });
+
+    expect(pan().enabled).toBe(false);
+    expect(renderer!.root.findByType(Text).props.children).toBe('Retry erasing local cache');
+    expect(track().props.accessibilityLabel).toBe('Retry erasing local cache');
+    expect(typeof track().props.onPress).toBe('function');
+
+    act(() => {
+      track().props.onPress();
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

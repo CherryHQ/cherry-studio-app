@@ -111,12 +111,10 @@ function SavedProviderSetupScreen({
   returnTo: string;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
   const { isPreparing, openSetup } = useProviderSetup();
   const configuration = useSavedProviderConfiguration(providerId);
   const displayedProviderName = configuration.provider?.name ?? providerName ?? '';
   const isBusy = isPreparing || (configuration.value?.isBusy ?? false);
-  const close = () => router.back();
   const handleContinue = useCallback(() => {
     void openSetup(providerId, returnTo, intent, true);
   }, [intent, openSetup, providerId, returnTo]);
@@ -127,7 +125,7 @@ function SavedProviderSetupScreen({
       {configuration.isError ? (
         <StateRegion placement="fill" spacing="sheet">
           <ContentState.Error
-            primaryAction={{ children: t('common.back'), onPress: close }}
+            primaryAction={{ children: t('common.retry'), onPress: configuration.retry }}
             title={t('settings.provider.setup.loadFailed')}
           />
         </StateRegion>

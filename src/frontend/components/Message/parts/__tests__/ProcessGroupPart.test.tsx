@@ -4,7 +4,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import type { MessageListItem } from '../../types';
 import { ProcessGroupPart } from '../ProcessGroupPart';
-import type { ToolMessagePart } from '../tools/toolPartState';
+import { hasFileWriteIssue, type ToolMessagePart } from '../tools/toolPartState';
 import { ToolRendererProvider } from '../tools/ToolRendererContext';
 
 let mockAutoCollapseProcess = true;
@@ -326,6 +326,74 @@ describe('ProcessGroupPart', () => {
     const singleGroup = renderer!.root.findByType('MessagePartToolGroup');
     expect(singleGroup.props.title).toBe('title:bash');
     expect(singleGroup.props.statusText).toBeUndefined();
+  });
+
+  test.each(['write_file', 'edit_file'])(
+    'keeps a rejected %s visible when a successful reply collapses',
+    (toolName) => {
+      const part: ToolMessagePart = {
+        type: 'dynamic-tool',
+        toolCallId: 'write',
+        toolName,
+        toolMetadata: { cherry: { tool: { type: 'builtin' } } },
+        state: 'output-available',
+        input: {},
+        output: { status: 'error', code: 'CONFLICT' },
+      };
+      act(() => {
+        renderer = create(
+          <ProcessGroupPart
+            citationText={new Map()}
+            items={[{ part, index: 0, key: part.toolCallId }]}
+            message={{ id: 'reply', role: 'assistant', status: 'success', data: { parts: [part] } }}
+            messageParts={[part]}
+            renderMode="markdown"
+          />,
+        );
+      });
+      const process = renderer!.root.findByType('MessagePartProcess');
+      expect(process.props).toMatchObject({
+        expanded: false,
+        state: 'complete',
+        statusTone: 'warning',
+        statusText: 'chat.process.fileWriteIssue',
+      });
+      act(() => process.props.onExpandedChange(true));
+      expect(renderer!.root.findByType('MessagePartToolGroup').props).toMatchObject({
+        statusTone: 'warning',
+        statusText: 'chat.process.fileWriteIssue',
+      });
+    },
+  );
+
+  test('only flags failed built-in file writes, even when another tool shares the name', () => {
+    const part: ToolMessagePart = {
+      type: 'dynamic-tool',
+      toolCallId: 'write',
+      toolName: 'write_file',
+      input: {},
+      state: 'output-error',
+      errorText: 'failed',
+    };
+    expect(hasFileWriteIssue([part])).toBe(false);
+    expect(
+      hasFileWriteIssue([{ ...part, toolMetadata: { cherry: { tool: { type: 'mcp' } } } }]),
+    ).toBe(false);
+    const toolRef = { source: 'builtin' as const, capabilityId: 'write_file' };
+    expect(hasFileWriteIssue([{ ...part, toolRef }])).toBe(true);
+    expect(
+      hasFileWriteIssue([
+        {
+          type: 'dynamic-tool',
+          toolCallId: 'saved',
+          toolName: 'write_file',
+          toolRef,
+          input: {},
+          state: 'output-available',
+          output: { status: 'created', effect: 'draft_updated' },
+        },
+      ]),
+    ).toBe(false);
   });
 
   test('keeps process and tool summaries neutral while preserving pending approvals', () => {

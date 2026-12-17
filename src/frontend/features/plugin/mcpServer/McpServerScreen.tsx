@@ -582,7 +582,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
                   </Button>
                   <Button
                     disabled={isBusy}
-                    variant="outline"
+                    variant="secondary"
                     onPress={() => void handleDisconnectOAuth()}
                   >
                     {t('settings.mcp.oauth.disconnect')}

@@ -54,6 +54,12 @@ describe('IdentityAvatar', () => {
     expect(mockAvatarImage).not.toHaveBeenCalled();
   });
 
+  test('forwards bare mode to Avatar when requested', () => {
+    render(<IdentityAvatar accessibilityLabel="Bare avatar" bare emoji="🍒" />);
+
+    expect(mockAvatar).toHaveBeenCalledWith(expect.objectContaining({ bare: true }));
+  });
+
   function render(element: React.ReactElement) {
     act(() => {
       renderer = create(element);

@@ -60,6 +60,7 @@ it already exists.
 | PDF text extraction and on-device PDF/image OCR | `modules/pdf-text-extractor`; `src/backend/services/file/fileTextExtraction.ts` shares extraction and derived disk results across `documentText.ts` and `imageText.ts` readers; `FileModule.observeFileOcr` reports one file's recognition progress |
 | App language and its fallback | `APP_LANGUAGES`, `resolveAppLanguage` in `src/shared/utils/languages.ts` |
 | Remote Agent template catalogs and saved content | `useAgentTemplateCatalog` in `src/frontend/data/agentTemplates`; `Backend.agentTemplates` owns region routing, tolerant field reads and disk snapshots; [source policy](../../src/backend/services/agentTemplates/README.md) |
+| Bundled Skill names and offline files | [Cherry Mobile Skills](../../packages/mobile-skills/README.md) owns the catalog and package contents. `src/backend/services/skill` validates and installs them in the active library. |
 | Text translation | The translation module in `src/backend/services/translation` |
 | Dictation, reading aloud, offline audio-file transcription, and voice engine choice | `Backend.voice`, implemented in `src/backend/services/voice`; see [Voice Input And Speech](./voice.md) |
 | Task-owned iOS continued processing, finite execution and audio fallback | `DurableAgentHost` and `JobRuntime` own execution leases; `KeepAliveCoordinator` carries real progress to `IosBackgroundExecutionSource`, which stops shared protection when the final lease releases; SystemIntegration owns `ContinuedProcessing` and consented `BackgroundAudio`; voice declares speech/capture uses through its existing `audioSession` adapter |
@@ -102,6 +103,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 
 | Need | Owner |
 | --- | --- |
+| Screen-level inline search and shared sheet/embedded search rows | `InlineSearch` (prefers native iOS `Stack.SearchBar` on narrow native screens, falling back on wide windows, inline panes, embedded mode, and Android) and `SearchRow` (`@/frontend/components/InlineSearch/SearchRow` over CherryUI `Picker.Search` + `SearchField`) in `src/frontend/components/InlineSearch` |
 | Model selection and chat capability filtering | `ModelPickerDrawer` in `src/frontend/components/ModelPicker`; use its existing `chat` variant for the filter menu and capability badges |
 | Work progress and resource limits | CherryUI `ProgressBar`, `ProgressTrack` and `CapacityMeter`. Supply confirmed progress, severity and localized labels. |
 | Activity and recovery | CherryUI `ActivityDot`, `PlaybackWaveform`, `NoticeLine` and `RecoveryNotice`. Keep retry commands and data sources in the feature. |
@@ -127,7 +129,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
 | Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
 | Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
-| Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) covers `no-arbitrary-pixel-size` and `no-arbitrary-spacing-radius` for classes and `no-numeric-border-radius` for `borderRadius` and individual physical and logical corners |
+| Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) explains size and corner exceptions. [Oxlint](../../scripts/oxlint/cherryUiConfig.mts) defines the scope of each rule. |
 | Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
 | Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |

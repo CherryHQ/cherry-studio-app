@@ -34,6 +34,13 @@ pnpm exec oxfmt --no-error-on-unmatched-pattern <files...>
 pnpm exec oxlint <files...>
 ```
 
+Run `pnpm lint:types` to catch unhandled promises outside tests. The
+[typed rules](../../oxlint.typed.config.mts) also check promise misuse and redundant awaits in
+selected paths. This opt-in check uses `tsrs`. The regular typecheck still runs `tsc`.
+
+For repeated local runs, `pnpm check:changed --cache` lets Vite Task reuse successful app typechecks
+and translation checks. pnpm fetches the pinned runner on demand. Remote caching stays off.
+
 Run every fixed suite that protects the changed behavior, including relevant suites whose files were
 not edited:
 
@@ -42,9 +49,9 @@ pnpm test:app -- path/to/file.test.ts --runInBand
 pnpm --filter @cherrystudio/ai-runtime test src/path/to/file.test.ts
 ```
 
-Use the owning package filter for `ai-runtime`. Jest owns app tests;
-package scripts select their package test runner. The published AI and remote packages are
-covered by their upstream suites; Mobile tests cover its adapters and consumed behavior.
+Set `AI_AGENT=1` for compact Oxlint and Vitest output if your agent is not detected automatically.
+Jest runs app tests. Mobile covers adapters to the published AI and remote packages, which run
+their own suites upstream.
 
 Run only the specialized contract checks triggered by the change. Examples include
 `pnpm docs:check-links`, `pnpm skills:check`, `pnpm design:check`, and database migration checks.
@@ -91,15 +98,19 @@ and typecheck gate matching PR CI:
 pnpm check:changed
 ```
 
-Use `pnpm check:plan` to inspect what `scripts/changedChecks.ts` selects against `main` (including
-staged, unstaged, and untracked files). With `--no-tests` (used by `pnpm check:changed` and PR CI),
-only incremental lint, format, scoped typecheck, and triggered specialized contract checks run. When
-global configuration changes (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
-`oxlint.config.mts`, `.oxfmtrc.json`, etc.), impacted static checks automatically promote to full.
+The [planner](../../scripts/changedChecks.ts) includes committed, staged, unstaged and untracked
+changes against `main`. `pnpm check:changed` and ordinary PR CI use `--no-tests`.
 
-Do not run the full local `pnpm test` unless explicitly requested; use `pnpm check:full` when you
-want an explicit full local run. The local-only native fixture check described below still runs
-explicitly when changing that native patch.
+- Translation keys, UI boundaries and theme checks scan affected sources. Relevant deletions,
+  shared configuration, catalogs, public entry points and rule changes select full checks for
+  the affected scope. Running a check without file arguments checks its entire scope.
+- [Migration checks](../../scripts/checkMigrations.ts) protect released signatures, journal order
+  and bundle mappings. Run the affected upgrade and restore tests for database behavior.
+- [Organization checks](../../scripts/checkCodeOrganization.ts) keep path aliases and the
+  universal package inventory aligned. Oxlint checks module imports, table types and lazy loads.
+
+Reserve full local runs for explicit requests. Native fixtures require separate execution as
+described [below](#remote-coverage-and-local-exceptions).
 
 ### Inspect Test Selection
 

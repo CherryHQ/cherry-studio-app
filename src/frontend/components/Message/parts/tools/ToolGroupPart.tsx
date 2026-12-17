@@ -13,6 +13,7 @@ import {
   deriveToolGroupSummary,
   getToolDisplayState,
   getToolName,
+  hasFileWriteIssue,
   type ToolMessagePart,
 } from './toolPartState';
 import { useToolTitle } from './ToolRendererContext';
@@ -100,7 +101,10 @@ export const ToolGroupPart = memo(
       : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
     const countStatusText =
       tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
-    const statusText = liveStatusText ?? countStatusText;
+    const showWriteIssue = !isRunning && !liveStatusText && hasFileWriteIssue(tools);
+    const statusText = showWriteIssue
+      ? t('chat.process.fileWriteIssue')
+      : (liveStatusText ?? countStatusText);
     const display = useToolGroupActivity(
       activity,
       toolName,
@@ -121,7 +125,7 @@ export const ToolGroupPart = memo(
         onExpandedChange={onExpandedChange}
         state={isRunning ? 'running' : 'complete'}
         statusText={statusText}
-        statusTone={summary.approvalCount ? 'warning' : 'default'}
+        statusTone={summary.approvalCount || showWriteIssue ? 'warning' : 'default'}
         title={display.title}
       >
         {children}

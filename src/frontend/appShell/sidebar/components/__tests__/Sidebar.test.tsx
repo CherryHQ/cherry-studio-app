@@ -569,6 +569,11 @@ describe('Sidebar', () => {
     act(() => mockActions.openSettingsSubpage('/settings/profile'));
     expect(mockPush).toHaveBeenLastCalledWith('/settings/profile');
 
+    mockPage = ['settings', 'profile'];
+    act(() => renderer.update(sidebar()));
+    act(() => mockActions.openSettingsSubpage('/settings/about/feedback/new'));
+    expect(mockReplace).toHaveBeenLastCalledWith('/settings/about/feedback/new');
+
     mockPage = ['(chat)'];
     mockParams = { sessionId: 'previous' };
     act(() => renderer.update(sidebar()));

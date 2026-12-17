@@ -192,7 +192,7 @@ function Result({
               shape="pill"
               size="sm"
               testID={edit.testID}
-              variant={primary ? 'ghost' : 'outline'}
+              variant={primary ? 'ghost' : 'secondary'}
             >
               <Button.Label numberOfLines={1}>{edit.label}</Button.Label>
               {primary ? null : <Glyph icon={ChevronRightIcon} size="caption" fixed />}

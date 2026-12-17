@@ -85,6 +85,14 @@ export function Sidebar({
   );
 }
 
+function PendingOverlayMount({ onOpen }: { onOpen: () => void }) {
+  const presence = useSidebarPresence();
+  useLayoutEffect(() => {
+    if (presence !== 'closed') onOpen();
+  }, [onOpen, presence]);
+  return null;
+}
+
 function DeferredOverlaySidebar({
   cancelPending,
   navigation,
@@ -95,13 +103,9 @@ function DeferredOverlaySidebar({
   navigation: SidebarNavigation;
   waitForClose: SidebarActions['prepareExternalNavigation'];
 }) {
-  const presence = useSidebarPresence();
   const coverVisible = useStartupCoverVisible();
-  const [mounted, setMounted] = useState(() => presence !== 'closed' || !coverVisible);
-
-  if (presence !== 'closed' && !mounted) {
-    setMounted(true);
-  }
+  const [mounted, setMounted] = useState(() => !coverVisible);
+  const mountNow = useCallback(() => setMounted(true), []);
 
   useEffect(() => {
     if (mounted || coverVisible) return;
@@ -112,7 +116,12 @@ function DeferredOverlaySidebar({
   }, [coverVisible, mounted]);
 
   if (!mounted) {
-    return <ContentStack size="fill" />;
+    return (
+      <>
+        <PendingOverlayMount onOpen={mountNow} />
+        <ContentStack size="fill" />
+      </>
+    );
   }
 
   return (
@@ -224,7 +233,7 @@ function SidebarContent({
   }, [cancelPending, drawer]);
 
   const openSettingsSubpage = useCallback(
-    (target: '/settings/profile' | '/settings/usage') => {
+    (target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new') => {
       const route = routeRef.current;
       if (!route) return;
       const { page, isOnSettings, getPageIdentity, isOverlay, router } = route;

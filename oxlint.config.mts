@@ -125,6 +125,10 @@ const tombstonePatterns = [
     message:
       'Resource data moved to shared/data and the Data API. shared/contracts now contains workflow/session capabilities only.',
   },
+  {
+    group: ['heroui-native/*', 'heroui-native/*/**'],
+    message: 'heroui-native has been retired. Use primitives from @cherrystudio/ui/components.',
+  },
 ];
 
 const directExpoHapticsImport = {
@@ -143,8 +147,8 @@ const retiredImports = [
   directExpoHapticsImport,
   directExpoWebBrowserImport,
   {
-    name: 'heroui-native/toast',
-    message: 'Use Toast and useToast from @cherrystudio/ui/components.',
+    name: 'heroui-native',
+    message: 'heroui-native has been retired. Use primitives from @cherrystudio/ui/components.',
   },
   {
     name: '@/frontend/data',
@@ -467,8 +471,11 @@ export function createOxlintConfig(options?: {
     rules: restrictedBoundaryRules(patterns, zones),
   });
 
+  const plugins: OxlintConfig['plugins'] = ['react', 'typescript', 'import', 'unicorn', 'oxc'];
+
   return {
-    plugins: ['react', 'typescript', 'import', 'unicorn', 'oxc'],
+    options: { reportUnusedDisableDirectives: 'error' },
+    plugins,
     jsPlugins: [
       { name: 'cherry', specifier: path.join(pluginDir, 'cherry.cjs') },
       { name: 'cherry-boundaries', specifier: path.join(pluginDir, 'cherry-boundaries.cjs') },
@@ -693,6 +700,25 @@ export function createOxlintConfig(options?: {
         },
       },
       {
+        files: ['**/*.test.*'],
+        excludeFiles: ['packages/ai-runtime/**'],
+        plugins: [...plugins, 'jest'],
+        rules: {
+          'jest/no-focused-tests': 'error',
+          'jest/no-disabled-tests': 'error',
+          'jest/no-identical-title': 'error',
+        },
+      },
+      {
+        files: ['packages/ai-runtime/**/*.test.*'],
+        plugins: [...plugins, 'vitest'],
+        rules: {
+          'vitest/no-focused-tests': 'error',
+          'vitest/no-disabled-tests': 'error',
+          'vitest/no-identical-title': 'error',
+        },
+      },
+      {
         files: ['**/__tests__/**', '**/*.test.ts', '**/*.test.tsx', 'jest.setup.ts'],
         rules: {
           'eslint/no-unsafe-optional-chaining': 'off',
@@ -724,6 +750,29 @@ export function createOxlintConfig(options?: {
           'packages/ui/src/**/*.{js,jsx,ts,tsx}',
         ],
         rules: { 'cherry-boundaries/no-export-all': 'error' },
+      },
+      {
+        files: ['src/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-boundaries/no-self-index': ['error', { basePath: projectRoot, resolveRoot }],
+        },
+      },
+      {
+        files: ['src/backend/data/db/schemas/**/*.ts'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.ts'],
+        rules: { 'cherry-boundaries/require-table-row-types': 'error' },
+      },
+      {
+        files: [
+          'src/bootstrap/composition/createBackend.ts',
+          'src/bootstrap/composition/createDataServices.ts',
+          'src/backend/data/api/handlers/apiHandlers.ts',
+        ],
+        rules: {
+          'typescript/no-require-imports': 'off',
+          'cherry-boundaries/typed-lazy-require': 'error',
+        },
       },
       {
         files: appSourceFiles,

@@ -48,7 +48,6 @@ const adapters = {
   sortable: 'components/sortable',
   spinner: 'components/loading/spinner',
   surface: 'components/surface',
-  'tabs-content': 'components/tabs/tabs-content',
   'tactile-pressable': 'components/tactile-pressable',
   'use-breathing-opacity': 'motion/use-breathing-opacity',
   'use-layout-width': 'layout/use-layout-width',

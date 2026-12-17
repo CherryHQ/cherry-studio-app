@@ -1,11 +1,13 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import { type ReactNode, use, useMemo } from 'react';
-import { type AccessibilityState, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { type AccessibilityState, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Ellipse, Line, Path } from 'react-native-svg';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
-import { cn } from '../../utils';
+import { cn, useThemeColor } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { Spinner } from '../loading/spinner';
 import { TactilePressable } from '../tactile-pressable';
@@ -14,46 +16,32 @@ import { AudioOptions } from './audio-options';
 import { PickerInset } from './picker-inset';
 import { OverlayList, useOptionFocus } from './use-overlay-picker-sheet';
 
-export type PickerSearchProps = { children: ReactNode } & (
-  | { placement: 'toolbar'; trailing?: ReactNode }
-  | { placement: 'screen' | 'embedded' | 'sheet'; trailing?: never }
-);
+const searchPlacementClassNames = {
+  embedded: undefined,
+  screen: 'px-4 pb-3',
+  sheet: 'px-5 pt-0.5 pb-3',
+  toolbar: 'px-5 pb-3',
+} as const;
+
+export type PickerSearchPlacement = keyof typeof searchPlacementClassNames;
+
+export type PickerSearchProps = {
+  children: ReactNode;
+  placement: PickerSearchPlacement;
+  trailing?: ReactNode;
+};
 
 function Search({ children, placement, trailing }: PickerSearchProps) {
-  if (placement === 'toolbar') {
+  const paddingClassName = searchPlacementClassNames[placement];
+  if (placement === 'toolbar' || trailing !== undefined) {
     return (
-      <View className="flex-row items-center gap-2 px-5 pb-2">
-        <ContentStack size="remaining">{children}</ContentStack>
-        {trailing}
+      <View className={cn('flex-row flex-wrap items-center gap-2.5', paddingClassName)}>
+        <View className="min-w-48 flex-1">{children}</View>
+        {trailing ? <View className="max-w-full shrink-0">{trailing}</View> : null}
       </View>
     );
   }
-  return (
-    <View
-      className={
-        placement === 'screen' ? 'px-4 pb-2' : placement === 'sheet' ? 'px-4 pt-1 pb-2' : undefined
-      }
-    >
-      {children}
-    </View>
-  );
-}
-
-function Filters({ children, search }: { children: ReactNode; search: ReactNode }) {
-  if (Platform.OS === 'ios') {
-    return (
-      <>
-        {search}
-        <View className="gap-3 px-4 pb-3">{children}</View>
-      </>
-    );
-  }
-  return (
-    <View className="gap-3 px-4 py-3">
-      {search}
-      {children}
-    </View>
-  );
+  return <View className={paddingClassName}>{children}</View>;
 }
 
 function List({ children, description }: { children: ReactNode; description?: string }) {
@@ -139,7 +127,8 @@ function Option({
       accessibilityRole="button"
       accessibilityState={accessibilityState}
       className={cn(
-        'flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50',
+        'flex-row items-center gap-3 px-3 py-2 active:bg-secondary-active disabled:opacity-40',
+        pressSurface.list.itemRadiusClassName,
         compact ? 'min-h-12' : 'min-h-14',
       )}
       disabled={accessibilityState.disabled}
@@ -251,47 +240,70 @@ function Result({
 }: PickerResultProps) {
   const inset = trailingInset ?? use(PickerInset);
   const compact = density === 'compact';
+  const hasDefaultInset = contentInset === 'default';
+  const outerRightPadding =
+    hasDefaultInset && inset !== undefined
+      ? Math.max(0, Math.min(inset, Math.max(pressSurface.list.insetX, inset - 12)))
+      : undefined;
+  const innerRightPadding =
+    outerRightPadding !== undefined ? Math.max(0, inset! - outerRightPadding) : inset;
+
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={multiple ? 'checkbox' : 'button'}
       accessibilityState={multiple ? { checked: selected, disabled } : { selected, disabled }}
       className={cn(
-        'flex-row items-center gap-3 active:bg-secondary-active dark:active:bg-secondary-active/50',
-        compact ? 'min-h-11 py-2' : 'min-h-14 py-2.5',
-        contentInset === 'default' && 'px-5',
-        selected && 'bg-secondary',
+        hasDefaultInset ? pressSurface.list.itemInsetClassName : 'py-0.5',
         disabled && !description && 'opacity-40',
       )}
       disabled={disabled}
       onPress={onPress}
-      style={inset === undefined ? undefined : { paddingRight: inset }}
+      style={outerRightPadding === undefined ? undefined : { paddingRight: outerRightPadding }}
     >
-      <View className={cn('h-6 justify-center', compact ? 'w-6' : 'w-7')}>
-        {renderIcon?.(compact ? 24 : 28)}
-      </View>
-      <ContentStack gap="detail" size="remaining">
-        <Text
+      {({ pressed }) => (
+        <View
           className={cn(
-            disabled && description ? 'text-muted-foreground' : 'text-foreground',
-            compact ? 'text-sm' : 'text-base',
-            selected ? 'font-semibold' : 'font-medium',
+            'flex-row items-center gap-3',
+            pressSurface.list.itemRadiusClassName,
+            compact ? 'min-h-10 py-1.5' : 'min-h-13 py-2',
+            hasDefaultInset && 'px-3',
+            selected && 'bg-secondary',
+            pressed && 'bg-secondary-active dark:bg-secondary-active/50',
           )}
-          ellipsizeMode="middle"
-          numberOfLines={1}
+          style={innerRightPadding === undefined ? undefined : { paddingRight: innerRightPadding }}
         >
-          {label}
-        </Text>
-        {description ? (
-          <Typography.Caption numberOfLines={expandDescription ? undefined : 1}>
-            {description}
-          </Typography.Caption>
-        ) : null}
-        {badges ? <Inline gap="tight">{badges}</Inline> : null}
-      </ContentStack>
-      {trailing ?? (
-        <View className="size-6 shrink-0 items-center justify-center">
-          {multiple || selected ? indicator : null}
+          <View className={cn('h-6 justify-center', compact ? 'w-6' : 'w-7')}>
+            {renderIcon?.(compact ? 24 : 28)}
+          </View>
+          <ContentStack gap={compact ? 'detail' : 'tight'} size="remaining">
+            <Text
+              className={cn(
+                disabled && description ? 'text-muted-foreground' : 'text-foreground',
+                compact ? 'text-sm' : 'text-base',
+                selected ? 'font-semibold' : 'font-medium',
+              )}
+              ellipsizeMode="middle"
+              numberOfLines={1}
+            >
+              {label}
+            </Text>
+            {description ? (
+              <Typography.Caption numberOfLines={expandDescription ? undefined : 1}>
+                {description}
+              </Typography.Caption>
+            ) : null}
+            {badges ? (
+              <Inline gap="snug" wrap>
+                {badges}
+              </Inline>
+            ) : null}
+          </ContentStack>
+          {trailing ?? (
+            <View className="size-6 shrink-0 items-center justify-center">
+              {multiple || selected ? indicator : null}
+            </View>
+          )}
         </View>
       )}
     </Pressable>
@@ -320,6 +332,83 @@ function Artwork({ source, size }: Pick<ImageProps, 'source'> & { size?: 'menu' 
       contentFit="contain"
       source={source}
     />
+  );
+}
+
+function EmptyTrayArtwork() {
+  const [outline, surface, well, shadow] = useThemeColor([
+    'foreground-tertiary',
+    'card',
+    'secondary',
+    'secondary-active',
+  ]);
+  return (
+    <Svg
+      accessibilityElementsHidden
+      accessible={false}
+      fill="none"
+      height={48}
+      importantForAccessibility="no-hide-descendants"
+      viewBox="0 0 68 48"
+      width={68}
+    >
+      <Ellipse cx={34} cy={42.5} fill={shadow} fillOpacity={0.55} rx={20} ry={2.8} />
+      <Path
+        d="M 19 10 H 49 C 51.2 10 52.8 11.3 53.5 13.3 L 56 25 H 12 L 14.5 13.3 C 15.2 11.3 16.8 10 19 10 Z"
+        fill={well}
+        stroke={outline}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.6}
+      />
+      <Line
+        stroke={outline}
+        strokeDasharray="3 3"
+        strokeLinecap="round"
+        strokeOpacity={0.32}
+        strokeWidth={1.2}
+        x1={18}
+        x2={50}
+        y1={20.5}
+        y2={20.5}
+      />
+      <Path
+        d="M 12 25 H 23.5 C 25 25 26 30 29.5 30 H 38.5 C 42 30 43 25 44.5 25 H 56 V 33 C 56 35.76 53.76 38 51 38 H 17 C 14.24 38 12 35.76 12 33 V 25 Z"
+        fill={surface}
+        stroke={outline}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.6}
+      />
+    </Svg>
+  );
+}
+
+function Empty({
+  accessibilityLabel,
+  action,
+  testID,
+}: {
+  accessibilityLabel: string;
+  action?: ReactNode;
+  testID?: string;
+}) {
+  return (
+    <View
+      accessibilityLabel={action ? undefined : accessibilityLabel}
+      accessible={!action}
+      className="min-h-28 items-center justify-center gap-3 rounded-2xl border-continuous border border-dashed border-border-strong/60 px-6 py-5"
+      testID={testID}
+    >
+      {action ? (
+        <View accessibilityLabel={accessibilityLabel} accessible>
+          <EmptyTrayArtwork />
+        </View>
+      ) : (
+        <EmptyTrayArtwork />
+      )}
+      {action}
+    </View>
   );
 }
 
@@ -356,7 +445,7 @@ function Radio({
       accessibilityLabel={label}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected, disabled }}
-      className="rounded-xl active:bg-secondary-active disabled:opacity-40"
+      className="rounded-xl border-continuous active:bg-secondary-active disabled:opacity-40"
       contentClassName="min-h-14 flex-row items-center gap-3 px-3 py-2"
       disabled={disabled}
       onPress={onPress}
@@ -389,7 +478,7 @@ export const Picker = {
   Panel,
   Artwork,
   Choice,
-  Filters,
+  Empty,
   Group,
   InsetList,
   List,

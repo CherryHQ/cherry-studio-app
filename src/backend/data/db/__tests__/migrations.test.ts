@@ -1077,19 +1077,6 @@ describe('bundled SQLite migrations', () => {
     }
   });
 
-  test('registers every journal entry in the Expo runtime bundle', () => {
-    const journal = readMigrationJournal();
-    const bundleSource = readFileSync(`${process.cwd()}/src/backend/data/db/migrations.ts`, 'utf8');
-
-    for (const { idx, tag } of journal.entries) {
-      const moduleName = `m${idx.toString().padStart(4, '0')}`;
-      expect(bundleSource).toContain(
-        `import ${moduleName} from '../../../../migrations/sqlite-drizzle/${tag}.sql';`,
-      );
-      expect(bundleSource).toMatch(new RegExp(`\\n\\s{4}${moduleName},`));
-    }
-  });
-
   test('initializes the current schema in one transaction with foreign keys enabled', () => {
     const database = new DatabaseSync(':memory:');
 

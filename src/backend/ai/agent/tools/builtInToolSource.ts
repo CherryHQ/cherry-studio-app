@@ -75,6 +75,7 @@ import {
   type FileLibraryTrashAccess,
 } from './fileLibraryManagementTools';
 import { createSearchFileContentTool, createFileLibraryTools } from './fileLibraryTools';
+import { createFilePartHandler } from './fileWriteParts';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
 import { officeFiles } from './officeFiles';
@@ -241,6 +242,7 @@ export function createSystemCapabilitySource(
         workspaceName,
         acceptsImages,
         transcriptionEngine ?? null,
+        sessionId,
       );
       if (services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
@@ -364,6 +366,7 @@ function createCatalog(
   workspaceName: string | undefined,
   acceptsImages: boolean,
   transcriptionEngine: VoiceEngineId | null,
+  sessionId?: string,
 ): Map<string, RuntimeTool> {
   const deviceDeps: DeviceToolDependencies = { devicePermissions: deps.devicePermissions };
   const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
@@ -393,7 +396,18 @@ function createCatalog(
       readContent,
     ),
     createSearchFileContentTool(fileAccess, managedFileResolver, readContent),
-    createWriteFileTool(fileContent, fileAccess),
+    createWriteFileTool(
+      fileContent,
+      fileAccess,
+      sessionId && resolveUsageAttribution
+        ? createFilePartHandler(() => {
+            const message = resolveUsageAttribution().messageRef;
+            return message?.kind === 'agent-session'
+              ? { sessionId, messageId: message.id, workspaceFolderId: fileAccess.folderId }
+              : undefined;
+          })
+        : undefined,
+    ),
     ...(transcriptionEngine && deps.voice
       ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]
       : []),

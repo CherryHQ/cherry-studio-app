@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
+import { cn } from '../../utils';
 import { Typography } from '../typography';
 
 type BadgeIcon = ComponentType<{ className?: string }>;
@@ -11,8 +12,11 @@ const silent = {
 } as const;
 
 export type BadgeProps = {
+  /** Expose standalone badges to assistive tech; defaults to inert inside host rows. */
+  accessible?: boolean;
   label: string;
   testID?: string;
+  truncate?: boolean;
 } & ({ tone?: 'neutral' | 'positive'; icon?: never } | { tone: 'warning'; icon?: BadgeIcon });
 
 export type BadgeIconProps = {
@@ -22,28 +26,51 @@ export type BadgeIconProps = {
 };
 
 export type BadgeStatusProps = {
+  accessible?: boolean;
   label: string;
+  testID?: string;
 };
 
-/** Inert annotations are announced once by the containing row. */
-function BadgeRoot({ icon: Icon, label, testID, tone = 'neutral' }: BadgeProps) {
+/** Read-only metadata badge; inline annotations share one continuous rounded-md geometry. */
+function BadgeRoot({
+  accessible = false,
+  icon: Icon,
+  label,
+  testID,
+  tone = 'neutral',
+  truncate = false,
+}: BadgeProps) {
+  const a11yProps = accessible ? undefined : silent;
+  const shrinkClassName = truncate ? 'shrink' : 'shrink-0';
+
   switch (tone) {
     case 'warning':
       return (
         <View
-          {...silent}
-          className="max-w-[45%] shrink-0 flex-row items-center justify-center gap-1 rounded-xl border-continuous bg-tag-amber px-2 py-0.5"
+          {...a11yProps}
+          className={cn(
+            'max-w-full self-center flex-row items-center justify-center gap-1 rounded-md border-continuous bg-tag-amber px-2 py-0.5',
+            shrinkClassName,
+          )}
           testID={testID}
         >
           {Icon ? <Icon className="size-3 shrink-0 text-tag-amber-foreground" /> : null}
-          <Text className="shrink font-medium text-xs text-tag-amber-foreground">{label}</Text>
+          <Text
+            className="shrink font-medium text-xs text-tag-amber-foreground"
+            numberOfLines={truncate ? 1 : undefined}
+          >
+            {label}
+          </Text>
         </View>
       );
     case 'positive':
       return (
         <View
-          {...silent}
-          className="justify-center rounded-sm border-continuous bg-tag-green px-1.25"
+          {...a11yProps}
+          className={cn(
+            'self-center justify-center rounded-md border-continuous bg-tag-green px-2 py-0.5',
+            shrinkClassName,
+          )}
           testID={testID}
         >
           <Text className="font-medium text-xs text-tag-green-foreground" numberOfLines={1}>
@@ -54,8 +81,11 @@ function BadgeRoot({ icon: Icon, label, testID, tone = 'neutral' }: BadgeProps) 
     case 'neutral':
       return (
         <View
-          {...silent}
-          className="shrink-0 self-center rounded-lg bg-secondary px-2 py-0.5"
+          {...a11yProps}
+          className={cn(
+            'self-center rounded-md border-continuous bg-secondary px-2 py-0.5',
+            shrinkClassName,
+          )}
           testID={testID}
         >
           <Text className="font-medium text-xs text-muted-foreground" numberOfLines={1}>
@@ -70,7 +100,7 @@ const iconFrames = {
   muted: 'min-w-5 shrink-0 flex-row items-center justify-center',
   plain: 'size-4 items-center justify-center',
   filled:
-    'h-5 flex-row items-center justify-center rounded-lg border-continuous bg-tag-blue px-1.5',
+    'h-5 flex-row items-center justify-center rounded-md border-continuous bg-tag-blue px-1.5',
 };
 
 function IconBadge({ icon: Icon, testID, variant }: BadgeIconProps) {
@@ -86,9 +116,15 @@ function IconBadge({ icon: Icon, testID, variant }: BadgeIconProps) {
 }
 
 /** A positive status carries its own readable label when used outside a row. */
-function Status({ label }: BadgeStatusProps) {
+function Status({ accessible = true, label, testID }: BadgeStatusProps) {
+  const a11yProps = accessible ? undefined : silent;
+
   return (
-    <View className="max-w-full flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1">
+    <View
+      {...a11yProps}
+      className="max-w-full flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1"
+      testID={testID}
+    >
       <View className="size-1.5 shrink-0 rounded-full bg-success" />
       <Text className="shrink font-medium text-xs text-success-subtle-foreground">{label}</Text>
     </View>
@@ -97,13 +133,14 @@ function Status({ label }: BadgeStatusProps) {
 
 function Action({ children }: { children: string }) {
   return (
-    <View className="rounded-full bg-foreground px-2 py-0.5">
+    <View className="rounded-full bg-foreground px-2.5 py-0.5">
       <Typography.Caption emphasis="strong" tone="inverse" numberOfLines={1}>
         {children}
       </Typography.Caption>
     </View>
   );
 }
+
 function Slot({ children }: { children?: ReactNode }) {
   return (
     <View className="w-5 items-center" importantForAccessibility="no-hide-descendants">

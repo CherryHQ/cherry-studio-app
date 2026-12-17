@@ -85,7 +85,7 @@ export function RecoveryNotice(props: RecoveryNoticeProps) {
       accessibilityRole={banner ? 'alert' : undefined}
       className={
         banner
-          ? 'flex-row items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-1.5'
+          ? 'flex-row items-center gap-2 rounded-xl border-continuous border border-border bg-secondary px-3 py-1.5'
           : 'flex-row items-center gap-2 px-3 py-2'
       }
       testID={testID}

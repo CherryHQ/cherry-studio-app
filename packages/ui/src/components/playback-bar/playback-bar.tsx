@@ -116,7 +116,7 @@ function Bar({
               shape="pill"
               size="xs"
               testID={testIDs?.toggle}
-              variant="tonal"
+              variant="secondary"
             />
             <ActionMenu actionTiming="onSelect" items={rate.items}>
               <View

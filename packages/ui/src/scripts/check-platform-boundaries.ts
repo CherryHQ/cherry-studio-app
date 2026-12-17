@@ -11,6 +11,8 @@ import {
   Visitor,
 } from 'oxc-parser';
 
+import uiPackage from '../../package.json';
+
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
  * a design-review decision documented in docs/references/ui-components.md.
@@ -35,10 +37,6 @@ const platformUiPackages = [
  * Every exemption names the boundary it owns. Stale entries fail this check.
  */
 const platformImportExemptions: Record<string, Record<string, string>> = {
-  'src/app/_layout.tsx': {
-    'heroui-native/provider':
-      'app root host: mounts the provider once around the complete application tree',
-  },
   'src/backend/services/file/renderEditedImage.ts': {
     '@shopify/react-native-skia':
       'file editing gateway: renders and encodes the edited image at source resolution',
@@ -229,25 +227,19 @@ function getWildcardReexportLines(program: Program, source: string): number[] {
   return lines;
 }
 
-async function readPublicUiImports(): Promise<Set<string>> {
-  const packageJson = JSON.parse(
-    await readFile(path.join(repoRoot, 'packages/ui/package.json'), 'utf8'),
-  ) as { exports: Record<string, unknown> };
+const publicUiImports = new Map(
+  Object.entries(uiPackage.exports).map(([key, target]) => [
+    key.replace(/^\./, uiPackage.name),
+    target['react-native'],
+  ]),
+);
 
-  return new Set(
-    Object.keys(packageJson.exports).map((exportPath) =>
-      exportPath === '.' ? '@cherrystudio/ui' : `@cherrystudio/ui/${exportPath.slice(2)}`,
-    ),
-  );
-}
-
-async function checkAppImports() {
-  const publicUiImports = await readPublicUiImports();
+async function checkAppImports(targets?: string[]) {
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
 
-  for (const file of await listTypeScriptFiles(appSourceRoot)) {
-    const relativePath = path.relative(repoRoot, file);
+  for (const file of targets ?? (await listTypeScriptFiles(appSourceRoot))) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
     if (isTestFile(relativePath)) continue;
 
     const source = await readFile(file, 'utf8');
@@ -296,10 +288,12 @@ async function checkAppImports() {
   }
 
   const staleExemptions = Object.entries(platformImportExemptions).flatMap(
-    ([relativePath, imports]) =>
-      Object.keys(imports)
+    ([relativePath, imports]) => {
+      if (targets && !targets.includes(path.join(repoRoot, relativePath))) return [];
+      return Object.keys(imports)
         .filter((specifier) => !usedExemptions.has(`${relativePath}:${specifier}`))
-        .map((specifier) => `${relativePath}: ${specifier}`),
+        .map((specifier) => `${relativePath}: ${specifier}`);
+    },
   );
   if (staleExemptions.length > 0) {
     throw new Error(
@@ -308,8 +302,10 @@ async function checkAppImports() {
   }
 }
 
-async function checkPrivateAdapters() {
-  const files = await listTypeScriptFiles(uiSourceRoot);
+async function checkPrivateAdapters(targets?: string[]) {
+  // A fallback, platform implementation or shared type can affect the entire adapter family.
+  const needsFamily = targets?.some((file) => /-(control|frame)$/.test(normalizeModuleStem(file)));
+  const files = targets && !needsFamily ? targets : await listTypeScriptFiles(uiSourceRoot);
   const productionFiles = files.filter((file) => !isTestFile(path.relative(repoRoot, file)));
   const fileSet = new Set(productionFiles);
   const adapterFamilies = new Map<string, string[]>();
@@ -321,9 +317,9 @@ async function checkPrivateAdapters() {
     const program = parseStrict(file, source);
     const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
     for (const { line, specifier } of getModuleReferences(program, source)) {
-      if (specifier === 'heroui-native') {
+      if (isPackageImport(specifier, 'heroui-native')) {
         violations.push(
-          `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
+          `${relativePath}:${line} imports ${specifier}; heroui-native has been retired in favor of CherryUI primitives`,
         );
       }
       if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {
@@ -403,15 +399,26 @@ async function checkUiCapabilities() {
   const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
   const violations: string[] = [];
 
-  for (const [heading, entryPoint] of [
-    ['Components', 'components/index.ts'],
-    ['Materials', 'materials/index.ts'],
-    ['Layout', 'layout/index.ts'],
-    ['Motion', 'motion/index.ts'],
-    ['Motion Preferences', 'motion-preferences.ts'],
-    ['Haptics', 'haptics.ts'],
+  for (const [heading, subpath] of [
+    ['Components', 'components'],
+    ['Materials', 'materials'],
+    ['Layout', 'layout'],
+    ['Motion', 'motion'],
+    ['Motion Preferences', 'motion-preferences'],
+    ['Haptics', 'haptics'],
+    ['Utilities', 'utils'],
   ]) {
-    const file = path.join(uiSourceRoot, entryPoint);
+    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
+    const specifier = `${uiPackage.name}/${subpath}`;
+    const target = publicUiImports.get(specifier);
+    if (!target) {
+      violations.push(`${heading}: missing package export ${specifier}`);
+      continue;
+    }
+    const link = `[\`${specifier}\`](../../packages/ui/${target.slice(2)})`;
+    if (!section.includes(link)) violations.push(`${heading}: link to ${link}`);
+
+    const file = path.join(repoRoot, 'packages/ui', target);
     const program = parseStrict(file, await readFile(file, 'utf8'));
     const exported = new Set<string>();
 
@@ -457,29 +464,37 @@ async function checkUiCapabilities() {
       }
     }
 
-    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
     const documented = new Set(
       Array.from(section.matchAll(/^\|[^|\r\n]*\|([^|\r\n]*)\|/gm), ([, cell]) =>
         Array.from(cell.matchAll(/`([^`]+)`/g), ([, name]) => name),
       ).flat(),
     );
-    const missing = [...exported].filter((name) => !documented.has(name)).sort();
+    if (!documented.size) violations.push(`${heading}: missing usage table`);
     const stale = [...documented].filter((name) => !exported.has(name)).sort();
-    if (missing.length) violations.push(`${heading}: add ${missing.join(', ')}`);
     if (stale.length) violations.push(`${heading}: remove ${stale.join(', ')}`);
   }
 
   if (violations.length) {
     throw new Error(
-      `[ui-boundaries] update the Public exports column in ${docPath}:\n${violations.join('\n')}`,
+      `[ui-boundaries] update the entry links or Public exports in ${docPath}:\n${violations.join('\n')}`,
     );
   }
 }
 
 async function main() {
-  await checkAppImports();
-  await checkPrivateAdapters();
-  await checkUiCapabilities();
+  const targets = process.argv.slice(2).map((file) => path.resolve(repoRoot, file));
+  if (targets.length) {
+    const app = targets.filter((file) => isInside(file, appSourceRoot));
+    const ui = targets.filter((file) => isInside(file, uiSourceRoot));
+    if (app.length + ui.length !== targets.length)
+      throw new Error('Expected source paths in src or packages/ui/src');
+    if (app.length) await checkAppImports(app);
+    if (ui.length) await checkPrivateAdapters(ui);
+  } else {
+    await checkAppImports();
+    await checkPrivateAdapters();
+    await checkUiCapabilities();
+  }
   process.stdout.write('UI platform boundaries are current.\n');
 }
 

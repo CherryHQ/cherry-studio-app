@@ -6,8 +6,6 @@ import { MessageActions } from '../actions';
 import { MessageFooter } from '../footer';
 import { selectFittingUsageCandidateIndex } from '../usage';
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const { Text: RNText, View: RNView } =

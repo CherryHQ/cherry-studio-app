@@ -364,11 +364,11 @@ may explicitly retain an image in `modelContent`; the Host re-resolves that mana
 image-capable models, with a text fallback if it is missing or unsupported. If the managed entry still exists, a user may explicitly attach it again or the model may
 read it through a controlled tool; otherwise the reference remains visible as unavailable.
 
-`write_file` returns its status and new `fileEntryId` under `value`, plus the created managed entry
-under `artifacts`. `edit_file` additionally returns the source id, replacement count, and a
-bounded snippet of the edited region; when it saves a new version it marks that entry as `derived`,
-and when it rewrites this turn's draft it returns no artifact because the draft's file part already
-exists. `read_file` returns a line or code-point window under `value` and never an artifact. `generate_image` returns `{ id, name }` refs under `value` and
+`write_file` and `edit_file` return the saved version and its revision under `value`. A new entry
+also appears under `artifacts` as `created` for a write or `derived` for an edit. Updating this
+turn's draft keeps the existing file part and returns no additional artifact. See
+[Managed File Write And Edit](#managed-file-write-and-edit) for the save effects.
+`read_file` returns a line or code-point window under `value` and never an artifact. `generate_image` returns `{ id, name }` refs under `value` and
 each imported image under `artifacts`; each image is named after its prompt (`readableFilename`),
 never after an id. Pi projects those artifacts as `purpose: 'artifact'` file parts, and the Host
 persists both the result envelope and the file parts. `download_file` follows the same projection
@@ -739,31 +739,70 @@ snapshot that script mutations cannot replace. Script errors and console output 
 
 ### Managed File Write And Edit
 
-`write_file` accepts a relative workspace path in `filename`, or a plain name without a workspace,
-and stores bounded UTF-8 text (1 MiB). Creating an occupied path without its current
-`base_file_entry_id` and `base_revision` fails. Read results expose both values. An existing path
-advances to a new version across turns; a draft created by this turn is rewritten in place. Invalid
-names, NUL content, and stale writes return actionable errors. Outputs include
-`{ status, fileEntryId, revision, filename, size }`.
+`write_file` accepts a relative workspace path in `filename`, or a plain name without a workspace.
+New extensionless notes default to `.txt`. Dotfiles and common project names such as `Dockerfile`
+keep their names. Set `exact_filename: true` for other literal names. The Host uses the same name
+when serializing competing writes. Known Office packages, PDF, raster images, audio and ZIP
+extensions return `unsupported_file_format` before storage. Text source files and SVG are supported.
 
-`edit_file` takes `file_entry_id` or a relative `path`, non-empty `old_string`, `new_string`, and optional `replace_all`.
-It accepts only active, strictly decoded UTF-8 sources no larger than 1 MiB and produces a result no
-larger than 1 MiB; a `replace_all` result is bounded before it is built, so a short match with a long
-replacement cannot allocate far past the limit. Like `write_file`, it refuses a `new_string` holding
-NUL. Matching is exact and case-sensitive: a single edit requires exactly one
-non-overlapping match, while `replace_all` changes every non-overlapping match. It preserves a UTF-8
-BOM and all untouched bytes represented by the decoded text. It never uses the desktop filesystem
-tool's fuzzy matching, empty-search overwrite, or device path semantics. Path edits require the last read's `base_file_entry_id` and `base_revision`. The model receives
-`{ status, sourceFileEntryId, fileEntryId, revision, filename, size, replacements, snippet, snippetStartLine }`,
-where the snippet is the edited region with two lines of context on each side, capped at 1,200
-characters, so the model can confirm the change without reading the file back. When those context
-lines are longer than the cap — minified HTML, one paragraph per line — the cut keeps the change and
-spends the rest of the budget around it, marking each trimmed side with an ellipsis; a snippet that
-ended before the change would confirm nothing. `snippetStartLine` is one-based, like `read_file`'s
-`start_line`.
+Creating an occupied workspace path fails. For `append` or `overwrite`, supply both
+`base_file_entry_id` and `base_revision` from the same read or saved result. Keep any directory
+prefix when reusing the saved filename. Without a workspace the root permits duplicate names.
+Only `append` to a text draft granted in this turn is allowed there after creation, even when
+the first write was empty. It checks the id, filename, root membership and revision.
 
-Where the edit lands is a product rule, not a storage detail. A turn ends with one artifact per
-file however many edits it took, and across turns a file keeps its history as versions:
+For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
+specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks
+inside quoted fields and the presence or absence of a final separator. A quote opens a field
+only at the start of a record or after the format's delimiter. A literal inch mark in a value
+such as `12"` leaves subsequent record boundaries intact. Both the original and
+converted text must fit the input limit. Appends, overwrites and staged writes require the
+caller to supply the exact text without this option.
+
+A single create, overwrite or append accepts up to 1 MiB of UTF-8 input. Prefer one call
+when the response and the file fit. Markdown and HTML must leave room for generated metadata.
+For a long file, send `mode: "part"` starting at `part: 1`, then use the returned path and `nextPart`. Include
+separators in the content. Send `finish` with the next number and the final section or empty text.
+Only `finish` publishes. Supply both base fields at that point for a workspace overwrite.
+Each part can hold 512 KiB. A file can have up to 512 parts. The completed text, including
+generated metadata, must fit 5 MiB for segmented writes, appends and edits.
+
+When both scripting and segmented writes are available, the prompt includes a sequential
+example for computed exports. Generate and validate the data in local script variables, keep
+complete records together, check each staged receipt and return after the final save. A request
+to create a named source file requires saving the source. Running it alone creates no file.
+For a file-only request, confirm the saved name briefly after required checks. Read back a
+specific range when requested or needed for a subsequent operation.
+
+The tool stages complete sections in the app cache for the active profile, session, assistant
+message, workspace and path. An identical retry is safe. Gaps and conflicting retries fail.
+`status` with empty content returns the next number and a short tail. `discard` with empty
+content removes an unfinished draft. A cache eviction can lose progress. After interruption
+during publication, check the library before starting again. No partial file is published.
+
+`edit_file` takes `file_entry_id` or a workspace `path` with the read's base id and revision.
+Supply a non-empty `old_string`, a `new_string` and optional `replace_all`, or send an ordered
+`edits` array. Each replacement sees the preceding changes in memory. A single replacement must be
+unique. Use exact, case-sensitive text above 1 MiB. For smaller files a single replacement also
+accepts line-ending differences. Only Markdown and `.txt` allow a final pass for typography
+and spacing. `replace_all` requires exact text and changes non-overlapping matches. Append and
+edit decode strictly and preserve the byte order mark. Both tools reject NUL in new text.
+
+A missing or ambiguous match returns `failedEditNumber` (one-based), `editCount` and
+`commitState: "not_started"`. Ambiguity reports up to three one-based `candidateLines` in the
+temporary text immediately before the failed edit, with `matchCount` or `moreMatches: true`.
+For example, if edit 1 inserts a line and edit 2 fails, its candidate lines include the insertion.
+The stored file still has its original lines. Correct the match and resubmit the entire batch.
+
+Success retains the legacy `status` of `created` or `edited`. `operation` identifies the request
+(`create`, `append`, `overwrite` or `edit`). `effect` identifies the saved result (`file_created`,
+`draft_updated`, `version_created` or `copy_created`). Continue with the returned `fileEntryId`,
+`revision`, `filename` and `size`. Existing sources also carry `sourceFileEntryId` and the prior
+revision when available. An edit reports total `replacements` and a `snippet` around the last
+edit, with up to two surrounding lines on either side, a 1,200-character body and one-based
+`snippetStartLine`. Trimmed sides carry an ellipsis.
+
+The destination determines how an edit affects the file's history.
 
 - **Draft rewrite.** When the source is one of this turn's drafts, the edit rewrites that entry in
   place. The id, name, and media type are unchanged, `fileEntryId` equals `sourceFileEntryId`, and
@@ -780,12 +819,16 @@ them. The source and its derived draft share one queue, entered before resolving
 the base. Batched path edits all carry the base of the same read: a base that this tool's own earlier
 edit in the turn replaced continues from that edit's version and revision, so the batch applies
 instead of conflicting on its second call. A change from anywhere else still leaves the base stale.
-The database transaction also compares the current entry id and content revision before committing;
-a competing Session cannot silently fork or overwrite a shared file. It rejects stale drafts and
-destinations moved outside the captured workspace. The Agent must re-read after a conflict. Error
-results carry a fixed `code` (`old_string_not_found`, `old_string_ambiguous`, `stale_revision`,
-`file_too_large`, `not_text`, `file_unavailable`, `file_unreadable`, `file_not_in_scope`,
-`invalid_tool_input`) beside the model-facing message.
+The database transaction compares the current entry id and revision before committing. Path writes
+also check the resolved parent folder, normalized name and workspace membership. Re-read after a
+conflict. Tool rejections carry a `code` such as `old_string_ambiguous` or `file_too_large`.
+Storage errors retain their data API codes such as `CONFLICT`. A missing result after interruption
+does not establish whether a write committed. Do not replay it without checking the file.
+
+Chat uses the saved effect to distinguish updates, new versions and copies. For a deletion or
+batch with a saved snippet, the preview labels the excerpt and its starting line. A collapsed process
+can flag an earlier rejected or failed built-in text write even if the reply eventually succeeds.
+This warning describes a tool attempt and leaves the reply's completion state unchanged.
 
 `read_file` accepts the conversation ledger and the selected workspace. Outside-library reads
 require the separately approved library tool. It shares `readAttachmentContent` with attachment preparation and captures the
@@ -804,8 +847,10 @@ and silently skip text. A single line larger than the whole budget is the one ca
 on a boundary: the head is returned with `lineTruncated: true`, the read reports itself truncated,
 and `nextOffset` gives the code-point offset where the rest of the line starts, since asking for a
 later line cannot reach it. Text sources share attachment preparation's 5 MiB source ceiling and
-strict UTF-8 decoding; NUL is the only control character refused as binary. `edit_file` retains
-its separate 1 MiB editing ceiling. Documents use the selected local parser, with a 50 MiB PDF
+strict UTF-8 decoding. NUL is the only control character refused as binary.
+Reads of the same revision share an 8 MiB per-turn cache of decoded text and document
+metadata. Line requests count the whole document and retain only the requested rows.
+Documents use the selected local parser, with a 50 MiB PDF
 source ceiling and 20 MiB for other documents, described in [File Model](../data/file-model.md).
 `sourceTruncated: true` means the document extractor reached its own page/row/text limit; it is
 independent of the pageable window's `truncated` flag. This lets a model continue reading an
@@ -826,9 +871,9 @@ read, after schema validation, reference authorization, and source resolution su
 The original community `fallback` result remains an
 error result rather than being replaced by built-in text.
 
-The tool keeps the last document it parsed in the turn, so paging a document parses it once rather
-than once per window. A document entry is never rewritten in place — only this turn's UTF-8 drafts
-are — so the cache needs no invalidation. Ordinary text is read fresh on every call.
+The turn reader shares a bounded cache across reads and searches. It retains at most one parsed
+document. For ordinary text the entry ID and revision identify cached content. An in-place draft
+update advances the revision, so the next read loads the new bytes.
 
 Both tools run without approval because they have no destructive form, and the Host offers them only
 to models that support function calling. Handing tools to a model that cannot call them fails the
@@ -853,10 +898,11 @@ application callback. The Code Mode prompt section describes temporary working d
 output paths. It also tells the model to hand a file's content to another tool by reading it inside
 the script (`read_file` `offset`/`max_characters`, joined until `complete`) rather than retyping it
 into tool arguments; model output is the costly and lossy channel, while scripts pass strings at no
-model cost. The live parent shows
-bounded child-call summaries. The completed parent retains upstream summaries and managed artifacts;
-child outputs are not copied into separate model-history messages. Unsafe child execution is not
-promised exactly once after a crash.
+model cost. The live parent shows bounded child-call summaries. The completed parent retains
+upstream summaries and managed artifacts. Pi sends output blocks to the model, so the Runtime
+includes confirmed artifact metadata there even if the script omits the child result or later
+reports a script error. The error stays visible. Child outputs do not get separate model-history
+messages. Unsafe child execution is not promised exactly once after a crash.
 Confirmed MCP child results have separate display receipts, preserving their App launchers, resource
 authority and media in the transcript even when the parent is cancelled or its task documents retire.
 
@@ -874,11 +920,9 @@ and WeakRef/FinalizationRegistry are absent. Engine, driver/prelude, platform an
 reject incompatible unfinished replay. The VM transports JSON and invokes only upstream's prelude;
 its native message and clock callbacks are not globals available to scripts.
 
-Full output and script images become generated managed files. `managed-file:<id>` paths denote
-`read_file`'s `file_entry_id`; they are not device paths. A saved text over `read_file`'s 5 MiB
-source limit keeps its start and ends with a note of the cut; the tool result already holds the
-output's start and end. Each file has a deterministic replay receipt and receives the same file
-authorization checks.
+Console text overflow uses the bounded working cache. Script images become generated managed
+files. A `managed-file:<id>` path identifies a `file_entry_id` for `read_file`. Each file has
+a deterministic replay receipt and receives the same file authorization checks.
 Confirmed nested artifacts also have data-only Pi entries, so they reach Cherry's file message
 parts even if the parent is cancelled or interrupted. They do not turn an interrupted tool into
 a successful result or add child outputs to model history. A crash between file creation and its
@@ -1021,17 +1065,20 @@ background execution or recovery after the operating system terminates the app.
 ## MCP Connection Management
 
 `mcp_list_servers`, `mcp_get_server`, `mcp_create_server`, and `mcp_update_server` are deferred
-application tools. Reads are automatic; writes follow the Agent's existing approval preference.
-They use the same saved connections and mutation owner as the MCP settings page, so endpoint or
-header changes retire the previous authenticated connection and release a replaced OAuth grant.
-Successful writes invalidate the connection Data API queries even without a visible chat subscriber.
+application tools. Reads are automatic; writes always require approval (`autoApprovalEligible:
+false`) and are not promoted by the Agent's global `auto` mode. They use the same saved connections
+and mutation owner as the MCP settings page, so endpoint or header changes retire the previous
+authenticated connection and release a replaced OAuth grant. Successful writes invalidate the
+connection Data API queries even without a visible chat subscriber.
 
 Creation supports remote Streamable HTTP configuration only: name, HTTP(S) endpoint, optional
 static headers, enablement and disabled tool names. An omitted enablement keeps the existing
 disabled-by-default creation behavior. Mobile does not install or run stdio executables.
 Updates require a fresh `updatedAt`; the write transaction rejects concurrent changes. Unspecified
-fields stay unchanged; supplying `headers` replaces the whole map. These tools cannot create
-OAuth grants, configure bundled plugin authorizations, or bind a connection to an Agent.
+fields stay unchanged, except changing `endpointUrl` clears stored headers (alongside OAuth grants)
+unless `headers` is explicitly supplied; supplying `headers` replaces the whole map. These tools
+cannot create OAuth grants, configure bundled plugin authorizations, or bind a connection to an
+Agent.
 
 Receipts expose endpoint origin, header names, enablement and version metadata, never full URLs,
 header values or OAuth references. Saving does not verify connectivity, authentication or execution.
@@ -1107,8 +1154,10 @@ that binding version (or explicit `null` for creation), rechecks it in the write
 preserves every unrelated binding and per-tool override. New bindings start at `ask`; existing
 denials are preserved. A disabled server stays disabled. Binding changes invalidate the Agent's
 binding query and enter subsequent tool catalogs; they do not expand the active turn's snapshot.
-These three tools are deferred, with automatic reads and the existing Agent approval preference
-for writes. They do not configure connections or perform external authorization.
+These three tools are deferred, with automatic reads. `agent_set_avatar` follows the Agent's
+approval preference, while `agent_set_mcp_binding` always requires approval
+(`autoApprovalEligible: false`) and is not promoted by global `auto` mode. They do not configure
+connections or perform external authorization.
 Validation, resource and persistence failures use the Runtime's call-failure envelope so Pi,
 Code Mode and transcript projection all preserve the failed outcome. Failure messages remain
 sanitized and uncertain writes require reading current state before another write.

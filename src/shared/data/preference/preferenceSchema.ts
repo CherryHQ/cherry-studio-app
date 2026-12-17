@@ -49,11 +49,15 @@ export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
 
 export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agents',
+  'skills',
   'drawings',
-  'plugins',
-  'marketplace',
   'files',
+  'mcp',
+  'plugins',
+  'builtinTools',
   'devices',
+  'ssh',
+  'agentMarket',
 ] as const;
 export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];
 
@@ -73,6 +77,8 @@ export interface PreferenceSchema {
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
   'app.keep_screen_on.enabled': boolean;
+  /** A prompt was reserved in this local profile. Only Agent bindings grant Skill access. */
+  'app.skills.suggestions_seen': string[];
   'app.language': LanguageVarious | null;
   'app.onboarding.status':
     | 'unseen'
@@ -177,6 +183,7 @@ export const PreferenceDefaults = {
   'app.feedback.shake_enabled': false,
   'app.feedback.shake_hint_decision': 'unseen',
   'app.keep_screen_on.enabled': false,
+  'app.skills.suggestions_seen': [],
   'app.language': null,
   'app.onboarding.status': 'unseen',
   'app.privacy.data_collection.enabled': true,
@@ -282,6 +289,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'app.feedback.shake_hint_decision',
   'app.ios_continued_processing.enabled',
   'app.keep_screen_on.enabled',
+  'app.skills.suggestions_seen',
   'app.onboarding.status',
   'app.privacy.data_collection.enabled',
   'app.privacy.policy_version',

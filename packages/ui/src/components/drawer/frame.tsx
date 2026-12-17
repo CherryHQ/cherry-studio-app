@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { Fragment, type ReactElement, type ReactNode, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -93,6 +93,18 @@ export function DrawerBody({
   const dockInset = dockHeight === undefined ? 0 : dockBottomPadding + dockHeight;
   const topInset = photo ? drawerMetrics.headerGapY : headerInset;
   const bottomGap = dockHeight === undefined ? insets.bottom + 12 : drawerMetrics.headerGapY;
+  const scrollStyle = useMemo(
+    () => (photo ? { marginTop: headerInset - topInset, marginBottom: dockInset } : undefined),
+    [dockInset, headerInset, photo, topInset],
+  );
+  const contentContainerStyle = useMemo(
+    () => ({
+      paddingBottom: photo ? bottomGap : dockInset + bottomGap,
+      paddingLeft: insets.left,
+      paddingTop: topInset,
+    }),
+    [bottomGap, dockInset, insets.left, photo, topInset],
+  );
   return (
     <ProgressiveBlur.Target className="bg-background dark:bg-sidebar">
       {photo ? <ConversationPhoto photo={photo} scene="sidebar" /> : null}
@@ -101,16 +113,10 @@ export function DrawerBody({
           children((header, list) => (
             <DrawerBranchScrollView
               {...scrollHandlers}
-              style={
-                photo ? { marginTop: headerInset - topInset, marginBottom: dockInset } : undefined
-              }
+              style={scrollStyle}
               topInset={topInset}
               onEndReached={onEndReached}
-              contentContainerStyle={{
-                paddingBottom: photo ? bottomGap : dockInset + bottomGap,
-                paddingLeft: insets.left,
-                paddingTop: topInset,
-              }}
+              contentContainerStyle={contentContainerStyle}
               contentInsetAdjustmentBehavior="never"
               showsVerticalScrollIndicator={false}
               list={list}

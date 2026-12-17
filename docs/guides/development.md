@@ -201,10 +201,11 @@ backups. Upstream only recognizes `filesDir` and `cacheDir`; other paths fall ba
 before the download starts, and legacy cleanup of absent files fails for the same reason.
 
 The patch preserves canonical path containment and the existing model location. Remove it when
-upstream includes this private storage root. `expoFilePermissions.test.ts` guards the installed
-source and patch hash in PR CI; `patchReapplication.test.ts` guards repeat installation. These
-checks do not establish device behavior. Delivering this fix requires a new Android package;
-acceptance must cover first download, cancellation, retry, deletion and download after deletion.
+upstream includes this private storage root. Changes to the patch select
+`expoFilePermissions.test.ts` for the installed source and patch hash in `pnpm test:changed`.
+[Full CI](./testing-and-ci.md#remote-coverage-and-local-exceptions) also checks reapplication.
+Ordinary PR checks skip these tests. Verify first download, cancellation, retry, deletion and
+download after deletion in a new Android package.
 
 ### Android Fetch Request Body Patch
 
@@ -270,7 +271,11 @@ Sentry credentials are only needed for production monitoring.
 
 Follow [Testing And CI](./testing-and-ci.md) for local validation and remote CI. The complete
 repository type check, `pnpm typecheck`, runs TypeScript with `--noEmit` in the workspace packages
-and app. It leaves generated WebView assets unchanged.
+and app.
+
+`pnpm analyze:webviews` builds the file preview and Mermaid pages in memory. It prints final asset
+sizes and links to Rolldown reports for modules, duplicate packages and changes since the previous
+run. Add `--devtools` for detailed Vite DevTools logs instead. Neither mode writes to `dist/`.
 
 Read [Git Workflow](./git-workflow.md#pull-request-lifecycle) before preparing a pull request. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and

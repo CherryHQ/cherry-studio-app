@@ -149,7 +149,7 @@ function FileChoice({
         accessibilityLabel={`${name}, ${description}`}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: selected, disabled }}
-        className={availability === 'limit' ? 'opacity-50 active:opacity-60' : 'active:opacity-60'}
+        className={availability === 'limit' ? 'opacity-40 active:opacity-60' : 'active:opacity-60'}
         contentClassName="min-h-18 flex-row items-center gap-4 py-3"
         disabled={disabled}
         onPress={onPress}

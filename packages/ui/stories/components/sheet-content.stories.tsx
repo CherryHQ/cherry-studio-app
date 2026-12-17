@@ -1,5 +1,5 @@
 import {
-  Chip,
+  Badge,
   Picker,
   Section,
   SheetContent,
@@ -16,7 +16,7 @@ type Story = StoryObj<typeof meta>;
 export const Facts: Story = {
   render: () => (
     <SheetContent layout="sections">
-      <Chip.Note>Local</Chip.Note>
+      <Badge label="Local" />
       <Section.Facts grouped>
         <ValueRow variant="detail" label="Time" value="240 ms" selectable />
         <ValueRow variant="detail" label="Storage location" value="On this device" selectable />

@@ -30,7 +30,7 @@ export function useDocumentAppearance(bottomInset?: number) {
       '--background': background,
       '--foreground': foreground,
       '--primary': primary,
-      // HeroUI reserves `muted`; `secondary` is Cherry's neutral secondary surface.
+      // CherryUI standardizes on `secondary` for neutral secondary surfaces.
       '--muted': secondary,
       '--muted-foreground': mutedForeground,
       '--border': border,

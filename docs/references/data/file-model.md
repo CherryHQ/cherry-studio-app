@@ -135,9 +135,10 @@ An owner stores the entry ids it points at, inside its own row:
 | Painting | `painting.files` — `{ input: string[], output: string[] }` |
 | Agent message | `agent_session_message.data.parts[].fileEntryId` |
 
-`write_file` and `edit_file` tool results each carry the `fileEntryId` they created in result JSON.
-The Runtime projects the same id as a `purpose: 'artifact'` file part directly after its tool part;
-chat keeps images in the body in transcript order and collects non-image files after the answer.
+`write_file` and `edit_file` results carry the saved `fileEntryId` and `revision`. In-place saves
+reuse the draft's existing file part. For each new entry, the Runtime projects its id as a
+`purpose: 'artifact'` file part directly after its tool part. Chat keeps images in the body in
+transcript order and collects non-image files after the answer.
 Images remain visible outside the collapsed process and appear before any following explanation.
 As with every owner here, the reference outlives the bytes and degrades to the unavailable placeholder.
 
@@ -377,12 +378,14 @@ existing messages and paintings show their unavailable placeholder until a file 
 Backups include trashed rows and bytes with the original deletion time; the next sweep removes
 expired restored trash. Orphan-blob sweeping remains separate from trash retention.
 
-**Agent file writes and generated artifacts.** `write_file` stores bounded UTF-8 text and accepts
-relative workspace paths. Existing paths require `base_file_entry_id` and `base_revision` from a
-read; a changed current pointer, draft revision, or destination fails with a conflict. `edit_file`
-uses exact UTF-8 replacement and the same commit checks. Same-turn drafts rewrite in place after
-checking the current pointer and revision inside the write transaction. Later turns create a new
-version under the same logical name. A failed save removes its uncommitted blob.
+**Agent file writes and generated artifacts.** The
+[text tools](../agent/agent-tools-and-resources.md#managed-file-write-and-edit) check the current
+entry and its revision inside the write transaction. For a path edit, the folder id and normalized
+filename resolved before reading must still match at commit. A draft rewrite rechecks these values
+after preparing the new bytes. Without a workspace the Agent can append to a root text draft by
+its current turn grant, id, name and revision. A later turn must use the normal version or copy
+rules. A newly generated workspace copy records its assigned name, including any collision suffix,
+on its first entry when the storage extension is unchanged. Earlier entries retain their names.
 
 `read_file` and `edit_file` accept conversation references and workspace files. Outside-library
 search and reads use `library_search_files` and `library_read_file`, which are `auto` like other
@@ -401,7 +404,7 @@ original serialized IR. Asset descriptors contain references and sizes, never pi
 
 **Readable names.** Every file Cherry produces is named for what it is, never for its id: an
 imported file keeps the name it arrived with (a camera photo, which has none, falls back to
-`Image`), versions keep the logical name, `write_file` uses the name the model chose, and a generated
+`Image`), versions keep the logical name, `write_file` reports the stored name, and a generated
 image is named after its prompt through `readableFilename` (`sunset over the bay.png`, with a
 numeric suffix for siblings from one request). The `painting-{id}` fallback in `fileStorage` is a
 last resort for a caller that supplies no name, not a naming scheme.

@@ -6,6 +6,10 @@ import path from 'node:path';
 import { type LintDiagnostic, lintFilesInWaves, lintSingleFile } from '../oxlint/testHarness';
 
 const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
+  [
+    'src/bootstrap/composition/createBackend.ts',
+    "function createBackend() { deferModule(() => { const ui: typeof import('@/frontend/data') = require('@/frontend/data'); }); }",
+  ],
   ['src/frontend/utils/probe.ts', "import '@/backend/data/services/ModelService';"],
   ['src/frontend/utils/probe.ts', "import '../../backend/data/services/ModelService';"],
   ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/ModelService';"],
@@ -279,6 +283,7 @@ const pageEffectForbiddenCases: ReadonlyArray<readonly [string, string]> = [
     "import React from 'react'; export const ref = React.useEffect;",
   ],
   // Verify override rule composition keeps retiredImports, tombstones, toSorted, and timers active.
+  ['src/frontend/features/chat/probe.ts', "import 'heroui-native';"],
   ['src/frontend/features/chat/probe.ts', "import 'heroui-native/toast';"],
   ['src/frontend/features/chat/probe.ts', "import '@/features/chat';"],
 ];
@@ -459,6 +464,79 @@ const oxlintRegressionCases = {
   ] as const,
 };
 
+const backend = 'src/bootstrap/composition/createBackend.ts';
+const dataServices = 'src/bootstrap/composition/createDataServices.ts';
+const apiHandlers = 'src/backend/data/api/handlers/apiHandlers.ts';
+const lazyLoad = "const { open }: typeof import('./files') = require('./files');";
+const organizationCases = [
+  [
+    'src/frontend/components/ModelPicker/helpers/probe.ts',
+    "import '..'; import Self = require('..'); export { Foo } from '@/frontend/components/ModelPicker'; void import('../index'); type T = typeof import('..'); require(`..`);",
+    'no-self-index',
+    6,
+  ],
+  [
+    'src/frontend/components/ModelPicker/probe.ts',
+    "import './components/ModelPickerBadge';",
+    'no-self-index',
+    0,
+  ],
+  [
+    'src/frontend/components/ModelPicker/__tests__/probe.test.ts',
+    "import '..';",
+    'no-self-index',
+    0,
+  ],
+  [
+    'src/backend/data/db/schemas/probe.ts',
+    "export const fooTable = sqliteTable('foo', {}); export type FooRow = typeof otherTable.$inferSelect;",
+    'require-table-row-types',
+    2,
+  ],
+  [
+    'src/backend/data/db/schemas/ok.ts',
+    "export type FooRow = typeof fooTable.$inferSelect; export const fooTable = sqliteTable('foo', {}); export type InsertFooRow = typeof fooTable.$inferInsert;",
+    'require-table-row-types',
+    0,
+  ],
+  [
+    backend,
+    `function createBackend() { const get = deferModule(() => { ${lazyLoad} }); return {backend:{get files(){ ${lazyLoad} }},dataApiDependencies:{get pluginCatalog(){ ${lazyLoad} }}}; }`,
+    'typed-lazy-require',
+    0,
+  ],
+  [
+    dataServices,
+    `function createDataServices() { return {get files() { ${lazyLoad} }}; }`,
+    'typed-lazy-require',
+    0,
+  ],
+  [
+    apiHandlers,
+    `function createLazyDataApiRoutes() { return {lazyGroups:[{load: () => { ${lazyLoad} }}]}; }`,
+    'typed-lazy-require',
+    0,
+  ],
+  [
+    backend,
+    `${lazyLoad} function createBackend() { deferModule(() => { const a = require('./files'); const b: typeof import('./other') = require('./files'); const c: typeof import('./files') = require(name); }); }`,
+    'typed-lazy-require',
+    4,
+  ],
+  [
+    dataServices,
+    `function createDataServices() { return {files() { ${lazyLoad} }}; }`,
+    'typed-lazy-require',
+    1,
+  ],
+  [
+    apiHandlers,
+    `function createLazyDataApiRoutes() { const run = () => { ${lazyLoad} }; }`,
+    'typed-lazy-require',
+    1,
+  ],
+] as const;
+
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cachedResults = new Map<string, LintDiagnostic[]>();
 
@@ -469,6 +547,7 @@ beforeAll(() => {
     if (!uniqueCases.has(id)) uniqueCases.set(id, { id, filePath, source });
   };
 
+  for (const [f, s] of organizationCases) register(f, s);
   for (const [f, s] of forbiddenDependencyCases) register(f, s);
   for (const [f, m] of packageBoundaryTargets) {
     for (const s of packageLoadForms(m)) register(f, s);
@@ -517,6 +596,16 @@ function boundaryErrors(filePath: string, source: string): LintDiagnostic[] {
 }
 
 describe('resolved architecture boundaries', () => {
+  it.each(organizationCases)('checks %s with %s', (file, source, rule, count) => {
+    const diagnostics = lintMessages(file, source);
+    expect(diagnostics.filter(({ ruleId }) => ruleId === `cherry-boundaries/${rule}`)).toHaveLength(
+      count,
+    );
+    if (count === 0 && rule === 'typed-lazy-require') {
+      expect(diagnostics.filter(({ ruleId }) => ruleId.includes('no-require-imports'))).toEqual([]);
+    }
+  });
+
   it.each(forbiddenDependencyCases)(
     'rejects a forbidden dependency from %s: %s',
     (filePath, source) => {
@@ -713,6 +802,27 @@ describe('resolved architecture boundaries', () => {
   });
 
   describe('Oxlint parity & harness regressions', () => {
+    it.each([
+      ['src/frontend/__tests__/probe.test.tsx', 'jest'],
+      ['packages/ai-runtime/src/__tests__/probe.test.ts', 'vitest'],
+    ])('applies only the relevant test runner checks to %s', (file, runner) => {
+      const diagnostics = lintSingleFile(
+        file,
+        `
+        it.only('duplicate', () => {});
+        it('duplicate', () => {});
+        it.skip('later', () => {});
+        it('conditional', () => { if (ready) expect(result).toBe(true); });
+      `,
+      );
+      const checks = diagnostics.filter(({ ruleId }) => /^(jest|vitest)\//.test(ruleId));
+      expect(checks.map(({ ruleId, severity }) => [ruleId, severity]).sort()).toEqual([
+        [`${runner}/no-disabled-tests`, 'error'],
+        [`${runner}/no-focused-tests`, 'error'],
+        [`${runner}/no-identical-title`, 'error'],
+      ]);
+    });
+
     it('blocks import = require() bypassing Pi isolation', () => {
       const [filePath, source] = oxlintRegressionCases.importEqualsPi;
       expect(boundaryErrors(filePath, source)).not.toHaveLength(0);

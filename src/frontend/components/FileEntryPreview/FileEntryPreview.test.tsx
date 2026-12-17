@@ -11,7 +11,7 @@ const mockSkeleton = jest.fn((_props: Record<string, unknown>) => null);
 const mockUseResolvedFile = jest.fn();
 const mockFileEntryImage = jest.fn((_props: Record<string, unknown>) => null);
 
-jest.mock('heroui-native/skeleton', () => ({
+jest.mock('../../../../packages/ui/src/components/skeleton', () => ({
   Skeleton: (props: Record<string, unknown>) => mockSkeleton(props),
 }));
 jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));

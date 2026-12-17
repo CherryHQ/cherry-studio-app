@@ -18,7 +18,8 @@ import {
   buildFileReadInstructions,
   createReadFileContentReader,
   createReadFileTool,
-  readFileInputSchema,
+  lineEnd,
+  readFileByIdSchema,
   READ_FILE_MAX_SOURCE_BYTES,
   READ_FILE_MAX_TEXT_BYTES,
 } from './readFileTool';
@@ -34,9 +35,6 @@ const directorySchema = z.strictObject({
   cursor: z.string().optional(),
 });
 const createFolderSchema = z.strictObject({ path: z.string().min(1).max(4096) });
-const libraryReadSchema = readFileInputSchema
-  .omit({ path: true })
-  .required({ file_entry_id: true });
 const searchOutputSchema = z.toJSONSchema(
   z.strictObject({
     files: z.array(
@@ -103,10 +101,10 @@ export function createFileLibraryTools(
       deferred: true,
       approval: 'auto',
       description: `Read a file outside the workspace using file_entry_id from library_search_files. A successful read permits editing this source into a new workspace file during this turn; it never gives read_file unrestricted library access. ${buildFileReadInstructions(readContent.documentParserMode, acceptsImages, readContent.ocrEngine)}`,
-      inputSchema: toRuntimeInputSchema(libraryReadSchema),
+      inputSchema: toRuntimeInputSchema(readFileByIdSchema),
       executionSettingsKey: readContent.executionSettingsKey,
       async execute(call) {
-        const parsed = libraryReadSchema.parse(call.input);
+        const parsed = readFileByIdSchema.parse(call.input);
         const id = FileEntryIdSchema.parse(parsed.file_entry_id);
         const reader = createReadFileTool(
           files,
@@ -255,6 +253,27 @@ const contentSearchSchema = z.strictObject({
   context_lines: z.int().min(0).max(3).optional(),
 });
 
+const contentSearchByIdSchema = contentSearchSchema
+  .omit({ path: true })
+  .required({ file_entry_ids: true });
+
+/** Only retain the requested context around a match, even for files with millions of lines. */
+function matchContext(text: string, start: number, next: number, count: number) {
+  const before: string[] = [];
+  const after: string[] = [];
+  while (start > 0 && before.length < count) {
+    const end = start - 1;
+    start = end === 0 ? 0 : text.lastIndexOf('\n', end - 1) + 1;
+    before.unshift(text.slice(start, Math.min(start + 400, end)));
+  }
+  while (next < text.length && after.length < count) {
+    const end = lineEnd(text, next);
+    after.push(text.slice(next, Math.min(next + 400, end)));
+    next = end + 1;
+  }
+  return { before, after };
+}
+
 export function createSearchFileContentTool(
   access: WorkspaceFileAccess,
   files: ManagedFileResolver,
@@ -265,8 +284,13 @@ export function createSearchFileContentTool(
     providerName: SEARCH_FILE_CONTENT_TOOL_NAME,
     displayName: 'Search file contents',
     description:
-      'Find matching lines in UTF-8 files. Searches the linked workspace by default, or only the authorized file_entry_ids provided. Supply path as well to search both. Case-insensitive substring by default, or a line regex. Returns up to 50 matching lines by default with optional context. Read the relevant window with read_file.',
-    inputSchema: toRuntimeInputSchema(contentSearchSchema),
+      (access.folderId
+        ? 'Search UTF-8 lines in the workspace by default, or just the supplied file_entry_ids. Supply path as well to search both.'
+        : 'Search UTF-8 lines in authorized file_entry_ids.') +
+      ' Case-insensitive substring or line regex. Default 50 matching lines with optional context. Read the relevant window with read_file.',
+    inputSchema: toRuntimeInputSchema(
+      access.folderId ? contentSearchSchema : contentSearchByIdSchema,
+    ),
     approval: 'auto',
     effect: 'read',
     async execute({ input, signal, toolCallId }) {
@@ -332,13 +356,16 @@ export function createSearchFileContentTool(
             continue;
           }
           if (content.kind !== 'text') continue;
-          const { lines } = content;
-          for (let i = 0; i < lines.length; i++) {
+          const { text } = content;
+          for (let i = 0, next = 0; i === 0 || next < text.length; i++) {
             if (i > 0 && i % 8192 === 0) {
               await yieldToRuntime();
               signal.throwIfAborted();
             }
-            const line = lines[i];
+            const from = next;
+            const end = lineEnd(text, from);
+            const line = text.slice(from, end);
+            next = end + 1;
             const hit = pattern.exec(line);
             if (!hit) continue;
             if (matches.length >= max_matches) return true;
@@ -351,16 +378,7 @@ export function createSearchFileContentTool(
               column: hit.index + 1,
               text: line.slice(start, start + 800),
               ...(start || line.length > 800 ? { lineTruncated: true } : {}),
-              ...(context_lines
-                ? {
-                    before: lines
-                      .slice(Math.max(0, i - context_lines), i)
-                      .map((value) => value.slice(0, 400)),
-                    after: lines
-                      .slice(i + 1, i + 1 + context_lines)
-                      .map((value) => value.slice(0, 400)),
-                  }
-                : {}),
+              ...(context_lines ? matchContext(text, from, next, context_lines) : {}),
             };
             bytes += encoder.encode(JSON.stringify(match)).length + 1;
             if (bytes > READ_FILE_MAX_TEXT_BYTES) return true;

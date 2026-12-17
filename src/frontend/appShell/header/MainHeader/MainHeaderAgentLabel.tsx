@@ -1,6 +1,7 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
-import { Toolbar } from '@cherrystudio/ui/components';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
+import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
@@ -70,31 +71,44 @@ export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
 
 export function MainHeaderAgentLabel({
   agent,
+  agentActivity = 'idle',
   onPress,
+  pressed = false,
 }: {
-  onPress?: () => void;
   agent: Pick<Agent, 'name'> &
     Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+  agentActivity?: CherryIpState;
+  onPress?: () => void;
+  pressed?: boolean;
 }) {
   const { t } = useTranslation();
+  const isFocused = useIsFocused();
+  const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
   return (
-    <Toolbar.Identity
-      name={agent.name}
-      accessibilityLabel={
-        agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name
-      }
-      onPress={onPress}
-      testID="current-agent-label"
-      renderAvatar={(size) => (
+    <AvatarNamePill.Stack
+      avatar={
         <AgentAvatar
+          accessibilityLabel={label}
+          animated={isFocused}
           avatar={agent.avatar}
+          badge={agent.isCloud ? <CloudMark /> : undefined}
+          cherryState={agentActivity}
           emoji={agent.emoji}
           name={agent.name}
-          size={size}
+          onPress={onPress}
+          testID="current-agent-label"
           uri={agent.avatarUri}
+          variant="mirror"
         />
-      )}
-      badge={agent.isCloud ? <CloudMark /> : null}
-    />
+      }
+      pressed={pressed}
+    >
+      <AvatarNamePill
+        accessibilityLabel={label}
+        name={agent.name}
+        onPress={onPress}
+        testID="current-agent-name-pill"
+      />
+    </AvatarNamePill.Stack>
   );
 }

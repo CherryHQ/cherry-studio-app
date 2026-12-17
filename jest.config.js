@@ -101,6 +101,7 @@ module.exports = {
   // only matches `.[jt]sx?$`, so `.mjs` needs its own babel-jest entry.
   transform: {
     '\\.mjs$': 'babel-jest',
+    '[/\\\\]packages[/\\\\]mobile-skills[/\\\\]skills[/\\\\].+\\.(md|txt)$': 'babel-jest',
   },
   transformIgnorePatterns: [
     // `fractional-indexing`, `remend`, `standard-navigation`, and `uuid` are ESM-only, so
@@ -110,7 +111,7 @@ module.exports = {
     // `@cherryinternal/accounts-portal` ships ESM only; bootstrap suites reach it.
     // `uuid` arrives transitively: the service registry names `DbService`, which
     // pulls in the drizzle schemas, which generate ids.
-    '/node_modules/(?!((\\.pnpm/[^/]+/node_modules/)?(react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation|@sentry/react-native|native-base|oxc-parser|tokenx|typebox|fractional-indexing|remend|uuid|voyage-ai-provider|@opeoginni|@earendil-works|@modelcontextprotocol/ext-apps|@cherrystudio/file-preview|@cherrystudio/provider-registry|@cherrystudio/relay-client|@cherrystudio/relay-protocol|@cherrystudio/remote-protocol|@cherrystudio/remote-transport|@cherrystudio/voice-runtime|@cherrystudio/web-search|@cherryinternal/accounts-portal)))',
+    '/node_modules/(?!((\\.pnpm/[^/]+/node_modules/)?(react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation|@sentry/react-native|native-base|oxc-parser|tokenx|typebox|fractional-indexing|remend|uuid|voyage-ai-provider|@opeoginni|@earendil-works|@modelcontextprotocol/ext-apps|@cherrystudio/cherry-avatar|@cherrystudio/file-preview|@cherrystudio/provider-registry|@cherrystudio/relay-client|@cherrystudio/relay-protocol|@cherrystudio/remote-protocol|@cherrystudio/remote-transport|@cherrystudio/voice-runtime|@cherrystudio/web-search|@cherryinternal/accounts-portal)))',
     '/node_modules/react-native-reanimated/plugin/',
   ],
 };

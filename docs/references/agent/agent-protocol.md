@@ -868,20 +868,17 @@ An in-place replacement keeps the answer's message id and tree position and take
 which its sibling answers share. The original user message is reused; retry never creates a
 Session or navigates away. Model context stops at that original question.
 
-A **resumed** retry applies to a failed, interrupted, or cancelled answer that completed at least
-one tool call. Its recorded prefix through the last completed tool result survives; the unfinished
-model response after it is discarded. Pi continues from the original input and those
-tool-call/result pairs without a synthetic user message. Tool errors stay visible so the model can
-recover; interrupted calls have unknown outcomes and must not be blindly repeated. The prefix keeps
-the tool record alone: the previous attempt's compaction anchors are dropped, because the
-replacement plans context afresh and emits its own. The prefix is budgeted as current-turn input,
-so compaction can summarize history around it but never the prefix itself.
+- **Resume** an unfinished leaf with a completed tool prefix. Pi imports the original question
+  once and the retained prefix through the last completed tool result. A continuation input asks
+  for the rest of the answer without quoting the question again. The prefix counts as current
+  input during compaction. The replacement drops the earlier attempt's compaction anchors.
+- **Restart** a sibling or a leaf without a completed tool prefix. The model receives the original
+  question without the earlier answer. Siblings remain selectable in Cherry.
 
-A **restarted** retry applies to a successful answer, and to an unfinished one with no completed
-tool call. The old answer is discarded outright and the message restarts empty. Because that
-discarded attempt may already have changed the outside world without leaving any trace the model
-can read, the system prompt tells it to inspect current state before repeating an externally
-visible action. Retry does not undo tool effects and promises nothing about exactly-once execution.
+For standard language turns the Host attaches recovery instructions to the retry submission.
+Pi adds them to that run's model requests only. A queued follow-up starts without them. The
+model should reuse confirmed results and inspect external state before repeating an uncertain
+action. Retry cannot undo tool effects or guarantee exactly-once execution.
 
 Approvals and tool availability are resolved afresh. The original model and inference parameters
 are reused when the snapshot is supported; current credentials, instructions, permissions, and

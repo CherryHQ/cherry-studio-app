@@ -198,7 +198,7 @@ function ApiKeysSection({
         </Section>
       </Sortable.Group>
       <ProviderApiKeySheet
-        disabled={value.isBusy}
+        disabled={value.isBusy || sheet.isSaving}
         error={sheet.error}
         onChange={sheet.change}
         onClose={sheet.close}

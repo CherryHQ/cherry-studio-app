@@ -531,3 +531,62 @@ test.each([
     expect(reasoning.defaultEffort).toBe('ultra');
   },
 );
+
+describe('gpt-6.3-astra reasoning support from @cherrystudio/provider-registry@0.10.4', () => {
+  test('omits unsupported none effort for cherryin and custom gpt-6.3-astra models', () => {
+    const [cherryinModel] = providerRegistryService.resolveModels('cherryin', [
+      'openai/gpt-6.3-astra',
+    ]);
+    const [customModel] = providerRegistryService.resolveModels('custom-provider', [
+      'gpt-6.3-astra',
+    ]);
+
+    expect(cherryinModel?.reasoning?.selectableEfforts).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
+    expect(cherryinModel?.reasoning?.selectableEfforts).not.toContain('none');
+    expect(customModel?.reasoning?.selectableEfforts).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
+    expect(customModel?.reasoning?.selectableEfforts).not.toContain('none');
+  });
+
+  test('retains none effort for gpt-6-sol where supported', () => {
+    const [solModel] = providerRegistryService.resolveModels('custom-provider', ['gpt-6-sol']);
+    expect(solModel?.reasoning?.selectableEfforts).toContain('none');
+  });
+
+  test('omits unsupported none effort via name inference when catalog omits gpt-6-3-astra', () => {
+    providerRegistryService.installRemoteSnapshot(
+      providerRegistryService.parseRemoteSnapshot({
+        models: { version: 'empty-astra-test', models: [] },
+        providerModels: { version: 'empty-astra-test', overrides: [] },
+      }),
+    );
+
+    for (const [providerId, modelId] of [
+      ['cherryin', 'openai/gpt-6.3-astra'],
+      ['custom-provider', 'gpt-6.3-astra'],
+      ['openrouter', 'openai/gpt-6.3-astra:free'],
+      ['enterprise-gateway', 'gpt-6.3-astra@openai'],
+    ] as const) {
+      const [model] = providerRegistryService.resolveModels(providerId, [modelId]);
+      expect(model?.reasoning?.selectableEfforts).toEqual([
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max',
+      ]);
+      expect(model?.reasoning?.selectableEfforts).not.toContain('none');
+    }
+  });
+});

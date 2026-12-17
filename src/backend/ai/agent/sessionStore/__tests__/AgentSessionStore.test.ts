@@ -2921,7 +2921,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.autoRenameSession(session.id, '', 'Background title');
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${session.id}`,
+            `/agents/${agentId}/sessions`,
+          ],
           inTransaction: false,
           row: { name: 'Background title' },
         },
@@ -2970,7 +2974,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.finalizeAssistantMessage(finalization);
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${session.id}`,
+            `/agents/${agentId}/sessions`,
+          ],
           inTransaction: false,
           row: { last_activity_at: completedAt },
         },
@@ -3259,7 +3267,12 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       if (result.status !== 'forked') throw new Error('expected fork');
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${result.session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${result.session.id}`,
+            `/agent-sessions/${source.id}`,
+            `/agents/${result.session.agentId}/sessions`,
+          ],
           inTransaction: false,
           rows: [
             {

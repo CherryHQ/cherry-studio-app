@@ -29,7 +29,6 @@ import {
   useFileEntries,
 } from '../hooks/useFileEntries';
 import type { LibrarySelection } from '../hooks/useFileLibraryItemActions';
-import { useOpenLibraryFile } from '../hooks/useOpenLibraryFile';
 import { fileLibrarySelectionScope } from '../utils/constants';
 import { FileLibraryFolderItem } from './FileLibraryFolderItem';
 import { FileLibraryRow } from './FileLibraryRow';
@@ -44,6 +43,10 @@ type FileLibraryListProps = {
   folderPaths?: ReadonlyMap<string, string>;
   getMenuItems: (selection: LibrarySelection) => MenuItem[];
   filter: FileLibraryFilter;
+  isSearching?: boolean;
+  isSearchPending?: boolean;
+  openLibraryFile: (file: ResolvedFile) => Promise<void>;
+  searchQuery?: string;
 };
 
 type FileLibraryListItem =
@@ -69,38 +72,43 @@ export function FileLibraryList({
   folderPaths,
   getMenuItems,
   filter,
+  isSearching = false,
+  isSearchPending = false,
+  openLibraryFile,
+  searchQuery = '',
 }: FileLibraryListProps) {
   const { t, i18n } = useTranslation();
   const listRef = useResetScrollOnChange<LegendListRef>(
-    JSON.stringify([Boolean(directory), folderId]),
+    JSON.stringify([Boolean(directory), folderId, searchQuery]),
   );
   const file = useBackendModule('file');
-  // Keep the edit request above recycled rows so refreshing the library cannot cancel it.
-  const openLibraryFile = useOpenLibraryFile();
   const bottomInset = useListBottomInset();
   const pendingDeletionIds = usePendingDeletionIds(fileLibrarySelectionScope);
   const { toggleId } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
   const { entries, error, isLoading, isLoadingMore, loadMore, refresh } = useFileEntries(filter, {
-    enabled: true,
+    enabled: !isSearchPending,
     folderId,
+    search: searchQuery || undefined,
   });
-  const visibleEntries = useMemo(
-    () =>
-      pendingDeletionIds.size === 0
-        ? entries
-        : entries.filter((item) => !pendingDeletionIds.has(item.entry.id)),
-    [entries, pendingDeletionIds],
-  );
+  const displayedEntries = useMemo(() => {
+    if (isSearchPending || isLoading) return [];
+    return pendingDeletionIds.size === 0
+      ? entries
+      : entries.filter((item) => !pendingDeletionIds.has(item.entry.id));
+  }, [entries, isLoading, isSearchPending, pendingDeletionIds]);
   const listItems = useMemo<FileLibraryListItem[]>(
     () => [
       ...(directory?.folders ?? []).map((folder) => ({
         kind: 'folder' as const,
         folder,
       })),
-      ...(isLoading ? [] : visibleEntries).map((file) => ({ kind: 'file' as const, file })),
+      ...displayedEntries.map((file) => ({
+        kind: 'file' as const,
+        file,
+      })),
     ],
-    [directory?.folders, isLoading, visibleEntries],
+    [directory?.folders, displayedEntries],
   );
   const selectionSource = useMemo<SelectionSource>(
     () => ({
@@ -121,9 +129,9 @@ export function FileLibraryList({
           throw firstFailure.reason;
         }
       },
-      getAllIds: () => visibleEntries.map((item) => item.entry.id),
+      getAllIds: () => displayedEntries.map((item) => item.entry.id),
     }),
-    [file, refresh, visibleEntries],
+    [displayedEntries, file, refresh],
   );
   useRegisterSelectionSource(fileLibrarySelectionScope, selectionSource);
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -138,10 +146,11 @@ export function FileLibraryList({
   );
   const masterDetail = useLibraryMasterDetail();
   const visibleFileIds = useMemo(
-    () => visibleEntries.map((item) => item.entry.id),
-    [visibleEntries],
+    () => displayedEntries.map((item) => item.entry.id),
+    [displayedEntries],
   );
-  useAutoSelectMasterFile(visibleFileIds, isLoading);
+  const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter, searchQuery]);
+  useAutoSelectMasterFile(visibleFileIds, isSearchPending || isLoading, listScopeKey);
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
   const listExtraData = useMemo<FileLibraryListExtraData>(
@@ -181,23 +190,23 @@ export function FileLibraryList({
             title={t('library.loadFailed')}
           />
         </FileCollection.Feedback>
-      ) : isLoading || isLoadingMore ? (
+      ) : isSearchPending || isLoading || isLoadingMore ? (
         <FileCollection.Loading testID="file-library-skeleton" />
       ) : (
         <FileCollection.Feedback>
           <ContentState.Empty
-            icon={<EmptyIllustration scene="collection" />}
+            icon={<EmptyIllustration scene={isSearching ? 'search' : 'collection'} />}
             prominence="prominent"
             testID="file-library-empty"
-            title={t('library.empty')}
+            title={t(isSearching ? 'library.searchEmpty' : 'library.empty')}
           />
         </FileCollection.Feedback>
       ),
-    [error, isLoading, isLoadingMore, refresh, t],
+    [error, isLoading, isLoadingMore, isSearchPending, isSearching, refresh, t],
   );
   const listFooter = useMemo(
     () =>
-      visibleEntries.length === 0 ? null : error ? (
+      displayedEntries.length === 0 ? null : error ? (
         <FileCollection.Feedback footer>
           <ContentState.Error
             primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
@@ -207,7 +216,7 @@ export function FileLibraryList({
       ) : isLoadingMore ? (
         <FileCollection.Loading testID="file-library-skeleton" footer />
       ) : null,
-    [error, isLoadingMore, refresh, t, visibleEntries.length],
+    [displayedEntries.length, error, isLoadingMore, refresh, t],
   );
 
   return (
@@ -221,7 +230,7 @@ export function FileLibraryList({
         getItemType={libraryItemType}
         ListEmptyComponent={listEmpty}
         ListFooterComponent={
-          directory?.folders.length && visibleEntries.length === 0
+          directory?.folders.length && displayedEntries.length === 0
             ? error || isLoading || isLoadingMore
               ? listEmpty
               : null
@@ -233,7 +242,7 @@ export function FileLibraryList({
       />
       <FileLibrarySelectionControls
         refresh={refresh}
-        fileOrder={entries.map((file) => file.entry.id)}
+        fileOrder={displayedEntries.map((file) => file.entry.id)}
       />
     </>
   );

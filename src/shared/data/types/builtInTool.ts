@@ -179,7 +179,7 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('desktop_read_session', 'auto', { effect: 'read' }),
   describe('agent_set_avatar', 'ask'),
   describe('agent_list_mcp_servers', 'auto', { effect: 'read' }),
-  describe('agent_set_mcp_binding', 'ask'),
+  describe('agent_set_mcp_binding', 'ask', { autoApprovalEligible: false }),
   describe('agent_create', 'ask'),
   describe('agent_get', 'auto', { effect: 'read' }),
   describe('agent_list', 'auto', { effect: 'read' }),
@@ -294,8 +294,8 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('run_js', 'auto'),
   describe('mcp_list_servers', 'auto', { effect: 'read' }),
   describe('mcp_get_server', 'auto', { effect: 'read' }),
-  describe('mcp_create_server', 'ask'),
-  describe('mcp_update_server', 'ask'),
+  describe('mcp_create_server', 'ask', { autoApprovalEligible: false }),
+  describe('mcp_update_server', 'ask', { autoApprovalEligible: false }),
 ];
 
 const HEALTH_TOOL_IDS = new Set<string>(

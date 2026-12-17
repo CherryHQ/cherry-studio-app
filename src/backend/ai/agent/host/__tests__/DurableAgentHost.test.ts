@@ -9,6 +9,7 @@ import {
 } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import {
   AgentEventSchema,
   AgentProtocolError,
@@ -19,7 +20,6 @@ import {
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { BackupError } from '@/shared/contracts/backup';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
@@ -2026,6 +2026,157 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
+  test.each([
+    'initial plan',
+    'after approval',
+    'partial MCP outage',
+    'replaced package',
+    'revoked tool',
+  ])('Cherry Office respects the live offer and the current scope (%s)', async (scenario) => {
+    const id = uuidv4();
+    const office = {
+      id,
+      name: 'cherry-office',
+      folderName: 'cherry-office',
+      description: 'Office files',
+      contentHash: 'directory-sha256:abc',
+      files: ['SKILL.md', 'references/presentation.md'],
+      invocation: { modelInvocable: true, userInvocable: true },
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const enable = jest.fn(async () => true);
+    const claim = jest.fn(async () => true);
+    let revision = office.contentHash;
+    let canWrite = true;
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [],
+          pluginGuides: [],
+          unavailableServerIds: scenario === 'partial MCP outage' ? ['unrelated-server'] : [],
+        }),
+      },
+      tools: {
+        getTools: async () =>
+          !canWrite
+            ? []
+            : [
+                {
+                  ref: { source: 'builtin', capabilityId: 'run_office_script' },
+                  providerName: 'run_office_script',
+                  displayName: 'Office',
+                  description: 'Create a deck.',
+                  deferred: true,
+                  inputSchema: { type: 'object' },
+                  approval: 'auto',
+                  execute: async () => ({ value: null, artifacts: [] }),
+                },
+              ],
+      },
+      skills: {
+        resolve: async () => ({
+          entries: enable.mock.calls.length ? [office] : [],
+          readInstructions: async () => 'Create editable slides.',
+          readFile: async () => null,
+        }),
+      },
+    });
+    state.host.configureSkills({
+      getBuiltInOffer: async () => ({
+        name: 'cherry-office',
+        id,
+        claim,
+        instructionLength: async () => 23,
+        contentHash: revision,
+        checkLibrary: false,
+        enable,
+      }),
+    } as unknown as AgentSkillWorkflow);
+    await state.host.initialize();
+    try {
+      await state.host.startSession({
+        sessionId: state.sessionId,
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Create a deck for the board.' }],
+      });
+      const [turn] = state.copies.get(state.sessionId)!.turns;
+      const signal = new AbortController().signal;
+      if (scenario !== 'initial plan' && scenario !== 'partial MCP outage') {
+        const approvalId = uuid();
+        const approval = state.execution()!.requestApproval(
+          turn.identity,
+          {
+            id: approvalId,
+            turnId: turn.identity.turnId,
+            toolCallId: 'search',
+            toolRef: { source: 'mcp', serverId: 'unrelated-server', rawToolName: 'search' },
+            displayName: 'Search',
+            input: {},
+            status: 'pending',
+          },
+          signal,
+        );
+        await settle();
+        if (scenario === 'replaced package') revision = 'directory-sha256:updated';
+        if (scenario === 'revoked tool') canWrite = false;
+        await state.host.respondApproval({
+          sessionId: state.sessionId,
+          turnId: turn.identity.turnId,
+          approvalId,
+          decision: 'approve',
+        });
+        await approval;
+      }
+      const load = await state
+        .execution()!
+        .resolveTool(turn.identity, { source: 'builtin', capabilityId: 'load_skill' }, signal);
+      const request = { turnId: turn.identity.turnId, toolCallId: 'load-office' };
+      const response = load.execute({ ...request, input: { skill_id: id }, signal });
+      await settle();
+      expect(enable).not.toHaveBeenCalled();
+      if (scenario === 'replaced package' || scenario === 'revoked tool') {
+        expect(claim).not.toHaveBeenCalled();
+        expect((await response).value).toMatchObject({ status: 'error' });
+        return;
+      }
+      expect(claim).toHaveBeenCalledTimes(1);
+      await state.host.respondQuestion({
+        sessionId: state.sessionId,
+        ...request,
+        answer: {
+          answers: [
+            {
+              questionId: 'cherry-office',
+              selectedOptionIds: ['enable'],
+              text: '',
+              skipped: false,
+            },
+          ],
+        },
+      });
+      expect((await response).instructions?.text).toContain('Create editable slides.');
+      expect(enable).toHaveBeenCalledTimes(1);
+      const list = await state
+        .execution()!
+        .resolveTool(
+          turn.identity,
+          { source: 'builtin', capabilityId: 'list_skill_files' },
+          signal,
+        );
+      const result = await list.execute({
+        ...request,
+        toolCallId: 'list-office',
+        input: { skill_id: id },
+        signal,
+      });
+      expect(result.value).toMatchObject({ files: ['SKILL.md', 'references/presentation.md'] });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('a follow-up can queue during a skill load and use the skill once the turn settles', async () => {
     const skill = {
       id: uuidv4(),
@@ -2392,7 +2543,7 @@ describe('durable tool diagnostics', () => {
       'rejects an explicit $change change before submitting or configuring Pi',
       async ({ input }) => {
         const f = fixture({ skills: { resolve: jest.fn() } });
-        f.host.configureSkills({ create: jest.fn() } as unknown as SkillsModule);
+        f.host.configureSkills({ create: jest.fn() } as unknown as AgentSkillWorkflow);
         await f.reserve('running');
         const configure = jest.spyOn(f.conversations, 'configure');
         const reserve = jest.spyOn(f.store, 'reserveSubmission');
@@ -3529,17 +3680,18 @@ describe('durable tool diagnostics', () => {
     try {
       const signal = new AbortController().signal;
       const tool = await state.execution()!.resolveTool(turn.identity, write.ref, signal);
-      const run = (toolCallId: string, filename: string, base_file_entry_id: string) =>
+      const run = (toolCallId: string, filename: string, base_file_entry_id?: string) =>
         tool.execute({
           toolCallId,
           signal,
           turnId: turn.identity.turnId,
-          input: { filename, base_file_entry_id },
+          input: base_file_entry_id ? { filename, base_file_entry_id } : { filename },
         });
-      const first = run('first', 'sub/../Notes.txt', 'old');
+      // New notes acquire .txt, but an existing extensionless file stays distinct.
+      const first = run('first', 'sub/../Notes');
       const samePath = run('path', './notes.txt', 'next');
       const sameEntry = run('entry', 'other.txt', 'next');
-      await run('independent', 'independent.txt', 'other');
+      await run('independent', 'notes', 'other');
       const structural = await state.execution()!.resolveTool(turn.identity, move.ref, signal);
       const barrier = structural.execute({
         toolCallId: 'move',
@@ -6700,6 +6852,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
               ...(explicitParent ? { parentToolCallId: parent.toolCallId } : {}),
             },
           ]);
+          expect(request.retryInstructions).toContain('Reuse successful results');
           expect(request.metadata.retainedParts).toEqual(retried?.parts);
           expect(request.resume).toMatchObject([
             { type: 'tool-call', toolCallId: parent.toolCallId, providerName: 'run_js' },
@@ -6707,6 +6860,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           ]);
         } else {
           expect(retried?.parts).toEqual([]);
+          expect(request.retryInstructions).toContain('inspect the current state');
           expect(request.metadata.retainedParts).toBeUndefined();
           expect(request.resume).toBeUndefined();
         }
@@ -6842,7 +6996,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         await state.store.getMessage(state.sessionId, original.assistantMessageId),
       ).toMatchObject({ status: 'success' });
       // The sibling runs on its own working copy; the original copy keeps its history.
-      const [lane] = (state.conversations.submit as jest.Mock).mock.calls.at(-1)!;
+      const [lane, submission] = (state.conversations.submit as jest.Mock).mock.calls.at(-1)!;
+      expect(submission.retryInstructions).toContain('inspect the current state');
       expect(lane).toEqual(runtimeLane(state.sessionId, 1));
       expect(state.copies.get(state.sessionId)?.turns).toHaveLength(1);
     } finally {

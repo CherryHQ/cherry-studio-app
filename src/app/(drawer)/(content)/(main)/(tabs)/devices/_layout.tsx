@@ -15,9 +15,11 @@ export default function DevicesStackLayout() {
     <NavRouteHeaderScope destination="devices">
       <DesktopPairingProvider>
         <Stack
-          screenOptions={withCrossTabStackOptions(appearance.moduleStack)}
+          screenOptions={withCrossTabStackOptions(appearance.form)}
           UNSTABLE_router={mainModuleStackRouterOverride}
-        />
+        >
+          <Stack.Screen name="index" options={appearance.moduleStack} />
+        </Stack>
       </DesktopPairingProvider>
     </NavRouteHeaderScope>
   );

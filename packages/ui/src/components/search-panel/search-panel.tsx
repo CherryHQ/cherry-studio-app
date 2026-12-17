@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContentStack } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn } from '../../utils/cn';
+import { pressSurface } from '../../utils/press-surface';
 import { useResetScrollOnChange } from '../../utils/use-reset-scroll-on-change';
 import { Button } from '../button';
 import { ContentState } from '../content-state';
@@ -68,7 +69,7 @@ function Panel({
             style={styles.fill}
             testID={inputTestID}
             value={value}
-            variant="filled"
+            variant="surface"
           />
           <Surface interactive shape="circle">
             <Button
@@ -185,19 +186,29 @@ function Result({
   disabled,
   onPress,
 }: ResultProps) {
+  const isItemDisabled = Boolean(disabled || accessibilityState?.disabled);
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ ...accessibilityState, selected }}
-      className="min-h-12 justify-center px-2"
-      disabled={disabled}
+      accessibilityState={{
+        ...accessibilityState,
+        disabled: isItemDisabled,
+        selected,
+      }}
+      className={cn(
+        'min-h-12 justify-center',
+        pressSurface.list.itemInsetClassName,
+        isItemDisabled && 'opacity-40',
+      )}
+      disabled={isItemDisabled}
       onPress={onPress}
     >
       {({ pressed }) => (
         <View
           className={cn(
-            'rounded-xl px-3',
+            'px-3',
+            pressSurface.list.itemRadiusClassName,
             selected && 'bg-secondary/70',
             pressed && 'bg-foreground/5',
           )}

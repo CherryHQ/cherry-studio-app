@@ -17,7 +17,6 @@ jest.mock('react-native', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 47 }),
 }));
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));
@@ -138,8 +137,8 @@ describe('GalleryGrid', () => {
 
     const buttons = renderer.root.findAllByType('Button' as never);
     expect(buttons).toHaveLength(2);
-    expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'footer', variant: 'tonal' });
-    expect(buttons[1].props).toMatchObject({ shape: 'pill', size: 'footer' });
+    expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'lg', variant: 'secondary' });
+    expect(buttons[1].props).toMatchObject({ shape: 'pill', size: 'lg' });
     expect(renderer.root.findAllByType('SelectionFooter' as never)).toHaveLength(1);
   });
 });

@@ -11,7 +11,8 @@ import {
   useComposerEvents,
 } from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
-import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
+import { ModelPickerList } from '@/frontend/components/ModelPicker';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { conversationFailureKey } from '../../runtime/conversationFailure';
@@ -159,7 +160,7 @@ test('uses desktop identity across providers and overlapping pages, and applies 
   expect(select).toHaveBeenLastCalledWith(undefined);
   act(() => onEndReached?.());
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
-  act(() => screen.root.findByType(ModelPickerSearch).props.onChange('Second'));
+  act(() => screen.root.findByType(SearchRow).props.onChangeText('Second'));
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, 'Second', true);
   expect(list().listItems.some((item) => item.key === choices[0].key)).toBe(false);
 });
@@ -285,7 +286,7 @@ test('remote composer retains the full-height picker through closing while its n
     screen = create(<DraftComposer />);
   });
   act(() => screen.root.findByType(ComposerModelPillButton).props.onPress());
-  act(() => screen.root.findByType(ModelPickerSearch).props.onFocus());
+  act(() => screen.root.findByType(SearchRow).props.onFocus?.());
   const sheet = screen.root.findByType(BottomSheet);
   expect(sheet.props.size).toBe('full');
   const picker = list();

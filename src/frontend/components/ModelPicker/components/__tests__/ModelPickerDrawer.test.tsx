@@ -181,8 +181,11 @@ jest.mock('@cherrystudio/ui/components', () => {
       );
     },
     Button,
-    SearchField: (props: Record<string, unknown>) => (
-      <MockTextInput onBlur={jest.fn()} {...props} testID={`${props.testID}-input`} />
+    SearchField: ({ trailing, ...props }: Record<string, unknown>) => (
+      <MockView>
+        <MockTextInput onBlur={jest.fn()} {...props} testID={`${props.testID}-input`} />
+        {trailing as ReactNode}
+      </MockView>
     ),
     ActionMenu: ({ children, items }: { children: ReactNode; items: typeof mockFilterItems }) => {
       mockFilterItems = items;
@@ -322,7 +325,7 @@ describe('ModelPickerDrawer', () => {
         type: 'model',
         name: 'GPT-OSS',
         badges: ['free'],
-        trailing: { label: 'cloud.amd.tag' },
+        tag: { label: 'cloud.amd.tag' },
       },
     ]);
 
@@ -361,7 +364,7 @@ describe('ModelPickerDrawer', () => {
     });
 
     const row = mockListProps?.listItems.find((item) => item.type === 'model');
-    expect(row).toMatchObject({ name: paidModel.display_name, trailing: { label } });
+    expect(row).toMatchObject({ name: paidModel.display_name, tag: { label } });
     expect(row?.selectionId).toBeUndefined();
     expect(row?.disabled).toBeFalsy();
     act(() => mockListProps?.onPressRow(row!.key));
@@ -449,7 +452,7 @@ describe('ModelPickerDrawer', () => {
     expect(mockListProps?.listItems.filter((item) => item.type === 'model')).toEqual([
       expect.objectContaining({
         selectionId: paidItem.modelId,
-        trailing: expect.objectContaining({ label: 'Plus' }),
+        tag: expect.objectContaining({ label: 'Plus' }),
       }),
     ]);
     act(() => mockListProps?.onPressRow(paidItem.key));
@@ -670,7 +673,61 @@ describe('ModelPickerDrawer', () => {
     ).toEqual(['provider::pooled']);
   });
 
-  test('offers a multi-select mode entered and left from the header', () => {
+  test('hides an empty unavailable CherryAI group when other providers are usable unless searched or reauth is required', () => {
+    mockGroups = [
+      {
+        items: [localModel('text-model', 'Text model')],
+        key: 'provider',
+        provider: localProvider,
+        title: 'Provider',
+      },
+    ];
+    mockCloudState = { ...signedOutCloud, guestCatalog: 'error' };
+    const renderChat = () =>
+      act(() => {
+        renderer.update(
+          <ModelPickerDrawer
+            modelType="text"
+            onClose={jest.fn()}
+            onSelect={jest.fn()}
+            open
+            selectedModelId={null}
+            variant="chat"
+          />,
+        );
+      });
+
+    renderChat();
+    expect(
+      mockListProps?.listItems.some(
+        (item) => item.type === 'groupHeader' && item.provider.id === CLOUD_PROVIDER_ID,
+      ),
+    ).toBe(false);
+
+    act(() => {
+      renderer.root
+        .findByProps({ testID: 'model-picker-search-input' })
+        .props.onChangeText(CLOUD_PROVIDER_NAME);
+    });
+    expect(mockListProps?.listItems[0]).toMatchObject({
+      provider: expect.objectContaining({ id: CLOUD_PROVIDER_ID }),
+      title: CLOUD_PROVIDER_NAME,
+      type: 'groupHeader',
+    });
+
+    act(() => {
+      renderer.root.findByProps({ testID: 'model-picker-search-input' }).props.onChangeText('');
+    });
+    mockCloudState = { ...signedOutCloud, accountIssue: 'reauth_required', phase: 'error' };
+    renderChat();
+    expect(mockListProps?.listItems[0]).toMatchObject({
+      provider: expect.objectContaining({ id: CLOUD_PROVIDER_ID }),
+      title: CLOUD_PROVIDER_NAME,
+      type: 'groupHeader',
+    });
+  });
+
+  test('offers a multi-select toggle beside the search capsule without a default header title', () => {
     const multiSelect = {
       enabled: false,
       maxCount: 8,
@@ -694,14 +751,29 @@ describe('ModelPickerDrawer', () => {
     const toggle = () => renderer.root.findByProps({ testID: 'model-picker-multi-select' });
 
     render(false);
-    expect(sheet().props.accessibilityLabel).toBe('modelPicker.title');
+    expect(sheet().props.accessibilityLabel).toBeUndefined();
     expect(mockListProps?.selectedModelIds).toBeUndefined();
+    expect(toggle().props).toMatchObject({
+      accessibilityLabel: 'modelPicker.multiSelect.label',
+      accessibilityState: { selected: false },
+      shape: 'pill',
+      size: 'default',
+      variant: 'secondary',
+    });
     act(() => toggle().props.onPress());
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(true);
 
     render(true);
-    expect(sheet().props.accessibilityLabel).toBe('modelPicker.multiSelect.title');
+    expect(sheet().props.accessibilityLabel).toBeUndefined();
     expect(mockListProps).toMatchObject({ maxSelectedCount: 8, selectedModelIds: [chosenModelId] });
+    expect(toggle().props).toMatchObject({
+      accessibilityHint: 'modelPicker.multiSelect.exit',
+      accessibilityLabel: 'modelPicker.multiSelect.title',
+      accessibilityState: { selected: true },
+      shape: 'pill',
+      size: 'default',
+      variant: 'default',
+    });
     act(() => toggle().props.onPress());
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(false);
   });

@@ -3,8 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Typography } from '../typography';
 
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
-
 describe('Typography', () => {
   let renderer: ReactTestRenderer;
 

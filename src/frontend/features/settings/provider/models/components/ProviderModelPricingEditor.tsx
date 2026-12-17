@@ -213,7 +213,7 @@ export function ProviderModelPricingEditor({
       <StateRegion spacing="card">
         <Button
           disabled={disabled}
-          variant="outline"
+          variant="secondary"
           onPress={() => {
             Keyboard.dismiss();
             const previous = draft.tiers[draft.tiers.length - 1];

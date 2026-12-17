@@ -116,6 +116,7 @@ export function GalleryGrid<T>({
       >
         <FlashList
           key={columns}
+          alwaysBounceVertical={false}
           contentContainerStyle={contentContainerStyle}
           contentInsetAdjustmentBehavior="automatic"
           data={rest}

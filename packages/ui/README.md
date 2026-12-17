@@ -30,7 +30,9 @@ Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `Prog
 edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
 (`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
 `supportsLiquidGlass()` checks both system and effect API availability.
-`isLiquidGlassAvailable()` exposes the system check alone.
+`isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
+hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
+`false` on platforms without that OS API) and exposes `canUseGlassMaterial`.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
@@ -63,9 +65,10 @@ header and accessory heights. It yields to the native iOS scroll edge when avail
 ## Layout
 
 Use `ReadingFrame` as a stable screen layout. `useReadingWidthConstrained` compares the same
-limit with the window minus the two horizontal safe areas. `ScrollPage` consumes the bottom safe
-area and an optional `topClearance` for overlaid content. Set `fill` when an empty state with
-`layout="page"` should occupy the available space.
+limit with the window minus the two horizontal safe areas. `ScrollPage` applies bottom safe area on
+Android (yielding to iOS automatic insets), plus optional `bottomClearance` and `topClearance` for
+overlaid chrome. Wrap empty, loading, or error states in `StateRegion` instead of stretching the
+scroll container.
 
 `KeyboardForm` places its header above keyboard avoidance. Pass the measured `headerHeight`.
 Use `layout="column"` for an independent column or the default in a constrained parent. The
@@ -78,8 +81,10 @@ buttons in equally wide columns.
 renderer. The latter recycles its rows. `Catalog.Library` groups the user’s existing items in a short
 row of `Catalog.LibraryItem` actions. Use `Catalog.Entry` and `Catalog.Mark` for title, detail,
 icon, emoji or initial. Supply translated text, domain keys, pagination and navigation from the host.
-`ShortcutGrid.Tile` keeps its press target directly under the drag gesture. The host supplies the
-gesture, drag state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
+`ShortcutGrid` measures its host width (accounting for `trailingClearance`, `fontScale`, and
+`maxColumns`) to resolve 2 or 3 columns, and `ShortcutGrid.Tile` keeps its press target directly
+under the drag gesture with title over a bare bottom-left icon. The host supplies the gesture, drag
+state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
 
 Use `ContentStack` for vertical groups and `Inline` for horizontal rows. Each renders one native
 view. Both leave the gap unset unless requested. `Inline` centers its children on the cross axis
@@ -274,11 +279,20 @@ It keeps the preview outside touch and accessibility handling so opening, select
 actions belong to the row. Callers own file data, translated descriptions, menus and loading.
 
 `BottomTabBar` renders a borderless compact horizontal tab row (`px-6`, `48pt` row height)
-with a centered `76×44pt` neutral capsule selection pill at rest and, on iOS, a GPU-accelerated
-Skia SkSL Liquid Glass loupe during tab switches and horizontal scrubbing. The fixed canvas draws
-only the moving capsule and its shadow margin. It has no idle redraw loop at rest and unmounts
+with a centered `76×44pt` neutral capsule selection pill at rest and a GPU-accelerated Skia SkSL
+loupe (shared across iOS and Android) during tab switches and horizontal scrubbing. The fixed canvas
+draws only the moving capsule and its shadow margin. It has no idle redraw loop at rest and unmounts
 when the bar is hidden, the indicator is suppressed, or Reduced Motion is enabled. Callers own tab
 routes, translated accessibility labels, icons, and optional item gesture wrappers.
+
+`ButtonGroup` arranges sibling actions inside a single continuous `Surface tone="chrome"` capsule
+with localized press highlights (`ButtonGroup.Item`) and `1px` dividers (`ButtonGroup.Separator`).
+
+`Button.Status` morphs in place across `idle`, `pending`, `success`, and `error` states via
+`MorphSlot` and semantic confirmation/error haptics while keeping `Button`'s native tactile contract.
+
+`Accordion` composes `DisclosureContent` and `DisclosureChevron` into controlled or uncontrolled
+single/multiple collapsible sections in either `tiles` or `pills` (collapsed chrome capsule) modes.
 
 `Breadcrumbs` presents a caller-owned path with shared separators, ancestor press targets and
 current-location emphasis. It scrolls to the end as the path changes. Each item has a key, a label
@@ -636,9 +650,10 @@ leave static dots; the surrounding status row retains its text-line height.
 `Surface` is the semantic material boundary for shared product chrome. Callers choose a token-backed
 `tone` and a `shape`, then size and align the content inside it. CherryUI maps that specification to
 the complete non-glass fallback and, where supported, regular Liquid Glass with the app's light or
-dark appearance. The `default`, `sidebar-accent`, and `sidebar-primary` tones tint the glass with
-their resolved background color. Use `tone="chrome"` for floating navigation controls. It uses
-untinted Liquid Glass on supported iOS versions and a 95% opaque card fill with a border elsewhere.
+dark appearance. The `default` and `popover` tones supply neutral card and elevated popover
+treatments (with `dark:bg-secondary` lifted interior contrast for `popover`), while `tone="chrome"`
+marks floating navigation controls using untinted Liquid Glass on supported iOS versions and a 95%
+opaque card fill with a border elsewhere.
 
 ```tsx
 <Surface interactive shape="pill" tone="chrome">
@@ -739,19 +754,16 @@ Use `Avatar.Fallback` when no image is available. `Avatar.Image`, `Avatar.Fallba
 
 `Button` keeps React Native's `Pressable` outermost (preserving Android `hitSlop` and accessibility
 semantics) around an `Animated.View` visual surface that drives UI-thread press-in scaling
-(`pressMotion.scale`, exempting trigger-only buttons without press handlers, inline `link`/`text`
-variants, and Reduce Motion). It supports `default`,
-`destructive`, `outline`, `secondary`, `ghost`, `link`, `text`, and `tonal` variants, along with
-loading and disabled states. The optional `haptic` prop accepts `selection`, `light`, or `medium`
-to acknowledge a committed press. Buttons are silent by default. The operation owner triggers
-outcome feedback after it confirms the result. Standalone `text` actions use the link color.
-The `link` variant also adds an underline. `shape="pill"` selects a capsule. The `xs`, `sm`,
-`inline`, `default`, `field`, `footer`, and `lg` sizes use content-driven typography and padding; `field` has a
-minimum height that aligns with form controls while still growing for large text, and `inline` is a
-compact zero-horizontal-padding action for headings or prose. `footer` adapts Android bottom actions
-to 14/20 labels, 20-point icons and a minimum 48-point touch target in both dimensions, growing for
-larger text. Other platforms retain `lg` sizing. This adaptation stays inside Button; feature code
-does not branch by platform. The `icon` prop renders an icon before
+(`pressMotion.scale`, exempting trigger-only buttons without press handlers, inline `link`
+variants, and Reduce Motion). It supports 5 converged variants — `default`, `secondary`, `ghost`,
+`link` (with optional `underline`), and `destructive` — along with loading and disabled (`opacity-40`)
+states. The optional `haptic` prop accepts `selection`, `light`, or `medium` to acknowledge a committed
+press. Buttons are silent by default. The operation owner triggers outcome feedback after it confirms
+the result. Large/standalone actions (`size="lg"`) default to `shape="pill"` (`rounded-full`, `min-h-12`);
+all other sizes (`xs`, `sm`, `default`, `inline`) default to `shape="rounded"` (`rounded-xl`, with `default`
+at `min-h-11` for 44pt form parity) unless `shape="pill"` is passed explicitly. `inline` is a compact
+zero-horizontal-padding action for headings or prose. Android bottom actions use `Button` directly
+within sheet/dialog containers without caller platform branching. The `icon` prop renders an icon before
 the label and automatically switches to the matching icon-only padding when no label is provided.
 Icon-only buttons must provide an `accessibilityLabel`. `Button.Label` remains available for custom
 composed content. Callers do not need an Expo UI `Host`. The visually compact `xs` size supplies an
@@ -784,8 +796,8 @@ instant swaps. The slot also swaps instantly when system Reduce Motion is enable
 </TactilePressable>
 ```
 
-`Picker.Search` places a controlled `SearchField` in the page, a sheet or a toolbar.
-`Picker.Filters` preserves the platform placement of the search slot. `Picker.List` fits a
+`Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
+toolbar (with an optional trailing action). `Picker.List` fits a
 sheet with regular body insets. `Picker.InsetList` takes ownership of the bottom safe area
 inside a sheet with `bodyInset="none"`. Choose `Picker.Option` for an overlay with first-row
 focus, `Picker.Choice` for a simple selection and `Picker.Group` with `Picker.Result` for
@@ -850,11 +862,11 @@ controls.
 Use `inset="none"` when the containing surface already supplies the horizontal gutter; the default
 keeps the row's standard inset.
 
-`Tabs` retains its platform control by default. Explicit `variant="segmented"`, `"underline"`,
-and `"chips"` styles use the same token-backed geometry and accessible selection semantics on all
-platforms. They support the existing `fill`/`hug` layouts; labels grow with system text size.
-`variant="floating"` provides a 42-point capsule at default text size, with iOS-owned glass where
-available and the same token-backed capsule fallback elsewhere. Items can combine icons and labels.
+`Tabs` uses one cross-platform React Native + Reanimated implementation across iOS, Android, and Web
+with 3 converged variants: `segmented` (default — 40pt capsule track with UI-thread `spring.settle`
+sliding indicator, snapping on first layout measurement), `underline` (clean bottom-rule tabs), and
+`pill` (loose rounded pills). All three support `fill` and `hug` layouts, disabled items (`opacity-40`),
+custom child renderers, and system font scaling.
 
 `DateRangePicker` is a controlled calendar for selecting a start and end day on one surface.
 It adapts `react-native-ui-datepicker` with Cherry typography, theme tokens, range highlighting,
@@ -970,32 +982,26 @@ the unselected ring sits on imagery and needs a dark contrast fill. A form that 
 multiple choice passes `control="radio"` (dot) or `control="checkbox"` (square check) so the shape,
 not a caption, tells them apart.
 
-`Chip` has three explicit variants for compact metadata and filters. All three use quiet neutral
-surfaces: the background is the lightest, the border is stronger, and the label has the highest
-contrast. Selected chips strengthen the neutral background and border without introducing another
-accent color. The semantic tokens adapt this hierarchy to light and dark themes.
+`Chip` is dedicated to interactive selection toggles (`Chip.Selectable` + `Chip.Label`) with a quiet
+borderless resting capsule (`bg-secondary border-transparent`), selected border emphasis
+(`border-border-selected bg-secondary-active`), tactile press scaling, and `opacity-40` disabled
+parity. Static metadata annotations belong to `Badge` (`Badge`, `Badge.Icon`, `Badge.Status`,
+`Badge.Action`, `Badge.Slot`), which pairs inline `rounded-md` continuous geometry with `rounded-full`
+status and action pills.
 
 ```tsx
-import { Chip } from '@cherrystudio/ui/components';
-
-<Chip.Removable
-  onRemove={removeSearch}
-  removeAccessibilityLabel="Remove Web search"
->
-  Web search
-</Chip.Removable>;
+import { Badge, Chip } from '@cherrystudio/ui/components';
 
 <Chip.Selectable selected={isReasoningEnabled} onSelectedChange={setIsReasoningEnabled}>
   Reasoning
 </Chip.Selectable>;
 
-<Chip.Tag>128k context</Chip.Tag>;
+<Badge label="128k context" />;
 ```
 
-`Chip.Removable` keeps removal on its trailing close button, `Chip.Selectable` toggles when the
-whole chip is pressed, and `Chip.Tag` is non-interactive. Selection and removal remain controlled by
-the caller. Removal labels are required so the icon-only action can be localized and announced by
-assistive technology.
+`Chip.Selectable` toggles when the whole chip is pressed and remains controlled by the caller.
+Read-only status tags use `<Badge label="..." />` (with optional `tone="positive"` / `"warning"`,
+`accessible`, or `truncate`) or `<Badge.Status label="..." />`.
 
 `ContentState` is the platform-neutral Loading, Empty, and Error family for content surfaces. Its
 explicit variants avoid boolean state combinations while sharing the content hierarchy, optional
@@ -1330,13 +1336,15 @@ const dock = useComposerDockLayout();
 ```
 
 For a screen that supports manual large-editor presentation, wrap its content and header in
-`Composer.Expansion` and use `Composer.Dock layoutMode="expandable"`. Its flow placeholder reserves
+`Composer.Expansion` (supplying `topInset` when a persistent top header stays visible) and use
+`Composer.Dock layoutMode="expandable"`. Its flow placeholder reserves
 only compact input space; expansion stays in the same native subtree above the transcript.
 Chat uses `layoutMode="expandable-overlay"` instead: there is no flow placeholder, and
 `useComposerExpansion().meta.contentInset` publishes the dock's measured height for the keyboard
 list's `contentInsetEndAdjustment`. Keyboard motion and editor growth then share one inset owner
 without resizing the list viewport or rerendering the screen for every height sample. The inset
-stays fixed through manual expansion and clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
+and `dockLift` stay fixed through manual expansion so background content does not shift, and the
+inset clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
 a short fade below the compact input. The dock omits that floor on native glass and
 hides it during expansion. Omit `surface` when the host already supplies the backdrop.
 `useComposerExpansion()` exposes separate state/actions/meta for the header and feature controls,
@@ -1344,8 +1352,10 @@ returning `null` outside that screen-local boundary. The dock follows live keybo
 or only while an optional `keyboardTracking` shared value is true. The dock reads it on the UI
 thread, so focus can lift the dock on the keyboard's first frame instead of after a React commit.
 Pass the translated `collapseLabel` for its backdrop.
-The expanded dock removes its horizontal gutter and fills through the bottom safe area, keeping
-the footer and controls inside one opaque surface with only the top corners rounded.
+The expanded dock adopts its final full-width opaque layout in one commit below `topInset + 12` and
+animates smoothly with GPU `translateY` and `opacity` (`easing.sheet`, 250ms), keeping the footer
+and controls anchored inside one opaque surface with only the top corners rounded and avoiding
+per-frame layout reflow.
 `Composer.Editor` owns the shared compact-to-editing frame, keeping primary actions in one resting
 row and moving the caller-composed toolbar below the full-width field during editing. Its `active`
 state is caller-owned; an optional action-sized `compactAccessory` previews an attachment without
@@ -1469,6 +1479,10 @@ imports stay independent of the generated icon registries.
 `AvatarRing` takes a decorative image and an optional fraction. A visible rim glints once,
 then follows the fraction. Reduced motion switches immediately. Identity lookup, active
 entitlements, and the choice of artwork remain with the caller.
+`AvatarNamePill` presents a centered single-line Semibold name inside a floating `Surface tone="chrome"`
+pill paired beneath `AvatarMirror`. `AvatarNamePill.Stack` seats bare IP/emoji artwork directly
+onto the glass pill's upper edge with an alpha-contour contact shadow (and full-bleed circular
+clipping for photos) using `avatarMetrics.namePill.mirrorOverlap` and unified spring press scale.
 
 `ThemeChoices` previews scoped themes. The caller owns the saved preference and labels.
 Pair `ToolbarLabel.Measure` with `ToolbarLabel.Title` or `ToolbarLabel.Detail` so both
@@ -1494,6 +1508,8 @@ reopen. The host owns data, actions, route selection, matches and connection sta
 
 Supply actions, identity and selection labels. `Toolbar.Inline` centers titles between even sides.
 `Toolbar.Overlay` owns safe-area padding and keeps the same action clearance during selection.
+`Toolbar.HangingLabel` centers a floating header stack against the 44pt iOS navigation bar row,
+paired with `Toolbar.TitleHitArea` so upper-avatar taps over the transparent bar trigger unified press feedback.
 Use `Toolbar.iosOptions` for a transparent native toolbar that follows the window appearance.
 `Toolbar.Item` picks the system material or the fallback when mounted in a native toolbar view. The routing adapter still provides native items,
 platform availability, action order and template images. `Toolbar.Group` uses non-overlapping
@@ -1510,7 +1526,8 @@ through release or cancellation. Keep the keyed source mounted during a pending 
 `NavigationDock.Bottom` and `.Rail` measure visible, root-level destinations. Render one keyed item
 per destination, including a detached source until release. `.Wide` holds a permanent column with
 `.Action` slots. Supply localized labels, the order, allowed actions and a controlled selection.
-`.Badge`, `.Drag` and `.Menu` render shortcuts, a finger-following label and anchored actions.
+`.Badge`, `.Drag` and `.Menu` render a bare tinted 24pt shortcut glyph (without a tile fill), a
+finger-following label and anchored actions.
 `useDockDragGesture` handles arming, movement thresholds and cancellation. Keep the live coordinates
 in shared values. Check `sameDockDragMetrics` before publishing changes to the drop target.
 The caller persists confirmed changes.
@@ -1694,18 +1711,19 @@ corner marks and optional guidance. `Verification.Code` reads each digit separat
 `Verification.Steps` presents the supplied progress, with optional descriptions for detailed
 status. The host owns permissions, camera activity, validation and the accepted step history.
 
-Use `Offer` to keep the controls visible while plan details scroll. `Tabs variant="capsule"`
+Use `Offer` to keep the controls visible while plan details scroll. `Tabs variant="segmented"`
 presents a choice with equal-width targets. `Offer.Consent` gives the checkbox its own
 accessible label and hit area. Only the checkbox toggles consent. Keep linked terms in the
 adjacent text so opening a document leaves the decision unchanged.
-`Order` owns the receipt, confirmation status and back affordance. A new quote, consent,
-payment capability, store activity, legal links and all amounts remain host decisions.
+`Order` owns the checkout `Sheet`, receipt, loading state, confirmation status and policy link. A
+new quote, consent, payment capability, store activity, legal links and all amounts remain host
+decisions.
 
 `Usage` shares the account mark and remaining-balance tracks between detail and overview.
 Use `Usage.Comparison` with a number only when a comparison is available. The host owns
 the reference amount. `ProgressTrack` can show an accessible download or a decorative
-comparison next to its text equivalent. `Section variant="card"` groups rows that supply
-their own separators.
+comparison next to its text equivalent. `Section separators={false}` groups rows cleanly when card rows
+need no hairline dividers.
 
 `BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
 for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
@@ -1786,7 +1804,7 @@ the layout for pages that resize the entire form with the keyboard.
 `SheetContent` owns the scrollable body below a sheet header. Use `form` for
 interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `ValueRow` with `variant="detail"` keep selectable values aligned when labels wrap.
-`Chip.Note` offers a short annotation and a truncating row treatment. Use
+`Badge` (`truncate`) offers a short annotation and a truncating row treatment. Use
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
 

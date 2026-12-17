@@ -28,7 +28,9 @@ verification infrastructure:
 
 1. **Deterministic drift check:** Run `pnpm verify:features` (`pnpm verify:device check-map`). PR CI
    enforces that every page has the required sections, is indexed here, and references existing
-   `testID` literals and Maestro flow files.
+   `testID` values and Maestro flows. Use `tap testID:…` or `fill testID:…` to check a press handler
+   or editable input, including direct child IDs such as `${testID}-input`. Device runs establish
+   visibility and enabled state.
 2. **Update alongside UI changes:** When adding a user-facing screen, renaming a `testID`, or adding
    a Maestro flow, update the owning feature page in the same PR.
 3. **Never hide a product regression:** During routine map maintenance, fix only stale selectors,

@@ -52,6 +52,7 @@ function Filters<T extends string>({
     <ScrollView
       accessibilityLabel={accessibilityLabel}
       horizontal
+      keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
     >
       <Inline gap="tight">
@@ -101,7 +102,11 @@ function Entry({
           {active === undefined ? (
             row
           ) : (
-            <View className={active ? 'bg-secondary-active -mx-2 rounded-2xl px-2' : undefined}>
+            <View
+              className={
+                active ? 'bg-secondary-active -mx-2 rounded-2xl border-continuous px-2' : undefined
+              }
+            >
               {row}
             </View>
           )}

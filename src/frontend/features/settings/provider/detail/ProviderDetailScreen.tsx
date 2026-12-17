@@ -109,14 +109,7 @@ function ProviderDetailSettings({
   const [lastHandledAuthErrorKey, setLastHandledAuthErrorKey] = useState<string | null>(null);
 
   const configuration = useProviderDetailConfiguration({ presetId, providerId });
-  const {
-    ensurePresetImported,
-    isConfigured,
-    isLoadError,
-    isVirtualPreset,
-    provider,
-    providerQuery,
-  } = configuration;
+  const { ensurePresetImported, isConfigured, isError, isVirtualPreset, provider } = configuration;
   const connectionKey = configuration.value?.connectionKey;
   const [lastConnectionKey, setLastConnectionKey] = useState(connectionKey);
   if (lastConnectionKey !== connectionKey) {
@@ -306,7 +299,7 @@ function ProviderDetailSettings({
     ],
   );
 
-  if (isLoadError && !isSyncMode) {
+  if (isError && !isSyncMode) {
     return (
       <>
         <RouteHeader
@@ -318,7 +311,7 @@ function ProviderDetailSettings({
             description={t('settings.provider.detail.loadFailedDescription')}
             primaryAction={{
               children: t('common.retry'),
-              onPress: () => void providerQuery.refetch(),
+              onPress: configuration.retry,
             }}
             title={t('settings.provider.detail.loadFailed')}
           />
@@ -357,6 +350,7 @@ function ProviderDetailSettings({
           deliberate mode change, so it still unmounts the field. */}
       {management.isSelecting ? null : (
         <InlineSearch
+          hideNavigationBar={!isSyncMode}
           onChangeText={setModelSearchText}
           placeholder={t('modelPicker.searchPlaceholder')}
           value={modelSearchText}

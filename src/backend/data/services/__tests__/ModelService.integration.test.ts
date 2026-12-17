@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { createModelHandlers } from '@/backend/data/api/handlers/models';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { agentTable, userProviderTable } from '@/backend/data/db/schemas';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import {
@@ -606,5 +607,34 @@ describe('ModelService limit provenance', () => {
       contextWindow: 'unknown',
       maxOutputTokens: 'unknown',
     });
+  });
+
+  test('publishes /models and /agents changes when a model is renamed or deleted', async () => {
+    await models.createDtos([
+      {
+        providerId: 'openrouter',
+        modelId: 'custom-model',
+        name: 'Old Name',
+      },
+    ]);
+
+    const published: (readonly string[])[] = [];
+    const unsubscribe = subscribeDataApiChanges((paths) => {
+      published.push(paths);
+    });
+    try {
+      await models.update('openrouter', 'custom-model', { maxOutputTokens: 4096 });
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model']]);
+
+      published.length = 0;
+      await models.update('openrouter', 'custom-model', { name: 'New Name' });
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
+
+      published.length = 0;
+      await models.deleteByKey('openrouter', 'custom-model');
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
+    } finally {
+      unsubscribe();
+    }
   });
 });

@@ -10,7 +10,7 @@ persisting the chosen model per conversation.
   `testID:composer-reply-models-clear`).
 - Drawer root: `testID:model-picker`.
 - Key controls inside the drawer:
-  - Search input: `testID:model-picker-search`
+  - `fill testID:model-picker-search`
   - Capability filter menu: `testID:model-picker-filter`
   - Multi-select toggle: `testID:model-picker-multi-select`
   - Model list: `testID:model-picker-list`

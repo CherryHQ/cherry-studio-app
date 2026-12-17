@@ -3451,7 +3451,56 @@ describe('durable capability boundary', () => {
     },
   );
 
-  test('native child calls retain approval, structured results and parent artifacts', async () => {
+  test('the export example finishes once and stops on an unexpected part number', async () => {
+    const writer = capability({
+      ref: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      inputSchema: { type: 'object', properties: { part: { type: 'integer' } } },
+    });
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: [writer, scriptCapability()],
+    });
+    const example = prompt
+      .split('`')
+      .find((block) => block.includes('tools.write_file(') && block.includes('nextPart'));
+    expect(example).toBeDefined();
+    const sandbox = createTestSandbox();
+    try {
+      for (const nextPart of [2, 3]) {
+        const calls: unknown[] = [];
+        const staged = { status: 'staged', nextPart };
+        const saved = { status: 'created', fileEntryId: 'saved' };
+        const run = sandbox.start(`const filename="x.csv", chunks=["a\\n","b\\n"]; ${example}`, {
+          tools: [{ name: writer.providerName }],
+          startedAt: 100,
+          seed: 1,
+          onCall({ id, args }) {
+            calls.push(args);
+            const value = id === 1 ? staged : saved;
+            queueMicrotask(() =>
+              run.deliver(id, 100, id, { ok: true, value: { value, artifacts: [] } }),
+            );
+          },
+        });
+        expect(await run.result).toMatchObject({
+          ok: true,
+          value: nextPart === 2 ? saved : staged,
+        });
+        expect(calls).toEqual([
+          { filename: 'x.csv', content: 'a\n', part: 1, mode: 'part' },
+          ...(nextPart === 2
+            ? [{ filename: 'x.csv', content: 'b\n', part: 2, mode: 'finish' }]
+            : []),
+        ]);
+      }
+    } finally {
+      await sandbox.close();
+    }
+  });
+
+  test.each([false, true])('returns child file receipts on script error=%s', async (isError) => {
     const artifact: RuntimeArtifact = {
       ref: { kind: 'managed-file', fileEntryId: '00000000-0000-7000-8000-000000000001' },
       name: 'note.txt',
@@ -3480,7 +3529,11 @@ describe('durable capability boundary', () => {
               value: { created: true },
               artifacts: [artifact],
             });
-            return { output: [{ type: 'text', text: 'File created.' }], details: { calls: [] } };
+            return {
+              output: [{ type: 'text', text: 'File created.' }],
+              details: { calls: [] },
+              isError,
+            };
           },
         }),
       ],
@@ -3490,7 +3543,9 @@ describe('durable capability boundary', () => {
       approve,
       codemode: parent,
       tools: [
-        capability({ execute: async () => ({ value: { created: true }, artifacts: [artifact] }) }),
+        capability({
+          execute: async () => ({ value: { created: true }, artifacts: [artifact] }),
+        }),
         scriptCapability(),
       ],
     });
@@ -3511,7 +3566,11 @@ describe('durable capability boundary', () => {
       expect(messages.at(-1)).toMatchObject({
         role: 'toolResult',
         toolName: 'codemode',
-        isError: false,
+        isError,
+        content: [
+          { type: 'text', text: JSON.stringify({ artifacts: [artifact] }) },
+          { type: 'text', text: 'File created.' },
+        ],
         details: {
           providerName: 'codemode',
           ref: { capabilityId: 'run_js' },

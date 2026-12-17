@@ -376,6 +376,25 @@ describe('deviceVerify CLI helpers', () => {
         '<View testID={`more-module-card-${id}`} />',
       ].join('\n'),
     );
+    fs.writeFileSync(
+      path.join(source, 'Editor.tsx'),
+      [
+        'export function Editor({ testID }) { return <>',
+        '  <Input onChangeText={edit} testID={`${testID}-input`} />',
+        '  <Button onPress={save} testID={`${testID}-save`} />',
+        '</>; }',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(source, 'Page.tsx'),
+      [
+        '<><Section.Item testID="open" onPress={show} />',
+        '  <Section.Item testID="display" onPress={undefined} />',
+        '  <SearchRow testID="query" onChangeText={setQuery} />',
+        '  <SearchRow testID="readonly" onChangeText={undefined} />',
+        '  <Editor testID="url" /><Other testID="name" /></>',
+      ].join('\n'),
+    );
     fs.writeFileSync(path.join(docs, 'README.md'), '[Controls](./controls.md)');
     fs.writeFileSync(
       path.join(docs, 'controls.md'),
@@ -384,6 +403,10 @@ describe('deviceVerify CLI helpers', () => {
         '`testID:theme-preview-dark` `testID:theme-preview-section-item`',
         '`testID:wide-rail-tab-chat` `testID:more-module-card-files`',
         '`testID:wide-rail-tab-unknown` `testID:more-module-card-chat`',
+        '`tap testID:open` `fill testID:url-input` `tap testID:url-save`',
+        '`fill testID:query` `fill testID:readonly`',
+        '`fill testID:open` `fill testID:url-save` `tap testID:url-input` `tap testID:display`',
+        '`fill testID:name-input` `tap testID:url-missing`',
         '## Verification Driver',
         '## Observable Acceptance',
         '## Known Pitfalls',
@@ -398,6 +421,13 @@ describe('deviceVerify CLI helpers', () => {
     expect(issues).toMatchObject([
       { kind: 'missing-testid', detail: expect.stringContaining('wide-rail-tab-unknown') },
       { kind: 'missing-testid', detail: expect.stringContaining('more-module-card-chat') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('readonly') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('open') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('url-save') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('url-input') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('display') },
+      { kind: 'missing-testid', detail: expect.stringContaining('name-input') },
+      { kind: 'missing-testid', detail: expect.stringContaining('url-missing') },
       { kind: 'missing-maestro-testid', detail: expect.stringContaining('theme-preview-dakr') },
     ]);
   });

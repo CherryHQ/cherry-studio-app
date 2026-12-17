@@ -47,7 +47,10 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Value: 'Value',
     ValueText: 'ValueText',
   }),
-  Chip: { Tag: 'Tag', Label: 'Label' },
+  Badge: ({ label }: { label: string }) => {
+    const { createElement } = jest.requireActual<typeof import('react')>('react');
+    return createElement('Label', null, label);
+  },
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({
   ContentStack: 'Stack',
@@ -886,7 +889,7 @@ usage = Query("usage", {limit: 3}, {totals: []})`;
   const { root } = await interactive(source);
   expect(root.findByType('Result').props.children).toBe(30);
   expect(root.findAllByType('Body').map((node) => node.props.children)).toEqual(['Summary', 10]);
-  expect(root.findByType('Label').props.children).toBe(30);
+  expect(root.findByType('Label').props.children).toBe('30');
 });
 
 test('resolves constant declaration references passed to inputs and container children', async () => {
