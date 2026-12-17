@@ -126,23 +126,17 @@ describe('subscription page_config schema', () => {
       color: { light: '#ffffff', dark: '#000000' },
       overlay_opacity: 0.6,
     },
-    header: {
-      title: { 'zh-CN': '会员中心', en: 'Membership' },
-    },
-    hero: {
+    hero_image: {
       image_url: 'https://cdn.example.com/hero.png',
-      image_aspect_ratio: 1.78,
-      badge: { 'zh-CN': '限时优惠', en: 'Limited' },
-      title: { 'zh-CN': '超级会员', en: 'All-Access' },
-      subtitle: 'Unlock cloud models',
+      aspect_ratio: 1.78,
     },
-    sections: [
+    blocks: [
       {
-        id: 'sec-1',
+        id: 'blk-1',
         type: 'highlights',
-        items: [{ icon: 'sparkles', text: { 'zh-CN': '无限畅聊', en: 'Flagship models' } }],
+        items: [{ icon: 'sparkles', text: { 'zh-CN': '超强性价比', en: 'Flagship models' } }],
       },
-      { id: 'sec-2', type: 'allowances', visible: true },
+      { id: 'blk-2', type: 'note', text: 'Campaign note' },
     ],
     cta: {
       label_template: { 'zh-CN': '订阅 {{price}}', en: 'Subscribe {{price}}' },
@@ -153,7 +147,9 @@ describe('subscription page_config schema', () => {
     },
   };
 
-  test('parses valid page_config on CloudPlansSchema and CloudPublicPlansSchema', () => {
+  test('parses minimal { version: 1 } and valid page_config on plan schemas', () => {
+    expect(CloudSubscriptionPageConfigSchema.parse({ version: 1 })).toEqual({ version: 1 });
+
     const privatePlans = CloudPlansSchema.parse({
       measured_at: '2026-12-12T00:00:00Z',
       available_plans: [],
@@ -168,7 +164,7 @@ describe('subscription page_config schema', () => {
 
     expect(privatePlans.page_config?.version).toBe(1);
     expect(publicPlans.page_config?.version).toBe(1);
-    expect(publicPlans.page_config?.sections).toHaveLength(2);
+    expect(publicPlans.page_config?.blocks).toHaveLength(2);
   });
 
   test('rejects unknown version, non-https image_url, and invalid hex colors', () => {
@@ -189,22 +185,22 @@ describe('subscription page_config schema', () => {
     ).toBe(false);
   });
 
-  test('ignores malformed page_config on plan envelopes and drops malformed sections safely', () => {
+  test('drops malformed blocks cleanly and ignores malformed page_config on plan envelopes', () => {
     const parsedConfig = CloudSubscriptionPageConfigSchema.parse({
       version: 1,
-      sections: [
+      blocks: [
         { id: 'bad-media', type: 'media', image_url: 'javascript:alert(1)' },
         { id: 'unknown-type', type: 'custom_html', html: '<script />' },
         { id: 'good-note', type: 'note', text: 'Valid note' },
       ],
     });
-    expect(parsedConfig.sections).toEqual([{ id: 'good-note', type: 'note', text: 'Valid note' }]);
+    expect(parsedConfig.blocks).toEqual([{ id: 'good-note', type: 'note', text: 'Valid note' }]);
 
     const parsedPlan = CloudPlansSchema.parse({
       measured_at: '2026-12-12T00:00:00Z',
       available_plans: [],
       entitlements: [],
-      page_config: { version: 99, sections: [] },
+      page_config: { version: 99 },
     });
     expect(parsedPlan.page_config).toBeUndefined();
   });

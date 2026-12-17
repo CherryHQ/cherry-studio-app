@@ -9,7 +9,7 @@ import type {
   CloudSubscriptionPageConfig,
 } from '@/shared/contracts/cloud';
 
-export type ResolvedSubscriptionPageSection =
+export type ResolvedSubscriptionPageBlock =
   | Readonly<{
       id: string;
       type: 'media';
@@ -24,11 +24,6 @@ export type ResolvedSubscriptionPageSection =
     }>
   | Readonly<{
       id: string;
-      type: 'allowances';
-      visible: boolean;
-    }>
-  | Readonly<{
-      id: string;
       type: 'note';
       text: string;
     }>;
@@ -39,20 +34,16 @@ export type ResolvedSubscriptionPageCta = Readonly<{
   shape: 'pill' | 'rounded';
   backgroundColor?: OfferDualColor;
   textColor?: OfferDualColor;
-  hint?: string;
 }>;
 
 export type ResolvedSubscriptionPageView = Readonly<{
   background?: OfferBackground;
-  headerTitle?: string;
-  hero?: Readonly<{
-    imageUrl?: string;
-    imageAspectRatio?: number;
-    badge?: string;
-    title?: string;
-    subtitle?: string;
+  heroImage?: Readonly<{
+    imageUrl: string;
+    aspectRatio?: number;
   }>;
-  sections: readonly ResolvedSubscriptionPageSection[];
+  blocks: readonly ResolvedSubscriptionPageBlock[];
+  hasCustomHighlights: boolean;
   cta?: ResolvedSubscriptionPageCta;
 }>;
 
@@ -102,18 +93,11 @@ function mapHighlights(
 
 export function resolveSubscriptionPageView({
   config,
-  planId,
   language,
 }: {
   config: CloudSubscriptionPageConfig;
-  planId?: string;
   language: string;
 }): ResolvedSubscriptionPageView {
-  const override = planId ? config.plan_overrides?.[planId] : undefined;
-  const overrideHighlights = override?.highlights
-    ? mapHighlights(override.highlights, language)
-    : undefined;
-
   const background =
     config.background &&
     (config.background.image_url ||
@@ -128,79 +112,57 @@ export function resolveSubscriptionPageView({
         }
       : undefined;
 
-  const headerTitle = resolveLocalizedPageText(config.header?.title, language);
+  const heroImage = config.hero_image
+    ? {
+        imageUrl: config.hero_image.image_url,
+        ...(config.hero_image.aspect_ratio !== undefined
+          ? { aspectRatio: config.hero_image.aspect_ratio }
+          : {}),
+      }
+    : undefined;
 
-  const heroImageUrl = override?.hero_image_url ?? config.hero?.image_url;
-  const heroAspectRatio = config.hero?.image_aspect_ratio;
-  const heroBadge = resolveLocalizedPageText(override?.badge ?? config.hero?.badge, language);
-  const heroTitle = resolveLocalizedPageText(override?.title ?? config.hero?.title, language);
-  const heroSubtitle = resolveLocalizedPageText(
-    override?.subtitle ?? config.hero?.subtitle,
-    language,
-  );
-  const hero =
-    heroImageUrl || heroAspectRatio !== undefined || heroBadge || heroTitle || heroSubtitle
-      ? {
-          ...(heroImageUrl ? { imageUrl: heroImageUrl } : {}),
-          ...(heroAspectRatio !== undefined ? { imageAspectRatio: heroAspectRatio } : {}),
-          ...(heroBadge ? { badge: heroBadge } : {}),
-          ...(heroTitle ? { title: heroTitle } : {}),
-          ...(heroSubtitle ? { subtitle: heroSubtitle } : {}),
-        }
-      : undefined;
-
-  const sections: ResolvedSubscriptionPageSection[] = config.sections.flatMap((section) => {
-    switch (section.type) {
+  const blocks: ResolvedSubscriptionPageBlock[] = (config.blocks ?? []).flatMap((block) => {
+    switch (block.type) {
       case 'media': {
-        const caption = resolveLocalizedPageText(section.caption, language);
+        const caption = resolveLocalizedPageText(block.caption, language);
         return [
           {
-            id: section.id,
+            id: block.id,
             type: 'media',
-            imageUrl: section.image_url,
-            ...(section.aspect_ratio !== undefined ? { aspectRatio: section.aspect_ratio } : {}),
+            imageUrl: block.image_url,
+            ...(block.aspect_ratio !== undefined ? { aspectRatio: block.aspect_ratio } : {}),
             ...(caption ? { caption } : {}),
           },
         ];
       }
       case 'highlights': {
-        const items =
-          overrideHighlights && overrideHighlights.length > 0
-            ? overrideHighlights
-            : mapHighlights(section.items, language);
-        return items.length > 0 ? [{ id: section.id, type: 'highlights', items }] : [];
+        const items = mapHighlights(block.items, language);
+        return items.length > 0 ? [{ id: block.id, type: 'highlights', items }] : [];
       }
-      case 'allowances':
-        return [{ id: section.id, type: 'allowances', visible: section.visible }];
       case 'note': {
-        const text = resolveLocalizedPageText(section.text, language);
-        return text ? [{ id: section.id, type: 'note', text }] : [];
+        const text = resolveLocalizedPageText(block.text, language);
+        return text ? [{ id: block.id, type: 'note', text }] : [];
       }
     }
   });
 
-  const labelTemplate = resolveLocalizedPageText(
-    override?.cta_label_template ?? config.cta?.label_template,
-    language,
-  );
-  const hint = resolveLocalizedPageText(config.cta?.hint, language);
-  const cta =
-    config.cta || labelTemplate
-      ? {
-          ...(labelTemplate ? { labelTemplate } : {}),
-          variant: config.cta?.variant ?? 'default',
-          shape: config.cta?.shape ?? 'pill',
-          ...(config.cta?.background_color ? { backgroundColor: config.cta.background_color } : {}),
-          ...(config.cta?.text_color ? { textColor: config.cta.text_color } : {}),
-          ...(hint ? { hint } : {}),
-        }
-      : undefined;
+  const hasCustomHighlights = blocks.some((block) => block.type === 'highlights');
+  const labelTemplate = resolveLocalizedPageText(config.cta?.label_template, language);
+  const cta = config.cta
+    ? {
+        ...(labelTemplate ? { labelTemplate } : {}),
+        variant: config.cta.variant ?? 'default',
+        shape: config.cta.shape ?? 'pill',
+        ...(config.cta.background_color ? { backgroundColor: config.cta.background_color } : {}),
+        ...(config.cta.text_color ? { textColor: config.cta.text_color } : {}),
+      }
+    : undefined;
 
   return {
     ...(background ? { background } : {}),
-    ...(headerTitle ? { headerTitle } : {}),
-    ...(hero ? { hero } : {}),
-    sections,
+    ...(heroImage ? { heroImage } : {}),
+    blocks,
+    hasCustomHighlights,
     ...(cta ? { cta } : {}),
   };
 }

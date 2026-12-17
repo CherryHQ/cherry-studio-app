@@ -136,15 +136,15 @@ export function SubscriptionSheet({
     !checkout && summary.pageConfig
       ? resolveSubscriptionPageView({
           config: summary.pageConfig,
-          planId: actionPlan?.id,
           language,
         })
       : undefined;
+  const showNativeHighlights = !pageView?.hasCustomHighlights && highlights.length > 0;
 
   return (
     <Offer
       background={pageView?.background}
-      title={pageView?.headerTitle ?? t('cloud.subscription')}
+      title={t('cloud.subscription')}
       close={{ label: t('common.close'), onPress: onClose, testID: 'subscription-page-close' }}
       footer={
         checkout ? (
@@ -185,16 +185,16 @@ export function SubscriptionSheet({
             />
           ) : null}
 
-          {pageView?.hero?.imageUrl ? (
+          {pageView?.heroImage ? (
             <Offer.Media
-              aspectRatio={pageView.hero.imageAspectRatio}
-              imageUrl={pageView.hero.imageUrl}
+              aspectRatio={pageView.heroImage.aspectRatio}
+              imageUrl={pageView.heroImage.imageUrl}
             />
           ) : null}
 
           <Offer.Title
-            title={pageView?.hero?.title ?? planTitle}
-            badge={pageView?.hero?.badge ?? badge}
+            title={planTitle}
+            badge={badge}
             price={resolvedPriceLabel}
             activeLabel={
               isSubscribed
@@ -203,44 +203,29 @@ export function SubscriptionSheet({
                   : t('cloud.sheet.activeStatus')
                 : undefined
             }
-            subtitle={contextualSubtitle ?? pageView?.hero?.subtitle}
+            subtitle={contextualSubtitle}
             description={storeDescription}
           />
-          {pageView ? (
-            pageView.sections.length > 0 ? (
-              <ContentStack gap="page">
-                {pageView.sections.map((section) => {
-                  switch (section.type) {
-                    case 'media':
-                      return (
-                        <Offer.Media
-                          aspectRatio={section.aspectRatio}
-                          caption={section.caption}
-                          imageUrl={section.imageUrl}
-                          key={section.id}
-                        />
-                      );
-                    case 'highlights':
-                      return <Offer.Highlights items={section.items} key={section.id} />;
-                    case 'allowances':
-                      return section.visible && hasAllowance ? (
-                        <ContentStack gap="panel" key={section.id}>
-                          <PlanAllowanceList groups={summary.planAllowanceGroups} />
-                          <PlanAllowanceNotes
-                            groups={summary.planAllowanceGroups}
-                            quotaDetailsUrl={quotaDetailsUrl}
-                          />
-                        </ContentStack>
-                      ) : null;
-                    case 'note':
-                      return <Offer.Note key={section.id}>{section.text}</Offer.Note>;
-                  }
-                })}
-              </ContentStack>
-            ) : null
-          ) : highlights.length > 0 || hasAllowance ? (
+          {showNativeHighlights || (pageView?.blocks.length ?? 0) > 0 || hasAllowance ? (
             <ContentStack gap="page">
-              {highlights.length > 0 ? <Offer.Highlights items={highlights} /> : null}
+              {showNativeHighlights ? <Offer.Highlights items={highlights} /> : null}
+              {pageView?.blocks.map((block) => {
+                switch (block.type) {
+                  case 'media':
+                    return (
+                      <Offer.Media
+                        aspectRatio={block.aspectRatio}
+                        caption={block.caption}
+                        imageUrl={block.imageUrl}
+                        key={block.id}
+                      />
+                    );
+                  case 'highlights':
+                    return <Offer.Highlights items={block.items} key={block.id} />;
+                  case 'note':
+                    return <Offer.Note key={block.id}>{block.text}</Offer.Note>;
+                }
+              })}
               {hasAllowance ? (
                 <ContentStack gap="panel">
                   <PlanAllowanceList groups={summary.planAllowanceGroups} />
@@ -468,7 +453,6 @@ function SubscriptionSheetFooter({
   );
   const ctaShape = !isSubscribed && pageCta ? pageCta.shape : 'pill';
   const ctaVariant = !isSubscribed && pageCta ? pageCta.variant : 'default';
-  const ctaHint = !isSubscribed ? pageCta?.hint : undefined;
   const footnote =
     actionProps?.legalFootnote ?? (isSubscribed ? t('cloud.sheet.manageFootnote') : undefined);
   const onRestore = !isSubscribed ? actionProps?.onRestore : undefined;
@@ -516,7 +500,6 @@ function SubscriptionSheetFooter({
           </Button>
         )
       ) : null}
-      {ctaHint ? <Typography.Caption align="center">{ctaHint}</Typography.Caption> : null}
       {actionProps?.unavailableNotice ? (
         <Typography.Caption accessibilityLiveRegion="polite" align="center">
           {actionProps.unavailableNotice}

@@ -123,7 +123,7 @@ const CloudSubscriptionHighlightItemSchema = z.object({
   text: CloudSubscriptionLocalizedTextSchema,
 });
 
-export const CloudSubscriptionPageSectionSchema = z.discriminatedUnion('type', [
+export const CloudSubscriptionPageBlockSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().trim().min(1).max(64),
     type: z.literal('media'),
@@ -138,24 +138,10 @@ export const CloudSubscriptionPageSectionSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     id: z.string().trim().min(1).max(64),
-    type: z.literal('allowances'),
-    visible: z.boolean(),
-  }),
-  z.object({
-    id: z.string().trim().min(1).max(64),
     type: z.literal('note'),
     text: CloudSubscriptionLocalizedTextSchema,
   }),
 ]);
-
-const CloudSubscriptionPlanOverrideSchema = z.object({
-  badge: CloudSubscriptionLocalizedTextSchema.optional(),
-  title: CloudSubscriptionLocalizedTextSchema.optional(),
-  subtitle: CloudSubscriptionLocalizedTextSchema.optional(),
-  hero_image_url: HttpsUrlSchema.optional(),
-  cta_label_template: CloudSubscriptionLocalizedTextSchema.optional(),
-  highlights: z.array(CloudSubscriptionHighlightItemSchema).min(1).max(8).optional(),
-});
 
 export const CloudSubscriptionPageConfigSchema = z.object({
   version: z.literal(1),
@@ -166,29 +152,22 @@ export const CloudSubscriptionPageConfigSchema = z.object({
       overlay_opacity: z.number().min(0).max(0.85).optional(),
     })
     .optional(),
-  header: z
+  hero_image: z
     .object({
-      title: CloudSubscriptionLocalizedTextSchema.optional(),
+      image_url: HttpsUrlSchema,
+      aspect_ratio: z.number().min(0.4).max(4).optional(),
     })
     .optional(),
-  hero: z
-    .object({
-      image_url: HttpsUrlSchema.optional(),
-      image_aspect_ratio: z.number().min(0.4).max(4).optional(),
-      badge: CloudSubscriptionLocalizedTextSchema.optional(),
-      title: CloudSubscriptionLocalizedTextSchema.optional(),
-      subtitle: CloudSubscriptionLocalizedTextSchema.optional(),
-    })
-    .optional(),
-  sections: z
+  blocks: z
     .array(z.unknown())
     .max(12)
     .transform((entries) =>
       entries.flatMap((entry) => {
-        const parsed = CloudSubscriptionPageSectionSchema.safeParse(entry);
+        const parsed = CloudSubscriptionPageBlockSchema.safeParse(entry);
         return parsed.success ? [parsed.data] : [];
       }),
-    ),
+    )
+    .optional(),
   cta: z
     .object({
       label_template: CloudSubscriptionLocalizedTextSchema.optional(),
@@ -196,16 +175,14 @@ export const CloudSubscriptionPageConfigSchema = z.object({
       shape: z.enum(['pill', 'rounded']).optional(),
       background_color: CloudSubscriptionDualColorSchema.optional(),
       text_color: CloudSubscriptionDualColorSchema.optional(),
-      hint: CloudSubscriptionLocalizedTextSchema.optional(),
     })
     .optional(),
-  plan_overrides: z.record(z.string().min(1), CloudSubscriptionPlanOverrideSchema).optional(),
 });
 
 export type CloudSubscriptionDualColor = z.infer<typeof CloudSubscriptionDualColorSchema>;
 export type CloudSubscriptionLocalizedText = z.infer<typeof CloudSubscriptionLocalizedTextSchema>;
 export type CloudSubscriptionHighlightIcon = z.infer<typeof CloudSubscriptionHighlightIconSchema>;
-export type CloudSubscriptionPageSection = z.infer<typeof CloudSubscriptionPageSectionSchema>;
+export type CloudSubscriptionPageBlock = z.infer<typeof CloudSubscriptionPageBlockSchema>;
 export type CloudSubscriptionPageConfig = z.infer<typeof CloudSubscriptionPageConfigSchema>;
 
 export const CloudPlanMonthlyAllowanceSchema = z.object({

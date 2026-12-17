@@ -2659,21 +2659,18 @@ test('opens the global subscription service agreement when resolved to the globa
   );
 });
 
-test('renders server-driven page_config with live store price while preserving consent and restore', () => {
+test('renders server-driven page_config visuals with live store price while keeping native title, allowances, consent, and restore', () => {
   const onRestore = jest.fn();
   const root = renderSheet({
     summary: {
       ...freeSummary,
       pageConfig: {
         version: 1,
-        header: { title: 'Custom Cloud Membership' },
-        hero: {
+        hero_image: {
           image_url: 'https://cdn.example.com/hero.png',
-          badge: 'Campaign',
-          title: 'Cherry All-Access',
-          subtitle: 'Configured from backend studio',
+          aspect_ratio: 1.78,
         },
-        sections: [
+        blocks: [
           {
             id: 'hl-1',
             type: 'highlights',
@@ -2685,7 +2682,6 @@ test('renders server-driven page_config with live store price while preserving c
           label_template: 'Unlock now · {{price}}',
           variant: 'default',
           shape: 'pill',
-          hint: 'Cancel anytime in store settings',
         },
       },
     },
@@ -2700,13 +2696,11 @@ test('renders server-driven page_config with live store price while preserving c
   const texts = allTextStrings(root);
   expect(texts).toEqual(
     expect.arrayContaining([
-      'Custom Cloud Membership',
-      'Cherry All-Access',
-      'Campaign',
-      'Configured from backend studio',
+      en['cloud.subscription'],
+      'Cherry Plus',
       'Priority reasoning access',
       'Custom configured note',
-      'Cancel anytime in store settings',
+      'Model Alpha',
     ]),
   );
 
