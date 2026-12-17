@@ -101,6 +101,7 @@ module.exports = {
   // only matches `.[jt]sx?$`, so `.mjs` needs its own babel-jest entry.
   transform: {
     '\\.mjs$': 'babel-jest',
+    '[/\\\\]packages[/\\\\]mobile-skills[/\\\\]skills[/\\\\].+\\.(md|txt)$': 'babel-jest',
   },
   transformIgnorePatterns: [
     // `fractional-indexing`, `remend`, `standard-navigation`, and `uuid` are ESM-only, so

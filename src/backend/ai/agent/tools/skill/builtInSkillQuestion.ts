@@ -1,9 +1,10 @@
-import type { AgentUserQuestions } from '@/shared/contracts/agent';
 import {
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_SKILL_TITLES,
   type BuiltInSkillName,
-} from '@/shared/data/types/skill';
+} from '@cherrystudio/mobile-skills';
+
+import type { AgentUserQuestions } from '@/shared/contracts/agent';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 const copy: Record<

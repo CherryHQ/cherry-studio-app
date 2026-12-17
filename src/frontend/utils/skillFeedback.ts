@@ -1,14 +1,12 @@
-import type { TFunction } from 'i18next';
-
-import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import {
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
-  type Skill,
-  type SkillPackageIssue,
-  type SkillSizeDetails,
-} from '@/shared/data/types/skill';
+} from '@cherrystudio/mobile-skills';
+import type { TFunction } from 'i18next';
+
+import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
+import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/types/skill';
 
 function builtInDescription(name: string, t: TFunction) {
   if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');

@@ -267,6 +267,9 @@ importers:
       '@cherrystudio/mermaid-webview':
         specifier: workspace:*
         version: link:packages/mermaid-webview
+      '@cherrystudio/mobile-skills':
+        specifier: workspace:*
+        version: link:packages/mobile-skills
       '@cherrystudio/provider-registry':
         specifier: 0.10.4
         version: 0.10.4(zod@4.6.6)
@@ -940,6 +943,8 @@ importers:
       vite:
         specifier: 8.4.2
         version: 8.4.2(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.47.1)(tsx@4.22.0)(yaml@2.9.0)
+
+  packages/mobile-skills: {}
 
   packages/ui:
     dependencies:

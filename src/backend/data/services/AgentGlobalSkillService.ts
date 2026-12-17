@@ -1,3 +1,4 @@
+import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 import {
   and,
   asc,
@@ -35,8 +36,6 @@ import {
 import {
   type AgentSkillBinding,
   AgentSkillBindingSchema,
-  BUILT_IN_SKILL_NAMES,
-  type BuiltInSkillName,
   EMPTY_SKILL_PROFILE,
   type Skill,
   type SkillInvocation,

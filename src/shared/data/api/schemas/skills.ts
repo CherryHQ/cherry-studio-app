@@ -1,9 +1,9 @@
+import { BUILT_IN_SKILL_NAMES } from '@cherrystudio/mobile-skills';
 import * as z from 'zod';
 
 import { AgentIdSchema } from '@/shared/data/types/agent';
 import {
   type AgentSkillBinding,
-  BUILT_IN_SKILL_NAMES,
   SkillIdSchema,
   type SkillListItem,
   SkillListItemSchema,

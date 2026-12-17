@@ -33,7 +33,9 @@ An enabled binding makes a Skill available for the model to choose when relevant
 requests its use and supplies its full instructions for that turn; it is not a request to install
 the Skill or open a file viewer.
 
-Cherry Office (`cherry-office`) and Cherry HTML (`cherry-html`) ship in the app. Startup validates
+The [Cherry Mobile Skills package](../../../packages/mobile-skills/README.md) supplies the offline
+[Cherry Office](../../../packages/mobile-skills/skills/cherry-office/SKILL.md) and
+[Cherry HTML](../../../packages/mobile-skills/skills/cherry-html/SKILL.md) directories. Startup validates
 and publishes the bundled packages into the active library offline. It does not bind any Agent.
 App updates keep local installation IDs and Agent choices. The library labels the packages as
 built in and omits update and uninstall. An existing personal installation keeps its own folder

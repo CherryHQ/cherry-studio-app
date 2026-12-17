@@ -1,10 +1,10 @@
+import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILL_TITLES } from '@cherrystudio/mobile-skills';
+import { getBuiltInSkillFiles } from '@cherrystudio/mobile-skills/files';
+
 import { validateSkillPackage } from '@/backend/services/skill';
-import { cherryHtmlFiles } from '@/backend/services/skill/cherryHtml';
-import { cherryOfficeFiles } from '@/backend/services/skill/cherryOffice';
 import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
 import {
-  BUILT_IN_SKILL_NAMES,
-  BUILT_IN_SKILL_TITLES,
+  CHERRY_SKILL_COMPATIBILITY,
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   SKILL_INSTRUCTIONS_MAX_CHARACTERS,
@@ -391,15 +391,13 @@ describe('skill tools', () => {
     });
   });
 
-  it.each([
-    { name: 'cherry-office', bundle: cherryOfficeFiles },
-    { name: 'cherry-html', bundle: cherryHtmlFiles },
-  ])(
-    'returns each $name resource in full with the default read window',
-    async ({ name, bundle }) => {
-      const files = bundle();
+  it.each(BUILT_IN_SKILL_NAMES)(
+    'returns each %s resource in full with the default read window',
+    async (name) => {
+      const files = getBuiltInSkillFiles(name);
       const result = await validateSkillPackage(files, { expectedName: name });
       if (!result.ok) throw new Error(JSON.stringify(result.issues));
+      expect(result.package.compatibility).toBe(CHERRY_SKILL_COMPATIBILITY);
       const { instructions, manifest } = result.package;
       const paths = manifest.map(({ path }) => path);
       expect(paths).toContain('LICENSE.txt');
