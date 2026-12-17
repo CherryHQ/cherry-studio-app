@@ -4,13 +4,18 @@ import { useResolveClassNames } from 'uniwind';
 
 import { drawerMetrics } from '../../layout/drawer-metrics';
 import { layoutSpacing } from '../../layout/spacing';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 
 const { dockHeight, headerRowHeight } = drawerMetrics;
 const variants = {
   row: { className: '' },
   branch: { className: 'min-h-11 w-11 items-center justify-center' },
   group: {
-    className: 'min-h-12 w-11 items-center justify-center rounded-xl',
+    className: cn(
+      'min-h-12 w-11 items-center justify-center',
+      pressSurface.list.itemRadiusClassName,
+    ),
     pressed: 'bg-sidebar-accent',
   },
   selection: { className: 'min-h-11 max-w-[60%] justify-center' },

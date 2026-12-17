@@ -103,10 +103,20 @@ function Controls({ children }: { children: ReactNode }) {
   );
 }
 
-function Slice({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+function Slice({
+  first,
+  last,
+  overlay = false,
+  children,
+}: {
+  first: boolean;
+  last: boolean;
+  overlay?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <SectionSlice first={first} last={last}>
-      {!first ? <SectionSeparator /> : null}
+    <SectionSlice first={first} last={last} overlay={overlay}>
+      {!first && !overlay ? <SectionSeparator /> : null}
       {children}
     </SectionSlice>
   );

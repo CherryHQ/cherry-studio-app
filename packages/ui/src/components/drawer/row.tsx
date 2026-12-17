@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Inline } from '../../layout/content-stack';
 import { drawerMetrics } from '../../layout/drawer-metrics';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 export const SIDEBAR_LEADING_SIZE = drawerMetrics.leadingSize;
 /** Shared row geometry used by the branch rail as well as ordinary row content. */
 export const SIDEBAR_ROW_INSET = 12;
@@ -34,7 +35,8 @@ export function DrawerRow({
   return (
     <View
       className={cn(
-        'flex-row items-center rounded-xl py-2.5',
+        'flex-row items-center py-2.5',
+        pressSurface.list.itemRadiusClassName,
         pressed !== undefined && 'w-full',
         pressed && 'bg-sidebar-accent',
         disabled && 'opacity-40',

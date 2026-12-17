@@ -243,7 +243,7 @@ function Result({
   const hasDefaultInset = contentInset === 'default';
   const outerRightPadding =
     hasDefaultInset && inset !== undefined
-      ? Math.max(pressSurface.list.insetX, inset - 12)
+      ? Math.max(0, Math.min(inset, Math.max(pressSurface.list.insetX, inset - 12)))
       : undefined;
   const innerRightPadding =
     outerRightPadding !== undefined ? Math.max(0, inset! - outerRightPadding) : inset;

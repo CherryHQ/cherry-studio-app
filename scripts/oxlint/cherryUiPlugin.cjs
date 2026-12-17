@@ -1142,9 +1142,18 @@ module.exports = {
         const activeBgToken = /(?:^|:)active:bg-/;
         const bgToken = /(?:^|:)bg-/;
         const radiusExpr =
-          /^(?:active:)?rounded(?:-(t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-([a-z0-9[\].%-]+))?$/;
+          /^((?:(?:dark|active):)*)rounded(?:-(t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-([a-z0-9[\].%-]+))?$/;
         const zeroRadiusValue = /^(?:none|\[0(?:\.0+)?(?:[a-z%]+)?\])$/;
         const pressSurfaceRadiusProps = new Set(['itemRadiusClassName', 'outerRadiusClassName']);
+        const activePseudoElements = new Set([
+          'Pressable',
+          'TouchableOpacity',
+          'TouchableHighlight',
+          'TouchableWithoutFeedback',
+          'TouchableNativeFeedback',
+          'Text',
+          'TextInput',
+        ]);
         const cornerGroups = {
           all: ['tl', 'tr', 'bl', 'br'],
           t: ['tl', 'tr'],
@@ -1163,101 +1172,99 @@ module.exports = {
           ee: ['br'],
         };
 
-        function evalPressedCond(node) {
+        function elementSupportsActivePseudo(jsxAttrNode) {
+          const opening = jsxAttrNode.parent;
+          if (opening?.type !== 'JSXOpeningElement') return false;
+          const nameNode = opening.name;
+          const name =
+            nameNode?.type === 'JSXIdentifier'
+              ? nameNode.name
+              : nameNode?.type === 'JSXMemberExpression' &&
+                  nameNode.property?.type === 'JSXIdentifier'
+                ? nameNode.property.name
+                : undefined;
+          if (!name) return false;
+          return activePseudoElements.has(name) || name.endsWith('Pressable');
+        }
+
+        function evalCond(node, pressedVal) {
           node = unwrap(node);
-          if (!node) return { value: 'unknown', mentionsPressed: false };
+          if (!node) return 'unknown';
           if (node.type === 'Literal' && typeof node.value === 'boolean') {
-            return { value: node.value ? 'true' : 'false', mentionsPressed: false };
+            return node.value ? 'true' : 'false';
           }
           if (node.type === 'Identifier') {
-            return node.name === 'pressed'
-              ? { value: 'true', mentionsPressed: true }
-              : { value: 'unknown', mentionsPressed: false };
+            return node.name === 'pressed' ? (pressedVal ? 'true' : 'false') : 'unknown';
           }
           if (node.type === 'MemberExpression') {
-            return memberName(node) === 'pressed'
-              ? { value: 'true', mentionsPressed: true }
-              : { value: 'unknown', mentionsPressed: false };
+            return memberName(node) === 'pressed' ? (pressedVal ? 'true' : 'false') : 'unknown';
           }
           if (node.type === 'UnaryExpression' && node.operator === '!') {
-            const inner = evalPressedCond(node.argument);
-            return {
-              value:
-                inner.value === 'true' ? 'false' : inner.value === 'false' ? 'true' : 'unknown',
-              mentionsPressed: inner.mentionsPressed,
-            };
+            const inner = evalCond(node.argument, pressedVal);
+            return inner === 'true' ? 'false' : inner === 'false' ? 'true' : 'unknown';
           }
           if (node.type === 'LogicalExpression') {
-            const left = evalPressedCond(node.left);
-            const right = evalPressedCond(node.right);
-            const mentionsPressed = left.mentionsPressed || right.mentionsPressed;
+            const left = evalCond(node.left, pressedVal);
+            const right = evalCond(node.right, pressedVal);
             if (node.operator === '&&') {
-              if (left.value === 'false' || right.value === 'false') {
-                return { value: 'false', mentionsPressed };
-              }
-              if (left.value === 'true' && right.value === 'true') {
-                return { value: 'true', mentionsPressed };
-              }
-              return { value: 'unknown', mentionsPressed };
+              if (left === 'false' || right === 'false') return 'false';
+              if (left === 'true' && right === 'true') return 'true';
+              return 'unknown';
             }
             if (node.operator === '||') {
-              if (left.value === 'true' || right.value === 'true') {
-                return { value: 'true', mentionsPressed };
-              }
-              if (left.value === 'false' && right.value === 'false') {
-                return { value: 'false', mentionsPressed };
-              }
-              return { value: 'unknown', mentionsPressed };
+              if (left === 'true' || right === 'true') return 'true';
+              if (left === 'false' && right === 'false') return 'false';
+              return 'unknown';
             }
           }
           if (node.type === 'BinaryExpression') {
-            const left = evalPressedCond(node.left);
-            const right = evalPressedCond(node.right);
-            const mentionsPressed = left.mentionsPressed || right.mentionsPressed;
-            if (
-              (node.operator === '===' || node.operator === '==') &&
-              (left.value === 'false' || right.value === 'false') &&
-              mentionsPressed
-            ) {
-              return {
-                value: left.value === 'true' || right.value === 'true' ? 'false' : 'unknown',
-                mentionsPressed,
-              };
+            const left = evalCond(node.left, pressedVal);
+            const right = evalCond(node.right, pressedVal);
+            if (left !== 'unknown' && right !== 'unknown') {
+              const equal = left === right;
+              if (node.operator === '===' || node.operator === '==') {
+                return equal ? 'true' : 'false';
+              }
+              if (node.operator === '!==' || node.operator === '!=') {
+                return equal ? 'false' : 'true';
+              }
             }
-            if (
-              (node.operator === '!==' || node.operator === '!=') &&
-              (left.value === 'true' || right.value === 'true') &&
-              mentionsPressed
-            ) {
-              return {
-                value: left.value === 'true' && right.value === 'true' ? 'false' : 'unknown',
-                mentionsPressed,
-              };
-            }
-            return { value: 'unknown', mentionsPressed };
           }
-          return { value: 'unknown', mentionsPressed: false };
+          return 'unknown';
         }
 
-        function hasFullRoundedCorners(radiusTokens) {
+        function hasFullCornersForTheme(radiusTokens, isDark, allowActiveRadius) {
           const corners = { tl: false, tr: false, bl: false, br: false };
-          const applyToken = (token) => {
+          const tiers = [[], [], [], []];
+          for (const token of radiusTokens) {
             const match = radiusExpr.exec(token);
-            if (!match) return;
-            const side = match[1] ?? 'all';
-            const value = match[2];
-            const isZero = value !== undefined && zeroRadiusValue.test(value);
-            for (const corner of cornerGroups[side]) {
-              corners[corner] = !isZero;
-            }
-          };
-          for (const token of radiusTokens) {
-            if (!token.startsWith('active:')) applyToken(token);
+            if (!match) continue;
+            const prefixes = match[1];
+            const hasDark = prefixes.includes('dark:');
+            const hasActive = prefixes.includes('active:');
+            if (hasDark && !isDark) continue;
+            if (hasActive && !allowActiveRadius) continue;
+            const tier = (hasActive ? 2 : 0) + (hasDark ? 1 : 0);
+            tiers[tier].push(match);
           }
-          for (const token of radiusTokens) {
-            if (token.startsWith('active:')) applyToken(token);
+          for (const bucket of tiers) {
+            for (const match of bucket) {
+              const side = match[2] ?? 'all';
+              const value = match[3];
+              const isZero = value !== undefined && zeroRadiusValue.test(value);
+              for (const corner of cornerGroups[side]) {
+                corners[corner] = !isZero;
+              }
+            }
           }
           return corners.tl && corners.tr && corners.bl && corners.br;
+        }
+
+        function hasFullRoundedCorners(radiusTokens, allowActiveRadius) {
+          return (
+            hasFullCornersForTheme(radiusTokens, false, allowActiveRadius) &&
+            hasFullCornersForTheme(radiusTokens, true, allowActiveRadius)
+          );
         }
 
         function splitTokens(text) {
@@ -1276,16 +1283,65 @@ module.exports = {
           );
         }
 
-        function condKey(node) {
+        function collectConjuncts(node, negated = false) {
           node = unwrap(node);
-          if (!node) return undefined;
-          let negated = false;
-          while (node.type === 'UnaryExpression' && node.operator === '!') {
-            negated = !negated;
-            node = unwrap(node.argument);
-            if (!node) return undefined;
+          if (!node) return [];
+          if (evalCond(node, true) !== 'unknown') return [];
+          if (node.type === 'UnaryExpression' && node.operator === '!') {
+            return collectConjuncts(node.argument, !negated);
           }
-          return { key: sourceCode.getText(node), expected: !negated };
+          if (node.type === 'LogicalExpression') {
+            const leftVal = evalCond(node.left, true);
+            const rightVal = evalCond(node.right, true);
+            if (!negated && node.operator === '&&') {
+              return [
+                ...collectConjuncts(node.left, false),
+                ...collectConjuncts(node.right, false),
+              ];
+            }
+            if (negated && node.operator === '||') {
+              return [...collectConjuncts(node.left, true), ...collectConjuncts(node.right, true)];
+            }
+            if (!negated && node.operator === '||') {
+              if (leftVal === 'false') return collectConjuncts(node.right, false);
+              if (rightVal === 'false') return collectConjuncts(node.left, false);
+            }
+            if (negated && node.operator === '&&') {
+              if (leftVal === 'true') return collectConjuncts(node.right, true);
+              if (rightVal === 'true') return collectConjuncts(node.left, true);
+            }
+          }
+          return [{ key: sourceCode.getText(node), expected: !negated }];
+        }
+
+        function atomsToAssumption(atoms) {
+          if (atoms.length === 0) return undefined;
+          const out = {};
+          for (const { key, expected } of atoms) {
+            if (key in out && out[key] !== expected) return null;
+            out[key] = expected;
+          }
+          return out;
+        }
+
+        function conditionAssumptionSets(node) {
+          const trueAtoms = collectConjuncts(node, false);
+          const falseAtoms = collectConjuncts(node, true);
+          let trueSets;
+          if (falseAtoms.length > 1 && trueAtoms.length <= 1) {
+            trueSets = falseAtoms.map(({ key, expected }) => ({ [key]: !expected }));
+          } else {
+            const merged = atomsToAssumption(trueAtoms);
+            trueSets = merged === null ? [] : [merged];
+          }
+          let falseSets;
+          if (trueAtoms.length > 1 && falseAtoms.length <= 1) {
+            falseSets = trueAtoms.map(({ key, expected }) => ({ [key]: !expected }));
+          } else {
+            const merged = atomsToAssumption(falseAtoms);
+            falseSets = merged === null ? [] : [merged];
+          }
+          return { trueSets, falseSets };
         }
 
         function mergeAssumptions(left, right) {
@@ -1299,18 +1355,54 @@ module.exports = {
           return merged;
         }
 
-        function withAssumption(branches, assumption) {
-          if (!assumption) return branches;
+        function withAssumptionSets(branches, assumptionSets) {
           const out = [];
-          for (const branch of branches) {
-            const merged = mergeAssumptions(branch.assumptions, assumption);
-            if (merged !== null) out.push({ ...branch, assumptions: merged });
+          for (const assumption of assumptionSets) {
+            if (!assumption) {
+              out.push(...branches);
+              continue;
+            }
+            for (const branch of branches) {
+              const merged = mergeAssumptions(branch.assumptions, assumption);
+              if (merged !== null) out.push({ ...branch, assumptions: merged });
+            }
           }
           return out;
         }
 
         function isInert(branches) {
           return branches.every((branch) => branch.radiusTokens.length === 0 && !branch.pressedBg);
+        }
+
+        function isPressSurfaceSpec(node, seen = new Set()) {
+          node = unwrap(node);
+          if (!node) return false;
+          if (node.type === 'MemberExpression') {
+            const obj = unwrap(node.object);
+            if (obj?.type !== 'Identifier') return false;
+            const imported = importedBinding(sourceCode, obj);
+            if (imported) {
+              return (
+                imported.name === 'pressSurface' &&
+                /(?:^|\/)press-surface(?:\.[cm]?[jt]s)?$/.test(imported.source)
+              );
+            }
+            return obj.name === 'pressSurface' && !binding(sourceCode, obj);
+          }
+          if (node.type === 'ConditionalExpression') {
+            return (
+              isPressSurfaceSpec(node.consequent, seen) && isPressSurfaceSpec(node.alternate, seen)
+            );
+          }
+          if (node.type === 'Identifier') {
+            const resolved = localValue(sourceCode, node);
+            if (resolved && resolved !== node && !seen.has(resolved)) {
+              const nextSeen = new Set(seen);
+              nextSeen.add(resolved);
+              return isPressSurfaceSpec(resolved, nextSeen);
+            }
+          }
+          return false;
         }
 
         function dedupeBranches(branches) {
@@ -1388,43 +1480,45 @@ module.exports = {
           }
 
           if (node.type === 'ConditionalExpression') {
-            const cond = evalPressedCond(node.test);
-            if (cond.value === 'true') return evaluate(node.consequent, seen, true);
-            if (cond.value === 'false') return evaluate(node.alternate, seen, true);
-            const consequent = evaluate(
-              node.consequent,
-              seen,
-              cond.mentionsPressed ? true : insidePressed,
-            );
-            const alternate = evaluate(node.alternate, seen, insidePressed);
+            const whenPressed = evalCond(node.test, true);
+            const whenUnpressed = evalCond(node.test, false);
+            const consequentPressed =
+              insidePressed ||
+              whenUnpressed === 'false' ||
+              (whenPressed === 'true' && whenUnpressed !== 'true');
+            const alternatePressed = insidePressed || whenUnpressed === 'true';
+            if (whenPressed === 'true') {
+              return evaluate(node.consequent, seen, consequentPressed);
+            }
+            if (whenPressed === 'false') {
+              return evaluate(node.alternate, seen, alternatePressed);
+            }
+            const consequent = evaluate(node.consequent, seen, consequentPressed);
+            const alternate = evaluate(node.alternate, seen, alternatePressed);
             if (isInert(consequent) && isInert(alternate)) return emptyBranch;
-            const keyInfo = condKey(node.test);
+            const { trueSets, falseSets } = conditionAssumptionSets(node.test);
             return dedupeBranches([
-              ...withAssumption(
-                consequent,
-                keyInfo ? { [keyInfo.key]: keyInfo.expected } : undefined,
-              ),
-              ...withAssumption(
-                alternate,
-                keyInfo ? { [keyInfo.key]: !keyInfo.expected } : undefined,
-              ),
+              ...withAssumptionSets(consequent, trueSets),
+              ...withAssumptionSets(alternate, falseSets),
             ]);
           }
 
           if (node.type === 'LogicalExpression') {
             if (node.operator === '&&') {
-              const cond = evalPressedCond(node.left);
-              if (cond.value === 'false') return emptyBranch;
-              if (cond.value === 'true') return evaluate(node.right, seen, true);
-              const right = evaluate(node.right, seen, cond.mentionsPressed ? true : insidePressed);
+              const whenPressed = evalCond(node.left, true);
+              const whenUnpressed = evalCond(node.left, false);
+              if (whenPressed === 'false') return emptyBranch;
+              const rightPressed =
+                insidePressed ||
+                whenUnpressed === 'false' ||
+                (whenPressed === 'true' && whenUnpressed !== 'true');
+              if (whenPressed === 'true') return evaluate(node.right, seen, rightPressed);
+              const right = evaluate(node.right, seen, rightPressed);
               if (isInert(right)) return emptyBranch;
-              const keyInfo = condKey(node.left);
+              const { trueSets, falseSets } = conditionAssumptionSets(node.left);
               return dedupeBranches([
-                ...withAssumption(
-                  emptyBranch,
-                  keyInfo ? { [keyInfo.key]: !keyInfo.expected } : undefined,
-                ),
-                ...withAssumption(right, keyInfo ? { [keyInfo.key]: keyInfo.expected } : undefined),
+                ...withAssumptionSets(emptyBranch, falseSets),
+                ...withAssumptionSets(right, trueSets),
               ]);
             }
             return dedupeBranches([
@@ -1454,9 +1548,13 @@ module.exports = {
             const parts = [];
             for (const prop of node.properties) {
               if (prop.type !== 'Property') continue;
-              const cond = evalPressedCond(prop.value);
-              if (cond.value === 'false') continue;
-              const propPressed = insidePressed || cond.mentionsPressed;
+              const whenPressed = evalCond(prop.value, true);
+              const whenUnpressed = evalCond(prop.value, false);
+              if (whenPressed === 'false') continue;
+              const propPressed =
+                insidePressed ||
+                whenUnpressed === 'false' ||
+                (whenPressed === 'true' && whenUnpressed !== 'true');
               let keyBranches;
               if (prop.computed || prop.key?.type === 'Literal') {
                 keyBranches = evaluate(prop.key, seen, propPressed);
@@ -1473,20 +1571,14 @@ module.exports = {
                 continue;
               }
               if (isInert(keyBranches)) continue;
-              if (cond.value === 'true') {
+              if (whenPressed === 'true') {
                 parts.push(keyBranches);
               } else {
-                const keyInfo = condKey(prop.value);
+                const { trueSets, falseSets } = conditionAssumptionSets(prop.value);
                 parts.push(
                   dedupeBranches([
-                    ...withAssumption(
-                      emptyBranch,
-                      keyInfo ? { [keyInfo.key]: !keyInfo.expected } : undefined,
-                    ),
-                    ...withAssumption(
-                      keyBranches,
-                      keyInfo ? { [keyInfo.key]: keyInfo.expected } : undefined,
-                    ),
+                    ...withAssumptionSets(emptyBranch, falseSets),
+                    ...withAssumptionSets(keyBranches, trueSets),
                   ]),
                 );
               }
@@ -1506,11 +1598,6 @@ module.exports = {
 
           if (node.type === 'MemberExpression') {
             const prop = memberName(node);
-            if (pressSurfaceRadiusProps.has(prop)) {
-              return [
-                { radiusTokens: ['rounded-lg'], pressedBg: undefined, assumptions: undefined },
-              ];
-            }
             const target = localValue(sourceCode, node.object);
             if (target?.type === 'ObjectExpression' && !seen.has(target)) {
               const nextSeen = new Set(seen);
@@ -1524,6 +1611,11 @@ module.exports = {
                 return evaluate(target, nextSeen, insidePressed, true);
               }
             }
+            if (pressSurfaceRadiusProps.has(prop) && isPressSurfaceSpec(node.object, seen)) {
+              return [
+                { radiusTokens: ['rounded-lg'], pressedBg: undefined, assumptions: undefined },
+              ];
+            }
             return emptyBranch;
           }
 
@@ -1534,8 +1626,12 @@ module.exports = {
           'JSXAttribute[name.name="className"]'(node) {
             const expr =
               node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
+            const allowActiveRadius = elementSupportsActivePseudo(node);
             for (const branch of evaluate(expr)) {
-              if (branch.pressedBg && !hasFullRoundedCorners(branch.radiusTokens)) {
+              if (
+                branch.pressedBg &&
+                !hasFullRoundedCorners(branch.radiusTokens, allowActiveRadius)
+              ) {
                 context.report({ node, messageId: 'square', data: { token: branch.pressedBg } });
                 return;
               }

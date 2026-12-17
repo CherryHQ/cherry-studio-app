@@ -9,7 +9,7 @@ import { useThemeColor } from '../../utils/use-theme-color';
 import { SheetContent } from '../bottom-sheet/sheet-content';
 import { Button } from '../button';
 import { Section } from '../section';
-import { SectionCardSurface } from '../section/section';
+import { SectionCardSurface } from '../section/section-surface';
 
 type AudioOption = {
   id: string;

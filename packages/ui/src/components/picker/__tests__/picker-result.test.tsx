@@ -87,4 +87,32 @@ describe('Picker.Result press surface geometry', () => {
     expect(pressedSurface.props.className).not.toContain('-mx-');
     expect(pressedSurface.props.style).toEqual({ paddingRight: 28 });
   });
+
+  it('preserves explicit small trailingInset values below the 8px default list inset', () => {
+    act(() => {
+      renderer = create(
+        <Picker.Result
+          accessibilityLabel="Compact trailing"
+          contentInset="default"
+          density="default"
+          disabled={false}
+          label="Compact trailing"
+          multiple={false}
+          onPress={jest.fn()}
+          selected={false}
+          trailingInset={4}
+        />,
+      );
+    });
+
+    const pressable = renderer!.root.find(
+      (node) =>
+        node.props?.accessibilityLabel === 'Compact trailing' &&
+        typeof node.props?.children === 'function',
+    );
+    expect(pressable.props.style).toEqual({ paddingRight: 4 });
+
+    const pressedSurface = pressable.props.children({ pressed: true });
+    expect(pressedSurface.props.style).toEqual({ paddingRight: 0 });
+  });
 });

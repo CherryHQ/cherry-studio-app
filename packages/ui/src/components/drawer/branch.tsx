@@ -8,6 +8,7 @@ import { ContentStack } from '../../layout/content-stack';
 import { getSidebarSurface } from '../../materials/sidebar-surface';
 import { fadeExit, fadeFastEnter, rowLayoutTransition } from '../../motion/presets';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { DisclosureChevron } from '../disclosure';
 import { getDrawerBranchLayout } from './branch-layout';
@@ -76,7 +77,10 @@ export function DrawerBranchFrame({
   );
 }
 
-const sidebarRowFrameClassName = 'relative min-h-11 flex-row items-stretch rounded-xl';
+const sidebarRowFrameClassName = cn(
+  'relative min-h-11 flex-row items-stretch',
+  pressSurface.list.itemRadiusClassName,
+);
 const renderFlatCanvas = (content: ReactNode) => content;
 
 function FlatSidebarRowFrame({

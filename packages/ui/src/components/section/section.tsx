@@ -4,7 +4,6 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   Children,
   cloneElement,
-  createContext,
   Fragment,
   isValidElement,
   type ReactElement,
@@ -23,6 +22,7 @@ import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from '../switch/switch-indicator';
 import { Typography } from '../typography';
 import { SectionListHeader, SectionSeparator, SectionSlice } from './section-list';
+import { SectionSurfaceContext, type SectionSurface } from './section-surface';
 import type {
   SectionHeaderProps,
   SectionIdentityItemProps,
@@ -84,15 +84,6 @@ function SectionHeader({ children, title, ...viewProps }: SectionHeaderProps) {
   );
 }
 
-type SectionSurface = 'card' | 'plain';
-
-const SectionSurfaceContext = createContext<SectionSurface>('card');
-
-/** Internal scope for card-framed rows rendered inside a plain Section (e.g. AudioOptions). */
-export function SectionCardSurface({ children }: { children: ReactNode }) {
-  return <SectionSurfaceContext value="card">{children}</SectionSurfaceContext>;
-}
-
 const itemDensityStyles: Record<SectionItemDensity, string> = {
   compact: 'py-2',
   comfortable: 'py-4',
@@ -128,11 +119,12 @@ function SectionItem({
   trailing,
   ...accessibilityProps
 }: InternalSectionItemProps) {
-  const surface = use(SectionSurfaceContext);
+  const sectionSurface = use(SectionSurfaceContext);
   // A scope locks only rows that edit something; rows without a press action just show a value.
   const isLocked = useLocked(locked) && (locked === true || onPress !== undefined);
   // A locked group names its owner once in its header, so its rows carry no mark of their own.
   const inLockedGroup = useIsInLockedGroup();
+  const surface: SectionSurface = inLockedGroup ? 'card' : sectionSurface;
   const showsLockMark = isLocked && !marksItself && !inLockedGroup;
   const shouldShowChevron = !isLocked && (showChevron ?? (Boolean(onPress) && trailing == null));
   const resolvedAccessibilityLabel =
