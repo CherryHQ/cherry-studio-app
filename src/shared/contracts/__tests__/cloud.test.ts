@@ -117,6 +117,7 @@ describe('active cloud subscriptions', () => {
   });
 
   test('parses valid intro_offer and pending_purchase_id on account plans and degrades invalid values', () => {
+    const validUuid = '11111111-2222-4333-8444-555555555555';
     const parsed = CloudPlansSchema.parse({
       measured_at: '2026-12-16T00:00:00Z',
       entitlements: [],
@@ -133,7 +134,7 @@ describe('active cloud subscriptions', () => {
             discounted_cycles: 1,
             offer_version: '2026-12-cn-v1',
           },
-          pending_purchase_id: '  purchase-123  ',
+          pending_purchase_id: `  ${validUuid}  `,
         },
         {
           id: 'plus-malformed',
@@ -141,12 +142,12 @@ describe('active cloud subscriptions', () => {
           is_free: false,
           intro_offer: {
             currency: 'CNY',
-            first_cycle_amount_fen: 0,
+            first_cycle_amount_fen: 2990,
             recurring_amount_fen: 1990,
             discounted_cycles: 1,
-            offer_version: 'bad',
+            offer_version: 'invalid-higher-first-cycle',
           },
-          pending_purchase_id: '   ',
+          pending_purchase_id: 'not-a-uuid',
         },
         {
           id: 'plus-null',
@@ -166,7 +167,7 @@ describe('active cloud subscriptions', () => {
         discounted_cycles: 1,
         offer_version: '2026-12-cn-v1',
       },
-      pending_purchase_id: 'purchase-123',
+      pending_purchase_id: validUuid,
     });
     expect(parsed.available_plans[1]?.intro_offer).toBeUndefined();
     expect(parsed.available_plans[1]?.pending_purchase_id).toBeUndefined();
@@ -189,7 +190,7 @@ describe('active cloud subscriptions', () => {
             discounted_cycles: 1,
             offer_version: '2026-12-cn-v1',
           },
-          pending_purchase_id: 'purchase-123',
+          pending_purchase_id: '11111111-2222-4333-8444-555555555555',
         },
       ],
     });

@@ -1007,6 +1007,7 @@
   "cloud.alipay.reopenAlipay": "Mở lại Alipay",
   "cloud.alipay.resumeNotice": "Tiếp tục đơn hàng Alipay đang chờ thanh toán cho gói này.",
   "cloud.alipay.resumeOrder": "Tiếp tục đơn hàng đang chờ",
+  "cloud.alipay.resumeWebNotice": "Tiếp tục đơn hàng đang chờ cho gói này tại trung tâm tài khoản web.",
   "cloud.alipay.waitingForPayment": "Hoàn tất thanh toán trên Alipay",
   "cloud.alipay.waitingForPaymentHint": "Sau khi thanh toán trên Alipay và quay lại đây, trạng thái gói đăng ký của bạn sẽ tự động cập nhật.",
   "cloud.amd.accessDenied": "Tài khoản của bạn không có quyền truy cập mô hình AMD này. Hãy kiểm tra trạng thái tài khoản AMD của bạn trong CherryAI hoặc chọn mô hình khác.",

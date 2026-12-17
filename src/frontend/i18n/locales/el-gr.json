@@ -1017,6 +1017,7 @@
   "cloud.alipay.reopenAlipay": "Άνοιγμα Alipay ξανά",
   "cloud.alipay.resumeNotice": "Συνεχίστε την εκκρεμή παραγγελία Alipay για αυτό το πρόγραμμα.",
   "cloud.alipay.resumeOrder": "Συνέχιση εκκρεμούς παραγγελίας",
+  "cloud.alipay.resumeWebNotice": "Συνεχίστε την εκκρεμή παραγγελία σας για αυτό το πρόγραμμα στο κέντρο λογαριασμού στον ιστό.",
   "cloud.alipay.waitingForPayment": "Ολοκληρώστε την πληρωμή στο Alipay",
   "cloud.alipay.waitingForPaymentHint": "Αφού πληρώσετε στο Alipay και επιστρέψετε εδώ, η κατάσταση της συνδρομής σας θα ενημερωθεί αυτόματα.",
   "cloud.amd.accessDenied": "Ο λογαριασμός σας δεν έχει πρόσβαση σε αυτό το μοντέλο AMD. Ελέγξτε την κατάσταση του λογαριασμού σας AMD στο CherryAI ή επιλέξτε άλλο μοντέλο.",

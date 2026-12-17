@@ -1027,6 +1027,7 @@
   "cloud.alipay.reopenAlipay": "Volver a abrir Alipay",
   "cloud.alipay.resumeNotice": "Continúa con tu pedido de Alipay pendiente para este plan.",
   "cloud.alipay.resumeOrder": "Continuar pedido pendiente",
+  "cloud.alipay.resumeWebNotice": "Continúa tu pedido pendiente para este plan en el centro de cuentas web.",
   "cloud.alipay.waitingForPayment": "Completa el pago en Alipay",
   "cloud.alipay.waitingForPaymentHint": "Tras pagar en Alipay y volver aquí, el estado de tu suscripción se actualizará automáticamente.",
   "cloud.amd.accessDenied": "Tu cuenta no tiene acceso a este modelo de AMD. Consulta el estado de tu cuenta de AMD en CherryAI o elige otro modelo.",

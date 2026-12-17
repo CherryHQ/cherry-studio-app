@@ -68,6 +68,7 @@ export function useAlipayCheckout({
   planId,
   sheetOpen,
   canStart,
+  canResume = canStart,
   markReturnPending,
   clearReturnPending,
   onResult,
@@ -78,6 +79,7 @@ export function useAlipayCheckout({
   planId: string | undefined;
   sheetOpen: boolean;
   canStart: boolean;
+  canResume?: boolean;
   markReturnPending?: (purchase: CloudAlipayPurchase, selection: AlipayQuoteSelection) => unknown;
   clearReturnPending?: (token?: unknown) => void;
   onResult: (result: AlipayLaunchResult) => void;
@@ -114,9 +116,10 @@ export function useAlipayCheckout({
 
   function run(
     initial: AlipayCheckoutView | undefined,
+    allowed: boolean,
     operation: (signal: AbortSignal, targetScopeKey: string) => Promise<RunOutcome>,
   ) {
-    if (!activeScopeKey || !canStart) return;
+    if (!activeScopeKey || !allowed) return;
     if (active.current?.scopeKey === activeScopeKey) return;
     active.current?.abort.abort();
     const targetScopeKey = activeScopeKey;
@@ -203,11 +206,13 @@ export function useAlipayCheckout({
   }
 
   function begin(selection: AlipayQuoteSelection) {
-    if (!canStart) return;
-    run({ type: 'loading' }, async (signal) => {
+    const isPendingResume = Boolean(selection.pendingPurchaseId && cloud.getAlipayPurchase);
+    const allowed = isPendingResume ? canStart || canResume : canStart;
+    if (!allowed) return;
+    run({ type: 'loading' }, allowed, async (signal) => {
       const controller = createScopedController();
       const result =
-        selection.pendingPurchaseId && cloud.getAlipayPurchase
+        isPendingResume && selection.pendingPurchaseId
           ? await controller.loadPendingPurchase(selection.planId, selection.pendingPurchaseId, {
               flowId: selection.flowId,
               signal,
@@ -222,11 +227,13 @@ export function useAlipayCheckout({
   }
 
   function submit(agreementsAccepted = true) {
-    if (!view || view.type === 'loading' || !canStart) return;
+    if (!view || view.type === 'loading') return;
+    const allowed = view.type === 'resume' ? canStart || canResume : canStart;
+    if (!allowed) return;
     if (view.type === 'quote' && !agreementsAccepted) return;
     const currentView = view;
     const { selection } = currentView;
-    run(currentView, async (signal, targetScopeKey) => {
+    run(currentView, allowed, async (signal, targetScopeKey) => {
       const launchController = createScopedController(selection);
       const result =
         currentView.type === 'resume'
@@ -259,8 +266,9 @@ export function useAlipayCheckout({
     purchase: CloudAlipayPurchase;
     selection: AlipayQuoteSelection;
   }) {
-    if (!canStart) return;
-    run(undefined, async (signal, targetScopeKey) => {
+    const allowed = canStart || canResume;
+    if (!allowed) return;
+    run(undefined, allowed, async (signal, targetScopeKey) => {
       const result = await createScopedController(selection).resumePurchase({
         planId: selection.planId,
         purchase,

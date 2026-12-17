@@ -1017,6 +1017,7 @@
   "cloud.alipay.reopenAlipay": "Alipay erneut öffnen",
   "cloud.alipay.resumeNotice": "Offene Alipay-Bestellung für diesen Tarif fortsetzen.",
   "cloud.alipay.resumeOrder": "Offene Bestellung fortsetzen",
+  "cloud.alipay.resumeWebNotice": "Setze deine offene Bestellung für diesen Tarif im Web-Kontocenter fort.",
   "cloud.alipay.waitingForPayment": "Zahlung in Alipay abschließen",
   "cloud.alipay.waitingForPaymentHint": "Nachdem du in Alipay bezahlt hast und hierher zurückkehrst, wird dein Abostatus automatisch aktualisiert.",
   "cloud.amd.accessDenied": "Dein Konto hat keinen Zugriff auf dieses AMD-Modell. Prüfe den Status deines AMD-Kontos in CherryAI oder wähle ein anderes Modell.",

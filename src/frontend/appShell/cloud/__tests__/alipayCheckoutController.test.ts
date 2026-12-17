@@ -1115,7 +1115,7 @@ test('loadPendingPurchase resumes awaiting_payment order directly without callin
   expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
 });
 
-test('loadPendingPurchase falls back to getAlipayQuote when order is closed or missing (404)', async () => {
+test('loadPendingPurchase falls back to getAlipayQuote only when closed or ALIPAY_PURCHASE_NOT_FOUND, and refreshes plans', async () => {
   const { cloud, controller } = setup();
   cloud.getAlipayPurchase.mockResolvedValueOnce({ ...purchase, status: 'closed' });
 
@@ -1124,8 +1124,10 @@ test('loadPendingPurchase falls back to getAlipayQuote when order is closed or m
     quote,
     flowId,
   });
+  expect(cloud.refresh).toHaveBeenCalledWith('manual');
   expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', flowId);
 
+  cloud.refresh.mockClear();
   cloud.getAlipayPurchase.mockRejectedValueOnce({
     status: 404,
     code: 'ALIPAY_PURCHASE_NOT_FOUND',
@@ -1135,7 +1137,19 @@ test('loadPendingPurchase falls back to getAlipayQuote when order is closed or m
     quote,
     flowId: retryFlowId,
   });
+  expect(cloud.refresh).toHaveBeenCalledWith('manual');
   expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', retryFlowId);
+
+  cloud.getAlipayQuote.mockClear();
+  cloud.getAlipayPurchase.mockRejectedValueOnce({
+    status: 404,
+    code: 'ALIPAY_CHECKOUT_UNAVAILABLE',
+  });
+  await expect(controller.loadPendingPurchase('plus', 'paused-order')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'failed', code: 'ALIPAY_CHECKOUT_UNAVAILABLE' },
+  });
+  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
 });
 
 test('loadPendingPurchase returns paid outcome when the pending order is already paid', async () => {
@@ -1146,5 +1160,87 @@ test('loadPendingPurchase returns paid outcome when the pending order is already
     status: 'outcome',
     result: { status: 'paid' },
   });
+  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
+});
+
+test('loadPendingPurchase follows superseded replacement_id to resume the replacement order', async () => {
+  const { cloud, controller } = setup();
+  const replacement = { ...purchase, purchase_id: 'replacement-order' };
+  cloud.getAlipayPurchase
+    .mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: 'old-order',
+      status: 'superseded',
+      replacement_id: 'replacement-order',
+    })
+    .mockResolvedValueOnce(replacement);
+
+  await expect(controller.loadPendingPurchase('plus', 'old-order')).resolves.toEqual({
+    status: 'resume',
+    purchase: replacement,
+    flowId,
+  });
+  expect(cloud.getAlipayPurchase.mock.calls).toEqual([['old-order'], ['replacement-order']]);
+  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
+});
+
+test('loadPendingPurchase never silently cancels non-resumable active orders even when can_cancel is true', async () => {
+  const { cloud, controller } = setup();
+
+  // QR-only order (link_status=available without alipay_launch_link)
+  cloud.getAlipayPurchase.mockResolvedValueOnce({
+    ...purchase,
+    purchase_id: 'qr-only',
+    alipay_launch_link: undefined,
+    link_status: 'available',
+    can_cancel: true,
+  });
+  await expect(controller.loadPendingPurchase('plus', 'qr-only')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'failed', code: 'ALIPAY_PURCHASE_CONFLICT' },
+  });
+
+  // awaiting_customer + reason=contact_required
+  cloud.getAlipayPurchase.mockResolvedValueOnce({
+    ...purchase,
+    purchase_id: 'need-contact',
+    status: 'awaiting_customer',
+    reason: 'contact_required',
+    alipay_launch_link: undefined,
+    can_cancel: true,
+  });
+  await expect(controller.loadPendingPurchase('plus', 'need-contact')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'failed', code: 'ALIPAY_CONTACT_REQUIRED' },
+  });
+
+  // awaiting_customer + support_required
+  cloud.getAlipayPurchase.mockResolvedValueOnce({
+    ...purchase,
+    purchase_id: 'need-support',
+    status: 'awaiting_customer',
+    support_required: true,
+    alipay_launch_link: undefined,
+    can_cancel: true,
+  });
+  await expect(controller.loadPendingPurchase('plus', 'need-support')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'failed', code: 'ALIPAY_PURCHASE_CONFLICT' },
+  });
+
+  // Expired link with can_refresh=false
+  cloud.getAlipayPurchase.mockResolvedValueOnce({
+    ...purchase,
+    purchase_id: 'expired-no-refresh',
+    link_status: 'expired',
+    can_refresh: false,
+    can_cancel: true,
+  });
+  await expect(controller.loadPendingPurchase('plus', 'expired-no-refresh')).resolves.toEqual({
+    status: 'outcome',
+    result: { status: 'failed', code: 'ALIPAY_PURCHASE_CONFLICT' },
+  });
+
+  expect(cloud.cancelAlipayPurchase).not.toHaveBeenCalled();
   expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
 });

@@ -85,13 +85,15 @@ export const CloudPlanMonthlyAllowanceSchema = z.object({
 
 export type CloudPlanMonthlyAllowance = z.infer<typeof CloudPlanMonthlyAllowanceSchema>;
 
-export const CloudPlanIntroOfferSchema = z.object({
-  currency: z.string().regex(/^[A-Za-z]{3}$/),
-  first_cycle_amount_fen: z.number().int().positive(),
-  recurring_amount_fen: z.number().int().positive(),
-  discounted_cycles: z.number().int().positive(),
-  offer_version: z.string().trim().min(1).max(64),
-});
+export const CloudPlanIntroOfferSchema = z
+  .object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/),
+    first_cycle_amount_fen: z.number().int().positive(),
+    recurring_amount_fen: z.number().int().positive(),
+    discounted_cycles: z.number().int().positive(),
+    offer_version: z.string().trim().min(1).max(64),
+  })
+  .refine((offer) => offer.first_cycle_amount_fen <= offer.recurring_amount_fen);
 
 export type CloudPlanIntroOffer = z.infer<typeof CloudPlanIntroOfferSchema>;
 
@@ -103,17 +105,15 @@ export const PlanSchema = z.object({
   intro_offer: CloudPlanIntroOfferSchema.nullish()
     .catch(undefined)
     .transform((value) => value ?? undefined)
-    .optional()
-    .catch(undefined),
+    .optional(),
   pending_purchase_id: z
     .string()
     .trim()
-    .min(1)
+    .pipe(z.uuid())
     .nullish()
     .catch(undefined)
     .transform((value) => value ?? undefined)
-    .optional()
-    .catch(undefined),
+    .optional(),
   models: z
     .array(
       z.object({
