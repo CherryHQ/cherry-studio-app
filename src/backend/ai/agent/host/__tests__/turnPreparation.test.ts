@@ -464,7 +464,7 @@ describe('turn preparation', () => {
       harness.dependencies.skillWorkflow = {
         search: unavailable,
         searchSkillsSh: unavailable,
-        getOfficeOffer: unavailable,
+        getBuiltInOffer: unavailable,
         listCherryin: unavailable,
         getCherryin: unavailable,
         popular: unavailable,
@@ -1456,33 +1456,37 @@ describe('Skill turn preparation', () => {
     readFile: async () => null,
   };
 
-  function officeHarness(choice = 'enable', text = '', skipped = false) {
+  function suggestionHarness(
+    name = 'cherry-office',
+    choice = 'enable',
+    text = '',
+    skipped = false,
+  ) {
     const harness = createHarness();
     const id = '00000000-0000-4000-8000-000000000321';
-    const office = {
+    const entry = {
       ...scope.entries[0],
       id,
-      name: 'cherry-office',
-      folderName: 'cherry-office',
+      name,
+      folderName: name,
       files: ['SKILL.md', 'references/presentation.md'],
     };
     const enabled = jest.fn(async () => true);
     const claim = jest.fn(async () => true);
-    const getOfficeOffer = jest.fn(async () => ({
+    const getBuiltInOffer = jest.fn(async () => ({
       id,
+      name,
       claim,
-      contentHash: office.contentHash,
+      contentHash: entry.contentHash,
       checkLibrary: true,
       enable: enabled,
     }));
     const ask = jest.fn(async () => ({
-      answers: [
-        { questionId: 'cherry-office', selectedOptionIds: skipped ? [] : [choice], text, skipped },
-      ],
+      answers: [{ questionId: name, selectedOptionIds: skipped ? [] : [choice], text, skipped }],
     }));
     harness.dependencies.askUser = ask;
     harness.dependencies.appLanguage = () => 'zh-CN';
-    harness.dependencies.skillWorkflow = { getOfficeOffer } as unknown as NonNullable<
+    harness.dependencies.skillWorkflow = { getBuiltInOffer } as unknown as NonNullable<
       typeof harness.dependencies.skillWorkflow
     >;
     harness.dependencies.skills = {
@@ -1490,7 +1494,7 @@ describe('Skill turn preparation', () => {
         !enabled.mock.calls.length
           ? scope
           : {
-              entries: [office, ...scope.entries],
+              entries: [entry, ...scope.entries],
               readInstructions: async () => 'Design an editable deck.',
               readFile: async () => new TextEncoder().encode('Chart example'),
             },
@@ -1508,12 +1512,17 @@ describe('Skill turn preparation', () => {
     );
     const signal = new AbortController().signal;
     const call = { turnId: 'turn', toolCallId: 'read', signal, input: { skill_id: id } };
-    const prepare = () => prepareTurn(harness.dependencies, textInput(), signal);
-    return { ...harness, ask, enabled, id, claim, getOfficeOffer, call, prepare };
+    const prepare = (message = 'Continue.') =>
+      prepareTurn(
+        harness.dependencies,
+        { ...textInput(), parts: [{ type: 'text', text: message }] },
+        signal,
+      );
+    return { ...harness, ask, enabled, id, claim, getBuiltInOffer, call, prepare };
   }
 
   test('only deferred Office authoring tools advertise the offer, outside the initial prompt', async () => {
-    const h = officeHarness();
+    const h = suggestionHarness();
     const plan = await h.prepare();
     expect(h.claim).not.toHaveBeenCalled();
     const advertising = plan.tools.filter((tool) => tool.description.includes(h.id));
@@ -1539,10 +1548,10 @@ describe('Skill turn preparation', () => {
   });
 
   test('a confirmed offer binds only this Agent, adds a normal receipt and opens resources in this turn', async () => {
-    const h = officeHarness();
+    const h = suggestionHarness();
     const plan = await h.prepare();
     const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
-    expect(h.getOfficeOffer).toHaveBeenCalledWith(AGENT_ID);
+    expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-office');
     expect(h.ask).not.toHaveBeenCalled();
     expect(plan.skills.scope.entries).toEqual(scope.entries);
     const read = plan.tools.find((tool) => tool.providerName === 'read_skill_file')!;
@@ -1582,7 +1591,7 @@ describe('Skill turn preparation', () => {
   ] as const)(
     'continues without binding on an unconfirmed answer (%s, %s, %s)',
     async (choice, text, skipped) => {
-      const h = officeHarness(choice, text, skipped);
+      const h = suggestionHarness('cherry-office', choice, text, skipped);
       const plan = await h.prepare();
       const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
       for (let n = 0; n < 2; n++) {
@@ -1604,7 +1613,7 @@ describe('Skill turn preparation', () => {
     'recovery',
     'missing library',
   ] as const)('does not offer or bind Cherry Office on an ineligible turn (%s)', async (reason) => {
-    const h = officeHarness();
+    const h = suggestionHarness();
     if (reason === 'disabled tool')
       h.getSystemTools.mockResolvedValue([
         { ...tool('run_office_script', 'deny'), deferred: true },
@@ -1621,7 +1630,7 @@ describe('Skill turn preparation', () => {
         subagents: { parentId: async () => 'parent' },
       };
     if (reason === 'missing library')
-      h.getOfficeOffer.mockRejectedValueOnce(new Error('unavailable'));
+      h.getBuiltInOffer.mockRejectedValueOnce(new Error('unavailable'));
     const plan = await prepareDurableTurn(
       h.dependencies,
       {
@@ -1642,7 +1651,7 @@ describe('Skill turn preparation', () => {
   test.each(['already offered', 'cannot record'])(
     'continues silently when a prepared suggestion is %s',
     async (reason) => {
-      const h = officeHarness();
+      const h = suggestionHarness();
       if (reason === 'cannot record') h.claim.mockRejectedValueOnce(new Error('Unavailable'));
       else h.claim.mockResolvedValueOnce(false);
       const plan = await h.prepare();
@@ -1657,7 +1666,7 @@ describe('Skill turn preparation', () => {
   );
 
   test('does not save an answer after the user cancels the turn', async () => {
-    const h = officeHarness();
+    const h = suggestionHarness();
     const controller = new AbortController();
     h.ask.mockImplementationOnce(async () => {
       controller.abort();
@@ -1676,7 +1685,7 @@ describe('Skill turn preparation', () => {
   });
 
   test('keeps a stale offer outside the turn even after an affirmative answer', async () => {
-    const h = officeHarness();
+    const h = suggestionHarness();
     h.enabled.mockResolvedValue(false);
     const plan = await h.prepare();
     const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
@@ -1687,7 +1696,7 @@ describe('Skill turn preparation', () => {
   });
 
   test('does not expose more than the accepted revision on a refresh after consent', async () => {
-    const h = officeHarness();
+    const h = suggestionHarness();
     const plan = await h.prepare();
     h.dependencies.skills!.resolve = async () => ({
       ...scope,

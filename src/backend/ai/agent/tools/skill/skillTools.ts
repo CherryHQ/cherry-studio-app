@@ -10,7 +10,7 @@
 
 import * as z from 'zod';
 
-import { decodeUtf8, type OfficeSkillOffer } from '@/backend/services/skill';
+import { decodeUtf8, type BuiltInSkillOffer } from '@/backend/services/skill';
 import type { AgentUserAnswer } from '@/shared/contracts/agent';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
@@ -30,7 +30,7 @@ import {
   READ_FILE_MAX_LINE_LIMIT,
 } from '../readFileTool';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
-import { officeSkillQuestion } from './officeSkillQuestion';
+import { builtInSkillQuestion } from './builtInSkillQuestion';
 import { createSkillAdaptationTool, type SkillAdaptationToolOptions } from './skillAdaptationTool';
 
 export const LIST_LOCAL_SKILLS_TOOL_NAME = 'list_local_skills';
@@ -86,7 +86,7 @@ const readFileInputSchema = z.strictObject({
     .describe(`Maximum lines to return. Defaults to ${READ_FILE_DEFAULT_LINE_LIMIT}.`),
 });
 
-type OfficeConsent = Pick<OfficeSkillOffer, 'id' | 'claim' | 'enable'> & {
+type BuiltInConsent = Pick<BuiltInSkillOffer, 'name' | 'id' | 'claim' | 'enable'> & {
   askUser: AskUserQuestion;
   language: AppLanguage;
   refresh(signal: AbortSignal): Promise<boolean>;
@@ -112,7 +112,7 @@ export function createSkillTools(
     instructionCharacters?: number;
     instructionLengths?: ReadonlyMap<string, number>;
     adaptation?: SkillAdaptationToolOptions;
-    office?: OfficeConsent;
+    suggestion?: BuiltInConsent;
   } = {},
 ): RuntimeTool[] {
   const loaded = new Set(options.loadedSkillIds);
@@ -120,12 +120,12 @@ export function createSkillTools(
   let instructionCharacters = options.instructionCharacters ?? 0;
   const lengths = new Map(options.instructionLengths);
   const loading = new Map<string, Promise<RuntimeToolResult>>();
-  const { office } = options;
+  const { suggestion } = options;
   let decision: Promise<RuntimeToolResult | null> | undefined;
 
   // Keep the offer outside the readable scope until a real answer and a fresh binding agree.
-  async function confirmOffice(
-    offer: OfficeConsent,
+  async function confirmSuggestion(
+    offer: BuiltInConsent,
     call: RuntimeToolCall,
   ): Promise<RuntimeToolResult | null> {
     if (
@@ -138,12 +138,12 @@ export function createSkillTools(
     const claimed = await offer.claim(call.signal).catch(() => false);
     call.signal.throwIfAborted();
     if (!claimed) return skipSuggestion();
-    const { answers } = await offer.askUser(officeSkillQuestion(offer.language), call);
+    const { answers } = await offer.askUser(builtInSkillQuestion(offer.language, offer.name), call);
     call.signal.throwIfAborted();
     const [answer] = answers;
     if (
       answers.length !== 1 ||
-      answer.questionId !== 'cherry-office' ||
+      answer.questionId !== offer.name ||
       answer.skipped ||
       answer.text.trim() ||
       answer.selectedOptionIds.length !== 1 ||
@@ -151,14 +151,14 @@ export function createSkillTools(
     )
       return skipSuggestion(answers);
     if (!(await offer.enable(call.signal)))
-      return invalid('Skill settings changed. Continue with the available Office tools.');
+      return invalid('Skill settings changed. Continue with the available tools.');
     try {
       if (await offer.refresh(call.signal)) return null;
     } catch {
       call.signal.throwIfAborted();
     }
     return invalid(
-      'Cherry Office was enabled but could not load this turn. Continue with the available Office tools.',
+      'The Skill was enabled but could not load this turn. Continue with the available tools.',
     );
   }
 
@@ -230,12 +230,12 @@ export function createSkillTools(
         const parsed = loadInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
         if (
-          office &&
-          parsed.data.skill_id === office.id &&
-          !scope.entries.some(({ id }) => id === office.id)
+          suggestion &&
+          parsed.data.skill_id === suggestion.id &&
+          !scope.entries.some(({ id }) => id === suggestion.id)
         ) {
           signal.throwIfAborted();
-          const result = await (decision ??= confirmOffice(office, call));
+          const result = await (decision ??= confirmSuggestion(suggestion, call));
           if (result) return result;
         }
         const entry = resolve(parsed.data.skill_id);

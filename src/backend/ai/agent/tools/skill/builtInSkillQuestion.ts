@@ -1,94 +1,101 @@
 import type { AgentUserQuestions } from '@/shared/contracts/agent';
+import { BUILT_IN_SKILL_TITLES, type BuiltInSkillName } from '@/shared/data/types/skill';
 import type { AppLanguage } from '@/shared/utils/languages';
 
-const copy: Record<AppLanguage, readonly [string, string, string, string]> = {
+const copy: Record<
+  AppLanguage,
+  readonly [question: string, description: string, accept: string, decline: string]
+> = {
   'zh-CN': [
-    '为当前智能体启用 Cherry Office？',
+    '为当前智能体启用 {{name}}？',
     '这是 Cherry Studio 的内置技能，可帮助制作可编辑的演示文稿、文档和表格。启用后会立即用于本次任务，之后仅为当前智能体保留。',
     '启用并使用',
     '不用，不再询问',
   ],
   'zh-TW': [
-    '要為目前的智能體啟用 Cherry Office 嗎？',
+    '要為目前的智能體啟用 {{name}} 嗎？',
     '這項 Cherry Studio 內建技能可協助製作可編輯的簡報、文件和試算表。啟用後會立即用於本次任務，之後只為目前的智能體保留。',
     '啟用並使用',
     '不用，不再詢問',
   ],
   'en-US': [
-    'Enable Cherry Office for this agent?',
+    'Enable {{name}} for this agent?',
     'This built-in skill helps create editable presentations, documents and spreadsheets. It will be used now and stay enabled for this agent only.',
     'Enable and use',
     'No, don’t ask again',
   ],
   'de-DE': [
-    'Cherry Office für diesen Agenten aktivieren?',
+    '{{name}} für diesen Agenten aktivieren?',
     'Dieser integrierte Skill hilft beim Erstellen bearbeitbarer Präsentationen, Dokumente und Tabellen. Er wird jetzt genutzt und bleibt nur für diesen Agenten aktiv.',
     'Aktivieren und nutzen',
     'Nein, nicht erneut fragen',
   ],
   'ja-JP': [
-    'このエージェントで Cherry Office を有効にしますか？',
+    'このエージェントで {{name}} を有効にしますか？',
     '編集可能なスライド、文書、表計算ファイルを作成する組み込みスキルです。今回の作業ですぐに使用し、以降もこのエージェントだけで有効になります。',
     '有効にして使う',
     '使わない（今後は確認しない）',
   ],
   'ru-RU': [
-    'Включить Cherry Office для этого агента?',
+    'Включить {{name}} для этого агента?',
     'Встроенный навык помогает создавать редактируемые презентации, документы и таблицы. Он будет использован сейчас и останется включённым только для этого агента.',
     'Включить и использовать',
     'Нет, больше не спрашивать',
   ],
   'el-GR': [
-    'Να ενεργοποιηθεί το Cherry Office για αυτόν τον πράκτορα;',
+    'Να ενεργοποιηθεί το {{name}} για αυτόν τον πράκτορα;',
     'Η ενσωματωμένη δεξιότητα βοηθά στη δημιουργία επεξεργάσιμων παρουσιάσεων, εγγράφων και υπολογιστικών φύλλων. Θα χρησιμοποιηθεί τώρα και θα μείνει ενεργή μόνο για αυτόν τον πράκτορα.',
     'Ενεργοποίηση και χρήση',
     'Όχι, να μην ερωτηθώ ξανά',
   ],
   'es-ES': [
-    '¿Activar Cherry Office para este agente?',
+    '¿Activar {{name}} para este agente?',
     'Esta habilidad integrada ayuda a crear presentaciones, documentos y hojas de cálculo editables. Se usará ahora y quedará activa solo para este agente.',
     'Activar y usar',
     'No, no volver a preguntar',
   ],
   'fr-FR': [
-    'Activer Cherry Office pour cet agent ?',
+    'Activer {{name}} pour cet agent ?',
     'Cette compétence intégrée aide à créer des présentations, des documents et des feuilles de calcul modifiables. Elle sera utilisée maintenant et restera active pour cet agent uniquement.',
     'Activer et utiliser',
     'Non, ne plus demander',
   ],
   'pt-PT': [
-    'Ativar o Cherry Office para este agente?',
+    'Ativar o {{name}} para este agente?',
     'Esta competência integrada ajuda a criar apresentações, documentos e folhas de cálculo editáveis. Será utilizada agora e ficará ativa apenas para este agente.',
     'Ativar e utilizar',
     'Não, não voltar a perguntar',
   ],
   'ro-RO': [
-    'Activați Cherry Office pentru acest agent?',
+    'Activați {{name}} pentru acest agent?',
     'Această funcție integrată ajută la crearea de prezentări, documente și foi de calcul editabile. Va fi folosită acum și va rămâne activă doar pentru acest agent.',
     'Activați și utilizați',
     'Nu, nu mai întreba',
   ],
   'vi-VN': [
-    'Bật Cherry Office cho tác nhân này?',
+    'Bật {{name}} cho tác nhân này?',
     'Kỹ năng tích hợp này giúp tạo bản trình chiếu, tài liệu và bảng tính có thể chỉnh sửa. Kỹ năng sẽ được dùng ngay và chỉ duy trì cho tác nhân này.',
     'Bật và sử dụng',
     'Không, đừng hỏi lại',
   ],
   'tr-TR': [
-    'Bu ajan için Cherry Office etkinleştirilsin mi?',
+    'Bu ajan için {{name}} etkinleştirilsin mi?',
     'Bu yerleşik beceri, düzenlenebilir sunumlar, belgeler ve elektronik tablolar oluşturmaya yardımcı olur. Şimdi kullanılacak ve yalnızca bu ajan için etkin kalacak.',
     'Etkinleştir ve kullan',
     'Hayır, tekrar sorma',
   ],
 };
 
-export function officeSkillQuestion(language: AppLanguage): AgentUserQuestions {
+export function builtInSkillQuestion(
+  language: AppLanguage,
+  name: BuiltInSkillName,
+): AgentUserQuestions {
   const [question, description, accept, decline] = copy[language];
   return {
     questions: [
       {
-        id: 'cherry-office',
-        question,
+        id: name,
+        question: question.replace('{{name}}', BUILT_IN_SKILL_TITLES[name]),
         description,
         selection: 'single',
         options: [

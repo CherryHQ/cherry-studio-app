@@ -26,6 +26,8 @@ import {
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import {
   BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_NAMES,
+  type BuiltInSkillName,
   type Skill,
   type SkillCandidate,
 } from '@/shared/data/types/skill';
@@ -81,7 +83,8 @@ type CandidateGroup = {
 };
 
 /** Only the Host receives this capability. The offer captures both Agent and revision. */
-export type OfficeSkillOffer = {
+export type BuiltInSkillOffer = {
+  name: BuiltInSkillName;
   id: string;
   contentHash: string;
   checkLibrary: boolean;
@@ -90,7 +93,7 @@ export type OfficeSkillOffer = {
 };
 
 export type AgentSkillWorkflow = SkillsModule & {
-  getOfficeOffer(agentId: string): Promise<OfficeSkillOffer | null>;
+  getBuiltInOffer(agentId: string, name: BuiltInSkillName): Promise<BuiltInSkillOffer | null>;
 };
 
 export type SkillsBackend = AgentSkillWorkflow & {
@@ -285,14 +288,50 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     };
   }
 
+  const bundledFiles = {
+    [BUILT_IN_OFFICE_SKILL_NAME]: cherryOfficeFiles,
+  } satisfies Record<BuiltInSkillName, () => SkillPackageFiles>;
+
+  async function provision(name: BuiltInSkillName) {
+    const installed = await deps.skills.findByFolderName(name);
+    if (installed && installed.source !== 'builtin') return;
+    const files = bundledFiles[name]();
+    if (
+      installed &&
+      deps.storage.hasRevision(installed) &&
+      installed.contentHash === (await computeContentHash(files))
+    )
+      return;
+    const validation = await validateSkillPackage(files, {
+      expectedName: name,
+    });
+    if (!validation.ok)
+      throw new SkillsError('package-invalid', `Invalid built-in Skill package: ${name}.`);
+    const record = toRecord(validation.package);
+    const handle = await deps.storage.stage(files);
+    try {
+      await deps.db.withWriteTx(async (tx) => {
+        await deps.storage.publish(handle, {
+          folderName: record.name,
+          contentHash: record.contentHash,
+        });
+        await deps.skills.saveBuiltInTx(tx, record);
+      });
+      changes.fire();
+    } catch (error) {
+      deps.storage.discardStaging(handle);
+      throw error;
+    }
+  }
+
   const module: SkillsBackend = {
-    async getOfficeOffer(agentId) {
-      if (deps.suggestions.read().includes(BUILT_IN_OFFICE_SKILL_NAME)) return null;
-      const offer = await deps.skills.findOfficeOffer(agentId);
+    async getBuiltInOffer(agentId, name) {
+      if (deps.suggestions.read().includes(name)) return null;
+      const offer = await deps.skills.findBuiltInOffer(agentId, name);
       if (!offer || !deps.storage.hasRevision(offer)) return null;
-      const { id, contentHash, checkLibrary, folderName } = offer;
+      const { id, contentHash, checkLibrary } = offer;
       const isCurrent = async (tx?: Database) => {
-        const current = await deps.skills.findOfficeOffer(agentId, tx);
+        const current = await deps.skills.findBuiltInOffer(agentId, name, tx);
         return (
           current?.id === id &&
           current.contentHash === contentHash &&
@@ -302,16 +341,17 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
       return {
         id,
         contentHash,
+        name,
         checkLibrary,
         async claim(signal) {
           signal.throwIfAborted();
           const seen = deps.suggestions.read();
-          if (claimingSuggestion || seen.includes(folderName)) return false;
+          if (claimingSuggestion || seen.includes(name)) return false;
           claimingSuggestion = true;
           try {
             if (!(await isCurrent())) return false;
             signal.throwIfAborted();
-            await deps.suggestions.write([...seen, folderName]);
+            await deps.suggestions.write([...seen, name]);
             return true;
           } finally {
             claimingSuggestion = false;
@@ -591,35 +631,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     async reconcileStorage() {
       const live = await deps.skills.listStorageReferences();
       deps.storage.reconcile(live);
-      const installed = await deps.skills.findByFolderName(BUILT_IN_OFFICE_SKILL_NAME);
-      if (installed && installed.source !== 'builtin') return;
-      const files = cherryOfficeFiles();
-      if (
-        installed &&
-        deps.storage.hasRevision(installed) &&
-        installed.contentHash === (await computeContentHash(files))
-      )
-        return;
-      const validation = await validateSkillPackage(files, {
-        expectedName: BUILT_IN_OFFICE_SKILL_NAME,
-      });
-      if (!validation.ok)
-        throw new SkillsError('package-invalid', 'Invalid Cherry Office package.');
-      const record = toRecord(validation.package);
-      const handle = await deps.storage.stage(files);
-      try {
-        await deps.db.withWriteTx(async (tx) => {
-          await deps.storage.publish(handle, {
-            folderName: record.name,
-            contentHash: record.contentHash,
-          });
-          await deps.skills.saveBuiltInTx(tx, record);
-        });
-        changes.fire();
-      } catch (error) {
-        deps.storage.discardStaging(handle);
-        throw error;
-      }
+      for (const name of BUILT_IN_SKILL_NAMES) await provision(name);
     },
   };
   return module;

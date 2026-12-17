@@ -1,7 +1,7 @@
 export {
   createSkillsModule,
   type AgentSkillWorkflow,
-  type OfficeSkillOffer,
+  type BuiltInSkillOffer,
   type SkillsBackend,
 } from './createSkillsModule';
 export { deriveSkillProfile, evaluateSkillLimitations } from './skillCompatibility';

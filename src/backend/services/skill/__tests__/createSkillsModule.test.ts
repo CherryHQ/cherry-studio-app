@@ -93,7 +93,7 @@ function createFakes() {
       return skill;
     },
     saveBuiltInTx: async (_tx: unknown, record: SkillInstallRecord) => {
-      rows.set('office', toSkill({ ...record, source: 'builtin' }, 'office', record.name));
+      rows.set(record.name, toSkill({ ...record, source: 'builtin' }, record.name, record.name));
     },
     updateRevisionTx: async (_tx: unknown, id: string, record: SkillInstallRecord) => {
       const skill = toSkill(record, id, rows.get(id)!.folderName);
@@ -614,7 +614,7 @@ describe('createSkillsModule', () => {
     const module = createModule(fakes, []);
     await module.reconcileStorage();
     expect(fakes.published).toHaveLength(1);
-    const [skill] = [...fakes.rows.values()];
+    const skill = fakes.rows.get('cherry-office')!;
     expect(skill).toMatchObject({
       name: 'cherry-office',
       source: 'builtin',
@@ -624,11 +624,12 @@ describe('createSkillsModule', () => {
     });
     expect(await module.instructionReader.read(skill)).toContain('read_skill_file');
     expect(fakes.bound).toEqual([]);
+    const first = [...fakes.published];
     await module.reconcileStorage();
-    expect(fakes.published).toHaveLength(1);
+    expect(fakes.published).toEqual(first);
     fakes.storage.hasRevision = () => false;
     await module.reconcileStorage();
-    expect(fakes.published).toEqual([fakes.published[0], fakes.published[0]]);
+    expect(fakes.published).toEqual([...first, ...first]);
     expect(fakes.staged.size).toBe(0);
   });
 
@@ -659,8 +660,8 @@ describe('createSkillsModule', () => {
       await module.reconcileStorage();
       const a = await agentService.create({ name: 'A' });
       const b = await agentService.create({ name: 'B' });
-      const first = (await module.getOfficeOffer(a.id))!;
-      const second = (await module.getOfficeOffer(b.id))!;
+      const first = (await module.getBuiltInOffer(a.id, 'cherry-office'))!;
+      const second = (await module.getBuiltInOffer(b.id, 'cherry-office'))!;
       expect(suggestions.read()).toEqual([]);
       const { signal } = new AbortController();
       const results = await Promise.all([first.claim(signal), second.claim(signal)]);
@@ -669,8 +670,8 @@ describe('createSkillsModule', () => {
       expect(await second.claim(signal)).toBe(false);
       const { module: reopened, suggestions: saved } = await open();
       expect(saved.read()).toEqual(['cherry-office']);
-      expect(await reopened.getOfficeOffer(a.id)).toBeNull();
-      expect(await reopened.getOfficeOffer(b.id)).toBeNull();
+      expect(await reopened.getBuiltInOffer(a.id, 'cherry-office')).toBeNull();
+      expect(await reopened.getBuiltInOffer(b.id, 'cherry-office')).toBeNull();
       expect((await skills.listBindings(a.id)).items).toEqual([]);
       expect((await skills.listBindings(b.id)).items).toEqual([]);
       await skills.replaceBindings(a.id, { updates: [{ skillId: first.id, isEnabled: true }] });
@@ -696,9 +697,9 @@ describe('createSkillsModule', () => {
       await module.reconcileStorage();
       const a = await agentService.create({ name: 'A' });
       const b = await agentService.create({ name: 'B' });
-      const first = (await module.getOfficeOffer(a.id))!;
-      const second = (await module.getOfficeOffer(a.id))!;
-      const stale = (await module.getOfficeOffer(b.id))!;
+      const first = (await module.getBuiltInOffer(a.id, 'cherry-office'))!;
+      const second = (await module.getBuiltInOffer(a.id, 'cherry-office'))!;
+      const stale = (await module.getBuiltInOffer(b.id, 'cherry-office'))!;
       const changed = jest.fn();
       module.subscribeChanges(changed);
       const cancelled = new AbortController();
@@ -713,7 +714,7 @@ describe('createSkillsModule', () => {
       expect((await skills.listUsableForAgent(a.id)).map(({ skill }) => skill.id)).toEqual([
         first.id,
       ]);
-      expect(await module.getOfficeOffer(a.id)).toBeNull();
+      expect(await module.getBuiltInOffer(a.id, 'cherry-office')).toBeNull();
       expect((await skills.listBindings(b.id)).items).toHaveLength(0);
 
       sqlite
@@ -723,14 +724,14 @@ describe('createSkillsModule', () => {
       sqlite
         .prepare('UPDATE agent_global_skill SET content_hash = ? WHERE id = ?')
         .run(stale.contentHash, stale.id);
-      const current = (await module.getOfficeOffer(b.id))!;
+      const current = (await module.getBuiltInOffer(b.id, 'cherry-office'))!;
       await skills.replaceBindings(b.id, { updates: [{ skillId: current.id, isEnabled: false }] });
       expect(await current.enable(signal)).toBe(false);
       expect((await skills.listBindings(b.id)).items[0].isEnabled).toBe(false);
       expect(changed).toHaveBeenCalledTimes(1);
       await skills.replaceBindings(b.id, { updates: [{ skillId: current.id, isEnabled: null }] });
       storage.hasRevision = () => false;
-      expect(await module.getOfficeOffer(b.id)).toBeNull();
+      expect(await module.getBuiltInOffer(b.id, 'cherry-office')).toBeNull();
     } finally {
       await uninstallTestHost();
       sqlite.close();
