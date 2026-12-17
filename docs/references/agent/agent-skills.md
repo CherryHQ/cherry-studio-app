@@ -33,12 +33,58 @@ An enabled binding makes a Skill available for the model to choose when relevant
 requests its use and supplies its full instructions for that turn; it is not a request to install
 the Skill or open a file viewer.
 
-The app ships no system workflows of its own. Former notes, research-brief and daily-agenda
-workflows only restated the web research rules or formats models already produce, while costing
-every request about 740 tokens. Earlier `builtin` installation records and package bytes remain available to
-backups, but are excluded from user reads, binding updates and installed runtime scope. Installing a
-user package with the same folder name replaces that hidden legacy record and its bindings; its old
-bytes follow ordinary storage reconciliation.
+Cherry Office (`cherry-office`) ships in the app. Startup validates and publishes the bundled
+package into the active library offline. It does not bind any Agent. App updates keep the local
+installation ID and Agent choices. The library labels it as built in and omits update and uninstall.
+An existing user installation keeps its own folder and identity. Retired notes, research-brief and
+daily-agenda packages remain backup-only and do not reserve their names.
+
+Library search matches the displayed built-in description in the current app language. The
+client sends the matching built-in names with the literal query. The library checks package
+ownership and applies both matches before pagination. Personal packages keep their own text.
+Agent and composer searches retain their existing scopes.
+
+The entry points to a separate guide for each requested Office format. The guides adapt
+[Anthropic's Office Skills](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills)
+for the mobile tools, runtime and file delivery. Each reference identifies its source.
+The offline package includes the Apache 2.0 license. Examples run through the app's Office
+script job in tests. They demonstrate theme-aware layouts, editable charts, Word styles and
+formulas with cached values. They never execute on install or load. Only permitted tools can
+access files. Package checks cannot verify rendered layout or recalculate a workbook.
+
+For an eligible standard Agent without a Cherry Office binding, the Host adds a suggestion to
+the four on-demand Office authoring tool descriptions. This keeps the offer ID and copy out of
+the initial prompt and the read and inspection tools. The model judges whether the user is
+creating or substantially redesigning an Office file and should prefer matching personal Skills.
+When the library includes manual-only, disabled or unbound personal packages, the suggestion
+calls for checking their descriptions first. This routing is model guidance. The app enforces consent.
+
+Only a direct `load_skill` request for the offered ID opens the app's localized question.
+This also applies in automatic tool mode. The Host shares the decision across concurrent calls.
+Before asking, the service measures the pinned package's entry with its environment and
+compatibility notes. Only the count leaves the service. The tool reserves that space for the
+pending answer, so concurrent loads cannot take it. A failed or declined load releases the space.
+If the entry cannot be read or cannot fit, the one-time question stays available for a later turn.
+
+Just before asking, the app reserves the suggestion once per built-in Skill and local profile
+in a device-local preference. Preparing a turn or discovering a tool does not consume it.
+Declining, skipping, cancelling or giving a custom answer never enables the Skill. A later chat,
+another Agent or an app restart cannot repeat that prompt. If the preference cannot be saved,
+the app skips the question. Regular tools remain available. Users can always add the Skill in
+Agent settings. A disabled binding suppresses the offer. Explicit
+Skill choices, management requests, child tasks, parallel answers and recovery after restart skip suggestions.
+
+Approving another tool or retrying a failed tool discovery can rebuild the tool plan for the same
+live request. The Host keeps the original offer identity and instruction charges in memory for that
+request. It checks the current Agent, package ID, revision, personal library, tool availability and
+bindings again. A rebuilt plan cannot introduce an unadvertised offer. Reading a guide still
+requires a loaded revision in the current authorized scope. These facts expire with the request.
+
+On confirmation, the Skills service checks the Agent, absent binding and package revision again
+inside the write transaction. It enables only this Agent's binding and notifies existing readers.
+The Host checks access again before loading the instructions in the same turn. A failed refresh
+leaves the saved binding intact and reports that the current turn cannot use it. Later turns
+use the normal binding and history rules. Users can remove the binding in Agent settings.
 
 ## Ownership And Authority
 
@@ -275,10 +321,10 @@ and claim success. Explicit upstream updates still replace current local content
 ## Persistence And Lifecycle
 
 `agent_global_skill` and `agent_skill` match desktop's columns, defaults and index names. Mobile
-writes `source` as `marketplace` (CherryIN, GitHub and generated user-library packages); `builtin` remains readable for legacy
-installations and backups. It writes `source_url` as the URL updates re-resolve. Mobile has no
-global enablement control, so `is_enabled` and conversation bindings are written enabled. Desktop's `namespace` is absent
-because Mobile has no app-owned Skill installations.
+writes `source` as `marketplace` for CherryIN, GitHub and generated user-library packages.
+Only the current app-owned package is visible from the `builtin` source. The folder name is the
+installation key. Mobile has no desktop `namespace` column. An upstream `source_url` lets updates
+re-resolve marketplace packages. Local and bundled packages have no upstream URL.
 Three mobile columns follow the shared ones: `manifest` lists accepted files for backup completeness and package-local reads,
 `profile` holds the tool names the package declares, and
 `invocation` lets list queries filter by invocation policy. Installation binds nothing unless
@@ -310,17 +356,18 @@ lifecycle operations belong to `Backend.skills`, separate from the ordinary Data
 ## Runtime And History
 
 The Host resolves installed, globally enabled, bound-enabled and currently eligible packages for this
-Agent, reading accepted package snapshots. After a successful conversation install, it may append
-only that installed ID and exact digest from a freshly checked access scope. Consented local
-adaptation may replace an existing entry with its freshly checked current package. A refresh failure preserves the installation but
-reports it unavailable in this turn. Tools cannot name another Agent or revision, and reads are
+Agent, reading accepted package snapshots. After a successful conversation install or confirmed
+Cherry Office binding, it may append only that ID and exact digest from a freshly checked access
+scope. Consented local adaptation may replace an existing entry with its freshly checked current
+package. A refresh failure preserves saved changes and reports the Skill unavailable in this
+turn. Tools cannot name another Agent or revision, and reads are
 limited to paths in the accepted manifest. The model-facing tools are:
 
 | Tool | Contract |
 | --- | --- |
 | `list_installed_skills` | App-wide installed metadata, including globally disabled and unbound Skills; `mode: count` returns only the total; lists default to 20 compact entries with opt-in descriptions and a 12,000-character serialized-value cap; optional name/description search and exact cursor continuation; does not load instructions or expand the turn scope |
 | `list_local_skills` | Unfiltered scoped automatic-invocation metadata, 20 results per page; the model judges task fit from names and complete descriptions; `include_manual` includes manual-only metadata for an explicit inventory request without granting instruction access |
-| `load_skill` | Read a complete entry; emit an attributed receipt and available resource paths; repeat reads recover the body without another budget charge |
+| `load_skill` | Read a complete entry and emit an attributed receipt and resource paths. An offered Cherry Office ID requires explicit confirmation first. Repeat reads recover the body without another budget charge. |
 | `list_skill_files` | List package paths after loading or explicit selection |
 | `read_skill_file` | Read a package-local text line window; binary content is metadata only |
 | `find_skills` | Search CherryIN with skills.sh fallback, or list the Skills behind a supported URL |

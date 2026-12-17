@@ -3146,6 +3146,7 @@
   "skills.approval.hideDetails": "收合詳情",
   "skills.approval.installDescription": "將從以下來源下載技能，儲存至技能庫，並為目前的智能體啟用。",
   "skills.approval.showDetails": "查看完整詳情",
+  "skills.builtIn.office": "Cherry Studio 官方內建技能，可製作和改善可編輯的簡報、文件和試算表。",
   "skills.candidate.install": "安裝",
   "skills.candidate.installing": "安裝中…",
   "skills.candidate.invalidPackage": "此技能套件無法安裝。",

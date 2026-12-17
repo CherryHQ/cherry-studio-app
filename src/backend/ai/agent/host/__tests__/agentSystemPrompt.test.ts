@@ -73,6 +73,16 @@ describe('buildAgentSystemPrompt', () => {
     ]);
   });
 
+  test('an ordinary task without a Skill continues without asking about installation', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('find_skills'), tool('write_file')],
+    });
+    expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
+    expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',
@@ -277,6 +287,7 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
     expect(scripted).toContain('`run_office_script`');
+    expect(scripted).toContain('custom slide layouts, editable charts');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',

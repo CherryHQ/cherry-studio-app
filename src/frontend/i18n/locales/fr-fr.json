@@ -3206,6 +3206,7 @@
   "skills.approval.hideDetails": "Masquer les détails",
   "skills.approval.installDescription": "Télécharger la compétence depuis la source ci-dessous, l’enregistrer dans votre bibliothèque et l’activer pour l’agent actuel.",
   "skills.approval.showDetails": "Voir tous les détails",
+  "skills.builtIn.office": "Compétence intégrée à Cherry Studio pour créer et améliorer des fichiers PowerPoint, Word et Excel modifiables.",
   "skills.candidate.install": "Installer",
   "skills.candidate.installing": "Installation…",
   "skills.candidate.invalidPackage": "Ce paquet ne peut pas être installé.",

@@ -8,6 +8,7 @@ import type {
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
@@ -60,7 +61,6 @@ import {
   type QuoteAuthor,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
@@ -276,7 +276,14 @@ export class DurableAgentHost implements AgentProtocol {
   >();
   private readonly admissions = new Map<string, Admission>();
   private readonly prepared = new Map<string, PreparedInput>();
-  private readonly admittedArtifactFiles = new Map<string, Set<FileEntryId>>();
+  // Request-local facts survive a permission refresh. Never retain tool closures or a readable scope.
+  private readonly admittedResources = new Map<
+    string,
+    {
+      files?: Set<FileEntryId>;
+      skills?: TurnPlan['skills']['live'];
+    }
+  >();
   /** Branch alternatives by {@link siblingKey}, refreshed when a sibling set changes. */
   private readonly branchSiblings = new Map<string, AgentMessageSibling[]>();
   /** Approval waits are app-observed; they join the turn's timing and its settled message. */
@@ -344,9 +351,9 @@ export class DurableAgentHost implements AgentProtocol {
   /** Cancelling is published before Pi updates its stored running turn. */
   private readonly screenSuppressedRequests = new Set<string>();
 
-  private skillWorkflow: SkillsModule | undefined;
+  private skillWorkflow: AgentSkillWorkflow | undefined;
 
-  configureSkills(workflow: SkillsModule): void {
+  configureSkills(workflow: AgentSkillWorkflow): void {
     this.skillWorkflow = workflow;
   }
 
@@ -683,7 +690,7 @@ export class DurableAgentHost implements AgentProtocol {
         }
         const ids = artifacts.map((artifact) => FileEntryIdSchema.parse(artifact.ref.fileEntryId));
         const available = await raceAbort(this.ports.files.resolveAvailable(ids), signal);
-        let admitted = this.admittedArtifactFiles.get(key);
+        let admitted = this.admittedResources.get(key)?.files;
         const currentPrepared = this.prepared.get(key);
         for (const artifact of artifacts) {
           const fact = available.get(artifact.ref.fileEntryId);
@@ -691,7 +698,10 @@ export class DurableAgentHost implements AgentProtocol {
             throw new Error('A tool artifact has no matching managed file.');
           if (!admitted) {
             admitted = new Set<FileEntryId>();
-            this.admittedArtifactFiles.set(key, admitted);
+            this.admittedResources.set(key, {
+              ...this.admittedResources.get(key),
+              files: admitted,
+            });
           }
           admitted.add(fact.fileEntryId);
           if (currentPrepared?.turnId === identity.turnId) {
@@ -916,7 +926,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.completedPartWrites.clear();
       this.parentWrites.clear();
       this.settlements.clear();
-      this.admittedArtifactFiles.clear();
+      this.admittedResources.clear();
       this.preparing.clear();
       this.listeners.clear();
       this.acceptingListeners.clear();
@@ -1192,7 +1202,7 @@ export class DurableAgentHost implements AgentProtocol {
         this.live.clear();
         this.prepared.clear();
         this.completedPartWrites.clear();
-        this.admittedArtifactFiles.clear();
+        this.admittedResources.clear();
         this.preparing.clear();
         this.executionLease?.release();
         this.executionLease = undefined;
@@ -1986,6 +1996,9 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
+        if (!target.reuseActiveConfiguration && plan.skills.live) {
+          this.admittedResources.set(key, { skills: plan.skills.live });
+        }
         if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
         } else {
@@ -3253,7 +3266,7 @@ export class DurableAgentHost implements AgentProtocol {
 
   private clearPrepared(key: string): void {
     this.prepared.delete(key);
-    this.admittedArtifactFiles.delete(key);
+    this.admittedResources.delete(key);
   }
 
   private async writeInOrder<T>(
@@ -3314,7 +3327,8 @@ export class DurableAgentHost implements AgentProtocol {
     if (cached) return cached;
     const existing = this.preparing.get(key);
     if (existing) return raceAbort(existing, signal);
-    const inheritedFiles = [...(this.admittedArtifactFiles.get(key) ?? [])];
+    const admitted = this.admittedResources.get(key);
+    const inheritedFiles = [...(admitted?.files ?? [])];
     const operation = this.traceOperation(
       'ai.prepare',
       identity,
@@ -3347,7 +3361,11 @@ export class DurableAgentHost implements AgentProtocol {
           },
           [...new Set([...runtimeFiles, ...inheritedFiles])],
           signal,
-          { through: question?.parentId ?? null, readOnlyTools: facts.readOnlyTools === true },
+          {
+            through: question?.parentId ?? null,
+            readOnlyTools: facts.readOnlyTools === true,
+            liveSkills: admitted?.skills,
+          },
           facts.workspaceFolderId,
           {
             hasMessages: facts.hasHistoryBeforeActiveTurn,
@@ -3358,7 +3376,7 @@ export class DurableAgentHost implements AgentProtocol {
         for (const part of turn.parts)
           if (part.type === 'file')
             plan.resources.grantFile(FileEntryIdSchema.parse(part.ref.fileEntryId));
-        for (const fileEntryId of this.admittedArtifactFiles.get(key) ?? []) {
+        for (const fileEntryId of this.admittedResources.get(key)?.files ?? []) {
           plan.resources.grantFile(fileEntryId);
         }
         const prepared = { sessionId, turnId: identity.turnId, plan };
@@ -4160,6 +4178,8 @@ export class DurableAgentHost implements AgentProtocol {
     for (const [key, input] of this.prepared)
       if (input.sessionId === lane.sessionId) this.clearPrepared(key);
     const approvalPrefixes = sessionExecutionPrefixes(lane.sessionId);
+    for (const key of this.admittedResources.keys())
+      if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) this.clearPrepared(key);
     for (const [key, entry] of this.completedPartWrites) {
       if (!approvalPrefixes.some((prefix) => key.startsWith(prefix))) continue;
       entry.committedParts.clear();

@@ -10,6 +10,7 @@
 
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
   type AgentErrorView,
@@ -21,11 +22,17 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import {
+  OFFICE_AUTHORING_TOOL_NAMES,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
+  BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_TITLES,
+  type BuiltInSkillName,
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
@@ -52,6 +59,7 @@ import type {
 import type {
   AgentSessionStore,
   StoredRuntimeTurnContext,
+  SubagentStore,
 } from '../sessionStore/AgentSessionStore';
 import { ASK_USER_QUESTION_TOOL_NAME, type AskUserQuestion } from '../tools/askUserQuestionTool';
 import type { SystemCapabilitySource } from '../tools/builtInToolSource';
@@ -78,6 +86,7 @@ import { isSkillActivationCurrent, latestSkillActivations } from './skillHistory
 import {
   EMPTY_SKILL_SCOPE,
   createExpandingSkillScope,
+  type SkillInstructionBudget,
   type SkillScopeSource,
   type SkillTurnEntry,
   type SkillTurnScope,
@@ -109,7 +118,7 @@ export type TurnPreparationDependencies = {
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
-  skillWorkflow?: SkillsModule;
+  skillWorkflow?: AgentSkillWorkflow;
   store: Pick<
     AgentSessionStore,
     | 'getLatestContextCheckpoint'
@@ -118,7 +127,9 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>>;
+    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>> & {
+      subagents?: Pick<SubagentStore, 'parentId'>;
+    };
   inheritedTask?(id: string): { fork: boolean; parentId: string; originId: string } | undefined;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
@@ -172,8 +183,16 @@ export type TurnPlan = {
   usageAttribution: TurnUsageAttribution;
 };
 
+/** Only the original request can resume its offers and instruction charges. Never a grant. */
+type LiveTurnSkills = {
+  agentId: string;
+  budget: SkillInstructionBudget;
+  offer?: Pick<BuiltInSkillOffer, 'name' | 'id' | 'contentHash' | 'checkLibrary'>;
+};
+
 export type TurnSkillPlan = {
   scope: SkillTurnScope;
+  live?: LiveTurnSkills;
   findAndInstall?: boolean;
   create?: boolean;
   /** Explicitly selected Skills with their instructions already loaded. */
@@ -229,6 +248,7 @@ export type TurnScope = {
   workspaceFolderId?: string | null;
   readOnlyTools?: boolean;
   recovering?: boolean;
+  liveSkills?: LiveTurnSkills;
 };
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
@@ -824,6 +844,26 @@ export async function prepareResolvedTurn(
   }
   if (canUseSkills) {
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
+    const live = scope.liveSkills?.agentId === agent.id ? scope.liveSkills : undefined;
+    const target = BUILT_IN_OFFICE_SKILL_NAME;
+    const previous = live?.offer;
+    const offer =
+      (!scope.recovering || previous?.name === target) &&
+      !parsed.skillAction &&
+      !skills.selected.length &&
+      skills !== EMPTY_TURN_SKILL_PLAN &&
+      !skills.scope.entries.some(({ name }) => name === target) &&
+      systemTools.some((tool) => canSuggestSkill(tool, target))
+        ? await resolveBuiltInOffer(
+            dependencies,
+            agent.id,
+            parsed.sessionId,
+            target,
+            signal,
+            previous,
+          )
+        : null;
+    if (offer) systemTools = withBuiltInOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -833,8 +873,32 @@ export async function prepareResolvedTurn(
     };
     if (skills.scope.entries.length > 0 || dependencies.skillWorkflow) {
       const loaded = [...skills.selected, ...(skills.active?.values() ?? [])];
+      const budget: SkillInstructionBudget =
+        live?.budget ??
+        new Map(
+          loaded.map(({ entry, instructions }) => [
+            entry.id,
+            { contentHash: entry.contentHash, characters: [...instructions].length },
+          ]),
+        );
+      skills.live = live ?? {
+        agentId: agent.id,
+        budget,
+        ...(offer
+          ? {
+              offer: {
+                name: offer.name,
+                id: offer.id,
+                contentHash: offer.contentHash,
+                checkLibrary: offer.checkLibrary,
+              },
+            }
+          : {}),
+      };
+      const source = dependencies.skills;
+      const language = dependencies.appLanguage?.() ?? 'en-US';
       skillTools = createSkillTools(skills.scope, {
-        loadedSkillIds: loaded.map(({ entry }) => entry.id),
+        budget,
         explicitSkillIds: [
           ...skills.selected.map(({ entry }) => entry.id),
           ...receipts
@@ -844,22 +908,28 @@ export async function prepareResolvedTurn(
             )
             .map((receipt) => receipt.skillId),
         ],
-        instructionCharacters: loaded.reduce(
-          (sum, { instructions }) => sum + [...instructions].length,
-          0,
-        ),
-        instructionLengths: new Map(
-          loaded.map(({ entry, instructions }) => [entry.id, [...instructions].length]),
-        ),
-        ...(dependencies.skillWorkflow && dependencies.skills
+        ...(offer && source
+          ? {
+              suggestion: {
+                ...offer,
+                language,
+                askUser: dependencies.askUser,
+                async refresh(signal) {
+                  const fresh = await source.resolve({ agentId: agent.id, signal });
+                  return expanding.include(fresh, offer.id, offer.contentHash);
+                },
+              },
+            }
+          : {}),
+        ...(dependencies.skillWorkflow && source
           ? {
               adaptation: {
                 workflow: dependencies.skillWorkflow,
-                source: dependencies.skills,
+                source,
                 context: { agentId: agent.id },
                 tools: [...systemTools, ...configuredTools],
                 askUser: dependencies.askUser,
-                language: dependencies.appLanguage?.() ?? 'en-US',
+                language,
                 replace: expanding.replace,
               },
             }
@@ -1189,6 +1259,57 @@ function buildTurnUserParts(
       };
   }
   return userParts;
+}
+
+function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
+  if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
+  return (
+    name === BUILT_IN_OFFICE_SKILL_NAME &&
+    tool.deferred &&
+    OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId)
+  );
+}
+
+function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
+  const purpose = 'an Office file.';
+  const personal = offer.checkLibrary
+    ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
+    : '';
+  const guidance = `Consider the optional ${BUILT_IN_SKILL_TITLES[offer.name]} Skill only when creating or substantially redesigning ${purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
+  return tools.map((tool) =>
+    canSuggestSkill(tool, offer.name)
+      ? { ...tool, description: `${tool.description} ${guidance}` }
+      : tool,
+  );
+}
+
+async function resolveBuiltInOffer(
+  deps: TurnPreparationDependencies,
+  agentId: string,
+  sessionId: string,
+  name: BuiltInSkillName,
+  signal: AbortSignal,
+  previous?: LiveTurnSkills['offer'],
+) {
+  if (!deps.skillWorkflow || deps.inheritedTask?.(sessionId)) return null;
+  try {
+    const offer = await raceAbort(deps.skillWorkflow.getBuiltInOffer(agentId, name), signal);
+    if (offer?.name !== name) return null;
+    if (
+      previous &&
+      (previous.id !== offer.id ||
+        previous.contentHash !== offer.contentHash ||
+        (!previous.checkLibrary && offer.checkLibrary))
+    )
+      return null;
+    if (deps.store.subagents && (await raceAbort(deps.store.subagents.parentId(sessionId), signal)))
+      return null;
+    return offer;
+  } catch (error) {
+    signal.throwIfAborted();
+    logger.warn('Skipping the optional built-in Skill suggestion', error as Error);
+    return null;
+  }
 }
 
 /**

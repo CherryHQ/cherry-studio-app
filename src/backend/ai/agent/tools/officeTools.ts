@@ -40,21 +40,21 @@ const formats: readonly {
     name: 'create_document',
     displayName: 'Create document',
     description:
-      'Create a Word (.docx) file from version 1 blocks: paragraphs, headings, lists, simple tables and managed PNG/JPEG images.',
+      'Create a simple Word (.docx) file using version 1 blocks including paragraphs, headings, lists, simple tables and managed PNG/JPEG images.',
   },
   {
     format: 'xlsx',
     name: 'create_workbook',
     displayName: 'Create workbook',
     description:
-      'Create an Excel (.xlsx) file from version 1 sheets of typed scalar cells, with optional column widths, numeric formats and managed PNG/JPEG images anchored to cells. Strings are literal text; formulas and charts are unsupported.',
+      'Create an Excel (.xlsx) file from version 1 sheets of typed scalar cells, with optional column widths, numeric formats and managed PNG/JPEG images anchored to cells. This tool treats strings as literal text and accepts no formulas or charts.',
   },
   {
     format: 'pptx',
     name: 'create_presentation',
     displayName: 'Create presentation',
     description:
-      'Create a widescreen PowerPoint (.pptx) file from version 1 title, bullet, simple table and managed PNG/JPEG image slides, using a light or dark theme.',
+      'Create a simple widescreen PowerPoint (.pptx) with version 1 title, bullet, table and managed PNG/JPEG image slides in a light or dark theme.',
   },
 ];
 

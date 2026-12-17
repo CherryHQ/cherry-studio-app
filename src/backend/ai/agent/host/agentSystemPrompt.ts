@@ -1,7 +1,11 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import {
+  OFFICE_AUTHORING_TOOL_NAMES,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 
 import type { RuntimeTool } from '../runtime';
 import { EDIT_FILE_TOOL_NAME } from '../tools/editFileTool';
@@ -34,15 +38,12 @@ You operate inside Cherry Studio Mobile. Runtime and application capability rule
 
 const CITABLE_WEB_TOOL_NAMES = new Set([WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME]);
 const OFFICE_TOOL_NAMES = new Set([
-  'create_document',
-  'create_workbook',
-  'create_presentation',
+  ...OFFICE_AUTHORING_TOOL_NAMES,
   'inspect_office_file',
   'read_office_content',
   'edit_document',
   'edit_workbook',
   'edit_presentation',
-  'run_office_script',
 ]);
 const MANAGED_FILE_TOOL_NAMES = new Set([
   WRITE_FILE_TOOL_NAME,
@@ -407,7 +408,7 @@ function buildManagedFilesSection(tools: readonly RuntimeTool[], canCompute: boo
     );
   if (officeTools.length)
     guidance.push(
-      `Use Office tools for Office packages. Follow tool schemas and version 1 generation specs. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for large workbooks or rich documents instead of reading cells in batches.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.`,
+      `Use Office tools for Office packages. Version 1 specs apply to simple create tools. Before delivery, inspect kind "structure", check kind "check" (against_file_entry_id for edits), and read back changed content. Package checks do not prove visual fidelity; XLSX formula values are cached, not recalculated.${officeTools.includes('run_office_script') ? ' Use `run_office_script` for custom slide layouts, editable charts, styled documents, formulas or whole-sheet analysis.' : ''}${canEditOffice ? ' Inspect/read before editing into a NEW copy; do not reconstruct it from AnyDoc text/IR. For selection-ref inputs, preserve file identity and anchors, read and compare current content with the excerpt before editing; ask for reselection if it differs.' : ''} Image inputs require existing managed \`file_entry_id\` references from this conversation or workspace.`,
     );
   return `## Managed Files\n\n${guidance.join(' ')}`;
 }

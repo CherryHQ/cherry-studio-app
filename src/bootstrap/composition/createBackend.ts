@@ -467,6 +467,11 @@ export function createBackend(
         },
       },
       skills: services.agentGlobalSkill,
+      suggestions: {
+        read: () => services.preference.readCached('app.skills.suggestions_seen'),
+        write: (names) =>
+          services.preference.set('app.skills.suggestions_seen', names, { optimistic: false }),
+      },
       readAuthor: () => services.preference.get('app.user.name'),
       storage: skillStorage,
       sources: {

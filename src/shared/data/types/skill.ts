@@ -71,10 +71,18 @@ export function skillContentHashHex(contentHash: string): string {
 
 /**
  * Existing persisted source vocabulary. `marketplace` is the user library;
- * packages created in chat have no upstream URL. `builtin` is legacy backup data.
+ * packages created in chat have no upstream URL. Only current app packages
+ * are exposed from `builtin`, which also includes retired backup records.
  */
 export const SkillSourceKindSchema = z.enum(['builtin', 'marketplace']);
 export type SkillSourceKind = z.infer<typeof SkillSourceKindSchema>;
+
+export const BUILT_IN_OFFICE_SKILL_NAME = 'cherry-office';
+export const BUILT_IN_SKILL_NAMES = [BUILT_IN_OFFICE_SKILL_NAME] as const;
+export type BuiltInSkillName = (typeof BUILT_IN_SKILL_NAMES)[number];
+export const BUILT_IN_SKILL_TITLES: Record<BuiltInSkillName, string> = {
+  [BUILT_IN_OFFICE_SKILL_NAME]: 'Cherry Office',
+};
 
 export const CHERRY_SKILL_COMPATIBILITY =
   'Designed for Cherry Studio App in standard mode with a model that supports tool calling.';
