@@ -76,7 +76,16 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
     warning: jest.fn(),
   },
 }));
-jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens.map(() => '#111111') }));
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map(() => '#111111'),
+  useResolveClassNames: () => ({}),
+  useUniwind: () => ({ theme: 'light' }),
+  withUniwind: (component: unknown) => component,
+}));
+jest.mock('expo-image', () => {
+  const { createElement } = jest.requireActual('react');
+  return { Image: (props: object) => createElement('ExpoImage', props) };
+});
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ cloud: mockStore.cloud, state: mockSnapshot }),
 }));
@@ -102,10 +111,18 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
 }));
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/bot', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/brain', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/clock', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/cloud', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/gauge', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/globe', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/shield', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
@@ -2640,4 +2657,58 @@ test('opens the global subscription service agreement when resolved to the globa
   expect(openExternalUrl).toHaveBeenCalledWith(
     'https://cherryai.com/legal/flash/subscription-terms',
   );
+});
+
+test('renders server-driven page_config visuals with live store price while keeping native title, allowances, consent, and restore', () => {
+  const onRestore = jest.fn();
+  const root = renderSheet({
+    summary: {
+      ...freeSummary,
+      pageConfig: {
+        version: 1,
+        hero_image: {
+          image_url: 'https://cdn.example.com/hero.png',
+          aspect_ratio: 1.78,
+        },
+        blocks: [
+          {
+            id: 'hl-1',
+            type: 'highlights',
+            items: [{ icon: 'sparkles', text: 'Priority reasoning access' }],
+          },
+          { id: 'note-1', type: 'note', text: 'Custom configured note' },
+        ],
+        cta: {
+          label_template: 'Unlock now · {{price}}',
+          variant: 'default',
+          shape: 'pill',
+        },
+      },
+    },
+    actionProps: {
+      storeChannel: 'app_store',
+      priceOverrideLabel: '$9.99/mo',
+      onPrimaryAction: jest.fn(),
+      onRestore,
+    },
+  });
+
+  const texts = allTextStrings(root);
+  expect(texts).toEqual(
+    expect.arrayContaining([
+      en['cloud.subscription'],
+      'Cherry Plus',
+      'Priority reasoning access',
+      'Custom configured note',
+      'Model Alpha',
+    ]),
+  );
+
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Unlock now · $9.99/mo');
+
+  expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
+  const restore = root.findByProps({ testID: 'subscription-sheet-restore' });
+  act(() => restore.props.onPress());
+  expect(onRestore).toHaveBeenCalledTimes(1);
 });

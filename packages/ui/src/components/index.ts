@@ -547,6 +547,12 @@ export { FirstUse } from './first-use/first-use';
 export type { FirstUseProps } from './first-use/first-use';
 export { Verification } from './verification/verification';
 export { Offer } from './offer/offer';
+export type {
+  OfferBackground,
+  OfferDualColor,
+  OfferHighlightIcon,
+  OfferHighlightItem,
+} from './offer/offer';
 export { Order } from './offer/order';
 export { Usage } from './offer/usage';
 export { Analytics } from './analytics/analytics';

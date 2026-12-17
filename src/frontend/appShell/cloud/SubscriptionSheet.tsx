@@ -22,6 +22,11 @@ import {
   type CloudSubscriptionSummary,
   resolveCloudPlanDisplay,
 } from './cloudSubscriptionSummary';
+import {
+  type ResolvedSubscriptionPageCta,
+  interpolateSubscriptionCta,
+  resolveSubscriptionPageView,
+} from './subscriptionPageConfig';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
@@ -127,9 +132,18 @@ export function SubscriptionSheet({
   const quotaDetailsUrl = hasModelAllowance
     ? getLegalLinkUrl('subscriptionQuotaDetails', legalContext)
     : undefined;
+  const pageView =
+    !checkout && summary.pageConfig
+      ? resolveSubscriptionPageView({
+          config: summary.pageConfig,
+          language,
+        })
+      : undefined;
+  const showNativeHighlights = !pageView?.hasCustomHighlights && highlights.length > 0;
 
   return (
     <Offer
+      background={pageView?.background}
       title={t('cloud.subscription')}
       close={{ label: t('common.close'), onPress: onClose, testID: 'subscription-page-close' }}
       footer={
@@ -143,6 +157,7 @@ export function SubscriptionSheet({
             onToggleAgreement={() =>
               setEntry((current) => ({ ...current, agreed: !current.agreed }))
             }
+            pageCta={pageView?.cta}
             plan={actionPlan}
             planTitle={planTitle}
             priceLabel={resolvedPriceLabel}
@@ -170,6 +185,13 @@ export function SubscriptionSheet({
             />
           ) : null}
 
+          {pageView?.heroImage ? (
+            <Offer.Media
+              aspectRatio={pageView.heroImage.aspectRatio}
+              imageUrl={pageView.heroImage.imageUrl}
+            />
+          ) : null}
+
           <Offer.Title
             title={planTitle}
             badge={badge}
@@ -184,9 +206,26 @@ export function SubscriptionSheet({
             subtitle={contextualSubtitle}
             description={storeDescription}
           />
-          {highlights.length > 0 || hasAllowance ? (
+          {showNativeHighlights || (pageView?.blocks.length ?? 0) > 0 || hasAllowance ? (
             <ContentStack gap="page">
-              {highlights.length > 0 ? <Offer.Highlights items={highlights} /> : null}
+              {showNativeHighlights ? <Offer.Highlights items={highlights} /> : null}
+              {pageView?.blocks.map((block) => {
+                switch (block.type) {
+                  case 'media':
+                    return (
+                      <Offer.Media
+                        aspectRatio={block.aspectRatio}
+                        caption={block.caption}
+                        imageUrl={block.imageUrl}
+                        key={block.id}
+                      />
+                    );
+                  case 'highlights':
+                    return <Offer.Highlights items={block.items} key={block.id} />;
+                  case 'note':
+                    return <Offer.Note key={block.id}>{block.text}</Offer.Note>;
+                }
+              })}
               {hasAllowance ? (
                 <ContentStack gap="panel">
                   <PlanAllowanceList groups={summary.planAllowanceGroups} />
@@ -363,6 +402,7 @@ function SubscriptionSheetFooter({
   agreed,
   isSubscribed,
   onToggleAgreement,
+  pageCta,
   planTitle,
   plan,
   priceLabel,
@@ -372,6 +412,7 @@ function SubscriptionSheetFooter({
   agreed: boolean;
   isSubscribed: boolean;
   onToggleAgreement: () => void;
+  pageCta?: ResolvedSubscriptionPageCta;
   planTitle: string;
   plan?: CloudPlanSummary;
   priceLabel?: string;
@@ -389,13 +430,29 @@ function SubscriptionSheetFooter({
     !actionProps?.onPrimaryAction ||
     (requiresAgreement && !agreed),
   );
+  const configuredLabel =
+    !isSubscribed && pageCta?.labelTemplate
+      ? interpolateSubscriptionCta(pageCta.labelTemplate, {
+          price: priceLabel,
+          plan: planTitle,
+        })
+      : undefined;
   const primaryLabel =
     actionProps?.primaryCtaLabel ??
     (isSubscribed
       ? t('cloud.sheet.manageSubscription')
-      : priceLabel
-        ? t('cloud.sheet.subscribeWithPrice', { price: priceLabel })
-        : t('cloud.sheet.subscribeToPlan', { plan: planTitle }));
+      : (configuredLabel ??
+        (priceLabel
+          ? t('cloud.sheet.subscribeWithPrice', { price: priceLabel })
+          : t('cloud.sheet.subscribeToPlan', { plan: planTitle }))));
+  const useCustomOfferCta = Boolean(
+    !isSubscribed &&
+    !actionProps?.primaryCtaLabel &&
+    pageCta &&
+    (pageCta.backgroundColor || pageCta.textColor),
+  );
+  const ctaShape = !isSubscribed && pageCta ? pageCta.shape : 'pill';
+  const ctaVariant = !isSubscribed && pageCta ? pageCta.variant : 'default';
   const footnote =
     actionProps?.legalFootnote ?? (isSubscribed ? t('cloud.sheet.manageFootnote') : undefined);
   const onRestore = !isSubscribed ? actionProps?.onRestore : undefined;
@@ -412,19 +469,36 @@ function SubscriptionSheetFooter({
   return (
     <ContentStack gap="compact">
       {showPrimary ? (
-        <Button
-          disabled={isPrimaryDisabled}
-          loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
-          onPress={() => {
-            if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
-          }}
-          shape="pill"
-          size="lg"
-          testID="subscription-sheet-primary-cta"
-          variant="default"
-        >
-          {primaryLabel}
-        </Button>
+        useCustomOfferCta ? (
+          <Offer.Cta
+            backgroundColor={pageCta?.backgroundColor}
+            disabled={isPrimaryDisabled}
+            loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
+            onPress={() => {
+              if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
+            }}
+            shape={ctaShape}
+            testID="subscription-sheet-primary-cta"
+            textColor={pageCta?.textColor}
+            variant={ctaVariant}
+          >
+            {primaryLabel}
+          </Offer.Cta>
+        ) : (
+          <Button
+            disabled={isPrimaryDisabled}
+            loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
+            onPress={() => {
+              if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
+            }}
+            shape={ctaShape}
+            size="lg"
+            testID="subscription-sheet-primary-cta"
+            variant={ctaVariant}
+          >
+            {primaryLabel}
+          </Button>
+        )
       ) : null}
       {actionProps?.unavailableNotice ? (
         <Typography.Caption accessibilityLiveRegion="polite" align="center">

@@ -1,29 +1,98 @@
+import BotIcon from '@cherrystudio/app-icons/icons/bot';
+import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import ClockIcon from '@cherrystudio/app-icons/icons/clock';
+import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
+import GaugeIcon from '@cherrystudio/app-icons/icons/gauge';
+import GlobeIcon from '@cherrystudio/app-icons/icons/globe';
+import LockIcon from '@cherrystudio/app-icons/icons/lock';
+import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
+import { cn } from '../../utils';
+import { useProductColorScheme } from '../../utils/use-theme-color';
 import { Button } from '../button';
+import { Image } from '../image';
+import { Spinner } from '../loading/spinner';
 import { SelectionIndicator } from '../selection-indicator';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 import { ActiveMark } from './usage';
+
+export type OfferDualColor = Readonly<{
+  light?: string;
+  dark?: string;
+}>;
+
+export type OfferBackground = Readonly<{
+  imageUrl?: string;
+  color?: OfferDualColor;
+  overlayOpacity?: number;
+}>;
+
+export type OfferHighlightIcon =
+  | 'check'
+  | 'sparkles'
+  | 'shield'
+  | 'cloud'
+  | 'globe'
+  | 'bot'
+  | 'brain'
+  | 'gauge'
+  | 'clock'
+  | 'lock';
+
+export type OfferHighlightItem = Readonly<{
+  icon?: OfferHighlightIcon;
+  text: string;
+}>;
+
+const HIGHLIGHT_ICONS = {
+  check: CheckIcon,
+  sparkles: SparklesIcon,
+  shield: ShieldIcon,
+  cloud: CloudIcon,
+  globe: GlobeIcon,
+  bot: BotIcon,
+  brain: BrainIcon,
+  gauge: GaugeIcon,
+  clock: ClockIcon,
+  lock: LockIcon,
+} as const;
+
+function resolveOfferDualColor(
+  color: OfferDualColor | undefined,
+  scheme: 'light' | 'dark',
+): string | undefined {
+  if (!color) return undefined;
+  return scheme === 'dark' ? (color.dark ?? color.light) : (color.light ?? color.dark);
+}
 
 type PageProps = {
   children: ReactNode;
   footer?: ReactNode;
   title: string;
   close: { label: string; onPress: () => void; testID?: string };
+  background?: OfferBackground;
 };
-function Page({ children, footer, title, close }: PageProps) {
+function PageChrome({
+  children,
+  footer,
+  title,
+  close,
+  hasBgImage,
+  resolvedBgColor,
+}: Omit<PageProps, 'background'> & { hasBgImage: boolean; resolvedBgColor?: string }) {
   const insets = useSafeAreaInsets();
+  const hasFooterBgOverride = Boolean(resolvedBgColor && !hasBgImage);
+
   return (
-    <View
-      className="flex-1 bg-card dark:bg-background"
-      style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}
-    >
+    <>
       <View className="w-full max-w-2xl flex-row items-center gap-2 self-center px-4 py-2">
         <Button
           accessibilityLabel={close.label}
@@ -54,14 +123,91 @@ function Page({ children, footer, title, close }: PageProps) {
 
       {footer ? (
         <View
-          className="bg-card px-5 pt-2 dark:bg-background"
-          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
+          className={
+            hasBgImage ? 'bg-background/80 px-5 pt-2' : 'bg-card px-5 pt-2 dark:bg-background'
+          }
+          style={{
+            ...(hasFooterBgOverride ? { backgroundColor: resolvedBgColor } : {}),
+            paddingBottom: Math.max(insets.bottom, 12),
+          }}
         >
           <View className="w-full max-w-2xl self-center">{footer}</View>
         </View>
       ) : (
         <View style={{ height: insets.bottom }} />
       )}
+    </>
+  );
+}
+
+function ThemedPage({
+  background,
+  children,
+  footer,
+  title,
+  close,
+}: PageProps & { background: OfferBackground }) {
+  const insets = useSafeAreaInsets();
+  const scheme = useProductColorScheme();
+  const resolvedBgColor = resolveOfferDualColor(background.color, scheme);
+  const hasBgImage = Boolean(background.imageUrl);
+  const overlayOpacity = background.overlayOpacity ?? (hasBgImage ? 0.55 : 0);
+
+  return (
+    <View
+      className="relative flex-1 bg-card dark:bg-background"
+      style={{
+        ...(resolvedBgColor ? { backgroundColor: resolvedBgColor } : {}),
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
+      {background.imageUrl ? (
+        <Image
+          accessibilityIgnoresInvertColors
+          className="absolute inset-0 size-full"
+          contentFit="cover"
+          source={{ uri: background.imageUrl }}
+        />
+      ) : null}
+      {hasBgImage && overlayOpacity > 0 ? (
+        <View
+          className="absolute inset-0 bg-background"
+          pointerEvents="none"
+          style={{ opacity: overlayOpacity }}
+        />
+      ) : null}
+      <PageChrome
+        close={close}
+        footer={footer}
+        hasBgImage={hasBgImage}
+        resolvedBgColor={resolvedBgColor}
+        title={title}
+      >
+        {children}
+      </PageChrome>
+    </View>
+  );
+}
+
+function Page({ children, footer, title, close, background }: PageProps) {
+  const insets = useSafeAreaInsets();
+  if (background) {
+    return (
+      <ThemedPage background={background} close={close} footer={footer} title={title}>
+        {children}
+      </ThemedPage>
+    );
+  }
+  return (
+    <View
+      className="flex-1 bg-card dark:bg-background"
+      style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}
+    >
+      <PageChrome close={close} footer={footer} hasBgImage={false} title={title}>
+        {children}
+      </PageChrome>
     </View>
   );
 }
@@ -118,20 +264,131 @@ function Title({ title, badge, activeLabel, price, subtitle, description }: Offe
     </ContentStack>
   );
 }
-function Highlights({ items }: { items: readonly string[] }) {
+function Media({
+  imageUrl,
+  aspectRatio,
+  caption,
+}: {
+  imageUrl: string;
+  aspectRatio?: number;
+  caption?: string;
+}) {
+  return (
+    <ContentStack gap="snug">
+      <View className="w-full overflow-hidden rounded-2xl bg-secondary">
+        <Image
+          accessibilityIgnoresInvertColors
+          className="w-full"
+          contentFit="cover"
+          source={{ uri: imageUrl }}
+          style={{ aspectRatio: aspectRatio ?? 16 / 9 }}
+        />
+      </View>
+      {caption ? <Note>{caption}</Note> : null}
+    </ContentStack>
+  );
+}
+
+function Highlights({ items }: { items: readonly (string | OfferHighlightItem)[] }) {
   return (
     <ContentStack gap="group">
-      {items.map((text) => (
-        <Inline align="start" gap="control" key={text}>
-          <View className="h-6.5 justify-center">
-            <Glyph icon={CheckIcon} size="control" tone="brand" />
-          </View>
-          <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
-            {text}
-          </Text>
-        </Inline>
-      ))}
+      {items.map((item) => {
+        const entry: OfferHighlightItem = typeof item === 'string' ? { text: item } : item;
+        const IconComponent = HIGHLIGHT_ICONS[entry.icon ?? 'check'] ?? CheckIcon;
+        return (
+          <Inline align="start" gap="control" key={`${entry.icon ?? 'check'}-${entry.text}`}>
+            <View className="h-6.5 justify-center">
+              <Glyph icon={IconComponent} size="control" tone="brand" />
+            </View>
+            <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
+              {entry.text}
+            </Text>
+          </Inline>
+        );
+      })}
     </ContentStack>
+  );
+}
+
+type CtaProps = {
+  children: string;
+  disabled?: boolean;
+  loading?: boolean;
+  onPress: () => void;
+  shape?: 'pill' | 'rounded';
+  variant?: 'default' | 'secondary';
+  backgroundColor?: OfferDualColor;
+  textColor?: OfferDualColor;
+  testID?: string;
+};
+
+function Cta({
+  children,
+  disabled = false,
+  loading = false,
+  onPress,
+  shape = 'pill',
+  variant = 'default',
+  backgroundColor,
+  textColor,
+  testID,
+}: CtaProps) {
+  const scheme = useProductColorScheme();
+  const resolvedBg = resolveOfferDualColor(backgroundColor, scheme);
+  const resolvedText = resolveOfferDualColor(textColor, scheme);
+
+  if (!resolvedBg && !resolvedText) {
+    return (
+      <Button
+        disabled={disabled}
+        loading={loading}
+        onPress={onPress}
+        shape={shape}
+        size="lg"
+        testID={testID}
+        variant={variant}
+      >
+        {children}
+      </Button>
+    );
+  }
+
+  const isDisabled = disabled || loading;
+  const shapeClass = shape === 'rounded' ? 'rounded-xl' : 'rounded-full';
+  const surfaceClass = resolvedBg
+    ? undefined
+    : variant === 'secondary'
+      ? 'bg-secondary'
+      : 'bg-foreground';
+  const labelColorClass = resolvedText
+    ? undefined
+    : variant === 'secondary'
+      ? 'text-foreground'
+      : 'text-background';
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ busy: loading, disabled: isDisabled }}
+      className={cn(
+        'min-h-12 flex-row items-center justify-center gap-2.5 px-5 py-3 active:opacity-80',
+        shapeClass,
+        surfaceClass,
+        isDisabled && 'opacity-50',
+      )}
+      disabled={isDisabled}
+      onPress={onPress}
+      style={resolvedBg ? { backgroundColor: resolvedBg } : undefined}
+      testID={testID}
+    >
+      {loading ? <Spinner color={resolvedText ?? 'foreground'} size="default" /> : null}
+      <Text
+        className={cn('min-w-0 shrink text-center text-base font-semibold', labelColorClass)}
+        style={resolvedText ? { color: resolvedText } : undefined}
+      >
+        {children}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -216,4 +473,13 @@ function TextAction({
   );
 }
 
-export const Offer = Object.assign(Page, { Title, Highlights, Note, Consent, Actions, TextAction });
+export const Offer = Object.assign(Page, {
+  Title,
+  Media,
+  Highlights,
+  Cta,
+  Note,
+  Consent,
+  Actions,
+  TextAction,
+});

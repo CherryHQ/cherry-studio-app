@@ -70,6 +70,121 @@ const PlanDisplaySchema = PlanDisplayTextSchema.extend({
 
 export type CloudPlanDisplay = z.infer<typeof PlanDisplaySchema>;
 
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const HttpsUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => !/\p{Cc}/u.test(value) && isHttpsUrl(value), 'Must be an HTTPS URL');
+
+const HexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
+
+export const CloudSubscriptionDualColorSchema = z.object({
+  light: HexColorSchema.optional(),
+  dark: HexColorSchema.optional(),
+});
+
+export const CloudSubscriptionLocalizedTextSchema = z.union([
+  z
+    .string()
+    .trim()
+    .refine((value) => !/\p{Cc}/u.test(value) && value.length > 0 && [...value].length <= 160),
+  z.object({
+    en: planDisplayText(160),
+    'zh-CN': planDisplayText(160),
+  }),
+]);
+
+export const CloudSubscriptionHighlightIconSchema = z.enum([
+  'check',
+  'sparkles',
+  'shield',
+  'cloud',
+  'globe',
+  'bot',
+  'brain',
+  'gauge',
+  'clock',
+  'lock',
+]);
+
+const CloudSubscriptionHighlightItemSchema = z.object({
+  icon: CloudSubscriptionHighlightIconSchema.optional().catch(undefined),
+  text: CloudSubscriptionLocalizedTextSchema,
+});
+
+export const CloudSubscriptionPageBlockSchema = z.discriminatedUnion('type', [
+  z.object({
+    id: z.string().trim().min(1).max(64),
+    type: z.literal('media'),
+    image_url: HttpsUrlSchema,
+    aspect_ratio: z.number().min(0.4).max(4).optional(),
+    caption: CloudSubscriptionLocalizedTextSchema.optional(),
+  }),
+  z.object({
+    id: z.string().trim().min(1).max(64),
+    type: z.literal('highlights'),
+    items: z.array(CloudSubscriptionHighlightItemSchema).min(1).max(8),
+  }),
+  z.object({
+    id: z.string().trim().min(1).max(64),
+    type: z.literal('note'),
+    text: CloudSubscriptionLocalizedTextSchema,
+  }),
+]);
+
+export const CloudSubscriptionPageConfigSchema = z.object({
+  version: z.literal(1),
+  background: z
+    .object({
+      image_url: HttpsUrlSchema.optional(),
+      color: CloudSubscriptionDualColorSchema.optional(),
+      overlay_opacity: z.number().min(0).max(0.85).optional(),
+    })
+    .optional(),
+  hero_image: z
+    .object({
+      image_url: HttpsUrlSchema,
+      aspect_ratio: z.number().min(0.4).max(4).optional(),
+    })
+    .optional(),
+  blocks: z
+    .array(z.unknown())
+    .max(12)
+    .transform((entries) =>
+      entries.flatMap((entry) => {
+        const parsed = CloudSubscriptionPageBlockSchema.safeParse(entry);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    )
+    .optional(),
+  cta: z
+    .object({
+      label_template: CloudSubscriptionLocalizedTextSchema.optional(),
+      variant: z.enum(['default', 'secondary']).optional(),
+      shape: z.enum(['pill', 'rounded']).optional(),
+      background_color: CloudSubscriptionDualColorSchema.optional(),
+      text_color: CloudSubscriptionDualColorSchema.optional(),
+    })
+    .optional(),
+});
+
+export type CloudSubscriptionDualColor = z.infer<typeof CloudSubscriptionDualColorSchema>;
+export type CloudSubscriptionLocalizedText = z.infer<typeof CloudSubscriptionLocalizedTextSchema>;
+export type CloudSubscriptionHighlightIcon = z.infer<typeof CloudSubscriptionHighlightIconSchema>;
+export type CloudSubscriptionPageBlock = z.infer<typeof CloudSubscriptionPageBlockSchema>;
+export type CloudSubscriptionPageConfig = z.infer<typeof CloudSubscriptionPageConfigSchema>;
+
 export const CloudPlanMonthlyAllowanceSchema = z.object({
   allocation_id: z.string().min(1),
   measurement_kind: z.enum(['money', 'requests']),
@@ -123,6 +238,7 @@ export const PlanSchema = z.object({
 export const CloudPlansSchema = z.object({
   measured_at: z.iso.datetime(),
   available_plans: z.array(PlanSchema),
+  page_config: CloudSubscriptionPageConfigSchema.optional().catch(undefined),
   entitlements: z.array(
     z.object({
       id: z.string().min(1),
@@ -138,9 +254,11 @@ export const CloudPublicPlansSchema = z
   .object({
     measured_at: z.iso.datetime(),
     plans: z.array(PlanSchema),
+    page_config: CloudSubscriptionPageConfigSchema.optional().catch(undefined),
   })
-  .transform(({ measured_at, plans }) => ({
+  .transform(({ measured_at, plans, page_config }) => ({
     measured_at,
+    ...(page_config !== undefined ? { page_config } : {}),
     entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
     available_plans: plans.map((plan) => ({
       ...plan,
