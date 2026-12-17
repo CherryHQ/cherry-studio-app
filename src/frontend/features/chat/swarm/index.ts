@@ -16,11 +16,13 @@ export type {
   SwarmCoordinatorIdentity,
 } from './swarmAvatarPreset';
 export { SwarmCapsuleCard } from './SwarmCapsuleCard';
+export type { SwarmCapsuleCardProps } from './SwarmCapsuleCard';
 export { useSwarm } from './SwarmContext';
 export type { SwarmContextValue, SwarmWorkbenchTab } from './SwarmContext';
 export { SwarmDecisionBannerOverlay } from './SwarmDecisionBannerOverlay';
 export { SwarmLaunchSheet } from './SwarmLaunchSheet';
 export type { SwarmLaunchSheetProps } from './SwarmLaunchSheet';
+export { hasSwarmToolPart, SwarmMessageCard } from './SwarmMessageCard';
 export { SwarmProvider } from './SwarmProvider';
 export type { SwarmProviderProps } from './SwarmProvider';
 export { SwarmWorkbenchSheet } from './SwarmWorkbenchSheet';

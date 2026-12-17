@@ -150,3 +150,19 @@ export function buildSwarmCoordinatorPrompt(draft: SwarmLaunchDraft): string {
     '3. Monitor findings via `swarm_status` / `swarm_post`, follow up by `@mention` if needed, then call `swarm_complete` with your final synthesis and present the complete answer to the user.',
   ].join('\n');
 }
+
+/**
+ * Formats a follow-up continuation prompt when a conversation already has a persistent Swarm
+ * and the user runs `/swarm <follow-up>` instead of creating a duplicate Swarm.
+ */
+export function buildSwarmContinuationPrompt(
+  swarm: { readonly id: string; readonly title: string },
+  followUpGoal: string,
+): string {
+  return [
+    `[Agent Swarm Follow-Up — swarmId: ${swarm.id} (${swarm.title})]`,
+    followUpGoal.trim(),
+    '',
+    `Continue this work inside the existing conversation Swarm \`${swarm.id}\` (do not create a second Swarm). Reuse waiting/done workers via \`swarm_post\` (\`@name\`) where helpful, or \`swarm_spawn\` new worker names for new work.`,
+  ].join('\n');
+}

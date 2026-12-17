@@ -14,7 +14,7 @@ second LLM runtime and no duplicated provider or approval stack.
 
 | Antigravity Swarm Concept | Cherry Mobile Swarm Equivalent | Owning Layer |
 | --- | --- | --- |
-| Coordinator | Active conversation's Agent running in the user-visible `agent_session` (`parentSessionId`), registered on the roster as `coordinator`. | `DurableAgentHost` + `src/shared/swarm` |
+| Coordinator | Active conversation's Agent running in the user-visible `agent_session` (`parentSessionId`), registered on the roster as `coordinator`. Each conversation owns **at most 1 persistent Swarm** (`SwarmService.createSwarm` resumes any existing conversation Swarm via `resumeSwarmRun`, and `DurableAgentHost` injects `## Active Conversation Swarm` into non-delegated turns so follow-ups continue inside the same Swarm by default). | `DurableAgentHost` + `src/shared/swarm` |
 | Named Worker (`add`) | Private child `agent_session` (`owner_session_id = parentSessionId`) dispatched through `SubagentCoordinator`, tracked as a named `SwarmMember`. | `src/shared/swarm` + `SwarmService` + `SubagentCoordinator` |
 | Homogeneous (`n`) / Sharded (`tasks`) Spawn | `swarm_spawn` expands `baseName` into `baseName-1..baseName-k` (each validated to `<= 24` chars, `[a-z0-9][a-z0-9_-]*`) and dispatches independent child runs in parallel. | `src/shared/swarm` (`expandSpawnNames`) + `SwarmService` |
 | Fresh vs. Fork Context | `contextMode: 'fresh' \| 'fork'` maps to `SubagentCommand.fork` (`false` for fresh, `true` for parent branch history inheritance). | `src/shared/swarm` + `SwarmService` + `SubagentCoordinator` |
@@ -103,13 +103,13 @@ src/shared/contracts/swarm.ts
 
 ```mermaid
 stateDiagram-v2
-  [*] --> active: swarm_create
+  [*] --> active: swarm_create (1 per conversation)
   active --> completed: swarm_complete (coordinator)
   active --> stopped: swarm_stop (coordinator / user)
   active --> failed: unrecoverable failure / restart reconciliation
-  completed --> [*]
-  stopped --> [*]
-  failed --> [*]
+  completed --> active: resumeSwarmRun / follow-up create, spawn, or post
+  stopped --> active: resumeSwarmRun / follow-up create, spawn, or post
+  failed --> active: resumeSwarmRun / follow-up create, spawn, or post
 ```
 
 ### Member Lifecycle (`coordinator` and named `worker`)
@@ -257,12 +257,17 @@ replay math, audit aggregation, or controller hooks:
      (**`Stage`** | **`Board`** | **`Audit`**):
      - `Swarm.StageView` + internal `SwarmHoneycombCanvas`: airy `react-native-svg` + `useThemeColor`
        honeycomb topology stage (faint hexagonal lattice, rounded-hexagon member tiles with corner
-       status dots and single-spotlight hybrid avatar, curved bezier cables + emphasized sender →
-       recipient handoff arc, floating cluster/handoff pill, compact focus strip), scrubbable 44-bar
-       activity pulse histogram (`pointerEvents="box-only"`, `min-h-11`, baseline dots for 0-density
-       buckets, `Play/Pause`, `1x/2x`, `Live`), segmented pill progress card (`done/total` + tight
-       member status rows), and tappable live handoff feed (`Activity` rows jumping directly to
-       `onSeekSeq(seq)`).
+       status dots and single-spotlight hybrid avatar, curved bezier cables + dashed sender →
+       recipient handoff arc, floating cluster/handoff pill, compact focus strip) with **60fps
+       UI-thread `react-native-reanimated` playback animations**: traveling glowing handoff packet
+       (halo + core dot evaluated along the exact quadratic Bezier `B(t) = (1-t)²P0 + 2(1-t)tPc + t²P1`),
+       synchronized recipient arrival pulse ring (`t > 0.72`), flowing dashed cable offset, and
+       spotlight breathing halo — strictly gated by `animate={open && activeTab === 'stage'}`,
+       `useLiveReducedMotion`, and `Rest = Silent` (`cancelAnimation` when idle/settled/hidden;
+       tapping any `Activity` handoff row fires a single finite flight pulse along that `#seq` edge).
+       Below sit the scrubbable 44-bar activity pulse histogram (`pointerEvents="box-only"`,
+       `min-h-11`, baseline dots for 0-density buckets, `Play/Pause`, `1x/2x`, `Live`), segmented
+       pill progress card (`done/total` + tight member status rows), and tappable live handoff feed.
      - `Swarm.BoardView` + `Swarm.BoardDock`: ultra-clean Group Chat stream with quiet pill filters,
        right-aligned soft user bubbles (`bg-secondary`), left-aligned borderless agent speech cards
        (`bg-card`) with `@mention` links, automatic >160-char collapse disclosures (`Show full · N chars` /
@@ -273,9 +278,15 @@ replay math, audit aggregation, or controller hooks:
        segmented pill progress (`done/total`, zero heavy KPI stat boxes), Coordinator synthesis,
        hairline-divided member checklist rows with right-aligned static avatars, Decision trail, and
        Deliverables ledger.
-   - **Composer Entry (`/swarm` & Tools Menu)**: Typing `/swarm` (or `/swarm <goal>`) or tapping
-     **Agent Swarm** in `ChatInputMenu` opens `SwarmLaunchSheet` with the 3 preset templates,
-     hairline-divided roster preview, and confirmation action before dispatching to the Coordinator.
+   - **Message-List Inline Entry (`SwarmMessageCard` + `ChatMessageRow`) & 1:1 Composer Entry**:
+     Assistant messages containing any `swarm_*` tool call part (`hasSwarmToolPart(message)`) render
+     a quiet inline `SwarmMessageCard` (`Swarm.Capsule` `variant="inline"`) via `ChatMessage`'s
+     `accessories` slot with zero overhead on non-Swarm rows; tapping opens the conversation's single
+     Workbench on the Honeycomb `Stage` tab. In the composer, when the conversation already has a
+     Swarm (`primarySwarm`), tapping `+ → Agent Swarm` or running bare `/swarm` opens the existing
+     Workbench instead of creating a duplicate, and `/swarm <follow-up>` dispatches a continuation
+     prompt targeting the existing `swarmId` (`buildSwarmContinuationPrompt`). When no Swarm exists
+     yet, `/swarm` or `+ → Agent Swarm` opens `SwarmLaunchSheet` with the 3 preset templates.
 
 ## 7. Audit Checklist
 
@@ -283,6 +294,8 @@ replay math, audit aggregation, or controller hooks:
 - [x] `src/shared/swarm/` has zero React, React Native, Expo, Drizzle, Pi, backend, or frontend imports (enforced in `oxlint.config.mts`).
 - [x] `packages/universal` is untouched.
 - [x] `src/backend/services/swarm` has zero imports from `src/backend/ai/*` (uses injected `SwarmWorkerExecutor` port).
+- [x] Antigravity 1-Conversation = 1-Persistent-Swarm model enforced: `resumeSwarmRun` reactivates settled Swarms preserving monotonic `nextSeq`, board/artifact history, and intact `waiting`/`done` workers without reviving `stopped` workers; `SwarmService.createSwarm` reuses the existing conversation Swarm; `DurableAgentHost` injects `## Active Conversation Swarm` on non-delegated turns; inline `SwarmMessageCard` renders in Swarm assistant rows; 1:1 composer entry avoids duplicates.
+- [x] 60fps UI-thread Reanimated Honeycomb playback (`SwarmHoneycombCanvas`) animates traveling quadratic-Bezier handoff packets, recipient arrival pulse rings, flowing dashed cables, and spotlight breathing halos with full `open && activeTab === 'stage'`, `useLiveReducedMotion`, and `Rest = Silent` `cancelAnimation` guards.
 - [x] Zero SQLite schema / migration changes: `migrations/` and `src/backend/data/db/` are completely untouched; Swarm persistence uses `FileSwarmStore` (`<documents>/swarms/<swarmId>.json`) with atomic writes, bounded pruning, and session-delete cleanup.
 - [x] All 6 tools (`swarm_create`, `swarm_spawn`, `swarm_post`, `swarm_status`, `swarm_complete`, `swarm_stop`) are registered in `BUILT_IN_TOOL_CAPABILITY_IDS`, `BUILT_IN_TOOL_DESCRIPTORS`, `BUILT_IN_TOOL_TITLE_KEYS`, `builtInToolSource.ts`, and `agentSystemPrompt.ts`.
 - [x] All Swarm UI primitives live under `packages/ui/src/components/swarm/` (`kebab-case`, no hardcoded colors, no `export *`, documented in `docs/references/ui-capabilities.md`).

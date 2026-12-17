@@ -36,6 +36,7 @@ export function SwarmCapsule({
   status,
   testID,
   title,
+  variant = 'floating',
 }: SwarmCapsuleProps) {
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     scaleTo: pressMotion.subtleScale,
@@ -61,7 +62,8 @@ export function SwarmCapsule({
         {({ pressed }) => (
           <Animated.View
             className={cn(
-              'mb-2 overflow-hidden border border-border',
+              'overflow-hidden border border-border',
+              variant === 'inline' ? 'mt-2' : 'mb-2',
               hasAttention
                 ? 'gap-1.5 rounded-2xl border-continuous px-3.5 py-2.5'
                 : 'rounded-full px-3 py-2',

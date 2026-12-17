@@ -16,6 +16,7 @@ import {
   reconcileInterruptedSwarm,
   registerSwarmDecision,
   resolveSwarmDecision,
+  resumeSwarmRun,
   selectSwarmOverview,
   selectSwarmRoster,
   spawnSwarmWorkers,
@@ -286,6 +287,11 @@ export class SwarmService implements SwarmModule {
     return this.store.listBySession(parentSessionId);
   }
 
+  async getBySession(parentSessionId: string): Promise<SwarmRun | null> {
+    const runs = await this.store.listBySession(parentSessionId);
+    return runs[0] ?? null;
+  }
+
   async get(swarmId: string): Promise<SwarmRun | null> {
     return this.store.get(swarmId);
   }
@@ -294,11 +300,30 @@ export class SwarmService implements SwarmModule {
     return this.store.findWorkerContext(workerSessionId);
   }
 
+  /**
+   * Enforces Antigravity's 1-Conversation = 1-Persistent-Swarm invariant:
+   * if `parentSessionId` already has a Swarm, resumes and returns it instead of creating a duplicate.
+   */
   async createSwarm(params: CreateSwarmParams): Promise<SwarmRun> {
-    const swarmId = uuidv7();
-    return this.withSwarmLock(swarmId, () =>
-      this.commitRun(createSwarmRun({ id: swarmId, ...params })),
-    );
+    return this.withSwarmLock(`session:${params.parentSessionId}`, async () => {
+      const existing = await this.getBySession(params.parentSessionId);
+      if (existing) {
+        return this.withSwarmLock(existing.id, async () => {
+          const current = (await this.store.get(existing.id)) ?? existing;
+          const resumed = resumeSwarmRun(current, {
+            title: params.title,
+            goal: params.goal,
+            templateId: params.templateId,
+            originMessageId: params.originMessageId,
+          });
+          return this.commitRun(resumed);
+        });
+      }
+      const swarmId = uuidv7();
+      return this.withSwarmLock(swarmId, () =>
+        this.commitRun(createSwarmRun({ id: swarmId, ...params })),
+      );
+    });
   }
 
   async spawnWorkers(params: SpawnSwarmWorkersParams): Promise<SpawnSwarmWorkersOutcome> {

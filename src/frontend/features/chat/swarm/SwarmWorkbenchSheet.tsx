@@ -427,6 +427,7 @@ export function SwarmWorkbenchSheet({
       <SheetContent layout="details">
         {activeTab === 'stage' ? (
           <Swarm.StageView
+            animate={open && activeTab === 'stage'}
             blockedWorkers={stageCounts.blockedWorkers}
             clusterLabel={stageClusterLabel}
             delivery={

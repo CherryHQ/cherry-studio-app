@@ -21,6 +21,7 @@ import {
   registerSwarmDecision,
   resolveSwarmDecision,
   resolveWakeTargets,
+  resumeSwarmRun,
   selectPendingDecisionQueue,
   selectSwarmBoard,
   selectSwarmCapsule,
@@ -404,12 +405,63 @@ describe('swarm state machine & invariants', () => {
     expect(completed.members.find((m) => m.name === 'coordinator')?.status).toBe('done');
     expect(completed.members.find((m) => m.name === 'builder')?.status).toBe('stopped');
 
-    // Terminal runs reject further posts or stops
+    // Settled runs reject stray worker posts while allowing coordinator/user follow-up reactivation
     expectSwarmError(
-      () => postSwarmMessage(completed, { author: USER_ACTOR_NAME, text: 'Late message' }),
+      () => postSwarmMessage(completed, { author: 'builder', text: 'Late worker post' }),
       'SWARM_NOT_ACTIVE',
     );
     expect(stopSwarmRun(completed)).toBe(completed);
+
+    // Explicit resumeSwarmRun and follow-up posts/spawns reactivate the conversation Swarm
+    // without reviving permanently stopped workers and while preserving monotonic nextSeq
+    const resumed = resumeSwarmRun(completed, {
+      goal: 'Round 2 follow-up',
+      now: 1600,
+    });
+    expect(resumed.status).toBe('active');
+    expect(resumed.endedAt).toBeUndefined();
+    expect(resumed.summary).toBeUndefined();
+    expect(resumed.goal).toBe('Round 2 follow-up');
+    expect(resumed.nextSeq).toBe(completed.nextSeq);
+    expect(resumed.members.find((m) => m.name === 'coordinator')?.status).toBe('working');
+    expect(resumed.members.find((m) => m.name === 'builder')?.status).toBe('stopped');
+
+    // Follow-up post directly on a completed run reactivates cleanly and wakes intact done workers
+    let reusable = createSwarmRun({
+      id: 'swarm-reusable',
+      parentSessionId: 'session-1',
+      title: 'Reusable',
+      goal: 'Round 1',
+      now: 1000,
+    });
+    reusable = spawnSwarmWorkers(reusable, { name: 'analyst', brief: 'Analyze', now: 1100 }).run;
+    reusable = postSwarmMessage(reusable, {
+      author: 'analyst',
+      text: '@coordinator [done] Round 1 complete.',
+      now: 1200,
+    }).run;
+    const settledReusable = completeSwarmRun(reusable, { summary: 'Round 1 done', now: 1300 });
+    expect(settledReusable.members.find((m) => m.name === 'analyst')?.status).toBe('done');
+
+    const followUp = postSwarmMessage(settledReusable, {
+      author: USER_ACTOR_NAME,
+      text: '@analyst Check one more angle',
+      now: 1400,
+    });
+    expect(followUp.run.status).toBe('active');
+    expect(followUp.message.seq).toBe(settledReusable.nextSeq);
+    expect(followUp.wakeTargets).toEqual(['analyst']);
+    expect(followUp.run.members.find((m) => m.name === 'analyst')?.status).toBe('working');
+
+    // Coordinator follow-up spawn directly on a completed run also reactivates cleanly
+    const spawnedAfterComplete = spawnSwarmWorkers(settledReusable, {
+      name: 'reviewer',
+      brief: 'Review round 2',
+      now: 1500,
+    });
+    expect(spawnedAfterComplete.run.status).toBe('active');
+    expect(spawnedAfterComplete.spawned.map((m) => m.name)).toEqual(['reviewer']);
+    expect(spawnedAfterComplete.run.nextSeq).toBe(settledReusable.nextSeq + 1);
   });
 });
 

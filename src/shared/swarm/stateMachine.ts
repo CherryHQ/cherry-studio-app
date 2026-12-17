@@ -10,6 +10,7 @@ import {
   type ReadBoardQuery,
   type RegisterDecisionInput,
   type ResolveDecisionInput,
+  type ResumeSwarmInput,
   type SpawnWorkersInput,
   type StopMemberInput,
   type StopSwarmInput,
@@ -166,13 +167,65 @@ export type SpawnWorkersResult = {
   readonly boardMessages: readonly SwarmBoardMessage[];
 };
 
-export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): SpawnWorkersResult {
-  assertSwarmActive(run);
+/**
+ * Reactivates a settled (`completed` / `stopped` / `failed`) conversation Swarm back to `active`
+ * (or updates metadata on an already-active Swarm) while preserving monotonic `nextSeq`, full
+ * board/artifact history, and existing roster. Permanently `stopped` workers are never revived.
+ */
+export function resumeSwarmRun(run: SwarmRun, input: ResumeSwarmInput = {}): SwarmRun {
   const now = input.now ?? Date.now();
+  const nextTitle = input.title?.trim() || run.title;
+  const nextGoal = input.goal?.trim() || run.goal;
+  const nextTemplateId = input.templateId ?? run.templateId;
+  const nextOriginMessageId = input.originMessageId ?? run.originMessageId;
+  const wasSettled = run.status !== 'active';
+
+  const metadataChanged =
+    nextTitle !== run.title ||
+    nextGoal !== run.goal ||
+    nextTemplateId !== run.templateId ||
+    nextOriginMessageId !== run.originMessageId;
+
+  if (!wasSettled && !metadataChanged) return run;
+
+  const members = wasSettled
+    ? run.members.map((member) => {
+        if (member.role !== 'coordinator') return member;
+        const { stoppedAt: _clearedStoppedAt, ...rest } = member;
+        return {
+          ...rest,
+          status: 'working' as const,
+          updatedAt: now,
+        };
+      })
+    : run.members;
+
+  const { endedAt: _clearedEndedAt, summary: _clearedSummary, ...baseRun } = run;
+  return {
+    ...baseRun,
+    ...(wasSettled ? {} : run.summary !== undefined ? { summary: run.summary } : {}),
+    ...(nextOriginMessageId ? { originMessageId: nextOriginMessageId } : {}),
+    ...(nextTemplateId ? { templateId: nextTemplateId } : {}),
+    title: nextTitle,
+    goal: nextGoal,
+    status: 'active',
+    members,
+    updatedAt: now,
+  };
+}
+
+export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): SpawnWorkersResult {
+  const now = input.now ?? Date.now();
+  const ownerName = input.ownerName?.trim() || COORDINATOR_MEMBER_NAME;
+  const activeRun =
+    run.status === 'active'
+      ? run
+      : ownerName === COORDINATOR_MEMBER_NAME
+        ? resumeSwarmRun(run, { now })
+        : (assertSwarmActive(run), run);
   const brief = requireNonEmpty(input.brief, 'Worker brief');
 
-  const ownerName = input.ownerName?.trim() || COORDINATOR_MEMBER_NAME;
-  const owner = findMemberOrThrow(run, ownerName);
+  const owner = findMemberOrThrow(activeRun, ownerName);
   if (owner.status === 'stopped') {
     throw new SwarmError(
       'MEMBER_ALREADY_STOPPED',
@@ -190,19 +243,19 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
   }
 
   const specs = expandSpawnNames(input.name, { n: input.n, tasks: input.tasks });
-  const existingNames = new Set(run.members.map((member) => member.name));
+  const existingNames = new Set(activeRun.members.map((member) => member.name));
   for (const spec of specs) {
     if (existingNames.has(spec.name)) {
       throw new SwarmError(
         'DUPLICATE_MEMBER',
-        `Worker "${spec.name}" already exists in swarm "${run.id}".`,
+        `Worker "${spec.name}" already exists in swarm "${activeRun.id}".`,
       );
     }
     existingNames.add(spec.name);
   }
 
-  let nextSeq = run.nextSeq;
-  let board = run.board;
+  let nextSeq = activeRun.nextSeq;
+  let board = activeRun.board;
   const spawned: SwarmMember[] = [];
   const boardMessages: SwarmBoardMessage[] = [];
 
@@ -211,7 +264,7 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
     const seq = nextSeq++;
     const post: SwarmBoardMessage = {
       seq,
-      swarmId: run.id,
+      swarmId: activeRun.id,
       author: ownerName,
       text: `@${spec.name} ${memberBrief}`,
       mentions: [spec.name],
@@ -220,7 +273,7 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
       artifacts: [],
       createdAt: now,
     };
-    board = appendBoundedBoard(board, post, run.maxBoardHistory);
+    board = appendBoundedBoard(board, post, activeRun.maxBoardHistory);
     boardMessages.push(post);
     spawned.push({
       name: spec.name,
@@ -240,7 +293,7 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
 
   const lastSeq = nextSeq - 1;
   const members = [
-    ...updateMember(run.members, ownerName, (member) => ({
+    ...updateMember(activeRun.members, ownerName, (member) => ({
       ...member,
       lastPostedSeq: lastSeq,
       lastReadSeq: Math.max(member.lastReadSeq, lastSeq),
@@ -250,7 +303,7 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
   ];
 
   return {
-    run: { ...run, nextSeq, members, board, updatedAt: now },
+    run: { ...activeRun, nextSeq, members, board, updatedAt: now },
     spawned,
     boardMessages,
   };
@@ -285,13 +338,18 @@ export function postSwarmMessage(
   run: SwarmRun,
   input: PostBoardMessageInput,
 ): PostBoardMessageResult {
-  assertSwarmActive(run);
   const now = input.now ?? Date.now();
   const text = requireNonEmpty(input.text, 'Board message text');
   const author = input.author.trim();
+  const activeRun =
+    run.status === 'active'
+      ? run
+      : author === COORDINATOR_MEMBER_NAME || author === USER_ACTOR_NAME
+        ? resumeSwarmRun(run, { now })
+        : (assertSwarmActive(run), run);
 
   if (author !== USER_ACTOR_NAME) {
-    const member = findMemberOrThrow(run, author);
+    const member = findMemberOrThrow(activeRun, author);
     if (member.status === 'stopped') {
       throw new SwarmError(
         'MEMBER_ALREADY_STOPPED',
@@ -302,15 +360,15 @@ export function postSwarmMessage(
 
   const { mentions, isBroadcast } = parseMentions(
     text,
-    new Set(run.members.map((member) => member.name)),
+    new Set(activeRun.members.map((member) => member.name)),
   );
   const markers = parseBoardMarkers(text);
   const artifacts = input.artifacts ?? [];
-  const seq = run.nextSeq;
+  const seq = activeRun.nextSeq;
 
   const message: SwarmBoardMessage = {
     seq,
-    swarmId: run.id,
+    swarmId: activeRun.id,
     author,
     text,
     mentions,
@@ -320,10 +378,10 @@ export function postSwarmMessage(
     createdAt: now,
   };
 
-  const wakeTargets = resolveWakeTargets(message, run.members, run.pendingDecisions);
+  const wakeTargets = resolveWakeTargets(message, activeRun.members, activeRun.pendingDecisions);
   const wakeSet = new Set(wakeTargets);
 
-  const members = run.members.map((member) => {
+  const members = activeRun.members.map((member) => {
     if (member.name === author) {
       const nextStatus = markers.includes('blocked')
         ? 'blocked'
@@ -345,11 +403,11 @@ export function postSwarmMessage(
 
   return {
     run: {
-      ...run,
+      ...activeRun,
       nextSeq: seq + 1,
       members,
-      board: appendBoundedBoard(run.board, message, run.maxBoardHistory),
-      artifacts: mergeArtifacts(run.artifacts, artifacts),
+      board: appendBoundedBoard(activeRun.board, message, activeRun.maxBoardHistory),
+      artifacts: mergeArtifacts(activeRun.artifacts, artifacts),
       updatedAt: now,
     },
     message,

@@ -116,6 +116,7 @@ import { resolveWriteFilePath, WRITE_FILE_TOOL_NAME } from '../tools/writeFileTo
 import type { MobileAgentHostNaming, MobileAgentHostPorts } from './agentHostTypes';
 import { createImageRequestTool } from './agentImageGeneration';
 import {
+  type AgentSystemPromptSwarmContext,
   answerRetryInstructions,
   buildInitialSkillInstructions,
   buildAgentSystemPrompt,
@@ -366,6 +367,29 @@ export class DurableAgentHost implements AgentProtocol {
     if (this.accepting) {
       this.attachSwarmExecutor();
     }
+  }
+
+  private async loadConversationSwarmContext(
+    sessionId: string,
+  ): Promise<AgentSystemPromptSwarmContext | undefined> {
+    if (!this.swarm) return undefined;
+    const runs = await this.swarm.listBySession(sessionId).catch(() => []);
+    const swarm = runs[0];
+    if (!swarm) return undefined;
+    return {
+      swarmId: swarm.id,
+      title: swarm.title,
+      goal: swarm.goal,
+      status: swarm.status,
+      boardHeadSeq: Math.max(0, swarm.nextSeq - 1),
+      pendingDecisionCount: swarm.pendingDecisions.filter((item) => item.status === 'pending')
+        .length,
+      members: swarm.members.map((member) => ({
+        name: member.name,
+        role: member.role,
+        status: member.status,
+      })),
+    };
   }
 
   private attachSwarmExecutor(): void {
@@ -2061,6 +2085,8 @@ export class DurableAgentHost implements AgentProtocol {
           { includeReferencedFiles: false },
         );
       if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
+      const conversationSwarm = await this.loadConversationSwarmContext(session.id);
+      if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
       const tokens = this.conversations.estimateStoredContextUsage({
         model: input.model,
         history: toRuntimeHistory(
@@ -2072,6 +2098,7 @@ export class DurableAgentHost implements AgentProtocol {
         instructions: buildAgentSystemPrompt({
           agentInstructions: input.agent.instructions,
           mode: input.agent.mode,
+          conversationSwarm,
           appLanguage: input.appLanguage,
           tools: [],
         }),
@@ -2411,7 +2438,10 @@ export class DurableAgentHost implements AgentProtocol {
   ): Promise<string | undefined> {
     if (target.mode === 'native' && target.reuseActiveConfiguration) return;
     const { plan } = target;
-    const configuration = this.configuration(plan);
+    const conversationSwarm = plan.delegated
+      ? undefined
+      : await this.loadConversationSwarmContext(sessionId);
+    const configuration = this.configuration(plan, conversationSwarm);
     const revision = (await this.store.getRuntimeRevision(sessionId)) ?? 0;
     if (target.mode === 'rebuild') {
       return this.conversations.ensureConversation(
@@ -2459,7 +2489,10 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
 
-  private configuration(plan: TurnPlan): RuntimeConversationSeed['configuration'] {
+  private configuration(
+    plan: TurnPlan,
+    conversationSwarm?: AgentSystemPromptSwarmContext,
+  ): RuntimeConversationSeed['configuration'] {
     const kind = plan.imageGeneration ? 'image' : 'language';
     return {
       kind,
@@ -2484,6 +2517,7 @@ export class DurableAgentHost implements AgentProtocol {
         delegated: plan.delegated,
         readOnly: plan.readOnlyTools,
         sharedFiles: plan.sharedFiles,
+        conversationSwarm,
         appLanguage: this.ports.appLanguage(),
         tools: plan.tools,
         pluginGuides: plan.pluginGuides,

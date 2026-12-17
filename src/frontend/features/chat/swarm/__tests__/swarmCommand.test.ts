@@ -1,6 +1,8 @@
+import type { MessageListItem } from '@/frontend/components/Message';
 import { findSwarmDecisionForSession, selectPrimarySwarm } from '@/frontend/hooks/swarm';
 import {
   bindWorkerSession,
+  buildSwarmContinuationPrompt,
   completeSwarmRun,
   createSwarmRun,
   registerSwarmDecision,
@@ -9,6 +11,7 @@ import {
 
 import { resolveSwarmAvatarRenderMode } from '../swarmAvatarPreset';
 import { parseSwarmSlashCommand } from '../swarmCommand';
+import { hasSwarmToolPart } from '../SwarmMessageCard';
 
 describe('parseSwarmSlashCommand', () => {
   test('parses bare /swarm and /swarm with goal text', () => {
@@ -105,5 +108,42 @@ describe('swarm UI session selectors', () => {
         resolveSwarmAvatarRenderMode({ placement, isSpotlight: true, status: 'working' }).animated,
       ).toBe(false);
     }
+  });
+
+  test('hasSwarmToolPart detects assistant messages containing swarm_* tools only', () => {
+    const makeMessage = (
+      role: 'assistant' | 'user',
+      parts: readonly Record<string, unknown>[],
+    ): MessageListItem =>
+      ({
+        id: 'm1',
+        role,
+        status: 'success',
+        data: { parts },
+      }) as unknown as MessageListItem;
+
+    expect(
+      hasSwarmToolPart(
+        makeMessage('assistant', [{ type: 'dynamic-tool', toolName: 'swarm_create' }]),
+      ),
+    ).toBe(true);
+    expect(hasSwarmToolPart(makeMessage('assistant', [{ type: 'tool-swarm_spawn' }]))).toBe(true);
+    expect(
+      hasSwarmToolPart(makeMessage('assistant', [{ type: 'dynamic-tool', toolName: 'read_file' }])),
+    ).toBe(false);
+    expect(
+      hasSwarmToolPart(makeMessage('user', [{ type: 'dynamic-tool', toolName: 'swarm_create' }])),
+    ).toBe(false);
+  });
+
+  test('buildSwarmContinuationPrompt references existing conversation swarmId cleanly', () => {
+    const prompt = buildSwarmContinuationPrompt(
+      { id: 'swarm-42', title: 'Security Audit' },
+      'Check OAuth refresh token edge cases',
+    );
+    expect(prompt).toContain('swarm-42');
+    expect(prompt).toContain('Security Audit');
+    expect(prompt).toContain('Check OAuth refresh token edge cases');
+    expect(prompt).toContain('do not create a second Swarm');
   });
 });

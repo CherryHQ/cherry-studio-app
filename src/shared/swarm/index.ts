@@ -53,6 +53,7 @@ export {
   reconcileInterruptedSwarm,
   registerSwarmDecision,
   resolveSwarmDecision,
+  resumeSwarmRun,
   spawnSwarmWorkers,
   stopSwarmMember,
   stopSwarmRun,
@@ -61,6 +62,7 @@ export {
 export type { PostBoardMessageResult, SpawnWorkersResult, StopMemberResult } from './stateMachine';
 
 export {
+  buildSwarmContinuationPrompt,
   buildSwarmCoordinatorPrompt,
   buildSwarmLaunchDraft,
   getSwarmTemplate,
@@ -91,6 +93,7 @@ export type {
   ReadBoardQuery,
   RegisterDecisionInput,
   ResolveDecisionInput,
+  ResumeSwarmInput,
   SpawnWorkersInput,
   StopMemberInput,
   StopSwarmInput,

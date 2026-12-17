@@ -15,6 +15,7 @@ export type SwarmContextValue = {
   readonly closeWorkbench: () => void;
   readonly openLauncher: (initialGoal?: string) => void;
   readonly closeLauncher: () => void;
+  readonly continueSwarm: (followUpGoal: string) => Promise<void>;
   readonly stopSwarm: (swarmId: string, reason?: string) => Promise<SwarmRun | null>;
   readonly stopMember: (
     swarmId: string,
@@ -26,6 +27,7 @@ export type SwarmContextValue = {
 
 const EMPTY_SWARMS: readonly SwarmRun[] = [];
 const NOOP = () => {};
+const NOOP_VOID_ASYNC = async () => {};
 const NOOP_ASYNC = async () => null;
 
 export const SwarmContext = createContext<SwarmContextValue>({
@@ -36,6 +38,7 @@ export const SwarmContext = createContext<SwarmContextValue>({
   closeWorkbench: NOOP,
   openLauncher: NOOP,
   closeLauncher: NOOP,
+  continueSwarm: NOOP_VOID_ASYNC,
   stopSwarm: NOOP_ASYNC,
   stopMember: NOOP_ASYNC,
   postUserMessage: NOOP_ASYNC,

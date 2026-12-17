@@ -345,4 +345,54 @@ describe('SwarmService', () => {
 
     await service.dispose();
   });
+
+  test('enforces 1-conversation = 1-persistent-swarm by resuming the existing Swarm without reviving stopped workers', async () => {
+    const store = new MemorySwarmStore();
+    const service = new SwarmService(store);
+
+    const first = await service.createSwarm({
+      parentSessionId: 'session-single',
+      title: 'Initial Swarm',
+      goal: 'Round 1 goal',
+    });
+    await service.spawnWorkers({
+      swarmId: first.id,
+      name: 'researcher',
+      brief: 'Investigate',
+    });
+    await service.postBoardMessage({
+      swarmId: first.id,
+      author: 'researcher',
+      text: '@coordinator [done] Findings ready.',
+    });
+    await service.spawnWorkers({
+      swarmId: first.id,
+      name: 'temporary',
+      brief: 'Temp worker',
+    });
+    await service.stopMember(first.id, 'temporary', 'No longer needed');
+    const completed = await service.completeSwarm({
+      swarmId: first.id,
+      summary: 'Round 1 complete.',
+    });
+
+    // Calling createSwarm again on the same conversation resumes the single Swarm rather than duplicating
+    const resumed = await service.createSwarm({
+      parentSessionId: 'session-single',
+      title: 'Follow-Up Swarm',
+      goal: 'Round 2 goal',
+    });
+
+    expect(resumed.id).toBe(first.id);
+    expect(resumed.status).toBe('active');
+    expect(resumed.title).toBe('Follow-Up Swarm');
+    expect(resumed.goal).toBe('Round 2 goal');
+    expect(resumed.nextSeq).toBe(completed.nextSeq);
+    expect(resumed.members.find((m) => m.name === 'researcher')?.status).toBe('done');
+    expect(resumed.members.find((m) => m.name === 'temporary')?.status).toBe('stopped');
+    expect(await service.listBySession('session-single')).toHaveLength(1);
+    expect((await service.getBySession('session-single'))?.id).toBe(first.id);
+
+    await service.dispose();
+  });
 });

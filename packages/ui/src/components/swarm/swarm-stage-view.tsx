@@ -157,6 +157,7 @@ function ReplayScrubberBar({
  * Owns zero store logic; receives deterministic snapshot, timeline, and hybrid avatar renderer.
  */
 export function SwarmStageView({
+  animate = true,
   blockedWorkers = 0,
   clusterLabel,
   delivery,
@@ -172,6 +173,7 @@ export function SwarmStageView({
   testID,
   totalWorkers,
 }: SwarmStageViewProps) {
+  const [pulseNonce, setPulseNonce] = useState(0);
   const memberItems = members.map((member, pos) => ({ member, divided: pos > 0 }));
   const decisionItems = pendingDecisions.map((item, pos) => ({ item, divided: pos > 0 }));
   const handoffItems = recentHandoffs.map((handoff, pos) => ({ handoff, divided: pos > 0 }));
@@ -179,11 +181,15 @@ export function SwarmStageView({
   return (
     <View className="gap-4" testID={testID}>
       <SwarmHoneycombCanvas
+        animate={animate}
         clusterLabel={clusterLabel}
         delivery={delivery}
         deliveryEmptyLabel={labels.deliveryEmpty}
+        isPlaying={playback.isPlaying}
         members={members}
         onSelectMember={onSelectMember}
+        playbackRate={playback.playbackRate}
+        pulseNonce={pulseNonce}
         renderAvatar={renderAvatar}
         selectedMemberName={selectedMemberName}
       />
@@ -301,6 +307,7 @@ export function SwarmStageView({
                   key={handoff.key}
                   onPress={() => {
                     haptics.selection();
+                    setPulseNonce((count) => count + 1);
                     playback.onSeekSeq(handoff.seq);
                   }}
                   testID={`swarm-stage-handoff-${handoff.seq}`}

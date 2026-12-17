@@ -4,6 +4,7 @@ import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
 import type { MessageListItem } from '@/frontend/components/Message';
 
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
+import { hasSwarmToolPart, SwarmMessageCard } from '../../../swarm';
 import {
   ConversationAttachments,
   ConversationMessageContent,
@@ -35,6 +36,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         attachments={row.attachments}
       >
         <ChatMessage
+          accessories={hasSwarmToolPart(message) ? <SwarmMessageCard /> : undefined}
           assistantPresentation={assistantPresentation}
           editingContext={row.editingContext}
           startsEditingContinuation={row.startsEditingContinuation}

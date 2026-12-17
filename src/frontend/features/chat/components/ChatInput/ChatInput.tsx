@@ -510,6 +510,10 @@ const TextChatInput = memo(function TextChatInput({
   const isParallel = replyModels !== null;
   const canLaunchSwarm = swarm.canLaunch && mode === 'standard' && !isParallel && !editing;
   const handleOpenSwarm = useCallback(() => {
+    if (swarm.primarySwarm) {
+      swarm.openWorkbench({ swarmId: swarm.primarySwarm.id, tab: 'stage' });
+      return;
+    }
     swarm.openLauncher();
   }, [swarm]);
   const compatibleUsage = useMemo(
@@ -613,6 +617,14 @@ const TextChatInput = memo(function TextChatInput({
       if (canLaunchSwarm && attachments.length === 0) {
         const swarmCommand = parseSwarmSlashCommand(text);
         if (swarmCommand) {
+          if (swarm.primarySwarm) {
+            if (swarmCommand.goal.trim()) {
+              await swarm.continueSwarm(swarmCommand.goal);
+            } else {
+              swarm.openWorkbench({ swarmId: swarm.primarySwarm.id, tab: 'stage' });
+            }
+            return;
+          }
           swarm.openLauncher(swarmCommand.goal);
           return;
         }

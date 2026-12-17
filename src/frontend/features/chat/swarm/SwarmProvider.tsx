@@ -1,6 +1,7 @@
 import { type PropsWithChildren, useCallback, useMemo, useState } from 'react';
 
 import { useSessionSwarms } from '@/frontend/hooks/swarm';
+import { buildSwarmContinuationPrompt } from '@/shared/swarm';
 
 import type { SwarmCoordinatorIdentity } from './swarmAvatarPreset';
 import {
@@ -58,15 +59,34 @@ export function SwarmProvider({
     setWorkbenchOpen(false);
   }, []);
 
-  const openLauncher = useCallback((initialGoal = '') => {
-    setLauncherInitialGoal(initialGoal);
-    setLauncherNonce((count) => count + 1);
-    setLauncherOpen(true);
-  }, []);
+  const openLauncher = useCallback(
+    (initialGoal = '') => {
+      if (primarySwarm && !initialGoal.trim()) {
+        setSelectedSwarmId(primarySwarm.id);
+        setWorkbenchTab('stage');
+        setWorkbenchOpen(true);
+        return;
+      }
+      setLauncherInitialGoal(initialGoal);
+      setLauncherNonce((count) => count + 1);
+      setLauncherOpen(true);
+    },
+    [primarySwarm],
+  );
 
   const closeLauncher = useCallback(() => {
     setLauncherOpen(false);
   }, []);
+
+  const continueSwarm = useCallback(
+    async (followUpGoal: string) => {
+      if (!primarySwarm || !onLaunchPrompt) return;
+      const trimmed = followUpGoal.trim();
+      if (!trimmed) return;
+      await onLaunchPrompt(buildSwarmContinuationPrompt(primarySwarm, trimmed));
+    },
+    [onLaunchPrompt, primarySwarm],
+  );
 
   const activeWorkbenchSwarm =
     (selectedSwarmId ? swarms.find((item) => item.id === selectedSwarmId) : undefined) ??
@@ -82,6 +102,7 @@ export function SwarmProvider({
       closeWorkbench,
       openLauncher,
       closeLauncher,
+      continueSwarm,
       stopSwarm,
       stopMember,
       postUserMessage,
@@ -90,6 +111,7 @@ export function SwarmProvider({
       canLaunch,
       closeLauncher,
       closeWorkbench,
+      continueSwarm,
       coordinator,
       onLaunchPrompt,
       openLauncher,

@@ -1,9 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
+import {
+  cancelAnimation,
+  createAnimatedComponent,
+  ReduceMotion,
+  type SharedValue,
+  useAnimatedProps,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 
 import { haptics } from '../../haptics';
 import { Inline } from '../../layout/content-stack';
+import { useLiveReducedMotion } from '../../motion-preferences';
+import { easing } from '../../motion/tokens';
 import { cn } from '../../utils';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { Button } from '../button';
@@ -17,6 +29,9 @@ import type {
   SwarmStageViewProps,
 } from './swarm.types';
 
+const AnimatedCircle = createAnimatedComponent(Circle);
+const AnimatedPath = createAnimatedComponent(Path);
+
 const HEX_RADIUS = 30;
 const HEX_CORNER_RADIUS = 7;
 const STEP_X = Math.round(Math.sqrt(3) * HEX_RADIUS) + 8;
@@ -24,6 +39,9 @@ const STEP_Y = Math.round(1.5 * HEX_RADIUS) + 8;
 const DEFAULT_CANVAS_WIDTH = 328;
 const TOP_PADDING = 48;
 const BOTTOM_PILL_CLEARANCE = 56;
+const PACKET_DURATION_1X_MS = 850;
+const PACKET_DURATION_2X_MS = 420;
+const BREATH_DURATION_MS = 1800;
 
 const BASE_CLUSTER_SLOTS: readonly (readonly [col: number, row: number])[] = [
   [0, 0],
@@ -49,6 +67,19 @@ type PositionedMember = {
 type LatticeHex = {
   readonly key: string;
   readonly d: string;
+};
+
+type DeliveryArcGeometry = {
+  readonly key: string;
+  readonly d: string;
+  readonly x0: number;
+  readonly y0: number;
+  readonly cx: number;
+  readonly cy: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly recipientX: number;
+  readonly recipientY: number;
 };
 
 /** Generates a pointy-top rounded hexagon SVG path centered at `(cx, cy)`. */
@@ -90,7 +121,13 @@ function roundedHexPath(cx: number, cy: number, radius: number, cornerRadius: nu
   return parts.join(' ');
 }
 
-function curvedCablePath(x1: number, y1: number, x2: number, y2: number, bend = 16): string {
+function curvedCableControlPoint(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  bend = 16,
+): { readonly cx: number; readonly cy: number; readonly d: string } {
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
   const dx = x2 - x1;
@@ -100,14 +137,18 @@ function curvedCablePath(x1: number, y1: number, x2: number, y2: number, bend = 
   const ny = dx / len;
   const cx = mx + nx * bend;
   const cy = my + ny * bend;
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  return {
+    cx,
+    cy,
+    d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+  };
 }
 
 function getSlotCoordinates(index: number): readonly [col: number, row: number] {
   const preset = BASE_CLUSTER_SLOTS[index];
   if (preset) return preset;
   const overflow = index - BASE_CLUSTER_SLOTS.length;
-  const row = 3 + Math.floor(overflow / 4);
+  const row = 4 + Math.floor(overflow / 4);
   const lane = overflow % 4;
   const col = lane - 1.5;
   return [col, row];
@@ -173,30 +214,175 @@ function statusCornerClassName(status: SwarmMemberVisualStatus): string {
   }
 }
 
+/** UI-thread flowing dashed Bezier cable for an active handoff edge. */
+function AnimatedDeliveryCable({
+  arc,
+  dashCycle,
+  strokeColor,
+}: {
+  readonly arc: DeliveryArcGeometry;
+  readonly dashCycle: SharedValue<number>;
+  readonly strokeColor: string;
+}) {
+  const cableProps = useAnimatedProps(() => ({
+    strokeDashoffset: -14 * dashCycle.get(),
+  }));
+
+  return (
+    <AnimatedPath
+      animatedProps={cableProps}
+      d={arc.d}
+      fill="none"
+      stroke={strokeColor}
+      strokeDasharray="4 3"
+      strokeWidth={1.75}
+    />
+  );
+}
+
+/**
+ * UI-thread traveling handoff packet (glowing halo + core dot along exact quadratic Bezier
+ * `B(t) = (1-t)²P0 + 2(1-t)tPc + t²P1`) plus synchronized arrival pulse ring on the recipient hex.
+ */
+function AnimatedDeliveryPacket({
+  arc,
+  packetProgress,
+  strokeColor,
+}: {
+  readonly arc: DeliveryArcGeometry;
+  readonly packetProgress: SharedValue<number>;
+  readonly strokeColor: string;
+}) {
+  const { cx, cy, recipientX, recipientY, x0, x1, y0, y1 } = arc;
+
+  const haloProps = useAnimatedProps(() => {
+    const t = packetProgress.get();
+    const mt = 1 - t;
+    const px = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+    const py = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+    const visible = t > 0.01 && t < 0.99 ? 1 : 0;
+    const wave = Math.sin(Math.PI * t);
+    return {
+      cx: px,
+      cy: py,
+      r: 5 + 3.5 * wave,
+      opacity: visible * 0.28 * wave,
+    };
+  });
+
+  const coreProps = useAnimatedProps(() => {
+    const t = packetProgress.get();
+    const mt = 1 - t;
+    const px = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+    const py = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+    const visible = t > 0.01 && t < 0.99 ? 1 : 0;
+    return {
+      cx: px,
+      cy: py,
+      opacity: visible,
+    };
+  });
+
+  const arrivalProps = useAnimatedProps(() => {
+    const t = packetProgress.get();
+    if (t <= 0.72 || t >= 1) {
+      return { r: HEX_RADIUS, strokeOpacity: 0 };
+    }
+    const local = (t - 0.72) / 0.28;
+    return {
+      r: HEX_RADIUS + local * 8,
+      strokeOpacity: 0.45 * (1 - local),
+    };
+  });
+
+  return (
+    <G>
+      <AnimatedCircle
+        animatedProps={arrivalProps}
+        cx={recipientX}
+        cy={recipientY}
+        fill="none"
+        r={HEX_RADIUS}
+        stroke={strokeColor}
+        strokeWidth={1.5}
+      />
+      <Circle cx={x1} cy={y1} fill={strokeColor} r={3} />
+      <AnimatedCircle animatedProps={haloProps} cx={x0} cy={y0} fill={strokeColor} r={5} />
+      <AnimatedCircle animatedProps={coreProps} cx={x0} cy={y0} fill={strokeColor} r={3.25} />
+    </G>
+  );
+}
+
+/** Subtle UI-thread breathing halo around the active spotlight hex tile (`Rest = Silent` when idle). */
+function AnimatedSpotlightRing({
+  breath,
+  strokeColor,
+  x,
+  y,
+}: {
+  readonly breath: SharedValue<number>;
+  readonly strokeColor: string;
+  readonly x: number;
+  readonly y: number;
+}) {
+  const ringProps = useAnimatedProps(() => {
+    const t = breath.get();
+    if (t <= 0.005 || t >= 0.995) {
+      return { r: HEX_RADIUS, strokeOpacity: 0 };
+    }
+    return {
+      r: HEX_RADIUS + t * 9,
+      strokeOpacity: 0.34 * (1 - t),
+    };
+  });
+
+  return (
+    <AnimatedCircle
+      animatedProps={ringProps}
+      cx={x}
+      cy={y}
+      fill="none"
+      r={HEX_RADIUS}
+      stroke={strokeColor}
+      strokeWidth={1.5}
+    />
+  );
+}
+
 export type SwarmHoneycombCanvasProps = {
+  readonly animate?: boolean;
   readonly clusterLabel: string;
   readonly delivery?: SwarmStageDelivery;
   readonly deliveryEmptyLabel: string;
+  readonly isPlaying?: boolean;
   readonly members: readonly SwarmStageMemberItem[];
+  readonly playbackRate?: 1 | 2;
+  readonly pulseNonce?: number;
   readonly selectedMemberName?: string;
   readonly onSelectMember: (memberName: string) => void;
   readonly renderAvatar: SwarmStageViewProps['renderAvatar'];
 };
 
 /**
- * Airy DSHGo-inspired Honeycomb Stage topology rendered with `react-native-svg`
- * and `useThemeColor` tokens (full Light/Dark parity, zero hardcoded colors).
+ * Airy DSHGo-inspired Honeycomb Stage topology rendered with `react-native-svg`,
+ * 60fps UI-thread Reanimated handoff packets + spotlight breathing halos, and
+ * `useThemeColor` tokens (full Light/Dark parity, zero hardcoded colors, `Rest = Silent`).
  */
 export function SwarmHoneycombCanvas({
+  animate = true,
   clusterLabel,
   delivery,
   deliveryEmptyLabel,
+  isPlaying = false,
   members,
   onSelectMember,
+  playbackRate = 1,
+  pulseNonce = 0,
   renderAvatar,
   selectedMemberName,
 }: SwarmHoneycombCanvasProps) {
   const [canvasWidth, setCanvasWidth] = useState(DEFAULT_CANVAS_WIDTH);
+  const reducedMotion = useLiveReducedMotion();
   const [
     cardColor,
     borderColor,
@@ -222,12 +408,18 @@ export function SwarmHoneycombCanvas({
     anchorNode && nodes.length > 1
       ? nodes.slice(1).map((node, idx) => ({
           key: `cable-${anchorNode.member.name}-${node.member.name}`,
-          d: curvedCablePath(anchorNode.x, anchorNode.y, node.x, node.y, idx % 2 === 0 ? 12 : -12),
+          d: curvedCableControlPoint(
+            anchorNode.x,
+            anchorNode.y,
+            node.x,
+            node.y,
+            idx % 2 === 0 ? 12 : -12,
+          ).d,
         }))
       : [];
 
   const deliverySender = delivery ? nodeByName.get(delivery.fromMember) : undefined;
-  const deliveryArcs =
+  const deliveryArcs: readonly DeliveryArcGeometry[] =
     delivery && deliverySender
       ? delivery.toMembers
           .map((targetName) => nodeByName.get(targetName))
@@ -239,14 +431,147 @@ export function SwarmHoneycombCanvas({
             const rimOffset = Math.min(HEX_RADIUS, dist / 2);
             const endX = recipient.x - (dx / dist) * rimOffset;
             const endY = recipient.y - (dy / dist) * rimOffset;
+            const curve = curvedCableControlPoint(
+              deliverySender.x,
+              deliverySender.y,
+              endX,
+              endY,
+              16,
+            );
             return {
               key: `handoff-${deliverySender.member.name}-${recipient.member.name}`,
-              d: curvedCablePath(deliverySender.x, deliverySender.y, endX, endY, 16),
-              dotX: endX,
-              dotY: endY,
+              d: curve.d,
+              x0: deliverySender.x,
+              y0: deliverySender.y,
+              cx: curve.cx,
+              cy: curve.cy,
+              x1: endX,
+              y1: endY,
+              recipientX: recipient.x,
+              recipientY: recipient.y,
             };
           })
       : [];
+
+  const spotlightNode = nodes.find((node) => node.member.isSpotlight);
+  const hasActiveMember = members.some(
+    (member) => member.status === 'working' || member.status === 'blocked',
+  );
+  const hasDeliveryArcs = deliveryArcs.length > 0;
+  const deliverySignature = delivery
+    ? `${delivery.seqLabel}:${delivery.fromMember}:${delivery.toMembers.join(',')}`
+    : '';
+
+  const packetProgress = useSharedValue(0);
+  const dashCycle = useSharedValue(0);
+  const breath = useSharedValue(0);
+  const prevDeliveryKeyRef = useRef(deliverySignature);
+  const prevPulseNonceRef = useRef(pulseNonce);
+
+  useEffect(() => {
+    const stepped =
+      deliverySignature !== prevDeliveryKeyRef.current || pulseNonce !== prevPulseNonceRef.current;
+    prevDeliveryKeyRef.current = deliverySignature;
+    prevPulseNonceRef.current = pulseNonce;
+
+    const canAnimate = animate && !reducedMotion;
+    if (!canAnimate || !hasDeliveryArcs) {
+      cancelAnimation(packetProgress);
+      cancelAnimation(dashCycle);
+      packetProgress.set(0);
+      dashCycle.set(0);
+      return;
+    }
+
+    const flightDuration = playbackRate === 2 ? PACKET_DURATION_2X_MS : PACKET_DURATION_1X_MS;
+    const shouldLoop = isPlaying || hasActiveMember;
+
+    if (shouldLoop) {
+      packetProgress.set(0);
+      packetProgress.set(
+        withRepeat(
+          withTiming(1, {
+            duration: flightDuration,
+            easing: easing.settle,
+            reduceMotion: ReduceMotion.Never,
+          }),
+          -1,
+          false,
+        ),
+      );
+      dashCycle.set(0);
+      dashCycle.set(
+        withRepeat(
+          withTiming(1, {
+            duration: flightDuration,
+            easing: easing.linear,
+            reduceMotion: ReduceMotion.Never,
+          }),
+          -1,
+          false,
+        ),
+      );
+    } else if (stepped) {
+      cancelAnimation(dashCycle);
+      dashCycle.set(0);
+      packetProgress.set(0);
+      packetProgress.set(
+        withTiming(1, {
+          duration: flightDuration,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.Never,
+        }),
+      );
+    } else {
+      // Settled idle swarm obeys Rest = Silent with 0 idle GPU/CPU.
+      cancelAnimation(packetProgress);
+      cancelAnimation(dashCycle);
+      packetProgress.set(0);
+      dashCycle.set(0);
+    }
+
+    return () => {
+      cancelAnimation(packetProgress);
+      cancelAnimation(dashCycle);
+    };
+  }, [
+    animate,
+    dashCycle,
+    deliverySignature,
+    hasActiveMember,
+    hasDeliveryArcs,
+    isPlaying,
+    packetProgress,
+    playbackRate,
+    pulseNonce,
+    reducedMotion,
+  ]);
+
+  const shouldBreathe =
+    animate && !reducedMotion && Boolean(spotlightNode) && (isPlaying || hasActiveMember);
+
+  useEffect(() => {
+    if (!shouldBreathe) {
+      cancelAnimation(breath);
+      breath.set(0);
+      return;
+    }
+    breath.set(0);
+    breath.set(
+      withRepeat(
+        withTiming(1, {
+          duration: BREATH_DURATION_MS,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.Never,
+        }),
+        -1,
+        false,
+      ),
+    );
+    return () => {
+      cancelAnimation(breath);
+    };
+  }, [breath, shouldBreathe]);
 
   const focusedMember =
     (selectedMemberName
@@ -296,15 +621,24 @@ export function SwarmHoneycombCanvas({
           </G>
 
           {deliveryArcs.map((arc) => (
-            <Path
-              d={arc.d}
-              fill="none"
+            <AnimatedDeliveryCable
+              arc={arc}
+              dashCycle={dashCycle}
               key={arc.key}
-              stroke={foregroundColor}
-              strokeDasharray="4 3"
-              strokeWidth={1.75}
+              strokeColor={foregroundColor}
             />
           ))}
+
+          {spotlightNode && shouldBreathe ? (
+            <AnimatedSpotlightRing
+              breath={breath}
+              strokeColor={
+                spotlightNode.member.status === 'blocked' ? warningColor : foregroundColor
+              }
+              x={spotlightNode.x}
+              y={spotlightNode.y}
+            />
+          ) : null}
 
           {nodes.map(({ member, x, y }) => {
             const isSelected = selectedMemberName === member.name;
@@ -332,12 +666,11 @@ export function SwarmHoneycombCanvas({
           })}
 
           {deliveryArcs.map((arc) => (
-            <Circle
-              cx={arc.dotX}
-              cy={arc.dotY}
-              fill={foregroundColor}
-              key={`${arc.key}-dot`}
-              r={3}
+            <AnimatedDeliveryPacket
+              arc={arc}
+              key={`${arc.key}-packet`}
+              packetProgress={packetProgress}
+              strokeColor={foregroundColor}
             />
           ))}
         </Svg>

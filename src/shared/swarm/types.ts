@@ -170,6 +170,14 @@ export type StopSwarmInput = {
   readonly now?: number;
 };
 
+export type ResumeSwarmInput = {
+  readonly title?: string;
+  readonly goal?: string;
+  readonly templateId?: SwarmTemplateId;
+  readonly originMessageId?: string;
+  readonly now?: number;
+};
+
 export type SwarmErrorCode =
   | 'INVALID_WORKER_NAME'
   | 'DUPLICATE_MEMBER'

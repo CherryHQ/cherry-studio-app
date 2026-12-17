@@ -24,6 +24,7 @@ export type SwarmCapsuleProps = {
   readonly avatars: readonly SwarmAvatarStackItem[];
   readonly accessibilityLabel: string;
   readonly onPress: () => void;
+  readonly variant?: 'floating' | 'inline';
   readonly testID?: string;
 };
 
@@ -116,6 +117,8 @@ export type SwarmStageViewLabels = {
 };
 
 export type SwarmStageViewProps = {
+  /** Gates UI-thread Honeycomb playback animations so closed/hidden sheets consume 0 idle GPU/CPU. */
+  readonly animate?: boolean;
   readonly clusterLabel: string;
   readonly delivery?: SwarmStageDelivery;
   readonly doneWorkers: number;

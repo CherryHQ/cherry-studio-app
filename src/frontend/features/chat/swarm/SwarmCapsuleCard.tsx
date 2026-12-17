@@ -13,11 +13,19 @@ import { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmA
 import { useSwarm } from './SwarmContext';
 import { getSwarmStatusLabel } from './swarmLabels';
 
+export type SwarmCapsuleCardProps = {
+  readonly variant?: 'floating' | 'inline';
+  readonly testID?: string;
+};
+
 /**
- * Compact inline progress capsule rendered directly above the chat composer whenever
- * the current conversation has a live or recently completed Agent Swarm.
+ * Compact progress capsule rendered either above the chat composer (`floating`)
+ * or inline inside a Swarm-producing assistant message (`inline`).
  */
-export const SwarmCapsuleCard = memo(function SwarmCapsuleCard() {
+export const SwarmCapsuleCard = memo(function SwarmCapsuleCard({
+  testID = 'chat-swarm-capsule',
+  variant = 'floating',
+}: SwarmCapsuleCardProps) {
   const { t } = useTranslation();
   const { coordinator, openWorkbench, primarySwarm } = useSwarm();
 
@@ -97,8 +105,9 @@ export const SwarmCapsuleCard = memo(function SwarmCapsuleCard() {
       onPress={() => openWorkbench({ swarmId: capsule.swarmId, tab: 'stage' })}
       progressRatio={capsule.progressRatio}
       status={visualStatus}
-      testID="chat-swarm-capsule"
+      testID={testID}
       title={capsule.title}
+      variant={variant}
     />
   );
 });
