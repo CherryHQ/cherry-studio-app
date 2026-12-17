@@ -117,12 +117,13 @@ test('reads latest context after history selection settles and paginates catalog
   );
 });
 
-test('prefers an already-resolved themed avatar URI without re-reading the catalog', async () => {
+test('prefers an already-resolved themed avatar URI without reading light fallback unless the primary file fails', async () => {
   const session = createSession({ title: 'Remote chat', messages: [] });
   const peekAgentAvatarUri = jest.fn();
   const readAgentAvatar = jest.fn();
   const target = remoteChatShareTarget(session, {
     catalog: { listAgents: jest.fn(), peekAgentAvatarUri, readAgentAvatar },
+    colorScheme: 'dark',
     assistant: {
       name: 'Desktop Bot',
       emoji: '🤖',
@@ -136,12 +137,46 @@ test('prefers an already-resolved themed avatar URI without re-reading the catal
   });
   const signal = new AbortController().signal;
   await target.prepareSelection(['m1'], signal);
-  expect(peekAgentAvatarUri).not.toHaveBeenCalled();
   expect(readAgentAvatar).not.toHaveBeenCalled();
+  expect(mockPrepareAvatar).toHaveBeenCalledTimes(1);
   expect(mockPrepareAvatar).toHaveBeenCalledWith(
     { emoji: '🤖', avatarUri: 'file:///cache/dark-avatar.webp' },
     signal,
   );
+});
+
+test('falls back to light remote avatar when cached dark avatar file is unreadable', async () => {
+  mockPrepareAvatar
+    .mockResolvedValueOnce({ kind: 'emoji', value: '🤖' })
+    .mockResolvedValueOnce({ kind: 'image', base64: 'TElHSFQ=' });
+  const session = createSession({ title: 'Remote chat', messages: [] });
+  const lightDigest = 'a'.repeat(64);
+  const darkDigest = 'c'.repeat(64);
+  const readAgentAvatar = jest.fn(async () => 'file:///cache/light-avatar.webp');
+  const target = remoteChatShareTarget(session, {
+    catalog: { listAgents: jest.fn(), peekAgentAvatarUri: () => undefined, readAgentAvatar },
+    colorScheme: 'dark',
+    assistant: {
+      name: 'Desktop Bot',
+      emoji: '🤖',
+      avatarUri: 'file:///cache/broken-dark.webp',
+      remoteAvatar: { mediaType: 'image/webp', lightDigest, darkDigest },
+    },
+  });
+  const signal = new AbortController().signal;
+  const result = await target.prepareSelection(['m1'], signal);
+  expect(readAgentAvatar).toHaveBeenCalledWith(lightDigest, signal);
+  expect(mockPrepareAvatar).toHaveBeenNthCalledWith(
+    1,
+    { emoji: '🤖', avatarUri: 'file:///cache/broken-dark.webp' },
+    signal,
+  );
+  expect(mockPrepareAvatar).toHaveBeenNthCalledWith(
+    2,
+    { emoji: '🤖', avatarUri: 'file:///cache/light-avatar.webp' },
+    signal,
+  );
+  expect(result.assistantAvatar).toEqual({ kind: 'image', base64: 'TElHSFQ=' });
 });
 
 test('falls back to emoji when remote avatar fetch fails', async () => {

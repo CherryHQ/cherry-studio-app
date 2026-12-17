@@ -44,9 +44,10 @@ export async function prepareRemoteChatSelection(
   if (!assistant && agentId && options?.catalog?.listAgents) {
     assistant = await findRemoteAgentInCatalog(options.catalog, agentId, signal);
   }
-  const avatarUri = await resolveRemoteAvatarUri(assistant, colorScheme, options?.catalog, signal);
-  const assistantAvatar = await prepareExportAgentAvatar(
-    { emoji: assistant?.emoji, avatarUri },
+  const assistantAvatar = await prepareRemoteAssistantAvatar(
+    assistant,
+    colorScheme,
+    options?.catalog,
     signal,
   );
   return {
@@ -85,34 +86,45 @@ async function findRemoteAgentInCatalog(
   return undefined;
 }
 
-async function resolveRemoteAvatarUri(
+async function prepareRemoteAssistantAvatar(
   assistant: RemoteShareAssistantInfo | undefined,
   colorScheme: 'light' | 'dark',
   catalog: Pick<ConversationCatalog, 'peekAgentAvatarUri' | 'readAgentAvatar'> | undefined,
   signal: AbortSignal,
-): Promise<string | undefined> {
-  if (assistant?.avatarUri) return assistant.avatarUri;
+) {
+  const attemptedUris = new Set<string>();
+  const tryImageUri = async (uri: string | undefined) => {
+    if (!uri || attemptedUris.has(uri)) return undefined;
+    attemptedUris.add(uri);
+    const prepared = await prepareExportAgentAvatar(
+      { emoji: assistant?.emoji, avatarUri: uri },
+      signal,
+    );
+    return prepared.kind === 'image' ? prepared : undefined;
+  };
+  const preloaded = await tryImageUri(assistant?.avatarUri);
+  if (preloaded) return preloaded;
+
   const primaryDigest = selectRemoteAgentAvatarDigest(assistant?.remoteAvatar, colorScheme);
   const fallbackDigest = assistant?.remoteAvatar?.lightDigest;
-  const digests =
-    primaryDigest && fallbackDigest && primaryDigest !== fallbackDigest
-      ? [primaryDigest, fallbackDigest]
-      : primaryDigest
-        ? [primaryDigest]
-        : [];
+  const digests: string[] = [];
+  if (!assistant?.avatarUri && primaryDigest) digests.push(primaryDigest);
+  if (fallbackDigest && fallbackDigest !== primaryDigest) digests.push(fallbackDigest);
+
   for (const digest of digests) {
-    const cached = catalog?.peekAgentAvatarUri?.(digest);
-    if (cached) return cached;
-    if (!catalog?.readAgentAvatar) continue;
-    try {
-      const resolved = await catalog.readAgentAvatar(digest, signal);
-      signal.throwIfAborted();
-      if (resolved) return resolved;
-    } catch {
-      signal.throwIfAborted();
+    let uri = catalog?.peekAgentAvatarUri?.(digest);
+    if (!uri && catalog?.readAgentAvatar) {
+      try {
+        uri = await catalog.readAgentAvatar(digest, signal);
+        signal.throwIfAborted();
+      } catch {
+        signal.throwIfAborted();
+      }
     }
+    const prepared = await tryImageUri(uri);
+    if (prepared) return prepared;
   }
-  return undefined;
+  return prepareExportAgentAvatar({ emoji: assistant?.emoji, avatarUri: undefined }, signal);
 }
 
 export function remoteChatShareTarget(

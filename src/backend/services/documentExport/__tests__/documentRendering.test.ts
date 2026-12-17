@@ -967,10 +967,26 @@ test('validates structured export avatars, 64-unit text avatars, and presentatio
   const validDoc = normalizeDocument({
     kind: 'document',
     document: {
-      sections: [{ id: 'ok', avatar: 'a'.repeat(64), blocks: [{ kind: 'text', text: 'Hi' }] }],
+      sections: [
+        {
+          id: 'ok',
+          heading: 'Remote',
+          presentation: 'message',
+          avatar: 'a'.repeat(64),
+          blocks: [{ kind: 'text', text: 'Hi' }],
+        },
+      ],
     },
   });
   expect(validDoc.sections[0].avatar).toBe('a'.repeat(64));
+  const textAvatarHtml = await renderHtml(
+    validDoc,
+    presentation,
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(textAvatarHtml.html).toContain('overflow:hidden;white-space:nowrap');
   await expect(
     renderHtml(
       validDoc,

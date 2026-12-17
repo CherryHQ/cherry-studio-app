@@ -256,13 +256,22 @@ test('inspects real still WebP formats (VP8, VP8L, VP8X) and rejects corrupted, 
   badVersionVp8l[24] |= 0x20;
   expect(() => inspectImage(badVersionVp8l)).toThrow();
 
-  // Reject VP8 with show_frame=0 or invalid first-partition size.
+  // Reject VP8 with show_frame=0 or first partition consuming the entire chunk.
   const hiddenVp8 = new Uint8Array(REAL_VP8_WEBP);
   hiddenVp8[20] &= ~0x10;
   expect(() => inspectImage(hiddenVp8)).toThrow();
-  const oversizedPartitionVp8 = new Uint8Array(REAL_VP8_WEBP);
-  oversizedPartitionVp8[22] = 0xff;
-  expect(() => inspectImage(oversizedPartitionVp8)).toThrow();
+  const exactExhaustedVp8 = new Uint8Array(REAL_VP8_WEBP);
+  const chunkSize = new DataView(exactExhaustedVp8.buffer).getUint32(16, true);
+  const exhaustedTag = ((chunkSize - 10) << 5) | 0x10;
+  exactExhaustedVp8[20] = exhaustedTag & 0xff;
+  exactExhaustedVp8[21] = (exhaustedTag >>> 8) & 0xff;
+  exactExhaustedVp8[22] = (exhaustedTag >>> 16) & 0xff;
+  expect(() => inspectImage(exactExhaustedVp8)).toThrow();
+
+  // Reject non-zero padding byte on an odd-length WebP chunk.
+  const nonZeroPadVp8l = new Uint8Array(REAL_VP8L_WEBP);
+  nonZeroPadVp8l[nonZeroPadVp8l.length - 1] = 0x01;
+  expect(() => inspectImage(nonZeroPadVp8l)).toThrow();
 
   // Reject VP8X whose outer canvas dimensions disagree with its inner image chunk.
   const mismatchedCanvasVp8x = new Uint8Array(REAL_VP8X_WEBP);

@@ -90,7 +90,12 @@ function inspectWebp(bytes: Uint8Array, view: DataView): ExportImageMetadata {
   const chunkSize = view.getUint32(16, true);
   const payloadEnd = 20 + chunkSize;
   const paddedEnd = payloadEnd + (chunkSize & 1);
-  if (payloadEnd > riffEnd || paddedEnd > riffEnd) throw new Error('Incomplete WebP');
+  if (
+    payloadEnd > riffEnd ||
+    paddedEnd > riffEnd ||
+    ((chunkSize & 1) === 1 && bytes[payloadEnd] !== 0)
+  )
+    throw new Error('Incomplete WebP');
   if (chunkId === 0x56503820) {
     if (paddedEnd !== riffEnd) throw new Error('Invalid WebP');
     return inspectVp8Chunk(bytes, view, 20, chunkSize);
@@ -121,7 +126,12 @@ function inspectWebp(bytes: Uint8Array, view: DataView): ExportImageMetadata {
       const subPayload = position + 8;
       const subPayloadEnd = subPayload + subSize;
       const subPaddedEnd = subPayloadEnd + (subSize & 1);
-      if (subPayloadEnd > riffEnd || subPaddedEnd > riffEnd) throw new Error('Incomplete WebP');
+      if (
+        subPayloadEnd > riffEnd ||
+        subPaddedEnd > riffEnd ||
+        ((subSize & 1) === 1 && bytes[subPayloadEnd] !== 0)
+      )
+        throw new Error('Incomplete WebP');
       if (subId === 0x414e494d || subId === 0x414e4d46) throw new Error('Animated WebP');
       if (subId === 0x414c5048) {
         if (subSize === 0 || hasAlphaChunk || image) throw new Error('Invalid WebP');
@@ -159,7 +169,7 @@ function inspectVp8Chunk(
     version > 3 ||
     showFrame !== 1 ||
     firstPartitionSize === 0 ||
-    10 + firstPartitionSize > size ||
+    10 + firstPartitionSize >= size ||
     bytes[offset + 3] !== 0x9d ||
     bytes[offset + 4] !== 0x01 ||
     bytes[offset + 5] !== 0x2a
