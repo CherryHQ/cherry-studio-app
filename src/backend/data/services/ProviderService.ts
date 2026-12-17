@@ -894,6 +894,13 @@ export class ProviderService {
     });
 
     this.cacheService.delete(apiKeyRotationCacheKey(providerId));
+    publishDataApiChanges([
+      '/providers',
+      '/providers/page',
+      `/providers/${providerId}`,
+      '/models',
+      '/agents',
+    ]);
   }
 
   async batchUpsert(inputs: CreateProviderInput[]): Promise<void> {

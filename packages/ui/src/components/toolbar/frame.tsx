@@ -12,7 +12,6 @@ import type { HeaderActionTone } from './toolbar.types';
 
 const HEADER_BLUR_FADE_TAIL = 28;
 const NATIVE_TITLE_HIT_HEIGHT = 44;
-const ANDROID_MIRROR_TOP_OFFSET = 4;
 
 export function ToolbarTitle({
   children,
@@ -25,7 +24,7 @@ export function ToolbarTitle({
     <View
       style={
         hanging
-          ? { paddingTop: 20 }
+          ? { paddingTop: toolbarMetrics.hangingTitlePaddingTop }
           : { height: toolbarMetrics.rowHeight, justifyContent: 'center' }
       }
     >
@@ -176,7 +175,7 @@ export function OverlayToolbar({
         <View
           className="absolute inset-x-0 top-0 z-20 items-center"
           pointerEvents="box-none"
-          style={{ paddingTop: insets.top + ANDROID_MIRROR_TOP_OFFSET }}
+          style={{ paddingTop: insets.top + toolbarMetrics.hangingCenterTopOffset }}
         >
           {center}
         </View>

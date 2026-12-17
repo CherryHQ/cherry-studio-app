@@ -1,3 +1,5 @@
+import { AppState, type AppStateStatus } from 'react-native';
+
 import {
   type CatalogManifest,
   PARSED_REGISTRY_CACHE_VERSION,
@@ -472,6 +474,437 @@ it('lets explicit forced retry recover immediately after an offline cold-start c
   expect(providerRegistryService.isReady()).toBe(true);
   expect(mockRequest).toHaveBeenCalledTimes(5);
   clock.mockRestore();
+});
+
+function captureAppStateListeners() {
+  const listeners = new Set<(status: AppStateStatus) => void>();
+  const remove = jest.fn();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+    const handler = listener as (status: AppStateStatus) => void;
+    listeners.add(handler);
+    return {
+      remove: () => {
+        listeners.delete(handler);
+        remove();
+      },
+    };
+  });
+  return {
+    emit(status: AppStateStatus) {
+      for (const listener of [...listeners]) {
+        listener(status);
+      }
+    },
+    listeners,
+    remove,
+  };
+}
+
+it('uses a short retry cooldown for initial transient network failures while keeping 429 on 15-minute cooldown', async () => {
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const networkFailure = new HttpError('Offline', { kind: 'network' });
+  mockRequest.mockRejectedValue(networkFailure);
+
+  await updater.start();
+  await expect(updater.ensureReady()).rejects.toBe(networkFailure);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+
+  // Within the short initial cooldown, repeated calls still deduplicate.
+  clock.mockReturnValue(now + 2_999);
+  await expect(updater.ensureReady()).rejects.toBe(networkFailure);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+
+  // After the short cooldown, first download recovers automatically without manual force.
+  clock.mockReturnValue(now + 3_000);
+  serve(snapshot(1));
+  await updater.ensureReady();
+  expect(providerRegistryService.isReady()).toBe(true);
+  expect(mockRequest).toHaveBeenCalledTimes(5);
+
+  // Once a snapshot is already ready, refresh network failures retain the 15-minute cooldown
+  // (and the previously failed fallback mirror also stays on 15-minute cooldown).
+  mockRequest.mockRejectedValue(networkFailure);
+  await expect(updater.applyUpdate()).rejects.toBe(networkFailure);
+  expect(mockRequest).toHaveBeenCalledTimes(6);
+  clock.mockReturnValue(now + 3_000 + 60_000);
+  await expect(updater.applyUpdate()).rejects.toBe(networkFailure);
+  expect(mockRequest).toHaveBeenCalledTimes(6);
+});
+
+it('retries a missing initial catalog automatically when the app returns active after a network block', async () => {
+  const appState = captureAppStateListeners();
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const failure = new HttpError('Network blocked by permission prompt', { kind: 'network' });
+  mockRequest.mockRejectedValue(failure);
+
+  await updater.start();
+  await expect(updater.ensureReady()).rejects.toBe(failure);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(appState.listeners.size).toBe(1);
+
+  // Permission dialog dismissed -> AppState returns active before the 3s cooldown expires.
+  serve(snapshot(1));
+  clock.mockReturnValue(now + 500);
+  appState.emit('active');
+  await updater.ensureReady();
+  expect(providerRegistryService.isReady()).toBe(true);
+  expect(mockRequest).toHaveBeenCalledTimes(5);
+  expect(appState.remove).toHaveBeenCalledTimes(1);
+  expect(appState.listeners.size).toBe(0);
+});
+
+it('does not bypass HTTP 429 cooldown when the app returns to foreground', async () => {
+  const appState = captureAppStateListeners();
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const rateLimit = new HttpError('Rate limited', { kind: 'http', status: 429 });
+  mockRequest.mockRejectedValue(rateLimit);
+
+  await updater.start();
+  await expect(updater.ensureReady()).rejects.toBe(rateLimit);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+
+  clock.mockReturnValue(now + 10_000);
+  serve(snapshot(1));
+  appState.emit('active');
+  await expect(updater.ensureReady()).rejects.toBe(rateLimit);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(providerRegistryService.isReady()).toBe(false);
+});
+
+it('recovers via primary source when foreground resumes while an initial attempt is stuck on fallback', async () => {
+  mockGetRegion.mockResolvedValue('CN');
+  const appState = captureAppStateListeners();
+
+  let rejectFallback!: (error: Error) => void;
+  let fallbackStarted!: () => void;
+  const waitingOnFallback = new Promise<void>((resolve) => {
+    fallbackStarted = resolve;
+  });
+  const remote = snapshot(1);
+  let gitcodeAttempts = 0;
+
+  mockRequest.mockImplementation(async (source: string, { path }: { path: string }) => {
+    if (source.includes('gitcode')) {
+      gitcodeAttempts += 1;
+      if (gitcodeAttempts === 1) {
+        throw new HttpError('Wireless data not granted yet', { kind: 'network' });
+      }
+      const name = decodeURIComponent(path).split('/').at(-1);
+      return {
+        data:
+          name === 'manifest.json'
+            ? JSON.stringify(remote.manifest)
+            : remote.files[name as keyof typeof remote.files],
+      };
+    }
+    fallbackStarted();
+    return new Promise((_resolve, reject) => {
+      rejectFallback = reject;
+    });
+  });
+
+  await updater.start();
+  const readiness = updater.ensureReady();
+  await waitingOnFallback;
+
+  // User taps Allow while the first attempt has already moved to the slow fallback source.
+  appState.emit('active');
+  rejectFallback(new HttpError('Timed out', { kind: 'timeout' }));
+
+  await readiness;
+  expect(providerRegistryService.isReady()).toBe(true);
+  expect(gitcodeAttempts).toBe(4); // 1 failed manifest + 3 succeeded files on follow-up pass
+});
+
+it('automatically retries a failed initial network download in the background with a bounded cap', async () => {
+  jest.useFakeTimers();
+  try {
+    const failure = new HttpError('Offline', { kind: 'network' });
+    mockRequest.mockRejectedValue(failure);
+
+    await updater.start();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(providerRegistryService.isReady()).toBe(false);
+
+    // Stay in foreground with no AppState event or manual ensureReady; recover on retry 1.
+    serve(snapshot(1));
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(providerRegistryService.isReady()).toBe(true);
+    expect(mockRequest).toHaveBeenCalledTimes(5);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('caps automatic initial background retries while staying offline', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRequest.mockRejectedValue(new HttpError('Offline', { kind: 'network' }));
+
+    await updater.start();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+
+    // 2 bounded background retries (2 sources each) = 6 total requests, then stops.
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockRequest).toHaveBeenCalledTimes(6);
+    expect(providerRegistryService.isReady()).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('preserves 429 cooldown when parallel payload downloads fail with network error first and 429 second', async () => {
+  const appState = captureAppStateListeners();
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const remote = snapshot(1);
+  let rejectProviderModels!: (error: Error) => void;
+  let providerModelsStarted!: () => void;
+  const waitingOnProviderModels = new Promise<void>((resolve) => {
+    providerModelsStarted = resolve;
+  });
+  const networkFailure = new HttpError('Socket reset', { kind: 'network' });
+  const rateLimit = new HttpError('Rate limited', { kind: 'http', status: 429 });
+
+  mockRequest.mockImplementation(async (source: string, { path }: { path: string }) => {
+    if (!source.includes('github')) {
+      throw rateLimit;
+    }
+    if (path === '/manifest.json') {
+      return { data: JSON.stringify(remote.manifest) };
+    }
+    if (path === '/models.json') {
+      return Promise.reject(networkFailure);
+    }
+    providerModelsStarted();
+    return new Promise((_resolve, reject) => {
+      rejectProviderModels = reject;
+    });
+  });
+
+  await updater.start();
+  const readiness = updater.ensureReady();
+  await waitingOnProviderModels;
+  rejectProviderModels(rateLimit);
+  await expect(readiness).rejects.toBe(rateLimit);
+
+  const callsAfterFailure = mockRequest.mock.calls.length;
+  clock.mockReturnValue(now + 10_000);
+  serve(remote);
+  appState.emit('active');
+  await expect(updater.ensureReady()).rejects.toBe(rateLimit);
+  expect(mockRequest).toHaveBeenCalledTimes(callsAfterFailure);
+});
+
+it('does not hit a fallback source twice with 429 when force retry arrives mid-flight', async () => {
+  mockGetRegion.mockResolvedValue('CN');
+  const rateLimit = new HttpError('Rate limited', { kind: 'http', status: 429 });
+  let rejectGitcode!: (error: Error) => void;
+  let gitcodeStarted!: () => void;
+  const waitingOnGitcode = new Promise<void>((resolve) => {
+    gitcodeStarted = resolve;
+  });
+
+  mockRequest.mockImplementation((source: string) => {
+    if (source.includes('gitcode')) {
+      gitcodeStarted();
+      return new Promise((_resolve, reject) => {
+        rejectGitcode = reject;
+      });
+    }
+    return Promise.reject(rateLimit);
+  });
+
+  const first = updater.ensureReady();
+  await waitingOnGitcode;
+
+  // User clicks Retry while gitcode is still in flight; github starts after the click and 429s.
+  const forced = updater.ensureReady({ force: true });
+  rejectGitcode(rateLimit);
+
+  await expect(first).rejects.toBe(rateLimit);
+  await expect(forced).rejects.toBe(rateLimit);
+  expect(mockRequest.mock.calls.filter(([source]) => source.includes('github'))).toHaveLength(1);
+});
+
+it('does not register an AppState listener when ensureReady runs before lifecycle onReady', async () => {
+  const appState = captureAppStateListeners();
+  mockRequest.mockRejectedValue(new HttpError('Offline', { kind: 'network' }));
+
+  await expect(updater.ensureReady()).rejects.toThrow('Offline');
+  expect(appState.listeners.size).toBe(0);
+});
+
+it('restores the 15-minute cooldown for a failed primary source once the fallback installs the catalog', async () => {
+  mockGetRegion.mockResolvedValue('CN');
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  serve(snapshot(1));
+  const success = mockRequest.getMockImplementation()!;
+  mockRequest.mockImplementation((source, request) =>
+    source.includes('gitcode')
+      ? Promise.reject(new HttpError('Offline', { kind: 'network' }))
+      : success(source, request),
+  );
+
+  await updater.ensureReady();
+  expect(providerRegistryService.isReady()).toBe(true);
+
+  // Past the 3s initial cooldown, gitcode must stay on 15-minute cooldown because a catalog is active.
+  clock.mockReturnValue(now + 10_000);
+  await updater.applyUpdate();
+  expect(mockRequest.mock.calls.filter(([source]) => source.includes('gitcode'))).toHaveLength(1);
+});
+
+it('keeps the scheduled initial background retry alive when ensureReady checks during cooldown', async () => {
+  jest.useFakeTimers();
+  try {
+    const failure = new HttpError('Offline', { kind: 'network' });
+    mockRequest.mockRejectedValue(failure);
+
+    await updater.start();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+
+    // User opens a model screen during the 3s cooldown; ensureReady rejects without cancelling retry.
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expect(updater.ensureReady()).rejects.toBe(failure);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+
+    // Network recovers before the original 3s timer fires; background retry heals automatically.
+    serve(snapshot(1));
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(providerRegistryService.isReady()).toBe(true);
+    expect(mockRequest).toHaveBeenCalledTimes(5);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('keeps primary source cooldown intact when foreground resumes mid-flight and fallback succeeds', async () => {
+  mockGetRegion.mockResolvedValue('CN');
+  const appState = captureAppStateListeners();
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const remote = snapshot(1);
+  let resolveFallbackManifest!: (value: { data: string }) => void;
+  let fallbackStarted!: () => void;
+  const waitingOnFallback = new Promise<void>((resolve) => {
+    fallbackStarted = resolve;
+  });
+
+  mockRequest.mockImplementation(async (source: string, { path }: { path: string }) => {
+    if (source.includes('gitcode')) {
+      throw new HttpError('Offline', { kind: 'network' });
+    }
+    if (path === '/manifest.json') {
+      if (!resolveFallbackManifest) {
+        fallbackStarted();
+        return new Promise((resolve) => {
+          resolveFallbackManifest = resolve;
+        });
+      }
+      return { data: JSON.stringify(remote.manifest) };
+    }
+    const name = decodeURIComponent(path).split('/').at(-1);
+    return { data: remote.files[name as keyof typeof remote.files] };
+  });
+
+  await updater.start();
+  const readiness = updater.ensureReady();
+  await waitingOnFallback;
+
+  // Foreground resumes while fallback is downloading, then fallback succeeds.
+  appState.emit('active');
+  resolveFallbackManifest({ data: JSON.stringify(remote.manifest) });
+  await readiness;
+  expect(providerRegistryService.isReady()).toBe(true);
+
+  // Subsequent refresh must keep gitcode on its 15-minute cooldown.
+  clock.mockReturnValue(now + 10_000);
+  await updater.applyUpdate();
+  expect(mockRequest.mock.calls.filter(([source]) => source.includes('gitcode'))).toHaveLength(1);
+});
+
+it('reschedules initial background retry when an interleaved ensureReady supersedes the primary failure', async () => {
+  jest.useFakeTimers();
+  try {
+    mockGetRegion.mockResolvedValue('CN');
+    const networkFailure = new HttpError('Offline', { kind: 'network' });
+    const rateLimit = new HttpError('Rate limited', { kind: 'http', status: 429 });
+
+    mockRequest.mockImplementation((source: string) =>
+      Promise.reject(source.includes('gitcode') ? networkFailure : rateLimit),
+    );
+
+    // T=0: gitcode fails with network error (seq 1) and github returns 429 (seq 2);
+    // a background retry timer is scheduled with cutoffSeq=2.
+    await updater.start();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+
+    // Simulate wall-clock advancing past the 3s cooldown before the pending timer fires:
+    // non-force ensureReady() retries gitcode (seq 3 > cutoffSeq=2) and fails again.
+    jest.setSystemTime(Date.now() + 3_100);
+    await expect(updater.ensureReady()).rejects.toBe(rateLimit);
+    expect(mockRequest).toHaveBeenCalledTimes(3);
+
+    // Old timer fires with stale cutoffSeq=2 (clears nothing) and reschedules for seq 3's cooldown.
+    serve(snapshot(1));
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(providerRegistryService.isReady()).toBe(false);
+
+    // Rescheduled timer fires after seq 3's 3s cooldown and heals automatically.
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(providerRegistryService.isReady()).toBe(true);
+    expect(mockRequest).toHaveBeenCalledTimes(6);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('only retries sources whose transient cooldown has matured when two sources fail at staggered times', async () => {
+  jest.useFakeTimers();
+  try {
+    mockGetRegion.mockResolvedValue('CN');
+    const networkFailure = new HttpError('Offline', { kind: 'network' });
+    let rejectFallback!: (error: Error) => void;
+    let fallbackStarted!: () => void;
+    const waitingOnFallback = new Promise<void>((resolve) => {
+      fallbackStarted = resolve;
+    });
+
+    mockRequest.mockImplementation((source: string) => {
+      if (source.includes('gitcode')) {
+        return Promise.reject(networkFailure);
+      }
+      fallbackStarted();
+      return new Promise((_resolve, reject) => {
+        rejectFallback = reject;
+      });
+    });
+
+    // T=0: gitcode fails; T=2.9s: github fails with a transient error.
+    await updater.start();
+    await waitingOnFallback;
+    await jest.advanceTimersByTimeAsync(2_900);
+    rejectFallback(networkFailure);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('gitcode'))).toHaveLength(1);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('github'))).toHaveLength(1);
+
+    // At T=3.0s only gitcode's cooldown has expired; github must remain cooled down until T=5.9s.
+    await jest.advanceTimersByTimeAsync(100);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('gitcode'))).toHaveLength(2);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('github'))).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('cold-starts from the active slot parsed cache without reading raw snapshots or running Zod', async () => {

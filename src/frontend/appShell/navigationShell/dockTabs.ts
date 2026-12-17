@@ -47,25 +47,28 @@ export const MAX_MIDDLE_TABS = 3;
 export const MAX_DOCK_TABS = MAX_MIDDLE_TABS + 2;
 
 export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
+  'skills',
   'drawings',
-  'plugins',
-  'marketplace',
   'files',
+  'mcp',
+  'plugins',
+  'builtinTools',
   'devices',
+  'ssh',
+  'agentMarket',
 ] as const;
 
 export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = [
   'chat',
   'agents',
-  'drawings',
-  'plugins',
-  'marketplace',
-  'files',
-  'devices',
+  ...MORE_MODULE_IDS,
 ] as const;
 
 const PINNABLE_SET = new Set<string>(NAVIGATION_PINNABLE_TAB_IDS);
 const REQUIRED_MIDDLE_TABS = new Set<NavigationPinTabId>(['agents']);
+const LEGACY_PINNED_TAB_MIGRATION: Readonly<Record<string, NavigationPinTabId>> = {
+  marketplace: 'skills',
+};
 
 const ROOT_PATHNAME_TO_DEST: readonly [string, NavDestinationId][] = NAV_DESTINATION_IDS.flatMap(
   (id) =>
@@ -76,12 +79,13 @@ const EXACT_ROOT_PATHNAMES = new Set<string>(
   NAV_DESTINATION_IDS.flatMap((id) => NAV_ROUTE_MANIFEST[id].exactRootPathnames),
 );
 
-/** Sanitizes persisted middle tabs: valid pinnable IDs, unique, `agents` always kept, capped at 3. */
+/** Sanitizes persisted middle tabs: migrates legacy IDs, keeps valid unique IDs with `agents` first, capped at 3. */
 export function normalizePinnedTabs(raw: readonly string[] | undefined): NavigationPinTabId[] {
   const unique: NavigationPinTabId[] = [];
   for (const item of raw ?? []) {
-    if (PINNABLE_SET.has(item)) {
-      const typed = item as NavigationPinTabId;
+    const migrated = LEGACY_PINNED_TAB_MIGRATION[item] ?? item;
+    if (PINNABLE_SET.has(migrated)) {
+      const typed = migrated as NavigationPinTabId;
       if (!unique.includes(typed)) unique.push(typed);
     }
   }

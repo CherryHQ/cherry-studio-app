@@ -81,8 +81,10 @@ buttons in equally wide columns.
 renderer. The latter recycles its rows. `Catalog.Library` groups the user’s existing items in a short
 row of `Catalog.LibraryItem` actions. Use `Catalog.Entry` and `Catalog.Mark` for title, detail,
 icon, emoji or initial. Supply translated text, domain keys, pagination and navigation from the host.
-`ShortcutGrid.Tile` keeps its press target directly under the drag gesture. The host supplies the
-gesture, drag state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
+`ShortcutGrid` measures its host width (accounting for `trailingClearance`, `fontScale`, and
+`maxColumns`) to resolve 2 or 3 columns, and `ShortcutGrid.Tile` keeps its press target directly
+under the drag gesture with title over a bare bottom-left icon. The host supplies the gesture, drag
+state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
 
 Use `ContentStack` for vertical groups and `Inline` for horizontal rows. Each renders one native
 view. Both leave the gap unset unless requested. `Inline` centers its children on the cross axis
@@ -1524,7 +1526,8 @@ through release or cancellation. Keep the keyed source mounted during a pending 
 `NavigationDock.Bottom` and `.Rail` measure visible, root-level destinations. Render one keyed item
 per destination, including a detached source until release. `.Wide` holds a permanent column with
 `.Action` slots. Supply localized labels, the order, allowed actions and a controlled selection.
-`.Badge`, `.Drag` and `.Menu` render shortcuts, a finger-following label and anchored actions.
+`.Badge`, `.Drag` and `.Menu` render a bare tinted 24pt shortcut glyph (without a tile fill), a
+finger-following label and anchored actions.
 `useDockDragGesture` handles arming, movement thresholds and cancellation. Keep the live coordinates
 in shared values. Check `sameDockDragMetrics` before publishing changes to the drop target.
 The caller persists confirmed changes.
