@@ -1,3 +1,5 @@
+import { validateSkillPackage } from '@/backend/services/skill';
+import { cherryOfficeFiles } from '@/backend/services/skill/cherryOffice';
 import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
 import {
   BUILT_IN_SKILL_NAMES,
@@ -263,6 +265,36 @@ describe('skill tools', () => {
       text: 'line 1\nline 2\nline 3',
     });
   });
+
+  it.each([{ name: 'cherry-office', bundle: cherryOfficeFiles }])(
+    'returns each $name resource in full with the default read window',
+    async ({ name, bundle }) => {
+      const files = bundle();
+      const result = await validateSkillPackage(files, { expectedName: name });
+      if (!result.ok) throw new Error(JSON.stringify(result.issues));
+      const { instructions, manifest } = result.package;
+      const paths = manifest.map(({ path }) => path);
+      expect(paths).toContain('LICENSE.txt');
+      const reader = createSkillTools({
+        entries: [entry({ id: name, name, files: paths })],
+        readInstructions: async () => instructions,
+        readFile: async (_, path) => files.get(path) ?? null,
+      });
+      const body = await loadedBody(reader, name);
+      const read = toolNamed(reader, 'read_skill_file');
+      for (const path of paths) {
+        if (path === 'SKILL.md') continue;
+        const text = new TextDecoder().decode(files.get(path)).trimEnd();
+        expect(body).not.toContain(text);
+        expect(await run(read, { skill_id: name, path })).toMatchObject({
+          status: 'ok',
+          path,
+          truncated: false,
+          text,
+        });
+      }
+    },
+  );
 
   it('reads package files as line windows and reports binary files as metadata', async () => {
     const read = toolNamed(tools, 'read_skill_file');

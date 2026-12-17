@@ -40,10 +40,13 @@ built in and omits update and uninstall. An existing personal installation keeps
 and identity without blocking the other package. Retired notes, research-brief and daily-agenda
 packages remain backup-only and do not reserve their names.
 
-Cherry Office routes the current task to one short reference for PowerPoint, Word or Excel.
-Each example runs through the same Office script job as a model-written script in tests.
-The examples demonstrate editable charts, document structure and cached formulas. They do not
-prescribe a theme or run automatically.
+The Cherry Office entry points to a separate guide for each requested Office format. The guides adapt
+[Anthropic's Office Skills](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills)
+for the mobile tools, runtime and file delivery. Each reference identifies its source.
+The offline package includes the Apache 2.0 license. Examples run through the app's Office
+script job in tests. They demonstrate theme-aware layouts, editable charts, Word styles and
+formulas with cached values. They never execute on install or load. Only permitted tools can
+access files. Package checks cannot verify rendered layout or recalculate a workbook.
 
 Cherry HTML covers explicitly requested standalone pages. Its references cover visual layout,
 filtered reports, interactive tools, web presentations and file delivery. A portable page uses
