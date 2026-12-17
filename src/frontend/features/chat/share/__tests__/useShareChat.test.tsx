@@ -63,6 +63,7 @@ beforeEach(() => {
   mockPrepare.mockReset().mockImplementation(async (ids) => ({
     title: 'Conversation',
     assistantName: 'Assistant',
+    assistantAvatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
     messages: [message('question', 'user'), message('answer', 'assistant')].filter((message) =>
       ids.includes(message.id),
     ),
@@ -87,9 +88,15 @@ test('multiple selected messages open one image preview in chronological order w
       input: {
         kind: 'document',
         document: expect.objectContaining({
+          header: expect.objectContaining({
+            avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
+          }),
           sections: [
             expect.objectContaining({ id: 'question' }),
-            expect.objectContaining({ id: 'answer' }),
+            expect.objectContaining({
+              id: 'answer',
+              avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
+            }),
           ],
         }),
       },

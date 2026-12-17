@@ -16,6 +16,7 @@ export type LocalQuestionDockProps = UserQuestionFormProps & {
   onCollapse: () => void;
   onHeightChange?: (height: number) => void;
   open: boolean;
+  subtitle?: string;
 };
 
 /** Renders local and legacy desktop questions inside the unified bottom-sheet dock while retaining drafts. */
@@ -25,6 +26,7 @@ export function LocalQuestionDock({
   onCollapse,
   onHeightChange,
   open,
+  subtitle,
   ...formProps
 }: LocalQuestionDockProps) {
   const { t } = useTranslation();
@@ -126,6 +128,7 @@ export function LocalQuestionDock({
           showStepper={isStepper}
           stepAccessibilityLabel={stepAccessibilityLabel}
           stepLabel={stepLabel}
+          subtitle={subtitle}
           title={form.question.question}
         />
       }

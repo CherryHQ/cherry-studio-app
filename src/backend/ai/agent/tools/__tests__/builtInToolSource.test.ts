@@ -631,6 +631,94 @@ describe('createSystemCapabilitySource', () => {
     expect(approvalOf(searchOnly, 'web_search')).toBe('auto');
   });
 
+  test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
+    const ssh = {
+      isAvailable: jest.fn(() => true),
+      listAgentConnections: jest.fn(),
+      resolveAgentTarget: jest.fn(),
+      executeForAgent: jest.fn(),
+      filesForAgent: jest.fn(),
+      downloadForAgent: jest.fn(),
+      uploadForAgent: jest.fn(),
+    };
+    const desktopConnections = {
+      list: jest.fn(async () => ({ items: [] })),
+      getById: jest.fn(),
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        ssh: ssh as never,
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { create: jest.fn(), update: jest.fn() },
+        } as never,
+        desktopDispatch: {
+          connections: desktopConnections,
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        } as never,
+      },
+      dependencies({
+        deviceAccess: { 'calendar.read': 'granted', 'calendar.write': 'granted' },
+        webSearchProviders: { searchKeywords: true, fetchUrls: true },
+      }),
+    );
+
+    const tools = await source.getTools({
+      sessionId: 'child-session',
+      agentId: 'agent-1',
+      delegated: true,
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    const ids = capabilityIds(tools);
+
+    expect(ssh.isAvailable).not.toHaveBeenCalled();
+    expect(ssh.resolveAgentTarget).not.toHaveBeenCalled();
+    expect(desktopConnections.list).not.toHaveBeenCalled();
+    for (const excluded of [
+      'ask_user_question',
+      'ssh_list_connections',
+      'ssh_execute',
+      'desktop_list_devices',
+      'desktop_dispatch_task',
+      'agent_list',
+      'agent_update',
+      'agent_set_mcp_binding',
+      'mcp_list_servers',
+      'mcp_create_server',
+      'list_installed_skills',
+      'library_create_folder',
+      'library_move_item',
+      'library_rename_item',
+      'library_trash_item',
+      'library_restore_item',
+    ]) {
+      expect(ids).not.toContain(excluded);
+    }
+    for (const kept of [
+      'read_file',
+      'write_file',
+      'edit_file',
+      'search_file_content',
+      'library_search_files',
+      'library_read_file',
+      'library_list_folders',
+      'library_list_trash',
+      'web_search',
+      'web_fetch',
+      'calendar_list_events',
+      'calendar_create_event',
+    ]) {
+      expect(ids).toContain(kept);
+    }
+  });
+
   test('offers both configured web tools', async () => {
     const tools = await resolve({
       webSearchProviders: { fetchUrls: true, searchKeywords: true },

@@ -14,6 +14,7 @@ import type { ManagedFileFact, ManagedFileResolver } from '../../resources/manag
 import {
   FakeRuntime,
   type RuntimeConversationConfiguration,
+  type RuntimeMcpNamespace,
   type RuntimeModel,
   type RuntimeTool,
   type RuntimeWebTools,
@@ -29,7 +30,7 @@ import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
-import type { SkillTurnScope } from '../skillScope';
+import type { SkillTurnEntry, SkillTurnScope } from '../skillScope';
 import {
   prepareDurableTurn,
   prepareInitialTurn,
@@ -2218,6 +2219,325 @@ describe('Skill turn preparation', () => {
       ),
     ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
   });
+
+  test('delegated turns strip main-conversation tools, keep bound read-only skills, and prime deferred tools after policy filters', async () => {
+    const harness = createHarness();
+    const skillEntry: SkillTurnEntry = {
+      id: 'skill-1',
+      name: 'Research',
+      description: 'Research workflow',
+      contentHash: 'abc123',
+      folderName: 'research',
+      invocation: { modelInvocable: true, userInvocable: true },
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    harness.dependencies.skills = {
+      resolve: async () => ({
+        entries: [skillEntry],
+        readInstructions: async () => 'Skill instructions',
+        readFile: async () => null,
+      }),
+    };
+    harness.dependencies.skillWorkflow = {
+      previewAdaptation: jest.fn(),
+      adapt: jest.fn(),
+      createSkill: jest.fn(),
+      searchRegistry: jest.fn(),
+      installSkill: jest.fn(),
+    } as never;
+    harness.getSystemTools.mockResolvedValueOnce([
+      { ...tool('read_file', 'auto'), effect: 'read' },
+      { ...tool('write_file', 'auto'), effect: 'write' },
+      { ...tool('run_js', 'auto'), effect: 'write' },
+      { ...tool('inspect_office_file', 'auto'), effect: 'read', deferred: true },
+      { ...tool('create_workbook', 'auto'), effect: 'write', deferred: true },
+      { ...tool('ask_user_question', 'auto'), effect: 'write' },
+      { ...tool('desktop_dispatch_task', 'ask'), effect: 'write', deferred: true },
+      { ...tool('ssh_list_connections', 'auto'), effect: 'read', deferred: true },
+      { ...tool('agent_update', 'ask'), effect: 'write', deferred: true },
+    ]);
+    harness.resolveRuntimeTools.mockResolvedValueOnce({
+      tools: [
+        {
+          ...tool('mcp_feishu_read', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'read' },
+          effect: 'read',
+        },
+        {
+          ...tool('mcp_feishu_search', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'search' },
+          effect: 'read',
+          deferred: true,
+        },
+        {
+          ...tool('mcp_feishu_write', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'write' },
+          effect: 'write',
+          deferred: true,
+        },
+        {
+          ...tool('mcp_writer_only', 'ask'),
+          ref: { source: 'mcp', serverId: 'writer-1', rawToolName: 'send' },
+          effect: 'write',
+          deferred: true,
+        },
+      ],
+      pluginGuides: [
+        { pluginId: 'feishu', serverId: 'feishu-1', revision: 1, content: 'Feishu guide' },
+        { pluginId: 'writer', serverId: 'writer-1', revision: 1, content: 'Writer guide' },
+      ],
+      mcpNamespaces: [
+        { serverId: 'feishu-1', name: 'feishu', description: 'Feishu' },
+        { serverId: 'writer-1', name: 'writer', description: 'Writer' },
+      ],
+    });
+
+    const plan = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      {
+        delegated: true,
+        readOnlyTools: true,
+        authorizedFileEntryIds: [FILE_ENTRY_ID],
+        primedTools: [
+          'inspect_office_file',
+          'mcp_feishu_read',
+          'create_workbook',
+          'desktop_dispatch_task',
+        ],
+      },
+    );
+
+    expect(harness.loadDispatchedDesktopSessions).not.toHaveBeenCalled();
+    expect(harness.getSystemTools).toHaveBeenCalledWith(
+      expect.objectContaining({ delegated: true }),
+    );
+    expect(harness.resolveRuntimeTools).toHaveBeenCalledWith(
+      AGENT_ID,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      null,
+      { readOnly: true },
+    );
+    expect(plan.delegated).toBe(true);
+    expect(plan.readOnlyTools).toBe(true);
+    expect(plan.subagents).toBeUndefined();
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.resources.availableFiles.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.sharedFiles).toEqual([
+      expect.objectContaining({ fileEntryId: FILE_ENTRY_ID, name: 'notes.txt' }),
+    ]);
+    const names = plan.tools.map((item) => item.providerName);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'read_file',
+        'run_js',
+        'inspect_office_file',
+        'mcp_feishu_read',
+        'list_local_skills',
+        'load_skill',
+        'list_skill_files',
+        'read_skill_file',
+        'load_workflow',
+      ]),
+    );
+    for (const omitted of [
+      'write_file',
+      'create_workbook',
+      'ask_user_question',
+      'desktop_dispatch_task',
+      'ssh_list_connections',
+      'agent_update',
+      'adapt_skill',
+      'create_skill',
+      'find_skills',
+      'install_skill',
+      'mcp_feishu_write',
+      'mcp_writer_only',
+    ]) {
+      expect(names).not.toContain(omitted);
+    }
+    expect(plan.tools.find((item) => item.providerName === 'inspect_office_file')?.deferred).toBe(
+      false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'mcp_feishu_read')?.deferred).toBe(
+      false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'mcp_feishu_search')?.deferred).toBe(
+      true,
+    );
+    expect(plan.pluginGuides.map((guide) => guide.serverId)).toEqual(['feishu-1']);
+    expect(plan.mcpNamespaces.map((ns) => ns.serverId)).toEqual(['feishu-1']);
+  });
+
+  test('forked subagents inherit parent compaction checkpoint, skill activations, and workflow loads', async () => {
+    const harness = createHarness();
+    const parentId = 'parent-session';
+    const originId = 'parent-answer';
+    const questionId = 'parent-question';
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: 'turn-0',
+      payload: { kind: 'pi', messages: [] },
+    };
+    const skillEntry: SkillTurnEntry = {
+      id: 'skill-1',
+      name: 'Research',
+      description: 'Research workflow',
+      contentHash: 'abc123',
+      folderName: 'research',
+      invocation: { modelInvocable: true, userInvocable: true },
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    harness.dependencies.skills = {
+      resolve: async () => ({
+        entries: [skillEntry],
+        readInstructions: async () => 'Inherited skill body',
+        readFile: async () => null,
+      }),
+    };
+    harness.dependencies.inheritedTask = () => ({
+      fork: true,
+      parentId,
+      originId,
+    });
+    harness.dependencies.store.getMessage = jest.fn(async (sid, mid) =>
+      sid === parentId && mid === originId
+        ? ({
+            id: originId,
+            parentId: questionId,
+            role: 'assistant',
+            status: 'streaming',
+            parts: [],
+          } as unknown as AgentMessageView)
+        : null,
+    );
+    harness.getLatestContextCheckpoint.mockImplementation(async (sid) =>
+      sid === parentId ? { assistantMessageId: 'older-answer', checkpoint } : null,
+    );
+    harness.loadRuntimeTurnContext.mockImplementation(async (sid, afterTurnId) =>
+      sid === parentId && afterTurnId === 'turn-0'
+        ? {
+            anchorFound: true,
+            hasMessages: true,
+            history: [
+              {
+                id: questionId,
+                sessionId: parentId,
+                parentId: null,
+                turnId: 'turn-1',
+                role: 'user',
+                status: 'success',
+                parts: [{ id: 'p1', type: 'text', text: 'Parent question', state: 'done' }],
+                createdAt: '2026-01-01T00:00:00.000Z',
+                updatedAt: '2026-01-01T00:00:00.000Z',
+                modelId: null,
+                inferenceSnapshot: null,
+                stats: null,
+              },
+            ],
+            referencedFileEntryIds: [FILE_ENTRY_ID],
+          }
+        : EMPTY_CONTEXT,
+    );
+    harness.loadSkillActivations.mockImplementation(async (sid, through) =>
+      sid === parentId && through === questionId
+        ? [
+            {
+              messageId: 'older-answer',
+              activation: {
+                skillId: 'skill-1',
+                name: 'Research',
+                contentHash: 'abc123',
+                origin: 'automatic',
+              },
+            },
+          ]
+        : [],
+    );
+    harness.loadWorkflowLoads.mockImplementation(async (sid, through) =>
+      sid === parentId && through === questionId ? ['plugin:feishu-1'] : [],
+    );
+    harness.resolveRuntimeTools.mockResolvedValue({
+      tools: [
+        {
+          ...tool('mcp_feishu_read', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'read' },
+          effect: 'read',
+        },
+      ],
+      pluginGuides: [
+        { pluginId: 'feishu', serverId: 'feishu-1', revision: 2, content: 'Feishu workflow body' },
+      ],
+    });
+
+    const plan = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(plan.runtimeContextCheckpoint).toEqual(checkpoint);
+    expect(plan.history.map((m) => m.id)).toEqual([questionId]);
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.skills.active?.get('skill-1')?.instructions).toBe('Inherited skill body');
+    expect(plan.workflowInstructions).toEqual([
+      { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
+    ]);
+
+    // Follow-up turns on the native lane also restore parent workflow & skill instructions.
+    const followUp = await prepareDurableTurn(
+      harness.dependencies,
+      textInput(),
+      [FILE_ENTRY_ID],
+      new AbortController().signal,
+      { delegated: true },
+    );
+    expect(followUp.skills.active?.get('skill-1')?.instructions).toBe('Inherited skill body');
+    expect(followUp.workflowInstructions).toEqual([
+      { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
+    ]);
+
+    // When the child later has its own compaction checkpoint, rebuilding skips parent history
+    // replay but still retains parent-inherited file grants.
+    const childCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: 'child-turn-1',
+      payload: { kind: 'pi', messages: [] },
+    };
+    harness.getLatestContextCheckpoint.mockImplementation(async (sid) =>
+      sid === SESSION_ID
+        ? { assistantMessageId: 'child-answer-1', checkpoint: childCheckpoint }
+        : { assistantMessageId: 'older-answer', checkpoint },
+    );
+    harness.loadRuntimeTurnContext.mockImplementation(async (sid, afterTurnId) =>
+      sid === parentId && afterTurnId === null
+        ? {
+            anchorFound: true,
+            hasMessages: true,
+            history: [],
+            referencedFileEntryIds: [FILE_ENTRY_ID],
+          }
+        : sid === SESSION_ID
+          ? { anchorFound: true, hasMessages: true, history: [], referencedFileEntryIds: [] }
+          : EMPTY_CONTEXT,
+    );
+    const rebuiltAfterCompaction = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(rebuiltAfterCompaction.runtimeContextCheckpoint).toEqual(childCheckpoint);
+    expect(rebuiltAfterCompaction.history).toEqual([]);
+    expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+  });
 });
 
 function createHarness() {
@@ -2237,9 +2557,11 @@ function createHarness() {
       EMPTY_CONTEXT,
   );
   const loadSkillActivations = jest.fn(
-    async (_sessionId: string): Promise<StoredSkillActivation[]> => [],
+    async (_sessionId: string, _through?: string | null): Promise<StoredSkillActivation[]> => [],
   );
-  const loadWorkflowLoads = jest.fn(async (_sessionId: string): Promise<string[]> => []);
+  const loadWorkflowLoads = jest.fn(
+    async (_sessionId: string, _through?: string | null): Promise<string[]> => [],
+  );
   const loadDispatchedDesktopSessions = jest.fn(
     async (
       _sessionId: string,
@@ -2263,7 +2585,17 @@ function createHarness() {
     async (_input: Parameters<SystemCapabilitySource['getTools']>[0]) => [systemTool],
   );
   const resolveRuntimeTools = jest.fn(
-    async (_agentId: string, _onUnavailable?: (warning: string) => void) => ({
+    async (
+      _agentId: string,
+      _onUnavailable?: (warning: string) => void,
+      _signal?: AbortSignal,
+      _workspaceFolderId?: string | null,
+      _options?: { readOnly?: boolean },
+    ): Promise<{
+      tools: RuntimeTool[];
+      pluginGuides: PluginGuideSnapshot[];
+      mcpNamespaces?: RuntimeMcpNamespace[];
+    }> => ({
       tools: [configuredTool],
       pluginGuides: [] as PluginGuideSnapshot[],
     }),
