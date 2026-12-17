@@ -55,6 +55,18 @@ describe('buildAgentSystemPrompt', () => {
       }),
     ).not.toContain('## Desktop Agent Delegation');
   });
+  test('delegation remains runtime policy even with a paired desktop and custom instructions', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: 'Write in German.',
+      appLanguage: 'en-US',
+      tools: [tool('desktop_dispatch_task')],
+      delegated: true,
+    });
+    expect(prompt).not.toContain('## Desktop Agent Delegation');
+    expect(prompt).toContain('<agent_instructions>\nWrite in German.\n</agent_instructions>');
+    expect(prompt.split('<agent_instructions>')[0]).toContain('## Delegated Task');
+  });
+
   test('minimal mode keeps compact chat rules and custom instructions without available web tools', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',

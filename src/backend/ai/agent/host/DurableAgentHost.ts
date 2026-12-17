@@ -1872,14 +1872,10 @@ export class DurableAgentHost implements AgentProtocol {
     const { sessionId } = input;
     const child = await this.store.subagents?.parentId(sessionId);
     if (child) {
+      const description = this.subagents?.get(sessionId)?.description;
       for (const { plan } of targets) {
         plan.subagents = false;
-        plan.agent = {
-          ...plan.agent,
-          instructions:
-            plan.agent.instructions +
-            '\nYou are handling one delegated task. Stay within its scope, respect existing changes, and return a self-contained final report with findings, sources, files and limitations to the parent.',
-        };
+        plan.delegatedTask = { sessionId, description };
       }
     }
     for (const { plan } of targets)
@@ -2011,7 +2007,12 @@ export class DurableAgentHost implements AgentProtocol {
                       ? runtimeUserText(part)
                       : `[Image input: ${part.filename ?? part.fileEntryId}]`,
                 }))
-              : toRuntimeInputParts(plan.inputParts, plan.resources, attachments[index]!),
+              : toRuntimeInputParts(
+                  plan.inputParts,
+                  plan.resources,
+                  attachments[index]!,
+                  plan.delegatedTask,
+                ),
             ...(plan.retry && !plan.imageGeneration && plan.agent.mode === 'standard'
               ? {
                   retryInstructions:
@@ -2160,6 +2161,7 @@ export class DurableAgentHost implements AgentProtocol {
                     plan.contextTokensStale
                       ? undefined
                       : plan.inferenceSnapshot.model.uniqueModelId,
+                    plan.delegatedTask,
                   ),
                   contextCheckpoint: plan.runtimeContextCheckpoint,
                   referencedFileEntryIds: [...plan.resources.fileEntryIds],
@@ -2209,6 +2211,7 @@ export class DurableAgentHost implements AgentProtocol {
       instructions: buildAgentSystemPrompt({
         kind,
         agentInstructions: plan.agent.instructions,
+        delegated: !!plan.delegatedTask,
         mode: plan.agent.mode,
         appLanguage: this.ports.appLanguage(),
         tools: plan.tools,
