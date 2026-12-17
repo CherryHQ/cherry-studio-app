@@ -19,7 +19,14 @@ describe('Cherry Office references in the app’s Office job', () => {
   test('saves native text, a chart with its data and separate speaker notes', async () => {
     const parts = await example('presentation', 'pptx');
     const slide = strFromU8(parts['ppt/slides/slide1.xml']);
-    expect(strFromU8(parts['ppt/slideLayouts/slideLayout2.xml'])).toContain('name="Evidence"');
+    const layout = strFromU8(parts['ppt/slideLayouts/slideLayout2.xml']);
+    expect(layout).toContain('name="Evidence"');
+    expect(layout).toContain('sz="3600"');
+    expect(slide).toContain('<a:schemeClr val="accent1"');
+    const theme = strFromU8(parts['ppt/theme/theme1.xml']);
+    expect(theme).toContain('<a:accent1><a:srgbClr val="006D62"');
+    expect(theme).toContain('<a:latin typeface="Cambria"');
+    expect(strFromU8(parts['ppt/presentation.xml'])).toContain('name="Operations"');
     expect(slide).toMatch(/<p:ph\b[^>]+type="title"/);
     expect(slide).toContain('txBox="1"');
     expect(slide).toContain('March closed 16 more repairs than January');
@@ -42,6 +49,11 @@ describe('Cherry Office references in the app’s Office job', () => {
     const parts = await example('document', 'docx');
     const xml = strFromU8(parts['word/document.xml']);
     expect(xml).toContain('w:val="Heading1"');
+    const styles = strFromU8(parts['word/styles.xml']);
+    const heading = styles.match(/<w:style\b[^>]*w:styleId="Heading1"[\s\S]*?<\/w:style>/)?.[0];
+    expect(heading).toContain('w:ascii="Arial"');
+    expect(heading).toContain('w:before="240"');
+    expect(heading).toContain('w:after="120"');
     expect(xml).toContain('<w:keepNext');
     expect(xml).toContain('<w:tbl>');
     expect(xml).toContain('<w:tblHeader');

@@ -39,11 +39,13 @@ installation ID and Agent choices. The library labels it as built in and omits u
 An existing user installation keeps its own folder and identity. Retired notes, research-brief and
 daily-agenda packages remain backup-only and do not reserve their names.
 
-The entry routes the current task to one short reference for PowerPoint, Word or Excel.
-Each example runs through the same Office script job as a model-written script in tests.
-The examples demonstrate editable charts, document structure and cached formulas. They do not
-prescribe a theme or run automatically. All file access and generation still use the turn's
-permitted tools. File checks verify package structure. Visual fit needs separate review.
+The entry points to a separate guide for each requested Office format. The guides adapt
+[Anthropic's Office Skills](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills)
+for the mobile tools, runtime and file delivery. Each reference identifies its source.
+The offline package includes the Apache 2.0 license. Examples run through the app's Office
+script job in tests. They demonstrate theme-aware layouts, editable charts, Word styles and
+formulas with cached values. They never execute on install or load. Only permitted tools can
+access files. Package checks cannot verify rendered layout or recalculate a workbook.
 
 For an eligible standard Agent without a Cherry Office binding, the Host adds a suggestion to
 the four on-demand Office authoring tool descriptions. This keeps the offer ID and copy out of
