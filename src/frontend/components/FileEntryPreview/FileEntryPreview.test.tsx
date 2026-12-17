@@ -121,7 +121,11 @@ describe('FileEntryPreview', () => {
     expect(mockFileAttachmentPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         categoryLabel: 'filePreview.document',
-        file: expect.objectContaining({ id: entry.id, uri: 'file:///documents/image.png' }),
+        file: expect.objectContaining({
+          id: entry.id,
+          kind: 'markdown',
+          uri: 'file:///documents/image.png',
+        }),
         labels: {
           openWith: 'filePreview.openWith',
           unavailable: 'filePreview.unavailable',
