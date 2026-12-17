@@ -1,3 +1,4 @@
+import { createDefaultSiteAdapters } from './adapters/registry';
 import type { BrowserBookmark, ChannelSessionStatus, SiteId, SiteTier } from './types';
 
 export const DEFAULT_BROWSER_HOME_URL = 'https://www.xiaohongshu.com/explore';
@@ -119,104 +120,17 @@ export type SocialChannelDefinition = {
   supportsDraftPublish: boolean;
 };
 
-export const SOCIAL_CHANNEL_DEFINITIONS: readonly SocialChannelDefinition[] = [
-  {
-    siteId: 'xiaohongshu',
-    name: 'Xiaohongshu',
-    domain: 'xiaohongshu.com',
-    loginUrl: 'https://www.xiaohongshu.com/explore',
-    creatorPortalUrl: 'https://creator.xiaohongshu.com/publish/publish',
-    tier: 'p0',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'zhihu',
-    name: 'Zhihu',
-    domain: 'zhihu.com',
-    loginUrl: 'https://www.zhihu.com/signin',
-    creatorPortalUrl: 'https://www.zhihu.com/pin',
-    tier: 'p0',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'bilibili',
-    name: 'Bilibili',
-    domain: 'bilibili.com',
-    loginUrl: 'https://passport.bilibili.com/login',
-    creatorPortalUrl: 'https://member.bilibili.com/platform/home',
-    tier: 'p0',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'weibo',
-    name: 'Weibo',
-    domain: 'weibo.com',
-    loginUrl: 'https://weibo.com/newlogin',
-    creatorPortalUrl: 'https://weibo.com/',
-    tier: 'p0',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'jike',
-    name: 'Jike',
-    domain: 'okjike.com',
-    loginUrl: 'https://web.okjike.com/',
-    creatorPortalUrl: 'https://web.okjike.com/',
-    tier: 'p0',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'x',
-    name: 'X (Twitter)',
-    domain: 'x.com',
-    loginUrl: 'https://x.com/i/flow/login',
-    creatorPortalUrl: 'https://x.com/compose/post',
-    tier: 'p0',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'wechat-mp',
-    name: 'WeChat MP',
-    domain: 'mp.weixin.qq.com',
-    loginUrl: 'https://mp.weixin.qq.com/',
-    creatorPortalUrl: 'https://mp.weixin.qq.com/',
-    tier: 'p1',
-    supportsDraftPublish: true,
-  },
-  {
-    siteId: 'reddit',
-    name: 'Reddit',
-    domain: 'reddit.com',
-    loginUrl: 'https://www.reddit.com/login/',
-    tier: 'p1',
-    supportsDraftPublish: false,
-  },
-  {
-    siteId: 'v2ex',
-    name: 'V2EX',
-    domain: 'v2ex.com',
-    loginUrl: 'https://www.v2ex.com/signin',
-    tier: 'p1',
-    supportsDraftPublish: false,
-  },
-  {
-    siteId: 'douban',
-    name: 'Douban',
-    domain: 'douban.com',
-    loginUrl: 'https://accounts.douban.com/passport/login',
-    tier: 'p1',
-    supportsDraftPublish: false,
-  },
-  {
-    siteId: 'youtube',
-    name: 'YouTube',
-    domain: 'youtube.com',
-    loginUrl: 'https://accounts.google.com/',
-    creatorPortalUrl: 'https://studio.youtube.com/',
-    tier: 'p1',
-    supportsDraftPublish: false,
-  },
-];
+/** Derived directly from the default site adapter registry so channel metadata has one owner. */
+export const SOCIAL_CHANNEL_DEFINITIONS: readonly SocialChannelDefinition[] =
+  createDefaultSiteAdapters().map((adapter) => ({
+    siteId: adapter.site,
+    name: adapter.name,
+    domain: adapter.domains[0],
+    loginUrl: adapter.loginUrl,
+    ...(adapter.creatorPortalUrl ? { creatorPortalUrl: adapter.creatorPortalUrl } : {}),
+    tier: adapter.tier,
+    supportsDraftPublish: adapter.supportsDraftPublish,
+  }));
 
 export function createInitialChannelStatuses(): ChannelSessionStatus[] {
   return SOCIAL_CHANNEL_DEFINITIONS.map((def) => ({

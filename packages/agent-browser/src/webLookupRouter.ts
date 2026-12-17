@@ -114,6 +114,21 @@ export function formatSocialPostAsDocument(post: SocialPost): {
   };
 }
 
+function recordTakeoverHandoff(
+  error: unknown,
+  url: string,
+  tier: WebLookupTier,
+  handoffs: BrowserHandoffDescriptor[],
+  failures: RoutedWebFailure[],
+): boolean {
+  if (!isBrowserActionError(error)) return false;
+  const handoff = toHandoffDescriptor(error);
+  if (!handoff) return false;
+  handoffs.push(handoff);
+  failures.push({ url, message: error.message, tier, code: error.code, handoff });
+  return true;
+}
+
 /**
  * 3-Tier `webLookup` router:
  * - Tier 1: Fast HTTP (`WebSearchService.fetchUrls`)
@@ -150,110 +165,72 @@ export async function routeWebFetch(
           { url, includeComments: true },
           signal,
         );
-        const formatted = formatSocialPostAsDocument(post);
         documents.push({
-          ...formatted,
+          ...formatSocialPostAsDocument(post),
           tier: 'tier2_site_adapter',
           siteId: matchedAdapter.site,
         });
         continue;
       } catch (error) {
         if (signal?.aborted) throw error;
-        if (isBrowserActionError(error)) {
-          const handoff = toHandoffDescriptor(error);
-          if (handoff) {
-            handoffs.push(handoff);
-            failures.push({
-              url,
-              message: error.message,
-              tier: 'tier2_site_adapter',
-              code: error.code,
-              handoff,
-            });
-            continue;
-          }
+        if (recordTakeoverHandoff(error, url, 'tier2_site_adapter', handoffs, failures)) {
+          continue;
         }
         // Fall through to Tier 3 general persistent WebView if the structured adapter missed.
       }
     } else {
       // Tier 1: Fast HTTP lookup first for general web pages (or when browser bridge is unmounted).
       const tier1 = await deps.fetchTier1Http(url, signal);
-      if (tier1.ok && tier1.document && !shouldEscalateTier1Outcome(tier1)) {
-        documents.push({
-          ...tier1.document,
-          tier: 'tier1_http',
-        });
+      const escalate = shouldEscalateTier1Outcome(tier1);
+      if (tier1.ok && tier1.document && (!escalate || !deps.browserBridge?.isReady())) {
+        documents.push({ ...tier1.document, tier: 'tier1_http' });
         continue;
       }
-
-      if (!shouldEscalateTier1Outcome(tier1) || !deps.browserBridge?.isReady()) {
-        if (tier1.ok && tier1.document) {
-          documents.push({
-            ...tier1.document,
-            tier: 'tier1_http',
-          });
-        } else {
-          failures.push({
-            url,
-            message: tier1.errorMessage ?? 'Tier 1 HTTP fetch failed and browser fallback is idle.',
-            tier: 'tier1_http',
-          });
-        }
+      if (!escalate || !deps.browserBridge?.isReady()) {
+        failures.push({
+          url,
+          message: tier1.errorMessage ?? 'Tier 1 HTTP fetch failed and browser fallback is idle.',
+          tier: 'tier1_http',
+        });
         continue;
       }
     }
 
     // Tier 3: General persistent WebView fallback for SPAs / login-protected pages.
-    if (deps.browserBridge?.isReady()) {
-      try {
-        const extracted = await deps.browserBridge.extractReadablePage(
-          url,
-          { userAgentMode: 'auto' },
-          signal,
-        );
-        documents.push({
-          url: extracted.finalUrl || extracted.url,
-          title: extracted.title,
-          content: extracted.content,
-          ...(extracted.truncated ? { truncated: true } : {}),
-          tier: 'tier3_webview',
-          ...(matchedAdapter ? { siteId: matchedAdapter.site } : {}),
-        });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        if (isBrowserActionError(error)) {
-          const handoff = toHandoffDescriptor(error);
-          if (handoff) {
-            handoffs.push(handoff);
-            failures.push({
-              url,
-              message: error.message,
-              tier: 'tier3_webview',
-              code: error.code,
-              handoff,
-            });
-            continue;
-          }
-          failures.push({
-            url,
-            message: error.message,
-            tier: 'tier3_webview',
-            code: error.code,
-          });
-          continue;
-        }
-        failures.push({
-          url,
-          message: error instanceof Error ? error.message : String(error),
-          tier: 'tier3_webview',
-        });
-      }
-    } else {
+    if (!deps.browserBridge?.isReady()) {
       failures.push({
         url,
         message: 'Persistent Agent Browser is unavailable for fallback extraction.',
         tier: 'tier3_webview',
         code: 'bridge_unavailable',
+      });
+      continue;
+    }
+
+    try {
+      const extracted = await deps.browserBridge.extractReadablePage(
+        url,
+        { userAgentMode: 'auto' },
+        signal,
+      );
+      documents.push({
+        url: extracted.finalUrl || extracted.url,
+        title: extracted.title,
+        content: extracted.content,
+        ...(extracted.truncated ? { truncated: true } : {}),
+        tier: 'tier3_webview',
+        ...(matchedAdapter ? { siteId: matchedAdapter.site } : {}),
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (recordTakeoverHandoff(error, url, 'tier3_webview', handoffs, failures)) {
+        continue;
+      }
+      failures.push({
+        url,
+        message: error instanceof Error ? error.message : String(error),
+        tier: 'tier3_webview',
+        ...(isBrowserActionError(error) ? { code: error.code } : {}),
       });
     }
   }

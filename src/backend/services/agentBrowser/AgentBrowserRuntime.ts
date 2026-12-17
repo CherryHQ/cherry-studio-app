@@ -21,8 +21,12 @@ import {
   PerSiteSerialQueue,
   type SerialQueueOptions,
   SiteAdapterEngine,
+  type SiteCommand,
+  type SiteCommandInputMap,
+  type SiteCommandOutputMap,
   type SiteId,
   SOCIAL_CHANNEL_DEFINITIONS,
+  type SocialChannelDefinition,
   type SocialDraftPayload,
   type SocialDraftPreparationResult,
   type SocialPost,
@@ -75,9 +79,13 @@ function normalizeBrowserUrl(raw: string): string {
   return `https://www.bing.com/search?q=${encodeURIComponent(trimmed)}`;
 }
 
+function findChannel(siteId?: SiteId): SocialChannelDefinition | undefined {
+  return siteId ? SOCIAL_CHANNEL_DEFINITIONS.find((item) => item.siteId === siteId) : undefined;
+}
+
 /**
- * Backend runtime owning the persistent-login Agent Browser state, mounted WebView bridge RPC
- * queue, SiteAdapterEngine execution, and mandatory user takeover overlay requests.
+ * Backend runtime owning persistent-login Agent Browser state, mounted WebView bridge RPC queue,
+ * SiteAdapterEngine execution, and mandatory User Preview & Takeover overlay requests.
  */
 export class AgentBrowserRuntime implements AgentBrowserModule {
   private readonly listeners = new Set<() => void>();
@@ -99,24 +107,6 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   constructor(options?: AgentBrowserRuntimeOptions) {
     this.onClearNativeCookies = options?.onClearNativeCookies;
-    const initialTab: BrowserTab = {
-      id: 'tab-1',
-      sourceUri: DEFAULT_BROWSER_HOME_URL,
-      navigationSequence: 1,
-      url: DEFAULT_BROWSER_HOME_URL,
-      title: 'Xiaohongshu',
-      uaMode: 'auto',
-      canGoBack: false,
-      canGoForward: false,
-      isLoading: false,
-      siteId: 'xiaohongshu',
-      updatedAt: Date.now(),
-    };
-    this.tabs = [initialTab];
-    this.activeTabId = initialTab.id;
-    this.bookmarks = [...DEFAULT_BROWSER_BOOKMARKS];
-    this.channels = createInitialChannelStatuses();
-
     this.bridge = options?.bridgeOverride ?? {
       isReady: () => this.bridgeOwners.size > 0,
       executeInPage: <TData = unknown>(request: BrowserPageEvalRequest, signal?: AbortSignal) =>
@@ -124,12 +114,19 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       extractReadablePage: (url, opts, signal) => this.extractReadablePage(url, opts, signal),
       clearDomainSession: (domain, signal) => this.clearDomainStorage(domain, signal),
     };
-
     this.engine = new SiteAdapterEngine(this.bridge, {
       registry: this.registry,
       queue: new PerSiteSerialQueue(options?.queueOptions),
     });
 
+    const initialTab = this.createTab('tab-1', DEFAULT_BROWSER_HOME_URL, {
+      title: 'Xiaohongshu',
+      isLoading: false,
+    });
+    this.tabs = [initialTab];
+    this.activeTabId = initialTab.id;
+    this.bookmarks = [...DEFAULT_BROWSER_BOOKMARKS];
+    this.channels = createInitialChannelStatuses();
     this.snapshot = this.buildSnapshot();
   }
 
@@ -162,8 +159,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   resolveBridgeMessage = (rawMessage: string): void => {
     const parsed = parseBridgeMessage(rawMessage);
-    if (!parsed) return;
-    if (!this.activePending || this.activePending.command.requestId !== parsed.requestId) return;
+    if (!parsed || !this.activePending || this.activePending.command.requestId !== parsed.requestId)
+      return;
 
     const entry = this.activePending;
     if (parsed.type === 'storage_cleared') {
@@ -177,9 +174,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     }
 
     if (parsed.ok) {
-      if (entry.command.siteId) {
-        this.updateChannelState(entry.command.siteId, 'signed_in');
-      }
+      if (entry.command.siteId) this.updateChannelState(entry.command.siteId, 'signed_in');
       this.completeActiveEntry(entry, {
         ok: true,
         finalUrl: parsed.finalUrl || entry.command.url,
@@ -190,7 +185,6 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     }
 
     const code: BrowserActionErrorCode = parsed.errorCode ?? 'script_error';
-    const message = parsed.errorMessage || `Browser script failed (${code}).`;
     if (entry.command.siteId) {
       if (code === 'login_required')
         this.updateChannelState(entry.command.siteId, 'login_required');
@@ -198,7 +192,11 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         this.updateChannelState(entry.command.siteId, 'captcha_required');
       }
     }
-    this.settleActiveError(code, message, parsed.finalUrl || entry.command.url);
+    this.settleActiveError(
+      code,
+      parsed.errorMessage || `Browser script failed (${code}).`,
+      parsed.finalUrl || entry.command.url,
+    );
   };
 
   failPendingCommand = (requestId: string, code: BrowserActionErrorCode, message: string): void => {
@@ -210,27 +208,13 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     rawUrl: string,
     options?: { uaMode?: UserAgentMode; title?: string; activate?: boolean },
   ): BrowserTab => {
-    const url = normalizeBrowserUrl(rawUrl);
-    const siteId = this.matchSocialUrl(url);
-    const id = `tab-${++this.sequence + 1}`;
-    const tab: BrowserTab = {
-      id,
-      sourceUri: url,
-      navigationSequence: 1,
-      url,
-      title: options?.title?.trim() || url,
-      uaMode: options?.uaMode ?? 'auto',
-      canGoBack: false,
-      canGoForward: false,
+    const tab = this.createTab(`tab-${++this.sequence + 1}`, rawUrl, {
+      title: options?.title,
+      uaMode: options?.uaMode,
       isLoading: true,
-      ...(siteId ? { siteId } : {}),
-      updatedAt: Date.now(),
-    };
-    const trimmedTabs = this.tabs.length >= MAX_TABS ? this.tabs.slice(1) : this.tabs;
-    this.tabs = [...trimmedTabs, tab];
-    if (options?.activate !== false) {
-      this.activeTabId = tab.id;
-    }
+    });
+    this.tabs = [...(this.tabs.length >= MAX_TABS ? this.tabs.slice(1) : this.tabs), tab];
+    if (options?.activate !== false) this.activeTabId = tab.id;
     this.publish();
     return tab;
   };
@@ -243,10 +227,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   closeTab = (tabId: string): void => {
     if (this.tabs.length <= 1) {
-      this.navigateTab(tabId, DEFAULT_BROWSER_HOME_URL, {
-        title: 'Xiaohongshu',
-        uaMode: 'auto',
-      });
+      this.navigateTab(tabId, DEFAULT_BROWSER_HOME_URL, { title: 'Xiaohongshu', uaMode: 'auto' });
       this.updateTab(tabId, { isLoading: false });
       return;
     }
@@ -268,23 +249,16 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   ): void => {
     const nextUrl = normalizeBrowserUrl(rawUrl);
     const siteId = this.matchSocialUrl(nextUrl);
-    let changed = false;
-    this.tabs = this.tabs.map((tab) => {
-      if (tab.id !== tabId) return tab;
-      changed = true;
-      return {
-        ...tab,
-        sourceUri: nextUrl,
-        navigationSequence: tab.navigationSequence + 1,
-        url: nextUrl,
-        ...(options?.title !== undefined ? { title: options.title } : {}),
-        ...(options?.uaMode !== undefined ? { uaMode: options.uaMode } : {}),
-        isLoading: true,
-        ...(siteId ? { siteId } : { siteId: undefined }),
-        updatedAt: Date.now(),
-      };
-    });
-    if (changed) this.publish();
+    this.patchTab(tabId, (tab) => ({
+      ...tab,
+      sourceUri: nextUrl,
+      navigationSequence: tab.navigationSequence + 1,
+      url: nextUrl,
+      ...(options?.title !== undefined ? { title: options.title } : {}),
+      ...(options?.uaMode !== undefined ? { uaMode: options.uaMode } : {}),
+      isLoading: true,
+      siteId,
+    }));
   };
 
   updateTab = (
@@ -293,36 +267,23 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       Pick<BrowserTab, 'url' | 'title' | 'uaMode' | 'canGoBack' | 'canGoForward' | 'isLoading'>
     >,
   ): void => {
-    let changed = false;
-    this.tabs = this.tabs.map((tab) => {
-      if (tab.id !== tabId) return tab;
-      changed = true;
+    this.patchTab(tabId, (tab) => {
       const nextUrl = patch.url ? normalizeBrowserUrl(patch.url) : tab.url;
-      const siteId = this.matchSocialUrl(nextUrl);
       return {
         ...tab,
         ...patch,
         url: nextUrl,
-        ...(siteId ? { siteId } : { siteId: undefined }),
-        updatedAt: Date.now(),
+        siteId: this.matchSocialUrl(nextUrl),
       };
     });
-    if (changed) this.publish();
   };
 
   setTabUaMode = (tabId: string, mode: UserAgentMode): void => {
-    let changed = false;
-    this.tabs = this.tabs.map((tab) => {
-      if (tab.id !== tabId) return tab;
-      changed = true;
-      return {
-        ...tab,
-        sourceUri: tab.url,
-        uaMode: mode,
-        updatedAt: Date.now(),
-      };
-    });
-    if (changed) this.publish();
+    this.patchTab(tabId, (tab) => ({
+      ...tab,
+      sourceUri: tab.url,
+      uaMode: mode,
+    }));
   };
 
   addBookmark = (bookmark: Omit<BrowserBookmark, 'id'>): BrowserBookmark => {
@@ -348,7 +309,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   };
 
   clearChannelSession = async (siteId: SiteId, signal?: AbortSignal): Promise<void> => {
-    const channel = SOCIAL_CHANNEL_DEFINITIONS.find((item) => item.siteId === siteId);
+    const channel = findChannel(siteId);
     if (!channel) {
       throw new BrowserActionError('adapter_unavailable', `Unknown social channel: ${siteId}`, {
         siteId,
@@ -364,9 +325,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         });
       }
     }
-    if (this.onClearNativeCookies) {
-      await this.onClearNativeCookies(channel.domain);
-    }
+    await this.onClearNativeCookies?.(channel.domain);
     this.updateChannelState(siteId, 'login_required', null);
   };
 
@@ -393,13 +352,13 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   resolveTakeover = (takeoverId: string, outcome: 'completed' | 'cancelled'): void => {
     if (!this.activeTakeover || this.activeTakeover.id !== takeoverId) return;
-    const finished = this.activeTakeover;
+    const { reason, siteId } = this.activeTakeover;
     if (
       outcome === 'completed' &&
-      finished.siteId &&
-      (finished.reason === 'login_required' || finished.reason === 'captcha_required')
+      siteId &&
+      (reason === 'login_required' || reason === 'captcha_required')
     ) {
-      this.updateChannelState(finished.siteId, 'signed_in');
+      this.updateChannelState(siteId, 'signed_in');
     }
     this.activeTakeover = null;
     this.publish();
@@ -407,51 +366,35 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   matchSocialUrl = (url: string): SiteId | undefined => this.engine.matchUrl(url)?.site;
 
-  searchSocial = async (
+  searchSocial = (
     site: SiteId,
     input: SocialSearchInput,
     signal?: AbortSignal,
-  ): Promise<SocialSearchResult> => {
-    try {
-      return await this.engine.run(site, 'search', input, signal);
-    } catch (error) {
-      this.maybeTriggerTakeoverOnError(error, site);
-      throw error;
-    }
-  };
+  ): Promise<SocialSearchResult> => this.runSiteCommand(site, 'search', input, undefined, signal);
 
-  readSocialPost = async (
+  readSocialPost = (
     input: SocialReadPostInput & { site?: SiteId },
     signal?: AbortSignal,
   ): Promise<SocialPost> => {
     const site = input.site ?? this.matchSocialUrl(input.url);
     if (!site) {
-      throw new BrowserActionError(
-        'adapter_unavailable',
-        `No social site adapter matches URL: ${input.url}`,
-        { url: input.url },
+      return Promise.reject(
+        new BrowserActionError(
+          'adapter_unavailable',
+          `No social site adapter matches URL: ${input.url}`,
+          { url: input.url },
+        ),
       );
     }
-    try {
-      return await this.engine.run(site, 'read_post', input, signal);
-    } catch (error) {
-      this.maybeTriggerTakeoverOnError(error, site, input.url);
-      throw error;
-    }
+    return this.runSiteCommand(site, 'read_post', input, input.url, signal);
   };
 
-  getSocialTrending = async (
+  getSocialTrending = (
     site: SiteId,
     input: SocialTrendingInput = {},
     signal?: AbortSignal,
-  ): Promise<SocialTrendingResult> => {
-    try {
-      return await this.engine.run(site, 'trending', input, signal);
-    } catch (error) {
-      this.maybeTriggerTakeoverOnError(error, site);
-      throw error;
-    }
-  };
+  ): Promise<SocialTrendingResult> =>
+    this.runSiteCommand(site, 'trending', input, undefined, signal);
 
   prepareSocialPublish = async (
     payload: SocialDraftPayload,
@@ -461,7 +404,6 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       const draftPlan = this.engine.buildDraftFillPlan(payload);
       const draftFillScript = buildDraftReplayScript(payload.site, draftPlan.script);
       const prepared = await this.engine.run(payload.site, 'prepare_publish', payload, signal);
-      // Mandatory User Preview & Takeover gate: open the pre-filled editor for explicit user review.
       this.openTab(prepared.handoffUrl, {
         uaMode: 'desktop',
         title: prepared.editorTitle,
@@ -492,24 +434,19 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   };
 
   openForLogin = (input: OpenForLoginInput): AgentBrowserTakeoverRequest => {
-    const channel = input.site
-      ? SOCIAL_CHANNEL_DEFINITIONS.find((item) => item.siteId === input.site)
-      : undefined;
+    const channel = findChannel(input.site);
     const url = normalizeBrowserUrl(input.url || channel?.loginUrl || DEFAULT_BROWSER_HOME_URL);
     const siteId = input.site ?? this.matchSocialUrl(url);
     const title = input.title || channel?.name || url;
-    const reason = input.reason ?? 'login_required';
-    const message =
-      input.message ||
-      `Sign in or complete verification for ${title} inside Cherry's persistent Agent Browser, then tap Done to continue.`;
-
     this.openTab(url, { uaMode: 'auto', title, activate: true });
     return this.requestTakeover({
-      reason,
+      reason: input.reason ?? 'login_required',
       ...(siteId ? { siteId } : {}),
       url,
       title,
-      message,
+      message:
+        input.message ||
+        `Sign in or complete verification for ${title} inside Cherry's persistent Agent Browser, then tap Done to continue.`,
     });
   };
 
@@ -576,11 +513,56 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     this.listeners.clear();
   }
 
+  private createTab(
+    id: string,
+    rawUrl: string,
+    options: { title?: string; uaMode?: UserAgentMode; isLoading: boolean },
+  ): BrowserTab {
+    const url = normalizeBrowserUrl(rawUrl);
+    const siteId = this.matchSocialUrl(url);
+    return {
+      id,
+      sourceUri: url,
+      navigationSequence: 1,
+      url,
+      title: options.title?.trim() || url,
+      uaMode: options.uaMode ?? 'auto',
+      canGoBack: false,
+      canGoForward: false,
+      isLoading: options.isLoading,
+      ...(siteId ? { siteId } : {}),
+      updatedAt: Date.now(),
+    };
+  }
+
+  private patchTab(tabId: string, updater: (tab: BrowserTab) => BrowserTab): void {
+    let changed = false;
+    this.tabs = this.tabs.map((tab) => {
+      if (tab.id !== tabId) return tab;
+      changed = true;
+      return { ...updater(tab), updatedAt: Date.now() };
+    });
+    if (changed) this.publish();
+  }
+
+  private async runSiteCommand<TCommand extends Exclude<SiteCommand, 'prepare_publish'>>(
+    site: SiteId,
+    command: TCommand,
+    input: SiteCommandInputMap[TCommand],
+    fallbackUrl: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<SiteCommandOutputMap[TCommand]> {
+    try {
+      return await this.engine.run(site, command, input, signal);
+    } catch (error) {
+      this.maybeTriggerTakeoverOnError(error, site, fallbackUrl);
+      throw error;
+    }
+  }
+
   private maybeTriggerTakeoverOnError(error: unknown, site?: SiteId, fallbackUrl?: string): void {
     if (!isBrowserActionError(error) || !error.requiresUserTakeover) return;
-    const channel = site
-      ? SOCIAL_CHANNEL_DEFINITIONS.find((item) => item.siteId === site)
-      : undefined;
+    const channel = findChannel(site);
     const url = error.url || fallbackUrl || channel?.loginUrl || DEFAULT_BROWSER_HOME_URL;
     this.requestTakeover({
       reason: error.code as 'login_required' | 'captcha_required' | 'risk_control_blocked',
@@ -595,9 +577,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     request: BrowserPageEvalRequest,
     signal?: AbortSignal,
   ): Promise<BrowserPageEvalResult<TData>> {
-    if (signal?.aborted) {
-      return Promise.reject(signal.reason ?? new Error('Aborted'));
-    }
+    if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'));
     if (this.bridgeOwners.size === 0) {
       return Promise.reject(
         new BrowserActionError(
@@ -607,21 +587,18 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         ),
       );
     }
-
     const requestId = `eval-${++this.sequence}`;
-    const command: AgentBrowserBridgeCommand = {
-      requestId,
-      kind: 'eval',
-      url: request.url,
-      script: buildEvalWrapperScript(requestId, request.script),
-      ...(request.siteId ? { siteId: request.siteId } : {}),
-      userAgentMode: request.userAgentMode ?? 'auto',
-      waitAfterLoadMs: request.waitAfterLoadMs ?? 800,
-      visible: request.visible === true,
-    };
-
     return this.enqueueCommand<TData>(
-      command,
+      {
+        requestId,
+        kind: 'eval',
+        url: request.url,
+        script: buildEvalWrapperScript(requestId, request.script),
+        ...(request.siteId ? { siteId: request.siteId } : {}),
+        userAgentMode: request.userAgentMode ?? 'auto',
+        waitAfterLoadMs: request.waitAfterLoadMs ?? 800,
+        visible: request.visible === true,
+      },
       request.timeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS,
       signal,
     );
@@ -629,16 +606,19 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   private async clearDomainStorage(domain: string, signal?: AbortSignal): Promise<void> {
     const requestId = `clear-${++this.sequence}`;
-    const command: AgentBrowserBridgeCommand = {
-      requestId,
-      kind: 'clear_storage',
-      url: `https://${domain}/`,
-      script: buildDomainStorageClearScript(requestId),
-      userAgentMode: 'auto',
-      waitAfterLoadMs: 300,
-      visible: false,
-    };
-    await this.enqueueCommand(command, 10_000, signal);
+    await this.enqueueCommand(
+      {
+        requestId,
+        kind: 'clear_storage',
+        url: `https://${domain}/`,
+        script: buildDomainStorageClearScript(requestId),
+        userAgentMode: 'auto',
+        waitAfterLoadMs: 300,
+        visible: false,
+      },
+      10_000,
+      signal,
+    );
   }
 
   private enqueueCommand<TData>(
@@ -672,11 +652,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         signal.addEventListener('abort', onAbort, { once: true });
         entry.cleanupAbort = () => signal.removeEventListener('abort', onAbort);
       }
-
       this.pendingQueue.push(entry);
-      if (!this.activePending) {
-        this.pumpNextCommand();
-      }
+      if (!this.activePending) this.pumpNextCommand();
     });
   }
 
@@ -765,9 +742,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   private publish(): void {
     this.snapshot = this.buildSnapshot();
-    for (const listener of this.listeners) {
-      listener();
-    }
+    for (const listener of this.listeners) listener();
   }
 }
 

@@ -1,4 +1,9 @@
-import { buildDraftFillScript, createSiteAdapter, IN_PAGE_ADAPTER_HELPERS } from './shared';
+import {
+  buildDomLinkListScript,
+  buildDraftFillScript,
+  createSiteAdapter,
+  IN_PAGE_ADAPTER_HELPERS,
+} from './shared';
 
 /** WeChat Official Account (mp.weixin.qq.com) article reader + creator draft helper. */
 export const wechatMpAdapter = createSiteAdapter({
@@ -71,30 +76,21 @@ export const redditAdapter = createSiteAdapter({
   loginUrl: 'https://www.reddit.com/login/',
   supportedCommands: ['search', 'read_post', 'trending'],
   buildSearch({ query, limit = 15 }) {
-    const targetUrl = `https://www.reddit.com/search/?q=${encodeURIComponent(query)}&sort=relevance`;
     return {
       site: 'reddit',
       command: 'search',
-      targetUrl,
+      targetUrl: `https://www.reddit.com/search/?q=${encodeURIComponent(query)}&sort=relevance`,
       userAgentMode: 'desktop',
       waitAfterLoadMs: 1_000,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var items = [];
-  var nodes = document.querySelectorAll('search-telemetry-tracker a[href*="/comments/"], a[data-testid="post-title"], .search-result-link');
-  var seen = {};
-  for (var i = 0; i < nodes.length && items.length < ${limit}; i++) {
-    var link = nodes[i];
-    var url = __absUrl(link.getAttribute('href'));
-    if (seen[url]) continue;
-    var title = __clean(link.textContent);
-    if (!title) continue;
-    seen[url] = true;
-    items.push({ id: url.split('/comments/')[1]?.split('/')[0] || ('reddit-' + (i + 1)), url: url, title: title, snippet: title });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector:
+          'search-telemetry-tracker a[href*="/comments/"], a[data-testid="post-title"], .search-result-link',
+        limit,
+        kind: 'search',
+        idPrefix: 'reddit',
+        idExpr: `(url.split('/comments/')[1]?.split('/')[0] || ('reddit-' + (i + 1)))`,
+        dedupeByUrl: true,
+      }),
     };
   },
   buildTrending({ limit = 20 }) {
@@ -171,28 +167,20 @@ export const v2exAdapter = createSiteAdapter({
   loginUrl: 'https://www.v2ex.com/signin',
   supportedCommands: ['search', 'read_post', 'trending'],
   buildSearch({ query, limit = 15 }) {
-    const targetUrl = `https://www.v2ex.com/?tab=hot&q=${encodeURIComponent(query)}`;
     return {
       site: 'v2ex',
       command: 'search',
-      targetUrl,
+      targetUrl: `https://www.v2ex.com/?tab=hot&q=${encodeURIComponent(query)}`,
       userAgentMode: 'mobile',
       waitAfterLoadMs: 800,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var needle = ${JSON.stringify(query.toLowerCase())};
-  var items = [];
-  var links = document.querySelectorAll('.item_title a[href*="/t/"]');
-  for (var i = 0; i < links.length && items.length < ${limit}; i++) {
-    var a = links[i];
-    var title = __clean(a.textContent);
-    if (!title) continue;
-    if (needle && title.toLowerCase().indexOf(needle) === -1 && items.length >= 5) continue;
-    items.push({ id: (a.getAttribute('href') || '').replace(/[^0-9]/g, '') || ('v2ex-' + (i + 1)), url: __absUrl(a.getAttribute('href')), title: title, snippet: title });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector: '.item_title a[href*="/t/"]',
+        limit,
+        kind: 'search',
+        idPrefix: 'v2ex',
+        idExpr: `((link.getAttribute('href') || '').replace(/[^0-9]/g, '') || ('v2ex-' + (i + 1)))`,
+        filterNeedle: query,
+      }),
     };
   },
   buildTrending({ limit = 20 }) {
@@ -202,19 +190,12 @@ export const v2exAdapter = createSiteAdapter({
       targetUrl: 'https://www.v2ex.com/?tab=hot',
       userAgentMode: 'mobile',
       waitAfterLoadMs: 800,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var items = [];
-  var links = document.querySelectorAll('.item_title a[href*="/t/"]');
-  for (var i = 0; i < links.length && items.length < ${limit}; i++) {
-    var a = links[i];
-    var title = __clean(a.textContent);
-    if (!title) continue;
-    items.push({ rank: items.length + 1, title: title, url: __absUrl(a.getAttribute('href')) });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector: '.item_title a[href*="/t/"]',
+        limit,
+        kind: 'trending',
+        idPrefix: 'v2ex',
+      }),
     };
   },
   buildReadPost({ url, includeComments = true, maxComments = 30 }) {
@@ -267,33 +248,20 @@ export const doubanAdapter = createSiteAdapter({
   loginUrl: 'https://accounts.douban.com/passport/login',
   supportedCommands: ['search', 'read_post', 'trending'],
   buildSearch({ query, limit = 15 }) {
-    const targetUrl = `https://www.douban.com/search?q=${encodeURIComponent(query)}`;
     return {
       site: 'douban',
       command: 'search',
-      targetUrl,
+      targetUrl: `https://www.douban.com/search?q=${encodeURIComponent(query)}`,
       userAgentMode: 'desktop',
       waitAfterLoadMs: 1_000,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var items = [];
-  var nodes = document.querySelectorAll('.result-list .result');
-  for (var i = 0; i < nodes.length && items.length < ${limit}; i++) {
-    var el = nodes[i];
-    var link = el.querySelector('.title a[href]');
-    if (!link) continue;
-    var title = __clean(link.textContent);
-    if (!title) continue;
-    items.push({
-      id: 'douban-' + (i + 1),
-      url: __absUrl(link.getAttribute('href')),
-      title: title,
-      snippet: __clean((el.querySelector('p') || {}).textContent).slice(0, 280)
-    });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector: '.result-list .result',
+        linkSelector: '.title a[href]',
+        snippetSelector: 'p',
+        limit,
+        kind: 'search',
+        idPrefix: 'douban',
+      }),
     };
   },
   buildTrending({ limit = 20 }) {
@@ -303,19 +271,12 @@ export const doubanAdapter = createSiteAdapter({
       targetUrl: 'https://www.douban.com/group/explore',
       userAgentMode: 'desktop',
       waitAfterLoadMs: 1_000,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var items = [];
-  var nodes = document.querySelectorAll('.channel-item h3 a[href], .title a[href*="/topic/"]');
-  for (var i = 0; i < nodes.length && items.length < ${limit}; i++) {
-    var link = nodes[i];
-    var title = __clean(link.textContent);
-    if (!title) continue;
-    items.push({ rank: items.length + 1, title: title, url: __absUrl(link.getAttribute('href')) });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector: '.channel-item h3 a[href], .title a[href*="/topic/"]',
+        limit,
+        kind: 'trending',
+        idPrefix: 'douban',
+      }),
     };
   },
   buildReadPost({ url, includeComments = true, maxComments = 20 }) {
@@ -368,27 +329,19 @@ export const youtubeAdapter = createSiteAdapter({
   creatorPortalUrl: 'https://studio.youtube.com/',
   supportedCommands: ['search', 'read_post', 'trending'],
   buildSearch({ query, limit = 15 }) {
-    const targetUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
     return {
       site: 'youtube',
       command: 'search',
-      targetUrl,
+      targetUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
       userAgentMode: 'desktop',
       waitAfterLoadMs: 1_200,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var items = [];
-  var nodes = document.querySelectorAll('ytd-video-renderer a#video-title');
-  for (var i = 0; i < nodes.length && items.length < ${limit}; i++) {
-    var link = nodes[i];
-    var title = __clean(link.textContent);
-    if (!title) continue;
-    var url = __absUrl(link.getAttribute('href'));
-    items.push({ id: (url.match(/[?&]v=([^&]+)/) || [])[1] || ('yt-' + (i + 1)), url: url, title: title, snippet: title });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector: 'ytd-video-renderer a#video-title',
+        limit,
+        kind: 'search',
+        idPrefix: 'yt',
+        idExpr: `((url.match(/[?&]v=([^&]+)/) || [])[1] || ('yt-' + (i + 1)))`,
+      }),
     };
   },
   buildTrending({ limit = 20 }) {
@@ -398,19 +351,12 @@ export const youtubeAdapter = createSiteAdapter({
       targetUrl: 'https://www.youtube.com/feed/trending',
       userAgentMode: 'desktop',
       waitAfterLoadMs: 1_200,
-      script: `${IN_PAGE_ADAPTER_HELPERS}
-  var gate = __detectGate();
-  if (gate) return gate;
-  var items = [];
-  var nodes = document.querySelectorAll('ytd-video-renderer a#video-title');
-  for (var i = 0; i < nodes.length && items.length < ${limit}; i++) {
-    var link = nodes[i];
-    var title = __clean(link.textContent);
-    if (!title) continue;
-    items.push({ rank: items.length + 1, title: title, url: __absUrl(link.getAttribute('href')) });
-  }
-  return { url: location.href, items: items };
-`,
+      script: buildDomLinkListScript({
+        selector: 'ytd-video-renderer a#video-title',
+        limit,
+        kind: 'trending',
+        idPrefix: 'yt',
+      }),
     };
   },
   buildReadPost({ url }) {

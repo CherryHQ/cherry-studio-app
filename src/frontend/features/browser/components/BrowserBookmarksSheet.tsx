@@ -5,7 +5,7 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import { Badge, BottomSheet, Button, Section, SheetContent } from '@cherrystudio/ui/components';
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
-import { Inline, PageContainer } from '@cherrystudio/ui/layout';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -133,9 +133,7 @@ export function BrowserBookmarksSheet({
               }}
               trailing={
                 bookmark.preferredUaMode === 'desktop' ? (
-                  <Inline gap="tight">
-                    <Badge label={t('browser.ua.desktopShort')} tone="neutral" />
-                  </Inline>
+                  <Badge label={t('browser.ua.desktopShort')} tone="neutral" />
                 ) : undefined
               }
               testID={`browser-bookmark-${bookmark.id}`}

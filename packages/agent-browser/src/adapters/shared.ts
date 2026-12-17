@@ -17,7 +17,6 @@ import {
   type SocialSearchResult,
   type SocialTrendingItem,
   type SocialTrendingResult,
-  type UserAgentMode,
 } from '../types';
 import { extractHostname, hostMatchesPattern } from '../uaPolicy';
 
@@ -159,6 +158,51 @@ export function buildDraftFillScript(options: {
 `;
 }
 
+export function buildDomLinkListScript(options: {
+  selector: string;
+  limit: number;
+  kind: 'search' | 'trending';
+  idPrefix: string;
+  idExpr?: string;
+  snippetSelector?: string;
+  linkSelector?: string;
+  dedupeByUrl?: boolean;
+  filterNeedle?: string;
+}): string {
+  const safeSel = JSON.stringify(options.selector);
+  const safeLinkSel = JSON.stringify(options.linkSelector ?? '');
+  const safeSnippetSel = JSON.stringify(options.snippetSelector ?? '');
+  const safePrefix = JSON.stringify(options.idPrefix);
+  const safeNeedle = JSON.stringify((options.filterNeedle ?? '').toLowerCase());
+  const idCode = options.idExpr ?? `(${safePrefix} + '-' + (i + 1))`;
+  const pushExpr =
+    options.kind === 'trending'
+      ? `{ rank: items.length + 1, title: title, url: url }`
+      : `{ id: ${idCode}, url: url, title: title, snippet: snippet }`;
+  return `${IN_PAGE_ADAPTER_HELPERS}
+  var gate = __detectGate();
+  if (gate) return gate;
+  var items = [];
+  var seen = {};
+  var needle = ${safeNeedle};
+  var nodes = document.querySelectorAll(${safeSel});
+  for (var i = 0; i < nodes.length && items.length < ${options.limit}; i++) {
+    var row = nodes[i];
+    var link = ${safeLinkSel} ? row.querySelector(${safeLinkSel}) : row;
+    if (!link) continue;
+    var url = __absUrl(link.getAttribute('href'));
+    if (${options.dedupeByUrl ? 'true' : 'false'} && seen[url]) continue;
+    var title = __clean(link.textContent);
+    if (!title) continue;
+    if (needle && title.toLowerCase().indexOf(needle) === -1 && items.length >= 5) continue;
+    seen[url] = true;
+    var snippet = ${safeSnippetSel} ? __clean((row.querySelector(${safeSnippetSel}) || {}).textContent).slice(0, 280) : title;
+    items.push(${pushExpr});
+  }
+  return { url: location.href, items: items };
+`;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -185,18 +229,17 @@ function asStringArray(value: unknown): string[] {
 
 function normalizeMetrics(value: unknown): SocialMetrics | undefined {
   const rec = asRecord(value);
-  const metrics: SocialMetrics = {
-    ...(asOptionalNumber(rec.likes) !== undefined ? { likes: asOptionalNumber(rec.likes) } : {}),
-    ...(asOptionalNumber(rec.comments) !== undefined
-      ? { comments: asOptionalNumber(rec.comments) }
-      : {}),
-    ...(asOptionalNumber(rec.shares) !== undefined ? { shares: asOptionalNumber(rec.shares) } : {}),
-    ...(asOptionalNumber(rec.views) !== undefined ? { views: asOptionalNumber(rec.views) } : {}),
-    ...(asOptionalNumber(rec.collects) !== undefined
-      ? { collects: asOptionalNumber(rec.collects) }
-      : {}),
-  };
-  return Object.keys(metrics).length > 0 ? metrics : undefined;
+  const keys = ['likes', 'comments', 'shares', 'views', 'collects'] as const;
+  const metrics: SocialMetrics = {};
+  let hasAny = false;
+  for (const key of keys) {
+    const parsed = asOptionalNumber(rec[key]);
+    if (parsed !== undefined) {
+      metrics[key] = parsed;
+      hasAny = true;
+    }
+  }
+  return hasAny ? metrics : undefined;
 }
 
 function normalizeComments(value: unknown): SocialComment[] {
@@ -280,7 +323,6 @@ export type SiteAdapterDefinition = {
   domains: readonly string[];
   loginUrl: string;
   creatorPortalUrl?: string;
-  defaultUaMode?: UserAgentMode;
   supportedCommands: readonly SiteCommand[];
   buildSearch?: (input: SiteCommandInputMap['search']) => SiteScriptPlan;
   buildReadPost?: (input: SiteCommandInputMap['read_post']) => SiteScriptPlan;
@@ -290,6 +332,19 @@ export type SiteAdapterDefinition = {
 
 export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapter {
   const supportsDraftPublish = definition.supportedCommands.includes('prepare_publish');
+  const builders: {
+    [K in SiteCommand]?: (input: SiteCommandInputMap[K]) => SiteScriptPlan;
+  } = {
+    search: definition.buildSearch,
+    read_post: definition.buildReadPost,
+    trending: definition.buildTrending,
+    prepare_publish: definition.buildPreparePublish,
+  };
+  const matchesSiteUrl = (url: string): boolean => {
+    const host = extractHostname(url);
+    return Boolean(host && definition.domains.some((domain) => hostMatchesPattern(host, domain)));
+  };
+
   return {
     site: definition.site,
     name: definition.name,
@@ -299,74 +354,31 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
     creatorPortalUrl: definition.creatorPortalUrl,
     supportedCommands: definition.supportedCommands,
     supportsDraftPublish,
-    matchUrl(url: string): boolean {
-      const host = extractHostname(url);
-      if (!host) return false;
-      return definition.domains.some((domain) => hostMatchesPattern(host, domain));
-    },
+    matchUrl: matchesSiteUrl,
     buildCommand(command, input) {
-      if (!definition.supportedCommands.includes(command)) {
+      const builder = builders[command] as ((arg: typeof input) => SiteScriptPlan) | undefined;
+      if (!definition.supportedCommands.includes(command) || !builder) {
         throw new BrowserActionError(
           'command_unsupported',
           `Adapter ${definition.site} does not support command "${command}".`,
           { siteId: definition.site },
         );
       }
-      switch (command) {
-        case 'search':
-          if (!definition.buildSearch) {
-            throw new BrowserActionError(
-              'command_unsupported',
-              `Search is not implemented for ${definition.site}.`,
-              { siteId: definition.site },
-            );
-          }
-          return definition.buildSearch(input as SiteCommandInputMap['search']);
-        case 'read_post':
-          if (!definition.buildReadPost) {
-            throw new BrowserActionError(
-              'command_unsupported',
-              `Read post is not implemented for ${definition.site}.`,
-              { siteId: definition.site },
-            );
-          }
-          return definition.buildReadPost(input as SiteCommandInputMap['read_post']);
-        case 'trending':
-          if (!definition.buildTrending) {
-            throw new BrowserActionError(
-              'command_unsupported',
-              `Trending is not implemented for ${definition.site}.`,
-              { siteId: definition.site },
-            );
-          }
-          return definition.buildTrending(input as SiteCommandInputMap['trending']);
-        case 'prepare_publish': {
-          if (!definition.buildPreparePublish) {
-            throw new BrowserActionError(
-              'command_unsupported',
-              `Draft publish is not supported for ${definition.site}.`,
-              { siteId: definition.site },
-            );
-          }
-          const draftInput = input as SiteCommandInputMap['prepare_publish'];
-          if (draftInput.targetUrl) {
-            const targetHost = extractHostname(draftInput.targetUrl);
-            const isHttp = /^https?:\/\//i.test(draftInput.targetUrl.trim());
-            const matchesSite =
-              isHttp &&
-              Boolean(targetHost) &&
-              definition.domains.some((domain) => hostMatchesPattern(targetHost, domain));
-            if (!matchesSite) {
-              throw new BrowserActionError(
-                'navigation_blocked',
-                `Cross-site targetUrl "${draftInput.targetUrl}" is not allowed for ${definition.site}.`,
-                { siteId: definition.site, url: draftInput.targetUrl },
-              );
-            }
-          }
-          return definition.buildPreparePublish(draftInput);
+      if (command === 'prepare_publish') {
+        const draftInput = input as SiteCommandInputMap['prepare_publish'];
+        if (
+          draftInput.targetUrl &&
+          (!/^https?:\/\//i.test(draftInput.targetUrl.trim()) ||
+            !matchesSiteUrl(draftInput.targetUrl))
+        ) {
+          throw new BrowserActionError(
+            'navigation_blocked',
+            `Cross-site targetUrl "${draftInput.targetUrl}" is not allowed for ${definition.site}.`,
+            { siteId: definition.site, url: draftInput.targetUrl },
+          );
         }
       }
+      return builder(input);
     },
     normalizeResult<TCommand extends SiteCommand>(
       command: TCommand,
