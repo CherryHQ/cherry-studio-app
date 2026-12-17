@@ -9,7 +9,7 @@ import type {
 } from '@/shared/contracts/miniApps';
 import type { MiniAppActor, MiniAppMutationOp, MiniAppQueryRequest } from '@/shared/miniApps';
 
-/** Keeps React Query caches fresh whenever SQLite Mini App metadata, versions, or data change. */
+/** Keeps React Query caches fresh whenever Mini App metadata, versions, or data change. */
 export function useMiniAppsSubscription() {
   const miniApps = useBackendModule('miniApps');
   const queryClient = useQueryClient();

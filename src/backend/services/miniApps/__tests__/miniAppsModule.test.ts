@@ -1,15 +1,18 @@
-import { DatabaseSync } from 'node:sqlite';
-
-import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import type { MiniAppChangeEvent } from '@/shared/contracts/miniApps';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { MINI_APP_MAX_VERSIONS, MiniAppProtocolError } from '@/shared/miniApps';
 
 import { createMiniAppsModule, type MiniAppsFilePort } from '../createMiniAppsModule';
+import { createInMemoryMiniAppFileSystem } from '../FileMiniAppStore';
+
+jest.mock('expo-file-system', () => ({
+  Directory: jest.fn(),
+  File: jest.fn(),
+  Paths: { document: { uri: 'file:///documents/' } },
+}));
 
 function createHarness() {
-  const sqlite = new DatabaseSync(':memory:');
-  const { dbService } = createTestDb(sqlite);
+  const fs = createInMemoryMiniAppFileSystem();
   let tick = 1_700_000_000_000;
   let seq = 0;
   const mockFiles = new Map<string, { filename: string; mediaType: string; content: string }>();
@@ -41,7 +44,8 @@ function createHarness() {
   };
 
   const module = createMiniAppsModule({
-    db: dbService,
+    fs,
+    rootPath: () => ['file:///documents', 'mini-apps'],
     files,
     now: () => {
       tick += 10;
@@ -53,116 +57,107 @@ function createHarness() {
     },
   });
 
-  return { sqlite, module, mockFiles };
+  return { fs, module, mockFiles };
 }
 
-describe('MiniAppsModule (SQLite integration)', () => {
+describe('MiniAppsModule (file-backed integration)', () => {
   test('saves HTML files as Mini Apps, rejects non-HTML files, and resolves by source file', async () => {
-    const { sqlite, module, mockFiles } = createHarness();
-    try {
-      mockFiles.set('file-html-1', {
-        filename: 'water-tracker.html',
-        mediaType: 'text/html',
-        content:
-          '<!doctype html><html><head><title>Water Tracker</title></head><body>Hi</body></html>',
-      });
-      mockFiles.set('file-txt-1', {
-        filename: 'notes.txt',
-        mediaType: 'text/plain',
-        content: 'plain text',
-      });
+    const { module, mockFiles } = createHarness();
+    mockFiles.set('file-html-1', {
+      filename: 'water-tracker.html',
+      mediaType: 'text/html',
+      content:
+        '<!doctype html><html><head><title>Water Tracker</title></head><body>Hi</body></html>',
+    });
+    mockFiles.set('file-txt-1', {
+      filename: 'notes.txt',
+      mediaType: 'text/plain',
+      content: 'plain text',
+    });
 
-      const saved = await module.saveFromFile({
-        fileEntryId: 'file-html-1',
-        icon: 'heart-pulse',
-        tone: 'teal',
-        pinnedToMore: true,
-      });
+    const saved = await module.saveFromFile({
+      fileEntryId: 'file-html-1',
+      icon: 'heart-pulse',
+      tone: 'teal',
+      pinnedToMore: true,
+    });
 
-      expect(saved.name).toBe('Water Tracker');
-      expect(saved.icon).toBe('heart-pulse');
-      expect(saved.tone).toBe('teal');
-      expect(saved.pinnedToMore).toBe(true);
-      expect(saved.currentVersion).toBe(1);
-      expect(saved.sourceFileEntryId).toBe('file-html-1');
+    expect(saved.name).toBe('Water Tracker');
+    expect(saved.icon).toBe('heart-pulse');
+    expect(saved.tone).toBe('teal');
+    expect(saved.pinnedToMore).toBe(true);
+    expect(saved.currentVersion).toBe(1);
+    expect(saved.sourceFileEntryId).toBe('file-html-1');
 
-      const foundBySource = await module.findBySourceFile('file-html-1');
-      expect(foundBySource?.id).toBe(saved.id);
+    const foundBySource = await module.findBySourceFile('file-html-1');
+    expect(foundBySource?.id).toBe(saved.id);
 
-      await expect(module.saveFromFile({ fileEntryId: 'file-txt-1' })).rejects.toMatchObject({
-        code: 'invalid_input',
-      });
-    } finally {
-      sqlite.close();
-    }
+    await expect(module.saveFromFile({ fileEntryId: 'file-txt-1' })).rejects.toMatchObject({
+      code: 'invalid_input',
+    });
   });
 
   test('retains only the newest 10 HTML versions and preserves user KV + table data on rollback', async () => {
-    const { sqlite, module } = createHarness();
-    try {
-      const app = await module.saveHtml({
-        name: 'Budget',
-        html: '<html><body>v1</body></html>',
-        summary: 'Initial v1',
+    const { module } = createHarness();
+    const app = await module.saveHtml({
+      name: 'Budget',
+      html: '<html><body>v1</body></html>',
+      summary: 'Initial v1',
+    });
+
+    await module.mutateData(
+      app.id,
+      { kind: 'kv.set', key: 'currency', value: 'USD' },
+      { actor: 'app' },
+    );
+    await module.mutateData(
+      app.id,
+      {
+        kind: 'table.insert',
+        table: 'expenses',
+        id: 'exp-1',
+        data: { title: 'Coffee', amount: 5 },
+      },
+      { actor: 'app' },
+    );
+
+    // Save 11 additional versions (total 12 -> newest 10 retained: v3..v12).
+    for (let version = 2; version <= 12; version += 1) {
+      await module.saveHtml({
+        existingAppId: app.id,
+        html: `<html><body>v${version}</body></html>`,
+        summary: `Update v${version}`,
       });
-
-      // Populate user KV and table data.
-      await module.mutateData(
-        app.id,
-        { kind: 'kv.set', key: 'currency', value: 'USD' },
-        { actor: 'app' },
-      );
-      await module.mutateData(
-        app.id,
-        {
-          kind: 'table.insert',
-          table: 'expenses',
-          id: 'exp-1',
-          data: { title: 'Coffee', amount: 5 },
-        },
-        { actor: 'app' },
-      );
-
-      // Save 11 additional versions (total 12 -> newest 10 retained: v3..v12).
-      for (let version = 2; version <= 12; version += 1) {
-        await module.saveHtml({
-          existingAppId: app.id,
-          html: `<html><body>v${version}</body></html>`,
-          summary: `Update v${version}`,
-        });
-      }
-
-      const versions = await module.listVersions(app.id);
-      expect(versions).toHaveLength(MINI_APP_MAX_VERSIONS);
-      expect(versions.map((v) => v.version)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
-      expect(await module.getVersionHtml(app.id, 1)).toBeNull();
-      expect(await module.getVersionHtml(app.id, 2)).toBeNull();
-
-      // Roll back to v5; creates v13 while keeping user data intact.
-      const rolledBack = await module.restoreVersion(app.id, 5);
-      expect(rolledBack.currentVersion).toBe(13);
-
-      const detail = await module.get(app.id);
-      expect(detail?.html).toBe('<html><body>v5</body></html>');
-      expect(detail?.versions).toHaveLength(MINI_APP_MAX_VERSIONS);
-      expect(detail?.versions[0]?.restoredFromVersion).toBe(5);
-
-      const kv = await module.queryData(app.id, { kind: 'kv.get', key: 'currency' });
-      expect(kv).toEqual({ kind: 'kv.get', key: 'currency', found: true, value: 'USD' });
-
-      const rows = await module.queryData(app.id, { kind: 'table.list', table: 'expenses' });
-      expect(rows.kind === 'table.list' && rows.rows).toHaveLength(1);
-      expect(rows.kind === 'table.list' && rows.rows[0]?.data).toEqual({
-        title: 'Coffee',
-        amount: 5,
-      });
-    } finally {
-      sqlite.close();
     }
+
+    const versions = await module.listVersions(app.id);
+    expect(versions).toHaveLength(MINI_APP_MAX_VERSIONS);
+    expect(versions.map((v) => v.version)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+    expect(await module.getVersionHtml(app.id, 1)).toBeNull();
+    expect(await module.getVersionHtml(app.id, 2)).toBeNull();
+
+    // Roll back to v5; creates v13 while keeping user data intact.
+    const rolledBack = await module.restoreVersion(app.id, 5);
+    expect(rolledBack.currentVersion).toBe(13);
+
+    const detail = await module.get(app.id);
+    expect(detail?.html).toBe('<html><body>v5</body></html>');
+    expect(detail?.versions).toHaveLength(MINI_APP_MAX_VERSIONS);
+    expect(detail?.versions[0]?.restoredFromVersion).toBe(5);
+
+    const kv = await module.queryData(app.id, { kind: 'kv.get', key: 'currency' });
+    expect(kv).toEqual({ kind: 'kv.get', key: 'currency', found: true, value: 'USD' });
+
+    const rows = await module.queryData(app.id, { kind: 'table.list', table: 'expenses' });
+    expect(rows.kind === 'table.list' && rows.rows).toHaveLength(1);
+    expect(rows.kind === 'table.list' && rows.rows[0]?.data).toEqual({
+      title: 'Coffee',
+      amount: 5,
+    });
   });
 
   test('isolates storage per appId, supports undo and rejects double undo, and handles bridge RPC', async () => {
-    const { sqlite, module } = createHarness();
+    const { module } = createHarness();
     const events: MiniAppChangeEvent[] = [];
     const unsubscribe = module.subscribe((event) => events.push(event));
     try {
@@ -221,57 +216,51 @@ describe('MiniAppsModule (SQLite integration)', () => {
       expect(events.some((e) => e.kind === 'data-undone' && e.appId === appA.id)).toBe(true);
     } finally {
       unsubscribe();
-      sqlite.close();
     }
   });
 
-  test('exports and imports .cherryapp archives including data and cascades delete cleanly', async () => {
-    const { sqlite, module } = createHarness();
-    try {
-      const original = await module.saveHtml({
-        name: 'Habit Loop',
-        description: 'Daily streaks',
-        icon: 'list-checks',
-        tone: 'green',
-        pinnedToMore: true,
-        html: '<html><body><h1>Habits</h1></body></html>',
-      });
-      await module.mutateData(
-        original.id,
-        { kind: 'kv.set', key: 'streak', value: 7 },
-        { actor: 'app' },
-      );
-      await module.mutateData(
-        original.id,
-        { kind: 'table.insert', table: 'logs', id: 'day-1', data: { done: true } },
-        { actor: 'app' },
-      );
+  test('exports and imports .cherryapp archives including data and removes app directory on delete', async () => {
+    const { fs, module } = createHarness();
+    const original = await module.saveHtml({
+      name: 'Habit Loop',
+      description: 'Daily streaks',
+      icon: 'list-checks',
+      tone: 'green',
+      pinnedToMore: true,
+      html: '<html><body><h1>Habits</h1></body></html>',
+    });
+    await module.mutateData(
+      original.id,
+      { kind: 'kv.set', key: 'streak', value: 7 },
+      { actor: 'app' },
+    );
+    await module.mutateData(
+      original.id,
+      { kind: 'table.insert', table: 'logs', id: 'day-1', data: { done: true } },
+      { actor: 'app' },
+    );
 
-      const exported = await module.exportArchive(original.id, { includeData: true });
-      expect(exported.filename).toBe('habit-loop.cherryapp');
+    const exported = await module.exportArchive(original.id, { includeData: true });
+    expect(exported.filename).toBe('habit-loop.cherryapp');
 
-      const imported = await module.importArchive(exported.content);
-      expect(imported.id).not.toBe(original.id);
-      expect(imported.name).toBe('Habit Loop');
-      expect(imported.icon).toBe('list-checks');
-      expect(imported.tone).toBe('green');
+    const imported = await module.importArchive(exported.content);
+    expect(imported.id).not.toBe(original.id);
+    expect(imported.name).toBe('Habit Loop');
+    expect(imported.icon).toBe('list-checks');
+    expect(imported.tone).toBe('green');
 
-      const importedKv = await module.queryData(imported.id, { kind: 'kv.get', key: 'streak' });
-      expect(importedKv).toEqual({ kind: 'kv.get', key: 'streak', found: true, value: 7 });
+    const importedKv = await module.queryData(imported.id, { kind: 'kv.get', key: 'streak' });
+    expect(importedKv).toEqual({ kind: 'kv.get', key: 'streak', found: true, value: 7 });
 
-      const importedRows = await module.queryData(imported.id, {
-        kind: 'table.list',
-        table: 'logs',
-      });
-      expect(importedRows.kind === 'table.list' && importedRows.rows).toHaveLength(1);
+    const importedRows = await module.queryData(imported.id, {
+      kind: 'table.list',
+      table: 'logs',
+    });
+    expect(importedRows.kind === 'table.list' && importedRows.rows).toHaveLength(1);
 
-      // Deleting original app cascades without affecting imported copy.
-      expect(await module.delete(original.id)).toBe(true);
-      expect(await module.get(original.id)).toBeNull();
-      expect(await module.get(imported.id)).not.toBeNull();
-      expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    } finally {
-      sqlite.close();
-    }
+    expect(await module.delete(original.id)).toBe(true);
+    expect(await module.get(original.id)).toBeNull();
+    expect(fs.exists(['file:///documents', 'mini-apps', original.id])).toBe(false);
+    expect(await module.get(imported.id)).not.toBeNull();
   });
 });

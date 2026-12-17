@@ -497,7 +497,6 @@ export function createBackend(
       readMiniAppHtmlFile,
     }: typeof import('@/backend/services/miniApps') = require('@/backend/services/miniApps');
     return createMiniAppsModule({
-      db: dbService,
       assertWritable: () => storageMutationGate.assertWritable(),
       files: {
         resolve: services.fileContent.resolve,

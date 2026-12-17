@@ -6,45 +6,6 @@ type MigrationJournal = {
 };
 
 describe('bundled SQLite migrations', () => {
-  test('creates offline Mini Apps tables in 0028 and cascades deletion across versions, data, and undo logs', () => {
-    const database = new DatabaseSync(':memory:');
-    try {
-      database.exec('PRAGMA foreign_keys = ON');
-      const { entries } = readMigrationJournal();
-      const index = entries.findIndex(({ tag }) => tag === '0028_mini_apps');
-      expect(entries[index]).toMatchObject({ idx: 28 });
-      expect(entries[index]!.when).toBeGreaterThan(entries[index - 1]!.when);
-      const files = readMigrationSqlFiles();
-      for (const sql of files.slice(0, index + 1)) applyMigrationSql(database, sql);
-      database.exec(`
-        INSERT INTO mini_app (id, name, created_at, updated_at)
-        VALUES ('app-1', 'Water Tracker', 1, 1);
-        INSERT INTO mini_app_version (id, app_id, version, html, html_hash, created_at)
-        VALUES ('ver-1', 'app-1', 1, '<html></html>', 'hash-1', 1);
-        INSERT INTO mini_app_kv (app_id, key, value, updated_at)
-        VALUES ('app-1', 'goal', '8', 1);
-        INSERT INTO mini_app_table_row (app_id, table_name, row_id, data, created_at, updated_at)
-        VALUES ('app-1', 'logs', 'r1', '{"ml":250}', 1, 1);
-        INSERT INTO mini_app_mutation_log (id, app_id, actor, summary, op, inverse, created_at)
-        VALUES ('m1', 'app-1', 'app', 'Set goal', '{}', '{}', 1);
-      `);
-      expect(() =>
-        database.exec(`
-          INSERT INTO mini_app_version (id, app_id, version, html, html_hash, created_at)
-          VALUES ('ver-dup', 'app-1', 1, '<html></html>', 'hash-1', 2);
-        `),
-      ).toThrow();
-      database.exec("DELETE FROM mini_app WHERE id = 'app-1'");
-      expect(database.prepare('SELECT id FROM mini_app_version').all()).toEqual([]);
-      expect(database.prepare('SELECT key FROM mini_app_kv').all()).toEqual([]);
-      expect(database.prepare('SELECT row_id FROM mini_app_table_row').all()).toEqual([]);
-      expect(database.prepare('SELECT id FROM mini_app_mutation_log').all()).toEqual([]);
-      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    } finally {
-      database.close();
-    }
-  });
-
   test('preserves existing chats and keeps private sessions until their parent is deleted', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -1153,11 +1114,6 @@ describe('bundled SQLite migrations', () => {
         'job',
         'library_file',
         'mcp_server',
-        'mini_app',
-        'mini_app_kv',
-        'mini_app_mutation_log',
-        'mini_app_table_row',
-        'mini_app_version',
         'plugin_authorization',
         'preference',
         'user_model',

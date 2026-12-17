@@ -1,4 +1,3 @@
-import type { DbService } from '@/backend/data/db/DbService';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type {
   MiniAppBridgeHandleResult,
@@ -24,7 +23,7 @@ import {
   type MiniAppTableQuery,
 } from '@/shared/miniApps';
 
-import { SqliteMiniAppStore } from './SqliteMiniAppStore';
+import { FileMiniAppStore, type MiniAppFileSystem } from './FileMiniAppStore';
 
 export type MiniAppsFilePort = {
   resolve(id: FileEntryId): Promise<ResolvedFile | null>;
@@ -32,8 +31,10 @@ export type MiniAppsFilePort = {
 };
 
 export type CreateMiniAppsModuleDependencies = {
-  db: Pick<DbService, 'withReadDb' | 'withWriteTx'>;
   files: MiniAppsFilePort;
+  store?: FileMiniAppStore;
+  fs?: MiniAppFileSystem;
+  rootPath?: () => readonly string[];
   assertWritable?: () => void;
   createId?: () => string;
   now?: () => number;
@@ -57,12 +58,15 @@ const asString = (value: unknown) => (typeof value === 'string' ? value : '');
 const asOptionalString = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
 export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): MiniAppsModule {
-  const store = new SqliteMiniAppStore({
-    db: deps.db,
-    assertWritable: deps.assertWritable,
-    createId: deps.createId,
-    now: deps.now,
-  });
+  const store =
+    deps.store ??
+    new FileMiniAppStore({
+      fs: deps.fs,
+      rootPath: deps.rootPath,
+      assertWritable: deps.assertWritable,
+      createId: deps.createId,
+      now: deps.now,
+    });
   const storage = createMiniAppStorageController(store.createStorageAdapter());
   const listeners = new Set<(event: MiniAppChangeEvent) => void>();
 

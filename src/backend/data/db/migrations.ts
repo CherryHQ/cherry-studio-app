@@ -26,7 +26,6 @@ import m0024 from '../../../../migrations/sqlite-drizzle/0024_user_model_capabil
 import m0025 from '../../../../migrations/sqlite-drizzle/0025_agent_default_workspace_folder.sql';
 import m0026 from '../../../../migrations/sqlite-drizzle/0026_session_delegations.sql';
 import m0027 from '../../../../migrations/sqlite-drizzle/0027_agent_session_trash.sql';
-import m0028 from '../../../../migrations/sqlite-drizzle/0028_mini_apps.sql';
 import journal from '../../../../migrations/sqlite-drizzle/meta/_journal.json';
 
 // Expo SQLite migrations must be bundled into JS; unlike the desktop main
@@ -65,6 +64,5 @@ export const migrations = {
     m0025,
     m0026,
     m0027,
-    m0028,
   },
 };

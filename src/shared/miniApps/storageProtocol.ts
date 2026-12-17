@@ -31,7 +31,7 @@ import {
   validateTableName,
 } from './validation';
 
-/** Per-appId transactional storage primitives implemented by SQLite (app) or memory (tests). */
+/** Per-appId transactional storage primitives implemented by filesystem storage (app) or memory (tests). */
 export interface MiniAppStorageTx {
   getKv(appId: string, key: string): Promise<MiniAppKvEntry | null>;
   listKv(appId: string, prefix?: string): Promise<MiniAppKvEntry[]>;

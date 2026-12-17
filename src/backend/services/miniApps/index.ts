@@ -3,9 +3,12 @@ export {
   type CreateMiniAppsModuleDependencies,
   type MiniAppsFilePort,
 } from './createMiniAppsModule';
-export { readMiniAppHtmlFile } from './readMiniAppHtmlFile';
 export {
-  SqliteMiniAppStore,
+  FileMiniAppStore,
+  createInMemoryMiniAppFileSystem,
+  expoMiniAppFileSystem,
+  type FileMiniAppStoreDependencies,
+  type MiniAppFileSystem,
   type SaveMiniAppVersionRecordInput,
-  type SqliteMiniAppStoreDependencies,
-} from './SqliteMiniAppStore';
+} from './FileMiniAppStore';
+export { readMiniAppHtmlFile } from './readMiniAppHtmlFile';
