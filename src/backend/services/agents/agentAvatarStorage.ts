@@ -7,6 +7,12 @@ import {
   type UserContentImageStorageConfig,
 } from '@/backend/services/file/userContentImageStorage';
 
+import {
+  agentAvatarMotions,
+  removeAgentMotionAvatar,
+  type AgentAvatarMotionStorage,
+} from './agentAvatarMotionStorage';
+
 const logger = loggerService.withContext('AgentAvatarStorage');
 /**
  * Column-value prefix for a managed avatar image, matching the user-avatar
@@ -52,14 +58,18 @@ export async function resolveAgentAvatarUri(
   return storedName ? images.resolve(storedName) : undefined;
 }
 
-/** Best-effort removal of a managed Agent avatar file after permanent deletion or replacement. */
+/** Best-effort removal of a managed Agent avatar file (static or `.cavatar`) after deletion or replacement. */
 export async function removeAgentAvatar(
   images: UserContentImageStorage,
   avatar: null | string,
   agentId?: string,
+  motion: Pick<AgentAvatarMotionStorage, 'remove'> = agentAvatarMotions,
 ): Promise<void> {
   const storedName = avatar ? storedAvatarName(avatar) : undefined;
-  if (!storedName) return;
+  if (!storedName) {
+    await removeAgentMotionAvatar(motion, avatar, agentId);
+    return;
+  }
   try {
     await images.remove(storedName);
   } catch (error) {
@@ -86,6 +96,7 @@ export async function replaceAgentAvatar<TPersisted>(
   sourceUri: string,
   previousAvatar: null | string,
   persistAvatar: (avatar: string) => Promise<TPersisted>,
+  motion: Pick<AgentAvatarMotionStorage, 'remove'> = agentAvatarMotions,
 ): Promise<TPersisted> {
   const nextName = await images.create(sourceUri, agentId);
   let persisted: TPersisted;
@@ -105,7 +116,7 @@ export async function replaceAgentAvatar<TPersisted>(
     throw error;
   }
 
-  await removeAgentAvatar(images, previousAvatar, agentId);
+  await removeAgentAvatar(images, previousAvatar, agentId, motion);
 
   return persisted;
 }

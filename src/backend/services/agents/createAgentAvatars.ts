@@ -1,3 +1,4 @@
+import { parseAvatarMotionStoredName } from '@cherrystudio/avatar-motion/schema';
 import { tagCherryIpAvatar } from '@cherrystudio/cherry-avatar';
 
 import type { AgentService } from '@/backend/data/services/AgentService';
@@ -6,6 +7,11 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { SetAgentAvatarDto } from '@/shared/data/api/schemas/agents';
 import type { Agent } from '@/shared/data/types/agent';
 
+import {
+  agentAvatarMotions,
+  replaceAgentMotionAvatar,
+  type AgentAvatarMotionStorage,
+} from './agentAvatarMotionStorage';
 import { removeAgentAvatar, replaceAgentAvatar, resolveAgentAvatarUri } from './agentAvatarStorage';
 
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
@@ -22,26 +28,49 @@ export type AgentAvatars = {
 };
 
 /**
- * Owns uploaded avatar files and their read-time URI projection, which require
- * a directory `backend/data` must not reach into. Built-in emoji pass through
- * unchanged with no image URI.
+ * Owns uploaded avatar files (`.webp`) and motion avatar archives (`.cavatar`) plus
+ * their read-time URI projections, which require a directory `backend/data` must not
+ * reach into. Built-in emoji and Cherry IP presets pass through unchanged.
  *
  * Writes go create-file → write-column → drop-previous-file, so a failure never
- * leaves an orphaned image or a column pointing at nothing. Reads project the
- * column into a device-local uri, which is rebuilt every time rather than
- * stored — iOS relocates the app container between launches.
+ * leaves an orphaned asset or a column pointing at nothing. Reads project device-local
+ * URIs per call because iOS relocates the app container between launches.
  */
 export function createAgentAvatars(dependencies: {
   agents: AgentAvatarData;
   images: UserContentImageStorage;
+  motion?: AgentAvatarMotionStorage;
 }): AgentAvatars {
-  const { agents, images } = dependencies;
-  const resolveUri = async (avatar: null | string): Promise<null | string> =>
-    (await resolveAgentAvatarUri(images, avatar)) ?? null;
-  const withUri = async (agent: Agent): Promise<Agent> => ({
-    ...agent,
-    avatarUri: await resolveUri(agent.avatar),
-  });
+  const { agents, images, motion = agentAvatarMotions } = dependencies;
+  const resolveUri = async (avatar: null | string): Promise<null | string> => {
+    const motionName = parseAvatarMotionStoredName(avatar);
+    if (motionName) {
+      const poster = await motion.resolvePoster(motionName);
+      return poster?.posterUri ?? null;
+    }
+    return (await resolveAgentAvatarUri(images, avatar)) ?? null;
+  };
+  const withUri = async (agent: Agent): Promise<Agent> => {
+    const motionName = parseAvatarMotionStoredName(agent.avatar);
+    if (motionName) {
+      const [motionUri, poster] = await Promise.all([
+        motion.resolve(motionName),
+        motion.resolvePoster(motionName),
+      ]);
+      return {
+        ...agent,
+        avatarUri: poster?.posterUri ?? null,
+        avatarMotionUri: motionUri ?? null,
+        avatarMotionFrameStyle: poster?.frameStyle ?? null,
+      };
+    }
+    return {
+      ...agent,
+      avatarUri: (await resolveAgentAvatarUri(images, agent.avatar)) ?? null,
+      avatarMotionUri: null,
+      avatarMotionFrameStyle: null,
+    };
+  };
 
   return {
     resolveUri,
@@ -62,7 +91,18 @@ export function createAgentAvatars(dependencies: {
           tagCherryIpAvatar(input.preset, input.color),
           options,
         );
-        await removeAgentAvatar(images, current.avatar, id);
+        await removeAgentAvatar(images, current.avatar, id, motion);
+        return withUri(updated);
+      }
+
+      if ('motionSourceUri' in input) {
+        const updated = await replaceAgentMotionAvatar(
+          motion,
+          id,
+          input.motionSourceUri,
+          (avatar) => agents.setAvatar(id, avatar, options),
+        );
+        await removeAgentAvatar(images, current.avatar, id, motion);
         return withUri(updated);
       }
 
@@ -72,6 +112,7 @@ export function createAgentAvatars(dependencies: {
         input.sourceUri,
         current.avatar,
         (avatar) => agents.setAvatar(id, avatar, options),
+        motion,
       );
 
       return withUri(updated);

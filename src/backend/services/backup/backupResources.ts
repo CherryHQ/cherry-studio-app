@@ -62,12 +62,16 @@ export async function describeDatabase(database: File): Promise<{
       return `files/${id}${ext ? `.${ext}` : ''}`;
     });
     const agents = await db.getAllAsync<{ avatar: string }>(
-      "SELECT avatar FROM agent WHERE avatar LIKE 'agent-avatar-file:%' LIMIT ?",
+      "SELECT avatar FROM agent WHERE avatar LIKE 'agent-avatar-file:%' OR avatar LIKE 'agent-avatar-motion:%' LIMIT ?",
       BACKUP_LIMITS.entries + 1,
     );
     if (agents.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
-    for (const agent of agents)
-      requiredPaths.push(`avatars/agents/${agent.avatar.slice('agent-avatar-file:'.length)}`);
+    for (const agent of agents) {
+      const storedName = agent.avatar.startsWith('agent-avatar-motion:')
+        ? agent.avatar.slice('agent-avatar-motion:'.length)
+        : agent.avatar.slice('agent-avatar-file:'.length);
+      requiredPaths.push(`avatars/agents/${storedName}`);
+    }
     const userAvatar = await db.getFirstAsync<{ value: string }>(
       "SELECT value FROM preference WHERE scope = 'default' AND key = 'app.user.avatar'",
     );
