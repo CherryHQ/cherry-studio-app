@@ -1,13 +1,14 @@
+import { getBuiltInSkillFiles } from '@cherrystudio/mobile-skills/files';
 import { strFromU8, unzipSync } from 'fflate';
-
-import { cherryOfficeFiles } from '@/backend/services/skill/cherryOffice';
 
 import type { OfficeFormat } from '../officeSpec';
 import { createOfficeScriptCode } from '../runOfficeScript';
 import { runOfficeJob } from './_officeJob';
 
+const files = getBuiltInSkillFiles('cherry-office');
+
 async function example(name: string, format: OfficeFormat) {
-  const guide = new TextDecoder().decode(cherryOfficeFiles().get(`references/${name}.md`));
+  const guide = new TextDecoder().decode(files.get(`references/${name}.md`));
   const script = guide.split('```js\n')[1]?.split('```')[0];
   if (!script) throw new Error(`Missing ${name} example`);
   const { output, value } = await runOfficeJob(createOfficeScriptCode(format, script, {}));

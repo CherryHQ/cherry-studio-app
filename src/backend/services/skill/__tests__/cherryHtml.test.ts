@@ -1,13 +1,12 @@
 import { runInNewContext } from 'node:vm';
 
+import { getBuiltInSkillFiles } from '@cherrystudio/mobile-skills/files';
 import { DOMParser, type Element } from '@xmldom/xmldom';
 
 import { GENERATED_FILE_AUTHOR } from '@/shared/data/types/file';
 import { aiContentTextForEdit, writeAiContentText } from '@/shared/utils/aiContentText';
 
-import { cherryHtmlFiles } from '../cherryHtml';
-
-const files = cherryHtmlFiles();
+const files = getBuiltInSkillFiles('cherry-html');
 const read = (path: string) => new TextDecoder().decode(files.get(path));
 
 function example(name: string) {

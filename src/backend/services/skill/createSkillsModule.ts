@@ -5,6 +5,9 @@
  * in `skillScope.ts` and reads the same facts.
  */
 
+import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
+import { getBuiltInSkillFiles } from '@cherrystudio/mobile-skills/files';
+
 import { Emitter } from '@/backend/core/lifecycle/event';
 import type {
   SkillAvailabilityReader,
@@ -24,18 +27,9 @@ import {
   type SkillUpdateResult,
 } from '@/shared/contracts/skills';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
-import {
-  BUILT_IN_OFFICE_SKILL_NAME,
-  BUILT_IN_HTML_SKILL_NAME,
-  BUILT_IN_SKILL_NAMES,
-  type BuiltInSkillName,
-  type Skill,
-  type SkillCandidate,
-} from '@/shared/data/types/skill';
+import type { Skill, SkillCandidate } from '@/shared/data/types/skill';
 import { cherryinSkillUrl, parseCherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
-import { cherryHtmlFiles } from './cherryHtml';
-import { cherryOfficeFiles } from './cherryOffice';
 import { adaptSkillPackage } from './skillAdaptation';
 import type { SkillCollectionArchive } from './skillArchive';
 import { authorSkillPackage } from './skillAuthoring';
@@ -296,15 +290,10 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     };
   }
 
-  const bundledFiles = {
-    [BUILT_IN_OFFICE_SKILL_NAME]: cherryOfficeFiles,
-    [BUILT_IN_HTML_SKILL_NAME]: cherryHtmlFiles,
-  } satisfies Record<BuiltInSkillName, () => SkillPackageFiles>;
-
   async function provision(name: BuiltInSkillName) {
     const installed = await deps.skills.findByFolderName(name);
     if (installed && installed.source !== 'builtin') return;
-    const files = bundledFiles[name]();
+    const files = getBuiltInSkillFiles(name);
     if (
       installed &&
       deps.storage.hasRevision(installed) &&

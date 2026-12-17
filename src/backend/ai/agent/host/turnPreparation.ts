@@ -8,6 +8,14 @@
  * and the stage is testable without a Host instance.
  */
 
+import {
+  BUILT_IN_HTML_SKILL_NAME,
+  BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_NAMES,
+  BUILT_IN_SKILL_TITLES,
+  type BuiltInSkillName,
+} from '@cherrystudio/mobile-skills';
+
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
@@ -30,11 +38,6 @@ import {
 } from '@/shared/data/types/builtInToolNames';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
-  BUILT_IN_HTML_SKILL_NAME,
-  BUILT_IN_OFFICE_SKILL_NAME,
-  BUILT_IN_SKILL_NAMES,
-  BUILT_IN_SKILL_TITLES,
-  type BuiltInSkillName,
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,

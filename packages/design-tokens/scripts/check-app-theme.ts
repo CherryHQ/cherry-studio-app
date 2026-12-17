@@ -40,8 +40,6 @@ const colorLiteralAllowlist: Record<string, string> = {
   'packages/ui/src/scripts/generate-icons.ts': 'build script, outside the render tree',
   'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts':
     'outside the render tree: Android notification badge colour, mirrors BackgroundExecution.kt',
-  'src/backend/services/skill/cherryHtml.ts':
-    'outside the render tree: standalone HTML examples have no access to the app theme',
   'packages/ui/src/components/first-use/mark/logo-palette.ts':
     'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
   'packages/ui/src/components/avatar/cherry-ip-avatar.tsx':
