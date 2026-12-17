@@ -563,7 +563,9 @@ const SidebarSessionList = memo(function SidebarSessionList({
     includeBranches: !isSessionTreeEnabled,
   });
   const [showAll, setShowAll] = useState(false);
-  const [limit, setLimit] = useState<number>(appSidebar.recentSessionLimit);
+  const [limit, setLimit] = useState<number>(() =>
+    agentRef ? appSidebar.agentSessionLimit : appSidebar.recentSessionLimit,
+  );
   const [wasLoading, setWasLoading] = useState(false);
   if (query.isLoading && !wasLoading) setWasLoading(true);
   else if (!query.isPending && wasLoading) setWasLoading(false);

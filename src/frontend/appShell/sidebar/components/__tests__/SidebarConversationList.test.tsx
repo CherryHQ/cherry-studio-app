@@ -714,8 +714,11 @@ it('retains the existing per-Agent pagination in the destination list', () => {
     hasNextPage: false,
   });
   press('share-agent-expand-agent-1');
+  expect(renderer.root.findByProps({ testID: 'share-session-paged-4' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'share-session-paged-5' })).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'share-session-paged-11' })).toHaveLength(0);
   press('sidebar-sessions-view-all');
+  expect(renderer.root.findByProps({ testID: 'share-session-paged-5' })).toBeDefined();
   expect(renderer.root.findByProps({ testID: 'share-session-paged-11' })).toBeDefined();
   expect(onSelect).not.toHaveBeenCalled();
 });
@@ -1369,4 +1372,39 @@ it('keeps agent groups on the ScrollView viewport and skips avatar re-renders on
   press('sidebar-agent-agent-1');
   expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).toHaveLength(0);
   expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
+});
+
+it('shows 5 sessions initially per expanded Agent group while keeping 10 in top-level sessions mode', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `limit-${index}` },
+  }));
+  mockSessions.mockReturnValue({
+    data: {},
+    items: sessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-4' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-limit-5' })).toHaveLength(0);
+  press('sidebar-sessions-view-all');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-11' })).toBeDefined();
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-9' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-limit-10' })).toHaveLength(0);
 });
