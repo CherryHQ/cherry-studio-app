@@ -1,20 +1,17 @@
-import { Platform } from 'react-native';
+import type { HapticsHardwareTier } from '../haptics';
 
-import {
-  cancelHaptics,
-  getHapticsHardwareTier,
-  haptics,
-  isHapticsEnabled,
-  setHapticsEnabled,
-  triggerHaptic,
-} from '../haptics';
-import { resetHardwareTierCache } from '../haptics/platform';
-
+const mockPlatform = { OS: 'ios', Version: 0 };
+let mockSystemIntegration: { getHapticsMotorCapability?: () => HapticsHardwareTier };
 const mockSelectionAsync = jest.fn(async () => undefined);
 const mockImpactAsync = jest.fn(async (_style?: unknown) => undefined);
 const mockNotificationAsync = jest.fn(async (_type?: unknown) => undefined);
 const mockAndroidHaptics = jest.fn(async (_effect: string) => undefined);
-const mockGetNativeHapticsMotorTier = jest.fn<'linear' | 'rotor' | 'none' | null, []>(() => null);
+
+jest.mock('react-native', () => ({ Platform: mockPlatform }));
+jest.mock('expo', () => ({
+  requireOptionalNativeModule: (name: string) =>
+    name === 'SystemIntegration' ? mockSystemIntegration : null,
+}));
 
 jest.mock('expo-haptics', () => ({
   ...jest.requireActual('expo-haptics'),
@@ -24,40 +21,31 @@ jest.mock('expo-haptics', () => ({
   selectionAsync: () => mockSelectionAsync(),
 }));
 
-jest.mock('../../../../modules/system-integration/haptics', () => ({
-  getNativeHapticsMotorTier: () => mockGetNativeHapticsMotorTier(),
-}));
-
 describe('haptics', () => {
-  const originalOs = Platform.OS;
+  let api: typeof import('../haptics');
 
   beforeEach(() => {
     jest.useFakeTimers();
-    jest.advanceTimersByTime(1_000);
-    Platform.OS = 'ios';
-    resetHardwareTierCache();
-    setHapticsEnabled(true);
-    cancelHaptics();
+    mockPlatform.OS = 'ios';
+    mockPlatform.Version = 0;
+    mockSystemIntegration = {};
     mockSelectionAsync.mockReset().mockResolvedValue(undefined);
     mockImpactAsync.mockReset().mockResolvedValue(undefined);
     mockNotificationAsync.mockReset().mockResolvedValue(undefined);
     mockAndroidHaptics.mockReset().mockResolvedValue(undefined);
-    mockGetNativeHapticsMotorTier.mockReset().mockReturnValue(null);
+    // The controller owns cooldown timestamps even after pending beats are cancelled.
+    jest.isolateModules(() => {
+      api = jest.requireActual<typeof import('../haptics')>('../haptics');
+    });
   });
 
   afterEach(() => {
-    cancelHaptics();
-    setHapticsEnabled(true);
-    resetHardwareTierCache();
+    api.cancelHaptics();
     jest.useRealTimers();
-    jest.restoreAllMocks();
-  });
-
-  afterAll(() => {
-    Platform.OS = originalOs;
   });
 
   test('preserves backward-compatible semantic intent mapping on iOS Taptic Engine', () => {
+    const { getHapticsHardwareTier, haptics, triggerHaptic } = api;
     expect(getHapticsHardwareTier()).toBe('linear');
 
     haptics.selection();
@@ -78,6 +66,7 @@ describe('haptics', () => {
   });
 
   test('plays expanded threshold, send, complete double-pulse, and attention triple-pulse on iOS', () => {
+    const { haptics } = api;
     haptics.threshold();
     expect(mockImpactAsync).toHaveBeenNthCalledWith(1, 'rigid');
 
@@ -104,21 +93,24 @@ describe('haptics', () => {
   ] as const)(
     'uses full crisp effects and multi-beat patterns on Android linear API %i',
     (version, expectedSingle) => {
-      Platform.OS = 'android';
-      jest.spyOn(Platform, 'Version', 'get').mockReturnValue(version);
-      mockGetNativeHapticsMotorTier.mockReturnValue('linear');
+      const { getHapticsHardwareTier, haptics } = api;
+      mockPlatform.OS = 'android';
+      mockPlatform.Version = version;
+      mockSystemIntegration.getHapticsMotorCapability = () => 'linear';
 
       expect(getHapticsHardwareTier()).toBe('linear');
 
       haptics.selection();
       haptics.light();
       haptics.medium();
+      jest.advanceTimersByTime(81); // Threshold shares the tap cooldown with medium.
       haptics.threshold();
       haptics.success();
       haptics.warning();
       expect(mockAndroidHaptics.mock.calls.map(([effect]) => effect)).toEqual(expectedSingle);
 
       mockAndroidHaptics.mockClear();
+      jest.advanceTimersByTime(201); // Completion shares its cooldown with success.
       haptics.complete();
       jest.advanceTimersByTime(75);
       expect(mockAndroidHaptics.mock.calls.map(([effect]) => effect)).toEqual([
@@ -141,9 +133,10 @@ describe('haptics', () => {
   );
 
   test('suppresses ticks and collapses multi-beat patterns on Android rotor motors', () => {
-    Platform.OS = 'android';
-    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(34);
-    mockGetNativeHapticsMotorTier.mockReturnValue('rotor');
+    const { getHapticsHardwareTier, haptics } = api;
+    mockPlatform.OS = 'android';
+    mockPlatform.Version = 34;
+    mockSystemIntegration.getHapticsMotorCapability = () => 'rotor';
 
     expect(getHapticsHardwareTier()).toBe('rotor');
 
@@ -177,9 +170,9 @@ describe('haptics', () => {
   });
 
   test('degrades conservatively to rotor on older Android clients lacking the native probe', () => {
-    Platform.OS = 'android';
-    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(33);
-    mockGetNativeHapticsMotorTier.mockReturnValue(null);
+    const { getHapticsHardwareTier, haptics } = api;
+    mockPlatform.OS = 'android';
+    mockPlatform.Version = 33;
 
     expect(getHapticsHardwareTier()).toBe('rotor');
 
@@ -192,11 +185,12 @@ describe('haptics', () => {
   });
 
   test('falls back safely to rotor when the Android native probe throws', () => {
-    Platform.OS = 'android';
-    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(26);
-    mockGetNativeHapticsMotorTier.mockImplementation(() => {
+    const { getHapticsHardwareTier, haptics } = api;
+    mockPlatform.OS = 'android';
+    mockPlatform.Version = 26;
+    mockSystemIntegration.getHapticsMotorCapability = () => {
       throw new Error('native probe unavailable');
-    });
+    };
 
     expect(getHapticsHardwareTier()).toBe('rotor');
 
@@ -206,6 +200,7 @@ describe('haptics', () => {
   });
 
   test('cancels in-flight multi-beat rhythms on rapid stop or toggle disablement', () => {
+    const { haptics, isHapticsEnabled, setHapticsEnabled } = api;
     haptics.attention();
     expect(mockImpactAsync).toHaveBeenCalledTimes(1);
 
@@ -228,7 +223,8 @@ describe('haptics', () => {
   });
 
   test('no-ops cleanly on web and hardware reporting no vibrator', () => {
-    Platform.OS = 'web';
+    const { getHapticsHardwareTier, haptics } = api;
+    mockPlatform.OS = 'web';
     expect(getHapticsHardwareTier()).toBe('none');
     haptics.selection();
     haptics.light();
@@ -236,9 +232,8 @@ describe('haptics', () => {
     haptics.error();
     jest.advanceTimersByTime(300);
 
-    Platform.OS = 'android';
-    resetHardwareTierCache();
-    mockGetNativeHapticsMotorTier.mockReturnValue('none');
+    mockPlatform.OS = 'android';
+    mockSystemIntegration.getHapticsMotorCapability = () => 'none';
     expect(getHapticsHardwareTier()).toBe('none');
     haptics.send();
     haptics.attention();
@@ -251,6 +246,7 @@ describe('haptics', () => {
   });
 
   test('swallows rejected promises and synchronous native errors', async () => {
+    const { haptics } = api;
     mockSelectionAsync.mockRejectedValueOnce(new Error('unavailable'));
     mockImpactAsync.mockImplementationOnce(() => {
       throw new Error('no vibrator');

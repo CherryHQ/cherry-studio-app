@@ -22,6 +22,7 @@ import {
 import type { PendingChatSend } from '../../../runtime/ChatProvider';
 import { ChatWorkspace as Workspace } from '../ChatWorkspace';
 
+jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [
     jest.requireActual('@/shared/data/types/assistantMessageToolbar')

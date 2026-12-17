@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import type { ConversationExecution, ConversationSnapshot } from '@/frontend/appShell/conversation';
+import type { SidebarPresence } from '@/frontend/appShell/sidebar';
 
 type ExecutionState = ConversationExecution['state'];
 
@@ -50,17 +51,22 @@ function captureBaseline(
 }
 
 /**
- * Observes live conversation transitions while the screen is focused and foreground-active,
+ * Observes live conversation transitions while the chat is visible and foreground-active,
  * triggering semantic haptics for reply completion, approval/question arrival, and failure.
  * Ignores historical mounts, scope switches, cached snapshots, and backgrounded transitions.
  */
-export function useConversationHaptics(scope: string, snapshot: ConversationSnapshot): void {
-  const isFocused = useIsFocused();
+export function useConversationHaptics(
+  scope: string,
+  snapshot: ConversationSnapshot,
+  sidebarPresence: SidebarPresence,
+): void {
+  // Match session read receipts: only an overlay hands feedback to BackgroundActivityBridge.
+  const isVisible = useIsFocused() && sidebarPresence !== 'open';
   const previousRef = useRef<SnapshotBaseline | undefined>(undefined);
   const { executions, freshness, interactions } = snapshot;
 
   useEffect(() => {
-    if (!isFocused || freshness.state !== 'current') {
+    if (!isVisible || freshness.state !== 'current') {
       previousRef.current = undefined;
       return;
     }
@@ -100,5 +106,5 @@ export function useConversationHaptics(scope: string, snapshot: ConversationSnap
     if (didTransitionFromActive(executions, last.executionStates, 'cancelled')) {
       cancelHaptics();
     }
-  }, [executions, freshness.state, interactions, isFocused, scope]);
+  }, [executions, freshness.state, interactions, isVisible, scope]);
 }

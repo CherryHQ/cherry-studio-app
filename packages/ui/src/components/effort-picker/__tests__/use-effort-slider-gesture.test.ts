@@ -139,7 +139,7 @@ it('commits tapped stop on Android when Pan fails without activating and Tap suc
 
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit).toHaveBeenCalledWith(2);
-  expect(onStopChange.mock.calls).toEqual([[2]]);
+  expect(onStopChange.mock.calls).toEqual([[2, false]]);
   expect(onStopChange.mock.invocationCallOrder[0]).toBeLessThan(
     onCommit.mock.invocationCallOrder[0],
   );
@@ -190,7 +190,7 @@ it('commits once on active Pan drag without double-committing on Tap', () => {
   expect(onStopChange).not.toHaveBeenCalled();
   pan.callbacks.start?.({ x: 210 });
   expect(result.position.value).toBe(1);
-  expect(onStopChange.mock.calls).toEqual([[2]]);
+  expect(onStopChange.mock.calls).toEqual([[2, true]]);
   pan.callbacks.update?.({ x: 110 });
   tap.callbacks.end?.({ x: 110 }, true);
   pan.callbacks.finalize?.({ x: 110 }, true);
@@ -198,7 +198,10 @@ it('commits once on active Pan drag without double-committing on Tap', () => {
 
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit).toHaveBeenCalledWith(1);
-  expect(onStopChange.mock.calls).toEqual([[2], [1]]);
+  expect(onStopChange.mock.calls).toEqual([
+    [2, true],
+    [1, true],
+  ]);
   expect(onCancel).not.toHaveBeenCalled();
 });
 
@@ -212,6 +215,6 @@ it('reverts when an active drag is cancelled even before Tap finalizes', () => {
 
   expect(onCommit).not.toHaveBeenCalled();
   expect(onCancel).toHaveBeenCalledTimes(1);
-  expect(onStopChange.mock.calls).toEqual([[2]]);
+  expect(onStopChange.mock.calls).toEqual([[2, true]]);
   expect(result.position.value).toBe(0);
 });

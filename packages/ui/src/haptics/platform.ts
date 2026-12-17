@@ -20,24 +20,8 @@ export function resolveHardwareTier(): HapticsHardwareTier {
   if (Platform.OS !== 'android') {
     return 'none';
   }
-  if (cachedAndroidTier !== undefined) {
-    return cachedAndroidTier;
-  }
-
-  let probed: HapticsHardwareTier | null = null;
-  try {
-    probed = getNativeHapticsMotorTier();
-  } catch {
-    probed = null;
-  }
-
-  cachedAndroidTier =
-    probed === 'linear' || probed === 'rotor' || probed === 'none' ? probed : 'rotor';
+  cachedAndroidTier ??= getNativeHapticsMotorTier() ?? 'rotor';
   return cachedAndroidTier;
-}
-
-export function resetHardwareTierCache(): void {
-  cachedAndroidTier = undefined;
 }
 
 function readAndroidApiLevel(): number {

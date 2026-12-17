@@ -2,6 +2,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot } from '@/frontend/appShell/conversation';
+import type { SidebarPresence } from '@/frontend/appShell/sidebar';
 
 import { HapticsPreferenceObserver, useConversationHaptics } from '../index';
 
@@ -51,8 +52,16 @@ function makeSnapshot(overrides: Partial<ConversationSnapshot> = {}): Conversati
   };
 }
 
-function ConversationProbe({ scope, snapshot }: { scope: string; snapshot: ConversationSnapshot }) {
-  useConversationHaptics(scope, snapshot);
+function ConversationProbe({
+  scope,
+  snapshot,
+  sidebarPresence = 'closed',
+}: {
+  scope: string;
+  snapshot: ConversationSnapshot;
+  sidebarPresence?: SidebarPresence;
+}) {
+  useConversationHaptics(scope, snapshot, sidebarPresence);
   return null;
 }
 
@@ -194,6 +203,26 @@ describe('appShell/haptics', () => {
       ),
     );
     expect(mockCancelHaptics).toHaveBeenCalledTimes(1);
+  });
+
+  test('leaves failures behind the drawer to notifications without replaying them on close', () => {
+    const running = makeSnapshot({ executions: [{ id: 'run-1', state: 'running' }] });
+    const failed = makeSnapshot({ executions: [{ id: 'run-1', state: 'failed' }] });
+    const chat = (snapshot: ConversationSnapshot, sidebarPresence: SidebarPresence) => (
+      <ConversationProbe scope="session-1" snapshot={snapshot} sidebarPresence={sidebarPresence} />
+    );
+
+    act(() => {
+      renderer = create(chat(running, 'closed'));
+    });
+    act(() => renderer!.update(chat(running, 'open')));
+    act(() => renderer!.update(chat(failed, 'open')));
+    act(() => renderer!.update(chat(failed, 'closed')));
+    expect(mockHapticsError).not.toHaveBeenCalled();
+
+    act(() => renderer!.update(chat(running, 'persistent')));
+    act(() => renderer!.update(chat(failed, 'persistent')));
+    expect(mockHapticsError).toHaveBeenCalledTimes(1);
   });
 
   test('useConversationHaptics stays silent when backgrounded or unfocused', () => {
