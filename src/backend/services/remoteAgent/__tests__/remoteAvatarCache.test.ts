@@ -6,6 +6,7 @@ import {
   peekCachedRemoteAvatarUri,
   readCachedRemoteAvatarUri,
   resolveRemoteAvatarUri,
+  subscribeCachedRemoteAvatarUri,
 } from '../remoteAvatarCache';
 
 const mockFiles = new Map<string, Uint8Array>();
@@ -93,13 +94,22 @@ it('reuses a verified file on disk before fetching and warms the memory lookup',
   expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
 });
 
-it('reads a verified cached file passively without opening a remote fetch', async () => {
+it('reads a verified cached file passively without opening a remote fetch, deduplicates concurrent reads, and notifies subscribers', async () => {
   const { bytes, result } = avatar('passive disk avatar', 'image/webp');
   const uri = path(result.digest, 'webp');
   mockFiles.set(uri, bytes);
+  const listener = jest.fn();
+  const stop = subscribeCachedRemoteAvatarUri(result.digest, listener);
   expect(peekCachedRemoteAvatarUri(result.digest)).toBeUndefined();
-  await expect(readCachedRemoteAvatarUri(result.digest)).resolves.toBe(uri);
+  const [first, second] = await Promise.all([
+    readCachedRemoteAvatarUri(result.digest),
+    readCachedRemoteAvatarUri(result.digest),
+  ]);
+  expect(first).toBe(uri);
+  expect(second).toBe(uri);
   expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
   await expect(readCachedRemoteAvatarUri('../invalid')).resolves.toBeUndefined();
 });
 

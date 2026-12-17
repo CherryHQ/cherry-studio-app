@@ -318,7 +318,7 @@ describe('ToolApprovalSheet', () => {
     expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved: false });
   });
 
-  test('localizes the default workspace and hides fallback IDs and character count on ordinary desktop dispatches', () => {
+  test('localizes the default workspace, marks unverified target IDs explicitly, and hides character count on ordinary dispatches', () => {
     const text = 'Summarize findings';
     const input = {
       connectionId: 'desktop-1',
@@ -336,7 +336,9 @@ describe('ToolApprovalSheet', () => {
 
     expect(renderedTexts()).toContain('desktopDispatch.workspace.systemDefault');
     expect(renderedTexts()).not.toContain(input.workspaceName);
-    expect(renderedTexts()).not.toContain('agent-uuid-1');
+    expect(renderedTexts()).toContain(
+      'desktopDispatch.approval.unverifiedTarget {"id":"agent-uuid-1"}',
+    );
     expect(
       renderedTexts().some((value) => value.startsWith('desktopDispatch.approval.characterCount')),
     ).toBe(false);

@@ -113,6 +113,25 @@ function draftReadKey(connectionId: string, draftId: string) {
   return JSON.stringify(['draft', connectionId, draftId]);
 }
 
+type CachedAgentPresentation = {
+  name?: string;
+  emoji?: string;
+  avatar?: RemoteAgentAvatar;
+};
+
+function toPublicLastTarget(
+  target: DesktopDispatchLastTarget | null,
+): Omit<DesktopDispatchLastTarget, 'agentAvatar' | 'agentEmoji'> | null {
+  if (!target) return null;
+  const { agentAvatar: _avatar, agentEmoji: _emoji, ...publicTarget } = target;
+  return publicTarget;
+}
+
+function toModelDispatchReceipt(receipt: DesktopDispatchResult): RuntimeJsonValue {
+  const { agentAvatar: _avatar, ...modelReceipt } = receipt;
+  return modelReceipt;
+}
+
 export function createDesktopDispatchTools(
   access: DesktopDispatchAccess,
   fileAccess: WorkspaceFileAccess,
@@ -121,9 +140,10 @@ export function createDesktopDispatchTools(
   metadata: DispatchMetadata,
 ): RuntimeTool[] {
   const deviceNames = new Map(metadata.devices?.map(({ id, name }) => [id, name]));
-  const agentNames = new Map<string, string>();
-  const agentEmojis = new Map<string, string>();
-  const agentAvatars = new Map<string, RemoteAgentAvatar>();
+  const initialDeviceIds = metadata.devices
+    ? new Set(metadata.devices.filter(isDispatchDevice).map(({ id }) => id))
+    : undefined;
+  const agentInfo = new Map<string, CachedAgentPresentation>();
   const workspaceNames = new Map<string, string>();
   const { localSessionId } = metadata;
   const allowedSessions = [...initialDispatchedSessions];
@@ -143,30 +163,35 @@ export function createDesktopDispatchTools(
     agent: { id: string; name?: string; emoji?: string; avatar?: RemoteAgentAvatar },
   ) {
     const key = agentNameKey(connectionId, agent.id);
-    if (agent.name?.trim() && agent.name.trim() !== agent.id) {
-      agentNames.set(key, agent.name.trim());
-    }
-    if (agent.emoji?.trim()) {
-      agentEmojis.set(key, agent.emoji.trim());
-    }
-    if (agent.avatar) {
-      agentAvatars.set(key, agent.avatar);
-    }
+    const name = agent.name?.trim();
+    const emoji = agent.emoji?.trim();
+    // Replace the full record from live discovery so cleared avatars/emojis do not stay stale.
+    agentInfo.set(key, {
+      ...(name && name !== agent.id ? { name } : {}),
+      ...(emoji ? { emoji } : {}),
+      ...(agent.avatar ? { avatar: agent.avatar } : {}),
+    });
   }
 
-  function seedLastTarget(raw: unknown): DesktopDispatchLastTarget | null {
+  function seedLastTarget(
+    raw: unknown,
+    allowedConnectionIds?: ReadonlySet<string>,
+  ): DesktopDispatchLastTarget | null {
     const parsed = DesktopDispatchLastTargetSchema.safeParse(raw);
     if (!parsed.success) return null;
     const target = parsed.data;
+    if (allowedConnectionIds && !allowedConnectionIds.has(target.connectionId)) return null;
     const agentKey = agentNameKey(target.connectionId, target.agentId);
-    if (target.agentName && target.agentName !== target.agentId && !agentNames.has(agentKey)) {
-      agentNames.set(agentKey, target.agentName);
-    }
-    if (target.agentEmoji && !agentEmojis.has(agentKey)) {
-      agentEmojis.set(agentKey, target.agentEmoji);
-    }
-    if (target.agentAvatar && !agentAvatars.has(agentKey)) {
-      agentAvatars.set(agentKey, target.agentAvatar);
+    if (!agentInfo.has(agentKey)) {
+      const name =
+        target.agentName && target.agentName !== target.agentId ? target.agentName : undefined;
+      if (name || target.agentEmoji || target.agentAvatar) {
+        agentInfo.set(agentKey, {
+          ...(name ? { name } : {}),
+          ...(target.agentEmoji ? { emoji: target.agentEmoji } : {}),
+          ...(target.agentAvatar ? { avatar: target.agentAvatar } : {}),
+        });
+      }
     }
     if (
       target.workspace.kind === 'registered' &&
@@ -185,7 +210,7 @@ export function createDesktopDispatchTools(
     return target;
   }
 
-  seedLastTarget(metadata.lastTarget);
+  seedLastTarget(metadata.lastTarget, initialDeviceIds);
 
   async function requireDevice(connectionId: string) {
     const connection = await access.connections.getById(connectionId);
@@ -202,16 +227,14 @@ export function createDesktopDispatchTools(
     const connectionId = input.connection_id;
     const agentId = input.agent_id;
     const workspace = input.workspace;
-    const agentKey = agentNameKey(connectionId, agentId);
-    const agentEmoji = agentEmojis.get(agentKey);
-    const agentAvatar = agentAvatars.get(agentKey);
+    const cached = agentInfo.get(agentNameKey(connectionId, agentId));
     return DesktopDispatchApprovalInputSchema.parse({
       connectionId,
       connectionName: deviceNames.get(connectionId) || connectionId,
       agentId,
-      agentName: agentNames.get(agentKey) || agentId,
-      ...(agentEmoji ? { agentEmoji } : {}),
-      ...(agentAvatar ? { agentAvatar } : {}),
+      agentName: cached?.name || agentId,
+      ...(cached?.emoji ? { agentEmoji: cached.emoji } : {}),
+      ...(cached?.avatar ? { agentAvatar: cached.avatar } : {}),
       workspace,
       workspaceName:
         workspace.kind === 'system'
@@ -249,19 +272,17 @@ export function createDesktopDispatchTools(
         }
         if (sessionId) allowedSessions.push({ connectionId: details.connectionId, sessionId });
         else allowedSessions.push({ connectionId: details.connectionId, draftId, operationId });
-        return result(
-          DesktopDispatchResultSchema.parse({
-            ...value,
-            status,
-            draftId,
-            operationId,
-            ...(sessionId ? { sessionId } : {}),
-            ...(error ? { error } : {}),
-            ...(errorMessage ? { errorMessage } : {}),
-            localSessionId,
-          }),
-          artifacts,
-        );
+        const receipt = DesktopDispatchResultSchema.parse({
+          ...value,
+          status,
+          draftId,
+          operationId,
+          ...(sessionId ? { sessionId } : {}),
+          ...(error ? { error } : {}),
+          ...(errorMessage ? { errorMessage } : {}),
+          localSessionId,
+        });
+        return result(receipt, artifacts, toModelDispatchReceipt(receipt));
       };
       try {
         const connection = await requireDevice(details.connectionId);
@@ -351,18 +372,23 @@ export function createDesktopDispatchTools(
             });
             if (operation.status === 'applied' || operation.status === 'pending') {
               const agentKey = agentNameKey(details.connectionId, details.agentId);
-              const resolvedAgentName = agentNames.get(agentKey);
-              const resolvedAgentEmoji = agentEmojis.get(agentKey);
-              const resolvedAgentAvatar = agentAvatars.get(agentKey);
+              const cachedAgent = agentInfo.get(agentKey);
+              const resolvedAgentName = cachedAgent?.name;
+              const resolvedAgentEmoji = cachedAgent?.emoji;
+              const resolvedAgentAvatar = cachedAgent?.avatar;
               const resolvedWorkspaceName =
                 workspace.kind === 'registered'
                   ? workspaceNames.get(
                       workspaceNameKey(details.connectionId, details.agentId, workspace.id),
                     )
                   : undefined;
-              if (resolvedAgentName) value.agentName = resolvedAgentName;
-              if (resolvedAgentEmoji) value.agentEmoji = resolvedAgentEmoji;
-              if (resolvedAgentAvatar) value.agentAvatar = resolvedAgentAvatar;
+              if (cachedAgent) {
+                value.agentName = resolvedAgentName || details.agentId;
+                if (resolvedAgentEmoji) value.agentEmoji = resolvedAgentEmoji;
+                else delete value.agentEmoji;
+                if (resolvedAgentAvatar) value.agentAvatar = resolvedAgentAvatar;
+                else delete value.agentAvatar;
+              }
               if (resolvedWorkspaceName) value.workspaceName = resolvedWorkspaceName;
               await access.preference
                 .set(DESKTOP_DISPATCH_LAST_TARGET_KEY, {
@@ -383,15 +409,13 @@ export function createDesktopDispatchTools(
       } catch (error) {
         signal.throwIfAborted();
         const failure = desktopFailure(error);
-        return result(
-          DesktopDispatchResultSchema.parse({
-            ...value,
-            status: failure.error === 'CONNECTION_LOST' ? 'desktop_offline' : 'rejected',
-            error: failure.error,
-            errorMessage: failure.message,
-          }),
-          artifacts,
-        );
+        const receipt = DesktopDispatchResultSchema.parse({
+          ...value,
+          status: failure.error === 'CONNECTION_LOST' ? 'desktop_offline' : 'rejected',
+          error: failure.error,
+          errorMessage: failure.message,
+        });
+        return result(receipt, artifacts, toModelDispatchReceipt(receipt));
       }
     },
   });
@@ -410,22 +434,23 @@ export function createDesktopDispatchTools(
       schema: z.strictObject({}),
       async run() {
         const { items } = await access.connections.list();
+        const pairedDevices = items.filter(isDispatchDevice);
+        const pairedIds = new Set(pairedDevices.map(({ id }) => id));
         const lastTarget = seedLastTarget(
           await access.preference.get(DESKTOP_DISPATCH_LAST_TARGET_KEY),
+          pairedIds,
         );
-        const devices = items
-          .filter(isDispatchDevice)
-          .map(({ id, name, defaultName, capabilities }) => {
-            deviceNames.set(id, name);
-            return {
-              connectionId: id,
-              name,
-              defaultName,
-              capabilities,
-              isLastTarget: lastTarget?.connectionId === id,
-            };
-          });
-        return result({ devices, lastTarget });
+        const devices = pairedDevices.map(({ id, name, defaultName, capabilities }) => {
+          deviceNames.set(id, name);
+          return {
+            connectionId: id,
+            name,
+            defaultName,
+            capabilities,
+            isLastTarget: lastTarget?.connectionId === id,
+          };
+        });
+        return result({ devices, lastTarget: toPublicLastTarget(lastTarget) });
       },
     }),
     desktopTool({
@@ -589,8 +614,12 @@ function attachmentDetails(
   };
 }
 
-function result(value: RuntimeJsonValue, artifacts: RuntimeArtifact[] = []): RuntimeToolResult {
-  return { value, artifacts };
+function result(
+  value: RuntimeJsonValue,
+  artifacts: RuntimeArtifact[] = [],
+  modelValue?: RuntimeJsonValue,
+): RuntimeToolResult {
+  return modelValue === undefined ? { value, artifacts } : { value, artifacts, modelValue };
 }
 
 function desktopTool<T>(definition: {

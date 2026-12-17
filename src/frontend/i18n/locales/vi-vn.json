@@ -1175,6 +1175,7 @@
   "desktopDispatch.approval.hideDetails": "Ẩn chi tiết",
   "desktopDispatch.approval.showDetails": "Hiện chi tiết",
   "desktopDispatch.approval.spillHint": "Mô tả tác vụ quá dài. Nếu máy tính có thể nhận thêm tệp đính kèm, phần mô tả sẽ được đính kèm dưới dạng tệp Markdown ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Chưa xác minh ({{id}})",
   "desktopDispatch.approval.workspace": "Không gian làm việc",
   "desktopDispatch.modal.expand": "Mở toàn màn hình",
   "desktopDispatch.modal.sessionUnavailable": "Không thể mở cuộc trò chuyện",

@@ -11,7 +11,10 @@ import {
   summarizeToolApproval,
 } from '../dockPresentation';
 
-const identityT = ((key: string) => key) as unknown as Parameters<typeof summarizeToolApproval>[1];
+const identityT = ((key: string, params?: Record<string, unknown>) =>
+  params ? `${key}:${JSON.stringify(params)}` : key) as unknown as Parameters<
+  typeof summarizeToolApproval
+>[1];
 
 describe('dockPresentation', () => {
   it('extracts compact preview from code blocks first and falls back to summary text', () => {
@@ -197,7 +200,7 @@ describe('dockPresentation', () => {
     ).toMatchObject({
       hasDetails: true,
       kind: 'summary',
-      text: 'Mac Studio · Run CI check',
+      text: 'Mac Studio › desktopDispatch.approval.unverifiedTarget:{"id":"agent-uuid-999"} · Run CI check',
     });
 
     expect(

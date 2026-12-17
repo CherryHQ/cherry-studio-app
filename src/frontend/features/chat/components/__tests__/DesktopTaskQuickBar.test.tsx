@@ -1,21 +1,53 @@
+import { Profiler } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 import type { MessageListItem } from '@/frontend/components/Message';
-import type { RemoteSessionLivePreview } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteDispatchReceipt,
+  RemoteSessionLivePreview,
+} from '@/shared/contracts/remoteAgent';
 import type { AgentSessionResources } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 
+import {
+  SessionDesktopTasksProvider,
+  useSharedSessionDesktopTasks,
+} from '../../hooks/useSessionDesktopTasks';
 import { DesktopTaskQuickBar } from '../DesktopTaskQuickBar';
 
 const mockUseQuery = jest.fn();
 const mockOpenSheet = jest.fn();
 const mockLiveListeners = new Set<() => void>();
+const mockDispatchListeners = new Set<() => void>();
+const mockAvatarListeners = new Map<string, Set<() => void>>();
 const mockPreviews = new Map<string, RemoteSessionLivePreview>();
+const mockDispatches = new Map<string, RemoteDispatchReceipt>();
 const mockAvatarUris = new Map<string, string>();
+const mockReadAvatar = jest.fn(async () => undefined);
 
 const mockAgent = {
   peekAvatarUri: (digest: string) => mockAvatarUris.get(digest),
+  readAvatar: mockReadAvatar,
+  subscribeAvatarUri: jest.fn((digest: string, listener: () => void) => {
+    let listeners = mockAvatarListeners.get(digest);
+    if (!listeners) {
+      listeners = new Set();
+      mockAvatarListeners.set(digest, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }),
+  peekDispatch: (connectionId: string, draftId?: string, operationId?: string) =>
+    mockDispatches.get(`${connectionId}:${draftId ?? ''}:${operationId ?? ''}`),
+  subscribeDispatches: jest.fn((_connectionId: string, listener: () => void) => {
+    mockDispatchListeners.add(listener);
+    return () => {
+      mockDispatchListeners.delete(listener);
+    };
+  }),
   peekLiveSession: (connectionId: string, sessionId: string) =>
     mockPreviews.get(`${connectionId}:${sessionId}`),
   subscribeLiveSession: jest.fn(
@@ -120,7 +152,10 @@ describe('DesktopTaskQuickBar', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLiveListeners.clear();
+    mockDispatchListeners.clear();
+    mockAvatarListeners.clear();
     mockPreviews.clear();
+    mockDispatches.clear();
     mockAvatarUris.clear();
   });
 
@@ -151,7 +186,7 @@ describe('DesktopTaskQuickBar', () => {
       (node) =>
         typeof node.type === 'string' &&
         typeof node.props.testID === 'string' &&
-        node.props.testID.startsWith('desktop-task-avatar-session:'),
+        node.props.testID.startsWith('desktop-task-avatar-'),
     );
   }
 
@@ -253,5 +288,163 @@ describe('DesktopTaskQuickBar', () => {
       mockLiveListeners.forEach((listener) => listener());
     });
     expect(avatarButtons()).toEqual([]);
+  });
+
+  test('hides stale or rejected pending_confirmation receipts and shows live pending dispatches', () => {
+    mockDispatches.set('pc:draft-rejected:op-rejected', {
+      id: 'op-rejected',
+      draftId: 'draft-rejected',
+      sessionId: 'sess-rejected',
+      status: 'rejected',
+      error: 'DESKTOP_TIMEOUT',
+    });
+    mockDispatches.set('pc:draft-live:op-live', {
+      id: 'op-live',
+      draftId: 'draft-live',
+      status: 'pending',
+    });
+
+    renderBar({
+      dispatches: [
+        {
+          messageId: 'm-stale',
+          toolCallId: 'c-stale',
+          input: null,
+          output: makeDispatch('sess-stale', 'Historical unconfirmed', {
+            status: 'pending_confirmation',
+            draftId: 'draft-stale',
+            operationId: 'op-stale',
+          }),
+        },
+        {
+          messageId: 'm-rejected',
+          toolCallId: 'c-rejected',
+          input: null,
+          output: makeDispatch('sess-rejected', 'Rejected with sessionId', {
+            status: 'pending_confirmation',
+            draftId: 'draft-rejected',
+            operationId: 'op-rejected',
+          }),
+        },
+        {
+          messageId: 'm-live',
+          toolCallId: 'c-live',
+          input: null,
+          output: makeDispatch('', 'Live confirming', {
+            status: 'pending_confirmation',
+            sessionId: undefined,
+            draftId: 'draft-live',
+            operationId: 'op-live',
+          }),
+        },
+      ],
+      files: [],
+    });
+
+    expect(avatarButtons().map((node) => [node.props.testID, node.props.state])).toEqual([
+      ['desktop-task-avatar-draft:pc:draft-live:op-live', 'attention'],
+    ]);
+  });
+
+  test('falls back to default icon without avatar or emoji and updates passively when cached avatar loads', () => {
+    const digest = 'c'.repeat(64);
+    mockPreviews.set('pc:task-avatar', {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'running',
+    });
+
+    renderBar({
+      dispatches: [
+        {
+          messageId: 'm1',
+          toolCallId: 'c1',
+          input: null,
+          output: makeDispatch('task-avatar', 'Build app', {
+            agentEmoji: undefined,
+            agentAvatar: { mediaType: 'image/webp', lightDigest: digest },
+          }),
+        },
+      ],
+      files: [],
+    });
+
+    expect(avatarButtons()).toHaveLength(1);
+    expect(renderer!.root.findAllByProps({ testID: 'quick-bar-agent-avatar' })).toHaveLength(0);
+
+    act(() => {
+      mockAvatarUris.set(digest, 'file:///cache/late-avatar.webp');
+      mockAvatarListeners.get(digest)?.forEach((listener) => listener());
+    });
+
+    const avatars = renderer!.root.findAll(
+      (node) => typeof node.type === 'string' && node.props.testID === 'quick-bar-agent-avatar',
+    );
+    expect(avatars).toHaveLength(1);
+    expect(avatars[0]!.props.uri).toBe('file:///cache/late-avatar.webp');
+  });
+
+  test('shares one session task query via provider and skips quick-bar re-renders on unrelated streaming text updates', () => {
+    const quickBarRenders = jest.fn();
+    mockPreviews.set('pc:task-stream', {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'running',
+    });
+    mockUseQuery.mockReturnValue({ data: { dispatches: [], files: [] } });
+
+    function SiblingDrawerProbe({ sessionId }: { sessionId: string }) {
+      useSharedSessionDesktopTasks(sessionId);
+      return null;
+    }
+
+    const makeMessages = (streamText: string): readonly MessageListItem[] => [
+      {
+        id: 'm1',
+        role: 'assistant',
+        data: {
+          parts: [
+            { type: 'text', text: streamText },
+            {
+              type: 'dynamic-tool',
+              toolName: 'desktop_dispatch_task',
+              toolCallId: 'c-stream',
+              state: 'output-available',
+              input: {},
+              output: makeDispatch('task-stream', 'Long build'),
+            },
+          ],
+        },
+      } as unknown as MessageListItem,
+    ];
+
+    const stableChildren = (
+      <>
+        <SiblingDrawerProbe sessionId="session-shared" />
+        <Profiler id="quick-bar" onRender={quickBarRenders}>
+          <DesktopTaskQuickBar sessionId="session-shared" />
+        </Profiler>
+      </>
+    );
+
+    const renderWithProvider = (messages: readonly MessageListItem[]) => (
+      <OpenRemoteSessionSheetContext value={mockOpenSheet}>
+        <SessionDesktopTasksProvider enabled messages={messages} sessionId="session-shared">
+          {stableChildren}
+        </SessionDesktopTasksProvider>
+      </OpenRemoteSessionSheetContext>
+    );
+
+    act(() => {
+      renderer = create(renderWithProvider(makeMessages('Working...')));
+    });
+    expect(mockUseQuery).toHaveBeenCalledTimes(1);
+    expect(quickBarRenders).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      renderer!.update(renderWithProvider(makeMessages('Working... still streaming tokens')));
+    });
+    expect(mockUseQuery).toHaveBeenCalledTimes(2);
+    expect(quickBarRenders).toHaveBeenCalledTimes(1);
   });
 });

@@ -1175,6 +1175,7 @@
   "desktopDispatch.approval.hideDetails": "詳細を閉じる",
   "desktopDispatch.approval.showDetails": "詳細を表示",
   "desktopDispatch.approval.spillHint": "指示が長すぎます。デスクトップ側で添付ファイルを追加できる場合は、Markdown ファイル（{{extension}}）にして添付します。",
+  "desktopDispatch.approval.unverifiedTarget": "未確認 ({{id}})",
   "desktopDispatch.approval.workspace": "ワークスペース",
   "desktopDispatch.modal.expand": "全画面で開く",
   "desktopDispatch.modal.sessionUnavailable": "セッションを利用できません",

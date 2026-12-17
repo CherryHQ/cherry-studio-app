@@ -1211,6 +1211,7 @@
   "desktopDispatch.approval.hideDetails": "Ocultar detalles",
   "desktopDispatch.approval.showDetails": "Mostrar detalles",
   "desktopDispatch.approval.spillHint": "Las instrucciones son demasiado largas. Si el ordenador admite otro adjunto, se adjuntarán en formato Markdown ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Sin verificar ({{id}})",
   "desktopDispatch.approval.workspace": "Espacio de trabajo",
   "desktopDispatch.modal.expand": "Abrir a pantalla completa",
   "desktopDispatch.modal.sessionUnavailable": "Conversación no disponible",

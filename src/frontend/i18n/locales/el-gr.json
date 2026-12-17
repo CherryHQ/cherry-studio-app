@@ -1193,6 +1193,7 @@
   "desktopDispatch.approval.hideDetails": "Απόκρυψη λεπτομερειών",
   "desktopDispatch.approval.showDetails": "Προβολή λεπτομερειών",
   "desktopDispatch.approval.spillHint": "Η περιγραφή είναι πολύ μεγάλη. Αν ο υπολογιστής μπορεί να δεχτεί ακόμη ένα συνημμένο, θα επισυναφθεί ως αρχείο Markdown ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Μη επαληθευμένο ({{id}})",
   "desktopDispatch.approval.workspace": "Χώρος εργασίας",
   "desktopDispatch.modal.expand": "Άνοιγμα σε πλήρη οθόνη",
   "desktopDispatch.modal.sessionUnavailable": "Η συνομιλία δεν είναι διαθέσιμη",

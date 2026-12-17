@@ -2,7 +2,10 @@ import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
-import type { RemoteSessionLivePreview } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteDispatchReceipt,
+  RemoteSessionLivePreview,
+} from '@/shared/contracts/remoteAgent';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { withCherryMeta } from '@/shared/data/types/uiParts';
@@ -12,6 +15,10 @@ import type { ToolMessagePart } from '../toolPartState';
 
 let mockLivePreview: RemoteSessionLivePreview | undefined;
 let mockAvatarUri: string | undefined;
+let mockRecoveredDispatch: RemoteDispatchReceipt | undefined;
+const mockUseRecoveredRemoteDispatch = jest.fn(
+  (_connectionId?: string, _draftId?: string, _operationId?: string) => mockRecoveredDispatch,
+);
 const mockOpenSheet = jest.fn();
 
 jest.mock('react-i18next', () => ({
@@ -38,7 +45,8 @@ jest.mock('../desktopTaskPipHooks', () => ({
   ...jest.requireActual('../desktopTaskPipHooks'),
   useDesktopAgentAvatarUri: () => mockAvatarUri,
   useLiveRemoteSessionPreview: () => mockLivePreview,
-  useRecoveredRemoteDispatch: () => undefined,
+  useRecoveredRemoteDispatch: (connectionId?: string, draftId?: string, operationId?: string) =>
+    mockUseRecoveredRemoteDispatch(connectionId, draftId, operationId),
 }));
 
 jest.mock('@cherrystudio/ui/components', () => {
@@ -116,6 +124,7 @@ describe('DesktopTaskPipPart', () => {
     jest.clearAllMocks();
     mockLivePreview = undefined;
     mockAvatarUri = undefined;
+    mockRecoveredDispatch = undefined;
   });
 
   afterEach(() => {
@@ -194,6 +203,48 @@ describe('DesktopTaskPipPart', () => {
       false,
     );
     expect(renderer!.root.findAllByProps({ testID: 'desktop-agent-avatar' })).toHaveLength(0);
+  });
+
+  test('falls back to TaskCard default icon when a named agent has neither cached avatar URI nor emoji', () => {
+    render(
+      makePart({
+        output: {
+          ...baseOutput,
+          agentName: 'Builder',
+          agentEmoji: undefined,
+          agentAvatar: undefined,
+        },
+      }),
+    );
+
+    expect(renderer!.root.findAllByProps({ testID: 'desktop-agent-avatar' })).toHaveLength(0);
+  });
+
+  test('observes recovered dispatch terminal status for pending_confirmation even when sessionId is present', () => {
+    mockRecoveredDispatch = {
+      id: 'op-1',
+      draftId: 'draft-1',
+      sessionId: 'session-1',
+      status: 'rejected',
+      error: 'DESKTOP_TIMEOUT',
+    };
+
+    const texts = render(
+      makePart({
+        output: {
+          ...baseOutput,
+          status: 'pending_confirmation',
+          sessionId: 'session-1',
+          draftId: 'draft-1',
+          operationId: 'op-1',
+        },
+      }),
+    );
+
+    expect(mockUseRecoveredRemoteDispatch).toHaveBeenCalledWith('conn-uuid-1', 'draft-1', 'op-1');
+    expect(texts).toContain('desktopDispatch.pip.status.failed');
+    expect(texts).toContain('desktopDispatch.pip.error.timeout');
+    expect(renderer!.root.findAllByProps({ testID: 'desktop-task-pip-card' })).toHaveLength(0);
   });
 
   test('renders non-output states cleanly without raw tool JSON and preserves interrupted unfinished status', () => {

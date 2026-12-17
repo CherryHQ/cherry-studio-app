@@ -33,15 +33,10 @@ const DISPATCH_ERROR_KEYS: Record<string, string> = {
 
 function useDesktopAvatarRenderer(view: DesktopTaskPipViewModel, fallbackName: string) {
   const avatarUri = useDesktopAgentAvatarUri(view.connectionId, view.agentAvatar);
-  const hasAgentIdentity = Boolean(view.agentAvatar || view.agentEmoji || view.agentName);
-  if (!hasAgentIdentity) return undefined;
+  const emoji = view.agentEmoji?.trim() || undefined;
+  if (!avatarUri && !emoji) return undefined;
   return (size: number) => (
-    <AgentAvatar
-      emoji={view.agentEmoji}
-      name={view.agentName ?? fallbackName}
-      size={size}
-      uri={avatarUri}
-    />
+    <AgentAvatar emoji={emoji} name={view.agentName ?? fallbackName} size={size} uri={avatarUri} />
   );
 }
 
@@ -99,7 +94,7 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
   const receipt = useMemo(() => buildDesktopTaskPipViewModel({ input, output }), [input, output]);
   const { connectionId, agentId, draftId, operationId } = receipt;
   const recoveredDispatch = useRecoveredRemoteDispatch(
-    receipt.state === 'pending-confirm' && !receipt.sessionId ? connectionId : undefined,
+    receipt.state === 'pending-confirm' ? connectionId : undefined,
     draftId,
     operationId,
   );

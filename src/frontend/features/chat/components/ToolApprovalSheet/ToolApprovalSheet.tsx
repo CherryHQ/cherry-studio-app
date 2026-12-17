@@ -206,21 +206,21 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
     attachments,
   } = input;
   const resolvedConnection =
-    readableDesktopTargetName(connectionName, connectionId) ?? t('desktopDispatch.pip.desktop');
-  const resolvedAgent = readableDesktopTargetName(agentName, agentId);
+    readableDesktopTargetName(connectionName, connectionId) ??
+    t('desktopDispatch.approval.unverifiedTarget', { id: connectionId });
+  const resolvedAgent =
+    readableDesktopTargetName(agentName, agentId) ??
+    t('desktopDispatch.approval.unverifiedTarget', { id: agentId });
   const resolvedWorkspace =
     input.workspace.kind === 'system'
       ? t('desktopDispatch.workspace.systemDefault')
-      : readableDesktopTargetName(workspaceName, input.workspace.id);
+      : (readableDesktopTargetName(workspaceName, input.workspace.id) ??
+        t('desktopDispatch.approval.unverifiedTarget', { id: input.workspace.id }));
   const targetSummary = [
     `${t('desktopDispatch.approval.desktop')}: ${resolvedConnection}`,
-    resolvedAgent ? `${t('desktopDispatch.approval.agent')}: ${resolvedAgent}` : undefined,
-    resolvedWorkspace
-      ? `${t('desktopDispatch.approval.workspace')}: ${resolvedWorkspace}`
-      : undefined,
-  ]
-    .filter(Boolean)
-    .join(', ');
+    `${t('desktopDispatch.approval.agent')}: ${resolvedAgent}`,
+    `${t('desktopDispatch.approval.workspace')}: ${resolvedWorkspace}`,
+  ].join(', ');
   const isTruncated = text.length > DESKTOP_BRIEF_PREVIEW_LENGTH;
   const shownText =
     isTruncated && !expandedBrief ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH)}…` : text;

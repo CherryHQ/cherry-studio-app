@@ -32,6 +32,54 @@ export function isRemoteDispatchActive(state: DesktopTaskPipViewModel['state']) 
   return state === 'running' || state === 'awaiting-approval' || state === 'pending-confirm';
 }
 
+/** Floating quick-bar buttons show only live in-progress work, never stale unconfirmed receipts. */
+export function isRemoteDispatchQuickBarActive(view: DesktopTaskPipViewModel) {
+  if (view.state === 'running' || view.state === 'awaiting-approval') return true;
+  return view.state === 'pending-confirm' && view.isLive;
+}
+
+export function areStringListsEqual(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function isSameDesktopTaskView(
+  left: DesktopTaskPipViewModel,
+  right: DesktopTaskPipViewModel,
+): boolean {
+  return (
+    left.state === right.state &&
+    left.isLive === right.isLive &&
+    left.canOpenModal === right.canOpenModal &&
+    left.title === right.title &&
+    left.connectionId === right.connectionId &&
+    left.connectionName === right.connectionName &&
+    left.agentId === right.agentId &&
+    left.agentName === right.agentName &&
+    left.agentEmoji === right.agentEmoji &&
+    left.agentAvatar?.mediaType === right.agentAvatar?.mediaType &&
+    left.agentAvatar?.lightDigest === right.agentAvatar?.lightDigest &&
+    left.agentAvatar?.darkDigest === right.agentAvatar?.darkDigest &&
+    left.workspaceKind === right.workspaceKind &&
+    left.workspaceName === right.workspaceName &&
+    left.errorCode === right.errorCode &&
+    left.sessionId === right.sessionId &&
+    left.draftId === right.draftId &&
+    left.operationId === right.operationId &&
+    left.attachmentCount === right.attachmentCount &&
+    left.pendingApprovalTitle === right.pendingApprovalTitle
+  );
+}
+
+export function areDesktopTaskViewsEqual(
+  left: readonly DesktopTaskPipViewModel[],
+  right: readonly DesktopTaskPipViewModel[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((view, index) => isSameDesktopTaskView(view, right[index]!))
+  );
+}
+
 /** Keeps blocked approvals first while preserving newest-first order within each state. */
 export function sortDesktopTaskPipViews(
   views: readonly DesktopTaskPipViewModel[],

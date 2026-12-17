@@ -52,8 +52,17 @@ function dispatchObserver(
   } satisfies RemoteObserver<ReturnType<NonNullable<RemoteAgentModule['peekDispatch']>>>;
 }
 
+function avatarObserver(digest: string | undefined) {
+  if (!digest) return undefined;
+  return {
+    read: (agent) => agent.peekAvatarUri?.(digest),
+    subscribe: (agent, listener) => agent.subscribeAvatarUri?.(digest, listener),
+  } satisfies RemoteObserver<string>;
+}
+
 type DispatchTargetKey = readonly [connectionId: string, draftId: string, operationId: string];
 type LiveSessionTargetKey = readonly [connectionId: string, sessionId: string];
+type AvatarTargetKey = readonly [connectionId: string, digest: string];
 
 function parseDispatchObservers(key: string) {
   const targets = JSON.parse(key) as (DispatchTargetKey | null)[];
@@ -65,6 +74,11 @@ function parseDispatchObservers(key: string) {
 function parseLiveSessionObservers(key: string) {
   const targets = JSON.parse(key) as (LiveSessionTargetKey | null)[];
   return targets.map((target) => (target ? liveSessionObserver(target[0], target[1]) : undefined));
+}
+
+function parseAvatarObservers(key: string) {
+  const targets = JSON.parse(key) as (AvatarTargetKey | null)[];
+  return targets.map((target) => (target ? avatarObserver(target[1]) : undefined));
 }
 
 function useRemoteSnapshots<TSnapshot>(
@@ -115,39 +129,74 @@ export function useRecoveredRemoteDispatch(
   return useRemoteSnapshots(recoveryKey, parseDispatchObservers)[0];
 }
 
+function selectAvatarDigest(
+  avatar: RemoteAgentAvatar | undefined,
+  theme: 'dark' | 'light',
+): string | undefined {
+  return theme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
+}
+
+/**
+ * Passively resolves cached or already-connected remote Agent avatars for a list of views and
+ * automatically updates when the verified avatar cache populates later.
+ */
+export function useDesktopAgentAvatarUris(
+  targets: readonly { connectionId?: string; agentAvatar?: RemoteAgentAvatar }[],
+): readonly (string | undefined)[] {
+  const theme = useProductColorScheme();
+  const agent = useBackendModule('remoteAgent');
+  const avatarKey = JSON.stringify(
+    targets.map(({ connectionId, agentAvatar }) => {
+      const digest = selectAvatarDigest(agentAvatar, theme);
+      return connectionId && digest ? ([connectionId, digest] satisfies AvatarTargetKey) : null;
+    }),
+  );
+  const cachedUris = useRemoteSnapshots(avatarKey, parseAvatarObservers);
+  const [fallbackUris, setFallbackUris] = useState<Readonly<Record<string, string>>>({});
+
+  const missingReadKey = JSON.stringify(
+    (JSON.parse(avatarKey) as (AvatarTargetKey | null)[]).filter((target, index) =>
+      Boolean(target && !cachedUris[index]),
+    ),
+  );
+
+  useEffect(() => {
+    if (!agent?.readAvatar) return;
+    const missing = JSON.parse(missingReadKey) as AvatarTargetKey[];
+    if (missing.length === 0) return;
+    const controller = new AbortController();
+    const seen = new Set<string>();
+    for (const [connectionId, digest] of missing) {
+      const dedupeKey = `${connectionId}:${digest}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      void agent
+        .readAvatar(connectionId, digest, controller.signal)
+        .then((uri) => {
+          if (!uri || controller.signal.aborted || agent.peekAvatarUri?.(digest) === uri) return;
+          setFallbackUris((current) =>
+            current[digest] === uri ? current : { ...current, [digest]: uri },
+          );
+        })
+        .catch(() => undefined);
+    }
+    return () => controller.abort();
+  }, [agent, missingReadKey]);
+
+  return useMemo(() => {
+    const parsed = JSON.parse(avatarKey) as (AvatarTargetKey | null)[];
+    return parsed.map(
+      (target, index) => cachedUris[index] ?? (target ? fallbackUris[target[1]] : undefined),
+    );
+  }, [avatarKey, cachedUris, fallbackUris]);
+}
+
 export function useDesktopAgentAvatarUri(
   connectionId: string | undefined,
   avatar: RemoteAgentAvatar | undefined,
 ): string | undefined {
-  const theme = useProductColorScheme();
-  const agent = useBackendModule('remoteAgent');
-  const digest =
-    theme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
-  const cachedUri = digest ? agent?.peekAvatarUri?.(digest) : undefined;
-  const [resolved, setResolved] = useState<{
-    connectionId: string;
-    digest: string;
-    uri: string;
-  }>();
-
-  useEffect(() => {
-    if (!connectionId || !digest || cachedUri || !agent?.readAvatar) return;
-    const controller = new AbortController();
-    void agent
-      .readAvatar(connectionId, digest, controller.signal)
-      .then((uri) => {
-        if (uri && !controller.signal.aborted) {
-          setResolved({ connectionId, digest, uri });
-        }
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [agent, cachedUri, connectionId, digest]);
-
-  if (cachedUri) return cachedUri;
-  return resolved && resolved.connectionId === connectionId && resolved.digest === digest
-    ? resolved.uri
-    : undefined;
+  const targets = useMemo(() => [{ connectionId, agentAvatar: avatar }], [avatar, connectionId]);
+  return useDesktopAgentAvatarUris(targets)[0];
 }
 
 /** Read the same receipt and live sources as the inline PiP, even when the drawer is closed. */
@@ -156,11 +205,7 @@ export function useDesktopTaskPipViews(
 ) {
   const recoveryKey = JSON.stringify(
     dispatches.map(({ view }) =>
-      view.state === 'pending-confirm' &&
-      !view.sessionId &&
-      view.connectionId &&
-      view.draftId &&
-      view.operationId
+      view.state === 'pending-confirm' && view.connectionId && view.draftId && view.operationId
         ? ([view.connectionId, view.draftId, view.operationId] satisfies DispatchTargetKey)
         : null,
     ),
@@ -175,14 +220,18 @@ export function useDesktopTaskPipViews(
     }),
   );
   const previews = useRemoteSnapshots(sessionKey, parseLiveSessionObservers);
-  return dispatches.map(({ input, output, view }, i) =>
-    recovered[i] || previews[i]
-      ? buildDesktopTaskPipViewModel({
-          input,
-          output,
-          livePreview: previews[i],
-          recoveredDispatch: recovered[i],
-        })
-      : view,
+  return useMemo(
+    () =>
+      dispatches.map(({ input, output, view }, i) =>
+        recovered[i] || previews[i]
+          ? buildDesktopTaskPipViewModel({
+              input,
+              output,
+              livePreview: previews[i],
+              recoveredDispatch: recovered[i],
+            })
+          : view,
+      ),
+    [dispatches, previews, recovered],
   );
 }

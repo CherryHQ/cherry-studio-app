@@ -1211,6 +1211,7 @@
   "desktopDispatch.approval.hideDetails": "Masquer les détails",
   "desktopDispatch.approval.showDetails": "Afficher les détails",
   "desktopDispatch.approval.spillHint": "Les consignes sont trop longues. Si l’ordinateur peut accepter une pièce jointe supplémentaire, elles seront jointes au format Markdown ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Non vérifié ({{id}})",
   "desktopDispatch.approval.workspace": "Espace de travail",
   "desktopDispatch.modal.expand": "Ouvrir en plein écran",
   "desktopDispatch.modal.sessionUnavailable": "Conversation indisponible",

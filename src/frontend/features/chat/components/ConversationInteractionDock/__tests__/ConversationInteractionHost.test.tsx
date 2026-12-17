@@ -1496,8 +1496,11 @@ it('renders desktop dispatch approval in LocalApprovalDock preview strip without
 
   expect(findByTestID('tool-approval-dock')).toBeDefined();
   expect(findByTestID('tool-approval-preview')).toBeDefined();
-  expect(renderer.root.findByProps({ children: 'Mac Studio · Fix task card style' })).toBeDefined();
-  expect(renderer.root.findAllByProps({ children: 'agent-uuid-1' })).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({
+      children: 'Mac Studio › desktopDispatch.approval.unverifiedTarget · Fix task card style',
+    }),
+  ).toBeDefined();
 });
 
 it('does not leak raw desktop dispatch arguments in LocalApprovalDock when approval payload is invalid', async () => {

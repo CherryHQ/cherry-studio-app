@@ -29,7 +29,11 @@ import {
 import { cacheService } from '@/frontend/data/CacheService';
 import { desktopTaskPipTargetKey } from '@/shared/utils/desktopTaskPipModel';
 
-import { useSessionDesktopTasks } from '../../../../hooks/useSessionDesktopTasks';
+import {
+  type SessionDesktopTasksSnapshot,
+  useSessionDesktopTasks,
+  useSharedSessionDesktopTasks,
+} from '../../../../hooks/useSessionDesktopTasks';
 import { desktopTaskSheetTarget, isRemoteDispatchActive } from './chatArtifactsDrawerModel';
 
 const DOCK_CACHE_KEY = 'chat.artifacts_handle_dock';
@@ -54,7 +58,30 @@ export function ChatArtifactsDrawer({
   sessionId: string;
   messages: readonly MessageListItem[];
 }) {
-  const { fileEntryIds, sessions } = useSessionDesktopTasks(sessionId, messages);
+  const shared = useSharedSessionDesktopTasks(sessionId);
+  if (shared) {
+    return <ArtifactsDrawerContent {...position} tasks={shared} />;
+  }
+  return <StandaloneChatArtifactsDrawer {...position} messages={messages} sessionId={sessionId} />;
+}
+
+function StandaloneChatArtifactsDrawer({
+  sessionId,
+  messages,
+  ...position
+}: DrawerPositionProps & {
+  sessionId: string;
+  messages: readonly MessageListItem[];
+}) {
+  const tasks = useSessionDesktopTasks(sessionId, messages);
+  return <ArtifactsDrawerContent {...position} tasks={tasks} />;
+}
+
+function ArtifactsDrawerContent({
+  tasks,
+  ...position
+}: DrawerPositionProps & { tasks: SessionDesktopTasksSnapshot }) {
+  const { fileEntryIds, sessions } = tasks;
   if (!sessions.length && !fileEntryIds.length) return null;
   return <ArtifactsHandle {...position} fileEntryIds={fileEntryIds} sessions={sessions} />;
 }

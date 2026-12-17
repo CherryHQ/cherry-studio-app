@@ -140,7 +140,13 @@ test.each([
 });
 
 test('sorts awaiting-approval tasks ahead of running and completed items and resolves openable targets', () => {
-  const base = { attachmentCount: 0, connectionId: 'pc', agentId: 'agent', canOpenModal: true };
+  const base = {
+    attachmentCount: 0,
+    connectionId: 'pc',
+    agentId: 'agent',
+    canOpenModal: true,
+    isLive: true,
+  };
   const sorted = sortDesktopTaskPipViews([
     { ...base, state: 'completed', sessionId: 'done', title: 'Done' },
     { ...base, state: 'running', sessionId: 'run', title: 'Running' },

@@ -1,6 +1,6 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   ReduceMotion,
@@ -18,11 +18,14 @@ import { cn } from '../../../utils';
 import { BackgroundPressExclusion } from '../../background-press';
 import { composerHorizontalScreenInset } from '../../composer/utils/composer-dock-layout';
 import { ActivityDot } from '../../progress/activity-dot';
+import { scrollToBottomButtonSize } from '../../scroll-to-bottom-button';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import { useTactilePress } from '../../tactile-pressable';
 import { Glyph } from '../../typography/glyph';
 
 const BUTTON_SIZE = 40;
+const BUTTON_GAP = 8;
+const CENTER_CONTROL_CLEARANCE = 12;
 const DOCK_AVATAR_SIZE = 32;
 const DOCK_GAP_ABOVE_ACCESSORY = 12;
 const ENTER_OFFSET_Y = 20;
@@ -31,6 +34,8 @@ const EXIT_DROP_Y = 56;
 export type TaskAvatarDockItem = {
   id: string;
   accessibilityLabel: string;
+  /** Stable key describing rendered avatar identity so unchanged renders skip state reconciliation. */
+  avatarKey?: string;
   renderAvatar?: (size: number) => ReactNode;
   state: 'running' | 'attention';
   onPress: () => void;
@@ -43,15 +48,91 @@ export type TaskAvatarDockProps = {
   testID?: string;
 };
 
+type DockEntry = {
+  item: TaskAvatarDockItem;
+  exiting: boolean;
+  exitToken: number;
+};
+
+type DockTransitionState = {
+  entries: readonly DockEntry[];
+  nextExitToken: number;
+};
+
+function isSameItem(left: TaskAvatarDockItem, right: TaskAvatarDockItem): boolean {
+  return (
+    left.id === right.id &&
+    left.state === right.state &&
+    left.accessibilityLabel === right.accessibilityLabel &&
+    left.testID === right.testID &&
+    left.avatarKey === right.avatarKey &&
+    Boolean(left.renderAvatar) === Boolean(right.renderAvatar) &&
+    left.onPress === right.onPress
+  );
+}
+
+/**
+ * Reconciles active items into one ordered entry list so exiting items keep their mounted
+ * component instance and visual slot while animating downward, and identical active lists skip
+ * redundant state updates.
+ */
+function reconcileEntries(
+  current: DockTransitionState,
+  items: readonly TaskAvatarDockItem[],
+): DockTransitionState {
+  const activeById = new Map(items.map((item) => [item.id, item]));
+  const previousById = new Map(current.entries.map((entry) => [entry.item.id, entry]));
+  const activeQueue = [...items];
+  let nextExitToken = current.nextExitToken;
+  const placedActiveIds = new Set<string>();
+  const nextEntries: DockEntry[] = [];
+  let changed = false;
+
+  for (const entry of current.entries) {
+    if (activeById.has(entry.item.id)) {
+      const nextItem = activeQueue.shift();
+      if (nextItem) {
+        placedActiveIds.add(nextItem.id);
+        const sameSlot = !entry.exiting && isSameItem(entry.item, nextItem);
+        if (!sameSlot) changed = true;
+        const ownExitToken = previousById.get(nextItem.id)?.exitToken ?? 0;
+        nextEntries.push(
+          sameSlot ? entry : { item: nextItem, exiting: false, exitToken: ownExitToken },
+        );
+      }
+      continue;
+    }
+
+    if (entry.exiting) {
+      nextEntries.push(entry);
+    } else {
+      nextExitToken += 1;
+      changed = true;
+      nextEntries.push({ item: entry.item, exiting: true, exitToken: nextExitToken });
+    }
+  }
+
+  for (const item of activeQueue) {
+    if (placedActiveIds.has(item.id)) continue;
+    placedActiveIds.add(item.id);
+    changed = true;
+    nextEntries.push({ item, exiting: false, exitToken: 0 });
+  }
+
+  if (!changed && nextEntries.length === current.entries.length) {
+    return current;
+  }
+  return { entries: nextEntries, nextExitToken };
+}
+
 function TaskAvatarSlot({
-  exiting,
-  item,
+  entry,
   onExited,
 }: {
-  exiting: boolean;
-  item: TaskAvatarDockItem;
-  onExited: (id: string) => void;
+  entry: DockEntry;
+  onExited: (id: string, exitToken: number) => void;
 }) {
+  const { exiting, exitToken, item } = entry;
   const reducedMotion = useLiveReducedMotion();
   const {
     animatedStyle: pressStyle,
@@ -72,7 +153,7 @@ function TaskAvatarSlot({
     if (exiting) {
       const finish = (finished?: boolean) => {
         'worklet';
-        if (finished) scheduleOnRN(onExited, item.id);
+        if (finished) scheduleOnRN(onExited, item.id, exitToken);
       };
       if (reducedMotion) {
         opacity.set(
@@ -119,7 +200,7 @@ function TaskAvatarSlot({
         }),
       );
     }
-  }, [exiting, item.id, onExited, opacity, reducedMotion, scale, translateY]);
+  }, [exiting, exitToken, item.id, onExited, opacity, reducedMotion, scale, translateY]);
 
   const motionStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
@@ -127,6 +208,7 @@ function TaskAvatarSlot({
   }));
 
   const isAttention = item.state === 'attention';
+  const avatar = item.renderAvatar?.(DOCK_AVATAR_SIZE);
 
   return (
     <Animated.View pointerEvents={exiting ? 'none' : 'box-none'} style={motionStyle}>
@@ -158,9 +240,9 @@ function TaskAvatarSlot({
                   isAttention ? 'border-[1.5px] border-warning' : undefined,
                 )}
               >
-                {item.renderAvatar ? (
+                {avatar ? (
                   <View className="size-8 items-center justify-center overflow-hidden rounded-full">
-                    {item.renderAvatar(DOCK_AVATAR_SIZE)}
+                    {avatar}
                   </View>
                 ) : (
                   <Glyph
@@ -185,53 +267,51 @@ function TaskAvatarSlot({
 /**
  * Floating circular buttons for currently active Agent tasks hosted inside `ComposerDock`'s
  * `floatingAccessory` slot (no horizontal bar background, sharing the composer's sticky transform).
- * Finished buttons drop downward behind the composer surface with spring physics and unmount.
+ * Buttons stay left of the centered scroll-to-bottom control and wrap upward when needed; finished
+ * buttons preserve their mounted instance while dropping downward behind the composer surface.
  */
 export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatarDockProps) {
-  const [transition, setTransition] = useState<{
-    prevItems: readonly TaskAvatarDockItem[];
-    exiting: readonly TaskAvatarDockItem[];
-  }>(() => ({ prevItems: items, exiting: [] }));
+  const { width: windowWidth } = useWindowDimensions();
+  const [transition, setTransition] = useState<DockTransitionState>(() => ({
+    entries: items.map((item) => ({ item, exiting: false, exitToken: 0 })),
+    nextExitToken: 0,
+  }));
 
-  let exiting = transition.exiting;
-  if (transition.prevItems !== items) {
-    const activeIds = new Set(items.map((item) => item.id));
-    const nextExiting = transition.exiting.filter((item) => !activeIds.has(item.id));
-    const exitingIds = new Set(nextExiting.map((item) => item.id));
-    for (const prev of transition.prevItems) {
-      if (!activeIds.has(prev.id) && !exitingIds.has(prev.id)) {
-        nextExiting.push(prev);
-        exitingIds.add(prev.id);
-      }
-    }
-    exiting = nextExiting;
-    setTransition({ prevItems: items, exiting: nextExiting });
+  const reconciled = reconcileEntries(transition, items);
+  if (reconciled !== transition) {
+    setTransition(reconciled);
   }
+  const { entries } = reconciled;
 
-  const handleExited = useCallback((id: string) => {
+  const handleExited = useCallback((id: string, exitToken: number) => {
     setTransition((current) => {
-      if (!current.exiting.some((item) => item.id === id)) return current;
-      return {
-        ...current,
-        exiting: current.exiting.filter((item) => item.id !== id),
-      };
+      const nextEntries = current.entries.filter(
+        (entry) => !(entry.item.id === id && entry.exiting && entry.exitToken === exitToken),
+      );
+      if (nextEntries.length === current.entries.length) return current;
+      return { ...current, entries: nextEntries };
     });
   }, []);
 
-  if (items.length === 0 && exiting.length === 0) return null;
+  if (entries.length === 0) return null;
+
+  // Keep row 1 clear of the centered ScrollToBottomButton (36pt) so 4+ tasks wrap upward instead.
+  const leftLaneMaxWidth = Math.max(
+    BUTTON_SIZE,
+    Math.floor((windowWidth - scrollToBottomButtonSize) / 2) -
+      composerHorizontalScreenInset -
+      CENTER_CONTROL_CLEARANCE,
+  );
 
   return (
     <View
       accessibilityLabel={accessibilityLabel}
       pointerEvents="box-none"
-      style={styles.row}
+      style={[styles.row, { maxWidth: leftLaneMaxWidth + composerHorizontalScreenInset }]}
       testID={testID}
     >
-      {items.map((item) => (
-        <TaskAvatarSlot key={item.id} exiting={false} item={item} onExited={handleExited} />
-      ))}
-      {exiting.map((item) => (
-        <TaskAvatarSlot key={item.id} exiting item={item} onExited={handleExited} />
+      {entries.map((entry) => (
+        <TaskAvatarSlot key={entry.item.id} entry={entry} onExited={handleExited} />
       ))}
     </View>
   );
@@ -240,11 +320,12 @@ export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatar
 const styles = StyleSheet.create({
   row: {
     alignItems: 'center',
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     flexWrap: 'wrap-reverse',
-    gap: 10,
+    gap: BUTTON_GAP,
     paddingBottom: DOCK_GAP_ABOVE_ACCESSORY,
-    paddingHorizontal: composerHorizontalScreenInset,
+    paddingLeft: composerHorizontalScreenInset,
   },
   surface: {
     alignItems: 'center',

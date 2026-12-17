@@ -1193,6 +1193,7 @@
   "desktopDispatch.approval.hideDetails": "Ayrıntıları gizle",
   "desktopDispatch.approval.showDetails": "Ayrıntıları göster",
   "desktopDispatch.approval.spillHint": "Görev açıklaması çok uzun. Bilgisayar bir ek daha kabul edebiliyorsa açıklama Markdown dosyası ({{extension}}) olarak eklenir.",
+  "desktopDispatch.approval.unverifiedTarget": "Doğrulanmadı ({{id}})",
   "desktopDispatch.approval.workspace": "Çalışma alanı",
   "desktopDispatch.modal.expand": "Tam ekranda aç",
   "desktopDispatch.modal.sessionUnavailable": "Sohbet kullanılamıyor",

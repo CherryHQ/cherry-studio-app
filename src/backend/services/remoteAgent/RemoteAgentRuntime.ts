@@ -26,7 +26,11 @@ import {
   type SessionLivePreview,
 } from './RemoteAgentScope';
 import { projectAgentPage } from './remoteAgentViews';
-import { peekCachedRemoteAvatarUri, readCachedRemoteAvatarUri } from './remoteAvatarCache';
+import {
+  peekCachedRemoteAvatarUri,
+  readCachedRemoteAvatarUri,
+  subscribeCachedRemoteAvatarUri,
+} from './remoteAvatarCache';
 import { RemoteSessionReadCache } from './RemoteSessionReadCache';
 import type { RemoteUploadFiles } from './remoteUploads';
 
@@ -168,13 +172,16 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
   peekAvatarUri(digest: string): string | undefined {
     return peekCachedRemoteAvatarUri(digest);
   }
+  subscribeAvatarUri(digest: string, listener: () => void): () => void {
+    return subscribeCachedRemoteAvatarUri(digest, listener);
+  }
   async readAvatar(
     connectionId: string,
     digest: string,
     signal?: AbortSignal,
   ): Promise<string | undefined> {
     if (signal?.aborted) return undefined;
-    const cached = await readCachedRemoteAvatarUri(digest).catch(() => undefined);
+    const cached = await readCachedRemoteAvatarUri(digest, signal).catch(() => undefined);
     if (cached || signal?.aborted) return cached;
     const entry = this.sources.get(connectionId);
     if (!entry || entry.invalidated || entry.scope.getState().status === 'retired') {

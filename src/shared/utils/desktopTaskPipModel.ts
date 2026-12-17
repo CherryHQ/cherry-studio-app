@@ -37,6 +37,8 @@ export type DesktopTaskPipViewModel = {
   operationId?: string;
   attachmentCount: number;
   pendingApprovalTitle?: string;
+  /** True when backed by live remote session or dispatch tracking rather than a historical receipt alone. */
+  isLive: boolean;
   canOpenModal: boolean;
 };
 
@@ -120,7 +122,10 @@ export function buildDesktopTaskPipViewModel({
     (workspace.kind === 'system' || workspace.kind === 'registered' ? workspace.kind : undefined);
   const workspaceId =
     dispatch?.workspace.kind === 'registered' ? dispatch.workspace.id : nonBlankText(workspace.id);
-  const rawErrorCode = result?.error ?? (isRecord(output) ? nonBlankText(output.error) : undefined);
+  const rawErrorCode =
+    recoveredDispatch?.error ??
+    result?.error ??
+    (isRecord(output) ? nonBlankText(output.error) : undefined);
 
   return {
     state: resolveState(status, livePreview),
@@ -142,7 +147,7 @@ export function buildDesktopTaskPipViewModel({
       workspaceKind === 'system'
         ? undefined
         : readableDesktopTargetName(
-            dispatch?.workspaceName ?? nonBlankText(loose.workspaceName ?? workspace.name),
+            dispatch?.workspaceName ?? nonBlankText(loose.workspaceName),
             workspaceId,
           ),
     errorCode: rawErrorCode,
@@ -153,8 +158,11 @@ export function buildDesktopTaskPipViewModel({
       dispatch?.attachments.length ??
       (Array.isArray(looseAttachments) ? looseAttachments.length : 0),
     pendingApprovalTitle: nonBlankText(livePreview?.pendingInteraction?.title),
+    isLive: Boolean(livePreview || recoveredDispatch),
     canOpenModal: Boolean(
-      connectionId && (sessionId || (result?.draftId && result.status === 'pending_confirmation')),
+      connectionId &&
+      status !== 'rejected' &&
+      (sessionId || (result?.draftId && status === 'pending_confirmation')),
     ),
   };
 }

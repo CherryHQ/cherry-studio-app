@@ -1193,6 +1193,7 @@
   "desktopDispatch.approval.hideDetails": "Details ausblenden",
   "desktopDispatch.approval.showDetails": "Details anzeigen",
   "desktopDispatch.approval.spillHint": "Die Beschreibung ist zu lang. Wenn der Computer einen weiteren Anhang annehmen kann, wird sie als Markdown-Datei ({{extension}}) angehängt.",
+  "desktopDispatch.approval.unverifiedTarget": "Nicht verifiziert ({{id}})",
   "desktopDispatch.approval.workspace": "Arbeitsbereich",
   "desktopDispatch.modal.expand": "Im Vollbild öffnen",
   "desktopDispatch.modal.sessionUnavailable": "Unterhaltung nicht verfügbar",

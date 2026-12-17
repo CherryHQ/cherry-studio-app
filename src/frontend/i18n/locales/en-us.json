@@ -1193,6 +1193,7 @@
   "desktopDispatch.approval.hideDetails": "Hide details",
   "desktopDispatch.approval.showDetails": "Show details",
   "desktopDispatch.approval.spillHint": "This brief is too long to send as text. If the desktop can accept another attachment, it will be attached as a Markdown file ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Unverified ({{id}})",
   "desktopDispatch.approval.workspace": "Workspace",
   "desktopDispatch.modal.expand": "Open full screen",
   "desktopDispatch.modal.sessionUnavailable": "Conversation unavailable",

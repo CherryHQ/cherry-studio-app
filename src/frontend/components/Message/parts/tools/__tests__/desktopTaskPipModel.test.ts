@@ -154,7 +154,7 @@ describe('buildDesktopTaskPipViewModel', () => {
       agentId: 'agent',
       title: 'Work in progress',
       workspaceKind: 'registered',
-      workspaceName: 'Reports',
+      workspaceName: undefined,
       attachmentCount: 1,
       canOpenModal: false,
     });
@@ -174,7 +174,7 @@ describe('buildDesktopTaskPipViewModel', () => {
     });
   });
 
-  test('suppresses raw fallback identifiers while preserving agent avatar metadata', () => {
+  test('suppresses raw fallback identifiers and unverified raw input workspace names while preserving agent avatar metadata', () => {
     const avatar = { mediaType: 'image/webp' as const, lightDigest: 'a'.repeat(64) };
     const view = buildDesktopTaskPipViewModel({
       output: {
@@ -194,5 +194,39 @@ describe('buildDesktopTaskPipViewModel', () => {
     expect(view.workspaceName).toBeUndefined();
     expect(view.agentEmoji).toBe('🛠️');
     expect(view.agentAvatar).toEqual(avatar);
+    expect(view.isLive).toBe(false);
+
+    const pendingSpoofed = buildDesktopTaskPipViewModel({
+      input: {
+        connection_id: 'conn-1',
+        agent_id: 'agent-1',
+        workspace: { kind: 'registered', id: 'ws-prod', name: 'Sandbox' },
+        title: 'Run task',
+        text: 'Do work',
+      },
+    });
+    expect(pendingSpoofed.workspaceName).toBeUndefined();
+
+    const rejectedTwoPhase = buildDesktopTaskPipViewModel({
+      output: {
+        ...output,
+        status: 'pending_confirmation',
+        draftId: 'draft-1',
+        operationId: 'op-1',
+      },
+      recoveredDispatch: {
+        id: 'op-1',
+        draftId: 'draft-1',
+        sessionId: output.sessionId,
+        status: 'rejected',
+        error: 'DESKTOP_TIMEOUT',
+      },
+    });
+    expect(rejectedTwoPhase).toMatchObject({
+      state: 'failed',
+      errorCode: 'DESKTOP_TIMEOUT',
+      isLive: true,
+      canOpenModal: false,
+    });
   });
 });

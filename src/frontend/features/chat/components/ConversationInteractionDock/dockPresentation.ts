@@ -147,9 +147,11 @@ export function summarizeToolApproval(
     if (!parsed.success) return undefined;
     const connection =
       readableDesktopTargetName(parsed.data.connectionName, parsed.data.connectionId) ??
-      t('desktopDispatch.pip.desktop');
-    const agent = readableDesktopTargetName(parsed.data.agentName, parsed.data.agentId);
-    const destination = [connection, agent].filter(Boolean).join(' › ');
+      t('desktopDispatch.approval.unverifiedTarget', { id: parsed.data.connectionId });
+    const agent =
+      readableDesktopTargetName(parsed.data.agentName, parsed.data.agentId) ??
+      t('desktopDispatch.approval.unverifiedTarget', { id: parsed.data.agentId });
+    const destination = `${connection} › ${agent}`;
     return {
       kind: 'summary',
       text: `${destination} · ${parsed.data.title}`,

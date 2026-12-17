@@ -1211,6 +1211,7 @@
   "desktopDispatch.approval.hideDetails": "Ascunde detaliile",
   "desktopDispatch.approval.showDetails": "Afișează detaliile",
   "desktopDispatch.approval.spillHint": "Descrierea sarcinii este prea lungă. Dacă computerul mai poate primi un atașament, o vom atașa ca fișier Markdown ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Neverificat ({{id}})",
   "desktopDispatch.approval.workspace": "Spațiu de lucru",
   "desktopDispatch.modal.expand": "Deschide pe tot ecranul",
   "desktopDispatch.modal.sessionUnavailable": "Conversație indisponibilă",

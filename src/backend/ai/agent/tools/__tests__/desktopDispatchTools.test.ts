@@ -325,6 +325,27 @@ it('lists paired Agent devices and the validated last target using only local me
     lastTarget: null,
     devices: [{ isLastTarget: false }],
   });
+  // A saved target pointing to a removed device is filtered out, and avatar digests stay out of model output.
+  test.get.mockResolvedValueOnce({
+    ...TARGET,
+    connectionId: 'removed-pc',
+    agentName: 'Deleted Desktop Agent',
+    agentAvatar: { mediaType: 'image/webp', lightDigest: 'b'.repeat(64) },
+  });
+  expect((await test.run('list_devices')).value).toMatchObject({
+    lastTarget: null,
+    devices: [{ isLastTarget: false }],
+  });
+  test.get.mockResolvedValueOnce({
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: { mediaType: 'image/webp', lightDigest: 'b'.repeat(64) },
+  });
+  const listed = (await test.run('list_devices')).value as {
+    lastTarget: Record<string, unknown> | null;
+  };
+  expect(listed.lastTarget).toEqual({ ...TARGET, agentName: 'Desktop Agent' });
   expect(test.open).not.toHaveBeenCalled();
 });
 
@@ -500,9 +521,8 @@ it('seeds verified names from saved lastTarget, ignores unverified model workspa
     agentAvatar: savedAvatar,
     workspaceName: 'Repository',
   });
-  const savedReceipt = DesktopDispatchResultSchema.parse(
-    (await test.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace })).value,
-  );
+  const savedExecution = await test.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace });
+  const savedReceipt = DesktopDispatchResultSchema.parse(savedExecution.value);
   expect(savedReceipt).toMatchObject({
     status: 'dispatched',
     connectionName: 'Work desktop',
@@ -511,6 +531,7 @@ it('seeds verified names from saved lastTarget, ignores unverified model workspa
     agentAvatar: savedAvatar,
     workspaceName: 'Repository',
   });
+  expect(savedExecution.modelValue).not.toHaveProperty('agentAvatar');
   expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
     ...TARGET,
     agentName: 'Desktop Agent',
@@ -520,6 +541,29 @@ it('seeds verified names from saved lastTarget, ignores unverified model workspa
   });
   expect(test.source.listAgents).not.toHaveBeenCalled();
   expect(test.source.listWorkspaces).not.toHaveBeenCalled();
+
+  // Live agent discovery clears stale image avatar when the desktop agent switches to emoji-only.
+  const refreshed = fixture();
+  refreshed.get.mockResolvedValueOnce({
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
+    workspaceName: 'Repository',
+  });
+  await refreshed.run('list_devices');
+  await refreshed.run('list_agents', { connection_id: 'pc' });
+  const refreshedReceipt = DesktopDispatchResultSchema.parse(
+    (await refreshed.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace })).value,
+  );
+  expect(refreshedReceipt.agentEmoji).toBe('🍒');
+  expect(refreshedReceipt.agentAvatar).toBeUndefined();
+  expect(refreshed.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    workspaceName: 'Repository',
+  });
 
   const unverified = fixture();
   const spoofedInput = {

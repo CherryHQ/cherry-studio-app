@@ -1175,6 +1175,7 @@
   "desktopDispatch.approval.hideDetails": "收合詳情",
   "desktopDispatch.approval.showDetails": "查看詳情",
   "desktopDispatch.approval.spillHint": "任務說明過長。若桌面端支援附件且尚未達數量上限，將轉成 Markdown 附件（{{extension}}）傳送。",
+  "desktopDispatch.approval.unverifiedTarget": "未確認（{{id}}）",
   "desktopDispatch.approval.workspace": "工作區",
   "desktopDispatch.modal.expand": "以全螢幕開啟",
   "desktopDispatch.modal.sessionUnavailable": "會話無法使用",

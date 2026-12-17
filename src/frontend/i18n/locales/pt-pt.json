@@ -1211,6 +1211,7 @@
   "desktopDispatch.approval.hideDetails": "Ocultar detalhes",
   "desktopDispatch.approval.showDetails": "Mostrar detalhes",
   "desktopDispatch.approval.spillHint": "A descrição da tarefa é demasiado longa. Se o computador puder receber mais um anexo, será anexada como ficheiro Markdown ({{extension}}).",
+  "desktopDispatch.approval.unverifiedTarget": "Não verificado ({{id}})",
   "desktopDispatch.approval.workspace": "Área de trabalho",
   "desktopDispatch.modal.expand": "Abrir em ecrã inteiro",
   "desktopDispatch.modal.sessionUnavailable": "Conversa indisponível",

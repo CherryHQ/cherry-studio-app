@@ -47,6 +47,7 @@ export interface RemoteAgentSource {
     }>
   >;
   peekAvatarUri?(digest: string): string | undefined;
+  subscribeAvatarUri?(digest: string, listener: () => void): () => void;
   readAvatar?(digest: string, signal?: AbortSignal): Promise<string | undefined>;
   listModels(
     agentId: string,
@@ -116,6 +117,7 @@ export interface RemoteAgentModule {
   peekLiveSession?(connectionId: string, sessionId: string): RemoteSessionLivePreview | undefined;
   subscribeLiveSession?(connectionId: string, sessionId: string, listener: () => void): () => void;
   peekAvatarUri?(digest: string): string | undefined;
+  subscribeAvatarUri?(digest: string, listener: () => void): () => void;
   readAvatar?(
     connectionId: string,
     digest: string,
