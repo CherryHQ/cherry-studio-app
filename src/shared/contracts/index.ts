@@ -288,3 +288,18 @@ export type {
   SystemEntryModule,
   SystemSharedFile,
 } from './systemEntry';
+export { STORAGE_CATEGORY_IDS, StorageError } from './storage';
+export type {
+  ClearTempCacheResult,
+  DeleteVoiceModelResult,
+  StorageBreakdownSnapshot,
+  StorageBrowserDataDetails,
+  StorageCategoryBreakdown,
+  StorageCategoryId,
+  StorageErrorCode,
+  StorageLeaseKind,
+  StorageModule,
+  StorageRequestOptions,
+  StorageVoiceModelId,
+  StorageVoiceModelItem,
+} from './storage';

@@ -647,6 +647,33 @@ export function createBackend(
     });
   });
 
+  const getStorage = deferModule(() => {
+    const {
+      createStorageModule,
+    }: typeof import('@/backend/services/storage') = require('@/backend/services/storage');
+    return createStorageModule({
+      getWorkingStorageSize: () => agent.getWorkingStorageSize(),
+      clearWorkingStorage: () => agent.clearWorkingStorage(),
+      getVoiceModelState: () =>
+        getVoice.peek()?.module.localModel.getState() ?? {
+          status: 'not-downloaded',
+          receivedBytes: 0,
+          totalBytes: 0,
+        },
+      removeVoiceModel: () => voice.localModel.remove(),
+      leases: {
+        isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
+        hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
+        hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
+        isVoiceActive: () => {
+          const current = getVoice.peek();
+          return current ? current.module.getActivity().kind !== 'idle' : false;
+        },
+      },
+    });
+  });
+
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
     createInternalEntry: services.fileContent.createInternalEntry,
@@ -755,6 +782,7 @@ export function createBackend(
       get skills() {
         return getSkills();
       },
+      storage: createLazyServicePort<Backend['storage']>(getStorage),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;

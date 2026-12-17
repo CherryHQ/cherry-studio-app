@@ -616,3 +616,15 @@ export type {
   VoiceVisualRendererProps,
   VoiceVisualTokens,
 } from './voice-visualizer';
+export {
+  computeSegmentShares,
+  STORAGE_BREAKDOWN_TONES,
+  StorageBreakdownBar,
+} from './storage-breakdown-bar';
+export type {
+  StorageBreakdownBarProps,
+  StorageBreakdownSegment,
+  StorageBreakdownShare,
+  StorageBreakdownSwatchProps,
+  StorageBreakdownTone,
+} from './storage-breakdown-bar';

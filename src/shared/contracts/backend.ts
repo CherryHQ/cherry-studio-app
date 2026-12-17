@@ -21,6 +21,7 @@ import type { ProvidersModule } from './providers';
 import type { RemoteAgentModule } from './remoteAgent';
 import type { SkillsModule } from './skills';
 import type { SshModule } from './ssh';
+import type { StorageModule } from './storage';
 import type { SystemEntryModule } from './systemEntry';
 import type { TeamAgentModule } from './teamAgent';
 import type { TranslationModule } from './translation';
@@ -55,6 +56,7 @@ export interface Backend {
   readonly profile: ProfileModule;
   readonly providers: ProvidersModule;
   readonly skills: SkillsModule;
+  readonly storage: StorageModule;
   readonly translation: TranslationModule;
   readonly webSearch: WebSearchModule;
   readonly voice: VoiceModule;

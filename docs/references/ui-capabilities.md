@@ -38,7 +38,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Still image, zoom, annotation or crop | `Image`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
-| Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter` |
+| Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter`, `StorageBreakdownBar` |
 
 Use `size="lg"` for a standalone primary button. It defaults to a pill. Smaller buttons default to
 rounded corners for compact layouts and forms. Use `variant="destructive"` for destructive actions.
