@@ -243,7 +243,7 @@ describe('ToolApprovalSheet', () => {
     expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved: true });
   });
 
-  test('shows desktop dispatch details and discloses the full arguments on request', async () => {
+  test('shows desktop dispatch details without raw internal JSON and expands long briefs on request', async () => {
     const text = 'A long brief. '.repeat(3_000);
     const input = {
       connectionId: 'desktop-1',
@@ -280,24 +280,26 @@ describe('ToolApprovalSheet', () => {
         'report.pdf',
       ]),
     );
-    const preview = renderedTexts().find((value) => value.startsWith('A long brief.'));
-    expect(preview).toMatch(/…$/);
-    expect(preview!.length).toBeLessThan(text.length);
+    const collapsedPreview = renderedTexts().find((value) => value.startsWith('A long brief.'));
+    expect(collapsedPreview).toMatch(/…$/);
+    expect(collapsedPreview!.length).toBeLessThan(text.length);
     expect(renderedTexts()).not.toContain(JSON.stringify(input));
 
     await press('desktopDispatch.approval.showDetails');
-    expect(renderedTexts()).toContain(JSON.stringify(input));
+    const expandedPreview = renderedTexts().find((value) => value.startsWith('A long brief.'));
+    expect(expandedPreview!.length).toBeGreaterThan(collapsedPreview!.length);
+    expect(renderedTexts()).not.toContain(JSON.stringify(input));
     await press('desktopDispatch.approval.confirm');
     expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved: true });
   });
 
-  test('localizes the default workspace in a desktop dispatch approval', () => {
+  test('localizes the default workspace and hides fallback IDs and character count on ordinary desktop dispatches', () => {
     const text = 'Summarize findings';
     const input = {
       connectionId: 'desktop-1',
       connectionName: 'Studio Desktop',
-      agentId: 'agent-1',
-      agentName: 'Research',
+      agentId: 'agent-uuid-1',
+      agentName: 'agent-uuid-1',
       workspace: { kind: 'system' },
       workspaceName: 'System default',
       title: 'Summarize the report',
@@ -309,6 +311,10 @@ describe('ToolApprovalSheet', () => {
 
     expect(renderedTexts()).toContain('desktopDispatch.workspace.systemDefault');
     expect(renderedTexts()).not.toContain(input.workspaceName);
+    expect(renderedTexts()).not.toContain('agent-uuid-1');
+    expect(
+      renderedTexts().some((value) => value.startsWith('desktopDispatch.approval.characterCount')),
+    ).toBe(false);
   });
 
   test('explains skill installation and lets cancellation deny that exact call', async () => {

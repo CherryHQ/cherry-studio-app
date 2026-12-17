@@ -45,6 +45,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain(
       'Report a separate remote interaction approval only when the readback reports a pending interaction via `pendingApprovalTitle`',
     );
+    expect(prompt).toContain(
+      'never print internal IDs such as `connectionId`, `agentId`, `workspaceId`, `sessionId`, `draftId`, or `operationId`',
+    );
     expect(
       buildAgentSystemPrompt({
         ...context,

@@ -166,6 +166,29 @@ describe('buildDesktopTaskPipViewModel', () => {
         input: { connection_id: 'pc', title: 'Dispatch task' },
         output: { status: 'error', error: 'INVALID_INPUT' },
       }),
-    ).toMatchObject({ state: 'failed', title: 'Dispatch task', canOpenModal: false });
+    ).toMatchObject({
+      state: 'failed',
+      title: 'Dispatch task',
+      errorCode: 'INVALID_INPUT',
+      canOpenModal: false,
+    });
+  });
+
+  test('suppresses raw fallback identifiers when display names match their IDs', () => {
+    const view = buildDesktopTaskPipViewModel({
+      output: {
+        ...output,
+        connectionId: 'conn-uuid-123',
+        connectionName: 'conn-uuid-123',
+        agentId: 'agent-uuid-456',
+        agentName: 'agent-uuid-456',
+        workspace: { kind: 'registered', id: 'ws-uuid-789' },
+        workspaceName: 'ws-uuid-789',
+      },
+    });
+    expect(view.connectionName).toBeUndefined();
+    expect(view.agentName).toBeUndefined();
+    expect(view.workspaceName).toBeUndefined();
+    expect(view.promptPreview).toBe(output.promptPreview);
   });
 });

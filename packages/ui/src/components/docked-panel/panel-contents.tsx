@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { cn } from '../../utils';
 import { pressSurface } from '../../utils/press-surface';
 import { BackgroundPressExclusion } from '../background-press';
+import { ActivityDot } from '../progress/activity-dot';
 import { ShimmerText } from '../shimmer-text';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
@@ -62,7 +63,7 @@ export function PanelTask({
 }: {
   title: string;
   status: string;
-  state: 'running' | 'completed' | 'active' | 'inactive';
+  state: 'running' | 'attention' | 'completed' | 'active' | 'inactive';
   onPress?: () => void;
 }) {
   return (
@@ -76,7 +77,7 @@ export function PanelTask({
       disabled={!onPress}
       onPress={onPress}
     >
-      <Glyph icon={MonitorIcon} tone="muted" fixed />
+      <Glyph icon={MonitorIcon} tone={state === 'attention' ? 'warning' : 'muted'} fixed />
       <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
         {title}
       </Typography.Compact>
@@ -84,6 +85,13 @@ export function PanelTask({
         <ShimmerText className="max-w-[50%] font-medium text-xs" numberOfLines={1}>
           {status}
         </ShimmerText>
+      ) : state === 'attention' ? (
+        <View className="max-w-[50%] flex-row items-center gap-1.5 rounded-full border border-warning-border bg-warning-subtle px-2 py-0.5">
+          <ActivityDot active tone="warning" />
+          <Typography.Caption emphasis="medium" numberOfLines={1} tone="warningContrast">
+            {status}
+          </Typography.Caption>
+        </View>
       ) : state === 'completed' ? (
         <Glyph icon={CheckIcon} size="caption" tone="muted" />
       ) : (

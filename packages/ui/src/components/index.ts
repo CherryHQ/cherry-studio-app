@@ -577,6 +577,7 @@ export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
 export { TaskCard } from './message-part/components/task-card';
 export type { TaskCardProps } from './message-part/components/task-card';
+export type { TaskPillProps } from './message-part/components/task-strip';
 export { DocumentReader } from './document-reader/document-reader';
 export type { DocumentReaderProps } from './document-reader/document-reader';
 export { ComposerNotice } from './composer/components/composer-notice';

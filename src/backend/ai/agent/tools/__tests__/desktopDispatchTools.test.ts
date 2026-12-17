@@ -423,7 +423,7 @@ it('shows synchronous approval details based on discovery and turn file facts', 
     textCharLength: 16,
     attachments: [{ fileEntryId: FILE_IDS[0], name: 'notes-1.txt', mediaType: 'text/plain' }],
   });
-  expect(dispatch.inputPreview).toEqual({ textField: 'title', nameField: 'connection_id' });
+  expect(dispatch.inputPreview).toEqual({ textField: 'title' });
   expect(dispatch).toMatchObject({
     approval: 'ask',
     autoApprovalEligible: false,
@@ -469,8 +469,47 @@ it('spills the complete oversized UTF-16 brief after negotiating attachments', a
       kind: 'created',
     },
   ]);
-  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', TARGET);
+  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    workspaceName: 'Repository',
+  });
   expect(test.source.dispose).toHaveBeenCalledTimes(1);
+});
+
+it('seeds readable names from saved lastTarget and resolves missing names before persisting receipts', async () => {
+  const test = fixture();
+  test.get.mockResolvedValueOnce({
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    workspaceName: 'Repository',
+  });
+  await test.run('list_devices');
+  const approval = test.tool('dispatch_task').approvalInput!({
+    ...INPUT,
+    workspace: TARGET.workspace,
+  });
+  expect(DesktopDispatchApprovalInputSchema.parse(approval)).toMatchObject({
+    connectionName: 'Work desktop',
+    agentName: 'Desktop Agent',
+    workspaceName: 'Repository',
+  });
+
+  const fresh = fixture();
+  const receipt = DesktopDispatchResultSchema.parse(
+    (await fresh.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace })).value,
+  );
+  expect(receipt).toMatchObject({
+    status: 'dispatched',
+    connectionName: 'Work desktop',
+    agentName: 'Desktop Agent',
+    workspaceName: 'Repository',
+  });
+  expect(fresh.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    workspaceName: 'Repository',
+  });
 });
 
 it.each(['unsupported', 'full'])(
@@ -532,7 +571,11 @@ it('persists pending targets on a best effort basis and accepts eight attachment
   });
   expect(receipt.attachments).toHaveLength(8);
   expect(test.source.start.mock.calls[0][0].text).toBe(text);
-  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', TARGET);
+  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    agentName: 'Desktop Agent',
+    workspaceName: 'Repository',
+  });
   expect(test.createTextArtifact).not.toHaveBeenCalled();
 });
 

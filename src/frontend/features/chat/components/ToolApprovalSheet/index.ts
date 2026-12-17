@@ -1,4 +1,5 @@
 export {
+  DesktopDispatchApproval,
   type PendingToolApproval,
   ToolApprovalContent,
   type ToolApprovalRespondInput,

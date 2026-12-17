@@ -319,6 +319,8 @@ jest.mock('@/frontend/hooks/file', () =>
 
 jest.mock('../components/FileWorkspaceSheet', () => ({ FileWorkspaceSheet: () => null }));
 
+jest.mock('../components/DesktopTaskQuickBar', () => ({ DesktopTaskQuickBar: () => null }));
+
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));
 
 jest.mock('../components/ChatInput', () => ({

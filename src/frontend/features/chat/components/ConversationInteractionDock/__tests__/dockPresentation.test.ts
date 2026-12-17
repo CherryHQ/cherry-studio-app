@@ -183,6 +183,24 @@ describe('dockPresentation', () => {
     });
 
     expect(
+      summarizeToolApproval(
+        {
+          ...dispatchApproval,
+          input: {
+            ...(dispatchApproval.input as Record<string, unknown>),
+            agentId: 'agent-uuid-999',
+            agentName: 'agent-uuid-999',
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      hasDetails: true,
+      kind: 'summary',
+      text: 'Mac Studio · Run CI check',
+    });
+
+    expect(
       summarizeToolApproval({ approvalId: 'a3', displayName: 'Tool', input: {} }, identityT),
     ).toBeUndefined();
   });

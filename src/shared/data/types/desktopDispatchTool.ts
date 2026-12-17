@@ -54,10 +54,12 @@ export type DesktopDispatchResult = z.infer<typeof DesktopDispatchResultSchema>;
 export const DesktopDispatchLastTargetSchema = z.object({
   connectionId: z.string().min(1),
   agentId: z.string().min(1),
+  agentName: z.string().min(1).optional(),
   workspace: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('registered'), id: z.string().min(1) }),
     z.object({ kind: z.literal('system') }),
   ]),
+  workspaceName: z.string().min(1).optional(),
 });
 export type DesktopDispatchLastTarget = z.infer<typeof DesktopDispatchLastTargetSchema>;
 

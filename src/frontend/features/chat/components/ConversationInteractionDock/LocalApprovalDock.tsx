@@ -4,8 +4,13 @@ import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopDispatchTool';
 
-import type { PendingToolApproval, ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import {
+  DesktopDispatchApproval,
+  type PendingToolApproval,
+  type ToolApprovalRespondInput,
+} from '../ToolApprovalSheet';
 import { summarizeToolApproval } from './dockPresentation';
 import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
@@ -84,7 +89,10 @@ export function LocalApprovalDock({
           ? t('desktopDispatch.approval.confirm')
           : t('chat.tool.approval.continue');
   const denyLabel = t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny');
-  const preview = summarizeToolApproval(currentApproval, t);
+  const desktopDispatch = isDesktopDispatch
+    ? DesktopDispatchApprovalInputSchema.safeParse(currentApproval.input).data
+    : undefined;
+  const preview = desktopDispatch ? undefined : summarizeToolApproval(currentApproval, t);
 
   const submit = async (approved: boolean) => {
     const { approvalId } = currentApproval;
@@ -103,7 +111,9 @@ export function LocalApprovalDock({
     }
   };
 
-  const hasBody = Boolean(consentText || preview || isLoading || isError || children);
+  const hasBody = Boolean(
+    consentText || desktopDispatch || preview || isLoading || isError || children,
+  );
 
   return (
     <InteractionCard
@@ -146,6 +156,13 @@ export function LocalApprovalDock({
         <InteractionCard.Body layout="static">
           {consentText ? (
             <Typography.Description selectable>{consentText}</Typography.Description>
+          ) : null}
+          {desktopDispatch ? (
+            <DesktopDispatchApproval
+              key={currentApproval.approvalId}
+              input={desktopDispatch}
+              scrollable
+            />
           ) : null}
           {preview ? (
             <DockPreviewStrip

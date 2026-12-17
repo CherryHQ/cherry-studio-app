@@ -44,6 +44,7 @@ export type DockedPanelProps = {
   handleLabel: string;
   handleHint: string;
   active: boolean;
+  attention?: boolean;
   initialDock?: PanelDock | null;
   onDockChange: (dock: PanelDock) => void;
   idPrefix?: string;
@@ -65,6 +66,7 @@ function Frame({
   handleHint,
   handleLabel,
   active,
+  attention = false,
   initialDock: storedDock,
   onDockChange,
   idPrefix = 'docked-panel',
@@ -101,7 +103,7 @@ function Frame({
   const panOffsetY = useSharedValue(0);
   const dragStart = useSharedValue({ x: 0, y: 0 });
   const breath = useBreathingOpacity({
-    active: active && !isOpen,
+    active: (active || attention) && !isOpen,
   });
   const { width, height } = viewport;
   const maxX = Math.max(0, width - HANDLE_WIDTH);
@@ -302,7 +304,10 @@ function Frame({
                 testID={`${idPrefix}-handle`}
               >
                 <Animated.View
-                  className="absolute left-[5px] h-10 rounded-full bg-foreground"
+                  className={cn(
+                    'absolute left-[5px] h-10 rounded-full',
+                    attention ? 'bg-warning' : 'bg-foreground',
+                  )}
                   style={[{ width: BAR_WIDTH }, barStyle]}
                 />
                 <Animated.View style={capsuleStyle}>
@@ -310,10 +315,16 @@ function Frame({
                     interactive
                     shape="pill"
                     tone="chrome"
-                    className="border border-border-subtle bg-popover shadow-sm"
+                    className={cn(
+                      'border bg-popover shadow-sm',
+                      attention ? 'border-warning-border' : 'border-border-subtle',
+                    )}
                   >
                     <View className="h-11 w-9 items-center justify-center">
-                      <Glyph icon={BoxIcon} />
+                      <Glyph icon={BoxIcon} tone={attention ? 'warning' : undefined} />
+                      {attention ? (
+                        <View className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warning" />
+                      ) : null}
                     </View>
                   </Surface>
                 </Animated.View>

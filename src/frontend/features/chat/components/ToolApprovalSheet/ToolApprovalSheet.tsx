@@ -1,12 +1,6 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import {
-  BottomSheet,
-  Button,
-  Section,
-  Typography,
-  InteractionCard,
-} from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Typography, InteractionCard } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,9 +14,11 @@ import {
   DesktopDispatchApprovalInputSchema,
 } from '@/shared/data/types/desktopDispatchTool';
 import { CreateSkillInputSchema } from '@/shared/data/types/skill';
+import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
 const ignoreClose = () => undefined;
 const DESKTOP_BRIEF_PREVIEW_LENGTH = 800;
+const DESKTOP_BRIEF_DOCK_PREVIEW_LENGTH = 260;
 
 export type PendingToolApproval = {
   approvalId: string;
@@ -145,17 +141,7 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   const { t } = useTranslation();
   if (approval.toolName === 'desktop_dispatch_task') {
     const dispatch = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
-    if (dispatch.success)
-      return (
-        <>
-          <DesktopDispatchApproval input={dispatch.data} />
-          <ToolApprovalArguments
-            value={approval.input}
-            showLabel={t('desktopDispatch.approval.showDetails')}
-            hideLabel={t('desktopDispatch.approval.hideDetails')}
-          />
-        </>
-      );
+    if (dispatch.success) return <DesktopDispatchApproval input={dispatch.data} />;
   }
   if (approval.toolName === 'create_skill') {
     const skill = CreateSkillInputSchema.safeParse(approval.input);
@@ -194,69 +180,115 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   return <MessageDetailValue title={t('chat.tool.arguments')} value={approval.input} />;
 }
 
-function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInput }) {
+export function DesktopDispatchApproval({
+  input,
+  scrollable = false,
+}: {
+  input: DesktopDispatchApprovalInput;
+  scrollable?: boolean;
+}) {
   const { t } = useTranslation();
-  const { connectionName, agentName, workspaceName, title, text, textCharLength, attachments } =
-    input;
+  const [expandedBrief, setExpandedBrief] = useState(false);
+  const {
+    connectionId,
+    connectionName,
+    agentId,
+    agentName,
+    workspaceName,
+    title,
+    text,
+    textCharLength,
+    attachments,
+  } = input;
+  const resolvedConnection =
+    readableDesktopTargetName(connectionName, connectionId) ?? t('desktopDispatch.pip.desktop');
+  const resolvedAgent = readableDesktopTargetName(agentName, agentId);
   const resolvedWorkspace =
     input.workspace.kind === 'system'
       ? t('desktopDispatch.workspace.systemDefault')
-      : workspaceName;
+      : readableDesktopTargetName(workspaceName, input.workspace.id);
   const targetSummary = [
-    `${t('desktopDispatch.approval.desktop')}: ${connectionName}`,
-    `${t('desktopDispatch.approval.agent')}: ${agentName}`,
-    `${t('desktopDispatch.approval.workspace')}: ${resolvedWorkspace}`,
-  ].join(', ');
-  const preview =
-    text.length > DESKTOP_BRIEF_PREVIEW_LENGTH
-      ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH)}…`
-      : text;
+    `${t('desktopDispatch.approval.desktop')}: ${resolvedConnection}`,
+    resolvedAgent ? `${t('desktopDispatch.approval.agent')}: ${resolvedAgent}` : undefined,
+    resolvedWorkspace
+      ? `${t('desktopDispatch.approval.workspace')}: ${resolvedWorkspace}`
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const previewLimit = scrollable
+    ? DESKTOP_BRIEF_DOCK_PREVIEW_LENGTH
+    : DESKTOP_BRIEF_PREVIEW_LENGTH;
+  const isTruncated = text.length > previewLimit;
+  const shownText =
+    isTruncated && !expandedBrief
+      ? `${text.slice(0, previewLimit)}…`
+      : text.length > DESKTOP_BRIEF_PREVIEW_LENGTH * 4
+        ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH * 4)}…`
+        : text;
+  const isOverflowing = textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH;
 
   return (
-    <>
-      <Section>
+    <InteractionCard.Review
+      header={
         <InteractionCard.Path
           accessibilityLabel={targetSummary}
-          source={connectionName}
-          target={agentName}
           detail={resolvedWorkspace}
+          source={resolvedConnection}
+          target={resolvedAgent}
         />
-      </Section>
-      <Section>
-        <InteractionCard.Summary
-          title={title}
-          count={t('desktopDispatch.approval.characterCount', { count: textCharLength })}
-        >
-          <MarkdownText markdown={preview} />
-          {textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH ? (
-            <Typography.Caption>
-              {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
-            </Typography.Caption>
-          ) : null}
-          {attachments.length ? (
-            <Inline
-              accessibilityLabel={t('desktopDispatch.approval.attachments')}
-              align="stretch"
-              gap="compact"
-              wrap
+      }
+      scrollable={scrollable}
+    >
+      <InteractionCard.Summary
+        count={
+          isOverflowing
+            ? t('desktopDispatch.approval.characterCount', { count: textCharLength })
+            : undefined
+        }
+        title={title}
+      >
+        {shownText ? <MarkdownText markdown={shownText} /> : null}
+        {isTruncated ? (
+          <Inline align="start">
+            <Button
+              accessibilityState={{ expanded: expandedBrief }}
+              onPress={() => setExpandedBrief((current) => !current)}
+              size="inline"
+              variant="ghost"
             >
-              {attachments.map((file) => {
-                const Icon = file.mediaType.toLowerCase().startsWith('image/')
-                  ? ImageIcon
-                  : FileTextIcon;
-                return (
-                  <InteractionCard.Attachment
-                    key={file.fileEntryId}
-                    icon={Icon}
-                    label={file.name}
-                  />
-                );
-              })}
-            </Inline>
-          ) : null}
-        </InteractionCard.Summary>
-      </Section>
-    </>
+              <Button.Label>
+                {expandedBrief
+                  ? t('desktopDispatch.approval.hideDetails')
+                  : t('desktopDispatch.approval.showDetails')}
+              </Button.Label>
+            </Button>
+          </Inline>
+        ) : null}
+        {isOverflowing ? (
+          <Typography.Caption>
+            {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
+          </Typography.Caption>
+        ) : null}
+        {attachments.length ? (
+          <Inline
+            accessibilityLabel={t('desktopDispatch.approval.attachments')}
+            align="stretch"
+            gap="compact"
+            wrap
+          >
+            {attachments.map((file) => {
+              const Icon = file.mediaType.toLowerCase().startsWith('image/')
+                ? ImageIcon
+                : FileTextIcon;
+              return (
+                <InteractionCard.Attachment key={file.fileEntryId} icon={Icon} label={file.name} />
+              );
+            })}
+          </Inline>
+        ) : null}
+      </InteractionCard.Summary>
+    </InteractionCard.Review>
   );
 }
 

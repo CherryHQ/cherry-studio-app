@@ -1,10 +1,36 @@
-import { type PropsWithChildren, useState } from 'react';
-import { Text, View } from 'react-native';
+import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
+import { type PropsWithChildren, type ReactNode, useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { Button } from '../button';
 import { Typography } from '../typography';
 import { Glyph, type GlyphProps } from '../typography/glyph';
+
+export function Review({
+  children,
+  header,
+  scrollable = false,
+}: PropsWithChildren<{ header?: ReactNode; scrollable?: boolean }>) {
+  return (
+    <View className="min-h-0 shrink overflow-hidden rounded-2xl border-continuous border border-border bg-card">
+      {header ? <View className="border-b border-border-subtle">{header}</View> : null}
+      {scrollable ? (
+        <ScrollView
+          className="max-h-56 shrink"
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        children
+      )}
+    </View>
+  );
+}
 
 export function Path({
   accessibilityLabel,
@@ -14,32 +40,40 @@ export function Path({
 }: {
   accessibilityLabel: string;
   source: string;
-  target: string;
-  detail: string;
+  target?: string;
+  detail?: string;
 }) {
   return (
     <View
       accessibilityLabel={accessibilityLabel}
       accessible
-      className="flex-row items-center gap-2 px-4 py-3"
+      className="flex-row items-center gap-2 px-3.5 py-2.5"
     >
-      <View className="size-1.5 shrink-0 rounded-full bg-primary" />
+      <Glyph icon={MonitorIcon} size="caption" tone="muted" fixed />
       <Inline gap="snug" size="remaining">
         <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
           {source}
         </Typography.Compact>
-        <Typography.Compact fit="fixed" tone="subtle">
-          ›
-        </Typography.Compact>
-        <Typography.Compact fit="shrink" numberOfLines={1}>
-          {target}
-        </Typography.Compact>
-        <Typography.Compact fit="fixed" tone="subtle">
-          ·
-        </Typography.Compact>
-        <Typography.Description fit="compress" numberOfLines={1}>
-          {detail}
-        </Typography.Description>
+        {target ? (
+          <>
+            <Typography.Compact fit="fixed" tone="subtle">
+              ›
+            </Typography.Compact>
+            <Typography.Compact fit="shrink" numberOfLines={1}>
+              {target}
+            </Typography.Compact>
+          </>
+        ) : null}
+        {detail ? (
+          <>
+            <Typography.Compact fit="fixed" tone="subtle">
+              ·
+            </Typography.Compact>
+            <Typography.Description fit="compress" numberOfLines={1}>
+              {detail}
+            </Typography.Description>
+          </>
+        ) : null}
       </Inline>
     </View>
   );
@@ -49,14 +83,18 @@ export function Summary({
   title,
   count,
   children,
-}: PropsWithChildren<{ title: string; count: string }>) {
+}: PropsWithChildren<{ title: string; count?: string }>) {
   return (
-    <View className="gap-3 p-4">
+    <View className="gap-2.5 px-3.5 py-3">
       <Inline align="start" gap="item" justify="between">
         <Typography.Body emphasis="strong" fit="remaining" selectable>
           {title}
         </Typography.Body>
-        <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">{count}</Text>
+        {count ? (
+          <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">
+            {count}
+          </Text>
+        ) : null}
       </Inline>
       {children}
     </View>

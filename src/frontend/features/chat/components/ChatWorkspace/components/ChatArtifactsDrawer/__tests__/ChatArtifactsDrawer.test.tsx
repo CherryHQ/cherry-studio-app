@@ -134,6 +134,7 @@ jest.mock('@test/cherry-ui/use-breathing-opacity', () =>
   jest.requireMock('@cherrystudio/ui/motion'),
 );
 jest.mock('@cherrystudio/ui/motion', () => ({
+  ambientMotion: { pulseDuration: 1800 },
   duration: { base: 250, fast: 200 },
   easing: { inOut: 'inOut', settle: 'settle' },
   spring: { settle: {} },
@@ -147,6 +148,7 @@ jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useAmbientMotion: (active = true) => active && !mockReducedMotion,
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-reanimated', () => {
@@ -461,6 +463,41 @@ describe('ChatArtifactsDrawer', () => {
     });
     expect(identified('chat-artifacts-popover')).toHaveLength(0);
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+  });
+
+  test('highlights awaiting-approval tasks in the handle and drawer rows', () => {
+    mockPreview = {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'awaiting-approval',
+      pendingInteraction: { id: 'approval-1', title: 'Run tests', kind: 'decision' },
+      sessionTitle: 'Needs review',
+    };
+    render(remoteResources);
+    expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+    const handle = identified('chat-artifacts-handle')[0];
+    expect(
+      handle.findAll(
+        (node) =>
+          typeof node.props.className === 'string' && node.props.className.includes('bg-warning'),
+      ).length,
+    ).toBeGreaterThan(0);
+
+    act(() => mockTap!(null, true));
+    const approvalRow = renderer!.root.findAll(
+      (node) =>
+        typeof node.props.onPress === 'function' &&
+        node.props.accessibilityLabel ===
+          'Needs review, desktopDispatch.pip.status.awaiting-approval',
+    )[0];
+    expect(approvalRow).toBeDefined();
+    expect(
+      approvalRow.findAll(
+        (node) =>
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('bg-warning-subtle'),
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   test('keeps remote subscriptions stable across unchanged streaming re-renders and re-subscribes when targets change', () => {

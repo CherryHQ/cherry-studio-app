@@ -156,11 +156,30 @@ export const Tasks: Story = {
             title="Review"
             state="attention"
             notice="Approve a workspace"
+            actionLabel="Review"
+            summary="Check layout changes and run verification."
+            attachments="1 attachment"
             status="Waiting"
-            metadata="Desktop"
+            metadata="Desktop · Builder · cherry-studio-app"
             action={{ onPress: onSourcePress, accessibilityLabel: 'Review workspace' }}
           />
           <TaskCard title="Review" state="completed" status="Complete" metadata="Desktop" />
+          <TaskCard.Strip accessibilityLabel="Desktop tasks">
+            <TaskCard.Pill
+              title="Deploy"
+              status="Waiting"
+              state="attention"
+              accessibilityLabel="Review deploy"
+              onPress={onSourcePress}
+            />
+            <TaskCard.Pill
+              title="Audit"
+              status="Running"
+              state="running"
+              accessibilityLabel="Open audit"
+              onPress={onSourcePress}
+            />
+          </TaskCard.Strip>
           <TaskCard.Operation>read_notes</TaskCard.Operation>
           <TaskCard.Progress title="Read notes" status="Unavailable" failed />
         </MessagePart>

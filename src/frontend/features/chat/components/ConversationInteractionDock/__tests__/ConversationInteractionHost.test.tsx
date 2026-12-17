@@ -1463,3 +1463,41 @@ it('submits a mixed local control batch through the existing question response',
     },
   });
 });
+
+it('renders desktop dispatch approval directly in LocalApprovalDock without raw IDs or collapsed preview strip', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connectionId: 'conn-uuid-1',
+      connectionName: 'Mac Studio',
+      agentId: 'agent-uuid-1',
+      agentName: 'agent-uuid-1',
+      workspace: { kind: 'registered', id: 'ws-uuid-1' },
+      workspaceName: 'cherry-studio-app',
+      title: 'Fix task card style',
+      text: 'Update the desktop dispatch card and quick bar.',
+      textCharLength: 46,
+      attachments: [],
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
+  expect(renderer.root.findByProps({ children: 'Mac Studio' })).toBeDefined();
+  expect(renderer.root.findByProps({ children: 'cherry-studio-app' })).toBeDefined();
+  expect(renderer.root.findByProps({ children: 'Fix task card style' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ children: 'agent-uuid-1' })).toHaveLength(0);
+});
