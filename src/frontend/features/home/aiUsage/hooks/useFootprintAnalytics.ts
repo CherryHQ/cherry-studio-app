@@ -25,9 +25,9 @@ export type FootprintCrossFilterScope = Extract<
   AiUsageRecordStatsGroupIdentity,
   { groupBy: FootprintBreakdownDimension }
 >;
-export type FootprintCrossFilterScopes = Partial<
-  Record<FootprintBreakdownDimension, FootprintCrossFilterScope>
->;
+export type FootprintCrossFilterScopes = {
+  [K in FootprintBreakdownDimension]?: Extract<AiUsageRecordStatsGroupIdentity, { groupBy: K }>;
+};
 
 export function useFootprintAnalytics({
   yearWindow,
@@ -125,22 +125,31 @@ export function useFootprintAnalytics({
     ) {
       return;
     }
-    const dimension = bucket.groupBy;
     const next: FootprintCrossFilterScopes = { ...scopes };
-    const existing = scopes[dimension];
-    delete next[dimension];
-    if (!existing || usageGroupKey(existing) !== usageGroupKey(bucket)) {
-      if (
-        dimension === 'model' &&
-        next.provider &&
-        next.provider.providerId !== bucket.providerId
-      ) {
-        delete next.provider;
+    if (bucket.groupBy === 'model') {
+      const existing = scopes.model;
+      delete next.model;
+      if (!existing || usageGroupKey(existing) !== usageGroupKey(bucket)) {
+        if (next.provider && next.provider.providerId !== bucket.providerId) {
+          delete next.provider;
+        }
+        next.model = bucket;
       }
-      if (dimension === 'provider' && next.model && next.model.providerId !== bucket.providerId) {
-        delete next.model;
+    } else if (bucket.groupBy === 'provider') {
+      const existing = scopes.provider;
+      delete next.provider;
+      if (!existing || usageGroupKey(existing) !== usageGroupKey(bucket)) {
+        if (next.model && next.model.providerId !== bucket.providerId) {
+          delete next.model;
+        }
+        next.provider = bucket;
       }
-      next[dimension] = bucket;
+    } else {
+      const existing = scopes.source;
+      delete next.source;
+      if (!existing || usageGroupKey(existing) !== usageGroupKey(bucket)) {
+        next.source = bucket;
+      }
     }
     setScopes(next);
     setSelectedTrendIndex(undefined);

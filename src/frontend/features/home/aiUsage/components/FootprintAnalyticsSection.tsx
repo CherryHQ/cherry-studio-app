@@ -230,12 +230,13 @@ export function FootprintAnalyticsSection({
   const selectedTrendPoint =
     selectedTrendIndex !== undefined ? trendPoints[selectedTrendIndex] : undefined;
 
-  const formatMetricDisplay = (value: number | null) => {
+  const formatMetricDisplay = (
+    value: number | null,
+    currency: Currency | undefined = primaryCurrency,
+  ) => {
     if (value === null) return '—';
     if (metric === 'cost') {
-      return primaryCurrency
-        ? formatUsageCost(value, primaryCurrency, locale, 'narrowSymbol')
-        : '—';
+      return currency ? formatUsageCost(value, currency, locale, 'narrowSymbol') : '—';
     }
     return metric === 'tokens' ? formatCompactNumber(value) : formatUsageNumber(value, locale);
   };
@@ -300,7 +301,7 @@ export function FootprintAnalyticsSection({
     const rawValue = usageKnownMetricValue(bucket, metric);
     const ratio =
       breakdownTotal > 0 && rawValue !== null ? Math.min(1, rawValue / breakdownTotal) : 0;
-    const value = formatMetricDisplay(rawValue);
+    const value = formatMetricDisplay(rawValue, bucket.costCurrency ?? primaryCurrency);
     const shareLabel = rawValue === null ? '—' : percentFormatter.format(ratio);
     const selected = activeScopeKey === key;
     return {
@@ -330,6 +331,10 @@ export function FootprintAnalyticsSection({
     : selectedHeatmapCell
       ? selectedHeatmapCell.count
       : requestCount;
+
+  const startLabel = periodDateFormatter.format(rangeStart);
+  const endLabel = periodDateFormatter.format(range.to);
+  const periodRangeLabel = startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`;
 
   const openDayRecords = (dateKey: string) => {
     const dayRange = customUsageRange(dateKey, dateKey);
@@ -378,7 +383,7 @@ export function FootprintAnalyticsSection({
             variant="segmented"
           />
         }
-        periodRangeLabel={`${periodDateFormatter.format(rangeStart)} – ${periodDateFormatter.format(range.to)}`}
+        periodRangeLabel={periodRangeLabel}
         periodShift={
           spanDays > 0
             ? {
