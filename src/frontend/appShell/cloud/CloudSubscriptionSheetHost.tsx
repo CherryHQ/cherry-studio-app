@@ -60,7 +60,11 @@ import {
   refreshCloudBillingAccount,
   storeBillingErrorKey,
 } from './billingCheckoutAdapter';
-import { formatStoreBillingPeriod, formatSubscriptionPrice } from './cloudQuotaFormatting';
+import {
+  formatIntroOfferPrice,
+  formatStoreBillingPeriod,
+  formatSubscriptionPrice,
+} from './cloudQuotaFormatting';
 import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 import { publishSubscriptionPage } from './CloudSubscriptionRoute';
 import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
@@ -1130,7 +1134,27 @@ function CloudSubscriptionSheetContent({
       };
     }
 
-    const planUnavailable = primarySurface === 'web' && plan?.purchase_available === false;
+    const isAndroidCnAlipayCheckout =
+      Platform.OS === 'android' &&
+      supportsAlipay &&
+      !storeChannel &&
+      resolution.region === 'cn' &&
+      (primaryMethod === 'alipay_app' || primaryMethod === 'alipay_web');
+    const hasPendingPurchase = Boolean(
+      isAndroidCnAlipayCheckout && !cloudState.accountIssue && plan?.pending_purchase_id,
+    );
+    const planUnavailable =
+      primarySurface === 'web' && plan?.purchase_available === false && !hasPendingPurchase;
+    const introOffer =
+      isAndroidCnAlipayCheckout &&
+      !cloudState.accountIssue &&
+      !hasPendingPurchase &&
+      plan?.purchase_available !== false
+        ? plan?.intro_offer
+        : undefined;
+    const formattedIntroOffer = introOffer
+      ? formatIntroOfferPrice(introOffer, i18n.resolvedLanguage ?? i18n.language, t)
+      : undefined;
     const isStorePurchase = Boolean(storeChannel && primaryMethod === storeChannel);
     const storeProductQueryFailed =
       isStorePurchase && !storeProduct && storeProducts?.status === 'error';
@@ -1167,6 +1191,7 @@ function CloudSubscriptionSheetContent({
     const secondaryWebPlanId =
       supportsAlipay &&
       !isBillingLoading &&
+      !hasPendingPurchase &&
       primarySurface === 'native' &&
       hasSecondaryWebCheckoutMethod &&
       !cloudState.accountIssue &&
@@ -1175,15 +1200,34 @@ function CloudSubscriptionSheetContent({
       plan.purchase_available !== false
         ? plan.id
         : undefined;
+    const canResumePendingOrder = hasPendingPurchase && !isPrimaryDisabled;
+    const primaryCtaLabel = canRetryStoreProducts
+      ? t('common.retry')
+      : canResumePendingOrder
+        ? t('cloud.alipay.resumeOrder')
+        : !isBillingLoading && formattedIntroOffer
+          ? formattedIntroOffer.primaryCtaLabel
+          : undefined;
+    const legalFootnote = storeChannel
+      ? t('cloud.billing.managePlatformNote')
+      : canResumePendingOrder
+        ? primaryMethod === 'alipay_app'
+          ? t('cloud.alipay.resumeNotice')
+          : undefined
+        : !isBillingLoading && formattedIntroOffer
+          ? formattedIntroOffer.renewalFootnote
+          : undefined;
     return {
       ...sharedActions,
       ...(checkoutPanel && { checkoutPanel }),
       canRetryStoreProducts,
-      primaryCtaLabel: canRetryStoreProducts ? t('common.retry') : undefined,
+      canResumePendingOrder,
+      offerBadge: !isBillingLoading ? formattedIntroOffer?.badgeLabel : undefined,
+      primaryCtaLabel,
       isPrimaryDisabled: isPrimaryDisabled && !canRetryStoreProducts,
       isBillingLoading,
       unavailableNotice,
-      legalFootnote: storeChannel ? t('cloud.billing.managePlatformNote') : undefined,
+      legalFootnote,
       storeDescription: isStorePurchase ? storeProduct?.description : undefined,
       onRestore: supportsRestore
         ? () => {
