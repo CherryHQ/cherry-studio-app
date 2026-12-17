@@ -26,9 +26,13 @@ const TokenResponseSchema = z.object({
   user: PrivateUserSchema,
 });
 
-/** Servers before PKCE single sign-on omit `browserSso`; a malformed value reads as omitted. */
+/**
+ * Servers before PKCE single sign-on omit `browserSso`, and servers before required single sign-on
+ * omit `passwordLogin`; a malformed value reads as omitted.
+ */
 const ClientVersionSchema = z.object({
   browserSso: z.object({ protocol: z.string() }).nullish().catch(undefined),
+  passwordLogin: z.boolean().optional().catch(undefined),
 });
 
 const SSO_PATH = '/auth/casdoor';
@@ -43,7 +47,11 @@ const SSO_EXCHANGE_PATH = '/auth/sso/exchange';
 export type PrivateSsoProtocol = 'code' | 'token';
 
 /** How a deployment accepts sign-in, as its unauthenticated endpoints describe it. */
-export type PrivateSignInMethods = { sso: PrivateSsoProtocol | null };
+export type PrivateSignInMethods = {
+  sso: PrivateSsoProtocol | null;
+  /** False only when the server says members must use single sign-on. */
+  canUsePassword: boolean;
+};
 
 export type PrivateSsoExchange = {
   code: string;
@@ -104,6 +112,7 @@ export function createPrivateAccountApi(baseUrl: string) {
     /**
      * The single sign-on this deployment offers. `/client/version` names PKCE when the server has
      * it and null when it has none; a server that names neither is probed at `/auth/casdoor`.
+     * Password sign-in stays available unless `/client/version` sets `passwordLogin` to false.
      */
     readSignInMethods: async (): Promise<PrivateSignInMethods> => {
       const response = await probe.request<unknown>({
@@ -118,10 +127,13 @@ export function createPrivateAccountApi(baseUrl: string) {
         response.status >= 200 && response.status < 300
           ? ClientVersionSchema.safeParse(response.data)
           : undefined;
-      const browserSso = parsed?.success ? parsed.data.browserSso : undefined;
-      if (browserSso?.protocol === 'authorization-code-pkce') return { sso: 'code' };
-      if (browserSso === null) return { sso: null };
-      return { sso: (await offersTokenSso()) ? 'token' : null };
+      const version = parsed?.success ? parsed.data : undefined;
+      const canUsePassword = version?.passwordLogin !== false;
+      const browserSso = version?.browserSso;
+      if (browserSso?.protocol === 'authorization-code-pkce')
+        return { sso: 'code', canUsePassword };
+      if (browserSso === null) return { sso: null, canUsePassword };
+      return { sso: (await offersTokenSso()) ? 'token' : null, canUsePassword };
     },
     /** The server returns the access token to `redirectUri` in its `token` query parameter. */
     tokenSsoUrl: (redirectUri: string) =>

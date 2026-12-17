@@ -140,9 +140,11 @@ profile, only a community session counts as signed in.
   expired session. Onboarding consumes the shared account form and owns first-use continuation. Cloud sign-in opens the portal in the external
   browser, where the user picks the community account or an organization. Private sign-in first
   reaches the entered server address, then shows that server with its sign-in methods: single
-  sign-on first when the server offers it, then username and password. Changing the server returns
-  to address entry. An expired private session keeps its server and the server-returned username
-  when known. A missing username remains editable; display names and user IDs never become login
+  sign-on first when the server offers it, then username and password. A server whose
+  `GET /client/version` sets `passwordLogin` to false shows only single sign-on; a missing or
+  non-boolean value keeps username and password, and so does a build that cannot open single
+  sign-on. Changing the server returns to address entry. An expired private session keeps its
+  server and the server-returned username when known. A missing username remains editable; display names and user IDs never become login
   names.
 - **Private single sign-on:** the app reads `GET /client/version` when the server is reached and
   again when single sign-on starts; if the server no longer offers it then, sign-in stops with

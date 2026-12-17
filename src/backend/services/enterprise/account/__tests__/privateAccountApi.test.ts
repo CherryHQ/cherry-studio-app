@@ -60,7 +60,7 @@ describe('private account protocol', () => {
   ])('reads single sign-on from a version that %s', async (_case, data, expected) => {
     request.mockResolvedValue({ data, status: 200, headers: {} });
     const api = createPrivateAccountApi('https://private.example.com/api');
-    await expect(api.readSignInMethods()).resolves.toEqual({ sso: expected });
+    await expect(api.readSignInMethods()).resolves.toEqual({ sso: expected, canUsePassword: true });
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -71,6 +71,27 @@ describe('private account protocol', () => {
       }),
     );
   });
+
+  it.each([
+    ['false', false, false],
+    ['true', true, true],
+    ['a string', 'false', true],
+    ['missing', undefined, true],
+  ])(
+    'allows password sign-in unless passwordLogin is false (%s)',
+    async (_case, value, expected) => {
+      request.mockResolvedValue({
+        data: { ...pkce, passwordLogin: value },
+        status: 200,
+        headers: {},
+      });
+      const api = createPrivateAccountApi('https://private.example.com/api');
+      await expect(api.readSignInMethods()).resolves.toEqual({
+        sso: 'code',
+        canUsePassword: expected,
+      });
+    },
+  );
 
   const authorize = 'https://sso.example.com/login/oauth/authorize?client_id=app';
   it.each([
@@ -93,7 +114,10 @@ describe('private account protocol', () => {
       [404, undefined, null],
     ] as const) {
       probe(status, location);
-      await expect(api.readSignInMethods()).resolves.toEqual({ sso: expected });
+      await expect(api.readSignInMethods()).resolves.toEqual({
+        sso: expected,
+        canUsePassword: true,
+      });
       expect(request).toHaveBeenNthCalledWith(
         1,
         expect.objectContaining({ path: '/client/version', redirect: 'manual' }),

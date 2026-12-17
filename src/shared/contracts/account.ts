@@ -68,6 +68,8 @@ export type PrivateServer = Readonly<{
   /** Normalized address, as the following sign-in uses it. */
   address: string;
   sso: boolean;
+  /** False when the server accepts only single sign-on and this build can open it. */
+  canUsePassword: boolean;
 }>;
 
 /**
