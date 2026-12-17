@@ -529,10 +529,11 @@ export class AgentSessionChatClient {
         persistedMessage.status === liveMessage.status &&
         // Unedited user input is immutable within a turn (its live projection carries
         // the execution timestamp). Once edited in place, keep the live row until
-        // persisted history reflects the updated timestamp and edit history count.
+        // the persisted page catches up, even after the history length reaches its cap.
         ((liveMessage.role === 'user' && !liveMessage.editHistory?.length) ||
           (Date.parse(persistedMessage.updatedAt) >= Date.parse(liveMessage.updatedAt) &&
-            (persistedMessage.editHistory?.length ?? 0) >= (liveMessage.editHistory?.length ?? 0)))
+            (persistedMessage.editHistory?.at(-1)?.revision ?? -1) >=
+              (liveMessage.editHistory?.at(-1)?.revision ?? -1)))
       ) {
         // Late usage can advance a terminal row beyond the finalized event.
         entry.liveMessages.delete(messageId);

@@ -689,7 +689,7 @@ describe('AssistantMessageToolbar', () => {
     expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
   });
 
-  test('renders inline VersionStepper inside MessageActions when multiple assistant versions exist', async () => {
+  test('leaves multi-answer navigation to the answer group', () => {
     const branched: MessageListItem = {
       ...createMessage('success', 'Second answer'),
       id: 'assistant-2',
@@ -705,66 +705,7 @@ describe('AssistantMessageToolbar', () => {
     renderToolbar(branched, true, undefined, true);
 
     const toolbar = renderer!.root.findByProps({ testID: 'assistant-message-toolbar' });
-    const count = toolbar.findByProps({ testID: 'assistant-version-count' });
-    expect(count.props.children).toBe('2/3');
-
-    const previous = toolbar.findByProps({ testID: 'assistant-version-previous' });
-    const next = toolbar.findByProps({ testID: 'assistant-version-next' });
-    expect(previous.props.disabled).toBe(false);
-    expect(next.props.disabled).toBe(false);
-
-    await act(async () => {
-      previous.props.onPress();
-    });
-    expect(mockSelectBranch).toHaveBeenCalledWith({ messageId: 'assistant-1' });
-
-    await act(async () => {
-      next.props.onPress();
-    });
-    expect(mockSelectBranch).toHaveBeenCalledWith({ messageId: 'assistant-3' });
-  });
-
-  test('renders no VersionStepper when there is only one answer or selection is unavailable (Rest = Silent)', () => {
-    renderToolbar(createMessage('success', 'Single answer'), true, undefined, true);
-    expect(renderer!.root.findAllByProps({ testID: 'assistant-version-navigation' })).toHaveLength(
-      0,
-    );
-
-    renderToolbar(
-      {
-        ...createMessage('success', 'Single sibling'),
-        branch: {
-          key: 'answers:user-1',
-          siblings: [{ id: 'assistant-1', modelId: 'qwen::qwen3-max', status: 'success' }],
-        },
-      },
-      true,
-      undefined,
-      true,
-    );
-    expect(renderer!.root.findAllByProps({ testID: 'assistant-version-navigation' })).toHaveLength(
-      0,
-    );
-
-    // Remote / read-only transcripts expose no select action and keep the toolbar silent.
-    renderToolbar(
-      {
-        ...createMessage('success', 'Read-only branched'),
-        branch: {
-          key: 'answers:user-1',
-          siblings: [
-            { id: 'assistant-1', modelId: 'qwen::qwen3-max', status: 'success' },
-            { id: 'assistant-2', modelId: 'openai::gpt-5', status: 'success' },
-          ],
-        },
-      },
-      false,
-      undefined,
-      false,
-    );
-    expect(renderer!.root.findAllByProps({ testID: 'assistant-version-navigation' })).toHaveLength(
-      0,
-    );
+    expect(toolbar.findAllByProps({ testID: 'assistant-version-navigation' })).toHaveLength(0);
   });
 
   function menuItem(id: string) {

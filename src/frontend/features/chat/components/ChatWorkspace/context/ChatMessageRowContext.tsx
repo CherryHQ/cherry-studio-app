@@ -33,6 +33,7 @@ export type ChatMessageRowState = Readonly<
     canEditAnswer?: boolean;
     /** Sent questions the reader can branch and send again with edited text. */
     canEditQuestion?: boolean;
+    canRestoreQuestion?: boolean;
     isEditAnswerUnavailable?: boolean;
     isEditQuestionUnavailable?: boolean;
     showsTimestamp: boolean;
@@ -83,6 +84,7 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
     left.canAnswerWith === right.canAnswerWith &&
     left.canEditAnswer === right.canEditAnswer &&
     left.canEditQuestion === right.canEditQuestion &&
+    left.canRestoreQuestion === right.canRestoreQuestion &&
     left.isEditAnswerUnavailable === right.isEditAnswerUnavailable &&
     left.isEditQuestionUnavailable === right.isEditQuestionUnavailable &&
     left.editingContext === right.editingContext &&
@@ -137,6 +139,11 @@ function reconcileRows(
         : Boolean(actions.answerWith),
       canEditAnswer: Boolean(actions.editAnswer),
       canEditQuestion: questionEditModes.length > 0,
+      canRestoreQuestion: Boolean(
+        !actionPolicy?.isSessionEditUnavailable &&
+        saveQuestionEdit &&
+        (saveQuestionEdit.state === 'enabled' || saveQuestionEdit.reason === 'busy'),
+      ),
       isEditAnswerUnavailable: Boolean(
         editAnswer &&
         (actionPolicy?.isSessionEditUnavailable ||

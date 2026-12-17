@@ -7136,6 +7136,26 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('saveUserMessageEdit rejects delegated sessions before reading the target', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      jest.spyOn(state.store.subagents, 'parentId').mockResolvedValue(uuid());
+      const read = jest.spyOn(state.store, 'getMessage');
+      await expect(
+        state.host.saveUserMessageEdit({
+          sessionId: state.sessionId,
+          messageId: original.userMessageId,
+          text: 'Private edit',
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      expect(read).not.toHaveBeenCalledWith(state.sessionId, original.userMessageId);
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('saveUserMessageEdit edits a settled question in place without deleting replies, preserves siblings on event, and detaches obsolete copies', async () => {
     const state = fixture();
     const original = await state.reserve('completed', [
@@ -7187,7 +7207,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(updated).toMatchObject({
         id: original.userMessageId,
         parts: [{ id: 'question', type: 'text', text: 'Corrected question', state: 'done' }],
-        editHistory: [{ text: 'Original typo', editedAt: expect.any(Number) }],
+        editHistory: [{ revision: 0, text: 'Original typo', editedAt: expect.any(Number) }],
       });
       expect(updated.siblings?.map((sibling) => sibling.id)).toEqual([
         original.userMessageId,
@@ -7207,7 +7227,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           type: 'message.edited',
           message: expect.objectContaining({
             id: original.userMessageId,
-            editHistory: [{ text: 'Original typo', editedAt: expect.any(Number) }],
+            editHistory: [{ revision: 0, text: 'Original typo', editedAt: expect.any(Number) }],
             siblings: expect.arrayContaining([
               expect.objectContaining({ id: original.userMessageId }),
               expect.objectContaining({ id: siblingTurn.userMessage.id }),
@@ -7228,6 +7248,68 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(await state.store.getRuntimeRevision(state.sessionId)).toBe(revisionAfterEdit);
     } finally {
       observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('save-only preserves distinct quote revisions even when their visible text is identical', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed', [
+      { id: 'question', type: 'text', text: '“same…”', state: 'done' },
+    ]);
+    await state.host.initialize();
+    try {
+      await state.store.finalizeAssistantMessage({
+        assistantMessageId: original.assistantMessageId,
+        status: 'success',
+        parts: [],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: { startedAt: 1, completedAt: 2, spans: [] } },
+      });
+      const input = {
+        sessionId: state.sessionId,
+        messageId: original.userMessageId,
+        expectedText: '“same…”',
+        text: '“same…”',
+      };
+      const quoteFields = {
+        quotes: [
+          {
+            id: 'q',
+            sourceMessageId: original.assistantMessageId,
+            text: 'same prefix, full original text',
+            reference: { label: input.text, offset: 0 },
+          },
+        ],
+        quoteAuthor: { role: 'assistant' as const, name: 'Agent' },
+      };
+      await state.host.saveUserMessageEdit({ ...input, quoteFields });
+      const cleared = await state.host.saveUserMessageEdit({ ...input, quoteFields: {} });
+      expect(cleared.parts[0]).not.toHaveProperty('quotes');
+      expect(cleared.editHistory?.[1]).toMatchObject({
+        revision: 1,
+        text: input.text,
+        quoteFields,
+      });
+      await expect(
+        state.host.saveUserMessageEdit({
+          ...input,
+          quoteFields: {
+            ...quoteFields,
+            quotes: [{ ...quoteFields.quotes[0]!, sourceMessageId: original.userMessageId }],
+          },
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      const restored = await state.host.saveUserMessageEdit({
+        ...input,
+        quoteFields: cleared.editHistory![1]!.quoteFields,
+      });
+      expect(restored.parts[0]).toMatchObject(quoteFields);
+      expect(restored.editHistory).toHaveLength(3);
+      expect(state.conversations.submit).not.toHaveBeenCalled();
+    } finally {
       await state.host.close();
     }
   });
@@ -7283,6 +7365,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         sessionId: state.sessionId,
         messageId: original.userMessageId,
         text: `Explain ${keptLabel} briefly`,
+        quoteFields: { ...quoteFields, quotes: [quoteFields.quotes[0]!] },
       });
 
       const question = (await state.store.listMessages(state.sessionId)).find(

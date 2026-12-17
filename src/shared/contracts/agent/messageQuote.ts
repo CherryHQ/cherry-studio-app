@@ -1,28 +1,12 @@
-import { z } from 'zod';
-
-export const MessageQuoteSchema = z.strictObject({
-  id: z.string().refine((id) => id.trim().length > 0, 'Quote id must be nonempty.'),
-  sourceMessageId: z.uuid(),
-  text: z.string().refine((text) => text.trim().length > 0, 'Quote snapshot must be readable.'),
-  reference: z
-    .strictObject({ label: z.string().min(1), offset: z.number().int().nonnegative() })
-    .optional(),
-});
-export type MessageQuote = z.infer<typeof MessageQuoteSchema>;
-export const QuoteAuthorSchema = z.strictObject({
-  role: z.literal('assistant'),
-  name: z.string().optional(),
-});
-export type QuoteAuthor = z.infer<typeof QuoteAuthorSchema>;
-export const quoteFields = {
-  quotes: z.array(MessageQuoteSchema).min(1).optional(),
-  quoteAuthor: QuoteAuthorSchema.optional(),
-};
-export type QuoteFields = { quotes?: MessageQuote[]; quoteAuthor?: QuoteAuthor };
-
-export function hasQuotePair(part: QuoteFields): boolean {
-  return Boolean(part.quotes) === Boolean(part.quoteAuthor);
-}
+export {
+  hasQuotePair,
+  MessageQuoteSchema,
+  QuoteAuthorSchema,
+  quoteFields,
+  type MessageQuote,
+  type QuoteAuthor,
+  type QuoteFields,
+} from '@/shared/data/types/message';
 
 /** Also used by display recovery: invalidate every ambiguous carrier, never choose a winner. */
 export function invalidQuoteCarriers(parts: readonly unknown[], role = 'user'): number[] {

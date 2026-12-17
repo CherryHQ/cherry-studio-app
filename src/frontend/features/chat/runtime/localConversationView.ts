@@ -14,6 +14,7 @@ import type { AgentMessageView } from '@/shared/contracts/agent';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { editableReplyParts } from '@/shared/utils/assistantReply';
+import { userMessageEditSnapshot } from '@/shared/utils/userMessageEdit';
 
 import {
   type AgentMessageListProjectionCache,
@@ -29,6 +30,7 @@ import {
 import { localImageResult } from './localImageResult';
 
 export const LOCAL_CONVERSATION_SOURCE = { kind: 'local' } as const;
+type QuestionEdit = NonNullable<ConversationMessage['editableQuestion']>;
 const EMPTY_INTERACTIONS: readonly ConversationInteraction[] = Object.freeze([]);
 const CURRENT_FRESHNESS: ConversationSnapshot['freshness'] = Object.freeze({ state: 'current' });
 const LOADING_FRESHNESS: ConversationSnapshot['freshness'] = Object.freeze({ state: 'loading' });
@@ -148,6 +150,8 @@ export function createLocalConversationProjector(input: {
       if (cached?.retrying === retrying && cached.hasLostObservation === hasLostObservation)
         return cached.message;
       const canModify = isSettled && !retrying && message.role !== 'system';
+      const editableQuestion =
+        canModify && message.role === 'user' ? userMessageEditSnapshot(message.parts) : undefined;
       const { turnId } = message;
       const transcript = projectLocalTranscriptMessage(
         retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
@@ -155,6 +159,7 @@ export function createLocalConversationProjector(input: {
       );
       const projected: ConversationMessage = {
         ...transcript,
+        editableQuestion,
         // Stop withholding a partial citation without inventing a terminal runtime message.
         display: hasLostObservation
           ? { ...transcript.display, status: 'error' }
@@ -190,23 +195,19 @@ export function createLocalConversationProjector(input: {
                 ),
               }
             : {}),
-          ...(canModify && message.role === 'user'
+          ...(editableQuestion?.text
             ? {
-                editQuestion: action<{ text: string }, void>(undefined, true, ({ text }) =>
-                  client.editUserMessage({ sessionId, messageId: message.id, text }),
+                editQuestion: action<QuestionEdit, void>(undefined, true, (edit) =>
+                  client.editUserMessage({ ...edit, sessionId, messageId: message.id }),
                 ),
-                saveQuestionEdit: action<{ text: string; expectedText?: string }, void>(
-                  undefined,
-                  true,
-                  async ({ text, expectedText }) => {
-                    await client.saveUserMessageEdit({
-                      sessionId,
-                      messageId: message.id,
-                      text,
-                      ...(expectedText !== undefined ? { expectedText } : {}),
-                    });
-                  },
-                ),
+                saveQuestionEdit: action<QuestionEdit, void>(undefined, true, async (edit) => {
+                  await client.saveUserMessageEdit({
+                    ...edit,
+                    sessionId,
+                    messageId: message.id,
+                    expectedText: editableQuestion.text,
+                  });
+                }),
               }
             : {}),
           ...(canModify && message.role === 'assistant'

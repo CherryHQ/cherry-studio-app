@@ -5,9 +5,13 @@ import {
   useComposerMeta,
 } from '@/frontend/components/Composer/context/ComposerProvider';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
-import { AgentProtocolError } from '@/shared/contracts/agent';
+import { useApiClient } from '@/frontend/data';
+import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
+import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
 import { useChatEditing } from '../../../context/ChatEditingProvider';
+import { useChatQuoteActions } from '../../../quotes/ChatQuoteContext';
+import { readQuoteMentions } from '../../../quotes/quoteMentions';
 
 /**
  * Owns the composer's edit-session draft: beginning an edit stashes the
@@ -18,36 +22,35 @@ import { useChatEditing } from '../../../context/ChatEditingProvider';
  * The hook lives in `ChatInput`, above the text/image presentation switch, so
  * the stash survives the composer changing presentations while editing.
  */
-export function useChatEditDraft() {
+export function useChatEditDraft(sessionId?: string, activeNodeId?: string | null) {
+  const api = useApiClient();
+  const quoteActions = useChatQuoteActions();
   const { addAttachments, clearAttachments, getState, setAttachments, setDraft } =
     useComposerActions();
   const { inputRef } = useComposerMeta();
   const { editing, endEdit } = useChatEditing();
   const pendingEditSend = useRef<symbol | undefined>(undefined);
   const stash = useRef<
-    { draft: string; attachments: readonly ComposerAttachmentDraft[] } | undefined
+    | { draft: string; attachments: readonly ComposerAttachmentDraft[]; quoteFields?: QuoteFields }
+    | undefined
   >(undefined);
 
-  const loadedMessageId = useRef<string | undefined>(undefined);
+  const loaded = useRef<typeof editing>(null);
   const editingMessageId = editing?.messageId;
   useLayoutEffect(() => {
-    if (!editingMessageId) {
-      loadedMessageId.current = undefined;
-      pendingEditSend.current = undefined;
-      return;
-    }
-    if (loadedMessageId.current === editingMessageId) return;
-    // Switching questions replaces only the edit buffer, never the interrupted draft.
+    if (!editing || loaded.current === editing) return;
+    // Switching questions or restoring a revision never overwrites the interrupted draft.
     if (!stash.current) {
       const { draft, attachments } = getState();
-      stash.current = { draft, attachments };
+      stash.current = { draft, attachments, quoteFields: quoteActions?.getFields() };
     }
     pendingEditSend.current = undefined;
-    loadedMessageId.current = editingMessageId;
+    loaded.current = editing;
     clearAttachments();
-    setDraft(editing?.initialText ?? '');
+    quoteActions?.restoreQuote(editing.quoteFields ?? {});
+    setDraft(editing.restoredText ?? editing.initialText);
     inputRef.current?.focus();
-  }, [clearAttachments, editing, editingMessageId, getState, inputRef, setDraft]);
+  }, [clearAttachments, editing, getState, inputRef, quoteActions, setDraft]);
 
   // Edit mode belongs to the screen. On departure return its borrowed buffer to the conversation.
   const restoreStash = useCallback(() => {
@@ -55,10 +58,11 @@ export function useChatEditDraft() {
     const saved = stash.current;
     if (!saved) return;
     stash.current = undefined;
-    loadedMessageId.current = undefined;
+    loaded.current = null;
+    quoteActions?.restoreQuote(saved.quoteFields ?? {});
     setDraft(saved.draft);
     setAttachments([...saved.attachments]);
-  }, [setAttachments, setDraft]);
+  }, [quoteActions, setAttachments, setDraft]);
   const releaseEdit = useEffectEvent(restoreStash);
   useLayoutEffect(() => () => releaseEdit(), []);
 
@@ -67,25 +71,63 @@ export function useChatEditDraft() {
     endEdit();
   }, [endEdit, restoreStash]);
 
-  const finishEdit = useCallback(() => {
-    pendingEditSend.current = undefined;
-    const saved = stash.current;
-    stash.current = undefined;
-    if (saved) {
-      setDraft((current) => [saved.draft, current].filter(Boolean).join('\n'));
-      addAttachments([...saved.attachments]);
-    }
-    endEdit();
-  }, [addAttachments, endEdit, setDraft]);
+  // A changed leaf can leave an ancestor in place. Ask the selected path directly,
+  // since a missing row in the displayed page says nothing about branch membership.
+  useLayoutEffect(() => {
+    if (!editingMessageId || !sessionId || activeNodeId === undefined) return;
+    const controller = new AbortController();
+    void api
+      .get(`/agent-sessions/${sessionId}/messages`, {
+        query: { aroundMessageId: editingMessageId, aroundMode: 'exact', limit: 1 },
+        signal: controller.signal,
+      })
+      .catch((error: unknown) => {
+        if (
+          !controller.signal.aborted &&
+          error instanceof DataApiError &&
+          error.code === ErrorCode.NOT_FOUND
+        )
+          cancelEdit();
+      });
+    return () => controller.abort();
+  }, [activeNodeId, api, cancelEdit, editingMessageId, sessionId]);
+
+  const finishEdit = useCallback(
+    (submitted?: string) => {
+      pendingEditSend.current = undefined;
+      const saved = stash.current;
+      stash.current = undefined;
+      if (saved) {
+        loaded.current = null;
+        const current = getState().draft;
+        const remaining =
+          submitted && current.startsWith(submitted) ? current.slice(submitted.length) : current;
+        setDraft([saved.draft, remaining].filter(Boolean).join('\n'));
+        const fields = quoteActions?.getFields();
+        const extra = readQuoteMentions(remaining, fields?.quotes).quotes;
+        quoteActions?.restoreQuote(
+          extra.length
+            ? {
+                quotes: [...(saved.quoteFields?.quotes ?? []), ...extra],
+                quoteAuthor: saved.quoteFields?.quoteAuthor ?? fields?.quoteAuthor,
+              }
+            : (saved.quoteFields ?? {}),
+        );
+        addAttachments([...saved.attachments]);
+      }
+      endEdit();
+    },
+    [addAttachments, endEdit, getState, quoteActions, setDraft],
+  );
 
   const submitEdit = useCallback(
     async (
       text: string,
       isBusy: boolean,
       send: (messageId: string) => Promise<void>,
-      options?: { clearBuffer?: boolean },
+      options?: { saveOnly?: boolean },
     ) => {
-      if (!editing || loadedMessageId.current !== editing.messageId) return;
+      if (!editing || loaded.current !== editing) return;
       const trimmed = text.trim();
       if (isBusy || !trimmed || trimmed === editing.initialText.trim())
         throw new AgentProtocolError({
@@ -96,32 +138,20 @@ export function useChatEditDraft() {
 
       const attempt = Symbol();
       pendingEditSend.current = attempt;
-      const previousBuffer = options?.clearBuffer ? getState().draft : undefined;
-      if (options?.clearBuffer) {
-        setDraft('');
-      }
       try {
         await send(editing.messageId);
       } catch (error) {
         // A cancel or switch transfers the buffer away from this submission.
         if (pendingEditSend.current !== attempt) return;
-        if (error instanceof AgentProtocolError && error.view.code === 'MESSAGE_NOT_FOUND') {
+        pendingEditSend.current = undefined;
+        if (error instanceof AgentProtocolError && error.view.code === 'MESSAGE_NOT_FOUND')
           finishEdit();
-          if (options?.clearBuffer && previousBuffer !== undefined) {
-            setDraft((current) => [previousBuffer, current].filter(Boolean).join('\n'));
-          }
-        } else {
-          pendingEditSend.current = undefined;
-          if (options?.clearBuffer && previousBuffer !== undefined) {
-            setDraft((current) => current || previousBuffer);
-          }
-        }
-        // ComposerSurface restores the exact submitted text and reports the rejection.
         throw error;
       }
-      if (pendingEditSend.current === attempt) finishEdit();
+      // The normal send surface already consumed its draft. Save Only leaves it live until success.
+      if (pendingEditSend.current === attempt) finishEdit(options?.saveOnly ? text : undefined);
     },
-    [editing, finishEdit, getState, setDraft],
+    [editing, finishEdit],
   );
 
   return { cancelEdit, editing, submitEdit };

@@ -37,7 +37,6 @@ import {
   type AgentQueuedInput,
   type AgentSessionSnapshot,
   type AgentEditUserMessageInput,
-  type AgentSaveUserMessageEditInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -356,6 +355,7 @@ export function useAgentChatControls(
       draftAdmissionWait.current = null;
     };
   }, [composerKey, sessionId, agentId]);
+  const activeNodeId = useAgentSessionSelection(client, sessionId, selectActiveNodeId);
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
@@ -588,12 +588,6 @@ export function useAgentChatControls(
     },
     [client],
   );
-  const saveMessageEdit = useCallback(
-    async (input: AgentSaveUserMessageEditInput) => {
-      await client.saveUserMessageEdit(input);
-    },
-    [client],
-  );
   const compactContext = useCallback(
     (messageId: string) =>
       sessionId
@@ -624,7 +618,7 @@ export function useAgentChatControls(
       canSend,
       isApprovalPending,
       editMessage,
-      saveMessageEdit,
+      activeNodeId,
       isBusy,
       sendMessage: send,
     }),
@@ -638,7 +632,7 @@ export function useAgentChatControls(
       isApprovalPending,
       isBusy,
       pendingSend,
-      saveMessageEdit,
+      activeNodeId,
       send,
     ],
   );
@@ -658,6 +652,10 @@ function useAgentSessionSelection<TValue>(
     [client, select, sessionId],
   );
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function selectActiveNodeId(state: AgentSessionChatState) {
+  return state.snapshot?.session.activeNodeId;
 }
 
 function selectActiveTurnStatus(state: AgentSessionChatState) {

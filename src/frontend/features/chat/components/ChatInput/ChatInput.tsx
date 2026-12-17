@@ -87,7 +87,11 @@ import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
 import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
-import { buildEditUserMessageInput } from './utils/editSubmission';
+import {
+  buildEditUserMessageInput,
+  readEditedQuestion,
+  saveEditedQuestion,
+} from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
 import { readSelectionMentions } from './utils/selectionMentions';
 import { getSendErrorLabelKey, ParallelSshSendError } from './utils/sendErrorLabel';
@@ -147,11 +151,11 @@ export const ChatInput = memo(function ChatInput({
     previousAgentId.current = agentId;
     setDraft(removeSkillMentions);
   }, [agentId, setDraft]);
-  const { cancel, canSend, editMessage, isApprovalPending, isBusy, saveMessageEdit, sendMessage } =
-    controls;
+  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
   const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const edit = useChatEditDraft();
+  const edit = useChatEditDraft(sessionId, controls.activeNodeId);
   const { cancelEdit, editing, submitEdit } = edit;
+  const saveQuestionEdit = editing?.saveQuestionEdit;
   const editingInitialTrimmed = editing?.initialText.trim();
   const canSendEdit = useComposerDraftSelector((draft) =>
     editingInitialTrimmed === undefined
@@ -301,6 +305,8 @@ export const ChatInput = memo(function ChatInput({
               sessionId,
               messageId,
               text: input.prompt,
+              quoteFields: quoteActions?.getFields(),
+              originalQuoteFields: editing.quoteFields,
               attachmentCount: input.attachments.length,
               mode,
               replyModels: null,
@@ -336,6 +342,7 @@ export const ChatInput = memo(function ChatInput({
       editing,
       isBusy,
       mode,
+      quoteActions,
       reasoningEfforts,
       reasoningSelection,
       sessionId,
@@ -347,7 +354,13 @@ export const ChatInput = memo(function ChatInput({
     void cancel();
   }, [cancel]);
   const handleSaveOnly = useCallback(async () => {
-    if (!editing?.canSaveOnly || !saveMessageEdit || !sessionId || isSavingEdit) return;
+    if (
+      !editing ||
+      saveQuestionEdit?.availability.state !== 'enabled' ||
+      !sessionId ||
+      isSavingEdit
+    )
+      return;
     const { draft, isSubmitting } = getComposerState();
     const trimmed = draft.trim();
     if (isBusy || isSubmitting || !trimmed || trimmed === editing.initialText.trim()) return;
@@ -357,14 +370,12 @@ export const ChatInput = memo(function ChatInput({
       await submitEdit(
         draft,
         isBusy,
-        (messageId) =>
-          saveMessageEdit({
-            sessionId,
-            messageId,
-            text: trimmed,
-            expectedText: editing.initialText,
-          }),
-        { clearBuffer: true },
+        () =>
+          saveEditedQuestion(
+            saveQuestionEdit,
+            readEditedQuestion(trimmed, quoteActions?.getFields(), editing.quoteFields),
+          ),
+        { saveOnly: true },
       );
     } catch (error) {
       if (
@@ -385,7 +396,8 @@ export const ChatInput = memo(function ChatInput({
     getComposerState,
     isBusy,
     isSavingEdit,
-    saveMessageEdit,
+    quoteActions,
+    saveQuestionEdit,
     sessionId,
     submitEdit,
     t,
@@ -425,9 +437,14 @@ export const ChatInput = memo(function ChatInput({
           <BackgroundPressExclusion>
             <Composer.EditingBanner
               action={
-                editing.canSaveOnly && saveMessageEdit ? (
+                saveQuestionEdit ? (
                   <Button
-                    disabled={!canSendEdit || isSavingEdit || !sessionId}
+                    disabled={
+                      !canSendEdit ||
+                      isSavingEdit ||
+                      !sessionId ||
+                      saveQuestionEdit.availability.state !== 'enabled'
+                    }
                     haptic="light"
                     loading={isSavingEdit}
                     onPress={() => void handleSaveOnly()}
@@ -476,7 +493,7 @@ export const ChatInput = memo(function ChatInput({
             modelSelection={modelSelection}
             onCancel={cancelGeneration}
             onGenerate={generateImage}
-            preparePrompt={prepareImagePrompt}
+            preparePrompt={editing ? undefined : prepareImagePrompt}
             onSubmissionSettled={finishImageAttempt}
             attachmentsEnabled={!editing}
             status={isBusy ? 'generating' : 'idle'}
@@ -684,6 +701,8 @@ const TextChatInput = memo(function TextChatInput({
               sessionId,
               messageId,
               text,
+              quoteFields: quoteActions?.getFields(),
+              originalQuoteFields: editing.quoteFields,
               attachmentCount: attachments.length,
               mode,
               replyModels,

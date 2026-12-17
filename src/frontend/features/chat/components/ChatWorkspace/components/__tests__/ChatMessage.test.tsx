@@ -8,6 +8,7 @@ import type { ChatSubscriptionPrompt } from '../../context/ChatMessageRowContext
 import { ChatMessage } from '../ChatMessage';
 
 const mockDeleteMessageTurn = jest.fn();
+const mockEditQuestion = jest.fn();
 const mockSelectBranch = jest.fn();
 const mockPreserveReadingPosition = jest.fn();
 jest.mock('../../../../quotes/MessageQuoteHighlight', () => ({
@@ -123,9 +124,15 @@ jest.mock('../../../../share/chatShareSelection', () => ({
   useIsChatShareSelecting: () => mockIsShareSelecting,
 }));
 
+jest.mock('../../context/ChatMessageRowContext', () => ({
+  useChatMessageRow: () => ({ canRestoreQuestion: true }),
+}));
+
 jest.mock('../../context/AssistantMessageActionsProvider', () => ({
+  useMessageActionsBusy: () => false,
   useAssistantMessageActions: () => ({
     deleteMessageTurn: mockDeleteMessageTurn,
+    editQuestion: mockEditQuestion,
     ...(mockCanSelectBranch ? { selectBranch: mockSelectBranch } : {}),
   }),
 }));
@@ -357,8 +364,8 @@ describe('ChatMessage', () => {
       data: {
         parts: [{ type: 'text', text: 'Third draft' }],
         editHistory: [
-          { text: 'First draft', editedAt: Date.parse('2026-08-28T15:02:00') },
-          { text: 'Second draft', editedAt: Date.parse('2026-08-28T15:05:00') },
+          { revision: 0, text: 'First draft', editedAt: Date.parse('2026-08-28T15:02:00') },
+          { revision: 1, text: 'Second draft', editedAt: Date.parse('2026-08-28T15:05:00') },
         ],
       },
       id: 'user-edited',
@@ -376,12 +383,18 @@ describe('ChatMessage', () => {
 
     act(() => trigger.props.onPress());
     expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
-    const expandedText = JSON.stringify(
-      renderer!.root.findByProps({ testID: 'user-message-edit-history-content' }).props.children,
-    );
+    const expandedText = renderer!.root
+      .findByProps({ testID: 'user-message-edit-history-content' })
+      .findAll((node) => typeof node.props.children === 'string')
+      .map((node) => node.props.children);
     expect(expandedText).toContain('Second draft');
     expect(expandedText).toContain('First draft');
     expect(expandedText.indexOf('Second draft')).toBeLessThan(expandedText.indexOf('First draft'));
+    act(() => renderer!.root.findByProps({ testID: 'user-message-restore-0' }).props.onPress());
+    expect(mockEditQuestion).toHaveBeenCalledWith({ messageId: 'user-edited', revision: 0 });
+    expect(
+      renderer!.root.findByProps({ testID: 'user-message-edit-history-content' }).props.children,
+    ).toBeNull();
 
     mockIsShareSelecting = true;
     act(() => renderer!.update(renderMessage({ ...editedUserMessage })));

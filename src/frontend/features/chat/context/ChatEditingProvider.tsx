@@ -1,14 +1,20 @@
 import { createContext, type PropsWithChildren, useContext, useMemo, useState } from 'react';
 
+import type { ConversationMessage } from '@/frontend/appShell/conversation';
+import type { QuoteFields } from '@/shared/contracts/agent';
+
 export type ChatEditingTarget = {
   /** The settled user message being edited; it stays in the tree as an unselected branch on resend. */
   messageId: string;
-  /** The sent text the composer draft starts from, including mention labels. */
+  /** Current question with quote links, even when starting from an older revision. */
   initialText: string;
+  quoteFields?: QuoteFields;
+  /** Selected historical text with its own quote links, loaded only on explicit restore. */
+  restoredText?: string;
   /** Original stored files remain attached to the edited question. */
   attachmentCount?: number;
-  /** Whether the source supports in-place "Save Only" editing without re-running replies. */
-  canSaveOnly?: boolean;
+  /** Bound to the current question and its original concurrency snapshot. */
+  saveQuestionEdit?: ConversationMessage['actions']['saveQuestionEdit'];
   /** Whether the source supports branching "Save & Resend" (defaults to true). */
   canSaveAndResend?: boolean;
 };
@@ -36,7 +42,12 @@ export function ChatEditingProvider({ children }: PropsWithChildren) {
   const value = useMemo(
     () => ({
       editing,
-      beginEdit: (target: ChatEditingTarget) => setEditing(target),
+      beginEdit: (target: ChatEditingTarget) =>
+        setEditing((current) =>
+          current?.messageId === target.messageId && target.restoredText === undefined
+            ? current
+            : target,
+        ),
       endEdit: () => setEditing(null),
     }),
     [editing],

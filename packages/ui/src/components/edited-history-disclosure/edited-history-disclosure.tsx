@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { haptics } from '../../haptics';
@@ -12,6 +12,7 @@ export type EditedHistoryRevision = Readonly<{
   text: string;
   label?: string;
   timestampLabel?: string;
+  action?: ReactNode;
 }>;
 
 export type EditedHistoryDisclosureProps = {
@@ -84,6 +85,7 @@ export function EditedHistoryDisclosure({
         >
           {({ pressed }) => (
             <View
+              collapsable={false}
               className={cn(
                 'min-h-7 flex-row items-center gap-1 rounded-full px-1.5 py-0.5',
                 pressed && 'bg-secondary',
@@ -126,6 +128,7 @@ export function EditedHistoryDisclosure({
                       <Text className="text-sm text-muted-foreground" selectable>
                         {revision.text}
                       </Text>
+                      {revision.action}
                     </View>
                   ))}
                 </View>

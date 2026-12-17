@@ -49,6 +49,7 @@ import {
   type AgentMessagePart,
   type AgentMessageSibling,
   type AgentMessageView,
+  type MessageQuote,
   type AgentPendingQuestion,
   type AgentProtocol,
   type AgentQueuedInput,
@@ -72,7 +73,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import {
   buildEditedUserInput,
-  extractUserMessageEditableText,
+  userMessageEditSnapshot,
   remapUserMessageTextParts,
 } from '@/shared/utils/userMessageEdit';
 
@@ -1552,6 +1553,14 @@ export class DurableAgentHost implements AgentProtocol {
     );
   }
 
+  private async assertQuoteSources(sessionId: string, quotes: readonly MessageQuote[]) {
+    for (const sourceMessageId of new Set(quotes.map((item) => item.sourceMessageId))) {
+      const source = await this.store.getMessage(sessionId, sourceMessageId);
+      if (source?.role !== 'assistant')
+        fail('CAPABILITY_UNSUPPORTED', 'The quoted answer is unavailable.');
+    }
+  }
+
   /** The shared submission path: a new question plans its answers and reserves them. */
   private async submitAdmitted(
     parsed: AgentSubmitMessageInput,
@@ -1571,13 +1580,8 @@ export class DurableAgentHost implements AgentProtocol {
     >,
   ) {
     const quote = parsed.parts.find((part) => part.type === 'text' && part.quotes);
-    if (quote?.type === 'text' && quote.quotes) {
-      for (const sourceMessageId of new Set(quote.quotes.map((item) => item.sourceMessageId))) {
-        const source = await this.store.getMessage(parsed.sessionId, sourceMessageId);
-        if (source?.role !== 'assistant')
-          fail('CAPABILITY_UNSUPPORTED', 'The quoted answer is unavailable.');
-      }
-    }
+    if (quote?.type === 'text' && quote.quotes)
+      await this.assertQuoteSources(parsed.sessionId, quote.quotes);
     const answers = replyTargets(parsed);
     const busy = this.busyLanes(parsed.sessionId);
     if (busy.length && answers.length > 1)
@@ -2641,7 +2645,7 @@ export class DurableAgentHost implements AgentProtocol {
       const edited = await this.store.getMessage(session.id, parsed.messageId);
       if (!edited || edited.role !== 'user')
         fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
-      const parts = buildEditedUserInput(edited.parts, parsed.text);
+      const parts = buildEditedUserInput(edited.parts, parsed.text, parsed.quoteFields);
       // Question editing is a normal new submission from an explicit parent.
       // Omitted composer overrides follow the current conversation model.
       const edit: AgentSubmitMessageInput = {
@@ -2677,12 +2681,13 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentSaveUserMessageEditInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const message = await this.store.getMessage(session.id, parsed.messageId);
       if (!message) fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
       const isSettled = message.status !== 'pending' && message.status !== 'streaming';
-      const currentText = extractUserMessageEditableText(message.parts);
+      const { text: currentText, quoteFields } = userMessageEditSnapshot(message.parts);
       if (message.role !== 'user' || !isSettled || !currentText) {
         fail('MESSAGE_CONFLICT', 'Only settled user questions can be edited in place.');
       }
@@ -2690,14 +2695,34 @@ export class DurableAgentHost implements AgentProtocol {
         fail('MESSAGE_CONFLICT', 'The question changed before the edit was saved.');
       }
       const nextText = parsed.text.trim();
-      if (nextText === currentText) {
+      if (
+        nextText === currentText &&
+        (!parsed.quoteFields || deepEqual(parsed.quoteFields, quoteFields ?? {}))
+      )
         return message;
+      if (parsed.quoteFields?.quotes) {
+        // A retained snapshot survives deletion of its source. Only new selections
+        // need to resolve to an answer in this session.
+        const stored = [
+          ...(quoteFields?.quotes ?? []),
+          ...(message.editHistory ?? []).flatMap((entry) => entry.quoteFields?.quotes ?? []),
+        ];
+        const added = parsed.quoteFields.quotes.filter(
+          (quote) =>
+            !stored.some(
+              (prior) =>
+                prior.id === quote.id &&
+                prior.sourceMessageId === quote.sourceMessageId &&
+                prior.text === quote.text,
+            ),
+        );
+        await this.assertQuoteSources(session.id, added);
       }
       const revision = await this.store.getRuntimeRevision(session.id);
       if (revision === null) fail('SESSION_NOT_FOUND', 'The session no longer exists.');
       signal.throwIfAborted();
 
-      const parts = remapUserMessageTextParts(message.parts, nextText);
+      const parts = remapUserMessageTextParts(message.parts, nextText, parsed.quoteFields);
       const result = await this.store.saveUserMessageEdit({
         sessionId: session.id,
         messageId: message.id,

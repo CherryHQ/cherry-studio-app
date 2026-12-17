@@ -1,10 +1,14 @@
 import * as z from 'zod';
 
+import { QuoteFieldsSchema } from './message';
+
 /** Maximum number of prior text revisions retained per in-place edited user message. */
 export const MAX_MESSAGE_EDIT_HISTORY = 20;
 
 export const MessageEditRevisionSchema = z.strictObject({
+  revision: z.number().int().nonnegative(),
   text: z.string().min(1),
+  quoteFields: QuoteFieldsSchema.optional(),
   editedAt: z.number().int().nonnegative(),
 });
 export type MessageEditRevision = z.infer<typeof MessageEditRevisionSchema>;
@@ -22,13 +26,13 @@ export function readMessageEditHistory(value: unknown): MessageEditHistory | und
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Appends a prior text revision while enforcing the bounded retention window. */
+/** Keep the original and the newest edits without renumbering retained revisions. */
 export function appendMessageEditRevision(
   existing: readonly MessageEditRevision[] | undefined,
-  revision: MessageEditRevision,
+  snapshot: Omit<MessageEditRevision, 'revision'>,
 ): MessageEditHistory {
-  const next = [...(existing ?? []), revision];
-  return next.length > MAX_MESSAGE_EDIT_HISTORY
-    ? next.slice(next.length - MAX_MESSAGE_EDIT_HISTORY)
-    : next;
+  const revision = (existing?.at(-1)?.revision ?? -1) + 1;
+  const next = [...(existing ?? []), { ...snapshot, revision }];
+  if (next.length > MAX_MESSAGE_EDIT_HISTORY) next.splice(1, 1);
+  return next;
 }

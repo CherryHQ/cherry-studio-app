@@ -63,6 +63,7 @@ type StoreHarness = {
   /** Returns an agent id valid for Session creation under this adapter. */
   makeAgentId: () => Promise<string>;
   seedModel: SqliteStoreHarness['seedModel'];
+  seedMessageTranslations: SqliteStoreHarness['seedMessageTranslations'];
   raw: DatabaseSync;
   cleanup: () => void;
 };
@@ -1496,16 +1497,24 @@ describe('SqliteAgentSessionStore conformance', () => {
       contextCheckpoint: null,
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
+    await store.saveUserMessageEdit({
+      sessionId: session.id,
+      messageId: second.userMessage.id,
+      expectedRevision: (await store.getRuntimeRevision(session.id))!,
+      parts: [{ id: 'p', type: 'text', text: 'Revised follow-up', state: 'done', ...fields }],
+    });
     const fork = await store.forkSession({
       sessionId: session.id,
       fromMessageId: second.assistantMessage.id,
     });
     if (fork.status !== 'forked') throw new Error(fork.status);
     const copy = await store.listMessages(fork.session.id);
-    expect(copy[2].parts[0]).toMatchObject({
+    const copiedFields = {
       quotes: fields.quotes.map((quote) => ({ ...quote, sourceMessageId: copy[1].id })),
       quoteAuthor: fields.quoteAuthor,
-    });
+    };
+    expect(copy[2].parts[0]).toMatchObject(copiedFields);
+    expect(copy[2].editHistory?.[0]?.quoteFields).toEqual(copiedFields);
     expect(await store.getMessage(fork.session.id, first.assistantMessage.id)).toBeNull();
     await store.deleteTurn({ sessionId: session.id, turnId: first.turnId });
     expect((await store.listMessages(session.id))[0].parts[0]).toMatchObject(fields);
@@ -3895,15 +3904,23 @@ describe('SqliteAgentSessionStore message tree', () => {
     const first = await settleTurn(store, sessionId, 'Q1 typo');
     const second = await settleTurn(store, sessionId, 'Q2 follow-up');
     const revisionBefore = (await store.getRuntimeRevision(sessionId))!;
-    const checkpointBefore = 'checkpoint-summary';
-    harness.raw
-      .prepare('UPDATE agent_session_message SET context_checkpoint = ? WHERE id = ?')
-      .run(checkpointBefore, second.assistantMessage.id);
-    harness.raw.prepare('UPDATE agent_session_message SET data = ? WHERE id = ?').run(
-      JSON.stringify({
-        translations: { 'zh-CN': { text: '旧翻译', updatedAt: 1_700_000_000_000 } },
-      }),
-      first.userMessage.id,
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: second.turnId,
+      payload: { summary: 'Q1 typo and Q2 follow-up' },
+    };
+    await store.saveContextCheckpoint(second.assistantMessage.id, second.turnId, checkpoint);
+    const translations = {
+      sourceHash: sha256HexOfText('Q1 typo'),
+      results: { 'zh-CN': { content: '旧翻译', createdAt: 1_700_000_000_000 } },
+    };
+    await harness.seedMessageTranslations(first.userMessage.id, translations);
+    expect(await store.getLatestContextCheckpoint(sessionId)).toEqual({
+      assistantMessageId: second.assistantMessage.id,
+      checkpoint,
+    });
+    expect((await store.getMessage(sessionId, first.userMessage.id))?.translations).toEqual(
+      translations,
     );
 
     const firstEdit = await store.saveUserMessageEdit({
@@ -3926,7 +3943,7 @@ describe('SqliteAgentSessionStore message tree', () => {
       parts: [
         { id: first.userMessage.parts[0]!.id, type: 'text', text: 'Q1 fixed', state: 'done' },
       ],
-      editHistory: [{ text: 'Q1 typo', editedAt: 1_700_000_001_000 }],
+      editHistory: [{ revision: 0, text: 'Q1 typo', editedAt: 1_700_000_001_000 }],
     });
     // Subsequent replies and activeNodeId remain untouched.
     expect(await ids()).toEqual([
@@ -3942,12 +3959,8 @@ describe('SqliteAgentSessionStore message tree', () => {
         .prepare('SELECT searchable_text FROM agent_session_message WHERE id = ?')
         .get(first.userMessage.id),
     ).toEqual({ searchable_text: 'Q1 fixed' });
-    // Downstream checkpoints anchored after the edited question are cleared.
-    expect(
-      harness.raw
-        .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
-        .get(second.assistantMessage.id),
-    ).toEqual({ context_checkpoint: null });
+    expect(await store.getLatestContextCheckpoint(sessionId)).toBeNull();
+    expect((await store.getMessage(sessionId, first.userMessage.id))?.translations).toBeUndefined();
 
     // A second Save Only appends another revision and rejects stale expectedText / revision.
     expect(
@@ -3984,8 +3997,8 @@ describe('SqliteAgentSessionStore message tree', () => {
     expect(secondEdit.status).toBe('edited');
     if (secondEdit.status !== 'edited') throw new Error('Expected second edited result');
     expect(secondEdit.message.editHistory).toEqual([
-      { text: 'Q1 typo', editedAt: 1_700_000_001_000 },
-      { text: 'Q1 fixed', editedAt: 1_700_000_002_000 },
+      { revision: 0, text: 'Q1 typo', editedAt: 1_700_000_001_000 },
+      { revision: 1, text: 'Q1 fixed', editedAt: 1_700_000_002_000 },
     ]);
 
     // Assistant rows cannot be edited through saveUserMessageEdit.
@@ -4007,10 +4020,74 @@ describe('SqliteAgentSessionStore message tree', () => {
     if (fork.status === 'forked') {
       const forkedMessages = await store.listMessages(fork.session.id);
       expect(forkedMessages[0]?.editHistory).toEqual([
-        { text: 'Q1 typo', editedAt: 1_700_000_001_000 },
-        { text: 'Q1 fixed', editedAt: 1_700_000_002_000 },
+        { revision: 0, text: 'Q1 typo', editedAt: 1_700_000_001_000 },
+        { revision: 1, text: 'Q1 fixed', editedAt: 1_700_000_002_000 },
       ]);
     }
+  });
+
+  test('rejects hidden questions and invalidates only estimates and checkpoints in the edited subtree', async () => {
+    const usage = { inputTokens: 9000, outputTokens: 100, totalTokens: 9100 };
+    const settleMeasured = async (assistantMessageId: string, turnId: string) => {
+      const checkpoint = {
+        version: 1 as const,
+        anchorTurnId: turnId,
+        payload: { summary: 'Long context' },
+      };
+      await store.finalizeAssistantMessage({
+        assistantMessageId,
+        status: 'success',
+        usage,
+        error: null,
+        contextCheckpoint: checkpoint,
+        parts: [{ id: 'answer', type: 'text', text: 'Original answer', state: 'done' }],
+        runtimeStats: { contextTokens: 9100, runtimeTiming: terminalTiming() },
+      });
+      return checkpoint;
+    };
+    const root = async (text: string) => {
+      const turn = await store.reserveSubmission({
+        sessionId,
+        ...messageIds(),
+        ...RESERVATION_FACTS,
+        parentMessageId: null,
+        userParts: [{ id: 'question', type: 'text', text, state: 'done' }],
+      });
+      const checkpoint = await settleMeasured(turn.assistantMessage.id, turn.turnId);
+      return { ...turn, checkpoint };
+    };
+    const long = await root('Long question '.repeat(500));
+    const alternate = await store.reserveAnswer({
+      sessionId,
+      userMessageId: long.userMessage.id,
+      assistantMessageId: uuidv7(),
+      ...RESERVATION_FACTS,
+    });
+    await settleMeasured(alternate.assistantMessage.id, alternate.turnId);
+    const sibling = await root('Independent question');
+    const edit: Parameters<AgentSessionStore['saveUserMessageEdit']>[0] = {
+      sessionId,
+      messageId: long.userMessage.id,
+      expectedRevision: (await store.getRuntimeRevision(sessionId))!,
+      parts: [{ type: 'text', id: 'question', text: 'Short', state: 'done' }],
+    };
+    expect(await store.saveUserMessageEdit(edit)).toEqual({ status: 'conflict' });
+    expect((await store.getMessage(sessionId, long.userMessage.id))?.editHistory).toBeUndefined();
+    await store.selectMessage(sessionId, long.assistantMessage.id);
+    expect(await store.saveUserMessageEdit(edit)).toMatchObject({ status: 'edited' });
+    for (const answer of [long.assistantMessage, alternate.assistantMessage]) {
+      expect(await store.getLatestContextCheckpoint(sessionId, undefined, answer.id)).toBeNull();
+      const stats = (await store.getMessage(sessionId, answer.id))?.stats;
+      expect(stats).toMatchObject({ ...usage, runtimeTiming: expect.any(Object) });
+      expect(stats?.contextTokens).toBeUndefined();
+    }
+    expect(
+      await store.getLatestContextCheckpoint(sessionId, undefined, sibling.assistantMessage.id),
+    ).toEqual({ assistantMessageId: sibling.assistantMessage.id, checkpoint: sibling.checkpoint });
+    expect((await store.getMessage(sessionId, sibling.assistantMessage.id))?.stats).toMatchObject({
+      ...usage,
+      contextTokens: 9100,
+    });
   });
 
   test('deleting a question removes all of its answers and keeps later questions on its parent', async () => {

@@ -2,12 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
 import { customSqlStatements } from '@/backend/data/db/customSql';
 import type { Database, DbService } from '@/backend/data/db/DbService';
-import { schema } from '@/backend/data/db/schemas';
+import { agentSessionMessageTable, schema } from '@/backend/data/db/schemas';
 import type { AgentSessionView } from '@/shared/contracts/agent';
+import {
+  MessageTranslationsSchema,
+  type MessageTranslations,
+} from '@/shared/data/types/messageTranslation';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 
 import { SqliteAgentSessionStore } from '../SqliteAgentSessionStore';
@@ -22,6 +27,8 @@ export type SqliteStoreHarness = {
   seedModel: (uniqueModelId: UniqueModelId) => void;
   /** Inserts an active library folder, as a workspace binding requires. */
   seedFolder: (id?: string) => string;
+  /** Seed existing metadata on user rows, which the assistant-only translation service cannot write. */
+  seedMessageTranslations: (messageId: string, translations: MessageTranslations) => Promise<void>;
   raw: DatabaseSync;
   cleanup: () => void;
 };
@@ -117,6 +124,17 @@ export function createSqliteStoreHarness(): SqliteStoreHarness {
         )
         .run(id, id, id);
       return id;
+    },
+    seedMessageTranslations: async (messageId, translations) => {
+      const value = MessageTranslationsSchema.parse(translations);
+      await dbService.withWriteTx((tx) =>
+        tx
+          .update(agentSessionMessageTable)
+          .set({
+            data: sql`json_set(${agentSessionMessageTable.data}, '$.translations', json(${JSON.stringify(value)}))`,
+          })
+          .where(eq(agentSessionMessageTable.id, messageId)),
+      );
     },
     raw: sqlite,
     cleanup: () => sqlite.close(),

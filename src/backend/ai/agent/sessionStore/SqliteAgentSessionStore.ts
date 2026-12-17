@@ -1,14 +1,4 @@
-import {
-  and,
-  asc,
-  eq,
-  getTableColumns,
-  inArray,
-  isNotNull,
-  isNull,
-  notInArray,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { ZodError } from 'zod';
 
@@ -39,6 +29,7 @@ import { agentRowPolicy } from '@/backend/data/services/managedResources';
 import {
   messagePathIdsSql,
   messagePathRowsSql,
+  messageSubtreeIdsSql,
   messageTreeDepthsSql,
   messageTreeOrder,
   newestLeafIdSql,
@@ -49,6 +40,7 @@ import {
   attachAgentSessionMessagePartsAsync,
   attachAgentSessionMessagePartsTx,
   copyAgentSessionMessagePartsTx,
+  copyMessageQuotes,
   FULL_MESSAGE_PARTS,
   messageHistoryBatches,
   readAgentSessionToolOutputAsync,
@@ -89,7 +81,10 @@ import { SkillActivationSchema } from '@/shared/data/types/skill';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
-import { extractUserMessageEditableText } from '@/shared/utils/userMessageEdit';
+import {
+  extractUserMessageEditableText,
+  userMessageEditSnapshot,
+} from '@/shared/utils/userMessageEdit';
 
 import { RuntimeCorruptLaneError, type RuntimeContextCheckpoint } from '../runtime';
 import type {
@@ -731,13 +726,18 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         if (row.id === anchor.id) {
           forkBoundaryMessageId = copiedMessageId;
         }
+        const editHistory = row.data?.editHistory && readMessageEditHistory(row.data.editHistory);
+        for (const { quoteFields } of editHistory ?? []) {
+          if (quoteFields?.quotes)
+            quoteFields.quotes = copyMessageQuotes(quoteFields.quotes, copiedIds);
+        }
         return {
           // Deliberate exception to the "never write createdAt" rule in
           // `_columnHelpers.ts`: the fork presents the same history, so its
           // rows keep the moment they were originally written. Parent links
           // preserve execution order even when queued inputs were steered.
           createdAt: row.createdAt,
-          data: row.data,
+          data: editHistory ? { ...row.data, editHistory } : row.data,
           error: row.error,
           id: copiedMessageId,
           parentId: copiedParentId,
@@ -989,28 +989,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       )
         return { status: 'conflict' };
 
-      const [firstRow] = await tx
-        .select({ createdAt: agentSessionMessageTable.createdAt, id: agentSessionMessageTable.id })
-        .from(agentSessionMessageTable)
-        .where(
-          and(
-            eq(agentSessionMessageTable.sessionId, input.sessionId),
-            eq(agentSessionMessageTable.turnId, source.turnId),
-          ),
-        )
-        .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id)
-        .limit(1);
-      // Later checkpoints may retain the old answer verbatim. Rebuilding falls back to an earlier
-      // one and replays the edited transcript unless a copy provides a refreshed checkpoint.
-      await clearCheckpointsFrom(tx, input.sessionId, firstRow!);
+      await clearCheckpointsFrom(tx, input.sessionId, source.id);
       const data = { ...source.data };
       delete data.translations;
       const [row] = await tx
         .update(agentSessionMessageTable)
-        .set({
-          data,
-          stats: source.stats ? { ...source.stats, contextTokens: undefined } : null,
-        })
+        .set({ data })
         .where(eq(agentSessionMessageTable.id, source.id))
         .returning(agentMessageViewColumns);
       await writeAgentSessionMessagePartsTx(tx, {
@@ -1083,29 +1067,30 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .limit(1);
       const isSettled = source.status !== 'pending' && source.status !== 'streaming';
       const [assembled] = await attachAgentSessionMessagePartsTx(tx, [source], FULL_MESSAGE_PARTS);
-      const currentText = extractUserMessageEditableText(toRuntimeMessageView(assembled!).parts);
+      const previous = userMessageEditSnapshot(toRuntimeMessageView(assembled!).parts);
+      const [onPath] = await tx.all<{ id: string }>(
+        sql`SELECT id FROM (${messagePathIdsSql(input.sessionId)}) WHERE id = ${source.id}`,
+      );
       const nextText = extractUserMessageEditableText(input.parts);
       if (
         session.runtimeRevision !== input.expectedRevision ||
         source.role !== 'user' ||
         !isSettled ||
         unsettled ||
-        !currentText ||
+        !onPath ||
+        !previous.text ||
         !nextText ||
-        (input.expectedText !== undefined && currentText !== input.expectedText.trim())
+        (input.expectedText !== undefined && previous.text !== input.expectedText.trim())
       ) {
         return { status: 'conflict' };
       }
 
       // Checkpoints anchored at or after this question may summarize the previous text.
-      await clearCheckpointsFrom(tx, input.sessionId, {
-        createdAt: source.createdAt,
-        id: source.id,
-      });
+      await clearCheckpointsFrom(tx, input.sessionId, source.id);
       const editedAt = input.editedAt ?? Date.now();
       const editHistory = appendMessageEditRevision(
         readMessageEditHistory(source.data?.editHistory),
-        { text: currentText, editedAt },
+        { ...previous, editedAt },
       );
       const data = { ...source.data, editHistory };
       delete data.translations;
@@ -1189,16 +1174,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       );
       if (branchDeleted) {
         turnRows = await tx.all<(typeof turnRows)[number]>(sql`
-          WITH RECURSIVE branch(id) AS (
-            SELECT id FROM agent_session_message
-            WHERE session_id = ${input.sessionId} AND id = ${answer!.id}
-            UNION ALL
-            SELECT child.id FROM agent_session_message AS child
-            JOIN branch ON child.parent_id = branch.id
-            WHERE child.session_id = ${input.sessionId}
-          )
           SELECT id, parent_id AS "parentId", role, status, created_at AS "createdAt"
-          FROM agent_session_message WHERE id IN (SELECT id FROM branch)
+          FROM agent_session_message WHERE id IN (${messageSubtreeIdsSql(input.sessionId, answer!.id)})
           ORDER BY created_at, id
         `);
       }
@@ -1210,7 +1187,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         return { status: 'turn-unsettled' };
       }
 
-      await clearCheckpointsFrom(tx, input.sessionId, turnRows[0]!);
+      // Deleting an entire answer branch leaves no surviving descendants to invalidate.
+      if (!branchDeleted) {
+        const root = turnRows.find((row) => row.role === 'user') ?? turnRows[0]!;
+        await clearCheckpointsFrom(tx, input.sessionId, root.id);
+      }
 
       const deletedMessageIds = turnRows.map((row) => row.id);
       const deletedIds = new Set(deletedMessageIds);
@@ -1983,31 +1964,29 @@ function reissueTurnId(reissued: Map<string, string>, turnId: string | null): st
 }
 
 /**
- * Checkpoint summaries cover everything up to their anchor turn, and the store cannot read inside
- * the opaque payload. Any checkpoint whose anchor does not sit strictly before the turn starting at
- * `firstRow` may have absorbed it, so it is dropped rather than replayed. An anchor that no longer
- * resolves fails the same test and is cleared with them.
+ * Only descendants can depend on this message. A checkpoint carried by a later answer
+ * may still summarize an earlier turn, but its context measurement includes the full prefix.
  */
-async function clearCheckpointsFrom(
-  tx: Database,
-  sessionId: string,
-  firstRow: { createdAt: number; id: string },
-) {
-  const order = messageTreeOrder(tx, sessionId);
+async function clearCheckpointsFrom(tx: Database, sessionId: string, messageId: string) {
+  const message = agentSessionMessageTable;
+  const subtree = messageSubtreeIdsSql(sessionId, messageId);
   await tx
-    .with(order)
-    .update(agentSessionMessageTable)
-    .set({ contextCheckpoint: null })
+    .update(message)
+    .set({
+      contextCheckpoint: sql`CASE WHEN json_valid(${message.contextCheckpoint}) THEN
+        CASE WHEN json_extract(${message.contextCheckpoint}, '$.anchorTurnId') IN (
+          SELECT ancestor.turn_id FROM agent_session_message AS ancestor
+          WHERE ancestor.role = 'assistant' AND ancestor.id <> ${messageId}
+            AND ancestor.id IN (${messagePathIdsSql(sessionId, messageId)})
+        ) THEN ${message.contextCheckpoint} END END`,
+      stats: sql`json_remove(${message.stats}, '$.contextTokens')`,
+      updatedAt: sql`${message.updatedAt}`,
+    })
     .where(
       and(
-        eq(agentSessionMessageTable.sessionId, sessionId),
-        isNotNull(agentSessionMessageTable.contextCheckpoint),
-        sql`NOT EXISTS (
-          SELECT 1 FROM agent_session_message AS anchor
-          JOIN message_order ON message_order.message_order_id = anchor.id
-          WHERE anchor.session_id = ${sessionId}
-            AND anchor.turn_id = json_extract(${agentSessionMessageTable.contextCheckpoint}, '$.anchorTurnId')
-            AND message_order.message_order_depth < (SELECT message_order_depth FROM message_order WHERE message_order_id = ${firstRow.id}))`,
+        eq(message.sessionId, sessionId),
+        sql`${message.id} IN (${subtree})`,
+        sql`(${message.contextCheckpoint} IS NOT NULL OR json_type(${message.stats}, '$.contextTokens') IS NOT NULL)`,
       ),
     );
 }

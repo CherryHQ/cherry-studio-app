@@ -48,9 +48,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   }
 
   const onEditQuestion =
-    copyText && editQuestion && canEditQuestion
-      ? () => editQuestion({ messageId: message.id })
-      : undefined;
+    editQuestion && canEditQuestion ? () => editQuestion({ messageId: message.id }) : undefined;
 
   return (
     <MessageActions testID="user-message-toolbar">

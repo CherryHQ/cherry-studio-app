@@ -19,6 +19,7 @@ import {
   type AgentReadToolOutputInput,
   type DeferredToolOutput,
   type DeferredToolResultRef,
+  type MessageQuote,
 } from '@/shared/contracts/agent';
 
 import type { AgentMessageViewRow, StoredAgentMessageViewRow } from './agentSessionRows';
@@ -451,6 +452,17 @@ export async function advanceAgentSessionPositionTx(
   return Array.from({ length: count }, (_, index) => session.lastPos - count + index + 1);
 }
 
+/** A fork reissues message IDs in both the current text and its historical snapshots. */
+export function copyMessageQuotes(
+  quotes: readonly MessageQuote[],
+  copiedIds: ReadonlyMap<string, string>,
+) {
+  return quotes.map((quote) => ({
+    ...quote,
+    sourceMessageId: copiedIds.get(quote?.sourceMessageId) ?? quote?.sourceMessageId,
+  }));
+}
+
 export async function copyAgentSessionMessagePartsTx(
   tx: Database,
   sourceMessageId: string,
@@ -484,10 +496,7 @@ export async function copyAgentSessionMessagePartsTx(
     if (part.type === 'text' && Array.isArray(part.quotes)) {
       part = {
         ...part,
-        quotes: part.quotes.map((quote) => ({
-          ...quote,
-          sourceMessageId: copiedIds.get(quote?.sourceMessageId) ?? quote?.sourceMessageId,
-        })),
+        quotes: copyMessageQuotes(part.quotes, copiedIds),
       };
     }
     const ref = deferredRef(row, source);

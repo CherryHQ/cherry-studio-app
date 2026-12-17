@@ -62,20 +62,26 @@ export function messagePathRowsSql(sessionId: string, node?: string | SQL | null
     SELECT id, distance FROM tree_path`;
 }
 
-/**
- * `SELECT id` of the newest leaf below `messageId`, the message itself when it
- * has no children. Branch navigation lands there, as on Desktop.
- */
-export function newestLeafIdSql(sessionId: string, messageId: string): SQL {
+/** The affected message and every continuation, including unselected answers. */
+export function messageSubtreeIdsSql(sessionId: string, messageId: string): SQL {
   return sql`WITH RECURSIVE tree_subtree(id) AS (
       SELECT tree_root.id FROM agent_session_message AS tree_root
       WHERE tree_root.session_id = ${sessionId} AND tree_root.id = ${messageId}
       UNION ALL
       SELECT tree_child.id FROM agent_session_message AS tree_child
       JOIN tree_subtree ON tree_child.parent_id = tree_subtree.id
+      WHERE tree_child.session_id = ${sessionId}
     )
-    SELECT tree_node.id FROM agent_session_message AS tree_node
-    JOIN tree_subtree ON tree_node.id = tree_subtree.id
+    SELECT id FROM tree_subtree`;
+}
+
+/**
+ * `SELECT id` of the newest leaf below `messageId`, the message itself when it
+ * has no children. Branch navigation lands there, as on Desktop.
+ */
+export function newestLeafIdSql(sessionId: string, messageId: string): SQL {
+  return sql`SELECT tree_node.id FROM agent_session_message AS tree_node
+    JOIN (${messageSubtreeIdsSql(sessionId, messageId)}) AS subtree ON tree_node.id = subtree.id
     WHERE NOT EXISTS (
       SELECT 1 FROM agent_session_message AS tree_next WHERE tree_next.parent_id = tree_node.id
     )

@@ -9,6 +9,7 @@ import {
   buildEditedUserInput,
   extractUserMessageEditableText,
   remapUserMessageTextParts,
+  userMessageEditSnapshot,
 } from '../userMessageEdit';
 
 describe('messageEditHistory', () => {
@@ -16,8 +17,8 @@ describe('messageEditHistory', () => {
     let history = appendMessageEditRevision(undefined, { text: 'v0', editedAt: 100 });
     history = appendMessageEditRevision(history, { text: 'v1', editedAt: 200 });
     expect(history).toEqual([
-      { text: 'v0', editedAt: 100 },
-      { text: 'v1', editedAt: 200 },
+      { revision: 0, text: 'v0', editedAt: 100 },
+      { revision: 1, text: 'v1', editedAt: 200 },
     ]);
 
     let capped = history;
@@ -25,8 +26,10 @@ describe('messageEditHistory', () => {
       capped = appendMessageEditRevision(capped, { text: `v${index}`, editedAt: index * 100 });
     }
     expect(capped).toHaveLength(MAX_MESSAGE_EDIT_HISTORY);
-    expect(capped[0]).toEqual({ text: 'v5', editedAt: 500 });
+    expect(capped[0]).toEqual({ revision: 0, text: 'v0', editedAt: 100 });
+    expect(capped[1]).toEqual({ revision: 6, text: 'v6', editedAt: 600 });
     expect(capped.at(-1)).toEqual({
+      revision: MAX_MESSAGE_EDIT_HISTORY + 4,
       text: `v${MAX_MESSAGE_EDIT_HISTORY + 4}`,
       editedAt: (MAX_MESSAGE_EDIT_HISTORY + 4) * 100,
     });
@@ -35,11 +38,13 @@ describe('messageEditHistory', () => {
   test('ignores malformed stored edit history without throwing', () => {
     expect(readMessageEditHistory(undefined)).toBeUndefined();
     expect(readMessageEditHistory([])).toBeUndefined();
-    expect(readMessageEditHistory([{ text: '', editedAt: 100 }])).toBeUndefined();
-    expect(readMessageEditHistory([{ text: 'ok', editedAt: -1 }])).toBeUndefined();
-    expect(readMessageEditHistory([{ text: 'ok', editedAt: 100, extra: true }])).toBeUndefined();
-    expect(readMessageEditHistory([{ text: 'ok', editedAt: 100 }])).toEqual([
-      { text: 'ok', editedAt: 100 },
+    expect(readMessageEditHistory([{ revision: 0, text: '', editedAt: 100 }])).toBeUndefined();
+    expect(readMessageEditHistory([{ revision: 0, text: 'ok', editedAt: -1 }])).toBeUndefined();
+    expect(
+      readMessageEditHistory([{ revision: 0, text: 'ok', editedAt: 100, extra: true }]),
+    ).toBeUndefined();
+    expect(readMessageEditHistory([{ revision: 0, text: 'ok', editedAt: 100 }])).toEqual([
+      { revision: 0, text: 'ok', editedAt: 100 },
     ]);
   });
 });
@@ -70,8 +75,8 @@ describe('userMessageEdit', () => {
         type: 'text',
         text: 'Use @Search and @Calendar for today',
         pluginReferences: [
-          { id: 'search', label: '@Search', offset: 4 },
-          { id: 'calendar', label: '@Calendar', offset: 16 },
+          { type: 'plugin', pluginId: 'search', label: '@Search', offset: 4 },
+          { type: 'plugin', pluginId: 'calendar', label: '@Calendar', offset: 16 },
         ],
         skillAction: 'create',
         state: 'done',
@@ -92,7 +97,9 @@ describe('userMessageEdit', () => {
         id: 'user-text-1',
         type: 'text',
         text: 'Please check @Calendar first',
-        pluginReferences: [{ id: 'calendar', label: '@Calendar', offset: 13 }],
+        pluginReferences: [
+          { type: 'plugin', pluginId: 'calendar', label: '@Calendar', offset: 13 },
+        ],
         skillAction: 'create',
         state: 'done',
       },
@@ -100,14 +107,52 @@ describe('userMessageEdit', () => {
     ]);
   });
 
+  test('keeps the selected quote identity even when labels coincide with other references', () => {
+    const quote = {
+      id: 'kept',
+      sourceMessageId: '00000000-0000-7000-8000-000000000002',
+      text: 'Full second selection',
+      reference: { label: '“@Search…”', offset: 2 },
+    };
+    const quoteAuthor = { role: 'assistant' as const, name: 'Agent' };
+    const parts: AgentMessagePart[] = [
+      {
+        type: 'text',
+        id: 't',
+        state: 'done',
+        text: '  “@Search…” @Search [cite:1]',
+        quotes: [quote],
+        quoteAuthor,
+        pluginReferences: [{ type: 'plugin', pluginId: 'search', label: '@Search', offset: 13 }],
+      },
+    ];
+    const moved = { ...quote, reference: { label: quote.reference.label, offset: 0 } };
+    const quoteFields = { quotes: [moved], quoteAuthor };
+    expect(userMessageEditSnapshot(parts)).toEqual({
+      text: '“@Search…” @Search [cite:1]',
+      quoteFields,
+    });
+    expect(remapUserMessageTextParts(parts, '“@Search…”', quoteFields)).toEqual([
+      { id: 't', type: 'text', text: '“@Search…”', state: 'done', ...quoteFields },
+    ]);
+    expect(buildEditedUserInput(parts, 'Plain text', {})).toEqual([
+      { type: 'text', text: 'Plain text' },
+    ]);
+  });
+
   test('buildEditedUserInput keeps surviving quotes and attachments for sibling resend', () => {
+    const quote = {
+      id: 'q-1',
+      sourceMessageId: '00000000-0000-7000-8000-000000000001',
+      text: 'Quoted paragraph',
+    };
     const parts: AgentMessagePart[] = [
       {
         id: 'user-text-1',
         type: 'text',
         text: 'Explain this',
-        quotes: [{ id: 'q-1', text: 'Quoted paragraph' }],
-        quoteAuthor: 'Assistant',
+        quotes: [quote],
+        quoteAuthor: { role: 'assistant', name: 'Assistant' },
         state: 'done',
       },
       {
@@ -124,8 +169,8 @@ describe('userMessageEdit', () => {
       {
         type: 'text',
         text: 'Explain this briefly',
-        quotes: [{ id: 'q-1', text: 'Quoted paragraph' }],
-        quoteAuthor: 'Assistant',
+        quotes: [quote],
+        quoteAuthor: { role: 'assistant', name: 'Assistant' },
       },
       {
         type: 'file',

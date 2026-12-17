@@ -776,7 +776,7 @@ describe('AgentSessionChatClient', () => {
     const edited: AgentMessageView = {
       ...userMessage(),
       parts: [{ id: 'input-0', state: 'done', text: 'Fixed typo', type: 'text' }],
-      editHistory: [{ text: 'Hello', editedAt: 1_700_000_000_000 }],
+      editHistory: [{ revision: 0, text: 'Hello', editedAt: 1_700_000_000_000 }],
       updatedAt: '2026-08-25T00:00:05.000Z',
     };
     const protocol = protocolWithObservation(async () => ({
@@ -827,7 +827,7 @@ describe('AgentSessionChatClient', () => {
       const editedLive: AgentMessageView = {
         ...stalePersisted,
         parts: [{ id: 'input-0', state: 'done', text: 'Updated in place', type: 'text' }],
-        editHistory: [{ text: 'Hello', editedAt: 1_700_000_000_000 }],
+        editHistory: [{ revision: 0, text: 'Hello', editedAt: 1_700_000_000_000 }],
         updatedAt: '2026-08-25T00:00:05.000Z',
       };
       publish({ type: 'message.edited', message: editedLive });
@@ -836,8 +836,22 @@ describe('AgentSessionChatClient', () => {
       client.reconcilePersistedMessages('session-1', [stalePersisted]);
       expect(client.getState('session-1').liveMessages).toEqual([editedLive]);
 
+      // A full history can roll over without changing its length or timestamp.
+      const full = Array.from({ length: 20 }, (_, revision) => ({
+        revision,
+        text: 'Earlier text',
+        editedAt: 1_700_000_000_000 + revision,
+      }));
+      const latest = {
+        ...editedLive,
+        editHistory: [full[0]!, ...full.slice(2), { ...full[19]!, revision: 20 }],
+      };
+      publish({ type: 'message.edited', message: latest });
+      client.reconcilePersistedMessages('session-1', [{ ...editedLive, editHistory: full }]);
+      expect(client.getState('session-1').liveMessages).toEqual([latest]);
+
       // Once persisted history carries the edit and updatedAt, the live overlay releases.
-      client.reconcilePersistedMessages('session-1', [editedLive]);
+      client.reconcilePersistedMessages('session-1', [latest]);
       expect(client.getState('session-1').liveMessages).toEqual([]);
     } finally {
       client.dispose();

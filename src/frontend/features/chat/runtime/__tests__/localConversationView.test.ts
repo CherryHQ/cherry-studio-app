@@ -494,22 +494,23 @@ test('offers in-place saveQuestionEdit for settled local user messages, projects
   const f = fixture();
   const userWithHistory: AgentMessageView = {
     ...message('question', 'user'),
-    editHistory: [{ text: 'Original draft', editedAt: 1_700_000_000_000 }],
+    parts: [{ id: 'q', type: 'text', text: '  Explain [cite:1]  ', state: 'done' }],
+    editHistory: [{ revision: 0, text: 'Original draft', editedAt: 1_700_000_000_000 }],
   };
   const projected = f.projector.message(userWithHistory, f.state);
   expect(projected.display.data.editHistory).toEqual(userWithHistory.editHistory);
+  expect(projected.editableQuestion).toEqual({ text: 'Explain [cite:1]' });
   expect(projected.actions.saveQuestionEdit?.availability).toEqual({ state: 'enabled' });
   expect(
     await projected.actions.saveQuestionEdit!.execute({
       text: 'Fixed typo',
-      expectedText: 'question',
     }),
   ).toEqual({ state: 'applied', value: undefined });
   expect(f.client.saveUserMessageEdit).toHaveBeenCalledWith({
     sessionId: 'session',
     messageId: 'question',
     text: 'Fixed typo',
-    expectedText: 'question',
+    expectedText: 'Explain [cite:1]',
   });
 
   f.client.saveUserMessageEdit.mockClear();
