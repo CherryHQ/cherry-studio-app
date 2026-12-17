@@ -5,6 +5,7 @@ import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import { Text, View } from 'react-native';
 
 import { Inline } from '../../layout/content-stack';
+import { cn } from '../../utils';
 import { Button } from '../button';
 import { Badge } from '../chip/badge';
 import { ActivityDot } from '../progress/activity-dot';
@@ -34,8 +35,8 @@ export function SwarmOverviewPanel({
   testID,
 }: SwarmOverviewPanelProps) {
   return (
-    <View className="gap-4" testID={testID}>
-      <View className="gap-2.5 rounded-2xl border-continuous border border-border bg-card p-3.5">
+    <View className="gap-5" testID={testID}>
+      <View className="gap-3 rounded-2xl border-continuous bg-card p-4">
         <Inline gap="control" justify="between">
           <Typography.Caption emphasis="medium" tone="subtle">
             {goalLabel}
@@ -49,13 +50,18 @@ export function SwarmOverviewPanel({
         </Inline>
         <Typography.Body selectable>{goal}</Typography.Body>
         <ProgressTrack percent={Math.round(progressRatio * 100)} variant="usage" />
-        <View className="flex-row gap-2 pt-1">
-          {stats.map((stat) => (
+        <View className="flex-row border-t border-border-subtle pt-3">
+          {stats.map((stat, index) => (
             <View
-              className="min-w-0 flex-1 rounded-xl border-continuous bg-secondary px-3 py-2"
+              className={cn(
+                'min-w-0 flex-1 gap-0.5',
+                index > 0 && 'border-l border-border-subtle pl-3',
+              )}
               key={stat.key}
             >
-              <Typography.Body emphasis="strong">{stat.value}</Typography.Body>
+              <Text className="text-base font-semibold tabular-nums text-foreground">
+                {stat.value}
+              </Text>
               <Typography.Caption numberOfLines={1} tone="subtle">
                 {stat.label}
               </Typography.Caption>
@@ -69,10 +75,13 @@ export function SwarmOverviewPanel({
           <Typography.Caption emphasis="medium" tone="warning">
             {decisionsLabel}
           </Typography.Caption>
-          <View className="gap-2">
-            {decisions.map((item) => (
+          <View className="overflow-hidden rounded-2xl border-continuous border border-border-strong bg-card">
+            {decisions.map((item, index) => (
               <View
-                className="flex-row items-center justify-between gap-3 rounded-2xl border-continuous border border-border-strong bg-card px-3.5 py-3"
+                className={cn(
+                  'flex-row items-center justify-between gap-3 px-3.5 py-3',
+                  index > 0 && 'border-t border-border-subtle',
+                )}
                 key={item.id}
               >
                 <View className="min-w-0 flex-1 gap-0.5">
@@ -98,7 +107,7 @@ export function SwarmOverviewPanel({
       ) : null}
 
       {summary && summaryLabel ? (
-        <View className="gap-2 rounded-2xl border-continuous border border-border bg-card p-3.5">
+        <View className="gap-1.5 border-t border-border-subtle pt-3">
           <Typography.Caption emphasis="medium" tone="subtle">
             {summaryLabel}
           </Typography.Caption>
@@ -107,14 +116,17 @@ export function SwarmOverviewPanel({
       ) : null}
 
       {artifacts && artifacts.length > 0 && artifactsLabel ? (
-        <View className="gap-2">
+        <View className="gap-1 border-t border-border-subtle pt-3">
           <Typography.Caption emphasis="medium" tone="subtle">
             {artifactsLabel}
           </Typography.Caption>
-          <View className="gap-2">
-            {artifacts.map((artifact) => (
+          <View>
+            {artifacts.map((artifact, index) => (
               <View
-                className="flex-row items-start gap-2.5 rounded-2xl border-continuous border border-border bg-card px-3.5 py-2.5"
+                className={cn(
+                  'flex-row items-start gap-2.5 py-2.5',
+                  index > 0 && 'border-t border-border-subtle',
+                )}
                 key={artifact.id}
               >
                 <Glyph fixed icon={FileTextIcon} size="control" tone="muted" />
@@ -184,6 +196,7 @@ function MemberStatusChip({
 export function SwarmRosterRow({
   brief,
   contextLabel,
+  divided = false,
   modelLabel,
   name,
   pendingLabel,
@@ -198,20 +211,22 @@ export function SwarmRosterRow({
 }: SwarmRosterRowProps) {
   return (
     <View
-      className="gap-2 rounded-2xl border-continuous border border-border bg-card p-3.5"
+      className={cn('gap-1.5 py-3', divided && 'border-t border-border-subtle')}
       testID={testID}
     >
       <Inline gap="control" justify="between">
         <Inline gap="compact" size="remaining">
           <View className="shrink-0 overflow-hidden rounded-full bg-secondary">
-            {renderAvatar(32)}
+            {renderAvatar(30)}
           </View>
           <View className="min-w-0 flex-1">
             <Inline gap="tight">
               <Typography.Compact emphasis="strong" format="code" numberOfLines={1}>
                 @{name}
               </Typography.Compact>
-              <Badge label={roleLabel} tone="neutral" />
+              <Typography.Caption numberOfLines={1} tone="subtle">
+                {roleLabel}
+              </Typography.Caption>
             </Inline>
             <Inline gap="tight">
               <Typography.Caption numberOfLines={1} tone="subtle">
@@ -228,7 +243,7 @@ export function SwarmRosterRow({
         <MemberStatusChip status={status} statusLabel={statusLabel} />
       </Inline>
 
-      <Typography.Caption numberOfLines={3} tone="subtle">
+      <Typography.Caption numberOfLines={2} tone="subtle">
         {brief}
       </Typography.Caption>
 
@@ -239,7 +254,7 @@ export function SwarmRosterRow({
       ) : null}
 
       {unreadLabel || pendingLabel || stopAction ? (
-        <View className="flex-row items-center justify-between gap-2 border-t border-border-subtle pt-2">
+        <View className="flex-row items-center justify-between gap-2 pt-1">
           <Inline gap="tight" size="remaining">
             {pendingLabel ? <Badge label={pendingLabel} tone="warning" /> : null}
             {unreadLabel ? <Badge label={unreadLabel} tone="neutral" /> : null}
@@ -267,6 +282,7 @@ export function SwarmRosterRow({
 export function SwarmBoardPost({
   artifacts,
   authorLabel,
+  divided = false,
   markers,
   renderAvatar,
   segments,
@@ -276,13 +292,13 @@ export function SwarmBoardPost({
 }: SwarmBoardPostProps) {
   return (
     <View
-      className="gap-2 rounded-2xl border-continuous border border-border bg-card p-3.5"
+      className={cn('gap-1.5 py-3', divided && 'border-t border-border-subtle')}
       testID={testID}
     >
       <Inline gap="control" justify="between">
         <Inline gap="compact" size="remaining">
           <View className="shrink-0 overflow-hidden rounded-full bg-secondary">
-            {renderAvatar(24)}
+            {renderAvatar(22)}
           </View>
           <Typography.Compact emphasis="strong" format="code" numberOfLines={1}>
             {authorLabel}

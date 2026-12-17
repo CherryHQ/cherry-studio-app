@@ -76,19 +76,23 @@ export const SwarmCapsuleCard = memo(function SwarmCapsuleCard() {
         })
     : undefined;
 
+  const countText =
+    capsule.totalWorkers > 0 ? `${capsule.doneCount}/${capsule.totalWorkers}` : undefined;
+
+  const accessibilityLabel = `${t('chat.swarm.capsule.accessibilityLabel', {
+    title: capsule.title,
+    status: statusLabel,
+  })}, ${summaryText}`;
+
   return (
     <Swarm.Capsule
-      accessibilityLabel={t('chat.swarm.capsule.accessibilityLabel', {
-        title: capsule.title,
-        status: statusLabel,
-      })}
+      accessibilityLabel={accessibilityLabel}
       attentionText={attentionText}
       avatars={avatars}
+      countText={countText}
       onPress={() => openWorkbench({ swarmId: capsule.swarmId, tab: 'overview' })}
       progressRatio={capsule.progressRatio}
       status={visualStatus}
-      statusLabel={statusLabel}
-      summaryText={summaryText}
       testID="chat-swarm-capsule"
       title={capsule.title}
     />

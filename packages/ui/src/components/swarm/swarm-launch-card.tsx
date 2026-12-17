@@ -80,19 +80,22 @@ export function SwarmLaunchCard({
         />
       </View>
 
-      <View className="gap-2">
+      <View className="gap-1">
         <Typography.Caption emphasis="medium" tone="subtle">
           {rosterLabel}
         </Typography.Caption>
-        <View className="gap-2">
-          {workers.map((worker) => (
+        <View>
+          {workers.map((worker, index) => (
             <View
-              className="flex-row items-center justify-between gap-2.5 rounded-xl border-continuous border border-border-subtle bg-card px-3 py-2"
+              className={cn(
+                'flex-row items-center justify-between gap-2.5 py-2',
+                index > 0 && 'border-t border-border-subtle',
+              )}
               key={worker.name}
             >
               <Inline gap="compact" size="remaining">
                 <View className="shrink-0 overflow-hidden rounded-full bg-secondary">
-                  {worker.renderAvatar(28)}
+                  {worker.renderAvatar(26)}
                 </View>
                 <View className="min-w-0 flex-1">
                   <Inline gap="tight">

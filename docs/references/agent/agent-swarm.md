@@ -201,10 +201,10 @@ sequenceDiagram
 
 All visual surfaces live in `packages/ui/src/components/swarm/` and strictly follow
 [`DESIGN.md`](../../../DESIGN.md):
-- **Monochrome-first tokens**: Zero hardcoded colors; semantic tokens only (`bg-card`, `bg-secondary`, `border-border`, `text-foreground`, `text-muted-foreground`, `bg-warning`, `text-link`). Status always pairs icon/text cues with color.
-- **Inline Progress Capsule (`Swarm.Capsule` + `SwarmCapsuleCard`)**: Compact monochrome card with stacked `AgentAvatar`s, live progress count, breathing `ActivityDot` gated by `useAmbientMotion` (static under Reduce Motion), and inline `Waiting for you` callout.
-- **3-Tab Swarm Workbench (`SwarmWorkbenchSheet`)**: CherryUI `BottomSheet` (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs` (`Overview` / `Roster` / `Board`), scrollable `SheetContent`, per-worker Stop controls, and optional user board posting.
-- **Composer Entry (`/swarm` & Tools Menu)**: Typing `/swarm` (or `/swarm <goal>`) or tapping **Agent Swarm** in `ChatInputMenu` opens `SwarmLaunchSheet` with the 3 preset templates, roster preview, and confirmation action before dispatching to the Coordinator.
+- **Monochrome-first tokens**: Zero hardcoded colors; semantic tokens only (`bg-card`, `bg-secondary`, `border-border`, `border-border-subtle`, `text-foreground`, `text-muted-foreground`, `bg-warning`, `text-link`). Status always pairs icon/text cues with color (`Rest = Silent`).
+- **Compact Floating Capsule (`Swarm.Capsule` + `SwarmCapsuleCard`)**: Single-row `rounded-full` monochrome capsule (`20px` overlapping `AgentAvatar`s up to 3 + concise title + `tabular-nums` `done/total` counter + quiet `ActivityDot`/status mark + chevron) with a flush `2px` bottom progress hairline clipped inside `overflow-hidden` while active. Expands to `rounded-2xl` with a crisp 2nd line only when a member is genuinely `blocked` awaiting user decision.
+- **De-boxed 3-Tab Swarm Workbench (`SwarmWorkbenchSheet`)**: CherryUI `BottomSheet` (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs` (`Overview` / `Roster` / `Board`). Overview uses a single borderless-stat goal surface (no nested stat sub-cards) and hairline-divided decisions/artifacts; Roster and Board render lightweight hairline-separated (`border-t border-border-subtle`) rows instead of stacked bordered cards, with per-worker Stop controls and optional user board posting.
+- **Composer Entry (`/swarm` & Tools Menu)**: Typing `/swarm` (or `/swarm <goal>`) or tapping **Agent Swarm** in `ChatInputMenu` opens `SwarmLaunchSheet` with the 3 preset templates, hairline-divided roster preview, and confirmation action before dispatching to the Coordinator.
 
 ## 7. Audit Checklist
 

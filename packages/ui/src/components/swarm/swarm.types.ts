@@ -18,8 +18,7 @@ export type SwarmAvatarStackProps = {
 export type SwarmCapsuleProps = {
   readonly title: string;
   readonly status: SwarmVisualStatus;
-  readonly statusLabel: string;
-  readonly summaryText: string;
+  readonly countText?: string;
   readonly progressRatio: number;
   readonly attentionText?: string;
   readonly avatars: readonly SwarmAvatarStackItem[];
@@ -77,6 +76,7 @@ export type SwarmOverviewPanelProps = {
 };
 
 export type SwarmRosterRowProps = {
+  readonly divided?: boolean;
   readonly name: string;
   readonly roleLabel: string;
   readonly status: SwarmMemberVisualStatus;
@@ -116,6 +116,7 @@ export type SwarmBoardArtifactChip = {
 };
 
 export type SwarmBoardPostProps = {
+  readonly divided?: boolean;
   readonly seqLabel: string;
   readonly authorLabel: string;
   readonly timestampLabel: string;

@@ -267,8 +267,8 @@ export function SwarmWorkbenchSheet({
         ) : null}
 
         {activeTab === 'roster' ? (
-          <ContentStack gap="compact" testID="swarm-roster-list">
-            {roster.map((row) => {
+          <ContentStack testID="swarm-roster-list">
+            {roster.map((row, index) => {
               const avatarConfig = resolveSwarmAvatarConfig(
                 row.member.name,
                 coordinator,
@@ -280,6 +280,7 @@ export function SwarmWorkbenchSheet({
                 <Swarm.RosterRow
                   brief={row.member.brief}
                   contextLabel={getSwarmContextModeLabel(row.member.contextMode, t)}
+                  divided={index > 0}
                   key={row.member.name}
                   modelLabel={row.member.modelId}
                   name={row.member.name}
@@ -362,58 +363,61 @@ export function SwarmWorkbenchSheet({
             {boardItems.length === 0 ? (
               <ContentState.Empty title={t('chat.swarm.board.empty')} />
             ) : (
-              boardItems.map((item) => {
-                const avatarConfig = resolveSwarmAvatarConfig(
-                  item.message.author,
-                  coordinator,
-                  memberStatusByName.get(item.message.author),
-                );
-                const markers = [
-                  ...(item.hasDoneMarker
-                    ? [
-                        {
-                          key: 'done',
-                          label: t('chat.swarm.board.markerDone'),
-                          tone: 'positive' as const,
-                        },
-                      ]
-                    : []),
-                  ...(item.hasBlockedMarker
-                    ? [
-                        {
-                          key: 'blocked',
-                          label: t('chat.swarm.board.markerBlocked'),
-                          tone: 'warning' as const,
-                        },
-                      ]
-                    : []),
-                ];
-                return (
-                  <Swarm.BoardPost
-                    artifacts={item.message.artifacts.map((artifact) => ({
-                      id: artifact.id,
-                      label: artifact.label,
-                    }))}
-                    authorLabel={item.message.author}
-                    key={item.message.seq}
-                    markers={markers}
-                    renderAvatar={(size) => (
-                      <AgentAvatar
-                        animated={false}
-                        avatar={avatarConfig.avatar}
-                        cherryState={avatarConfig.cherryState}
-                        name={avatarConfig.name}
-                        size={size}
-                        uri={avatarConfig.uri}
-                      />
-                    )}
-                    segments={item.segments}
-                    seqLabel={`#${item.message.seq}`}
-                    testID={`swarm-board-post-${item.message.seq}`}
-                    timestampLabel={formatSwarmBoardTime(item.message.createdAt)}
-                  />
-                );
-              })
+              <ContentStack>
+                {boardItems.map((item, index) => {
+                  const avatarConfig = resolveSwarmAvatarConfig(
+                    item.message.author,
+                    coordinator,
+                    memberStatusByName.get(item.message.author),
+                  );
+                  const markers = [
+                    ...(item.hasDoneMarker
+                      ? [
+                          {
+                            key: 'done',
+                            label: t('chat.swarm.board.markerDone'),
+                            tone: 'positive' as const,
+                          },
+                        ]
+                      : []),
+                    ...(item.hasBlockedMarker
+                      ? [
+                          {
+                            key: 'blocked',
+                            label: t('chat.swarm.board.markerBlocked'),
+                            tone: 'warning' as const,
+                          },
+                        ]
+                      : []),
+                  ];
+                  return (
+                    <Swarm.BoardPost
+                      artifacts={item.message.artifacts.map((artifact) => ({
+                        id: artifact.id,
+                        label: artifact.label,
+                      }))}
+                      authorLabel={item.message.author}
+                      divided={index > 0}
+                      key={item.message.seq}
+                      markers={markers}
+                      renderAvatar={(size) => (
+                        <AgentAvatar
+                          animated={false}
+                          avatar={avatarConfig.avatar}
+                          cherryState={avatarConfig.cherryState}
+                          name={avatarConfig.name}
+                          size={size}
+                          uri={avatarConfig.uri}
+                        />
+                      )}
+                      segments={item.segments}
+                      seqLabel={`#${item.message.seq}`}
+                      testID={`swarm-board-post-${item.message.seq}`}
+                      timestampLabel={formatSwarmBoardTime(item.message.createdAt)}
+                    />
+                  );
+                })}
+              </ContentStack>
             )}
           </ContentStack>
         ) : null}

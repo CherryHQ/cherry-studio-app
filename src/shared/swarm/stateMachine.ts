@@ -23,15 +23,19 @@ import {
   USER_ACTOR_NAME,
 } from './types';
 
-const ALLOWED_MEMBER_TRANSITIONS: Readonly<
-  Record<SwarmMemberStatus, readonly SwarmMemberStatus[]>
-> = {
+const ALLOWED_TRANSITIONS: Readonly<Record<SwarmMemberStatus, readonly SwarmMemberStatus[]>> = {
   working: ['working', 'waiting', 'blocked', 'done', 'stopped'],
   waiting: ['waiting', 'working', 'blocked', 'done', 'stopped'],
   blocked: ['blocked', 'working', 'waiting', 'done', 'stopped'],
   done: ['done', 'working', 'stopped'],
   stopped: ['stopped'],
 };
+
+function requireNonEmpty(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) throw new SwarmError('INVALID_SPAWN_SPEC', `${label} must not be empty.`);
+  return trimmed;
+}
 
 function clampBoardHistory(value?: number): number {
   if (value === undefined || !Number.isFinite(value)) return DEFAULT_MAX_BOARD_HISTORY;
@@ -58,33 +62,23 @@ function findMemberOrThrow(run: SwarmRun, memberName: string): SwarmMember {
   return member;
 }
 
-function assertValidTransition(
+function updateMember(
+  members: readonly SwarmMember[],
   memberName: string,
-  from: SwarmMemberStatus,
-  to: SwarmMemberStatus,
-): void {
-  if (from === 'stopped' && to !== 'stopped') {
-    throw new SwarmError(
-      'MEMBER_ALREADY_STOPPED',
-      `Stopped member "${memberName}" is terminal and cannot transition to "${to}". Spawn a new worker name instead.`,
-    );
-  }
-  if (!ALLOWED_MEMBER_TRANSITIONS[from].includes(to)) {
-    throw new SwarmError(
-      'INVALID_TRANSITION',
-      `Invalid status transition for "${memberName}": ${from} -> ${to}.`,
-    );
-  }
+  updater: (member: SwarmMember) => SwarmMember,
+): readonly SwarmMember[] {
+  return members.map((item) => (item.name === memberName ? updater(item) : item));
 }
 
 function appendBoundedBoard(
   board: readonly SwarmBoardMessage[],
-  nextMessage: SwarmBoardMessage,
+  message: SwarmBoardMessage,
   maxBoardHistory: number,
 ): readonly SwarmBoardMessage[] {
-  const combined = [...board, nextMessage];
-  if (combined.length <= maxBoardHistory) return combined;
-  return combined.slice(combined.length - maxBoardHistory);
+  const combined = [...board, message];
+  return combined.length <= maxBoardHistory
+    ? combined
+    : combined.slice(combined.length - maxBoardHistory);
 }
 
 function mergeArtifacts(
@@ -97,17 +91,26 @@ function mergeArtifacts(
   return additions.length > 0 ? [...existing, ...additions] : existing;
 }
 
-/**
- * Checks whether `candidateDescendant` is owned directly or transitively by `owner`.
- * Guards against ownership cycles with a visited set.
- */
+function cancelPendingDecisions(
+  decisions: readonly SwarmPendingDecision[],
+  now: number,
+  memberName?: string,
+): readonly SwarmPendingDecision[] {
+  return decisions.map((decision) =>
+    decision.status === 'pending' && (!memberName || decision.memberName === memberName)
+      ? { ...decision, status: 'cancelled' as const, resolvedAt: now }
+      : decision,
+  );
+}
+
+/** Checks transitive ownership while guarding against cycles with a visited set. */
 function isOwnedDescendant(
   members: readonly SwarmMember[],
   owner: string,
-  candidateDescendant: string,
+  candidate: string,
 ): boolean {
   const byName = new Map(members.map((member) => [member.name, member]));
-  let current = byName.get(candidateDescendant);
+  let current = byName.get(candidate);
   const visited = new Set<string>();
   while (current && !visited.has(current.name)) {
     visited.add(current.name);
@@ -120,14 +123,8 @@ function isOwnedDescendant(
 
 export function createSwarmRun(input: CreateSwarmInput): SwarmRun {
   const now = input.now ?? Date.now();
-  const title = input.title.trim();
-  const goal = input.goal.trim();
-  if (!title) {
-    throw new SwarmError('INVALID_SPAWN_SPEC', 'Swarm title must not be empty.');
-  }
-  if (!goal) {
-    throw new SwarmError('INVALID_SPAWN_SPEC', 'Swarm goal must not be empty.');
-  }
+  const title = requireNonEmpty(input.title, 'Swarm title');
+  const goal = requireNonEmpty(input.goal, 'Swarm goal');
 
   const coordinator: SwarmMember = {
     name: COORDINATOR_MEMBER_NAME,
@@ -172,10 +169,7 @@ export type SpawnWorkersResult = {
 export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): SpawnWorkersResult {
   assertSwarmActive(run);
   const now = input.now ?? Date.now();
-  const brief = input.brief.trim();
-  if (!brief) {
-    throw new SwarmError('INVALID_SPAWN_SPEC', 'Worker brief must not be empty.');
-  }
+  const brief = requireNonEmpty(input.brief, 'Worker brief');
 
   const ownerName = input.ownerName?.trim() || COORDINATOR_MEMBER_NAME;
   const owner = findMemberOrThrow(run, ownerName);
@@ -214,9 +208,7 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
 
   for (const spec of specs) {
     const memberBrief = spec.sliceTarget ? `${brief}\n\nTarget slice: ${spec.sliceTarget}` : brief;
-    const seq = nextSeq;
-    nextSeq += 1;
-
+    const seq = nextSeq++;
     const post: SwarmBoardMessage = {
       seq,
       swarmId: run.id,
@@ -230,7 +222,6 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
     };
     board = appendBoundedBoard(board, post, run.maxBoardHistory);
     boardMessages.push(post);
-
     spawned.push({
       name: spec.name,
       role: 'worker',
@@ -247,28 +238,19 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
     });
   }
 
+  const lastSeq = nextSeq - 1;
   const members = [
-    ...run.members.map((member) =>
-      member.name === ownerName
-        ? {
-            ...member,
-            lastPostedSeq: nextSeq - 1,
-            lastReadSeq: Math.max(member.lastReadSeq, nextSeq - 1),
-            updatedAt: now,
-          }
-        : member,
-    ),
+    ...updateMember(run.members, ownerName, (member) => ({
+      ...member,
+      lastPostedSeq: lastSeq,
+      lastReadSeq: Math.max(member.lastReadSeq, lastSeq),
+      updatedAt: now,
+    })),
     ...spawned,
   ];
 
   return {
-    run: {
-      ...run,
-      nextSeq,
-      members,
-      board,
-      updatedAt: now,
-    },
+    run: { ...run, nextSeq, members, board, updatedAt: now },
     spawned,
     boardMessages,
   };
@@ -283,16 +265,12 @@ export function bindWorkerSession(
   const now = binding.now ?? Date.now();
   return {
     ...run,
-    members: run.members.map((member) =>
-      member.name === memberName
-        ? {
-            ...member,
-            subagentSessionId: binding.sessionId,
-            ...(binding.answerId ? { subagentAnswerId: binding.answerId } : {}),
-            updatedAt: now,
-          }
-        : member,
-    ),
+    members: updateMember(run.members, memberName, (member) => ({
+      ...member,
+      subagentSessionId: binding.sessionId,
+      ...(binding.answerId ? { subagentAnswerId: binding.answerId } : {}),
+      updatedAt: now,
+    })),
     updatedAt: now,
   };
 }
@@ -309,12 +287,9 @@ export function postSwarmMessage(
 ): PostBoardMessageResult {
   assertSwarmActive(run);
   const now = input.now ?? Date.now();
-  const text = input.text.trim();
-  if (!text) {
-    throw new SwarmError('INVALID_SPAWN_SPEC', 'Board message text must not be empty.');
-  }
-
+  const text = requireNonEmpty(input.text, 'Board message text');
   const author = input.author.trim();
+
   if (author !== USER_ACTOR_NAME) {
     const member = findMemberOrThrow(run, author);
     if (member.status === 'stopped') {
@@ -325,12 +300,14 @@ export function postSwarmMessage(
     }
   }
 
-  const knownNames = new Set(run.members.map((member) => member.name));
-  const { mentions, isBroadcast } = parseMentions(text, knownNames);
+  const { mentions, isBroadcast } = parseMentions(
+    text,
+    new Set(run.members.map((member) => member.name)),
+  );
   const markers = parseBoardMarkers(text);
   const artifacts = input.artifacts ?? [];
-
   const seq = run.nextSeq;
+
   const message: SwarmBoardMessage = {
     seq,
     swarmId: run.id,
@@ -348,12 +325,11 @@ export function postSwarmMessage(
 
   const members = run.members.map((member) => {
     if (member.name === author) {
-      let nextStatus = member.status;
-      if (markers.includes('blocked')) {
-        nextStatus = 'blocked';
-      } else if (markers.includes('done') && member.role === 'worker') {
-        nextStatus = 'done';
-      }
+      const nextStatus = markers.includes('blocked')
+        ? 'blocked'
+        : markers.includes('done') && member.role === 'worker'
+          ? 'done'
+          : member.status;
       return {
         ...member,
         status: nextStatus,
@@ -362,16 +338,9 @@ export function postSwarmMessage(
         updatedAt: now,
       };
     }
-
-    if (wakeSet.has(member.name)) {
-      return {
-        ...member,
-        status: 'working' as const,
-        updatedAt: now,
-      };
-    }
-
-    return member;
+    return wakeSet.has(member.name)
+      ? { ...member, status: 'working' as const, updatedAt: now }
+      : member;
   });
 
   return {
@@ -396,7 +365,6 @@ export function readSwarmBoard(
     const requested = new Set(query.seqs);
     return run.board.filter((message) => requested.has(message.seq));
   }
-
   const limit = Math.max(1, Math.min(query.limit ?? 20, run.maxBoardHistory));
   if (query.since !== undefined) {
     return run.board.filter((message) => message.seq > query.since!).slice(0, limit);
@@ -410,9 +378,10 @@ export function markMemberRead(run: SwarmRun, memberName: string, upToSeq: numbe
   if (nextReadSeq === member.lastReadSeq) return run;
   return {
     ...run,
-    members: run.members.map((item) =>
-      item.name === memberName ? { ...item, lastReadSeq: nextReadSeq } : item,
-    ),
+    members: updateMember(run.members, memberName, (item) => ({
+      ...item,
+      lastReadSeq: nextReadSeq,
+    })),
   };
 }
 
@@ -423,22 +392,28 @@ export function transitionMemberStatus(
   options?: { readonly statusNote?: string; readonly now?: number },
 ): SwarmRun {
   const member = findMemberOrThrow(run, memberName);
-  assertValidTransition(memberName, member.status, nextStatus);
+  if (member.status === 'stopped' && nextStatus !== 'stopped') {
+    throw new SwarmError(
+      'MEMBER_ALREADY_STOPPED',
+      `Stopped member "${memberName}" is terminal and cannot transition to "${nextStatus}". Spawn a new worker name instead.`,
+    );
+  }
+  if (!ALLOWED_TRANSITIONS[member.status].includes(nextStatus)) {
+    throw new SwarmError(
+      'INVALID_TRANSITION',
+      `Invalid status transition for "${memberName}": ${member.status} -> ${nextStatus}.`,
+    );
+  }
   const now = options?.now ?? Date.now();
-
   return {
     ...run,
-    members: run.members.map((item) =>
-      item.name === memberName
-        ? {
-            ...item,
-            status: nextStatus,
-            ...(options?.statusNote !== undefined ? { statusNote: options.statusNote } : {}),
-            ...(nextStatus === 'stopped' ? { stoppedAt: now } : {}),
-            updatedAt: now,
-          }
-        : item,
-    ),
+    members: updateMember(run.members, memberName, (item) => ({
+      ...item,
+      status: nextStatus,
+      ...(options?.statusNote !== undefined ? { statusNote: options.statusNote } : {}),
+      ...(nextStatus === 'stopped' ? { stoppedAt: now } : {}),
+      updatedAt: now,
+    })),
     updatedAt: now,
   };
 }
@@ -452,16 +427,17 @@ export function registerSwarmDecision(run: SwarmRun, input: RegisterDecisionInpu
       `Stopped member "${input.memberName}" cannot queue a decision.`,
     );
   }
-  const now = input.now ?? Date.now();
   const existing = run.pendingDecisions.find((item) => item.id === input.id);
-  if (existing && existing.status === 'pending') return run;
+  if (existing?.status === 'pending') return run;
 
+  const now = input.now ?? Date.now();
+  const title = input.title.trim();
   const decision: SwarmPendingDecision = {
     id: input.id,
     swarmId: run.id,
     memberName: input.memberName,
     kind: input.kind,
-    title: input.title.trim(),
+    title,
     ...(input.summary ? { summary: input.summary.trim() } : {}),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     createdAt: now,
@@ -470,11 +446,12 @@ export function registerSwarmDecision(run: SwarmRun, input: RegisterDecisionInpu
 
   return {
     ...run,
-    members: run.members.map((item) =>
-      item.name === input.memberName
-        ? { ...item, status: 'blocked', statusNote: decision.title, updatedAt: now }
-        : item,
-    ),
+    members: updateMember(run.members, input.memberName, (item) => ({
+      ...item,
+      status: 'blocked',
+      statusNote: title,
+      updatedAt: now,
+    })),
     pendingDecisions: [...run.pendingDecisions.filter((item) => item.id !== input.id), decision],
     updatedAt: now,
   };
@@ -489,8 +466,8 @@ export function resolveSwarmDecision(run: SwarmRun, input: ResolveDecisionInput)
     );
   }
   if (target.status !== 'pending') return run;
-  const now = input.now ?? Date.now();
 
+  const now = input.now ?? Date.now();
   const pendingDecisions = run.pendingDecisions.map((item) =>
     item.id === input.decisionId ? { ...item, status: input.status, resolvedAt: now } : item,
   );
@@ -498,20 +475,18 @@ export function resolveSwarmDecision(run: SwarmRun, input: ResolveDecisionInput)
     (item) => item.memberName === target.memberName && item.status === 'pending',
   );
 
-  const members = run.members.map((member) => {
-    if (member.name !== target.memberName) return member;
-    if (member.status === 'stopped' || member.status === 'done') return member;
-    return {
-      ...member,
-      status: stillBlocked ? 'blocked' : 'working',
-      ...(stillBlocked ? {} : { statusNote: undefined }),
-      updatedAt: now,
-    };
-  });
-
   return {
     ...run,
-    members,
+    members: updateMember(run.members, target.memberName, (member) =>
+      member.status === 'stopped' || member.status === 'done'
+        ? member
+        : {
+            ...member,
+            status: stillBlocked ? 'blocked' : 'working',
+            ...(stillBlocked ? {} : { statusNote: undefined }),
+            updatedAt: now,
+          },
+    ),
     pendingDecisions,
     updatedAt: now,
   };
@@ -524,10 +499,7 @@ export type StopMemberResult = {
 
 /**
  * Stops a single named worker permanently.
- * Invariants:
- * - Coordinator cannot be killed individually (stop the whole swarm instead).
- * - Workers may never self-kill, kill an ancestor, or kill a peer they do not own.
- * - Coordinator and user may stop any worker.
+ * Enforces coordinator protection, strict helper ownership, and anti-cyclic stop invariants.
  */
 export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemberResult {
   const target = findMemberOrThrow(run, input.target);
@@ -539,8 +511,7 @@ export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemb
   }
 
   const actor = input.actor.trim();
-  const isPrivileged = actor === COORDINATOR_MEMBER_NAME || actor === USER_ACTOR_NAME;
-  if (!isPrivileged) {
+  if (actor !== COORDINATOR_MEMBER_NAME && actor !== USER_ACTOR_NAME) {
     findMemberOrThrow(run, actor);
     if (actor === target.name) {
       throw new SwarmError(
@@ -562,9 +533,7 @@ export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemb
     }
   }
 
-  if (target.status === 'stopped') {
-    return { run, stoppedMember: target };
-  }
+  if (target.status === 'stopped') return { run, stoppedMember: target };
 
   const now = input.now ?? Date.now();
   const stoppedMember: SwarmMember = {
@@ -575,17 +544,11 @@ export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemb
     updatedAt: now,
   };
 
-  const pendingDecisions = run.pendingDecisions.map((decision) =>
-    decision.memberName === target.name && decision.status === 'pending'
-      ? { ...decision, status: 'cancelled' as const, resolvedAt: now }
-      : decision,
-  );
-
   return {
     run: {
       ...run,
-      members: run.members.map((item) => (item.name === target.name ? stoppedMember : item)),
-      pendingDecisions,
+      members: updateMember(run.members, target.name, () => stoppedMember),
+      pendingDecisions: cancelPendingDecisions(run.pendingDecisions, now, target.name),
       updatedAt: now,
     },
     stoppedMember,
@@ -595,13 +558,10 @@ export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemb
 export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): SwarmRun {
   assertSwarmActive(run);
   const now = input.now ?? Date.now();
-  const summary = input.summary.trim();
-  if (!summary) {
-    throw new SwarmError('INVALID_SPAWN_SPEC', 'Completion summary must not be empty.');
-  }
-
+  const summary = requireNonEmpty(input.summary, 'Completion summary');
   const artifacts = input.artifacts ?? [];
   const seq = run.nextSeq;
+
   const finalPost: SwarmBoardMessage = {
     seq,
     swarmId: run.id,
@@ -624,20 +584,10 @@ export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): Swar
         updatedAt: now,
       };
     }
-    if (member.status === 'done' || member.status === 'stopped') return member;
-    return {
-      ...member,
-      status: 'stopped' as const,
-      stoppedAt: now,
-      updatedAt: now,
-    };
+    return member.status === 'done' || member.status === 'stopped'
+      ? member
+      : { ...member, status: 'stopped' as const, stoppedAt: now, updatedAt: now };
   });
-
-  const pendingDecisions = run.pendingDecisions.map((decision) =>
-    decision.status === 'pending'
-      ? { ...decision, status: 'cancelled' as const, resolvedAt: now }
-      : decision,
-  );
 
   return {
     ...run,
@@ -647,7 +597,7 @@ export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): Swar
     members,
     board: appendBoundedBoard(run.board, finalPost, run.maxBoardHistory),
     artifacts: mergeArtifacts(run.artifacts, artifacts),
-    pendingDecisions,
+    pendingDecisions: cancelPendingDecisions(run.pendingDecisions, now),
     updatedAt: now,
     endedAt: now,
   };
@@ -656,8 +606,6 @@ export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): Swar
 export function stopSwarmRun(run: SwarmRun, input: StopSwarmInput = {}): SwarmRun {
   if (run.status !== 'active') return run;
   const now = input.now ?? Date.now();
-  const terminalStatus = input.status ?? 'stopped';
-
   const members = run.members.map((member) =>
     member.status === 'done' || member.status === 'stopped'
       ? member
@@ -670,28 +618,18 @@ export function stopSwarmRun(run: SwarmRun, input: StopSwarmInput = {}): SwarmRu
         },
   );
 
-  const pendingDecisions = run.pendingDecisions.map((decision) =>
-    decision.status === 'pending'
-      ? { ...decision, status: 'cancelled' as const, resolvedAt: now }
-      : decision,
-  );
-
   return {
     ...run,
-    status: terminalStatus,
+    status: input.status ?? 'stopped',
     ...(input.reason ? { summary: input.reason } : {}),
     members,
-    pendingDecisions,
+    pendingDecisions: cancelPendingDecisions(run.pendingDecisions, now),
     updatedAt: now,
     endedAt: now,
   };
 }
 
-/**
- * Reconciles an active Swarm left behind after an OS kill or app restart.
- * Cancels stale pending decisions and transitions unfinished members to `stopped`
- * so the UI never displays a permanently stuck progress indicator.
- */
+/** Reconciles an active Swarm left behind after an OS kill or app restart. */
 export function reconcileInterruptedSwarm(run: SwarmRun, now = Date.now()): SwarmRun {
   if (run.status !== 'active') return run;
   return stopSwarmRun(run, {
