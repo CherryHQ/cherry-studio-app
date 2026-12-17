@@ -97,6 +97,8 @@ export const DEFAULT_REPORT_COPY: ReportCopyPack = {
   privacyFootnote: 'Built from local aggregate counts only — no chat transcripts included.',
 };
 
+const VALID_CARD_KINDS = new Set<ReportCardKind>(['cover', 'rhythm', 'creations', 'insight']);
+
 function mergeCopy(overrides?: Partial<ReportCopyPack>): ReportCopyPack {
   if (!overrides) return DEFAULT_REPORT_COPY;
   return {
@@ -109,16 +111,13 @@ function mergeCopy(overrides?: Partial<ReportCopyPack>): ReportCopyPack {
   };
 }
 
-function formatNumber(value: number, locale: string): string {
+function createNumberFormatter(locale: string): (value: number) => string {
   try {
-    return new Intl.NumberFormat(locale).format(value);
+    const formatter = new Intl.NumberFormat(locale);
+    return (value) => formatter.format(value);
   } catch {
-    return String(value);
+    return (value) => String(value);
   }
-}
-
-function formatDateRange(start: string, end: string): string {
-  return start === end ? start : `${start} – ${end}`;
 }
 
 /**
@@ -132,17 +131,25 @@ export function generateDeterministicFootprintReport(
 ): FootprintReportDocument {
   const summary = redactSummaryPayload(rawSummary);
   const copy = mergeCopy(copyOverrides);
-  const locale = summary.locale || 'en-US';
+  const fmt = createNumberFormatter(summary.locale || 'en-US');
   const periodLabel = copy.periodLabels[summary.period];
-  const dateRangeLabel = formatDateRange(summary.periodStart, summary.periodEnd);
+  const dateRangeLabel =
+    summary.periodStart === summary.periodEnd
+      ? summary.periodStart
+      : `${summary.periodStart} – ${summary.periodEnd}`;
   const personaBadge = copy.personaTitles[summary.rhythm.persona];
   const hasActivity = summary.totalCollaborations > 0;
 
-  const daysTogetherStr = formatNumber(summary.daysTogether, locale);
-  const collaborationsStr = formatNumber(summary.totalCollaborations, locale);
-  const activeDaysStr = formatNumber(summary.activeDays, locale);
-  const streakStr = formatNumber(summary.currentStreak, locale);
-  const creationsStr = formatNumber(summary.creations.totalCreations, locale);
+  const daysTogetherStr = fmt(summary.daysTogether);
+  const collaborationsStr = fmt(summary.totalCollaborations);
+  const activeDaysStr = fmt(summary.activeDays);
+  const streakStr = fmt(summary.currentStreak);
+  const creationsStr = fmt(summary.creations.totalCreations);
+  const subtitle = hasActivity ? copy.activePeriodSubtitle : copy.quietPeriodSubtitle;
+  const warmInsight = hasActivity
+    ? copy.personaInsights[summary.rhythm.persona]
+    : copy.quietWarmInsight;
+  const nextPeriodSuggestion = hasActivity ? copy.activeNextSuggestion : copy.quietNextSuggestion;
 
   const heroStats: ReportHeroStat[] = [
     {
@@ -170,6 +177,19 @@ export function generateDeterministicFootprintReport(
   const topPartnerShare =
     summary.favoriteAgent?.sharePercent ?? summary.favoriteModel?.sharePercent ?? null;
 
+  const creationEntries = [
+    { id: 'images', label: copy.imagesLabel, count: summary.creations.images },
+    { id: 'documents', label: copy.documentsLabel, count: summary.creations.documents },
+    { id: 'mini-apps', label: copy.miniAppsLabel, count: summary.creations.miniApps },
+    { id: 'code-turns', label: copy.codeTurnsLabel, count: summary.creations.codeTurns },
+  ] as const;
+
+  const creationsBreakdown =
+    creationEntries
+      .filter((entry) => entry.count > 0)
+      .map((entry) => `${entry.label}: ${fmt(entry.count)}`)
+      .join(' · ') || copy.activePeriodSubtitle;
+
   const highlights: ReportHighlight[] = [
     {
       id: 'partner',
@@ -192,43 +212,23 @@ export function generateDeterministicFootprintReport(
       eyebrow: copy.creationsEyebrow,
       title: `${creationsStr} ${copy.creationsLabel}`,
       metric: summary.peakDay
-        ? `${summary.peakDay.date} · ${formatNumber(summary.peakDay.count, locale)}`
+        ? `${summary.peakDay.date} · ${fmt(summary.peakDay.count)}`
         : undefined,
-      body:
-        [
-          summary.creations.images > 0
-            ? `${copy.imagesLabel}: ${formatNumber(summary.creations.images, locale)}`
-            : null,
-          summary.creations.documents > 0
-            ? `${copy.documentsLabel}: ${formatNumber(summary.creations.documents, locale)}`
-            : null,
-          summary.creations.miniApps > 0
-            ? `${copy.miniAppsLabel}: ${formatNumber(summary.creations.miniApps, locale)}`
-            : null,
-          summary.creations.codeTurns > 0
-            ? `${copy.codeTurnsLabel}: ${formatNumber(summary.creations.codeTurns, locale)}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join(' · ') || copy.activePeriodSubtitle,
+      body: creationsBreakdown,
     },
   ];
 
-  const warmInsight = hasActivity
-    ? copy.personaInsights[summary.rhythm.persona]
-    : copy.quietWarmInsight;
-  const nextPeriodSuggestion = hasActivity ? copy.activeNextSuggestion : copy.quietNextSuggestion;
-
+  const title = copy.periodTitles[summary.period];
   const slides: ReportStorySlide[] = [
     {
       id: 'slide-cover',
       kind: 'cover',
       eyebrow: `${copy.coverEyebrow} · ${periodLabel.toUpperCase()}`,
-      headline: copy.periodTitles[summary.period],
+      headline: title,
       subheadline: dateRangeLabel,
       badge: personaBadge,
       metrics: heroStats,
-      body: hasActivity ? copy.activePeriodSubtitle : copy.quietPeriodSubtitle,
+      body: subtitle,
       footnote: copy.privacyFootnote,
     },
     {
@@ -244,16 +244,8 @@ export function generateDeterministicFootprintReport(
           label: copy.peakWindowLabel,
           value: summary.rhythm.peakWindowLabel ?? '—',
         },
-        {
-          id: 'active-days',
-          label: copy.activeDaysLabel,
-          value: activeDaysStr,
-        },
-        {
-          id: 'top-partner',
-          label: copy.favoriteAgentLabel,
-          value: topPartnerName,
-        },
+        { id: 'active-days', label: copy.activeDaysLabel, value: activeDaysStr },
+        { id: 'top-partner', label: copy.favoriteAgentLabel, value: topPartnerName },
       ],
       body: copy.personaInsights[summary.rhythm.persona],
     },
@@ -263,48 +255,23 @@ export function generateDeterministicFootprintReport(
       eyebrow: copy.creationsEyebrow,
       headline: `${creationsStr} ${copy.creationsLabel}`,
       subheadline: summary.favoriteModel?.name ?? topPartnerName,
-      metrics: [
-        {
-          id: 'images',
-          label: copy.imagesLabel,
-          value: formatNumber(summary.creations.images, locale),
-        },
-        {
-          id: 'documents',
-          label: copy.documentsLabel,
-          value: formatNumber(summary.creations.documents, locale),
-        },
-        {
-          id: 'mini-apps',
-          label: copy.miniAppsLabel,
-          value: formatNumber(summary.creations.miniApps, locale),
-        },
-        {
-          id: 'code-turns',
-          label: copy.codeTurnsLabel,
-          value: formatNumber(summary.creations.codeTurns, locale),
-        },
-      ],
-      body: highlights[2]!.body,
+      metrics: creationEntries.map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        value: fmt(entry.count),
+      })),
+      body: creationsBreakdown,
     },
     {
       id: 'slide-insight',
       kind: 'insight',
       eyebrow: copy.insightEyebrow,
-      headline: copy.periodTitles[summary.period],
+      headline: title,
       subheadline: dateRangeLabel,
       badge: personaBadge,
       metrics: [
-        {
-          id: 'days-together-closing',
-          label: copy.daysTogetherLabel,
-          value: daysTogetherStr,
-        },
-        {
-          id: 'collaborations-closing',
-          label: copy.collaborationsLabel,
-          value: collaborationsStr,
-        },
+        { id: 'days-together-closing', label: copy.daysTogetherLabel, value: daysTogetherStr },
+        { id: 'collaborations-closing', label: copy.collaborationsLabel, value: collaborationsStr },
       ],
       body: `${warmInsight}\n\n${nextPeriodSuggestion}`,
       footnote: copy.privacyFootnote,
@@ -318,8 +285,8 @@ export function generateDeterministicFootprintReport(
     dateRangeLabel,
     generatedAt: now.toISOString(),
     source: 'deterministic-fallback',
-    title: copy.periodTitles[summary.period],
-    subtitle: hasActivity ? copy.activePeriodSubtitle : copy.quietPeriodSubtitle,
+    title,
+    subtitle,
     personaBadge,
     personaId: summary.rhythm.persona,
     heroStats,
@@ -347,116 +314,80 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-const VALID_CARD_KINDS = new Set<ReportCardKind>(['cover', 'rhythm', 'creations', 'insight']);
+function readText(obj: Record<string, unknown>, key: string, maxChars: number): string | null {
+  const value = obj[key];
+  return sanitizeEditorialText(typeof value === 'string' ? value : null, maxChars);
+}
 
-function readMetrics(raw: unknown, fallback: readonly ReportHeroStat[]): readonly ReportHeroStat[] {
+function parseRecords<T>(
+  raw: unknown,
+  max: number,
+  min: number,
+  fallback: readonly T[],
+  map: (record: Record<string, unknown>, index: number) => T | null,
+): readonly T[] {
   if (!Array.isArray(raw)) return fallback;
-  const parsed: ReportHeroStat[] = [];
-  for (let index = 0; index < raw.length && parsed.length < 4; index += 1) {
+  const parsed: T[] = [];
+  for (let index = 0; index < raw.length && parsed.length < max; index += 1) {
     const item = raw[index];
     if (!item || typeof item !== 'object') continue;
-    const record = item as Record<string, unknown>;
-    const label = sanitizeEditorialText(typeof record.label === 'string' ? record.label : null, 32);
-    const value = sanitizeEditorialText(typeof record.value === 'string' ? record.value : null, 32);
-    if (!label || !value) continue;
-    const detail = sanitizeEditorialText(
-      typeof record.detail === 'string' ? record.detail : null,
-      48,
-    );
-    parsed.push({
-      id:
-        sanitizeEditorialText(typeof record.id === 'string' ? record.id : null, 24) ??
-        `stat-${index}`,
+    const mapped = map(item as Record<string, unknown>, index);
+    if (mapped) parsed.push(mapped);
+  }
+  return parsed.length >= min ? parsed : fallback;
+}
+
+const readMetrics = (raw: unknown, fallback: readonly ReportHeroStat[]) =>
+  parseRecords<ReportHeroStat>(raw, 4, 1, fallback, (record, index) => {
+    const label = readText(record, 'label', 32);
+    const value = readText(record, 'value', 32);
+    if (!label || !value) return null;
+    const detail = readText(record, 'detail', 48);
+    return {
+      id: readText(record, 'id', 24) ?? `stat-${index}`,
       label,
       value,
       ...(detail ? { detail } : {}),
-    });
-  }
-  return parsed.length > 0 ? parsed : fallback;
-}
+    };
+  });
 
-function readHighlights(
-  raw: unknown,
-  fallback: readonly ReportHighlight[],
-): readonly ReportHighlight[] {
-  if (!Array.isArray(raw)) return fallback;
-  const parsed: ReportHighlight[] = [];
-  for (let index = 0; index < raw.length && parsed.length < 4; index += 1) {
-    const item = raw[index];
-    if (!item || typeof item !== 'object') continue;
-    const record = item as Record<string, unknown>;
-    const title = sanitizeEditorialText(typeof record.title === 'string' ? record.title : null, 64);
-    const body = sanitizeEditorialText(typeof record.body === 'string' ? record.body : null, 200);
-    if (!title || !body) continue;
-    const eyebrow =
-      sanitizeEditorialText(typeof record.eyebrow === 'string' ? record.eyebrow : null, 32) ??
-      fallback[index]?.eyebrow ??
-      'HIGHLIGHT';
-    const metric = sanitizeEditorialText(
-      typeof record.metric === 'string' ? record.metric : null,
-      36,
-    );
-    parsed.push({
-      id:
-        sanitizeEditorialText(typeof record.id === 'string' ? record.id : null, 24) ??
-        `highlight-${index}`,
-      eyebrow,
+const readHighlights = (raw: unknown, fallback: readonly ReportHighlight[]) =>
+  parseRecords<ReportHighlight>(raw, 4, 1, fallback, (record, index) => {
+    const title = readText(record, 'title', 64);
+    const body = readText(record, 'body', 200);
+    if (!title || !body) return null;
+    const metric = readText(record, 'metric', 36);
+    return {
+      id: readText(record, 'id', 24) ?? `highlight-${index}`,
+      eyebrow: readText(record, 'eyebrow', 32) ?? fallback[index]?.eyebrow ?? 'HIGHLIGHT',
       title,
       body,
       ...(metric ? { metric } : {}),
-    });
-  }
-  return parsed.length > 0 ? parsed : fallback;
-}
+    };
+  });
 
-function readSlides(
-  raw: unknown,
-  fallback: readonly ReportStorySlide[],
-): readonly ReportStorySlide[] {
-  if (!Array.isArray(raw)) return fallback;
-  const parsed: ReportStorySlide[] = [];
-  for (let index = 0; index < raw.length && parsed.length < 6; index += 1) {
-    const item = raw[index];
-    if (!item || typeof item !== 'object') continue;
-    const record = item as Record<string, unknown>;
-    const headline = sanitizeEditorialText(
-      typeof record.headline === 'string' ? record.headline : null,
-      72,
-    );
-    const body = sanitizeEditorialText(typeof record.body === 'string' ? record.body : null, 280);
-    if (!headline || !body) continue;
+const readSlides = (raw: unknown, fallback: readonly ReportStorySlide[]) =>
+  parseRecords<ReportStorySlide>(raw, 6, 2, fallback, (record, index) => {
+    const headline = readText(record, 'headline', 72);
+    const body = readText(record, 'body', 280);
+    if (!headline || !body) return null;
     const rawKind = typeof record.kind === 'string' ? (record.kind as ReportCardKind) : undefined;
-    const kind: ReportCardKind =
-      rawKind && VALID_CARD_KINDS.has(rawKind) ? rawKind : (fallback[index]?.kind ?? 'insight');
-    const eyebrow =
-      sanitizeEditorialText(typeof record.eyebrow === 'string' ? record.eyebrow : null, 40) ??
-      fallback[index]?.eyebrow ??
-      'CHERRY FOOTPRINT';
-    const subheadline = sanitizeEditorialText(
-      typeof record.subheadline === 'string' ? record.subheadline : null,
-      64,
-    );
-    const badge = sanitizeEditorialText(typeof record.badge === 'string' ? record.badge : null, 36);
-    const footnote = sanitizeEditorialText(
-      typeof record.footnote === 'string' ? record.footnote : null,
-      96,
-    );
-    parsed.push({
-      id:
-        sanitizeEditorialText(typeof record.id === 'string' ? record.id : null, 24) ??
-        `slide-${index}`,
-      kind,
-      eyebrow,
+    const subheadline = readText(record, 'subheadline', 64);
+    const badge = readText(record, 'badge', 36);
+    const footnote = readText(record, 'footnote', 96);
+    return {
+      id: readText(record, 'id', 24) ?? `slide-${index}`,
+      kind:
+        rawKind && VALID_CARD_KINDS.has(rawKind) ? rawKind : (fallback[index]?.kind ?? 'insight'),
+      eyebrow: readText(record, 'eyebrow', 40) ?? fallback[index]?.eyebrow ?? 'CHERRY FOOTPRINT',
       headline,
       ...(subheadline ? { subheadline } : {}),
       ...(badge ? { badge } : {}),
       metrics: readMetrics(record.metrics, fallback[index]?.metrics ?? []),
       body,
       ...(footnote ? { footnote } : {}),
-    });
-  }
-  return parsed.length >= 2 ? parsed : fallback;
-}
+    };
+  });
 
 /**
  * Safely parses JSON generated by the `cherry-footprint-report` Skill, merging with
@@ -472,37 +403,21 @@ export function parseSkillFootprintReportJson(
   const parsed = extractJsonObject(raw);
   if (!parsed) return baseline;
 
-  const title = sanitizeEditorialText(typeof parsed.title === 'string' ? parsed.title : null, 72);
-  const subtitle = sanitizeEditorialText(
-    typeof parsed.subtitle === 'string' ? parsed.subtitle : null,
-    140,
-  );
-  const personaBadge = sanitizeEditorialText(
-    typeof parsed.personaBadge === 'string' ? parsed.personaBadge : null,
-    36,
-  );
-  const warmInsight = sanitizeEditorialText(
-    typeof parsed.warmInsight === 'string' ? parsed.warmInsight : null,
-    240,
-  );
-  const nextPeriodSuggestion = sanitizeEditorialText(
-    typeof parsed.nextPeriodSuggestion === 'string' ? parsed.nextPeriodSuggestion : null,
-    200,
-  );
-
-  const hasMeaningfulAiCopy = Boolean(title || warmInsight || Array.isArray(parsed.slides));
-  if (!hasMeaningfulAiCopy) return baseline;
+  const title = readText(parsed, 'title', 72);
+  const warmInsight = readText(parsed, 'warmInsight', 240);
+  if (!title && !warmInsight && !Array.isArray(parsed.slides)) return baseline;
 
   return {
     ...baseline,
     source: 'skill-ai',
     title: title ?? baseline.title,
-    subtitle: subtitle ?? baseline.subtitle,
-    personaBadge: personaBadge ?? baseline.personaBadge,
+    subtitle: readText(parsed, 'subtitle', 140) ?? baseline.subtitle,
+    personaBadge: readText(parsed, 'personaBadge', 36) ?? baseline.personaBadge,
     heroStats: readMetrics(parsed.heroStats, baseline.heroStats),
     highlights: readHighlights(parsed.highlights, baseline.highlights),
     warmInsight: warmInsight ?? baseline.warmInsight,
-    nextPeriodSuggestion: nextPeriodSuggestion ?? baseline.nextPeriodSuggestion,
+    nextPeriodSuggestion:
+      readText(parsed, 'nextPeriodSuggestion', 200) ?? baseline.nextPeriodSuggestion,
     slides: readSlides(parsed.slides, baseline.slides),
   };
 }
@@ -519,15 +434,16 @@ export function formatFootprintReportMarkdown(report: FootprintReportDocument): 
   ];
 
   if (report.heroStats.length > 0) {
-    lines.push('## Highlights', '');
-    for (const stat of report.heroStats) {
-      lines.push(
+    lines.push(
+      '## Highlights',
+      '',
+      ...report.heroStats.map((stat) =>
         stat.detail
           ? `- **${stat.label}**: ${stat.value} (${stat.detail})`
           : `- **${stat.label}**: ${stat.value}`,
-      );
-    }
-    lines.push('');
+      ),
+      '',
+    );
   }
 
   for (const highlight of report.highlights) {

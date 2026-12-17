@@ -178,7 +178,7 @@ export function ActivityHeatmap({
       {selection ? (
         <View
           accessibilityLiveRegion="polite"
-          className="flex-row items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-secondary px-3 py-2"
+          className="flex-row items-center justify-between gap-2 border-t border-border-subtle pt-3"
           testID={testID ? `${testID}-tooltip` : undefined}
         >
           <ContentStack gap="detail" size="remaining">

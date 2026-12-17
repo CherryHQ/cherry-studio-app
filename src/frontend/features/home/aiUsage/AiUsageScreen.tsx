@@ -235,32 +235,21 @@ export function AiUsageScreen() {
     })();
   };
 
-  const creationParts = [
-    periodSummary.creations.images > 0
-      ? t('aiUsage.footprint.creationItemCount', {
-          label: t('aiUsage.footprint.imagesLabel'),
-          count: formatUsageNumber(periodSummary.creations.images, locale),
-        })
-      : null,
-    periodSummary.creations.documents > 0
-      ? t('aiUsage.footprint.creationItemCount', {
-          label: t('aiUsage.footprint.documentsLabel'),
-          count: formatUsageNumber(periodSummary.creations.documents, locale),
-        })
-      : null,
-    periodSummary.creations.miniApps > 0
-      ? t('aiUsage.footprint.creationItemCount', {
-          label: t('aiUsage.footprint.miniAppsLabel'),
-          count: formatUsageNumber(periodSummary.creations.miniApps, locale),
-        })
-      : null,
-    periodSummary.creations.codeTurns > 0
-      ? t('aiUsage.footprint.creationItemCount', {
-          label: t('aiUsage.footprint.codeTurnsLabel'),
-          count: formatUsageNumber(periodSummary.creations.codeTurns, locale),
-        })
-      : null,
-  ].filter(Boolean);
+  const creationParts = (
+    [
+      [t('aiUsage.footprint.imagesLabel'), periodSummary.creations.images],
+      [t('aiUsage.footprint.documentsLabel'), periodSummary.creations.documents],
+      [t('aiUsage.footprint.miniAppsLabel'), periodSummary.creations.miniApps],
+      [t('aiUsage.footprint.codeTurnsLabel'), periodSummary.creations.codeTurns],
+    ] as const
+  )
+    .filter(([, count]) => count > 0)
+    .map(([label, count]) =>
+      t('aiUsage.footprint.creationItemCount', {
+        label,
+        count: formatUsageNumber(count, locale),
+      }),
+    );
   const creationsDetail =
     creationParts.length > 0
       ? creationParts.join(' · ')
@@ -379,6 +368,7 @@ export function AiUsageScreen() {
                     haptic="light"
                     icon={<SparklesIcon />}
                     onPress={() => setReportSheetOpen(true)}
+                    shape="pill"
                     size="lg"
                     testID="footprint-generate-report-button"
                   >
@@ -438,7 +428,6 @@ export function AiUsageScreen() {
           onClosed={() => setReportSheetOpen(false)}
           onExport={handleExportReport}
           report={activeReport}
-          summary={periodSummary}
         />
       ) : null}
     </>

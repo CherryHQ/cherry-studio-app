@@ -1,4 +1,10 @@
-import { parseLocalDateKey, resolvePeriodWindow } from './calendar';
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  parseLocalDateKey,
+  resolvePeriodWindow,
+  toLocalDateKey,
+} from './calendar';
 import { buildActivityHeatmap } from './heatmap';
 import { REDACTED_OMITTED_FIELDS, redactSummaryPayload, sanitizeDisplayLabel } from './redaction';
 import { classifyPeakRhythm } from './rhythm';
@@ -10,6 +16,11 @@ import type {
   RedactedFootprintSummary,
 } from './types';
 
+const nonNegInt = (value: number | null | undefined): number =>
+  value !== null && value !== undefined && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : 0;
+
 function pickTopRanked(
   items: readonly FootprintRankedItemInput[] | undefined,
   totalCollaborations: number,
@@ -19,9 +30,7 @@ function pickTopRanked(
 
   for (const item of items) {
     const name = sanitizeDisplayLabel(item.name ?? item.id);
-    const collaborations = Number.isFinite(item.collaborations)
-      ? Math.max(0, Math.round(item.collaborations))
-      : 0;
+    const collaborations = nonNegInt(item.collaborations);
     if (!name || collaborations <= 0) continue;
     merged.set(name, (merged.get(name) ?? 0) + collaborations);
   }
@@ -54,14 +63,13 @@ function rankingsFromSamples(
 ): FootprintRankedItemInput[] {
   const counts = new Map<string, number>();
   for (const sample of samples) {
-    const raw =
+    const label = sanitizeDisplayLabel(
       kind === 'agent'
         ? (sample.sourceName ?? sample.sourceId)
-        : (sample.modelName ?? sample.modelId);
-    const label = sanitizeDisplayLabel(raw);
+        : (sample.modelName ?? sample.modelId),
+    );
     if (!label) continue;
-    const weight = Math.max(1, Math.round(sample.requestCount ?? 1));
-    counts.set(label, (counts.get(label) ?? 0) + weight);
+    counts.set(label, (counts.get(label) ?? 0) + Math.max(1, nonNegInt(sample.requestCount ?? 1)));
   }
   return [...counts.entries()].map(([name, collaborations]) => ({ name, collaborations }));
 }
@@ -77,9 +85,9 @@ function computeCreationOutputs(
   let sampleCodeTurns = 0;
 
   for (const sample of periodSamples) {
-    const weight = Math.max(1, Math.round(sample.requestCount ?? 1));
+    const weight = Math.max(1, nonNegInt(sample.requestCount ?? 1));
     if (sample.imageCount && sample.imageCount > 0) {
-      sampleImages += Math.round(sample.imageCount);
+      sampleImages += nonNegInt(sample.imageCount);
     } else if (sample.modality === 'image') {
       sampleImages += weight;
     }
@@ -89,23 +97,14 @@ function computeCreationOutputs(
   }
 
   const images = Math.max(
-    Math.max(0, Math.round(input.totalImages ?? 0)),
+    nonNegInt(input.totalImages),
     periodDailyImages,
     sampleImages,
-    Math.max(0, Math.round(input.extraCreations?.images ?? 0)),
+    nonNegInt(input.extraCreations?.images),
   );
-  const documents = Math.max(
-    sampleDocuments,
-    Math.max(0, Math.round(input.extraCreations?.documents ?? 0)),
-  );
-  const miniApps = Math.max(
-    sampleMiniApps,
-    Math.max(0, Math.round(input.extraCreations?.miniApps ?? 0)),
-  );
-  const codeTurns = Math.max(
-    sampleCodeTurns,
-    Math.max(0, Math.round(input.extraCreations?.codeTurns ?? 0)),
-  );
+  const documents = Math.max(sampleDocuments, nonNegInt(input.extraCreations?.documents));
+  const miniApps = Math.max(sampleMiniApps, nonNegInt(input.extraCreations?.miniApps));
+  const codeTurns = Math.max(sampleCodeTurns, nonNegInt(input.extraCreations?.codeTurns));
 
   return {
     totalCreations: images + documents + miniApps + codeTurns,
@@ -114,6 +113,29 @@ function computeCreationOutputs(
     miniApps,
     codeTurns,
   };
+}
+
+function computeLongestStreak(
+  startDateKey: string,
+  endDateKey: string,
+  dayCounts: ReadonlyMap<string, number>,
+): number {
+  const start = parseLocalDateKey(startDateKey);
+  const end = parseLocalDateKey(endDateKey);
+  if (!start || !end) return 0;
+  const days = diffCalendarDays(start, end) + 1;
+  let best = 0;
+  let running = 0;
+  for (let offset = 0; offset < days; offset += 1) {
+    const key = toLocalDateKey(addCalendarDays(start, offset));
+    if ((dayCounts.get(key) ?? 0) > 0) {
+      running += 1;
+      if (running > best) best = running;
+    } else {
+      running = 0;
+    }
+  }
+  return best;
 }
 
 /**
@@ -126,21 +148,7 @@ export function aggregateFootprintPeriod(
   const referenceDate = input.referenceDate ?? new Date();
   const window = resolvePeriodWindow(input.period, referenceDate);
 
-  const periodRecords = input.dailyRecords.filter((record) => {
-    if (!parseLocalDateKey(record.date)) return false;
-    return record.date >= window.startDate && record.date <= window.endDate;
-  });
-
-  const spanDays =
-    input.period === 'daily'
-      ? 1
-      : input.period === 'weekly'
-        ? 7
-        : input.period === 'monthly'
-          ? 30
-          : 365;
-
-  // Build heatmap for streak/daysTogether across the full trailing year, while keeping period totals scoped.
+  // Build trailing-year heatmap once for streak & daysTogether, while scoping totals to the active window.
   const annualHeatmap = buildActivityHeatmap({
     dailyRecords: input.dailyRecords,
     referenceDate,
@@ -148,30 +156,25 @@ export function aggregateFootprintPeriod(
     spanDays: 365,
   });
 
-  const periodHeatmap =
-    input.period === 'yearly'
-      ? annualHeatmap
-      : buildActivityHeatmap({
-          dailyRecords: periodRecords,
-          referenceDate,
-          firstRecordAt: input.firstRecordAt,
-          spanDays: Math.max(7, spanDays),
-        });
-
   let periodCollaborations = 0;
   let periodActiveDays = 0;
   let periodDailyImages = 0;
   let periodPeakDay: { date: string; count: number } | null = null;
 
   const mergedPeriodDays = new Map<string, number>();
-  for (const record of periodRecords) {
-    const req = Number.isFinite(record.requests) ? Math.max(0, Math.round(record.requests)) : 0;
-    const img =
-      record.images !== undefined && Number.isFinite(record.images)
-        ? Math.max(0, Math.round(record.images))
-        : 0;
-    periodDailyImages += img;
-    mergedPeriodDays.set(record.date, (mergedPeriodDays.get(record.date) ?? 0) + req);
+  for (const record of input.dailyRecords) {
+    if (
+      !parseLocalDateKey(record.date) ||
+      record.date < window.startDate ||
+      record.date > window.endDate
+    ) {
+      continue;
+    }
+    periodDailyImages += nonNegInt(record.images);
+    mergedPeriodDays.set(
+      record.date,
+      (mergedPeriodDays.get(record.date) ?? 0) + nonNegInt(record.requests),
+    );
   }
   for (const [date, count] of mergedPeriodDays) {
     periodCollaborations += count;
@@ -196,23 +199,12 @@ export function aggregateFootprintPeriod(
   // Fall back to sample counts when daily records are empty (e.g. brand-new daily query).
   if (periodCollaborations === 0 && periodSamples.length > 0) {
     for (const sample of periodSamples) {
-      periodCollaborations += Math.max(1, Math.round(sample.requestCount ?? 1));
+      periodCollaborations += Math.max(1, nonNegInt(sample.requestCount ?? 1));
     }
     if (periodActiveDays === 0) periodActiveDays = 1;
   }
 
   const rhythm = classifyPeakRhythm(periodSamples.map((sample) => sample.createdAt));
-
-  const favoriteAgent = pickTopRanked(
-    input.agentRankings?.length ? input.agentRankings : rankingsFromSamples(periodSamples, 'agent'),
-    periodCollaborations,
-  );
-  const favoriteModel = pickTopRanked(
-    input.modelRankings?.length ? input.modelRankings : rankingsFromSamples(periodSamples, 'model'),
-    periodCollaborations,
-  );
-
-  const creations = computeCreationOutputs(input, periodSamples, periodDailyImages);
 
   return redactSummaryPayload({
     schemaVersion: 1,
@@ -225,16 +217,28 @@ export function aggregateFootprintPeriod(
     totalCollaborations: periodCollaborations,
     currentStreak: annualHeatmap.currentStreak,
     longestStreak:
-      input.period === 'yearly' ? annualHeatmap.longestStreak : periodHeatmap.longestStreak,
+      input.period === 'yearly'
+        ? annualHeatmap.longestStreak
+        : computeLongestStreak(window.startDate, window.endDate, mergedPeriodDays),
     peakDay: periodPeakDay,
-    favoriteAgent,
-    favoriteModel,
+    favoriteAgent: pickTopRanked(
+      input.agentRankings?.length
+        ? input.agentRankings
+        : rankingsFromSamples(periodSamples, 'agent'),
+      periodCollaborations,
+    ),
+    favoriteModel: pickTopRanked(
+      input.modelRankings?.length
+        ? input.modelRankings
+        : rankingsFromSamples(periodSamples, 'model'),
+      periodCollaborations,
+    ),
     rhythm: {
       persona: rhythm.persona,
       peakHour: rhythm.peakHour,
       peakWindowLabel: rhythm.peakWindowLabel,
     },
-    creations,
+    creations: computeCreationOutputs(input, periodSamples, periodDailyImages),
     privacy: {
       redacted: true,
       omittedFields: REDACTED_OMITTED_FIELDS,

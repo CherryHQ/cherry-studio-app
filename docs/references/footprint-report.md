@@ -27,18 +27,17 @@ raw billing and call-record capability in dedicated secondary routes:
 
 ```text
 /home/ai-usage (Footprint & AI Report Center)
-├── Hero: "Days together" + trailing-year collaboration total + current streak
-├── Annual Activity Heatmap (52-week scrollable grid over daily timeline, tap day -> tooltip & drill-down)
-├── 3 Restrained Summary Cards
+├── Canvas Hero: "Days together" + trailing-year collaboration total + optional streak badge
+│   └── Quiet Heatmap Surface (52-week scrollable grid over daily timeline, tap day -> tooltip & drill-down)
+├── Unified Monochrome Grouped Inset Surface (3 hairline-divided rows)
 │   ├── Favorite Agent / Model (top Agent + top Model with share)
 │   ├── Peak Rhythm (local peak hours & persona badge, e.g. Night Owl / Morning Maker)
 │   └── Creations Count (images, documents, mini-apps, code & reasoning turns)
-├── Prominent Report Studio Card
+├── Canvas Report Studio
 │   ├── Period Selector: Daily | Weekly | Monthly | Yearly
-│   └── Primary CTA: "Generate My AI Report"
+│   └── Prominent Full-Width Pill CTA: "Generate My AI Report"
 │       └── FootprintReportSheet (BottomSheet)
-│           ├── Story Cards (swipeable ReportStoryCard) / Long Poster toggle
-│           ├── Optional copy of privacy-redacted prompt for `cherry-footprint-report` Skill
+│           ├── Story Cards (borderless editorial ReportStoryCard) / Long Poster toggle
 │           ├── "Save Share Poster" -> existing `useDocumentExport` (/share, image-first)
 │           └── "Share" -> existing `useDocumentExport` (/share, Image / HTML / Markdown)
 └── Quiet Bottom Link: "Raw token & cost details ›"
@@ -53,10 +52,13 @@ raw billing and call-record capability in dedicated secondary routes:
   `border-border-subtle`, `border-selected`, `bg-usage-level-1..4`, `text-foreground`,
   `text-muted-foreground`). Zero literal hex/rgb/oklch values are introduced in `src` or
   `packages/ui/src`.
-- **Single hero focus**: The annual rhythm (`Days together` + 52-week heatmap) is the single hero
-  anchor, followed by three equal-weight monochrome summary cards, one clear report CTA, and one
-  quiet drill-down row.
-- **No stock AI decoration**: No rainbow gradients, no neon halos, no decorative icon tiles.
+- **Anti-clutter & no card-in-card**: The Hero header and Report Studio breathe directly on the
+  page canvas; only the heatmap and the unified 3-row grouped inset summary use quiet tonal
+  `bg-card` surfaces (with crisp `border-t border-border-subtle` hairlines instead of 5 stacked
+  bordered cards). Inside `ReportStoryCard` and `ReportStoryCard.Poster`, editorial typography,
+  hairline rules, and borderless `tabular-nums` stat strips replace nested sub-cards.
+- **Consumer-focused & no stock AI decoration**: No developer-facing prompt-copy chrome inside the
+  report sheet, no rainbow gradients, no neon halos, and no decorative icon tiles.
 
 ## 3. Narrowest-Owner Module Boundaries
 
@@ -171,8 +173,6 @@ or file-sharing implementation is introduced:
     capture, watermarkless Photos saving (`sharing.saveToPhotos`), and system sharing.
   - **"Share"** opens the same pipeline with all three formats (`image`, `html`, `markdown`)
     available and respects the user's global watermark preference.
-- Users can also copy the privacy-redacted Skill prompt to clipboard (`expo-clipboard`) to generate
-  a bespoke AI-authored edition or standalone HTML poster with `cherry-footprint-report` in chat.
 
 ## 7. Files Changed & Audit Checklist
 

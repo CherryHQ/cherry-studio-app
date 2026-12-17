@@ -11,18 +11,38 @@ export const REDACTED_OMITTED_FIELDS: readonly RedactedOmittedField[] = Object.f
 
 const MAX_DISPLAY_LABEL_CHARS = 48;
 
-const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
-  /\b(?:sk|pk|rk|ak|ghp|gho|xoxb|xoxp|AIza)[-_a-zA-Z0-9]{10,}\b/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/gi,
-  /\b[0-9a-f]{32,}\b/gi,
+const SENSITIVE_PATTERNS: readonly RegExp[] = [
+  /\bhttps?:\/\/\S+/i,
+  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
+  /(?:^|\s)\/(?:Users|home|var|tmp|private|etc|opt)\/[^\s]+/,
+  /\b[A-Za-z]:\\[^\s]+/,
+  /\b(?:sk|pk|rk|ak|ghp|gho|xoxb|xoxp|AIza)[-_a-zA-Z0-9]{10,}\b/,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/i,
+  /\b[0-9a-f]{32,}\b/i,
 ];
 
-const URL_PATTERN = /\bhttps?:\/\/\S+/gi;
-const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
-const UNIX_PATH_PATTERN = /(?:^|\s)\/(?:Users|home|var|tmp|private|etc|opt)\/[^\s]+/g;
-const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:\\[^\s]+/g;
-const HTML_TAG_PATTERN = /<[^>]*>/g;
-const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/g;
+const SANITIZE_PATTERNS: readonly RegExp[] = [
+  /<[^>]*>/g,
+  /[\u0000-\u001f\u007f]/g,
+  ...SENSITIVE_PATTERNS.map((pattern) => new RegExp(pattern.source, `${pattern.flags}g`)),
+];
+
+const FORBIDDEN_SUMMARY_KEYS = new Set([
+  'messages',
+  'transcript',
+  'transcripts',
+  'prompt',
+  'prompts',
+  'content',
+  'apiKey',
+  'apiKeys',
+  'apiKeyMasked',
+  'authorization',
+  'token',
+  'email',
+  'filePath',
+  'filePaths',
+]);
 
 /** Truncates cleanly on Unicode code points without splitting surrogate pairs. */
 export function truncateCodePoints(value: string, maxChars: number): string {
@@ -44,45 +64,47 @@ export function sanitizeDisplayLabel(
   maxChars = MAX_DISPLAY_LABEL_CHARS,
 ): string | null {
   if (!raw) return null;
-  let cleaned = raw
-    .replace(HTML_TAG_PATTERN, ' ')
-    .replace(URL_PATTERN, ' ')
-    .replace(EMAIL_PATTERN, ' ')
-    .replace(UNIX_PATH_PATTERN, ' ')
-    .replace(WINDOWS_PATH_PATTERN, ' ')
-    .replace(CONTROL_CHAR_PATTERN, ' ');
-
-  for (const pattern of SECRET_LIKE_PATTERNS) {
+  let cleaned = raw;
+  for (const pattern of SANITIZE_PATTERNS) {
     cleaned = cleaned.replace(pattern, ' ');
   }
-
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
-  if (!cleaned) return null;
-  return truncateCodePoints(cleaned, maxChars);
+  return cleaned ? truncateCodePoints(cleaned, maxChars) : null;
 }
 
 /** Sanitizes free-form editorial text returned by a Skill while keeping readable prose. */
-export function sanitizeEditorialText(
+export const sanitizeEditorialText = (
   raw: string | null | undefined,
   maxChars: number,
-): string | null {
-  return sanitizeDisplayLabel(raw, maxChars);
-}
+): string | null => sanitizeDisplayLabel(raw, maxChars);
 
-function clampNonNegativeInt(value: number): number {
-  if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.round(value);
-}
+const clampNonNegativeInt = (value: number): number =>
+  Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, Math.round(value)));
+const clampPercent = (value: number): number =>
+  Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
+
+function redactRanked(
+  ranked: RedactedFootprintSummary['favoriteAgent'],
+): RedactedFootprintSummary['favoriteAgent'] {
+  const safeName = sanitizeDisplayLabel(ranked?.name);
+  if (!ranked || !safeName) return null;
+  return {
+    name: safeName,
+    sharePercent: clampPercent(ranked.sharePercent),
+    collaborations: clampNonNegativeInt(ranked.collaborations),
+  };
 }
 
 /** Returns a deeply cloned, privacy-redacted summary with guaranteed safe fields. */
 export function redactSummaryPayload(summary: RedactedFootprintSummary): RedactedFootprintSummary {
-  const safeAgentName = sanitizeDisplayLabel(summary.favoriteAgent?.name);
-  const safeModelName = sanitizeDisplayLabel(summary.favoriteModel?.name);
+  const peakHour =
+    summary.rhythm.peakHour !== null &&
+    Number.isInteger(summary.rhythm.peakHour) &&
+    summary.rhythm.peakHour >= 0 &&
+    summary.rhythm.peakHour <= 23
+      ? summary.rhythm.peakHour
+      : null;
 
   return {
     schemaVersion: 1,
@@ -96,36 +118,13 @@ export function redactSummaryPayload(summary: RedactedFootprintSummary): Redacte
     currentStreak: clampNonNegativeInt(summary.currentStreak),
     longestStreak: clampNonNegativeInt(summary.longestStreak),
     peakDay: summary.peakDay
-      ? {
-          date: summary.peakDay.date,
-          count: clampNonNegativeInt(summary.peakDay.count),
-        }
+      ? { date: summary.peakDay.date, count: clampNonNegativeInt(summary.peakDay.count) }
       : null,
-    favoriteAgent:
-      summary.favoriteAgent && safeAgentName
-        ? {
-            name: safeAgentName,
-            sharePercent: clampPercent(summary.favoriteAgent.sharePercent),
-            collaborations: clampNonNegativeInt(summary.favoriteAgent.collaborations),
-          }
-        : null,
-    favoriteModel:
-      summary.favoriteModel && safeModelName
-        ? {
-            name: safeModelName,
-            sharePercent: clampPercent(summary.favoriteModel.sharePercent),
-            collaborations: clampNonNegativeInt(summary.favoriteModel.collaborations),
-          }
-        : null,
+    favoriteAgent: redactRanked(summary.favoriteAgent),
+    favoriteModel: redactRanked(summary.favoriteModel),
     rhythm: {
       persona: summary.rhythm.persona,
-      peakHour:
-        summary.rhythm.peakHour !== null &&
-        Number.isInteger(summary.rhythm.peakHour) &&
-        summary.rhythm.peakHour >= 0 &&
-        summary.rhythm.peakHour <= 23
-          ? summary.rhythm.peakHour
-          : null,
+      peakHour,
       peakWindowLabel: sanitizeDisplayLabel(summary.rhythm.peakWindowLabel, 24),
     },
     creations: {
@@ -142,33 +141,6 @@ export function redactSummaryPayload(summary: RedactedFootprintSummary): Redacte
   };
 }
 
-const FORBIDDEN_SUMMARY_KEYS = new Set([
-  'messages',
-  'transcript',
-  'transcripts',
-  'prompt',
-  'prompts',
-  'content',
-  'apiKey',
-  'apiKeys',
-  'apiKeyMasked',
-  'authorization',
-  'token',
-  'email',
-  'filePath',
-  'filePaths',
-]);
-
-const SENSITIVE_VALUE_CHECKS: readonly RegExp[] = [
-  /\bhttps?:\/\/\S+/i,
-  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
-  /(?:^|\s)\/(?:Users|home|var|tmp|private|etc|opt)\/[^\s]+/,
-  /\b[A-Za-z]:\\[^\s]+/,
-  /\b(?:sk|pk|rk|ak|ghp|gho|xoxb|xoxp|AIza)[-_a-zA-Z0-9]{10,}\b/,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/i,
-  /\b[0-9a-f]{32,}\b/i,
-];
-
 /** Defensive runtime validator ensuring no raw private keys or secret patterns leak out. */
 export function assertPrivacySafeSummary(payload: unknown): void {
   if (!payload || typeof payload !== 'object') {
@@ -180,7 +152,7 @@ export function assertPrivacySafeSummary(payload: unknown): void {
     const current = stack.pop();
     if (!current || typeof current !== 'object') continue;
     if (Array.isArray(current)) {
-      for (const item of current) stack.push(item);
+      stack.push(...current);
       continue;
     }
     for (const [key, value] of Object.entries(current as Record<string, unknown>)) {
@@ -188,7 +160,7 @@ export function assertPrivacySafeSummary(payload: unknown): void {
         throw new Error(`Forbidden private field "${key}" in footprint summary.`);
       }
       if (typeof value === 'string') {
-        if (SENSITIVE_VALUE_CHECKS.some((pattern) => pattern.test(value))) {
+        if (SENSITIVE_PATTERNS.some((pattern) => pattern.test(value))) {
           throw new Error(`Unredacted sensitive value detected in field "${key}".`);
         }
       } else if (value && typeof value === 'object') {

@@ -64,42 +64,45 @@ function SlideSurface({ slide }: { slide: ReportStorySlideItem }) {
   return (
     <View className="flex-1 overflow-hidden rounded-3xl border border-border-subtle border-continuous bg-card">
       <ScrollView
-        contentContainerClassName="flex-grow justify-between gap-3 p-4"
+        contentContainerClassName="flex-grow justify-between gap-5 p-6"
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
       >
-        <ContentStack gap="compact">
-          <Inline gap="compact">
-            <View className={cn('h-2 w-2 shrink-0 rounded-full', ACCENT_BAR_BY_KIND[slide.kind])} />
-            <Typography.Caption emphasis="medium" fit="remaining" numberOfLines={1}>
-              {slide.eyebrow}
-            </Typography.Caption>
-          </Inline>
+        <ContentStack gap="item">
+          <ContentStack gap="compact">
+            <Inline gap="compact">
+              <View
+                className={cn('size-2 shrink-0 rounded-full', ACCENT_BAR_BY_KIND[slide.kind])}
+              />
+              <Typography.Caption emphasis="medium" fit="remaining" numberOfLines={1}>
+                {slide.eyebrow}
+              </Typography.Caption>
+            </Inline>
 
-          <ContentStack gap="snug">
-            <Typography.SectionTitle numberOfLines={3}>{slide.headline}</Typography.SectionTitle>
-            {slide.subheadline ? (
-              <Typography.Description numberOfLines={2}>{slide.subheadline}</Typography.Description>
+            <ContentStack gap="snug">
+              <Typography.SectionTitle numberOfLines={3}>{slide.headline}</Typography.SectionTitle>
+              {slide.subheadline ? (
+                <Typography.Description numberOfLines={2}>
+                  {slide.subheadline}
+                </Typography.Description>
+              ) : null}
+            </ContentStack>
+
+            {slide.badge ? (
+              <Inline>
+                <Badge
+                  accessible
+                  label={slide.badge}
+                  tone={slide.kind === 'cover' ? 'positive' : 'neutral'}
+                />
+              </Inline>
             ) : null}
           </ContentStack>
 
-          {slide.badge ? (
-            <Inline>
-              <Badge
-                accessible
-                label={slide.badge}
-                tone={slide.kind === 'cover' ? 'positive' : 'neutral'}
-              />
-            </Inline>
-          ) : null}
-
           {slide.metrics.length > 0 ? (
-            <View className="flex-row flex-wrap gap-2 pt-1">
+            <View className="flex-row flex-wrap gap-x-4 gap-y-3 border-t border-border-subtle pt-4">
               {slide.metrics.map((metric) => (
-                <View
-                  className="min-w-0 flex-1 basis-[44%] gap-0.5 rounded-2xl border border-border-subtle border-continuous bg-secondary px-2.5 py-2"
-                  key={metric.id}
-                >
+                <View className="min-w-0 flex-1 basis-[42%] gap-0.5" key={metric.id}>
                   <Typography.Caption numberOfLines={1}>{metric.label}</Typography.Caption>
                   <Typography.Heading format="numeric" numberOfLines={1}>
                     {metric.value}
@@ -113,10 +116,10 @@ function SlideSurface({ slide }: { slide: ReportStorySlideItem }) {
           ) : null}
         </ContentStack>
 
-        <ContentStack gap="snug">
+        <View className="gap-1.5 border-t border-border-subtle pt-4">
           <Typography.Compact>{slide.body}</Typography.Compact>
           {slide.footnote ? <Typography.Caption>{slide.footnote}</Typography.Caption> : null}
-        </ContentStack>
+        </View>
       </ScrollView>
     </View>
   );
@@ -201,7 +204,7 @@ function ReportStoryPoster({
       showsVerticalScrollIndicator={false}
       testID={testID}
     >
-      <View className="gap-5 rounded-3xl border border-border border-continuous bg-card p-5">
+      <View className="gap-6 rounded-3xl border border-border-subtle border-continuous bg-card p-6">
         <ContentStack gap="compact">
           <Inline gap="item" justify="between" wrap>
             <Typography.Caption emphasis="medium">{eyebrow}</Typography.Caption>
@@ -214,16 +217,13 @@ function ReportStoryPoster({
           </Inline>
         </ContentStack>
 
-        <View className="flex-row flex-wrap gap-2.5">
+        <View className="flex-row flex-wrap gap-x-4 gap-y-4 border-t border-border-subtle pt-5">
           {heroStats.map((stat) => (
-            <View
-              className="min-w-0 flex-1 basis-[28%] gap-1 rounded-2xl border border-border-subtle border-continuous bg-secondary px-3 py-2.5"
-              key={stat.id}
-            >
+            <View className="min-w-0 flex-1 basis-[28%] gap-0.5" key={stat.id}>
               <Typography.Caption numberOfLines={1}>{stat.label}</Typography.Caption>
-              <Typography.Heading format="numeric" numberOfLines={1}>
+              <Typography.SectionTitle format="numeric" numberOfLines={1}>
                 {stat.value}
-              </Typography.Heading>
+              </Typography.SectionTitle>
               {stat.detail ? (
                 <Typography.Caption numberOfLines={1}>{stat.detail}</Typography.Caption>
               ) : null}
@@ -232,15 +232,15 @@ function ReportStoryPoster({
         </View>
 
         {slides.slice(1).map((slide) => (
-          <View className="gap-2.5 border-t border-border-subtle pt-4" key={slide.id}>
+          <View className="gap-2.5 border-t border-border-subtle pt-5" key={slide.id}>
             <Inline gap="compact">
-              <View className={cn('h-2 w-2 rounded-full', ACCENT_BAR_BY_KIND[slide.kind])} />
+              <View className={cn('size-2 rounded-full', ACCENT_BAR_BY_KIND[slide.kind])} />
               <Typography.Caption emphasis="medium">{slide.eyebrow}</Typography.Caption>
             </Inline>
             <Typography.Heading>{slide.headline}</Typography.Heading>
             <Typography.Compact>{slide.body}</Typography.Compact>
             {slide.metrics.length > 0 ? (
-              <Inline gap="group" wrap>
+              <View className="flex-row flex-wrap gap-x-5 gap-y-2 pt-1">
                 {slide.metrics.map((metric) => (
                   <ContentStack gap="detail" key={metric.id}>
                     <Typography.Caption>{metric.label}</Typography.Caption>
@@ -249,13 +249,13 @@ function ReportStoryPoster({
                     </Typography.Compact>
                   </ContentStack>
                 ))}
-              </Inline>
+              </View>
             ) : null}
           </View>
         ))}
 
         {footnote ? (
-          <View className="border-t border-border-subtle pt-3">
+          <View className="border-t border-border-subtle pt-4">
             <Typography.Caption>{footnote}</Typography.Caption>
           </View>
         ) : null}

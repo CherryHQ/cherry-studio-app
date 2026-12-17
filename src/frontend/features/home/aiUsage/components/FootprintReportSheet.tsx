@@ -1,34 +1,25 @@
-import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
-import { BottomSheet, Button, ReportStoryCard, Tabs, useToast } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, ReportStoryCard, Tabs } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, PageContainer } from '@cherrystudio/ui/layout';
-import * as Clipboard from 'expo-clipboard';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  type FootprintReportDocument,
-  type RedactedFootprintSummary,
-  buildSkillReportPromptInput,
-} from '@/shared/footprintReport';
+import type { FootprintReportDocument } from '@/shared/footprintReport';
 
 type ReportViewMode = 'story' | 'poster';
 export type FootprintReportExportMode = 'poster' | 'share';
 
 export function FootprintReportSheet({
   report,
-  summary,
   onClosed,
   onExport,
 }: {
   report: FootprintReportDocument;
-  summary: RedactedFootprintSummary;
   onClosed: () => void;
   onExport: (mode: FootprintReportExportMode, report: FootprintReportDocument) => void;
 }) {
   const { t } = useTranslation();
-  const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(true);
   const [viewMode, setViewMode] = useState<ReportViewMode>('story');
   const [slideIndex, setSlideIndex] = useState(0);
@@ -47,21 +38,6 @@ export function FootprintReportSheet({
     if (mode) onExport(mode, report);
   };
 
-  const copySkillPrompt = async () => {
-    try {
-      await Clipboard.setStringAsync(buildSkillReportPromptInput(summary));
-      toast.show({
-        label: t('aiUsage.footprint.promptCopiedToast'),
-        variant: 'success',
-      });
-    } catch {
-      toast.show({
-        label: t('documentExport.errors.storage-failed'),
-        variant: 'danger',
-      });
-    }
-  };
-
   return (
     <BottomSheet
       open={isOpen}
@@ -69,18 +45,6 @@ export function FootprintReportSheet({
       onClosed={handleClosed}
       size="large"
       title={t('aiUsage.footprint.reportSheetTitle')}
-      headerAction={
-        <Button
-          accessibilityLabel={t('aiUsage.footprint.copySkillPrompt')}
-          icon={<CopyIcon />}
-          onPress={() => void copySkillPrompt()}
-          size="sm"
-          variant="ghost"
-          testID="footprint-copy-skill-prompt"
-        >
-          {t('aiUsage.footprint.copySkillPrompt')}
-        </Button>
-      }
       footer={
         <Inline gap="item">
           <ContentStack size="remaining">
@@ -89,6 +53,7 @@ export function FootprintReportSheet({
               haptic="light"
               icon={<DownloadIcon />}
               onPress={() => handleRequestExport('poster')}
+              shape="pill"
               size="lg"
               testID="footprint-save-poster-button"
             >
@@ -101,6 +66,7 @@ export function FootprintReportSheet({
             haptic="selection"
             icon={<ShareIcon />}
             onPress={() => handleRequestExport('share')}
+            shape="pill"
             size="lg"
             variant="secondary"
             testID="footprint-share-report-button"
