@@ -6,6 +6,7 @@ import type {
   CloudPlans,
   CloudQuotaWindow,
   CloudState,
+  CloudSubscriptionPageConfig,
 } from '@/shared/contracts/cloud';
 import { CLOUD_PROVIDER_ID, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
@@ -123,6 +124,7 @@ export type CloudSubscriptionSummary = Readonly<{
   includedModels: readonly CloudModel[];
   planAllowanceGroups: readonly CloudPlanAllowanceGroup[];
   freeModels: readonly CloudModel[];
+  pageConfig?: CloudSubscriptionPageConfig;
 }>;
 
 const QUOTA_WINDOW_RANK: Record<CloudQuotaWindow['window_type'], number> = {
@@ -240,6 +242,7 @@ export function selectCloudSubscriptionSummary(
     includedModels,
     planAllowanceGroups,
     freeModels,
+    pageConfig: state.plans?.page_config,
   };
 }
 

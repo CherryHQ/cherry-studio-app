@@ -1,4 +1,10 @@
-import { CloudPublicPlansSchema, type CloudState, getActiveCloudEntitlements } from '../cloud';
+import {
+  CloudPlansSchema,
+  CloudPublicPlansSchema,
+  CloudSubscriptionPageConfigSchema,
+  type CloudState,
+  getActiveCloudEntitlements,
+} from '../cloud';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
 const active: CloudState = {
@@ -109,5 +115,97 @@ describe('active cloud subscriptions', () => {
       undefined,
       undefined,
     ]);
+  });
+});
+
+describe('subscription page_config schema', () => {
+  const validConfig = {
+    version: 1,
+    background: {
+      image_url: 'https://cdn.example.com/bg.png',
+      color: { light: '#ffffff', dark: '#000000' },
+      overlay_opacity: 0.6,
+    },
+    header: {
+      title: { 'zh-CN': '会员中心', en: 'Membership' },
+    },
+    hero: {
+      image_url: 'https://cdn.example.com/hero.png',
+      image_aspect_ratio: 1.78,
+      badge: { 'zh-CN': '限时优惠', en: 'Limited' },
+      title: { 'zh-CN': '超级会员', en: 'All-Access' },
+      subtitle: 'Unlock cloud models',
+    },
+    sections: [
+      {
+        id: 'sec-1',
+        type: 'highlights',
+        items: [{ icon: 'sparkles', text: { 'zh-CN': '无限畅聊', en: 'Flagship models' } }],
+      },
+      { id: 'sec-2', type: 'allowances', visible: true },
+    ],
+    cta: {
+      label_template: { 'zh-CN': '订阅 {{price}}', en: 'Subscribe {{price}}' },
+      variant: 'default',
+      shape: 'pill',
+      background_color: { light: '#ff5757', dark: '#ff5757' },
+      text_color: { light: '#ffffff', dark: '#ffffff' },
+    },
+  };
+
+  test('parses valid page_config on CloudPlansSchema and CloudPublicPlansSchema', () => {
+    const privatePlans = CloudPlansSchema.parse({
+      measured_at: '2026-12-12T00:00:00Z',
+      available_plans: [],
+      entitlements: [],
+      page_config: validConfig,
+    });
+    const publicPlans = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-12T00:00:00Z',
+      plans: [],
+      page_config: validConfig,
+    });
+
+    expect(privatePlans.page_config?.version).toBe(1);
+    expect(publicPlans.page_config?.version).toBe(1);
+    expect(publicPlans.page_config?.sections).toHaveLength(2);
+  });
+
+  test('rejects unknown version, non-https image_url, and invalid hex colors', () => {
+    expect(
+      CloudSubscriptionPageConfigSchema.safeParse({ ...validConfig, version: 2 }).success,
+    ).toBe(false);
+    expect(
+      CloudSubscriptionPageConfigSchema.safeParse({
+        ...validConfig,
+        background: { image_url: 'http://cdn.example.com/bg.png' },
+      }).success,
+    ).toBe(false);
+    expect(
+      CloudSubscriptionPageConfigSchema.safeParse({
+        ...validConfig,
+        cta: { background_color: { light: 'red' } },
+      }).success,
+    ).toBe(false);
+  });
+
+  test('ignores malformed page_config on plan envelopes and drops malformed sections safely', () => {
+    const parsedConfig = CloudSubscriptionPageConfigSchema.parse({
+      version: 1,
+      sections: [
+        { id: 'bad-media', type: 'media', image_url: 'javascript:alert(1)' },
+        { id: 'unknown-type', type: 'custom_html', html: '<script />' },
+        { id: 'good-note', type: 'note', text: 'Valid note' },
+      ],
+    });
+    expect(parsedConfig.sections).toEqual([{ id: 'good-note', type: 'note', text: 'Valid note' }]);
+
+    const parsedPlan = CloudPlansSchema.parse({
+      measured_at: '2026-12-12T00:00:00Z',
+      available_plans: [],
+      entitlements: [],
+      page_config: { version: 99, sections: [] },
+    });
+    expect(parsedPlan.page_config).toBeUndefined();
   });
 });

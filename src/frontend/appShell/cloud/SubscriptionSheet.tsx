@@ -22,6 +22,11 @@ import {
   type CloudSubscriptionSummary,
   resolveCloudPlanDisplay,
 } from './cloudSubscriptionSummary';
+import {
+  type ResolvedSubscriptionPageCta,
+  interpolateSubscriptionCta,
+  resolveSubscriptionPageView,
+} from './subscriptionPageConfig';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
@@ -127,10 +132,19 @@ export function SubscriptionSheet({
   const quotaDetailsUrl = hasModelAllowance
     ? getLegalLinkUrl('subscriptionQuotaDetails', legalContext)
     : undefined;
+  const pageView =
+    !checkout && summary.pageConfig
+      ? resolveSubscriptionPageView({
+          config: summary.pageConfig,
+          planId: actionPlan?.id,
+          language,
+        })
+      : undefined;
 
   return (
     <Offer
-      title={t('cloud.subscription')}
+      background={pageView?.background}
+      title={pageView?.headerTitle ?? t('cloud.subscription')}
       close={{ label: t('common.close'), onPress: onClose, testID: 'subscription-page-close' }}
       footer={
         checkout ? (
@@ -143,6 +157,7 @@ export function SubscriptionSheet({
             onToggleAgreement={() =>
               setEntry((current) => ({ ...current, agreed: !current.agreed }))
             }
+            pageCta={pageView?.cta}
             plan={actionPlan}
             planTitle={planTitle}
             priceLabel={resolvedPriceLabel}
@@ -170,9 +185,16 @@ export function SubscriptionSheet({
             />
           ) : null}
 
+          {pageView?.hero?.imageUrl ? (
+            <Offer.Media
+              aspectRatio={pageView.hero.imageAspectRatio}
+              imageUrl={pageView.hero.imageUrl}
+            />
+          ) : null}
+
           <Offer.Title
-            title={planTitle}
-            badge={badge}
+            title={pageView?.hero?.title ?? planTitle}
+            badge={pageView?.hero?.badge ?? badge}
             price={resolvedPriceLabel}
             activeLabel={
               isSubscribed
@@ -181,10 +203,42 @@ export function SubscriptionSheet({
                   : t('cloud.sheet.activeStatus')
                 : undefined
             }
-            subtitle={contextualSubtitle}
+            subtitle={contextualSubtitle ?? pageView?.hero?.subtitle}
             description={storeDescription}
           />
-          {highlights.length > 0 || hasAllowance ? (
+          {pageView ? (
+            pageView.sections.length > 0 ? (
+              <ContentStack gap="page">
+                {pageView.sections.map((section) => {
+                  switch (section.type) {
+                    case 'media':
+                      return (
+                        <Offer.Media
+                          aspectRatio={section.aspectRatio}
+                          caption={section.caption}
+                          imageUrl={section.imageUrl}
+                          key={section.id}
+                        />
+                      );
+                    case 'highlights':
+                      return <Offer.Highlights items={section.items} key={section.id} />;
+                    case 'allowances':
+                      return section.visible && hasAllowance ? (
+                        <ContentStack gap="panel" key={section.id}>
+                          <PlanAllowanceList groups={summary.planAllowanceGroups} />
+                          <PlanAllowanceNotes
+                            groups={summary.planAllowanceGroups}
+                            quotaDetailsUrl={quotaDetailsUrl}
+                          />
+                        </ContentStack>
+                      ) : null;
+                    case 'note':
+                      return <Offer.Note key={section.id}>{section.text}</Offer.Note>;
+                  }
+                })}
+              </ContentStack>
+            ) : null
+          ) : highlights.length > 0 || hasAllowance ? (
             <ContentStack gap="page">
               {highlights.length > 0 ? <Offer.Highlights items={highlights} /> : null}
               {hasAllowance ? (
@@ -363,6 +417,7 @@ function SubscriptionSheetFooter({
   agreed,
   isSubscribed,
   onToggleAgreement,
+  pageCta,
   planTitle,
   plan,
   priceLabel,
@@ -372,6 +427,7 @@ function SubscriptionSheetFooter({
   agreed: boolean;
   isSubscribed: boolean;
   onToggleAgreement: () => void;
+  pageCta?: ResolvedSubscriptionPageCta;
   planTitle: string;
   plan?: CloudPlanSummary;
   priceLabel?: string;
@@ -389,13 +445,30 @@ function SubscriptionSheetFooter({
     !actionProps?.onPrimaryAction ||
     (requiresAgreement && !agreed),
   );
+  const configuredLabel =
+    !isSubscribed && pageCta?.labelTemplate
+      ? interpolateSubscriptionCta(pageCta.labelTemplate, {
+          price: priceLabel,
+          plan: planTitle,
+        })
+      : undefined;
   const primaryLabel =
     actionProps?.primaryCtaLabel ??
     (isSubscribed
       ? t('cloud.sheet.manageSubscription')
-      : priceLabel
-        ? t('cloud.sheet.subscribeWithPrice', { price: priceLabel })
-        : t('cloud.sheet.subscribeToPlan', { plan: planTitle }));
+      : (configuredLabel ??
+        (priceLabel
+          ? t('cloud.sheet.subscribeWithPrice', { price: priceLabel })
+          : t('cloud.sheet.subscribeToPlan', { plan: planTitle }))));
+  const useCustomOfferCta = Boolean(
+    !isSubscribed &&
+    !actionProps?.primaryCtaLabel &&
+    pageCta &&
+    (pageCta.backgroundColor || pageCta.textColor),
+  );
+  const ctaShape = !isSubscribed && pageCta ? pageCta.shape : 'pill';
+  const ctaVariant = !isSubscribed && pageCta ? pageCta.variant : 'default';
+  const ctaHint = !isSubscribed ? pageCta?.hint : undefined;
   const footnote =
     actionProps?.legalFootnote ?? (isSubscribed ? t('cloud.sheet.manageFootnote') : undefined);
   const onRestore = !isSubscribed ? actionProps?.onRestore : undefined;
@@ -412,20 +485,38 @@ function SubscriptionSheetFooter({
   return (
     <ContentStack gap="compact">
       {showPrimary ? (
-        <Button
-          disabled={isPrimaryDisabled}
-          loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
-          onPress={() => {
-            if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
-          }}
-          shape="pill"
-          size="lg"
-          testID="subscription-sheet-primary-cta"
-          variant="default"
-        >
-          {primaryLabel}
-        </Button>
+        useCustomOfferCta ? (
+          <Offer.Cta
+            backgroundColor={pageCta?.backgroundColor}
+            disabled={isPrimaryDisabled}
+            loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
+            onPress={() => {
+              if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
+            }}
+            shape={ctaShape}
+            testID="subscription-sheet-primary-cta"
+            textColor={pageCta?.textColor}
+            variant={ctaVariant}
+          >
+            {primaryLabel}
+          </Offer.Cta>
+        ) : (
+          <Button
+            disabled={isPrimaryDisabled}
+            loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
+            onPress={() => {
+              if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
+            }}
+            shape={ctaShape}
+            size="lg"
+            testID="subscription-sheet-primary-cta"
+            variant={ctaVariant}
+          >
+            {primaryLabel}
+          </Button>
+        )
       ) : null}
+      {ctaHint ? <Typography.Caption align="center">{ctaHint}</Typography.Caption> : null}
       {actionProps?.unavailableNotice ? (
         <Typography.Caption accessibilityLiveRegion="polite" align="center">
           {actionProps.unavailableNotice}
