@@ -1,9 +1,7 @@
 import {
   AI_USAGE_RECORD_MAX_RANGE_DAYS,
-  type AiUsageRecordStatsBucket,
   type AiUsageRecordTimelineBucket,
 } from '@/shared/data/api/schemas/aiUsageRecords';
-import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 import {
   aggregateFootprintPeriod,
   buildActivityHeatmap,
@@ -11,9 +9,7 @@ import {
 } from '@/shared/footprintReport';
 
 import {
-  adaptStatsBucketsToRankings,
   adaptTimelineBucketsToDailyRecords,
-  adaptUsageEntriesToSamples,
   buildEditorialCoverIssueCodes,
   buildFootprintExportDocument,
   localizeHeatmapWeeks,
@@ -30,7 +26,7 @@ describe('footprintAdapter', () => {
     );
   });
 
-  it('merges timeline buckets per day and projects usage entries without credentials', () => {
+  it('merges timeline buckets per day', () => {
     const baseMetrics = {
       costCurrency: null,
       totalCost: 0,
@@ -52,82 +48,16 @@ describe('footprintAdapter', () => {
       { ...baseMetrics, date: '2026-12-17', modelId: 'gpt-5' },
       { ...baseMetrics, date: '2026-12-17', modelId: 'claude-sonnet-4', requestCount: 3 },
     ];
-    expect(adaptTimelineBucketsToDailyRecords(timelineBuckets)).toEqual([
-      { date: '2026-12-17', requests: 5, tokens: 300 },
+    const priced = timelineBuckets.map((bucket, index) => ({
+      ...bucket,
+      costCurrency: 'USD' as const,
+      costRecordCount: index,
+    }));
+    expect(adaptTimelineBucketsToDailyRecords(priced, 'USD')).toMatchObject([
+      { date: '2026-12-17', requests: 1, recordCount: 1 },
     ]);
-
-    const entry: AiUsageRecordEntry = {
-      id: '0195a3d4-0000-7000-8000-000000000001',
-      requestId: 'req-1',
-      recordKind: 'invocation',
-      requestCount: 1,
-      messageKind: 'agent-session',
-      messageId: 'msg-1',
-      providerId: 'openai',
-      providerName: 'OpenAI',
-      sourceType: 'agent',
-      sourceId: 'agent-1',
-      sourceName: 'Daily Writer',
-      sourceIcon: null,
-      modelId: 'gpt-5',
-      modelName: 'GPT-5',
-      modality: 'language',
-      apiKeyId: 'key-1',
-      apiKeyLabel: 'Work key',
-      apiKeyMasked: 'sk-***1234',
-      apiKeyAttribution: 'explicit',
-      authMethod: null,
-      inputTokens: 100,
-      outputTokens: 50,
-      totalTokens: 150,
-      reasoningTokens: null,
-      noCacheTokens: 100,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      imageCount: null,
-      cost: null,
-      costCurrency: null,
-      costSource: null,
-      costBreakdown: null,
-      pricingSnapshot: null,
-      timeFirstTokenMs: null,
-      timeCompletionMs: null,
-      timeThinkingMs: null,
-      createdAt: '2026-12-17T22:15:00.000Z',
-    };
-
-    const [sample] = adaptUsageEntriesToSamples([entry]);
-    expect(sample).toMatchObject({
-      createdAt: '2026-12-17T22:15:00.000Z',
-      sourceName: 'Daily Writer',
-      modelName: 'GPT-5',
-    });
-    expect(sample).not.toHaveProperty('apiKeyMasked');
-    expect(sample).not.toHaveProperty('apiKeyId');
-    expect(sample).not.toHaveProperty('messageId');
-
-    const rankings: AiUsageRecordStatsBucket[] = [
-      {
-        ...baseMetrics,
-        groupBy: 'source',
-        sourceType: 'agent',
-        sourceId: 'agent-1',
-        sourceName: 'Daily Writer',
-        sourceIcon: null,
-        requestCount: 12,
-      },
-      {
-        ...baseMetrics,
-        groupBy: 'model',
-        providerId: 'openai',
-        providerName: 'OpenAI',
-        modelId: 'gpt-5',
-        requestCount: 10,
-      },
-    ];
-    expect(adaptStatsBucketsToRankings(rankings)).toEqual([
-      { id: 'agent-1', name: 'Daily Writer', collaborations: 12 },
-      { id: 'gpt-5', name: 'gpt-5', collaborations: 10 },
+    expect(adaptTimelineBucketsToDailyRecords(timelineBuckets)).toEqual([
+      { date: '2026-12-17', requests: 5, recordCount: 2, tokens: 300 },
     ]);
   });
 
@@ -147,16 +77,20 @@ describe('footprintAdapter', () => {
       dailyRecords: [{ date: '2026-12-17', requests: 6 }],
     });
     const report = generateDeterministicFootprintReport(summary, undefined, ref);
-    const doc = buildFootprintExportDocument(report, {
-      highlightsHeading: 'Highlights',
-      reflectionHeading: 'Reflection',
-      nextStepLabel: 'Next step',
-    });
+    const doc = buildFootprintExportDocument(report, 'Cherry Footprint', 'Local aggregates');
 
     expect(doc.title).toBe(report.title);
-    expect(doc.header?.date).toBe(report.dateRangeLabel);
-    expect(doc.sections).toHaveLength(3);
-    expect(doc.sections[0]?.metadata?.length).toBe(report.heroStats.length);
+    expect(doc.sections[0]?.metadata).toContainEqual({
+      label: report.periodLabel,
+      value: report.dateRangeLabel,
+    });
+    expect(doc.sections[0]?.metadata?.length).toBe(report.heroStats.length + 1);
+    for (const slide of report.slides.slice(1)) {
+      expect(doc.sections.find((item) => item.id === slide.id)?.blocks).toContainEqual({
+        kind: 'text',
+        text: slide.body,
+      });
+    }
 
     const codes = buildEditorialCoverIssueCodes(ref, 'en-US');
     expect(codes.weekly).toBe('W51');

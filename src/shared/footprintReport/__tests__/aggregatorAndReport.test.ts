@@ -2,7 +2,6 @@ import { aggregateFootprintPeriod } from '../aggregator';
 import { assertPrivacySafeSummary, redactSummaryPayload, sanitizeDisplayLabel } from '../redaction';
 import {
   buildSkillReportPromptInput,
-  formatFootprintReportMarkdown,
   generateDeterministicFootprintReport,
   parseSkillFootprintReportJson,
 } from '../reportGenerator';
@@ -12,6 +11,23 @@ describe('privacy redaction', () => {
     const dirty =
       '<b>Writer</b> sk-1234567890abcdef123456 https://secret.example.com/path alice@example.com /Users/alice/private.txt';
     expect(sanitizeDisplayLabel(dirty)).toBe('Writer');
+  });
+
+  it.each([
+    'Writer (/Users/alice/private.txt)',
+    'Writer [/home/alice/private.txt]',
+    'Writer “/tmp/alice/private.txt”',
+    "Writer:'/var/alice/private.txt'",
+    'Writer，/private/alice/private.txt',
+    'Writer [C:\\Users\\alice\\My Documents\\private.txt]',
+    'Writer=(D:/alice/private.txt)',
+    'Writer: \\\\server\\alice\\private.txt',
+  ])('redacts local paths at punctuation boundaries in %s', (name) => {
+    expect(() => assertPrivacySafeSummary({ name })).toThrow(/Unredacted sensitive/);
+    const label = sanitizeDisplayLabel(name);
+    expect(label).toContain('Writer');
+    expect(label).not.toMatch(/alice|private\.txt/);
+    expect(sanitizeDisplayLabel('provider/model-v2')).toBe('provider/model-v2');
   });
 
   it('rejects forbidden transcript keys and secret strings via assertPrivacySafeSummary', () => {
@@ -98,12 +114,39 @@ describe('aggregateFootprintPeriod & editorial report synthesis', () => {
     expect(() => assertPrivacySafeSummary(summary)).not.toThrow();
     expect(() => assertPrivacySafeSummary(redactSummaryPayload(summary))).not.toThrow();
 
-    const promptPayload = buildSkillReportPromptInput(summary);
+    const promptPayload = buildSkillReportPromptInput(summary, 'Use cherry-footprint-report');
     expect(promptPayload).toContain('cherry-footprint-report');
     expect(promptPayload).not.toContain('internal.example.com');
   });
 
-  it('generates a complete deterministic offline report with 4 slides and Markdown output', () => {
+  it('preserves recorded image zeros and omits unavailable output metrics', () => {
+    const input = {
+      period: 'daily' as const,
+      referenceDate,
+      dailyRecords: [{ date: '2026-12-17', requests: 8 }],
+      invocationSamples: [
+        {
+          createdAt: referenceDate.getTime(),
+          modality: 'image' as const,
+          imageCount: 0,
+          requestCount: 8,
+        },
+      ],
+    };
+    const summary = aggregateFootprintPeriod(input);
+    expect(summary.creations).toEqual({ images: 0, miniApps: 0, totalCreations: 0 });
+    expect(
+      aggregateFootprintPeriod({
+        ...input,
+        totalImages: 0,
+        invocationSamples: [{ createdAt: referenceDate.getTime(), imageCount: 3 }],
+      }).creations.images,
+    ).toBe(0);
+    const metrics = generateDeterministicFootprintReport(summary).slides[2]?.metrics;
+    expect(metrics?.map((metric) => metric.id)).toEqual(['images', 'mini-apps']);
+  });
+
+  it('generates a complete deterministic offline report with 4 slides', () => {
     const summary = aggregateFootprintPeriod({
       period: 'yearly',
       referenceDate,
@@ -120,11 +163,6 @@ describe('aggregateFootprintPeriod & editorial report synthesis', () => {
       'creations',
       'insight',
     ]);
-
-    const markdown = formatFootprintReportMarkdown(report);
-    expect(markdown).toContain(`# ${report.title}`);
-    expect(markdown).toContain(report.warmInsight);
-    expect(markdown).toContain(report.nextPeriodSuggestion);
   });
 
   it('parses fenced Skill JSON safely and falls back cleanly on malformed output', () => {

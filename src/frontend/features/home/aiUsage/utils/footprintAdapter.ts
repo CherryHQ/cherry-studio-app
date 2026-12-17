@@ -2,17 +2,12 @@ import type { ActivityHeatmapWeekItem } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 
 import type { ExportDocument } from '@/shared/contracts/documentExport';
-import type {
-  AiUsageRecordStatsBucket,
-  AiUsageRecordTimelineBucket,
-} from '@/shared/data/api/schemas/aiUsageRecords';
-import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
+import type { AiUsageRecordTimelineBucket } from '@/shared/data/api/schemas/aiUsageRecords';
+import type { Currency } from '@/shared/data/types/model';
 import {
   type ActivityHeatmapModel,
   type DailyActivityRecord,
-  type FootprintInvocationSample,
   type FootprintPeriod,
-  type FootprintRankedItemInput,
   type FootprintReportDocument,
   type ReportCopyPack,
   getIsoWeekNumber,
@@ -45,50 +40,19 @@ export function buildEditorialCoverIssueCodes(
   };
 }
 
-/** Merges timeline buckets into per-day collaboration records for the annual heatmap. */
+export type FootprintDay = DailyActivityRecord & { recordCount: number };
+
+/** A currency-scoped timeline supplies matching record counts, but only unscoped request counts. */
 export function adaptTimelineBucketsToDailyRecords(
   buckets: readonly AiUsageRecordTimelineBucket[],
-): DailyActivityRecord[] {
+  costCurrency?: Currency,
+): FootprintDay[] {
   return usageTimelineTotals(buckets).map((bucket) => ({
     date: bucket.date,
-    requests: bucket.requestCount,
+    requests: costCurrency ? bucket.costRecordCount : bucket.requestCount,
+    recordCount: costCurrency ? bucket.costRecordCount : bucket.recordCount,
     tokens: bucket.totalTokens,
   }));
-}
-
-/** Projects usage entries into privacy-safe invocation samples (timestamps + modalities only). */
-export function adaptUsageEntriesToSamples(
-  entries: readonly AiUsageRecordEntry[],
-): FootprintInvocationSample[] {
-  return entries.map((entry) => ({
-    createdAt: entry.createdAt,
-    modality: entry.modality,
-    sourceType: entry.sourceType,
-    sourceId: entry.sourceId,
-    sourceName: entry.sourceName,
-    modelId: entry.modelId,
-    modelName: entry.modelName,
-    imageCount: entry.imageCount,
-    requestCount: entry.requestCount,
-    hasMiniAppOutput: entry.sourceType === 'mini-app',
-  }));
-}
-
-/** Converts aggregated stats buckets (`source` or `model`) into ranked footprint inputs. */
-export function adaptStatsBucketsToRankings(
-  buckets: readonly AiUsageRecordStatsBucket[],
-): FootprintRankedItemInput[] {
-  return buckets.flatMap((bucket): FootprintRankedItemInput[] => {
-    if (bucket.groupBy === 'source') {
-      const name = bucket.sourceName ?? bucket.sourceId;
-      return name ? [{ id: bucket.sourceId, name, collaborations: bucket.requestCount }] : [];
-    }
-    if (bucket.groupBy === 'model') {
-      const name = bucket.modelId;
-      return name ? [{ id: bucket.modelId, name, collaborations: bucket.requestCount }] : [];
-    }
-    return [];
-  });
 }
 
 /** Builds a localized `ReportCopyPack` from i18next keys across all 13 supported locales. */
@@ -124,6 +88,7 @@ export function buildReportCopyPack(t: TFunction): ReportCopyPack {
     },
     coverEyebrow: t('aiUsage.footprint.coverEyebrow'),
     rhythmEyebrow: t('aiUsage.footprint.rhythmEyebrow'),
+    rhythmSample: t('aiUsage.footprint.rhythmSample'),
     creationsEyebrow: t('aiUsage.footprint.creationsEyebrow'),
     insightEyebrow: t('aiUsage.footprint.insightEyebrow'),
     daysTogetherLabel: t('aiUsage.footprint.daysTogetherLabel'),
@@ -188,59 +153,37 @@ export function localizedWeekdayLabels(
   ];
 }
 
-/** Converts an editorial `FootprintReportDocument` into a frozen `ExportDocument` for `/share`. */
+// The poster preview and all document formats use the same cover and non-cover slides.
 export function buildFootprintExportDocument(
   report: FootprintReportDocument,
-  labels: {
-    highlightsHeading: string;
-    reflectionHeading: string;
-    nextStepLabel: string;
-  },
+  eyebrow: string,
+  footnote: string,
 ): ExportDocument {
   return {
     title: report.title,
-    header: {
-      title: `${report.periodLabel} · ${report.personaBadge}`,
-      date: report.dateRangeLabel,
-    },
     sections: [
       {
         id: 'footprint-cover',
-        heading: report.title,
-        metadata: report.heroStats.map((stat) => ({
-          label: stat.label,
-          value: stat.detail ? `${stat.value} (${stat.detail})` : stat.value,
-        })),
-        blocks: [{ kind: 'text', text: report.subtitle }],
-      },
-      {
-        id: 'footprint-highlights',
-        heading: labels.highlightsHeading,
+        heading: eyebrow,
+        metadata: [
+          { label: report.periodLabel, value: report.dateRangeLabel },
+          ...report.heroStats.map((stat) => ({
+            label: stat.label,
+            value: stat.detail ? `${stat.value} (${stat.detail})` : stat.value,
+          })),
+        ],
         blocks: [
-          {
-            kind: 'markdown',
-            source: report.highlights
-              .map((item) =>
-                [
-                  `### ${item.eyebrow} — ${item.title}${item.metric ? ` (${item.metric})` : ''}`,
-                  item.body,
-                ].join('\n\n'),
-              )
-              .join('\n\n'),
-          },
+          { kind: 'text', text: report.subtitle },
+          { kind: 'text', text: report.personaBadge },
         ],
       },
-      {
-        id: 'footprint-reflection',
-        heading: labels.reflectionHeading,
-        blocks: [
-          { kind: 'text', text: report.warmInsight },
-          {
-            kind: 'markdown',
-            source: `**${labels.nextStepLabel}:** ${report.nextPeriodSuggestion}`,
-          },
-        ],
-      },
+      ...report.slides.slice(1).map((slide) => ({
+        id: slide.id,
+        heading: `${slide.eyebrow} · ${slide.headline}`,
+        metadata: slide.metrics.map(({ label, value }) => ({ label, value })),
+        blocks: [{ kind: 'text' as const, text: slide.body }],
+      })),
+      { id: 'footprint-privacy', blocks: [{ kind: 'text', text: footnote }] },
     ],
   };
 }

@@ -17,8 +17,22 @@ export type UsagePeriod = 'today' | '7d' | '30d' | 'all' | 'custom';
 export type UsageRange = { from: number; to: number; period: UsagePeriod };
 export type UsagePoint = { date: string; from: number; to: number; value: number | null };
 
+export function usagePeriodDays(period: UsagePeriod): number {
+  return period === 'today' ? 1 : period === '7d' ? 7 : period === '30d' ? 30 : 0;
+}
+
+export function shiftUsageRange(range: UsageRange, direction: -1 | 1): UsageRange {
+  const { period } = range;
+  if (period === 'all' || period === 'custom') return range;
+  // Move the calendar anchor, then rebuild both inclusive boundaries in local time.
+  return usageRange(
+    period,
+    addCalendarDays(new Date(range.to), usagePeriodDays(period) * direction),
+  );
+}
+
 export function usageRange(period: Exclude<UsagePeriod, 'custom'>, now = new Date()): UsageRange {
-  const start = addCalendarDays(now, period === '7d' ? -6 : period === '30d' ? -29 : 0);
+  const start = addCalendarDays(now, 1 - usagePeriodDays(period));
   start.setHours(0, 0, 0, 0);
   const end = addCalendarDays(now, 1);
   end.setHours(0, 0, 0, 0);

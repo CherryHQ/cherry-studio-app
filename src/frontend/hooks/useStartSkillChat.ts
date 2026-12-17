@@ -1,3 +1,4 @@
+import type { BuiltInSkillName } from '@cherrystudio/mobile-skills';
 import { useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -6,9 +7,11 @@ import { useTranslation } from 'react-i18next';
 import {
   chatHref,
   createChatComposerHandoff,
+  createNewConversationHref,
   parseChatRoute,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
+import { useApiClient, usePersistCache } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentsApi } from '@/frontend/hooks/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { SkillAction } from '@/shared/data/types/skill';
@@ -21,6 +24,7 @@ const logger = loggerService.withContext('StartSkillChat');
  */
 export function useStartSkillChat() {
   const router = useRouter();
+  const api = useApiClient();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const target = route.status === 'ready' ? route.target : undefined;
   const session = useAgentSession(target?.kind === 'session' ? target.sessionId : undefined);
@@ -28,13 +32,16 @@ export function useStartSkillChat() {
   const currentAgent = useAgentApiById(currentAgentId).agent;
   // A session still loading has a current Agent whose mode is unknown, never a free choice.
   const isAvailable = target ? currentAgent?.mode === 'standard' : true;
-  const agents = useAgentsApi();
+  const [lastAgentId] = usePersistCache('chat.last_agent_id');
+  const agents = useAgentsApi({ enabled: false });
   const { t } = useTranslation();
   const { toast } = useToast();
   const opening = useRef(false);
   const [isOpening, setIsOpening] = useState(false);
 
-  async function open(action: SkillAction = 'find-and-install') {
+  async function open(
+    action: SkillAction | { skillName: BuiltInSkillName; draft: string } = 'find-and-install',
+  ) {
     if (opening.current || !isAvailable) return;
     opening.current = true;
     setIsOpening(true);
@@ -44,22 +51,53 @@ export function useStartSkillChat() {
       const available = (result.data?.items ?? agents.agents).filter(
         (agent) => agent.mode === 'standard',
       );
-      // Without a current Agent, any standard Agent hosts the installation conversation.
+      // A report opened from Home has no route Agent. Prefer the last local chat if still eligible.
+      const lastAgent =
+        typeof action === 'string'
+          ? undefined
+          : available.find((agent) => agent.id === lastAgentId);
       const agentId = target
         ? available.find((agent) => agent.id === currentAgentId)?.id
-        : available[0]?.id;
+        : (lastAgent ?? available[0])?.id;
       if (!agentId) {
         if (target) return;
         toast.show({ label: t('skills.chatRequiresStandardAgent'), variant: 'danger' });
         router.push('/agents');
         return;
       }
-      const composerHandoff = createChatComposerHandoff({
-        attachments: [],
-        draft: '',
-        skillAction: action,
-      });
-      const href = chatHref({ agentId, composerHandoff, kind: 'draft' });
+      // Only attach an explicit mention if the composer itself can select this package.
+      // Otherwise the named request goes through the normal built-in offer and consent flow.
+      let composerHandoff: string;
+      if (typeof action === 'string') {
+        composerHandoff = createChatComposerHandoff({
+          attachments: [],
+          draft: '',
+          skillAction: action,
+        });
+      } else {
+        const { items } = await api.get('/skills', {
+          query: { agentId, scope: 'composer', search: action.skillName },
+        });
+        const installed = items.find(
+          (item) =>
+            item.source === 'builtin' && item.name === action.skillName && !item.isPackageMissing,
+        );
+        composerHandoff = createChatComposerHandoff({
+          attachments: [],
+          draft: action.draft,
+          ...(installed ? { skill: { id: installed.id, name: installed.name } } : {}),
+        });
+      }
+      const href =
+        typeof action === 'string'
+          ? chatHref({ agentId, composerHandoff, kind: 'draft' })
+          : {
+              pathname: '/' as const,
+              params: {
+                ...createNewConversationHref({ agentId, source: { kind: 'local' } }).params,
+                composerHandoff,
+              },
+            };
       if (router.canDismiss()) router.dismissTo(href);
       else router.replace(href);
     } catch (error) {

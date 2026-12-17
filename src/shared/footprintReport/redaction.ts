@@ -12,10 +12,11 @@ export const REDACTED_OMITTED_FIELDS: readonly RedactedOmittedField[] = Object.f
 const MAX_DISPLAY_LABEL_CHARS = 48;
 
 const SENSITIVE_PATTERNS: readonly RegExp[] = [
-  /\bhttps?:\/\/\S+/i,
+  /\b[a-z][a-z\d+.-]*:\/\/\S+/i,
   /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
-  /(?:^|\s)\/(?:Users|home|var|tmp|private|etc|opt)\/[^\s]+/,
-  /\b[A-Za-z]:\\[^\s]+/,
+  // A path may contain spaces. Drop the rest of the label once a path starts,
+  // but retain ordinary provider/model identifiers containing a slash.
+  /(?:^|[^\p{L}\p{N}_])(?:~?\/(?=\S)|[a-z]:[\\/]|\\\\)[\s\S]*/iu,
   /\b(?:sk|pk|rk|ak|ghp|gho|xoxb|xoxp|AIza)[-_a-zA-Z0-9]{10,}\b/,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/i,
   /\b[0-9a-f]{32,}\b/i,
@@ -123,16 +124,21 @@ export function redactSummaryPayload(summary: RedactedFootprintSummary): Redacte
     favoriteAgent: redactRanked(summary.favoriteAgent),
     favoriteModel: redactRanked(summary.favoriteModel),
     rhythm: {
+      sampleCount: clampNonNegativeInt(summary.rhythm.sampleCount),
       persona: summary.rhythm.persona,
       peakHour,
       peakWindowLabel: sanitizeDisplayLabel(summary.rhythm.peakWindowLabel, 24),
     },
     creations: {
       totalCreations: clampNonNegativeInt(summary.creations.totalCreations),
-      documents: clampNonNegativeInt(summary.creations.documents),
+      ...(summary.creations.documents
+        ? { documents: clampNonNegativeInt(summary.creations.documents) }
+        : {}),
       images: clampNonNegativeInt(summary.creations.images),
       miniApps: clampNonNegativeInt(summary.creations.miniApps),
-      codeTurns: clampNonNegativeInt(summary.creations.codeTurns),
+      ...(summary.creations.codeTurns
+        ? { codeTurns: clampNonNegativeInt(summary.creations.codeTurns) }
+        : {}),
     },
     privacy: {
       redacted: true,

@@ -1,3 +1,4 @@
+export { collectRedactedFootprintSummary } from './footprintReportService';
 export { aggregateFootprintPeriod } from './aggregator';
 export {
   addCalendarDays,
@@ -11,6 +12,7 @@ export {
 } from './calendar';
 export {
   buildActivityHeatmap,
+  summarizeActivity,
   buildEditorialCoverMetrics,
   computeIntensityLevel,
   type EditorialCoverPeriodMetrics,
@@ -26,7 +28,6 @@ export {
 export {
   DEFAULT_REPORT_COPY,
   buildSkillReportPromptInput,
-  formatFootprintReportMarkdown,
   generateDeterministicFootprintReport,
   parseSkillFootprintReportJson,
   type ReportCopyPack,

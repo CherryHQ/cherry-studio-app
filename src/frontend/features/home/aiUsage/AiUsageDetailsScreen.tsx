@@ -22,8 +22,12 @@ import { AiUsageDateRangeSheet, USAGE_PERIOD_LABELS } from './components/AiUsage
 import { AiUsageFilters, type UsageFilterScopes } from './components/AiUsageFilters';
 import { AiUsagePerformance } from './components/AiUsagePerformance';
 import { AiUsageTrend } from './components/AiUsageTrend';
-import { usageGroupFilters, usageRange } from './utils/aiUsageAnalytics';
-import { addCalendarDays } from './utils/aiUsageCalendar';
+import {
+  shiftUsageRange,
+  usageGroupFilters,
+  usagePeriodDays,
+  usageRange,
+} from './utils/aiUsageAnalytics';
 import {
   type AiUsageRecordsRouteInput,
   buildAiUsageRecordsRouteParams,
@@ -76,14 +80,8 @@ export function AiUsageDetailsScreen() {
       params: buildAiUsageRecordsRouteParams(next),
     });
   };
-  const span =
-    range.period === 'today' ? 1 : range.period === '7d' ? 7 : range.period === '30d' ? 30 : 0;
-  const shiftRange = (direction: number) =>
-    setRange({
-      ...range,
-      from: addCalendarDays(new Date(range.from), span * direction).getTime(),
-      to: addCalendarDays(new Date(range.to + 1), span * direction).getTime() - 1,
-    });
+  const span = usagePeriodDays(range.period);
+  const shiftRange = (direction: -1 | 1) => setRange(shiftUsageRange(range, direction));
   const rangeStart = range.period === 'all' ? (data?.firstRecordAt ?? range.to) : range.from;
   const dateFormatter = new Intl.DateTimeFormat(locale, {
     month: '2-digit',
@@ -133,7 +131,7 @@ export function AiUsageDetailsScreen() {
                 ? {
                     previous: {
                       label: t('aiUsage.previousPeriod'),
-                      disabled: addCalendarDays(new Date(range.from), -span).getTime() < 0,
+                      disabled: shiftUsageRange(range, -1).from < 0,
                       onPress: () => shiftRange(-1),
                     },
                     next: {

@@ -33,9 +33,10 @@ raw billing and call-record capability in dedicated secondary routes:
 │       ├── Weekly · Wxx (inverted `bg-foreground text-background` featured cover + rhythm bars)
 │       ├── Today · MM/DD (`bg-success-subtle` daily pulse cover + SVG sparkline)
 │       ├── Monthly · MMM (`bg-card` editorial cover + bi-daily rhythm bars)
-│       └── Yearly · YYYY (`bg-secondary` monochrome collector cover + 12-month bars)
+│       └── Yearly · YYYY (`bg-secondary` monochrome collector cover + 12 bars spanning the last 365 days)
 │           └── Tap any cover -> FootprintReportSheet (on-demand issue synthesis)
 │               ├── Stories-style top segment progress indicator + borderless editorial ReportStoryCard / Poster toggle
+│               ├── "Generate with AI" -> editable chat draft with a redacted summary
 │               ├── "Save Share Poster" -> `onClosed` handoff to `useDocumentExport` (/share, image-first)
 │               └── "Share" -> `onClosed` handoff to `useDocumentExport` (/share, Image / HTML / Markdown)
 ├── Layer 2: Progressive Filterable Usage Analytics (reusing `/ai-usage-records/analytics` + `/timeline`)
@@ -76,11 +77,11 @@ creates **no new `packages/*` workspace package** and makes **zero changes to ro
 
 | Layer / Owner | Path | Responsibility | Dependency Constraints |
 | --- | --- | --- | --- |
-| Shared pure domain | `src/shared/footprintReport/` | 52-week heatmap matrix, streak & intensity bucketing, peak-hour rhythm classification, period aggregation, privacy redaction, editorial `FootprintReportDocument` schema, deterministic offline report generator, Skill JSON parser, Markdown exporter | Pure TypeScript. Zero imports from `react`, `react-native`, `expo`, `@expo/*`, `app`, `backend`, `bootstrap`, or `frontend`. Hermes-safe (no `Array.prototype.toSorted`). |
-| Backend service adapter | `src/backend/services/footprintReport/` | Collects privacy-redacted summaries from `AiUsageRecordService` (`collectRedactedFootprintSummary`), binds redacted Skill requests (`prepareFootprintSkillRequest`), and synthesizes Skill JSON with deterministic fallback (`synthesizeFootprintReport`) | Depends only on `backend/data`, `shared/footprintReport`, and `@cherrystudio/mobile-skills`. Never reads raw chat transcripts. |
+| Shared pure domain | `src/shared/footprintReport/` | 52-week heatmap matrix, streak & intensity bucketing, peak-hour rhythm classification, period aggregation, privacy redaction, editorial `FootprintReportDocument` schema, deterministic offline report generator, Skill draft preparation and JSON schema parser | Pure TypeScript. Zero imports from `react`, `react-native`, `expo`, `@expo/*`, `app`, `backend`, `bootstrap`, or `frontend`. Hermes-safe (no `Array.prototype.toSorted`). |
+| Chat handoff | `src/frontend/hooks/useStartSkillChat.ts` | Opens an editable draft for a standard Agent and attaches the built-in Skill when available in the composer | Chat owns model selection and Skill approval. Only an opaque handoff token travels in route parameters. |
 | Built-in Skill | `packages/mobile-skills/skills/cherry-footprint-report/` | Functional Skill (`SKILL.md`, `LICENSE.txt`, `references/editorial-voice.md`, `references/report-schema.md`) guiding an AI Agent to synthesize magazine/promo-page reports from a redacted local summary | Registered in existing `packages/mobile-skills/src/catalog.ts` & `src/files.ts`; validated by `files.test.ts`, `skillTools.test.ts`, and `cherryFootprintReport.test.ts`; consent & localized copy wired in `builtInSkillQuestion.ts`, `turnPreparation.ts`, and `skillFeedback.ts`. |
 | Reusable UI primitives | `packages/ui/src/components/activity-heatmap/`, `packages/ui/src/components/editorial-cover-shelf/`, `packages/ui/src/components/report-story-card/`, `packages/ui/src/components/analytics/footprint.tsx` | `ActivityHeatmap` (52-week scrollable heatmap with hairline day tooltip & legend), `EditorialCoverShelf` (horizontal snap-scrolling magazine cover shelf with inline SVG sparklines/bars), `ReportStoryCard` (Stories progress bar + swipeable story cards + long-poster preview), and progressive Layer-1/2/3 slots on `Analytics` | Token-backed Uniwind classes + `useThemeColor` SVG colors only; kebab-case filenames; exported from existing `@cherrystudio/ui/components` and listed in [UI Capabilities](./ui-capabilities.md). |
-| Feature orchestration | `src/frontend/features/home/aiUsage/` | Reads Data API endpoints (`/ai-usage-records/timeline`, `/ai-usage-records/analytics`, `/ai-usage-records`), aggregates via `@/shared/footprintReport`, manages `FootprintReportSheet`, opens `useDocumentExport` for poster saving/sharing, links quietly to `/home/ai-usage-details` | Imports only CherryUI public entry points, `@/frontend/*`, and `@/shared/*`. Zero raw RN primitives, zero `useEffect`, zero presentation props. |
+| Feature orchestration | `src/frontend/features/home/aiUsage/` | Reads Data API endpoints (`/ai-usage-records/timeline`, `/ai-usage-records/analytics`, `/ai-usage-records/stats`, `/ai-usage-records`), aggregates via `@/shared/footprintReport`, manages `FootprintReportSheet`, opens `useDocumentExport` for poster saving/sharing, links quietly to `/home/ai-usage-details` | Uses CherryUI public entry points and the Skill catalog. No raw RN primitives, `useEffect` or presentation props. |
 | Routes | `src/app/home/ai-usage.tsx`, `src/app/home/ai-usage-details.tsx`, `src/app/home/ai-usage-records.tsx` | Thin Expo Router adapters registered in `src/app/home/_layout.tsx` | No business logic in route adapters. |
 
 ### Data Flow Without New Backend Endpoints or Migrations
@@ -90,14 +91,19 @@ The Footprint Center reuses existing Data API queries cleanly without adding SQL
 1. **Trailing 365-day daily timeline**: `GET /ai-usage-records/timeline` over `[today - 364d, endOfToday]`
    (strictly within `AI_USAGE_RECORD_MAX_RANGE_DAYS = 366`), supplying exact per-day collaboration
    counts (`requestCount`) and token sums for the 52-week heatmap.
-2. **All-time origin anchor**: `GET /ai-usage-records/analytics` (`from: 0`, `groupBy: 'model'`,
-   `limit: 1`) supplies `firstRecordAt` for accurate `daysTogether`.
-3. **Period breakdowns**: `GET /ai-usage-records/analytics` grouped by `'source'` (favorite Agent)
-   and `'model'` (favorite Model) over the selected report window (`daily | weekly | monthly | yearly`)
-   supply top rankings and `composition.imageCount`.
-4. **Recent invocation rhythm sample**: `GET /ai-usage-records` (`limit: 200`, `sortBy: 'createdAt'`)
-   over the active window supplies local timestamps (`createdAt`), modalities, and source types to
-   classify `PeakRhythmPersonaId` and estimate creation outputs without reading any message table.
+2. The oldest record from `GET /ai-usage-records` sorted by `createdAt` ascending with `limit: 1`
+   anchors `daysTogether`. The annual header and reports reuse `summarizeActivity`. Only heatmap
+   mode builds the grid.
+3. Opening a cover queries `/ai-usage-records/stats` by source and `/ai-usage-records/analytics`
+   by model over today or the last 7, 30 or 365 days. The latter supplies `composition.imageCount`,
+   including a measured zero.
+4. The most recent 200 records in that window supply local timestamps for the peak-hour sample
+   and source types for mini-app activity. The sheet waits for all required reads to succeed
+   before enabling export or chat. Failed reads can be retried.
+
+In cost mode the selected currency scopes the cost trend, ranking and record filter. Use
+`costRecordCount` for that drill-down and `recordCount` for other record links. A single
+historical record can represent several calls.
 
 ## 4. Public Module & Skill Contracts
 
@@ -119,17 +125,13 @@ The Footprint Center reuses existing Data API queries cleanly without adding SQL
   - Parses JSON output from the `cherry-footprint-report` Skill (including fenced JSON blocks),
     validates & clamps every slot, redacts accidental secrets, and fills missing fields from the
     deterministic baseline so UI rendering can never crash.
-- `buildSkillReportPromptInput(summary)` -> compact redacted prompt payload for invoking
-  `cherry-footprint-report` in chat.
-- `formatFootprintReportMarkdown(report)` -> structured editorial Markdown.
-
-### `@/backend/services/footprintReport`
-
-- `collectRedactedFootprintSummary(usage, options)` -> reads `AiUsageRecordService` aggregates and
-  returns a redacted `RedactedFootprintSummary`.
-- `prepareFootprintSkillRequest(summary)` -> returns `{ skillName: 'cherry-footprint-report', summary, prompt }`.
-- `synthesizeFootprintReport(rawSkillOutput, summary, copy?, now?)` -> parses Skill JSON with
-  deterministic offline fallback.
+- `collectRedactedFootprintSummary(input)` projects the completed queries into one summary for
+  the poster, story cards and Skill draft.
+- `buildSkillReportPromptInput(summary, instruction)` checks the redacted payload and places it
+  in the editable draft. The report action prefers the last available standard Agent. A
+  composer-visible installation is mentioned explicitly. Otherwise the draft names the built-in
+  Skill so the host can offer it under the usual rules. The user sends the draft and the response
+  stays in chat. Local exports continue to use the offline report.
 
 ### Built-in Skill `cherry-footprint-report`
 
@@ -167,11 +169,9 @@ Poster saving and sharing reuse Cherry Mobile's existing `useDocumentExport` (`s
 and `/share` (`DocumentShareSheet`) pipeline—no duplicate capture WebView, Photos permission flow,
 or file-sharing implementation is introduced:
 
-- `buildFootprintExportDocument(report, labels)` converts `FootprintReportDocument` into a frozen
-  `ExportDocument` with:
-  - Editorial header (`title`, formatted date range)
-  - Hero metrics summary section (metadata key/value rows + Markdown narrative)
-  - Structured highlight sections and closing insight / next-period prompt
+- `buildFootprintExportDocument(report, eyebrow, footnote)` uses the same period, exact date
+  range, hero stats, story sections and privacy note as the poster. Section metadata is rendered
+  in image, HTML and Markdown exports.
 - **"Save Share Poster"** and **"Share"** dismiss `FootprintReportSheet` first and invoke
   `documentExport.open(...)` from `BottomSheet`'s `onClosed` callback on `AiUsageScreen` so the
   native modal sheet settles completely before `/share` presents (avoiding modal presentation
@@ -187,10 +187,10 @@ or file-sharing implementation is introduced:
 ### Delivered Surface
 
 - `docs/references/footprint-report.md` — this architecture & UX audit reference.
-- `docs/references/shared-building-blocks.md` — registers `src/shared/footprintReport`, `src/backend/services/footprintReport`, and updated `mobile-skills`.
+- `docs/references/shared-building-blocks.md` — registers `src/shared/footprintReport`, `useStartSkillChat`, and updated `mobile-skills`.
 - `docs/references/ui-capabilities.md` — registers `ActivityHeatmap` and `ReportStoryCard`.
 - `src/shared/footprintReport/` — pure TS domain engine (`README.md`, `*.ts`, `__tests__/*.test.ts`).
-- `src/backend/services/footprintReport/` — backend usage aggregation & Skill synthesis adapter (`footprintReportService.ts`, `index.ts`, `__tests__/footprintReportSkill.test.ts`).
+- `src/frontend/hooks/useStartSkillChat.ts`, `src/frontend/appShell/navigation/chat/chatComposerHandoff.ts` and `src/frontend/features/chat/ChatScreen.tsx` — Skill chat draft handoff.
 - `packages/mobile-skills/` — `skills/cherry-footprint-report/{SKILL.md,LICENSE.txt,references/*}`, `src/catalog.ts`, `src/files.ts`, `src/__tests__/files.test.ts`, `README.md`.
 - `src/backend/ai/agent/tools/skill/builtInSkillQuestion.ts`, `src/backend/ai/agent/host/turnPreparation.ts`, `src/frontend/utils/skillFeedback.ts`, `src/backend/services/skill/__tests__/cherryFootprintReport.test.ts` — Skill consent, eligibility, localized library description, and contract tests.
 - `packages/ui/src/components/activity-heatmap/`, `packages/ui/src/components/editorial-cover-shelf/`, `packages/ui/src/components/report-story-card/`, `packages/ui/src/components/analytics/footprint.tsx`, `packages/ui/src/components/analytics/analytics.tsx`, `packages/ui/src/components/index.ts` — reusable CherryUI primitives.
@@ -215,9 +215,9 @@ or file-sharing implementation is introduced:
 Per task authorization guardrails, the following runtime/build commands are **intentionally skipped**
 in this author pass and must be run when authorized (e.g. in CI or a user-authorized verification pass):
 
-- `pnpm test` / `jest` (unit and integration test execution, including `src/shared/footprintReport`, `src/backend/services/footprintReport`, `packages/mobile-skills`, `cherryFootprintReport.test.ts`, and `aiUsage` suites)
+- `pnpm test` / `jest` (unit and integration test execution, including `src/shared/footprintReport`, `useStartSkillChat`, `packages/mobile-skills`, `cherryFootprintReport.test.ts`, and `aiUsage` suites)
 - `pnpm typecheck` / `tsc --noEmit`
-- `pnpm check:changed` / `pnpm i18n:check` / `pnpm ui:check-boundaries` / `pnpm design:check` / `pnpm docs:check-links`
+- `pnpm check:changed` / `pnpm ui:check-boundaries` / `pnpm design:check` / `pnpm docs:check-links`
 - `pnpm install` / `pnpm rebuild`
 - Native builds, Metro bundling, and iOS/Android simulator visual verification in Light, Dark, and Reduce Motion modes
 - `git push` and `gh pr create`

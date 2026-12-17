@@ -130,6 +130,21 @@ describe('getIsoWeekNumber & buildEditorialCoverMetrics', () => {
     expect(getIsoWeekNumber(new Date(2026, 11, 17, 12))).toBe(51);
   });
 
+  it('includes the opening partial month in the same rolling year as the cover total', () => {
+    const { yearly } = buildEditorialCoverMetrics(
+      [
+        { date: '2025-12-17', requests: 100 },
+        { date: '2025-12-18', requests: 7 },
+        { date: '2026-12-17', requests: 2 },
+      ],
+      new Date(2026, 11, 17),
+    );
+    expect(yearly.collaborations).toBe(9);
+    expect(yearly.sparkline[0]).toBe(7);
+    expect(yearly.sparkline.at(-1)).toBe(2);
+    expect(yearly.sparkline.reduce((sum, value) => sum + value, 0)).toBe(yearly.collaborations);
+  });
+
   it('derives sparkline series and period tallies for all 4 editorial cover issues', () => {
     const referenceDate = new Date(2026, 11, 17, 12, 0, 0);
     const metrics = buildEditorialCoverMetrics(

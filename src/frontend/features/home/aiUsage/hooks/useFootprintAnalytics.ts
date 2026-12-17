@@ -1,5 +1,4 @@
-import type { ActivityHeatmapCellItem } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { useQuery } from '@/frontend/data';
 import type {
@@ -8,16 +7,17 @@ import type {
   AiUsageRecordStatsBucket,
   AiUsageRecordStatsGroupIdentity,
 } from '@/shared/data/api/schemas/aiUsageRecords';
-import type { DailyActivityRecord } from '@/shared/footprintReport';
+import type { Currency } from '@/shared/data/types/model';
 
 import {
   type UsageRange,
+  shiftUsageRange,
+  usagePeriodDays,
   usageGroupFilters,
   usageGroupKey,
   usageRange,
 } from '../utils/aiUsageAnalytics';
-import { addCalendarDays } from '../utils/aiUsageCalendar';
-import { adaptTimelineBucketsToDailyRecords } from '../utils/footprintAdapter';
+import { adaptTimelineBucketsToDailyRecords, type FootprintDay } from '../utils/footprintAdapter';
 
 export type FootprintBreakdownDimension = 'model' | 'source' | 'provider';
 export type FootprintChartMode = 'trend' | 'heatmap';
@@ -34,7 +34,7 @@ export function useFootprintAnalytics({
   unfilteredYearDailyRecords,
 }: {
   yearWindow: { from: number; to: number };
-  unfilteredYearDailyRecords: readonly DailyActivityRecord[];
+  unfilteredYearDailyRecords: readonly FootprintDay[];
 }) {
   const [range, setRange] = useState<UsageRange>(() => usageRange('30d'));
   const [todayEnd, setTodayEnd] = useState(() => usageRange('today').to);
@@ -43,7 +43,8 @@ export function useFootprintAnalytics({
   const [chartMode, setChartMode] = useState<FootprintChartMode>('trend');
   const [scopes, setScopes] = useState<FootprintCrossFilterScopes>({});
   const [selectedTrendIndex, setSelectedTrendIndex] = useState<number>();
-  const [selectedHeatmapCell, setSelectedHeatmapCell] = useState<ActivityHeatmapCellItem>();
+  const [selectedDate, setSelectedDate] = useState<string>();
+  const [selectedCurrency, setSelectedCurrency] = useState<Currency>();
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   const activeScopeEntries = Object.values(scopes).filter(
@@ -56,7 +57,6 @@ export function useFootprintAnalytics({
   );
 
   const analyticsQuery = useQuery('/ai-usage-records/analytics', {
-    keepPreviousData: true,
     query: {
       ...filters,
       from: range.from,
@@ -67,54 +67,61 @@ export function useFootprintAnalytics({
     },
   });
 
-  const primaryCurrency = analyticsQuery.data?.timeline.costTotals[0]?.currency;
+  const costs = analyticsQuery.data?.timeline.costTotals ?? [];
+  const preferredCost = costs.find((item) => item.currency === selectedCurrency) ?? costs.at(0);
+  const costCurrency = metric === 'cost' ? preferredCost?.currency : undefined;
 
   const costBreakdownQuery = useQuery('/ai-usage-records/analytics', {
-    enabled: metric === 'cost' && Boolean(primaryCurrency),
-    keepPreviousData: true,
+    enabled: Boolean(costCurrency),
     query: {
       ...filters,
       from: range.from,
       to: range.to,
       groupBy,
       metric: 'cost',
-      currency: primaryCurrency,
+      currency: costCurrency,
       limit: 8,
     },
   });
 
+  const analyticsData = costCurrency ? costBreakdownQuery.data : analyticsQuery.data;
+  // Once scoped, read the displayed amount from the same query as the chart and rankings.
+  const activeCost =
+    costCurrency && analyticsData
+      ? analyticsData.timeline.costTotals.find((item) => item.currency === costCurrency)
+      : preferredCost;
+  const needsHeatmapQuery =
+    chartMode === 'heatmap' && (hasActiveScopeFilters || Boolean(costCurrency));
   const filteredHeatmapQuery = useQuery('/ai-usage-records/timeline', {
-    enabled: chartMode === 'heatmap' && hasActiveScopeFilters,
-    keepPreviousData: true,
+    enabled: needsHeatmapQuery,
     query: {
       ...filters,
       from: yearWindow.from,
       to: yearWindow.to,
-      metric: 'requests',
+      metric: costCurrency ? 'cost' : 'requests',
+      currency: costCurrency,
       limit: 50,
     },
   });
 
-  const spanDays =
-    range.period === 'today' ? 1 : range.period === '7d' ? 7 : range.period === '30d' ? 30 : 0;
+  const spanDays = usagePeriodDays(range.period);
 
+  const clearSelection = () => {
+    setSelectedTrendIndex(undefined);
+    setSelectedDate(undefined);
+  };
   const selectRange = (next: UsageRange) => {
     setRange(next);
-    setSelectedTrendIndex(undefined);
+    clearSelection();
   };
-
-  const shiftRange = (direction: -1 | 1) => {
-    if (spanDays <= 0) return;
-    selectRange({
-      ...range,
-      from: addCalendarDays(new Date(range.from), spanDays * direction).getTime(),
-      to: addCalendarDays(new Date(range.to + 1), spanDays * direction).getTime() - 1,
-    });
-  };
-
+  const shiftRange = (direction: -1 | 1) => selectRange(shiftUsageRange(range, direction));
   const selectMetric = (next: AiUsageRecordMetric) => {
     setMetric(next);
-    setSelectedTrendIndex(undefined);
+    clearSelection();
+  };
+  const selectCurrency = (next: Currency) => {
+    setSelectedCurrency(next);
+    selectMetric('cost');
   };
 
   const toggleBucketScope = (bucket: AiUsageRecordStatsBucket) => {
@@ -152,36 +159,51 @@ export function useFootprintAnalytics({
       }
     }
     setScopes(next);
-    setSelectedTrendIndex(undefined);
-    setSelectedHeatmapCell(undefined);
+    clearSelection();
   };
 
   const clearScope = (dimension: FootprintBreakdownDimension) => {
     const next: FootprintCrossFilterScopes = { ...scopes };
     delete next[dimension];
     setScopes(next);
-    setSelectedTrendIndex(undefined);
-    setSelectedHeatmapCell(undefined);
+    clearSelection();
   };
 
   const refreshAnalytics = () => {
     const nextEnd = usageRange('today').to;
     setTodayEnd(nextEnd);
-    if (range.period !== 'custom' && range.to === todayEnd) {
-      setRange(usageRange(range.period));
+    if (nextEnd !== todayEnd) clearSelection();
+    if (range.period !== 'custom' && range.to === todayEnd && range.to !== nextEnd) {
+      selectRange(usageRange(range.period));
     }
     return Promise.all([
       analyticsQuery.refetch(),
-      metric === 'cost' && primaryCurrency ? costBreakdownQuery.refetch() : Promise.resolve(),
-      chartMode === 'heatmap' && hasActiveScopeFilters
-        ? filteredHeatmapQuery.refetch()
-        : Promise.resolve(),
+      costCurrency ? costBreakdownQuery.refetch() : Promise.resolve(),
+      needsHeatmapQuery ? filteredHeatmapQuery.refetch() : Promise.resolve(),
     ]);
   };
 
-  const heatmapDailyRecords = hasActiveScopeFilters
-    ? adaptTimelineBucketsToDailyRecords(filteredHeatmapQuery.data?.buckets ?? [])
-    : unfilteredYearDailyRecords;
+  const heatmapDailyRecords = useMemo(() => {
+    if (chartMode !== 'heatmap') return [];
+    if (!needsHeatmapQuery) return unfilteredYearDailyRecords;
+    return adaptTimelineBucketsToDailyRecords(
+      filteredHeatmapQuery.data?.buckets ?? [],
+      costCurrency,
+    );
+  }, [
+    chartMode,
+    costCurrency,
+    filteredHeatmapQuery.data,
+    needsHeatmapQuery,
+    unfilteredYearDailyRecords,
+  ]);
+  const selectedHeatmapCell = selectedDate
+    ? (heatmapDailyRecords.find((day) => day.date === selectedDate) ?? {
+        date: selectedDate,
+        requests: 0,
+        recordCount: 0,
+      })
+    : undefined;
 
   const isRefreshing =
     analyticsQuery.isRefreshing ||
@@ -197,13 +219,19 @@ export function useFootprintAnalytics({
     chartMode,
     scopes,
     filters,
-    primaryCurrency,
+    activeCost,
+    costs,
+    costCurrency,
+    selectCurrency,
     selectedTrendIndex,
     selectedHeatmapCell,
     datePickerOpen,
-    analyticsQuery,
-    breakdownData:
-      metric === 'cost' && primaryCurrency ? costBreakdownQuery.data : analyticsQuery.data,
+    analyticsData,
+    analyticsError:
+      analyticsQuery.isError ||
+      Boolean(costCurrency && costBreakdownQuery.isError) ||
+      (needsHeatmapQuery && filteredHeatmapQuery.isError),
+    heatmapLoading: needsHeatmapQuery && !filteredHeatmapQuery.data,
     heatmapDailyRecords,
     isRefreshing,
     selectRange,
@@ -212,11 +240,10 @@ export function useFootprintAnalytics({
     setGroupBy,
     setChartMode: (next: FootprintChartMode) => {
       setChartMode(next);
-      setSelectedTrendIndex(undefined);
-      setSelectedHeatmapCell(undefined);
+      clearSelection();
     },
     setSelectedTrendIndex,
-    setSelectedHeatmapCell,
+    setSelectedDate,
     setDatePickerOpen,
     toggleBucketScope,
     clearScope,

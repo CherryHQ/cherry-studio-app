@@ -106,10 +106,10 @@ export interface FootprintInvocationSample {
 
 export interface CreationOutputsSummary {
   totalCreations: number;
-  documents: number;
+  documents?: number;
   images: number;
   miniApps: number;
-  codeTurns: number;
+  codeTurns?: number;
 }
 
 export type RedactedOmittedField =
@@ -135,6 +135,7 @@ export interface RedactedFootprintSummary {
   favoriteAgent: { name: string; sharePercent: number; collaborations: number } | null;
   favoriteModel: { name: string; sharePercent: number; collaborations: number } | null;
   rhythm: {
+    sampleCount: number;
     persona: PeakRhythmPersonaId;
     peakHour: number | null;
     peakWindowLabel: string | null;
@@ -151,6 +152,7 @@ export interface AggregateFootprintPeriodInput {
   referenceDate?: Date;
   locale?: string;
   firstRecordAt?: number | null;
+  annualActivity?: Pick<ActivityHeatmapModel, 'daysTogether' | 'currentStreak' | 'longestStreak'>;
   dailyRecords: readonly DailyActivityRecord[];
   /** Optional explicit ranked Agent/source buckets from aggregated queries. */
   agentRankings?: readonly FootprintRankedItemInput[];

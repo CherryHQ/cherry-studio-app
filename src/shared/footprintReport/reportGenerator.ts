@@ -1,4 +1,4 @@
-import { redactSummaryPayload, sanitizeEditorialText } from './redaction';
+import { assertPrivacySafeSummary, redactSummaryPayload, sanitizeEditorialText } from './redaction';
 import type {
   FootprintPeriod,
   FootprintReportDocument,
@@ -17,6 +17,7 @@ export interface ReportCopyPack {
   personaInsights: Record<PeakRhythmPersonaId, string>;
   coverEyebrow: string;
   rhythmEyebrow: string;
+  rhythmSample: string;
   creationsEyebrow: string;
   insightEyebrow: string;
   daysTogetherLabel: string;
@@ -43,14 +44,14 @@ export interface ReportCopyPack {
 export const DEFAULT_REPORT_COPY: ReportCopyPack = {
   periodLabels: {
     daily: 'Daily Report',
-    weekly: 'Weekly Report',
-    monthly: 'Monthly Report',
+    weekly: 'Last 7 days',
+    monthly: 'Last 30 days',
     yearly: 'Annual Report',
   },
   periodTitles: {
     daily: 'Today in Cherry Studio',
-    weekly: 'Your Week with Cherry',
-    monthly: 'Your Month in Review',
+    weekly: 'Your Last 7 Days with Cherry',
+    monthly: 'Your Last 30 Days in Review',
     yearly: 'Your Year with Cherry',
   },
   personaTitles: {
@@ -71,6 +72,7 @@ export const DEFAULT_REPORT_COPY: ReportCopyPack = {
   },
   coverEyebrow: 'CHERRY FOOTPRINT',
   rhythmEyebrow: 'ACTIVE RHYTHM',
+  rhythmSample: 'Peak hours are based on up to 200 recent records.',
   creationsEyebrow: 'CREATIONS & OUTPUTS',
   insightEyebrow: 'NEXT CHAPTER',
   daysTogetherLabel: 'Days together',
@@ -156,7 +158,7 @@ export function generateDeterministicFootprintReport(
       id: 'collaborations',
       label: copy.collaborationsLabel,
       value: collaborationsStr,
-      detail: `${activeDaysStr} ${copy.activeDaysLabel.toLowerCase()}`,
+      detail: `${copy.activeDaysLabel} · ${activeDaysStr}`,
     },
     {
       id: 'days-together',
@@ -179,16 +181,20 @@ export function generateDeterministicFootprintReport(
 
   const creationEntries = [
     { id: 'images', label: copy.imagesLabel, count: summary.creations.images },
-    { id: 'documents', label: copy.documentsLabel, count: summary.creations.documents },
+    ...(summary.creations.documents
+      ? [{ id: 'documents', label: copy.documentsLabel, count: summary.creations.documents }]
+      : []),
     { id: 'mini-apps', label: copy.miniAppsLabel, count: summary.creations.miniApps },
-    { id: 'code-turns', label: copy.codeTurnsLabel, count: summary.creations.codeTurns },
+    ...(summary.creations.codeTurns
+      ? [{ id: 'code-turns', label: copy.codeTurnsLabel, count: summary.creations.codeTurns }]
+      : []),
   ] as const;
 
   const creationsBreakdown =
     creationEntries
       .filter((entry) => entry.count > 0)
       .map((entry) => `${entry.label}: ${fmt(entry.count)}`)
-      .join(' · ') || copy.activePeriodSubtitle;
+      .join(' · ') || copy.quietPeriodSubtitle;
 
   const highlights: ReportHighlight[] = [
     {
@@ -210,7 +216,7 @@ export function generateDeterministicFootprintReport(
     {
       id: 'creations',
       eyebrow: copy.creationsEyebrow,
-      title: `${creationsStr} ${copy.creationsLabel}`,
+      title: `${copy.creationsLabel} · ${creationsStr}`,
       metric: summary.peakDay
         ? `${summary.peakDay.date} · ${fmt(summary.peakDay.count)}`
         : undefined,
@@ -247,13 +253,16 @@ export function generateDeterministicFootprintReport(
         { id: 'active-days', label: copy.activeDaysLabel, value: activeDaysStr },
         { id: 'top-partner', label: copy.favoriteAgentLabel, value: topPartnerName },
       ],
-      body: copy.personaInsights[summary.rhythm.persona],
+      body:
+        summary.rhythm.sampleCount > 0
+          ? [copy.personaInsights[summary.rhythm.persona], copy.rhythmSample].join('\n\n')
+          : copy.quietPeriodSubtitle,
     },
     {
       id: 'slide-creations',
       kind: 'creations',
       eyebrow: copy.creationsEyebrow,
-      headline: `${creationsStr} ${copy.creationsLabel}`,
+      headline: `${copy.creationsLabel} · ${creationsStr}`,
       subheadline: summary.favoriteModel?.name ?? topPartnerName,
       metrics: creationEntries.map((entry) => ({
         id: entry.id,
@@ -422,55 +431,18 @@ export function parseSkillFootprintReportJson(
   };
 }
 
-/** Formats a report document into clean editorial Markdown for sharing or export. */
-export function formatFootprintReportMarkdown(report: FootprintReportDocument): string {
-  const lines: string[] = [
-    `# ${report.title}`,
-    '',
-    `**${report.periodLabel}** · ${report.dateRangeLabel} · ${report.personaBadge}`,
-    '',
-    `> ${report.subtitle}`,
-    '',
-  ];
-
-  if (report.heroStats.length > 0) {
-    lines.push(
-      '## Highlights',
-      '',
-      ...report.heroStats.map((stat) =>
-        stat.detail
-          ? `- **${stat.label}**: ${stat.value} (${stat.detail})`
-          : `- **${stat.label}**: ${stat.value}`,
-      ),
-      '',
-    );
-  }
-
-  for (const highlight of report.highlights) {
-    lines.push(`### ${highlight.eyebrow} — ${highlight.title}`);
-    if (highlight.metric) lines.push(`_${highlight.metric}_`);
-    lines.push('', highlight.body, '');
-  }
-
-  lines.push(
-    '## Reflection',
-    '',
-    report.warmInsight,
-    '',
-    `**Next:** ${report.nextPeriodSuggestion}`,
-  );
-  return lines.join('\n').trim();
-}
-
 /** Builds a compact, privacy-redacted Skill prompt payload for `cherry-footprint-report`. */
-export function buildSkillReportPromptInput(rawSummary: RedactedFootprintSummary): string {
+export function buildSkillReportPromptInput(
+  rawSummary: RedactedFootprintSummary,
+  instruction: string,
+): string {
   const summary = redactSummaryPayload(rawSummary);
+  assertPrivacySafeSummary(summary);
   return [
-    'Use the `cherry-footprint-report` Skill to synthesize an editorial Wrapped-style report from this privacy-redacted local footprint summary.',
-    'Do not ask for or quote private chat transcripts. Keep every number faithful to the JSON below.',
+    instruction,
     '',
     '```json',
-    JSON.stringify(summary, null, 2),
+    JSON.stringify(summary).replaceAll('`', '\\u0060'),
     '```',
   ].join('\n');
 }

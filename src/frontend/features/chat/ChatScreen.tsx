@@ -42,8 +42,12 @@ import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
+import { createMentionLabel } from './components/ChatInput/utils/mentionLabels';
 import { createSelectionMention } from './components/ChatInput/utils/selectionMentions';
-import { createSkillActionMention } from './components/ChatInput/utils/skillMentions';
+import {
+  createSkillActionMention,
+  createSkillMentionUrl,
+} from './components/ChatInput/utils/skillMentions';
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
@@ -214,7 +218,10 @@ function ResolvedChatContent({
   const sshProfile = sshHandoffTarget?.defaultAgentId ? undefined : sshHandoffTarget?.profile;
   const handoffDraft = getHandoffDraft(composerHandoff, t);
   const initialDraft =
-    sshProfile && !composerHandoff?.skillAction && !composerHandoff?.selection
+    sshProfile &&
+    !composerHandoff?.skill &&
+    !composerHandoff?.skillAction &&
+    !composerHandoff?.selection
       ? `${createSshMention(`SSH · ${sshProfile.name.replace(/\s+/g, ' ')}`, sshProfile)} ${handoffDraft ?? ''}`
       : handoffDraft;
   const controls = useAgentChatControls({
@@ -627,6 +634,10 @@ function getHandoffDraft(
   handoff: ChatComposerHandoff | undefined,
   t: ReturnType<typeof useTranslation>['t'],
 ) {
+  if (handoff?.skill) {
+    const { id, name } = handoff.skill;
+    return `[${createMentionLabel(name)}](${createSkillMentionUrl(id)}) ${handoff.draft}`;
+  }
   return handoff?.skillAction
     ? `${createSkillActionMention(handoff.skillAction, t(handoff.skillAction === 'create' ? 'skills.create.name' : 'skills.find.name'))} ${handoff.draft}`
     : handoff?.selection

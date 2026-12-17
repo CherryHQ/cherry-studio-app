@@ -5,7 +5,7 @@ import {
   resolvePeriodWindow,
   toLocalDateKey,
 } from './calendar';
-import { buildActivityHeatmap } from './heatmap';
+import { summarizeActivity } from './heatmap';
 import { REDACTED_OMITTED_FIELDS, redactSummaryPayload, sanitizeDisplayLabel } from './redaction';
 import { classifyPeakRhythm } from './rhythm';
 import type {
@@ -77,7 +77,7 @@ function rankingsFromSamples(
 function computeCreationOutputs(
   input: AggregateFootprintPeriodInput,
   periodSamples: readonly FootprintInvocationSample[],
-  periodDailyImages: number,
+  periodDailyImages: number | undefined,
 ): CreationOutputsSummary {
   let sampleImages = 0;
   let sampleDocuments = 0;
@@ -85,22 +85,14 @@ function computeCreationOutputs(
   let sampleCodeTurns = 0;
 
   for (const sample of periodSamples) {
-    const weight = Math.max(1, nonNegInt(sample.requestCount ?? 1));
-    if (sample.imageCount && sample.imageCount > 0) {
-      sampleImages += nonNegInt(sample.imageCount);
-    } else if (sample.modality === 'image') {
-      sampleImages += weight;
-    }
+    sampleImages += nonNegInt(sample.imageCount);
     if (sample.hasDocumentOutput) sampleDocuments += 1;
     if (sample.hasMiniAppOutput || sample.sourceType === 'mini-app') sampleMiniApps += 1;
     if (sample.hasCodeOutput) sampleCodeTurns += 1;
   }
 
-  const images = Math.max(
-    nonNegInt(input.totalImages),
-    periodDailyImages,
-    sampleImages,
-    nonNegInt(input.extraCreations?.images),
+  const images = nonNegInt(
+    input.totalImages ?? input.extraCreations?.images ?? periodDailyImages ?? sampleImages,
   );
   const documents = Math.max(sampleDocuments, nonNegInt(input.extraCreations?.documents));
   const miniApps = Math.max(sampleMiniApps, nonNegInt(input.extraCreations?.miniApps));
@@ -108,10 +100,10 @@ function computeCreationOutputs(
 
   return {
     totalCreations: images + documents + miniApps + codeTurns,
-    documents,
     images,
     miniApps,
-    codeTurns,
+    ...(documents ? { documents } : {}),
+    ...(codeTurns ? { codeTurns } : {}),
   };
 }
 
@@ -148,17 +140,18 @@ export function aggregateFootprintPeriod(
   const referenceDate = input.referenceDate ?? new Date();
   const window = resolvePeriodWindow(input.period, referenceDate);
 
-  // Build trailing-year heatmap once for streak & daysTogether, while scoping totals to the active window.
-  const annualHeatmap = buildActivityHeatmap({
-    dailyRecords: input.dailyRecords,
-    referenceDate,
-    firstRecordAt: input.firstRecordAt,
-    spanDays: 365,
-  });
+  const annualActivity =
+    input.annualActivity ??
+    summarizeActivity({
+      dailyRecords: input.dailyRecords,
+      referenceDate,
+      firstRecordAt: input.firstRecordAt,
+      spanDays: 365,
+    });
 
   let periodCollaborations = 0;
   let periodActiveDays = 0;
-  let periodDailyImages = 0;
+  let periodDailyImages: number | undefined;
   let periodPeakDay: { date: string; count: number } | null = null;
 
   const mergedPeriodDays = new Map<string, number>();
@@ -170,7 +163,8 @@ export function aggregateFootprintPeriod(
     ) {
       continue;
     }
-    periodDailyImages += nonNegInt(record.images);
+    if (record.images !== undefined)
+      periodDailyImages = (periodDailyImages ?? 0) + nonNegInt(record.images);
     mergedPeriodDays.set(
       record.date,
       (mergedPeriodDays.get(record.date) ?? 0) + nonNegInt(record.requests),
@@ -212,13 +206,13 @@ export function aggregateFootprintPeriod(
     periodStart: window.startDate,
     periodEnd: window.endDate,
     locale: input.locale ?? 'en-US',
-    daysTogether: annualHeatmap.daysTogether,
+    daysTogether: annualActivity.daysTogether,
     activeDays: periodActiveDays,
     totalCollaborations: periodCollaborations,
-    currentStreak: annualHeatmap.currentStreak,
+    currentStreak: annualActivity.currentStreak,
     longestStreak:
       input.period === 'yearly'
-        ? annualHeatmap.longestStreak
+        ? annualActivity.longestStreak
         : computeLongestStreak(window.startDate, window.endDate, mergedPeriodDays),
     peakDay: periodPeakDay,
     favoriteAgent: pickTopRanked(
@@ -234,6 +228,7 @@ export function aggregateFootprintPeriod(
       periodCollaborations,
     ),
     rhythm: {
+      sampleCount: rhythm.sampleCount,
       persona: rhythm.persona,
       peakHour: rhythm.peakHour,
       peakWindowLabel: rhythm.peakWindowLabel,

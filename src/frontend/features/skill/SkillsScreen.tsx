@@ -4,11 +4,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import type { RouteHeaderProps } from '@/frontend/appShell/header';
+import { useStartSkillChat } from '@/frontend/hooks/useStartSkillChat';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { SkillLibraryTab, useSkillLibrarySearch } from './SkillLibraryTab';
 import { SkillPage } from './SkillPage';
-import { useStartSkillChat } from './useStartSkillChat';
 
 /** Installed Skills are managed separately from marketplace discovery. */
 export function SkillsScreen() {

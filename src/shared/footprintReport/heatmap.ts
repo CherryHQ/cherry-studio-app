@@ -35,7 +35,7 @@ export function computeIntensityLevel(count: number, maxCount: number): HeatmapI
   return 4;
 }
 
-export function buildActivityHeatmap(input: BuildActivityHeatmapInput): ActivityHeatmapModel {
+export function summarizeActivity(input: BuildActivityHeatmapInput) {
   const reference = normalizeLocalDate(input.referenceDate ?? new Date());
   const todayKey = toLocalDateKey(reference);
   const spanDays = Math.min(
@@ -81,14 +81,12 @@ export function buildActivityHeatmap(input: BuildActivityHeatmapInput): Activity
   let longestStreak = 0;
   let runningStreak = 0;
 
-  const spanCounts: { key: string; count: number; tokens: number }[] = [];
+  let yesterdayStreak = 0;
   for (let offset = 0; offset < spanDays; offset += 1) {
     const day = addCalendarDays(rangeStart, offset);
     const key = toLocalDateKey(day);
-    const entry = dayTotals.get(key);
-    const count = entry?.requests ?? 0;
-    const tokens = entry?.tokens ?? 0;
-    spanCounts.push({ key, count, tokens });
+    const count = dayTotals.get(key)?.requests ?? 0;
+    if (offset === spanDays - 1) yesterdayStreak = runningStreak;
     totalCollaborations += count;
     if (count > 0) {
       activeDays += 1;
@@ -103,24 +101,8 @@ export function buildActivityHeatmap(input: BuildActivityHeatmapInput): Activity
     }
   }
 
-  // Current streak counts consecutive active days ending today, or ending yesterday if today is still quiet.
-  let currentStreak = 0;
-  const lastIndex = spanCounts.length - 1;
-  if (lastIndex >= 0) {
-    const anchorIndex =
-      spanCounts[lastIndex]!.count > 0
-        ? lastIndex
-        : lastIndex > 0 && spanCounts[lastIndex - 1]!.count > 0
-          ? lastIndex - 1
-          : -1;
-    for (let index = anchorIndex; index >= 0; index -= 1) {
-      if (spanCounts[index]!.count > 0) {
-        currentStreak += 1;
-      } else {
-        break;
-      }
-    }
-  }
+  // A quiet day today keeps yesterday's streak alive.
+  const currentStreak = runningStreak || yesterdayStreak;
 
   // Days together uses the earliest recorded usage timestamp when available, falling back to earliest active day.
   let originDate: Date | null = null;
@@ -139,6 +121,27 @@ export function buildActivityHeatmap(input: BuildActivityHeatmapInput): Activity
     originDate = earliestActiveDate;
   }
   const daysTogether = originDate ? Math.max(1, diffCalendarDays(originDate, reference) + 1) : 0;
+
+  return {
+    dayTotals,
+    totalDays: spanDays,
+    activeDays,
+    totalCollaborations,
+    daysTogether,
+    currentStreak,
+    longestStreak,
+    maxDailyCount,
+    peakDay,
+    startDate,
+    endDate,
+  };
+}
+
+export function buildActivityHeatmap(input: BuildActivityHeatmapInput): ActivityHeatmapModel {
+  const { dayTotals, ...summary } = summarizeActivity(input);
+  const { startDate, endDate, totalDays: spanDays, maxDailyCount } = summary;
+  const rangeStart = parseLocalDateKey(startDate)!;
+  const reference = parseLocalDateKey(endDate)!;
 
   // Align the heatmap grid to whole Sunday..Saturday week columns.
   const leadingPad = rangeStart.getDay();
@@ -183,7 +186,7 @@ export function buildActivityHeatmap(input: BuildActivityHeatmapInput): Activity
         weekIndex,
         dayOfWeek,
         isInRange,
-        isToday: dateKey === todayKey,
+        isToday: dateKey === endDate,
       });
     }
 
@@ -195,19 +198,7 @@ export function buildActivityHeatmap(input: BuildActivityHeatmapInput): Activity
     });
   }
 
-  return {
-    weeks,
-    totalDays: spanDays,
-    activeDays,
-    totalCollaborations,
-    daysTogether,
-    currentStreak,
-    longestStreak,
-    maxDailyCount,
-    peakDay,
-    startDate,
-    endDate,
-  };
+  return { ...summary, weeks };
 }
 
 export interface EditorialCoverPeriodMetrics {
@@ -267,19 +258,12 @@ export function buildEditorialCoverMetrics(
 
   const yearly365 = trailingDayCounts(365);
   const yearlyTotals = sumAndActive(yearly365);
-  const monthBuckets = new Map<string, number>();
-  const start365 = addCalendarDays(today, -364);
-  for (let offset = 0; offset < 365; offset += 1) {
-    const day = addCalendarDays(start365, offset);
-    const monthKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}`;
-    monthBuckets.set(monthKey, (monthBuckets.get(monthKey) ?? 0) + (yearly365[offset] ?? 0));
-  }
-  const yearly12: number[] = [];
-  for (let delta = 11; delta >= 0; delta -= 1) {
-    const monthDate = new Date(today.getFullYear(), today.getMonth() - delta, 15, 12);
-    const monthKey = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, '0')}`;
-    yearly12.push(monthBuckets.get(monthKey) ?? 0);
-  }
+  // Twelve consecutive bands partition the same rolling year, including both partial months.
+  const yearly12 = Array.from({ length: 12 }, (_, index) => {
+    const from = Math.floor((index * yearly365.length) / 12);
+    const to = Math.floor(((index + 1) * yearly365.length) / 12);
+    return yearly365.slice(from, to).reduce((sum, count) => sum + count, 0);
+  });
 
   return {
     weekly: { period: 'weekly', ...weeklyTotals, sparkline: weekly7 },

@@ -1,6 +1,5 @@
 import {
   ActivityHeatmap,
-  type ActivityHeatmapCellItem,
   Analytics,
   type BarChartPoint,
   ContentState,
@@ -11,30 +10,17 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
-import type {
-  AiUsageRecordAnalyticsResponse,
-  AiUsageRecordFilters,
-  AiUsageRecordMetric,
-  AiUsageRecordStatsBucket,
-} from '@/shared/data/api/schemas/aiUsageRecords';
 import type { Currency } from '@/shared/data/types/model';
-import {
-  type DailyActivityRecord,
-  buildActivityHeatmap,
-  parseLocalDateKey,
-} from '@/shared/footprintReport';
+import { buildActivityHeatmap, parseLocalDateKey } from '@/shared/footprintReport';
 
-import type {
-  FootprintBreakdownDimension,
-  FootprintChartMode,
-  FootprintCrossFilterScopes,
-} from '../hooks/useFootprintAnalytics';
+import type { useFootprintAnalytics } from '../hooks/useFootprintAnalytics';
 import {
   type UsagePoint,
   type UsageRange,
   customUsageRange,
   formatUsageCost,
   formatUsageNumber,
+  shiftUsageRange,
   usageGroupKey,
   usageKnownMetricValue,
   usageMetricValue,
@@ -43,7 +29,7 @@ import {
   usageTimelineTotals,
   usageTokenParts,
 } from '../utils/aiUsageAnalytics';
-import { addCalendarDays } from '../utils/aiUsageCalendar';
+import type { AiUsageRecordsRouteInput } from '../utils/aiUsageRecordsRouteParams';
 import { localizeHeatmapWeeks, localizedWeekdayLabels } from '../utils/footprintAdapter';
 import { usageGroupLabel } from './AiUsageBreakdown';
 import { AiUsageDateRangeSheet } from './AiUsageDateRangeSheet';
@@ -53,76 +39,46 @@ type UsageChartPoint = UsagePoint & BarChartPoint;
 export function FootprintAnalyticsSection({
   locale,
   referenceDate,
-  firstRecordAt,
-  range,
-  todayEnd,
-  spanDays,
-  metric,
-  groupBy,
-  chartMode,
-  scopes,
-  filters,
-  primaryCurrency,
-  analyticsData,
-  analyticsError,
-  breakdownData,
-  heatmapDailyRecords,
-  selectedTrendIndex,
-  selectedHeatmapCell,
-  datePickerOpen,
-  onSelectRange,
-  onShiftRange,
-  onSelectMetric,
-  onSelectGroupBy,
-  onSelectChartMode,
-  onSelectTrendIndex,
-  onSelectHeatmapCell,
-  onSetDatePickerOpen,
-  onToggleBucketScope,
-  onClearScope,
-  onRetry,
+  analytics,
   onOpenRecords,
   onOpenDetails,
 }: {
   locale: string;
   referenceDate: Date;
-  firstRecordAt: number | null;
-  range: UsageRange;
-  todayEnd: number;
-  spanDays: number;
-  metric: AiUsageRecordMetric;
-  groupBy: FootprintBreakdownDimension;
-  chartMode: FootprintChartMode;
-  scopes: FootprintCrossFilterScopes;
-  filters: AiUsageRecordFilters;
-  primaryCurrency?: Currency;
-  analyticsData?: AiUsageRecordAnalyticsResponse;
-  analyticsError: boolean;
-  breakdownData?: AiUsageRecordAnalyticsResponse;
-  heatmapDailyRecords: readonly DailyActivityRecord[];
-  selectedTrendIndex?: number;
-  selectedHeatmapCell?: ActivityHeatmapCellItem;
-  datePickerOpen: boolean;
-  onSelectRange: (next: UsageRange) => void;
-  onShiftRange: (direction: -1 | 1) => void;
-  onSelectMetric: (next: AiUsageRecordMetric) => void;
-  onSelectGroupBy: (next: FootprintBreakdownDimension) => void;
-  onSelectChartMode: (next: FootprintChartMode) => void;
-  onSelectTrendIndex: (index: number | undefined) => void;
-  onSelectHeatmapCell: (cell: ActivityHeatmapCellItem | undefined) => void;
-  onSetDatePickerOpen: (open: boolean) => void;
-  onToggleBucketScope: (bucket: AiUsageRecordStatsBucket) => void;
-  onClearScope: (dimension: FootprintBreakdownDimension) => void;
-  onRetry: () => void;
-  onOpenRecords: (input: {
-    range: UsageRange;
-    filters: AiUsageRecordFilters;
-    costCurrency?: Currency;
-    scopeLabel?: string;
-  }) => void;
+  analytics: ReturnType<typeof useFootprintAnalytics>;
+  onOpenRecords: (input: AiUsageRecordsRouteInput) => void;
   onOpenDetails: () => void;
 }) {
   const { t } = useTranslation();
+  const {
+    range,
+    todayEnd,
+    spanDays,
+    metric,
+    groupBy,
+    chartMode,
+    scopes,
+    filters,
+    activeCost,
+    costs,
+    costCurrency,
+    analyticsData,
+    analyticsError,
+    heatmapDailyRecords,
+    selectedTrendIndex,
+    selectedHeatmapCell,
+    datePickerOpen,
+    selectRange: onSelectRange,
+    shiftRange: onShiftRange,
+    selectMetric: onSelectMetric,
+    setGroupBy: onSelectGroupBy,
+    setChartMode: onSelectChartMode,
+    setSelectedTrendIndex: onSelectTrendIndex,
+    setSelectedDate,
+    setDatePickerOpen: onSetDatePickerOpen,
+    toggleBucketScope: onToggleBucketScope,
+    clearScope: onClearScope,
+  } = analytics;
 
   const rangeStart =
     range.period === 'all' ? (analyticsData?.firstRecordAt ?? range.to) : range.from;
@@ -163,7 +119,7 @@ export function FootprintAnalyticsSection({
     const byDate = new Map(totals.map((item) => [item.date, item]));
     const costByDate = new Map(
       analyticsData.timeline.dailyCosts
-        .filter((item) => item.currency === primaryCurrency)
+        .filter((item) => item.currency === costCurrency)
         .map((item) => [item.date, item.total]),
     );
     const rawPoints = usagePoints(
@@ -177,7 +133,7 @@ export function FootprintAnalyticsSection({
       const parsed = parseLocalDateKey(point.date);
       const label = parsed ? labelFormatter.format(parsed) : point.date;
       if (metric === 'cost') {
-        const value = primaryCurrency
+        const value = costCurrency
           ? (costByDate.get(point.date) ??
             (byDate.get(point.date)?.unpricedRequestCount ? null : 0))
           : null;
@@ -204,35 +160,34 @@ export function FootprintAnalyticsSection({
       return { ...point, key: point.date, label };
     });
     return { trendPoints: chartPoints, totalsByDate: byDate };
-  }, [analyticsData, locale, metric, primaryCurrency, range]);
+  }, [analyticsData, locale, metric, costCurrency, range]);
 
-  const heatmapModel = useMemo(
-    () =>
+  const heatmapWeeks = useMemo(() => {
+    if (chartMode !== 'heatmap') return [];
+    return localizeHeatmapWeeks(
       buildActivityHeatmap({
         dailyRecords: heatmapDailyRecords,
         referenceDate,
-        firstRecordAt,
-        spanDays: 365,
       }),
-    [firstRecordAt, heatmapDailyRecords, referenceDate],
-  );
-  const heatmapWeeks = useMemo(
-    () => localizeHeatmapWeeks(heatmapModel, locale),
-    [heatmapModel, locale],
-  );
+      locale,
+    );
+  }, [chartMode, heatmapDailyRecords, locale, referenceDate]);
   const weekdayLabels = useMemo(() => localizedWeekdayLabels(locale), [locale]);
-
   const isEmpty = !analyticsData || analyticsData.stats.totals.recordCount === 0;
   const requestCount = analyticsData?.stats.totals.requestCount ?? 0;
   const totalTokens = isEmpty ? 0 : (analyticsData.composition.totalTokens ?? null);
-  const primaryCost = analyticsData?.timeline.costTotals[0];
+  const formatCount = (count: number, records: boolean) =>
+    t(records ? 'aiUsage.footprint.recordsCount' : 'aiUsage.footprint.tooltipCount', {
+      count,
+      formattedCount: formatUsageNumber(count, locale),
+    });
 
   const selectedTrendPoint =
     selectedTrendIndex !== undefined ? trendPoints[selectedTrendIndex] : undefined;
 
   const formatMetricDisplay = (
     value: number | null,
-    currency: Currency | undefined = primaryCurrency,
+    currency: Currency | undefined = costCurrency,
   ) => {
     if (value === null) return '—';
     if (metric === 'cost') {
@@ -276,7 +231,7 @@ export function FootprintAnalyticsSection({
             removeLabel: t('aiUsage.footprint.removeFilter', {
               label: formatCellDate(selectedHeatmapCell.date),
             }),
-            onRemove: () => onSelectHeatmapCell(undefined),
+            onRemove: () => setSelectedDate(undefined),
             testID: 'footprint-active-filter-heatmap-day',
           },
         ]
@@ -284,10 +239,10 @@ export function FootprintAnalyticsSection({
   ];
 
   // Interactive breakdown rows from live analytics / currency-scoped cost query.
-  const breakdownBuckets = (breakdownData?.stats.buckets ?? []).filter(
+  const breakdownBuckets = (analyticsData?.stats.buckets ?? []).filter(
     (bucket) => metric !== 'cost' || bucket.costRecordCount > 0,
   );
-  const breakdownTotal = breakdownData ? usageMetricValue(breakdownData.stats.totals, metric) : 0;
+  const breakdownTotal = analyticsData ? usageMetricValue(analyticsData.stats.totals, metric) : 0;
   const activeScopeForDimension = scopes[groupBy];
   const activeScopeKey = activeScopeForDimension ? usageGroupKey(activeScopeForDimension) : null;
   const percentFormatter = new Intl.NumberFormat(locale, {
@@ -301,7 +256,7 @@ export function FootprintAnalyticsSection({
     const rawValue = usageKnownMetricValue(bucket, metric);
     const ratio =
       breakdownTotal > 0 && rawValue !== null ? Math.min(1, rawValue / breakdownTotal) : 0;
-    const value = formatMetricDisplay(rawValue, bucket.costCurrency ?? primaryCurrency);
+    const value = formatMetricDisplay(rawValue, bucket.costCurrency ?? costCurrency);
     const shareLabel = rawValue === null ? '—' : percentFormatter.format(ratio);
     const selected = activeScopeKey === key;
     return {
@@ -326,11 +281,13 @@ export function FootprintAnalyticsSection({
     ? { from: selectedTrendPoint.from, to: selectedTrendPoint.to, period: 'custom' }
     : (heatmapDayRange ?? range);
   const drillScopeLabel = activeFilterChips.map((chip) => chip.label).join(' · ') || undefined;
-  const drillRecordCount = selectedTrendPoint
-    ? (totalsByDate.get(selectedTrendPoint.date)?.requestCount ?? 0)
-    : selectedHeatmapCell
-      ? selectedHeatmapCell.count
-      : requestCount;
+  const drillTotals = selectedTrendPoint
+    ? totalsByDate.get(selectedTrendPoint.date)
+    : analyticsData?.stats.totals;
+  const drillRecordCount =
+    selectedHeatmapCell?.recordCount ??
+    (costCurrency ? drillTotals?.costRecordCount : drillTotals?.recordCount) ??
+    0;
 
   const startLabel = periodDateFormatter.format(rangeStart);
   const endLabel = periodDateFormatter.format(range.to);
@@ -342,7 +299,7 @@ export function FootprintAnalyticsSection({
     onOpenRecords({
       range: dayRange,
       filters,
-      costCurrency: metric === 'cost' ? primaryCurrency : undefined,
+      costCurrency,
       scopeLabel: formatCellDate(dateKey),
     });
   };
@@ -389,7 +346,7 @@ export function FootprintAnalyticsSection({
             ? {
                 previousLabel: t('aiUsage.previousPeriod'),
                 nextLabel: t('aiUsage.nextPeriod'),
-                previousDisabled: addCalendarDays(new Date(range.from), -spanDays).getTime() < 0,
+                previousDisabled: shiftUsageRange(range, -1).from < 0,
                 nextDisabled: range.to >= todayEnd,
                 onPrevious: () => onShiftRange(-1),
                 onNext: () => onShiftRange(1),
@@ -414,11 +371,27 @@ export function FootprintAnalyticsSection({
         testID="footprint-filter-bar"
       />
 
-      {analyticsError && !analyticsData ? (
+      {activeCost && costs.length > 1 ? (
+        <Tabs
+          accessibilityLabel={t('aiUsage.cost')}
+          items={costs.map(({ currency }) => ({ value: currency, label: currency }))}
+          onValueChange={analytics.selectCurrency}
+          testID="footprint-cost-currencies"
+          value={activeCost.currency}
+          variant="segmented"
+        />
+      ) : null}
+
+      {analyticsError ? (
         <ContentState.Error
           title={t('aiUsage.loadError')}
-          primaryAction={{ children: t('aiUsage.retry'), onPress: onRetry }}
+          primaryAction={{
+            children: t('aiUsage.retry'),
+            onPress: () => void analytics.refreshAnalytics(),
+          }}
         />
+      ) : !analyticsData || analytics.heatmapLoading ? (
+        <ContentState.Loading title={t('aiUsage.loading')} />
       ) : (
         <>
           <Analytics.FootprintAnalyticsSurface
@@ -458,7 +431,7 @@ export function FootprintAnalyticsSection({
                           period: 'custom',
                         },
                         filters,
-                        costCurrency: metric === 'cost' ? primaryCurrency : undefined,
+                        costCurrency,
                         scopeLabel: selectedTrendPoint.label,
                       }),
                     clearLabel: t('common.clear'),
@@ -489,8 +462,8 @@ export function FootprintAnalyticsSection({
               {
                 id: 'kpi-cost',
                 label: t('aiUsage.cost'),
-                value: primaryCost
-                  ? formatUsageCost(primaryCost.total, primaryCost.currency, locale, 'narrowSymbol')
+                value: activeCost
+                  ? formatUsageCost(activeCost.total, activeCost.currency, locale, 'narrowSymbol')
                   : '—',
                 emphasized: metric === 'cost',
                 testID: 'footprint-kpi-cost',
@@ -507,7 +480,7 @@ export function FootprintAnalyticsSection({
                     : t('aiUsage.rangeTotal')
                 }
                 color={
-                  metric === 'cost' && primaryCurrency && primaryCurrency !== 'USD'
+                  metric === 'cost' && costCurrency && costCurrency !== 'USD'
                     ? Analytics.series.comparison
                     : Analytics.series.primary
                 }
@@ -528,7 +501,7 @@ export function FootprintAnalyticsSection({
                 formatCellAccessibilityLabel={(cell) =>
                   t('aiUsage.footprint.heatmapCellAccessibility', {
                     date: formatCellDate(cell.date),
-                    count: formatUsageNumber(cell.count, locale),
+                    activity: formatCount(cell.count, Boolean(costCurrency)),
                   })
                 }
                 legendLabels={{
@@ -537,20 +510,21 @@ export function FootprintAnalyticsSection({
                   hint: t('aiUsage.footprint.heatmapHint'),
                   clear: t('aiUsage.footprint.heatmapClear'),
                 }}
-                onSelectDate={onSelectHeatmapCell}
+                onSelectDate={(cell) => setSelectedDate(cell?.date)}
                 selectedDate={selectedHeatmapCell?.date}
                 selection={
                   selectedHeatmapCell
                     ? {
                         date: selectedHeatmapCell.date,
                         dateLabel: formatCellDate(selectedHeatmapCell.date),
-                        countLabel: t('aiUsage.footprint.tooltipCount', {
-                          value: formatUsageNumber(selectedHeatmapCell.count, locale),
-                        }),
+                        countLabel: formatCount(
+                          selectedHeatmapCell.requests,
+                          Boolean(costCurrency),
+                        ),
                         actionLabel:
-                          selectedHeatmapCell.count > 0 ? t('aiUsage.viewDetails') : undefined,
+                          selectedHeatmapCell.requests > 0 ? t('aiUsage.viewDetails') : undefined,
                         onAction:
-                          selectedHeatmapCell.count > 0
+                          selectedHeatmapCell.requests > 0
                             ? () => openDayRecords(selectedHeatmapCell.date)
                             : undefined,
                       }
@@ -599,15 +573,13 @@ export function FootprintAnalyticsSection({
 
           <ContentStack>
             <Analytics.FootprintQuietLink
-              detail={t('aiUsage.footprint.recordsCount', {
-                count: formatUsageNumber(drillRecordCount, locale),
-              })}
+              detail={formatCount(drillRecordCount, true)}
               label={t('aiUsage.footprint.viewFilteredRecords')}
               onPress={() =>
                 onOpenRecords({
                   range: drillRange,
                   filters,
-                  costCurrency: metric === 'cost' ? primaryCurrency : undefined,
+                  costCurrency,
                   scopeLabel: drillScopeLabel,
                 })
               }

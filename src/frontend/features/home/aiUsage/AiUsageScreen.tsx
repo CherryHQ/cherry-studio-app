@@ -1,3 +1,4 @@
+import { BUILT_IN_FOOTPRINT_REPORT_SKILL_NAME } from '@cherrystudio/mobile-skills';
 import {
   Analytics,
   ContentState,
@@ -14,12 +15,14 @@ import { useTranslation } from 'react-i18next';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useDocumentExport } from '@/frontend/appShell/sharing';
 import { useQuery } from '@/frontend/data';
+import { useStartSkillChat } from '@/frontend/hooks/useStartSkillChat';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import {
   type FootprintPeriod,
   type FootprintReportDocument,
-  aggregateFootprintPeriod,
-  buildActivityHeatmap,
+  collectRedactedFootprintSummary,
+  summarizeActivity,
+  buildSkillReportPromptInput,
   buildEditorialCoverMetrics,
   generateDeterministicFootprintReport,
   resolvePeriodWindow,
@@ -34,9 +37,7 @@ import { useFootprintAnalytics } from './hooks/useFootprintAnalytics';
 import { formatUsageNumber } from './utils/aiUsageAnalytics';
 import { buildAiUsageRecordsRouteParams } from './utils/aiUsageRecordsRouteParams';
 import {
-  adaptStatsBucketsToRankings,
   adaptTimelineBucketsToDailyRecords,
-  adaptUsageEntriesToSamples,
   buildEditorialCoverIssueCodes,
   buildFootprintExportDocument,
   buildReportCopyPack,
@@ -56,6 +57,7 @@ export function AiUsageScreen() {
   const router = useRouter();
   const { toast } = useToast();
   const documentExport = useDocumentExport();
+  const skillChat = useStartSkillChat();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const [referenceDate, setReferenceDate] = useState(() => new Date());
@@ -66,7 +68,6 @@ export function AiUsageScreen() {
 
   // Layer 1 trailing-year timeline & all-time origin anchor.
   const yearTimelineQuery = useQuery('/ai-usage-records/timeline', {
-    keepPreviousData: true,
     query: {
       from: yearWindow.from,
       to: yearWindow.to,
@@ -74,12 +75,11 @@ export function AiUsageScreen() {
       limit: 50,
     },
   });
-  const allTimeQuery = useQuery('/ai-usage-records/analytics', {
+  const oldestRecordQuery = useQuery('/ai-usage-records', {
     query: {
-      from: 0,
       to: yearWindow.to,
-      groupBy: 'model',
-      metric: 'requests',
+      sortBy: 'createdAt',
+      sortOrder: 'asc',
       limit: 1,
     },
   });
@@ -88,7 +88,8 @@ export function AiUsageScreen() {
     () => adaptTimelineBucketsToDailyRecords(yearTimelineQuery.data?.buckets ?? []),
     [yearTimelineQuery.data?.buckets],
   );
-  const firstRecordAt = allTimeQuery.data?.firstRecordAt ?? null;
+  const oldestRecord = oldestRecordQuery.data?.items[0];
+  const firstRecordAt = oldestRecord ? Date.parse(oldestRecord.createdAt) : null;
 
   // On-demand period enrichment queries run only while an issue sheet is open.
   const activeIssuePeriod: FootprintPeriod = openReportPeriod ?? 'weekly';
@@ -107,7 +108,7 @@ export function AiUsageScreen() {
       limit: 10,
     },
   });
-  const reportSourceQuery = useQuery('/ai-usage-records/analytics', {
+  const reportSourceQuery = useQuery('/ai-usage-records/stats', {
     enabled: issueQueriesEnabled,
     query: {
       from: issueWindow.fromMs,
@@ -134,16 +135,20 @@ export function AiUsageScreen() {
     unfilteredYearDailyRecords: yearDailyRecords,
   });
 
-  const isLoading = yearTimelineQuery.isLoading && !yearTimelineQuery.data;
-  const hasError = yearTimelineQuery.isError && !yearTimelineQuery.data;
+  const baseQueries = [yearTimelineQuery, oldestRecordQuery];
+  const isLoading = baseQueries.some((query) => query.isPending);
+  const hasError = baseQueries.some((query) => query.isError && !query.data);
+  const reportQueries = [...baseQueries, reportModelQuery, reportSourceQuery, reportRecordsQuery];
+  const reportError = reportQueries.some((query) => query.isError);
+  const reportReady = reportQueries.every((query) => query.isSuccess && !query.isRefreshing);
   const isRefreshing =
-    yearTimelineQuery.isRefreshing || allTimeQuery.isRefreshing || analytics.isRefreshing;
+    yearTimelineQuery.isRefreshing || oldestRecordQuery.isRefreshing || analytics.isRefreshing;
 
   const refresh = () => {
     setReferenceDate(new Date());
     void Promise.all([
       yearTimelineQuery.refetch(),
-      allTimeQuery.refetch(),
+      oldestRecordQuery.refetch(),
       analytics.refreshAnalytics(),
       ...(issueQueriesEnabled
         ? [reportModelQuery.refetch(), reportSourceQuery.refetch(), reportRecordsQuery.refetch()]
@@ -153,7 +158,7 @@ export function AiUsageScreen() {
 
   const annualPulse = useMemo(
     () =>
-      buildActivityHeatmap({
+      summarizeActivity({
         dailyRecords: yearDailyRecords,
         referenceDate,
         firstRecordAt,
@@ -171,6 +176,17 @@ export function AiUsageScreen() {
     [locale, referenceDate],
   );
 
+  const activityCounts = (collaborations: number, activeDays: number) => ({
+    collaborations: t('aiUsage.footprint.tooltipCount', {
+      count: collaborations,
+      formattedCount: formatUsageNumber(collaborations, locale),
+    }),
+    activeDays: t('aiUsage.footprint.activeDaysCount', {
+      count: activeDays,
+      formattedCount: formatUsageNumber(activeDays, locale),
+    }),
+  });
+
   const coverItems: EditorialCoverItem[] = [
     {
       id: 'issue-weekly',
@@ -183,10 +199,10 @@ export function AiUsageScreen() {
       headline: t('aiUsage.footprint.periodWeeklyTitle'),
       statLine:
         coverMetrics.weekly.collaborations > 0
-          ? t('aiUsage.footprint.coverStatSummary', {
-              collaborations: formatUsageNumber(coverMetrics.weekly.collaborations, locale),
-              activeDays: formatUsageNumber(coverMetrics.weekly.activeDays, locale),
-            })
+          ? t(
+              'aiUsage.footprint.coverStatSummary',
+              activityCounts(coverMetrics.weekly.collaborations, coverMetrics.weekly.activeDays),
+            )
           : t('aiUsage.footprint.coverQuietStat'),
       actionLabel: t('aiUsage.footprint.coverOpenAction'),
       sparkline: coverMetrics.weekly.sparkline,
@@ -227,10 +243,10 @@ export function AiUsageScreen() {
       headline: t('aiUsage.footprint.periodMonthlyTitle'),
       statLine:
         coverMetrics.monthly.collaborations > 0
-          ? t('aiUsage.footprint.coverStatSummary', {
-              collaborations: formatUsageNumber(coverMetrics.monthly.collaborations, locale),
-              activeDays: formatUsageNumber(coverMetrics.monthly.activeDays, locale),
-            })
+          ? t(
+              'aiUsage.footprint.coverStatSummary',
+              activityCounts(coverMetrics.monthly.collaborations, coverMetrics.monthly.activeDays),
+            )
           : t('aiUsage.footprint.coverQuietStat'),
       actionLabel: t('aiUsage.footprint.coverOpenAction'),
       sparkline: coverMetrics.monthly.sparkline,
@@ -249,10 +265,10 @@ export function AiUsageScreen() {
       headline: t('aiUsage.footprint.periodYearlyTitle'),
       statLine:
         coverMetrics.yearly.collaborations > 0
-          ? t('aiUsage.footprint.coverStatSummary', {
-              collaborations: formatUsageNumber(coverMetrics.yearly.collaborations, locale),
-              activeDays: formatUsageNumber(coverMetrics.yearly.activeDays, locale),
-            })
+          ? t(
+              'aiUsage.footprint.coverStatSummary',
+              activityCounts(coverMetrics.yearly.collaborations, coverMetrics.yearly.activeDays),
+            )
           : t('aiUsage.footprint.coverQuietStat'),
       actionLabel: t('aiUsage.footprint.coverOpenAction'),
       sparkline: coverMetrics.yearly.sparkline,
@@ -263,25 +279,35 @@ export function AiUsageScreen() {
   ];
 
   const activeReport = useMemo(() => {
-    if (!openReportPeriod) return null;
-    const copyPack = buildReportCopyPack(t);
-    const summary = aggregateFootprintPeriod({
+    if (
+      !openReportPeriod ||
+      !reportReady ||
+      !reportModelQuery.data ||
+      !reportSourceQuery.data ||
+      !reportRecordsQuery.data
+    )
+      return null;
+    const summary = collectRedactedFootprintSummary({
       period: openReportPeriod,
       referenceDate,
       locale,
-      firstRecordAt,
+      annualActivity: annualPulse,
       dailyRecords: yearDailyRecords,
-      agentRankings: adaptStatsBucketsToRankings(reportSourceQuery.data?.stats.buckets ?? []),
-      modelRankings: adaptStatsBucketsToRankings(reportModelQuery.data?.stats.buckets ?? []),
-      invocationSamples: adaptUsageEntriesToSamples(reportRecordsQuery.data?.items ?? []),
-      totalImages: reportModelQuery.data?.composition.imageCount ?? 0,
+      sources: reportSourceQuery.data.buckets,
+      models: reportModelQuery.data.stats.buckets,
+      recentRecords: reportRecordsQuery.data.items,
+      totalImages: reportModelQuery.data.composition.imageCount,
     });
-    return generateDeterministicFootprintReport(summary, copyPack, referenceDate);
+    return {
+      summary,
+      report: generateDeterministicFootprintReport(summary, buildReportCopyPack(t), referenceDate),
+    };
   }, [
-    firstRecordAt,
+    annualPulse,
     locale,
     openReportPeriod,
     referenceDate,
+    reportReady,
     reportModelQuery.data,
     reportRecordsQuery.data,
     reportSourceQuery.data,
@@ -289,16 +315,31 @@ export function AiUsageScreen() {
     yearDailyRecords,
   ]);
 
+  const generateWithAi = () => {
+    if (!activeReport) return;
+    try {
+      const skillName = BUILT_IN_FOOTPRINT_REPORT_SKILL_NAME;
+      const draft = buildSkillReportPromptInput(
+        activeReport.summary,
+        t('aiUsage.footprint.generatePrompt', { skill: skillName }),
+      );
+      void skillChat.open({ skillName, draft });
+    } catch {
+      // A rejected privacy check must never hand off an unchecked summary.
+      toast.show({ label: t('aiUsage.loadError'), variant: 'danger' });
+    }
+  };
+
   const handleExportReport = (mode: FootprintReportExportMode, report: FootprintReportDocument) => {
     if (isExportingRef.current) return;
     isExportingRef.current = true;
     void (async () => {
       try {
-        const exportDoc = buildFootprintExportDocument(report, {
-          highlightsHeading: t('aiUsage.footprint.exportHighlights'),
-          reflectionHeading: t('aiUsage.footprint.exportReflection'),
-          nextStepLabel: t('aiUsage.footprint.exportNextStep'),
-        });
+        const exportDoc = buildFootprintExportDocument(
+          report,
+          t('aiUsage.footprint.posterEyebrow', { period: report.periodLabel }),
+          t('aiUsage.footprint.privacyFootnote'),
+        );
         const result = await documentExport.open({
           input: { kind: 'document', document: exportDoc },
           initialFormat: 'image',
@@ -334,7 +375,9 @@ export function AiUsageScreen() {
             <>
               <Analytics.FootprintPulseHeader
                 eyebrow={t('aiUsage.footprint.heroEyebrow')}
-                headlineUnit={t('aiUsage.footprint.daysTogetherUnit')}
+                headlineUnit={t('aiUsage.footprint.daysTogetherUnit', {
+                  count: annualPulse.daysTogether,
+                })}
                 headlineValue={formatUsageNumber(annualPulse.daysTogether, locale)}
                 streakBadge={
                   annualPulse.currentStreak > 0
@@ -345,10 +388,10 @@ export function AiUsageScreen() {
                 }
                 subtitle={
                   annualPulse.totalCollaborations > 0
-                    ? t('aiUsage.footprint.heroSubtitle', {
-                        collaborations: formatUsageNumber(annualPulse.totalCollaborations, locale),
-                        activeDays: formatUsageNumber(annualPulse.activeDays, locale),
-                      })
+                    ? t(
+                        'aiUsage.footprint.heroSubtitle',
+                        activityCounts(annualPulse.totalCollaborations, annualPulse.activeDays),
+                      )
                     : t('aiUsage.footprint.heroSubtitleEmpty')
                 }
                 testID="footprint-pulse-header"
@@ -361,18 +404,9 @@ export function AiUsageScreen() {
               />
 
               <FootprintAnalyticsSection
-                analyticsData={analytics.analyticsQuery.data}
-                analyticsError={analytics.analyticsQuery.isError}
-                breakdownData={analytics.breakdownData}
-                chartMode={analytics.chartMode}
-                datePickerOpen={analytics.datePickerOpen}
-                filters={analytics.filters}
-                firstRecordAt={firstRecordAt}
-                groupBy={analytics.groupBy}
-                heatmapDailyRecords={analytics.heatmapDailyRecords}
+                analytics={analytics}
                 locale={locale}
-                metric={analytics.metric}
-                onClearScope={analytics.clearScope}
+                referenceDate={referenceDate}
                 onOpenDetails={() => router.push('/home/ai-usage-details')}
                 onOpenRecords={(input) =>
                   router.push({
@@ -380,36 +414,23 @@ export function AiUsageScreen() {
                     params: buildAiUsageRecordsRouteParams(input),
                   })
                 }
-                onRetry={() => void analytics.refreshAnalytics()}
-                onSelectChartMode={analytics.setChartMode}
-                onSelectGroupBy={analytics.setGroupBy}
-                onSelectHeatmapCell={analytics.setSelectedHeatmapCell}
-                onSelectMetric={analytics.selectMetric}
-                onSelectRange={analytics.selectRange}
-                onSelectTrendIndex={analytics.setSelectedTrendIndex}
-                onSetDatePickerOpen={analytics.setDatePickerOpen}
-                onShiftRange={analytics.shiftRange}
-                onToggleBucketScope={analytics.toggleBucketScope}
-                primaryCurrency={analytics.primaryCurrency}
-                range={analytics.range}
-                referenceDate={referenceDate}
-                scopes={analytics.scopes}
-                selectedHeatmapCell={analytics.selectedHeatmapCell}
-                selectedTrendIndex={analytics.selectedTrendIndex}
-                spanDays={analytics.spanDays}
-                todayEnd={analytics.todayEnd}
               />
             </>
           )}
         </Analytics.Content>
       </Analytics.Page>
       <RouteHeader title={t('aiUsage.footprint.title')} />
-      {activeReport ? (
+      {openReportPeriod ? (
         <FootprintReportSheet
-          key={openReportPeriod ?? 'report'}
+          key={openReportPeriod}
+          hasError={reportError}
+          onRetry={() => {
+            for (const query of reportQueries) if (query.isError) void query.refetch();
+          }}
+          onGenerate={skillChat.isAvailable && !skillChat.isOpening ? generateWithAi : undefined}
           onClosed={() => setOpenReportPeriod(null)}
           onExport={handleExportReport}
-          report={activeReport}
+          report={activeReport?.report}
         />
       ) : null}
     </>
