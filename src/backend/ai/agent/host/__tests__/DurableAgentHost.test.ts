@@ -3567,6 +3567,26 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test('blocks Code Mode writeToolOutput during read-only turns', async () => {
+    const writeToolOutput = jest.fn();
+    const state = fixture({ writeToolOutput });
+    const turn = await state.reserve('running');
+    turn.metadata = { ...turn.metadata, readOnlyTools: true };
+    await state.host.initialize();
+    try {
+      await expect(
+        state.execution()!.writeToolOutput!(
+          turn.identity,
+          { name: 'result.csv', data: 'a,b' },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow('Read-only turns cannot save files.');
+      expect(writeToolOutput).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test.each(['bound', 'unbound'] as const)(
     'preserves an admitted %s workspace through rebinding and host suspension',
     async (binding) => {

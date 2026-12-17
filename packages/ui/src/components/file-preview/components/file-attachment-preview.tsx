@@ -1,8 +1,9 @@
-import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
+import { cn } from '../../../utils';
 import type { FileAttachmentPreviewProps } from '../file-preview.types';
+import { fileDisplayStem, fileVisualPreset } from '../utils/file-presentation';
 
 export function FileAttachmentPreview({
   categoryLabel,
@@ -11,6 +12,7 @@ export function FileAttachmentPreview({
   labels,
   onPress,
 }: FileAttachmentPreviewProps) {
+  const { icon: Icon, iconClassName } = fileVisualPreset(file);
   const handlePress = () => {
     if (!file || disabled) return;
 
@@ -36,12 +38,12 @@ export function FileAttachmentPreview({
             className="size-10 items-center justify-center rounded-lg border border-border bg-background"
             style={{ borderCurve: 'continuous', transform: [{ rotate: '-5deg' }] }}
           >
-            <FileTextIcon className="size-5 text-foreground" />
+            <Icon className={cn('size-5 shrink-0', iconClassName)} />
           </View>
         </View>
         <View className="min-w-0 flex-1 justify-center gap-0.5 pr-3">
           <Text className="text-base text-foreground" numberOfLines={1}>
-            {file ? filenameStem(file.displayName) : labels.unavailable}
+            {file ? fileDisplayStem(file.displayName) : labels.unavailable}
           </Text>
           {file ? (
             <Text className="text-sm text-muted-foreground" numberOfLines={1}>
@@ -52,9 +54,4 @@ export function FileAttachmentPreview({
       </View>
     </Pressable>
   );
-}
-
-function filenameStem(filename: string): string {
-  const extensionIndex = filename.lastIndexOf('.');
-  return extensionIndex > 0 ? filename.slice(0, extensionIndex) : filename;
 }

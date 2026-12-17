@@ -3,6 +3,7 @@ import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-contro
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { easing } from '../../../motion';
+import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
 import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
 import { PopoverMenu } from '../popover-menu/popover-menu';
@@ -509,5 +510,24 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     act(() => showListener?.(KeyboardController.state()));
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' })).toHaveLength(0);
     expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it('wraps the popover trigger in GestureTouchBarrier', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+
+    act(() => {
+      renderer = create(
+        <PopoverMenu
+          items={[{ id: 'sub', label: 'Subscription', onPress: jest.fn(), testID: 'row-sub' }]}
+          menuTestID="account-popover"
+          testID="avatar-trigger"
+        >
+          <View />
+        </PopoverMenu>,
+      );
+    });
+
+    const barrier = renderer!.root.findByType(GestureTouchBarrier);
+    expect(barrier.findByType('AnchoredTriggerMock' as never).props.testID).toBe('avatar-trigger');
   });
 });

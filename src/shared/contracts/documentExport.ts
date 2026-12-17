@@ -1,3 +1,5 @@
+import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
+
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ResolvedFile } from './file';
@@ -37,18 +39,23 @@ export type ExportBlock =
       items: readonly { label: string; url: string }[];
     };
 
+export type ExportAvatar =
+  | string
+  | { kind: 'image'; assetId: string }
+  | { kind: 'cherry-ip'; outfit: CherryIpOutfitId; color: CherryIpColorId };
+
 export type ExportDocument = {
   title?: string;
   /** Source-owned author and already-formatted date for a message image's first row. */
-  header?: { title: string; avatar?: string; date?: string };
+  header?: { title: string; avatar?: ExportAvatar; date?: string };
   labels?: ExportContentLabels;
   sections: readonly {
     id: string;
     heading?: string;
     /** Source-owned visual hierarchy, independent of chat models or live UI. */
     presentation?: 'bubble' | 'message';
-    /** Message author row: an emoji avatar and the model beside the heading. */
-    avatar?: string;
+    /** Message author row: an avatar and the model beside the heading. */
+    avatar?: ExportAvatar;
     model?: string;
     metadata?: readonly { label: string; value: string }[];
     blocks: readonly ExportBlock[];
@@ -81,6 +88,7 @@ export type ExportImageFrame = {
 };
 export type ExportPresentation = {
   width: number;
+  colorScheme?: 'light' | 'dark';
   typography: Record<'base' | 'sm' | 'lg' | 'xl', { fontSize: number; lineHeight: number }>;
   colors: {
     background: string;

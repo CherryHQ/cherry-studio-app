@@ -253,6 +253,7 @@ export const AgentSessionStatusSchema = z
   .strictObject({
     turnId: AgentTurnViewSchema.shape.id,
     status: AgentTurnViewSchema.shape.status,
+    pendingApprovalCount: z.number().int().nonnegative().optional(),
   })
   .readonly();
 export type AgentSessionStatus = z.infer<typeof AgentSessionStatusSchema>;

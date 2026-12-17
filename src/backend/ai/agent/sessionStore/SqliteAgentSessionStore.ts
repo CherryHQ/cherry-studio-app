@@ -71,6 +71,7 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
+  SubagentDelegationSchema,
   type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
@@ -159,13 +160,13 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .all<{ id: string }>(messagePathIdsSql(parentId, through));
       return new Set(rows.map(({ id }) => id));
     },
-    // A continuation can arrive after a restart. Check only the requested child's
-    // call sites on this branch, without loading tool output or replaying old requests.
+    // A continuation can arrive after a restart. Restore the host-validated delegation record
+    // from the settled start tool receipt on this branch; fail closed if it cannot be parsed.
     findStart: async (parentId: string, id: string, through: string) => {
       const rows = await this.dbService.getDb().all<{
         originId: string;
         callId: string;
-        fork: number;
+        delegation: string | null;
       }>(sql`
         WITH path AS (${messagePathIdsSql(parentId, through)}),
         calls AS (
@@ -173,12 +174,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             json_extract(${validMessagePartPayload}, '$.toolRef.name') AS name,
             json_extract(${validMessagePartPayload}, '$.toolCallId') AS call_id,
             json_extract(${validMessagePartPayload}, '$.input.id') AS target,
-            json_extract(${validMessagePartPayload}, '$.input.fork') IS 1 AS fork
+            json_extract(${validMessagePartPayload}, '$.output.value.delegation') AS delegation
           FROM agent_session_message_part AS part
           WHERE part.session_id = ${parentId} AND part.type = 'dynamic-tool'
             AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'meta'
         )
-        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork
+        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.delegation
         FROM agent_session AS child
         JOIN calls ON calls.name = 'subagent' AND calls.call_id = child.spawn_tool_call_id
         WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND child.deleted_at IS NULL AND calls.on_path
@@ -190,7 +191,15 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           )
         LIMIT 2
       `);
-      return rows.length === 1 ? rows[0] : undefined;
+      if (rows.length !== 1) return undefined;
+      const row = rows[0]!;
+      const delegation = parseDelegationRecord(row.delegation);
+      if (!delegation) return undefined;
+      return {
+        originId: row.originId,
+        callId: row.callId,
+        ...delegation,
+      };
     },
     create: (task: SubagentTask) =>
       this.dbService.withWriteTx(async (tx) => {
@@ -2171,4 +2180,14 @@ async function removeTurnRows(
       updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
     })
     .where(eq(agentSessionTable.id, sessionId));
+}
+
+function parseDelegationRecord(raw: string | null) {
+  if (!raw) return undefined;
+  try {
+    const parsed = SubagentDelegationSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }

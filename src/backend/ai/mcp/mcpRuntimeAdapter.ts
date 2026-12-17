@@ -62,6 +62,7 @@ export type McpExecutableToolDescriptor = {
 
 export type McpRuntimeToolSelection = {
   workspaceFolderId?: string | null;
+  readOnly?: boolean;
   descriptor: McpExecutableToolDescriptor;
   approval: 'ask' | 'deny';
 };
@@ -89,6 +90,7 @@ export type McpToolInvocationCapability = {
     result: unknown,
     signal: AbortSignal,
     workspaceFolderId?: string | null,
+    options?: { readOnly?: boolean },
   ): Promise<{
     value: unknown;
     artifacts: import('../agent/runtime/types').RuntimeArtifact[];
@@ -189,7 +191,7 @@ export function createMcpRuntimeTools(
   const providerNames = new Set<string>();
   const invoke = capability.invoke.bind(capability);
 
-  return selections.map(({ approval, descriptor, workspaceFolderId }) => {
+  return selections.map(({ approval, descriptor, readOnly, workspaceFolderId }) => {
     if (
       !descriptor.serverId ||
       !descriptor.rawToolName ||
@@ -249,12 +251,14 @@ export function createMcpRuntimeTools(
 
     return {
       approval,
+      deferred: true,
       description: descriptor.description,
       displayName: descriptor.displayName,
       ...(executionSettingsKey ? { executionSettingsKey } : {}),
       execute: (call) =>
         executeMcpRuntimeTool({
           call,
+          readOnly,
           workspaceFolderId,
           app: descriptor.app,
           connectionKey: descriptor.connectionKey,
@@ -276,6 +280,7 @@ export function createMcpRuntimeTools(
 }
 
 async function executeMcpRuntimeTool(input: {
+  readOnly?: boolean;
   workspaceFolderId?: string | null;
   connectionKey?: string;
   call: RuntimeToolCall;
@@ -332,7 +337,12 @@ async function executeMcpRuntimeTool(input: {
       artifacts: RuntimeToolResult['artifacts'];
       images?: McpRetainedImage[];
       fullTextFileEntryId?: string;
-    } = (await input.storeResult?.(remoteResult, call.signal, input.workspaceFolderId)) ?? {
+    } = (await input.storeResult?.(
+      remoteResult,
+      call.signal,
+      input.workspaceFolderId,
+      input.readOnly ? { readOnly: true } : undefined,
+    )) ?? {
       value: remoteResult,
       artifacts: [],
     };
@@ -361,7 +371,14 @@ async function executeMcpRuntimeTool(input: {
         );
         return image
           ? [{ type: 'image', fileEntryId: image.fileEntryId, mimeType: block.mimeType }]
-          : [{ type: 'text', text: '[MCP image could not be retained as a managed attachment]' }];
+          : [
+              {
+                type: 'text',
+                text: input.readOnly
+                  ? '[MCP image omitted in read-only mode]'
+                  : '[MCP image could not be retained as a managed attachment]',
+              },
+            ];
       }),
       ...(stored.images?.length ? { modelImages: stored.images } : {}),
       ...(input.app ? { mcpApp: input.app } : {}),

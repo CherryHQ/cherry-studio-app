@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { cn } from '../../../utils';
+import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
 import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
@@ -100,18 +101,20 @@ export function PopoverMenu({
 
   return (
     <>
-      <AnchoredTrigger
-        accessibilityLabel={accessibilityLabel}
-        accessibilityState={accessibilityState}
-        accessibilityValue={accessibilityValue}
-        disabled={disabled}
-        isOpen={isOpen}
-        onOpen={open}
-        testID={testID}
-        triggerRef={triggerRef}
-      >
-        {children}
-      </AnchoredTrigger>
+      <GestureTouchBarrier>
+        <AnchoredTrigger
+          accessibilityLabel={accessibilityLabel}
+          accessibilityState={accessibilityState}
+          accessibilityValue={accessibilityValue}
+          disabled={disabled}
+          isOpen={isOpen}
+          onOpen={open}
+          testID={testID}
+          triggerRef={triggerRef}
+        >
+          {children}
+        </AnchoredTrigger>
+      </GestureTouchBarrier>
       {anchor ? (
         <View className="absolute">
           <PopoverMenuContent
