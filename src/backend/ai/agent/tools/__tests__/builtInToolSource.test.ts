@@ -419,6 +419,37 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(unlinked)).not.toContain('list_workspace');
   });
 
+  test('only offers file paths and overwrite with a workspace, keeping root draft append', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(null);
+    const linked = await resolve({ workspaceFolderId: 'folder-1' });
+    const root = await resolve({});
+    const schema = (tools: readonly RuntimeTool[], name: string) =>
+      tools.find((tool) => tool.providerName === name)!.inputSchema;
+
+    for (const name of ['read_file', 'edit_file', 'search_file_content']) {
+      const field = name === 'search_file_content' ? 'file_entry_ids' : 'file_entry_id';
+      expect(schema(root, name)).toMatchObject({ required: expect.arrayContaining([field]) });
+      expect(schema(root, name)).not.toHaveProperty('properties.path');
+      expect(schema(linked, name)).toHaveProperty('properties.path');
+    }
+    expect(schema(root, 'edit_file')).not.toHaveProperty('properties.base_file_entry_id');
+    expect(schema(linked, 'edit_file')).toMatchObject({
+      properties: { base_file_entry_id: { type: 'string' }, base_revision: { type: 'integer' } },
+    });
+    expect(schema(root, 'write_file')).toMatchObject({
+      properties: {
+        mode: { enum: ['create', 'append'] },
+        base_file_entry_id: { type: 'string' },
+        base_revision: { type: 'integer' },
+      },
+    });
+    expect(schema(linked, 'write_file')).toHaveProperty('properties.mode.enum', [
+      'create',
+      'overwrite',
+      'append',
+    ]);
+  });
+
   test('offers run_js without approval only when the client has the interactive bridge', async () => {
     expect(capabilityIds(await resolve({}))).not.toContain('run_js');
     expect(capabilityIds(await resolve({ jsSandbox: { run: jest.fn() } }))).not.toContain('run_js');

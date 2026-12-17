@@ -7,6 +7,8 @@ export type AvatarShape = 'circle' | 'rounded';
 
 export type AvatarProps = Omit<ComponentPropsWithRef<typeof View>, 'children'> & {
   accessibilityLabel: string;
+  /** Omit the outer border and neutral fallback background fill for transparent vector/emoji avatars. */
+  bare?: boolean;
   children: ReactNode;
   className?: string;
   /**

@@ -109,10 +109,10 @@ const CODEMODE_PARK_REASON = Symbol('cherry.codemode.park');
 const codemodeRulesSection = section(
   'cherry-codemode',
   () =>
-    `Use native store/load for intermediate scripts, research data and confirmed file receipts. This is disposable conversation cache, never the file library or a backup. A script's store writes commit only when the ENTIRE script succeeds: save each chunk in a separate short successful call before running fallible work. For example, first store("office.script", "first chunk"); in a later call store("office.script", load("office.script") + "next chunk"). Missing keys after a cache reset require recreating only missing material; interrupted model text is never a saved chunk.
-Keep data and source under separate keys. Read and change their local values instead of printing or retyping the full contents; pass load("office.script") directly as code to tools.run_office_script, or pass locally parsed cached JSON to tools.create_workbook. Execute only after all intended chunks are saved. A saved value is not proof its script ran successfully.
-After creating a requested deliverable, store its returned value.fileEntryId and END that script successfully. Inspect or edit that file in a separate script; checking failure must not restart successful creation. A missing receipt is not evidence of successful or failed side effects: inspect existing tool receipts before retrying an uncertain operation. Keep all intermediates in store; use library tools only for requested deliverables.
-Overflow paths store:<key> are read with load(key); print only the needed slice or summary. Managed-file:<id> is a deliverable; read it with read_file file_entry_id <id>, using offset/max_characters and joining value.text via value.nextOffset until value.complete, or start_line/limit and advancing by value.lineCount until !value.truncated. For value.lineTruncated continue by offset from value.nextOffset. Never retype saved content into model arguments.`,
+    `Use store/load for small values across scripts. Cache writes commit only on script success. For long source, save each chunk in a short successful call before fallible work, e.g. store("office.script", (load("office.script") ?? "") + chunk). Separate data from source. Interrupted text is unsaved. After a reset recreate only missing chunks.
+Pass load("office.script") directly to tools.run_office_script or locally parsed cached JSON to tools.create_workbook. Run only complete scripts. A cached script may never have run.
+Use the library only for requested files. After saving, store value.fileEntryId if needed later and return the receipt. Confirmed artifacts survive script errors. For uncertain writes, inspect prior results before retrying. Run required checks or edits separately. Do not read a file just to confirm a successful save.
+Read store:<key> via load(key). Print only needed slices. If you need managed-file:<id> content, use read_file with file_entry_id <id> and the smallest range. For full transfers join value.text by offset/max_characters via value.nextOffset until value.complete, or start_line/limit via value.lineCount until !value.truncated. For value.lineTruncated continue by offset from value.nextOffset. Never retype saved content into model arguments.`,
   { tag: false },
 );
 
@@ -1281,6 +1281,13 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           };
           return {
             ...result,
+            // Pi sends only output blocks to the model. Put committed receipts before bounded script logs.
+            output: output.artifacts.length
+              ? [
+                  { type: 'text', text: JSON.stringify({ artifacts: output.artifacts }) },
+                  ...outputBlocks,
+                ]
+              : result.output,
             details: JSON.parse(
               JSON.stringify({
                 kind: 'cherry.tool-result',

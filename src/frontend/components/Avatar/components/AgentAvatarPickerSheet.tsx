@@ -4,8 +4,6 @@ import {
   CHERRY_IP_OUTFIT_IDS,
   type CherryIpColorId,
   type CherryIpOutfitId,
-  DEFAULT_CHERRY_IP_COLOR,
-  DEFAULT_CHERRY_IP_OUTFIT,
   parseCherryIpAvatarSpec,
   pickRandomCherryIpOutfit,
 } from '@cherrystudio/cherry-avatar';
@@ -56,8 +54,8 @@ export function AgentAvatarPickerSheet({
 
   const parsedSpec = parseCherryIpAvatarSpec(currentAvatar ?? undefined);
   const hasCustomImage = Boolean(currentAvatarUri);
-  const selectedOutfit: CherryIpOutfitId = parsedSpec?.outfit ?? DEFAULT_CHERRY_IP_OUTFIT;
-  const selectedColor: CherryIpColorId = parsedSpec?.color ?? DEFAULT_CHERRY_IP_COLOR;
+  const selectedOutfit: CherryIpOutfitId = parsedSpec?.outfit ?? 'mochi';
+  const selectedColor: CherryIpColorId = parsedSpec?.color ?? 'cherry';
 
   const selectImage = useCallback(
     async (source: PickerSource) => {
@@ -125,6 +123,7 @@ export function AgentAvatarPickerSheet({
           size={previewSize}
           testID="agent-avatar-picker-preview"
           uri={currentAvatarUri}
+          variant="detail"
         />
       )
     : undefined;

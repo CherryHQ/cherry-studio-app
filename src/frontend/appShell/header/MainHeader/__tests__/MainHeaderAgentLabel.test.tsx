@@ -58,9 +58,38 @@ jest.mock('@/frontend/components/AgentEditor', () => ({
   },
 }));
 
-jest.mock('@/frontend/components/Avatar', () => ({
-  AgentAvatar: () => null,
-}));
+jest.mock('@/frontend/components/Avatar', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    AgentAvatar: ({
+      accessibilityLabel,
+      badge,
+      cherryState,
+      onPress,
+      testID,
+      variant,
+    }: {
+      accessibilityLabel?: string;
+      badge?: React.ReactNode;
+      cherryState?: string;
+      onPress?: () => void;
+      testID?: string;
+      variant?: string;
+    }) =>
+      createElement(
+        'AgentAvatar',
+        {
+          accessibilityLabel,
+          accessibilityRole: onPress ? 'button' : 'image',
+          cherryState,
+          onPress,
+          testID,
+          variant,
+        },
+        badge,
+      ),
+  };
+});
 
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   chatHref: (target: { agentId?: string }) => ({
@@ -227,7 +256,7 @@ describe('MainHeaderAgentLabel', () => {
     renderer = undefined;
   });
 
-  it('uses the route Agent before a Session exists', async () => {
+  it('uses the route Agent mirror before a Session exists without rendering a name label', async () => {
     mockAgentId = 'agent-1';
     mockSessionAgentId = undefined;
     mockSessionId = undefined;
@@ -238,11 +267,13 @@ describe('MainHeaderAgentLabel', () => {
 
     const label = renderer?.root.findByProps({
       testID: 'current-agent-label',
-      accessibilityRole: 'text',
+      accessibilityRole: 'image',
     });
     expect(label?.props.accessibilityLabel).toBe('Peanut');
-    expect(label?.props.accessibilityRole).toBe('text');
+    expect(label?.props.accessibilityRole).toBe('image');
+    expect(label?.props.variant).toBe('mirror');
     expect(label?.props.onPress).toBeUndefined();
+    expect(label?.children).toEqual([]);
   });
 
   it('edits the current Agent directly from its name', async () => {

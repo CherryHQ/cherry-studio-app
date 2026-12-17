@@ -1,6 +1,12 @@
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
-import { PageContainer, OverlayLayer, SideSafeFrame } from '@cherrystudio/ui/layout';
+import {
+  OverlayLayer,
+  PageContainer,
+  SideSafeFrame,
+  useHeaderInset,
+} from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -32,10 +38,13 @@ import { PaintingBoardList } from './components/PaintingBoardList';
  * on top, every board below, and a composer whose first send starts a board.
  */
 export function DrawingsScreen() {
+  const headerHeight = useHeaderHeight();
+  const topInset = useHeaderInset(headerHeight, 'moduleStack');
+
   return (
     <SelectionProvider>
       <ComposerSessionProvider>
-        <Composer.Expansion>
+        <Composer.Expansion topInset={topInset}>
           <PaintingInputProvider>
             <DrawingsScreenBody />
           </PaintingInputProvider>
@@ -63,7 +72,7 @@ function DrawingsScreenBody() {
     },
     [isComposerEditing, isExpanded],
   );
-  useHideFloatingDock(isExpanded || isEditing);
+  useHideFloatingDock(isEditing);
   useFocusedBackPress(exitEditing, isEditing);
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {

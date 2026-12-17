@@ -45,31 +45,84 @@ export function createLocalConversationSource(input: {
   const assertSource = () => {
     if (disposed) throw new ConversationReadError({ code: 'retired', retry: 'none' });
   };
-  const catalogListeners = new Set<(kind: 'agents' | 'sessions') => void>();
-  const publishCatalog = (kind: 'agents' | 'sessions') => {
-    if (!disposed) for (const listener of catalogListeners) listener(kind);
+  const MAX_TRACKED_SESSIONS = 2048;
+  const sessionMeta = new Map<string, { agentId: string; hasChildren?: boolean }>();
+  const rememberSession = (session: AgentSessionEntity) => {
+    if (!session.agentId) return;
+    if (sessionMeta.has(session.id)) sessionMeta.delete(session.id);
+    sessionMeta.set(session.id, { agentId: session.agentId, hasChildren: session.hasChildren });
+    if (sessionMeta.size > MAX_TRACKED_SESSIONS) {
+      const oldest = sessionMeta.keys().next().value;
+      if (oldest !== undefined) sessionMeta.delete(oldest);
+    }
+  };
+  const catalogListeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+  const publishCatalog = (kind: 'agents' | 'sessions', agent?: AgentRef) => {
+    if (disposed) return;
+    for (const listener of catalogListeners) {
+      if (agent !== undefined) listener(kind, agent);
+      else listener(kind);
+    }
   };
   let unchanges: (() => void) | undefined;
   const observeChanges = () =>
     input.api.subscribeChanges?.((paths) => {
-      if (paths.some((path) => path === '/agents' || path.startsWith('/agents/')))
-        publishCatalog('agents');
+      const affectsAgents = paths.some((path) => /^\/agents(?:\/[^/]+)?$/.test(path));
+      if (affectsAgents) publishCatalog('agents');
       // A Session's message paths change with usage, not with its catalog row.
-      if (paths.some((path) => /^\/agent-sessions(?:\/[^/]+)?$/.test(path)))
-        publishCatalog('sessions');
+      let hasSessionRoot = false;
+      const changedSessionIds: string[] = [];
+      const scopedAgentIds = new Set<string>();
+      for (const path of paths) {
+        if (path === '/agent-sessions') {
+          hasSessionRoot = true;
+        } else {
+          const sessionMatch = /^\/agent-sessions\/([^/]+)$/.exec(path);
+          if (sessionMatch?.[1]) {
+            changedSessionIds.push(sessionMatch[1]);
+          } else {
+            const agentSessionsMatch = /^\/agents\/([^/]+)\/sessions$/.exec(path);
+            if (agentSessionsMatch?.[1]) scopedAgentIds.add(agentSessionsMatch[1]);
+          }
+        }
+      }
+      if (!hasSessionRoot && changedSessionIds.length === 0 && scopedAgentIds.size === 0) return;
+      const hasBroadMutation =
+        affectsAgents || paths.some((path) => path === '/trash' || path.startsWith('/trash/'));
+      if (!hasBroadMutation) {
+        if (scopedAgentIds.size > 0) {
+          for (const agentId of scopedAgentIds) {
+            publishCatalog('sessions', refs.issue<AgentRef>('agent', agentId));
+          }
+          return;
+        }
+        if (changedSessionIds.length > 0 && changedSessionIds.every((id) => sessionMeta.has(id))) {
+          const affectedAgentIds = new Set(
+            changedSessionIds.map((id) => sessionMeta.get(id)!.agentId),
+          );
+          for (const agentId of affectedAgentIds) {
+            publishCatalog('sessions', refs.issue<AgentRef>('agent', agentId));
+          }
+          return;
+        }
+      }
+      publishCatalog('sessions');
     });
   const state = createConversationState<{ availability: Availability }>({
     availability: { state: 'enabled' },
   });
-  const toSummary = (session: AgentSessionEntity): ConversationSummary => ({
-    ref: { source: ref, sessionId: session.id },
-    agentId: session.agentId,
-    title: session.name,
-    createdAt: session.createdAt,
-    updatedAt: session.lastActivityAt,
-    forkedFromSessionId: session.forkedFromSessionId,
-    hasChildren: session.hasChildren,
-  });
+  const toSummary = (session: AgentSessionEntity): ConversationSummary => {
+    rememberSession(session);
+    return {
+      ref: { source: ref, sessionId: session.id },
+      agentId: session.agentId,
+      title: session.name,
+      createdAt: session.createdAt,
+      updatedAt: session.lastActivityAt,
+      forkedFromSessionId: session.forkedFromSessionId,
+      hasChildren: session.hasChildren,
+    };
+  };
   const readSessions = async (
     {
       agent,
@@ -164,8 +217,14 @@ export function createLocalConversationSource(input: {
             ? groupStatus.read({ sessionId: address.sessionId })
             : undefined,
           assertSource,
-          onChanged: (id) => {
-            publishCatalog('sessions');
+          onChanged: (id, action) => {
+            const meta = sessionMeta.get(id);
+            if (action === 'remove') sessionMeta.delete(id);
+            const scopedAgent =
+              meta && (action === 'rename' || !meta.hasChildren)
+                ? refs.issue<AgentRef>('agent', meta.agentId)
+                : undefined;
+            publishCatalog('sessions', scopedAgent);
             input.onSessionChanged?.(id);
           },
         }),
@@ -210,6 +269,7 @@ export function createLocalConversationSource(input: {
       unchanges?.();
       unchanges = undefined;
       catalogListeners.clear();
+      sessionMeta.clear();
     },
   };
 }

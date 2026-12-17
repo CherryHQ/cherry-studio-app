@@ -73,6 +73,16 @@ describe('buildAgentSystemPrompt', () => {
     ]);
   });
 
+  test('an ordinary task without a Skill continues without asking about installation', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('find_skills'), tool('write_file')],
+    });
+    expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
+    expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',
@@ -218,12 +228,46 @@ describe('buildAgentSystemPrompt', () => {
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools });
     const edit = prompt([tool('edit_file'), { ...tool('write_file'), approval: 'deny' }]);
     expect(edit).toContain('Group related replacements');
-    expect(edit).not.toContain('For append or overwrite');
+    expect(edit).not.toContain('line_ending');
     const write = prompt([tool('write_file')]);
     expect(write).toContain('Preserve the workspace directory');
     expect(write).toContain('draft_updated');
+    expect(write).toContain('named source file');
+    expect(write).toContain('inline examples in chat');
+    expect(write).toContain('without repeating the contents');
     expect(write).not.toContain('call `edit_file`');
     expect(prompt([{ ...tool('write_file'), approval: 'deny' }])).not.toContain('## Managed Files');
+  });
+
+  test('only recommends a computed export when both scripting and the file writer are available', () => {
+    const prompt = (tools: RuntimeTool[]) =>
+      buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'zh-CN', tools });
+    const write = tool('write_file');
+    const compute = tool('run_js');
+    const paired = prompt([write, compute]);
+    expect(paired).toContain('await tools.write_file({filename, content})');
+    expect(paired).toContain('line_ending');
+    expect(paired).toContain('all required checks');
+    expect(paired).not.toContain('nextPart');
+    const segmented = {
+      ...write,
+      inputSchema: { type: 'object', properties: { part: { type: 'integer' } } },
+    };
+    const sections = prompt([segmented, compute]);
+    expect(sections).toContain('nextPart');
+    expect(sections).toContain('finish');
+    expect(sections).toContain('one script');
+    expect(sections).toContain('TextEncoder');
+    expect(prompt([segmented, { ...compute, approval: 'deny' }])).not.toContain('nextPart');
+    const denied = prompt([write, { ...compute, approval: 'deny' }]);
+    expect(denied).not.toContain('## JavaScript Sandbox');
+    for (const text of [
+      denied,
+      prompt([write]),
+      prompt([compute, { ...write, approval: 'deny' }]),
+      prompt([compute, tool('edit_file')]),
+    ])
+      expect(text).not.toContain('tools.write_file(');
   });
 
   test('includes Office guidance only for available capabilities', () => {
@@ -243,6 +287,7 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
     expect(scripted).toContain('`run_office_script`');
+    expect(scripted).toContain('custom slide layouts, editable charts');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
@@ -389,6 +434,8 @@ test('local standard language replies advertise the native catalog even without 
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);
   expect(prompt).toContain(generativeUIPrompt);
+  expect(prompt).toContain('Keep interactive answers in chat');
+  expect(prompt).toContain('Create HTML files only on explicit request');
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');

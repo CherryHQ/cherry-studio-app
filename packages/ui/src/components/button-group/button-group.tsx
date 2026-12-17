@@ -60,7 +60,7 @@ const sizeConfig: Record<
   },
   default: {
     heightClass: 'min-h-11 min-w-11 android:min-h-12 android:min-w-12',
-    iconClass: 'size-[18px]',
+    iconClass: 'size-4.5',
     iconOnlyPadding: 'px-3',
     labelPadding: 'px-3.5',
     labelText: 'text-sm',
@@ -115,7 +115,7 @@ function ButtonGroupItem({
   children,
   destructive = false,
   disabled = false,
-  haptic = 'light',
+  haptic = false,
   icon,
   loading = false,
   onPress,
@@ -196,7 +196,7 @@ function ButtonGroupItem({
         busy: loading || accessibilityState?.busy || false,
         disabled: isDisabled || undefined,
       }}
-      className={cn('items-center justify-center', config.heightClass, isDisabled && 'opacity-40')}
+      className={cn('items-center justify-center', isDisabled && 'opacity-40')}
       disabled={isDisabled}
       onPress={onPress ? handlePress : undefined}
       onPressIn={handlePressIn}
@@ -206,7 +206,8 @@ function ButtonGroupItem({
     >
       <Animated.View
         className={cn(
-          'relative h-full flex-row items-center justify-center gap-1.5 overflow-hidden',
+          'relative flex-row items-center justify-center gap-1.5 overflow-hidden',
+          config.heightClass,
           innerRadiusClass,
           isIconOnly ? config.iconOnlyPadding : config.labelPadding,
         )}
@@ -233,7 +234,7 @@ function ButtonGroupItem({
           iconElement
         )}
         {typeof children === 'string' || typeof children === 'number' ? (
-          <Text className={cn('font-medium', config.labelText, toneClass)} numberOfLines={1}>
+          <Text className={cn('shrink text-center font-medium', config.labelText, toneClass)}>
             {children}
           </Text>
         ) : (

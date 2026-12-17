@@ -4728,7 +4728,18 @@ describe('Persistent Agent facade', () => {
           approval: 'auto',
           execute,
         },
-        ...createSkillTools(scope, { loadedSkillIds: [selectedSkill.id] }),
+        ...createSkillTools(scope, {
+          budget: new Map([
+            [
+              selectedSkill.id,
+              {
+                contentHash: selectedSkill.contentHash,
+                characters: [...selectedInstructions].length,
+              },
+            ],
+          ]),
+          explicitSkillIds: [selectedSkill.id],
+        }),
         {
           ref: { source: 'mcp', serverId: 'github', rawToolName: 'get_me' },
           providerName: 'mcp_github_get_me',

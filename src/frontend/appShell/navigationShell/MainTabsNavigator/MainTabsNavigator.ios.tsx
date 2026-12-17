@@ -144,11 +144,15 @@ export function MainTabsNavigator() {
     <IosMainTabs backBehavior="history" UNSTABLE_router={mainTabsRouterOverride}>
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.skills.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
-      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.marketplace.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.mcp.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.ssh.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agentMarket.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
     </IosMainTabs>
   );

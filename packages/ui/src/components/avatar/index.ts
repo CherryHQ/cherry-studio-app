@@ -1,5 +1,10 @@
 export { Avatar } from './components/avatar';
 export {
+  AvatarMirror,
+  type AvatarMirrorContentKind,
+  type AvatarMirrorProps,
+} from './avatar-mirror';
+export {
   AvatarPresetPickerSheet,
   type AvatarPresetColorOption,
   type AvatarPresetOutfitOption,

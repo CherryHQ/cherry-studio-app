@@ -94,6 +94,7 @@ describe('ButtonGroup', () => {
           <ButtonGroup.Separator testID="sep" />
           <ButtonGroup.Item
             accessibilityLabel="Share"
+            haptic="light"
             icon={<View testID="share-icon" />}
             onPress={onShare}
             testID="share-btn"
@@ -117,6 +118,18 @@ describe('ButtonGroup', () => {
       copyBtn.props.onPress({});
     });
     expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(mockTriggerHaptic).not.toHaveBeenCalled();
+
+    const shareBtn = renderer!.root.find(
+      (node) =>
+        node.type !== ButtonGroup.Item &&
+        node.props.testID === 'share-btn' &&
+        typeof node.props.onPress === 'function',
+    );
+    act(() => {
+      shareBtn.props.onPress({});
+    });
+    expect(onShare).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenCalledWith('light');
   });
 
@@ -165,5 +178,32 @@ describe('ButtonGroup', () => {
       disabledBtn.props.onPress({});
     });
     expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('applies minimum touch target classes to the inner wrapper without percentage h-full', async () => {
+    await act(async () => {
+      renderer = create(
+        <ButtonGroup>
+          <ButtonGroup.Item testID="sized-btn">Action</ButtonGroup.Item>
+        </ButtonGroup>,
+      );
+    });
+
+    const pressable = renderer!.root.find(
+      (node) =>
+        node.type !== ButtonGroup.Item &&
+        node.props.testID === 'sized-btn' &&
+        typeof node.props.accessibilityRole === 'string',
+    );
+    const contentWrapper = pressable.find(
+      (node) =>
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('overflow-hidden'),
+    );
+    expect(pressable.props.className).not.toContain('min-h-11');
+    expect(contentWrapper.props.className).toContain('min-h-11');
+    expect(contentWrapper.props.className).toContain('min-w-11');
+    expect(contentWrapper.props.className).toContain('android:min-h-12');
+    expect(contentWrapper.props.className).not.toContain('h-full');
   });
 });

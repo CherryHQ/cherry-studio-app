@@ -11,9 +11,23 @@ import type { HeaderActionTone } from './toolbar.types';
 
 const HEADER_BLUR_FADE_TAIL = 28;
 
-export function ToolbarTitle({ children }: { children: ReactNode }) {
+export function ToolbarTitle({
+  children,
+  hanging = false,
+}: {
+  children: ReactNode;
+  hanging?: boolean;
+}) {
   return (
-    <View style={{ height: toolbarMetrics.rowHeight, justifyContent: 'center' }}>{children}</View>
+    <View
+      style={
+        hanging
+          ? { paddingTop: toolbarMetrics.hangingTitlePaddingTop }
+          : { height: toolbarMetrics.rowHeight, justifyContent: 'center' }
+      }
+    >
+      {children}
+    </View>
   );
 }
 
@@ -42,12 +56,14 @@ export function ToolbarItem({
 export function OverlayToolbar({
   leading,
   trailing,
+  center,
   identity,
   accessory,
   selectionLabel,
 }: {
   leading: ReactNode;
   trailing: ReactNode;
+  center?: ReactNode;
   identity?: ReactNode;
   accessory?: ReactNode;
   selectionLabel?: string;
@@ -88,7 +104,7 @@ export function OverlayToolbar({
             <Text className="w-full text-center font-semibold text-base text-foreground">
               {selectionLabel}
             </Text>
-          ) : identity ? (
+          ) : !center && identity ? (
             <View className="relative min-w-0 shrink rounded-full">
               <View pointerEvents="none" style={StyleSheet.absoluteFill}>
                 <Surface className="bg-card/70" shape="pill" style={StyleSheet.absoluteFill} />
@@ -96,7 +112,7 @@ export function OverlayToolbar({
               {identity}
             </View>
           ) : null}
-          {!selecting && identity && accessory ? (
+          {!selecting && (center || identity) && accessory ? (
             <View className="shrink-0">
               <Surface className="bg-card/70" interactive shape="circle">
                 {accessory}
@@ -108,6 +124,15 @@ export function OverlayToolbar({
           {selecting ? <View className="w-12" /> : trailing}
         </ContentStack>
       </View>
+      {!selecting && center ? (
+        <View
+          className="absolute inset-x-0 top-0 items-center"
+          pointerEvents="box-none"
+          style={{ paddingTop: insets.top + toolbarMetrics.hangingCenterTopOffset }}
+        >
+          {center}
+        </View>
+      ) : null}
     </View>
   );
 }

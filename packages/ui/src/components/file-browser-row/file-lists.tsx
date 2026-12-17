@@ -68,6 +68,8 @@ export function CollectionList<T>({
       contentInsetAdjustmentBehavior="never"
       estimatedItemSize={rowEstimates.attachments}
       ItemSeparatorComponent={Separator}
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
       maintainVisibleContentPosition={false}
       onEndReachedThreshold={0.7}
       recycleItems

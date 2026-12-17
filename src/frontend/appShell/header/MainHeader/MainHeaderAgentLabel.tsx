@@ -1,4 +1,5 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Toolbar } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
@@ -70,31 +71,29 @@ export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
 
 export function MainHeaderAgentLabel({
   agent,
+  agentActivity = 'idle',
   onPress,
 }: {
-  onPress?: () => void;
   agent: Pick<Agent, 'name'> &
     Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+  agentActivity?: CherryIpState;
+  onPress?: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <Toolbar.Identity
-      name={agent.name}
+    <AgentAvatar
       accessibilityLabel={
         agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name
       }
+      avatar={agent.avatar}
+      badge={agent.isCloud ? <CloudMark /> : undefined}
+      cherryState={agentActivity}
+      emoji={agent.emoji}
+      name={agent.name}
       onPress={onPress}
       testID="current-agent-label"
-      renderAvatar={(size) => (
-        <AgentAvatar
-          avatar={agent.avatar}
-          emoji={agent.emoji}
-          name={agent.name}
-          size={size}
-          uri={agent.avatarUri}
-        />
-      )}
-      badge={agent.isCloud ? <CloudMark /> : null}
+      uri={agent.avatarUri}
+      variant="mirror"
     />
   );
 }

@@ -1,3 +1,4 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { Composer, BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
@@ -14,6 +15,8 @@ import {
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
+import { usePublishChatMirrorActivity } from '@/frontend/hooks/useChatMirrorActivity';
+import { useCherryIpMessageState } from '@/frontend/hooks/useCherryIpMessageState';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -246,6 +249,21 @@ export function ChatWorkspace({
         : projectedMessages,
     [forkBoundaryIndex, forkOriginItem, projectedMessages],
   );
+  const latestAssistant = hasNewerMessages
+    ? undefined
+    : listMessages.findLast((item) => item.role === 'assistant');
+  const latestAssistantParts =
+    latestAssistant && 'parts' in latestAssistant.data ? latestAssistant.data.parts : undefined;
+  const { cherryState: latestAssistantCherryState } = useCherryIpMessageState(
+    latestAssistant?.id ?? 'idle',
+    latestAssistant?.status ?? 'success',
+    latestAssistantParts,
+  );
+  const conversationCherryState: CherryIpState =
+    pendingSend && !hasNewerMessages && latestAssistant?.status !== 'pending'
+      ? 'thinking'
+      : latestAssistantCherryState;
+  usePublishChatMirrorActivity(conversationCherryState);
   const reportMessage = useConversationFeedback({
     executionSource,
     messages: listMessages,
@@ -302,16 +320,7 @@ export function ChatWorkspace({
       }));
 
   if (!sessionId && listMessages.length === 0) {
-    return (
-      <ChatDraftState
-        assistantAvatar={assistantAvatar}
-        assistantAvatarUri={assistantAvatarUri}
-        assistantEmoji={assistantEmoji}
-        assistantName={assistantName}
-        contentBottomInset={contentBottomInset}
-        modelSetup={draftModelSetup}
-      />
-    );
+    return <ChatDraftState contentBottomInset={contentBottomInset} modelSetup={draftModelSetup} />;
   }
 
   const canRetryHistory = Boolean(

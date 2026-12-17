@@ -80,7 +80,7 @@ export function AvatarPresetPickerSheet({
           {renderCustomPreview ? (
             renderCustomPreview(PREVIEW_SIZE)
           ) : (
-            <View className="items-center justify-center rounded-full border border-border bg-secondary p-1.5">
+            <View className="items-center justify-center p-1.5">
               <CherryIpAvatar
                 animated={open}
                 color={selectedColor}
@@ -113,8 +113,8 @@ export function AvatarPresetPickerSheet({
                 accessibilityState={{ selected: outfit.selected }}
                 className={
                   outfit.selected
-                    ? 'size-14 items-center justify-center rounded-2xl border-2 border-primary bg-secondary'
-                    : 'size-14 items-center justify-center rounded-2xl border border-transparent bg-secondary/50'
+                    ? 'size-14 items-center justify-center rounded-2xl border-2 border-primary'
+                    : 'size-14 items-center justify-center rounded-2xl border border-transparent'
                 }
                 onPress={() => onSelectOutfit(outfit.id)}
                 testID={`cherry-avatar-outfit-${outfit.id}`}

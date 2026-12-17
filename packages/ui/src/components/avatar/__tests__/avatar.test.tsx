@@ -91,6 +91,31 @@ describe('Avatar', () => {
     expect(() => render(<Avatar.Badge />)).toThrow('Avatar.Badge must be used inside <Avatar>.');
   });
 
+  test('omits face border and fallback neutral fill when bare is true', () => {
+    const defaultTree = render(
+      <Avatar accessibilityLabel="Default" size={32}>
+        <Avatar.Fallback testID="default-fallback">D</Avatar.Fallback>
+      </Avatar>,
+    );
+    expect(findFace(defaultTree).props.className).toContain('border-border');
+    expect(findViewByTestId(defaultTree, 'default-fallback').props.className).toContain(
+      'bg-secondary',
+    );
+
+    act(() => renderer?.unmount());
+    renderer = undefined;
+
+    const bareTree = render(
+      <Avatar accessibilityLabel="Bare" bare size={32}>
+        <Avatar.Fallback testID="bare-fallback">B</Avatar.Fallback>
+      </Avatar>,
+    );
+    expect(findFace(bareTree).props.className).not.toContain('border-border');
+    expect(findViewByTestId(bareTree, 'bare-fallback').props.className).not.toContain(
+      'bg-secondary',
+    );
+  });
+
   function render(element: React.ReactElement) {
     act(() => {
       renderer = create(element);

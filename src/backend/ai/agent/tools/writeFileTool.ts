@@ -80,64 +80,67 @@ const MEDIA_TYPES_BY_EXTENSION: Record<string, string> = {
   yml: 'application/yaml',
 };
 
-export const writeFileInputSchema = z.strictObject({
-  filename: z
-    .string()
-    .trim()
-    .min(1)
-    .max(4096)
-    .describe(
-      'Filename or relative workspace path, e.g. Reports/report.md. Keep the directory and use the saved filename for an existing file.',
-    ),
-  content: z
-    .string()
-    .describe('Full text, or only the suffix for append. At most 1 MiB of UTF-8 input.'),
-  mode: z
-    .enum(['create', 'overwrite', 'append'])
+const createSchema = z.strictObject({
+  filename: z.string().trim().min(1).max(4096).describe('Plain filename at the file library root.'),
+  content: z.string().describe('Full UTF-8 text, up to 1 MiB.'),
+  mode: z.enum(['create']).optional(),
+  line_ending: z
+    .enum(['lf', 'crlf'])
     .optional()
     .describe(
-      'create saves a new file. overwrite requires a workspace. append accepts an existing workspace file or this turn’s root draft. Omit to infer create or overwrite.',
+      'Only for new CSV/TSV in one call. Set for an explicit record ending, e.g. crlf for Windows. Omit to preserve.',
     ),
   exact_filename: z
     .boolean()
     .optional()
     .describe(
-      'Set true for an explicit extensionless filename. New notes otherwise default to .txt. Dotfiles and common names like Dockerfile keep their names.',
+      'Keep a literal extensionless name. Notes default to .txt except dotfiles and project names like Dockerfile.',
     ),
+});
+
+const rootSchema = createSchema.extend({
+  mode: z.enum(['create', 'append']).optional(),
+  content: z.string().describe('Full text or append suffix (1 MiB).'),
   base_file_entry_id: z
     .string()
     .refine((value) => FileEntryIdSchema.safeParse(value).success, 'Must be a managed file UUID.')
     .optional()
-    .describe(
-      'For append or overwrite, pass fileEntryId from the latest file result. Omit for create.',
-    ),
+    .describe('Latest fileEntryId. Omit for new files.'),
   base_revision: z
     .int()
     .nonnegative()
     .optional()
-    .describe('For append or overwrite, pass revision from the same result as base_file_entry_id.'),
+    .describe('Revision from the same result. Omit for new files.'),
 });
 
-const multipartSchema = writeFileInputSchema.extend({
-  mode: z
-    .enum(['create', 'overwrite', 'append', 'part', 'finish', 'status', 'discard'])
-    .optional()
-    .describe(
-      'Use create for short files, overwrite for a workspace file, append for a workspace file or this turn’s root draft. For long text call part in order, then finish once. Only finish publishes. Use status after interruptions, discard to cancel.',
-    ),
+export const writeFileInputSchema = rootSchema.extend({
+  filename: createSchema.shape.filename.describe(
+    'Relative workspace path. Keep the directory when updating a file.',
+  ),
+  mode: z.enum(['create', 'overwrite', 'append']).optional(),
+});
+
+const sectionFields = {
   part: z
     .int()
     .min(1)
     .max(513)
     .optional()
-    .describe(
-      'For part or finish only. Start at 1 and copy nextPart from each result. Keep the same path and supply your own separators. Send base fields only on finish to replace a workspace file.',
-    ),
+    .describe('Only for part or finish. Start at 1, then use nextPart. Include separators.'),
   content: z
     .string()
     .describe(
-      `Full short text or append suffix (1 MiB). For long files one section per call (${WRITE_FILE_MAX_PART_BYTES / 1024} KiB, 512 sections, 5 MiB total). Empty string for status, discard or finish without a last section.`,
+      `Full text or append suffix (1 MiB). Sections up to ${WRITE_FILE_MAX_PART_BYTES / 1024} KiB each, 512 total, 5 MiB combined. Empty for status, discard or finish without a final section.`,
     ),
+};
+const sectionModes = ['part', 'finish', 'status', 'discard'] as const;
+const multipartRootSchema = rootSchema.extend({
+  ...sectionFields,
+  mode: z.enum([...rootSchema.shape.mode.unwrap().options, ...sectionModes]).optional(),
+});
+const multipartSchema = writeFileInputSchema.extend({
+  ...sectionFields,
+  mode: z.enum([...writeFileInputSchema.shape.mode.unwrap().options, ...sectionModes]).optional(),
 });
 
 /** The slice of the managed-file port this tool needs. */
@@ -160,16 +163,28 @@ export function createWriteFileTool(
   access?: WorkspaceFileAccess,
   writePart?: FilePartHandler,
 ): RuntimeTool {
+  const segmentedWrites = Boolean(access && writePart);
+  const directSchema = access?.folderId ? writeFileInputSchema : rootSchema;
+  const stagedSchema = access?.folderId ? multipartSchema : multipartRootSchema;
+  const schema = segmentedWrites ? stagedSchema : directSchema;
+  const destination = access?.folderId
+    ? 'Use a workspace path. For overwrite or append, supply both base fields from the last read.'
+    : 'Use a plain filename at the library root. Names can repeat.' +
+      (access
+        ? ' Append only to a draft created this turn, using its saved name and both base fields.'
+        : '');
   return {
     ref: { source: 'builtin', capabilityId: WRITE_FILE_TOOL_NAME },
     providerName: WRITE_FILE_TOOL_NAME,
     displayName: 'Write file',
     description:
-      'Save UTF-8 text or code at a relative workspace path, or at the library root without a workspace. Office packages, PDF and binary files require dedicated tools. Append only the new text using the saved filename and latest version and revision. Without a workspace only this turn’s root drafts allow append. Re-read on conflict. Check operation and effect to distinguish creation, draft updates and new versions.' +
-      (writePart
-        ? ' For long files, start with mode=part and part=1 before reaching the output limit. Send complete sections in order. Use status to recover nextPart and finish once to publish.'
+      'Create a UTF-8 text or code file. Office, PDF and binary files require dedicated tools. ' +
+      destination +
+      (segmentedWrites
+        ? ' For long files, send complete sections with part, then finish once to publish. Use status to resume or discard to cancel.' +
+          (access?.folderId ? ' For a segmented overwrite supply base fields only on finish.' : '')
         : ''),
-    inputSchema: toRuntimeInputSchema(writePart ? multipartSchema : writeFileInputSchema),
+    inputSchema: toRuntimeInputSchema(access ? schema : createSchema),
     inputPreview: { textField: 'content', nameField: 'filename' },
     // The catalog overrides this from the resolved binding policy; the value
     // here is only the floor this tool declares for itself.
@@ -247,6 +262,16 @@ export function createWriteFileTool(
         );
       }
 
+      const ending = parsed.data.line_ending;
+      if (
+        ending &&
+        (segmented || operation !== 'create' || (extension !== 'csv' && extension !== 'tsv'))
+      )
+        return invalid(
+          'invalid_tool_input',
+          'Use line_ending only when creating a CSV or TSV in one call.',
+        );
+
       const mediaType = mediaTypeForFilename(filename);
       const targetFile = {
         path,
@@ -276,15 +301,34 @@ export function createWriteFileTool(
         );
       }
 
+      const data = ending
+        ? tableRecordEndings(content, ending, extension === 'tsv' ? '\t' : ',')
+        : content;
+      if (data === undefined)
+        return invalid(
+          'invalid_tool_input',
+          'Close the quoted field before converting record endings.',
+        );
+      if (
+        data.length > content.length &&
+        oversizedTextBytes(data, WRITE_FILE_MAX_CONTENT_BYTES) !== undefined
+      )
+        return invalid(
+          'file_too_large',
+          segmentedWrites
+            ? 'Converted table exceeds 1 MiB. Supply sections with the requested record endings.'
+            : 'Converted table exceeds 1 MiB. Shorten the text before retrying.',
+        );
+
       // Storage checks again after async work and before committing the entry.
       signal.throwIfAborted();
       let saved: TextWrite;
       if (access) {
-        saved = await access.write({ ...targetFile, data: content }, signal);
+        saved = await access.write({ ...targetFile, data }, signal);
       } else {
         const entry = await files.createTextEntry(
           {
-            data: content,
+            data,
             mediaType,
             name: filename,
             provenance: 'generated',
@@ -298,6 +342,34 @@ export function createWriteFileTool(
       return savedResult(saved, operation, base_file_entry_id, base_revision);
     },
   };
+}
+
+/** Only field-opening quotes protect embedded line breaks. A measurement like 12" is plain text. */
+function tableRecordEndings(
+  text: string,
+  ending: 'lf' | 'crlf',
+  delimiter: ',' | '\t',
+): string | undefined {
+  const separator = ending === 'crlf' ? '\r\n' : '\n';
+  if (!text.includes('"')) return text.replace(/\r\n?|\n/g, separator);
+  const firstField = text.startsWith('\uFEFF') ? 1 : 0;
+  let quoted = false;
+  const result = text.replace(/"+|\r\n?|\n/g, (token, offset: number) => {
+    if (token[0] !== '"') return quoted ? token : separator;
+    // Pairs represent an escaped quote or an empty quoted field.
+    if (token.length % 2 === 0) return token;
+    const previous = text[offset - 1];
+    if (
+      quoted ||
+      offset === firstField ||
+      previous === delimiter ||
+      previous === '\r' ||
+      previous === '\n'
+    )
+      quoted = !quoted;
+    return token;
+  });
+  return quoted ? undefined : result;
 }
 
 function savedResult(

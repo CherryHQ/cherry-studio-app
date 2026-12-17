@@ -81,8 +81,10 @@ buttons in equally wide columns.
 renderer. The latter recycles its rows. `Catalog.Library` groups the user’s existing items in a short
 row of `Catalog.LibraryItem` actions. Use `Catalog.Entry` and `Catalog.Mark` for title, detail,
 icon, emoji or initial. Supply translated text, domain keys, pagination and navigation from the host.
-`ShortcutGrid.Tile` keeps its press target directly under the drag gesture. The host supplies the
-gesture, drag state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
+`ShortcutGrid` measures its host width (accounting for `trailingClearance`, `fontScale`, and
+`maxColumns`) to resolve 2 or 3 columns, and `ShortcutGrid.Tile` keeps its press target directly
+under the drag gesture with title over a bare bottom-left icon. The host supplies the gesture, drag
+state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
 
 Use `ContentStack` for vertical groups and `Inline` for horizontal rows. Each renders one native
 view. Both leave the gap unset unless requested. `Inline` centers its children on the cross axis
@@ -1334,13 +1336,15 @@ const dock = useComposerDockLayout();
 ```
 
 For a screen that supports manual large-editor presentation, wrap its content and header in
-`Composer.Expansion` and use `Composer.Dock layoutMode="expandable"`. Its flow placeholder reserves
+`Composer.Expansion` (supplying `topInset` when a persistent top header stays visible) and use
+`Composer.Dock layoutMode="expandable"`. Its flow placeholder reserves
 only compact input space; expansion stays in the same native subtree above the transcript.
 Chat uses `layoutMode="expandable-overlay"` instead: there is no flow placeholder, and
 `useComposerExpansion().meta.contentInset` publishes the dock's measured height for the keyboard
 list's `contentInsetEndAdjustment`. Keyboard motion and editor growth then share one inset owner
 without resizing the list viewport or rerendering the screen for every height sample. The inset
-stays fixed through manual expansion and clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
+and `dockLift` stay fixed through manual expansion so background content does not shift, and the
+inset clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
 a short fade below the compact input. The dock omits that floor on native glass and
 hides it during expansion. Omit `surface` when the host already supplies the backdrop.
 `useComposerExpansion()` exposes separate state/actions/meta for the header and feature controls,
@@ -1348,8 +1352,10 @@ returning `null` outside that screen-local boundary. The dock follows live keybo
 or only while an optional `keyboardTracking` shared value is true. The dock reads it on the UI
 thread, so focus can lift the dock on the keyboard's first frame instead of after a React commit.
 Pass the translated `collapseLabel` for its backdrop.
-The expanded dock removes its horizontal gutter and fills through the bottom safe area, keeping
-the footer and controls inside one opaque surface with only the top corners rounded.
+The expanded dock adopts its final full-width opaque layout in one commit below `topInset + 12` and
+animates smoothly with GPU `translateY` and `opacity` (`easing.sheet`, 250ms), keeping the footer
+and controls anchored inside one opaque surface with only the top corners rounded and avoiding
+per-frame layout reflow.
 `Composer.Editor` owns the shared compact-to-editing frame, keeping primary actions in one resting
 row and moving the caller-composed toolbar below the full-width field during editing. Its `active`
 state is caller-owned; an optional action-sized `compactAccessory` previews an attachment without
@@ -1514,7 +1520,8 @@ through release or cancellation. Keep the keyed source mounted during a pending 
 `NavigationDock.Bottom` and `.Rail` measure visible, root-level destinations. Render one keyed item
 per destination, including a detached source until release. `.Wide` holds a permanent column with
 `.Action` slots. Supply localized labels, the order, allowed actions and a controlled selection.
-`.Badge`, `.Drag` and `.Menu` render shortcuts, a finger-following label and anchored actions.
+`.Badge`, `.Drag` and `.Menu` render a bare tinted 24pt shortcut glyph (without a tile fill), a
+finger-following label and anchored actions.
 `useDockDragGesture` handles arming, movement thresholds and cancellation. Keep the live coordinates
 in shared values. Check `sameDockDragMetrics` before publishing changes to the drop target.
 The caller persists confirmed changes.

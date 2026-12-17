@@ -203,6 +203,8 @@ export function DrawerBranchScrollView<T>({
     [offset, register, refresh, setDisclosureAnimating],
   );
 
+  const listHeaderComponent = useMemo(() => <>{children}</>, [children]);
+
   return (
     <BranchViewportContext value={viewport}>
       {list ? (
@@ -211,7 +213,7 @@ export function DrawerBranchScrollView<T>({
           {...list}
           refScrollView={scrollRef}
           estimatedItemSize={44}
-          ListHeaderComponent={<>{children}</>}
+          ListHeaderComponent={listHeaderComponent}
           maintainVisibleContentPosition={false}
           onContentSizeChange={refresh}
           onScroll={handleListScroll}

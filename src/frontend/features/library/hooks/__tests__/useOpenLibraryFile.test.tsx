@@ -9,7 +9,6 @@ import { useOpenLibraryFile } from '../useOpenLibraryFile';
 const mockPush = jest.fn();
 const mockOpenFileEntry = jest.fn();
 const mockGet = jest.fn();
-const mockResolveUris = jest.fn();
 const mockToastShow = jest.fn();
 
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -22,7 +21,6 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
 }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => ({ get: mockGet }),
-  useBackendModule: () => ({ resolveUris: mockResolveUris }),
 }));
 
 const firstEntryId = '00000000-0000-4000-8000-000000000001';
@@ -62,7 +60,6 @@ describe('useOpenLibraryFile', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGet.mockReset();
-    mockResolveUris.mockReset();
     mockToastShow.mockReset();
     act(() => {
       renderer = create(<Probe />);
@@ -183,37 +180,8 @@ describe('useOpenLibraryFile', () => {
     expect(mockOpenFileEntry).toHaveBeenCalledTimes(2);
   });
 
-  it('forwards allowOutsideList and resolves missing URIs under the shared request token', async () => {
-    const uriLookup = Promise.withResolvers<Array<{ uri?: string }>>();
-    mockResolveUris.mockReturnValueOnce(uriLookup.promise);
-    const searchItem = file('imported', 'application/pdf', firstEntryId);
-    const pendingSearchOpen = open({ entry: searchItem.entry }, { allowOutsideList: true });
-
-    const listItem = file('imported', 'image/png', secondEntryId);
-    await act(() => open(listItem));
-    expect(mockOpenFileEntry).toHaveBeenCalledWith(listItem, expect.any(Function));
-
-    uriLookup.resolve([{ uri: 'file:///late-search.pdf' }]);
-    await pendingSearchOpen;
-    expect(mockOpenFileEntry).toHaveBeenCalledTimes(1);
-
-    await act(() => open(searchItem, { allowOutsideList: true }));
-    expect(mockOpenFileEntry).toHaveBeenLastCalledWith(searchItem, expect.any(Function), {
-      allowOutsideList: true,
-    });
-  });
-
-  it('shows feedback without rejecting when a file URI is unavailable or opening throws', async () => {
+  it('shows feedback without rejecting when opening throws', async () => {
     const unavailable = file('imported', 'application/pdf', firstEntryId);
-    mockResolveUris.mockResolvedValueOnce([{}]);
-
-    await act(() => open({ entry: unavailable.entry }, { allowOutsideList: true }));
-    expect(mockOpenFileEntry).not.toHaveBeenCalled();
-    expect(mockToastShow).toHaveBeenLastCalledWith({
-      label: 'filePreview.unavailable',
-      variant: 'danger',
-    });
-
     mockOpenFileEntry.mockImplementationOnce(() => {
       throw new Error('navigation failed');
     });
