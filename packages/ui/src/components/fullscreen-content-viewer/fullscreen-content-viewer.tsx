@@ -40,12 +40,14 @@ import { usePortalBackgroundIsolation } from '../portal/portal-accessibility';
 import { SurfaceStatusBar } from '../surface-status-bar';
 import { Glyph } from '../typography/glyph';
 import {
+  FullscreenContentFrame,
+  type FullscreenContentFrameProps,
   FullscreenContentTrigger,
   type FullscreenContentTriggerProps,
 } from './fullscreen-content-trigger';
 import { useFullscreenZoom } from './use-fullscreen-zoom';
 
-export type { FullscreenContentTriggerProps };
+export type { FullscreenContentFrameProps, FullscreenContentTriggerProps };
 
 export type FullscreenContentViewerLabels = {
   close: string;
@@ -498,6 +500,7 @@ const styles = StyleSheet.create({
 });
 
 export const FullscreenContentViewer = Object.assign(Viewer, {
+  Frame: FullscreenContentFrame,
   Media,
   Table,
   Trigger: FullscreenContentTrigger,

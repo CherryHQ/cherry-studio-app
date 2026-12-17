@@ -1,5 +1,6 @@
 export {
   FullscreenContentViewer,
+  type FullscreenContentFrameProps,
   type FullscreenContentMediaProps,
   type FullscreenContentTableProps,
   type FullscreenContentTriggerProps,

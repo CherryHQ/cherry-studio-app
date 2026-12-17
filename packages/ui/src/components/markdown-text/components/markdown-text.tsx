@@ -23,7 +23,10 @@ import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMarkdownBlocks } from '../../../markdown/split-markdown-blocks';
 import { createStreamingProseSplitter } from '../../../markdown/split-streaming-prose';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
-import { FullscreenContentTrigger } from '../../fullscreen-content-viewer/fullscreen-content-trigger';
+import {
+  FullscreenContentFrame,
+  FullscreenContentTrigger,
+} from '../../fullscreen-content-viewer/fullscreen-content-trigger';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
 
 const StreamingMarkdown = memo(StreamdownText);
@@ -536,19 +539,22 @@ function ThemedMarkdownContent({
         const isTail = index === parts.length - 1;
         if (part.kind === 'markdown') return renderMarkdown(part.markdown, part.key, isTail);
         if (part.kind === 'table') {
+          const tableNode = renderMarkdown(part.markdown, part.key, isTail);
+          if (!onExpandTable) return <Fragment key={part.key}>{tableNode}</Fragment>;
           return (
-            <View key={part.key} className="gap-1">
-              {onExpandTable ? (
-                <View className="flex-row justify-end">
-                  <FullscreenContentTrigger
-                    accessibilityLabel={accessibilityLabels?.table?.expand ?? 'Fullscreen'}
-                    onPress={() => onExpandTable({ markdown: part.markdown, tableKey: part.key })}
-                    testID="markdown-table-expand"
-                  />
-                </View>
-              ) : null}
-              {renderMarkdown(part.markdown, part.key, isTail)}
-            </View>
+            <FullscreenContentFrame
+              key={part.key}
+              inset="tight"
+              trigger={
+                <FullscreenContentTrigger
+                  accessibilityLabel={accessibilityLabels?.table?.expand ?? 'Fullscreen'}
+                  onPress={() => onExpandTable({ markdown: part.markdown, tableKey: part.key })}
+                  testID="markdown-table-expand"
+                />
+              }
+            >
+              {tableNode}
+            </FullscreenContentFrame>
           );
         }
         const renderBlock = blockRenderers?.[part.language];

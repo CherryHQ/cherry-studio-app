@@ -20,6 +20,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Button: 'Button',
   BarChart: 'BarChart',
   FullscreenContentViewer: Object.assign('FullscreenContentViewer', {
+    Frame: 'FullscreenContentFrame',
     Media: 'FullscreenContentMedia',
     Table: 'FullscreenContentTable',
     Trigger: 'FullscreenContentTrigger',
@@ -1077,6 +1078,7 @@ test('opens ChartFullscreenModal when tapping the expand trigger on BarChart or 
   expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
 
   const trigger = root.findByProps({ testID: 'generative-chart-expand' });
+  expect(trigger.props.surface).toBe('inline');
   act(() => trigger.props.onPress());
 
   const modal = root.findByType('ChartFullscreenModal' as never);

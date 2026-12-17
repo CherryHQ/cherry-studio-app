@@ -22,6 +22,11 @@ jest.mock('react-native-streamdown', () => {
   return { StreamdownText: jest.fn((props: object) => createElement('StreamdownText', props)) };
 });
 
+jest.mock('@cherrystudio/app-icons/icons/maximize', () => {
+  const { createElement } = jest.requireActual('react');
+  return (props: object) => createElement('MaximizeIcon', props);
+});
+
 let mockTheme = 'light';
 
 jest.mock('uniwind', () => ({
@@ -38,7 +43,7 @@ jest.mock('uniwind', () => ({
         'font-semibold': { fontWeight: 600 },
         'font-medium': { fontWeight: 500 },
       }) as Record<string, object>
-    )[name],
+    )[name] ?? {},
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
@@ -628,7 +633,7 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
-  test('renders a fullscreen expand trigger above settled GFM tables when onExpandTable is provided', () => {
+  test('floats a pure 4-corner fullscreen icon trigger on settled GFM tables when onExpandTable is provided', () => {
     const onExpandTable = jest.fn();
     const tableMarkdown = '| Metric | Value |\n| --- | ---: |\n| Latency | 42ms |';
     const renderer = render(
@@ -643,6 +648,8 @@ describe('MarkdownText', () => {
 
     const trigger = renderer.root.findByProps({ testID: 'markdown-table-expand' });
     expect(trigger.props.accessibilityLabel).toBe('Expand table');
+    expect(trigger.findByType('MaximizeIcon' as never)).toBeDefined();
+    expect(trigger.findAllByType('Text' as never)).toHaveLength(0);
     act(() => trigger.props.onPress());
     expect(onExpandTable).toHaveBeenCalledWith({
       markdown: tableMarkdown,

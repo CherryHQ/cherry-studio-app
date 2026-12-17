@@ -607,6 +607,7 @@ export type {
 export { NavigationFrame } from './navigation-dock/frame';
 export { FullscreenContentViewer } from './fullscreen-content-viewer';
 export type {
+  FullscreenContentFrameProps,
   FullscreenContentMediaProps,
   FullscreenContentTableProps,
   FullscreenContentTriggerProps,

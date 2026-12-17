@@ -1,6 +1,7 @@
 import {
   Button,
   ContentState,
+  FullscreenContentViewer,
   type MenuItem,
   useToast,
   DocumentReader,
@@ -83,13 +84,6 @@ export function FileTextViewer({
       },
     });
     if (isHtml && !content.isTruncated) {
-      if (showHtml) {
-        items.push({
-          id: 'html-fullscreen',
-          label: t('chat.fullscreen.expandHtml'),
-          onPress: () => setIsHtmlFullscreen(true),
-        });
-      }
       items.push({
         id: 'html-source',
         label: t(showHtml ? 'fileViewer.showSource' : 'fileViewer.showPage'),
@@ -137,7 +131,18 @@ export function FileTextViewer({
                 gutter="none"
                 safeArea={addToChat.returnsToSourceChat ? undefined : 'bottom'}
               >
-                <FileHtmlBody html={content.text} onFailure={() => setHasHtmlFailed(true)} />
+                <FullscreenContentViewer.Frame
+                  fill
+                  trigger={
+                    <FullscreenContentViewer.Trigger
+                      accessibilityLabel={t('chat.fullscreen.expandHtml')}
+                      onPress={() => setIsHtmlFullscreen(true)}
+                      testID="file-html-expand"
+                    />
+                  }
+                >
+                  <FileHtmlBody html={content.text} onFailure={() => setHasHtmlFailed(true)} />
+                </FullscreenContentViewer.Frame>
               </PageContainer>
             ) : kind === 'markdown' && !content.isTruncated ? (
               <DocumentReader hasFooter={addToChat.returnsToSourceChat} variant="formatted">

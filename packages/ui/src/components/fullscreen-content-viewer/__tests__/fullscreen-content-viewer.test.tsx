@@ -76,7 +76,10 @@ jest.mock('../../image', () => ({ Image: 'Image' }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/download', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/file-spreadsheet', () => () => null);
-jest.mock('@cherrystudio/app-icons/icons/maximize-2', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/maximize', () => {
+  const React = require('react');
+  return (props: object) => React.createElement('MaximizeIcon', props);
+});
 jest.mock('@cherrystudio/app-icons/icons/minimize-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/rotate-cw', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
@@ -214,19 +217,29 @@ describe('FullscreenContentViewer', () => {
     ).toHaveLength(0);
   });
 
-  test('Trigger invokes onPress with accessible button semantics', () => {
+  test('Trigger renders only the 4-corner MaximizeIcon with accessible button semantics inside Frame', () => {
     const onPress = jest.fn();
     act(() => {
       renderer = create(
-        <FullscreenContentViewer.Trigger
-          accessibilityLabel="View fullscreen"
-          onPress={onPress}
-          testID="expand-trigger"
-        />,
+        <FullscreenContentViewer.Frame
+          fill
+          inset="tight"
+          trigger={
+            <FullscreenContentViewer.Trigger
+              accessibilityLabel="View fullscreen"
+              onPress={onPress}
+              testID="expand-trigger"
+            />
+          }
+        >
+          <Text>Table body</Text>
+        </FullscreenContentViewer.Frame>,
       );
     });
     const trigger = renderer!.root.findByProps({ testID: 'expand-trigger' });
     expect(trigger.props.accessibilityLabel).toBe('View fullscreen');
+    expect(trigger.findByType('MaximizeIcon' as never)).toBeDefined();
+    expect(trigger.findAllByType(Text)).toHaveLength(0);
     act(() => trigger.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
   });

@@ -113,7 +113,9 @@ scrolling:
 ### CherryUI `FullscreenContentViewer` Primitive (`packages/ui/src/components/fullscreen-content-viewer/`)
 
 A reusable, theme-tokenized, i18n-free fullscreen stage primitive exported from
-`@cherrystudio/ui/components` with a companion compound `FullscreenContentViewer.Trigger` button:
+`@cherrystudio/ui/components` with companion compound `FullscreenContentViewer.Trigger` (pure
+four-corner `MaximizeIcon` from `@cherrystudio/app-icons/icons/maximize`, zero visible text label)
+and `FullscreenContentViewer.Frame` (top-right corner overlay without any extra header bar):
 
 - **Presentation**: Fullscreen CherryUI `<Portal>` overlay (`accessibilityViewIsModal`,
   `usePortalBackgroundIsolation(open)`, `useNavigationOverlay(open, onClose, open)`, Android
@@ -152,27 +154,32 @@ A reusable, theme-tokenized, i18n-free fullscreen stage primitive exported from
    - `splitMarkdownBlocks` optionally splits settled top-level GFM tables (`table_open`..`table_close`
      at `level === 0`) without disturbing streaming tail tables.
    - `MarkdownText` keeps native `EnrichedMarkdownText` table rendering (preserving horizontal
-     scroll and native cell/row copy) and attaches a quiet monochrome
-     `FullscreenContentViewer.Trigger` above settled tables when `onExpandTable` is supplied.
+     scroll and native cell/row copy) and floats only the quiet 4-corner
+     `FullscreenContentViewer.Trigger` (`MaximizeIcon`, zero text label) inside the top-right corner
+     via `FullscreenContentViewer.Frame` (zero extra header bar) when `onExpandTable` is supplied.
    - Product adapter (`src/frontend/components/FullscreenContent/TableFullscreenModal.tsx`) renders
      an unclipped tokenized `FullscreenContentViewer.Table` inside `FullscreenContentViewer` with
      Copy as Markdown, Copy as CSV, Save image, and Share.
 2. **`GenerativeUI` Charts (`BarChart` / `LineChart`)**:
-   - `src/frontend/features/chat/components/GenerativeUI/library.tsx` renders
-     `FullscreenContentViewer.Trigger` beside the chart title (using `TactilePressable` rather than
-     `Button` so card submit-button semantics stay isolated).
+   - `src/frontend/features/chat/components/GenerativeUI/library.tsx` aligns the pure 4-corner
+     `FullscreenContentViewer.Trigger` (`surface="inline"`, `TactilePressable` rather than `Button`
+     so card submit-button semantics stay isolated) on the trailing edge of the chart's existing
+     title line with right-side clearance (`ContentStack size="remaining"`), adding zero extra
+     header strip and keeping clear of `BarChart` Y-axis ticks.
    - Opens `ChartFullscreenModal` with expanded `BarChart` / `LineChart` stage, pinch-zoom, 2D pan,
      landscape toggle, Copy as Markdown (2-column data table), Copy as CSV, Save image, and Share.
 3. **Interactive HTML Viewer (Zero Inline Chat WebView Sandbox)**:
    - `HtmlCodeFullscreenBlock` (`src/frontend/components/FullscreenContent/HtmlFullscreenModal.tsx`)
      keeps settled ```` ```html ```` fences in chat rendered as the standard native code block
      `fallback` inline — **never** mounting an inline `WebView` sandbox in chat bubbles (preserving
-     `GenerativeUI` as the sole inline interactive card surface) — with a quiet monochrome
-     `FullscreenContentViewer.Trigger` above the code block that mounts `HtmlFullscreenModal` only
-     on explicit user tap.
+     `GenerativeUI` as the sole inline interactive card surface) — and floats only the single
+     4-corner `FullscreenContentViewer.Trigger` in the top-right corner via
+     `FullscreenContentViewer.Frame` (zero extra header bar), mounting `HtmlFullscreenModal` only on
+     explicit tap.
    - `FileTextViewer.tsx` (`FileHtmlBody`) shares `SandboxedHtmlSurface` (`htmlNavigationAction`
-     sandbox policy) and exposes a fullscreen toggle action when viewing HTML files, opening the
-     same `HtmlFullscreenModal` with landscape viewing, Copy HTML, Save image, and Share (`.html`).
+     sandbox policy) and floats the same 4-corner `FullscreenContentViewer.Trigger` in the top-right
+     corner via `FullscreenContentViewer.Frame fill` (no extra text menu button), opening
+     `HtmlFullscreenModal` with landscape viewing, Copy HTML, Save image, and Share (`.html`).
 
 ## 5. Tool Image Thumbnail Strip Spec
 

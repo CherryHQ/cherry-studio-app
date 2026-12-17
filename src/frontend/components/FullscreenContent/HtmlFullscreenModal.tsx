@@ -1,5 +1,4 @@
 import { FullscreenContentViewer } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactElement, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -62,18 +61,21 @@ export function HtmlCodeFullscreenBlock({
   if (!HTML_MARKUP_RE.test(source.trim())) return fallback;
 
   return (
-    <ContentStack gap="tight">
-      <Inline align="center" justify="end">
-        <FullscreenContentViewer.Trigger
-          accessibilityLabel={t('chat.fullscreen.expandHtml')}
-          onPress={() => setIsFullscreen(true)}
-          testID="html-block-expand"
-        />
-      </Inline>
-      {fallback}
+    <>
+      <FullscreenContentViewer.Frame
+        trigger={
+          <FullscreenContentViewer.Trigger
+            accessibilityLabel={t('chat.fullscreen.expandHtml')}
+            onPress={() => setIsFullscreen(true)}
+            testID="html-block-expand"
+          />
+        }
+      >
+        {fallback}
+      </FullscreenContentViewer.Frame>
       {isFullscreen ? (
         <HtmlFullscreenModal html={source} onClose={() => setIsFullscreen(false)} open />
       ) : null}
-    </ContentStack>
+    </>
   );
 }

@@ -68,10 +68,13 @@ function chart(name: 'LineChart' | 'BarChart') {
       return (
         <ContentStack gap="compact">
           <Inline align="center" gap="compact" justify="between">
-            <Typography.Body emphasis="medium">{title}</Typography.Body>
+            <ContentStack size="remaining">
+              <Typography.Body emphasis="medium">{title}</Typography.Body>
+            </ContentStack>
             <FullscreenContentViewer.Trigger
               accessibilityLabel={t('chat.fullscreen.expandChart')}
               onPress={() => setIsFullscreen(true)}
+              surface="inline"
               testID="generative-chart-expand"
             />
           </Inline>
