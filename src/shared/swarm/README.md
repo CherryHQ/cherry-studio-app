@@ -25,3 +25,5 @@ Import only from `@/shared/swarm` (`src/shared/swarm/index.ts`):
 - `SWARM_TEMPLATES`, `getSwarmTemplate`, `buildSwarmLaunchDraft`, `buildSwarmCoordinatorPrompt`
 - `selectSwarmCapsule`, `selectSwarmOverview`, `selectSwarmRoster`, `selectSwarmBoard`,
   `selectPendingDecisionQueue`
+- `DEFAULT_REPLAY_BUCKET_COUNT`, `buildSwarmReplayTimeline`, `reconstructSwarmSnapshotAt`,
+  `selectSwarmAuditReport`

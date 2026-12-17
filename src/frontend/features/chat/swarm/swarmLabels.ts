@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import type {
   SwarmContextMode,
   SwarmDecisionKind,
+  SwarmDecisionStatus,
   SwarmMemberRole,
   SwarmMemberStatus,
   SwarmTemplateId,
@@ -51,6 +52,20 @@ export function getSwarmDecisionKindLabel(kind: SwarmDecisionKind, t: TFunction)
   return kind === 'question'
     ? t('chat.swarm.decision.kind.question')
     : t('chat.swarm.decision.kind.approval');
+}
+
+export function getSwarmDecisionStatusLabel(
+  status: SwarmDecisionStatus,
+  t: TFunction,
+): { readonly label: string; readonly tone: 'warning' | 'positive' | 'neutral' } {
+  switch (status) {
+    case 'pending':
+      return { label: t('chat.swarm.decision.status.pending'), tone: 'warning' };
+    case 'resolved':
+      return { label: t('chat.swarm.decision.status.resolved'), tone: 'positive' };
+    case 'cancelled':
+      return { label: t('chat.swarm.decision.status.cancelled'), tone: 'neutral' };
+  }
 }
 
 export function getSwarmTemplateCopy(templateId: SwarmTemplateId, t: TFunction) {

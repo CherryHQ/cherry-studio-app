@@ -20,6 +20,32 @@ export type SwarmAvatarConfig = {
   readonly uri?: string | null;
 };
 
+export type SwarmAvatarPlacement = 'stage' | 'board' | 'audit' | 'capsule' | 'dock' | 'launch';
+
+export type SwarmAvatarRenderMode = {
+  readonly animated: boolean;
+  readonly cherryState: CherryIpState;
+};
+
+/**
+ * Hybrid `CherryIpAvatar` Performance Policy:
+ * At most ONE active spotlight member on the Stage renders with `animated: true`;
+ * every non-spotlight Stage tile, Board row, Audit ledger row, Capsule stack, Dock banner,
+ * and Launch preview uses `animated: false` while retaining live semantic `CherryIpState` expressions.
+ */
+export function resolveSwarmAvatarRenderMode(options: {
+  readonly placement: SwarmAvatarPlacement;
+  readonly isSpotlight?: boolean;
+  readonly status?: SwarmMemberStatus;
+}): SwarmAvatarRenderMode {
+  const cherryState = memberStatusToCherryState(options.status);
+  const animated =
+    options.placement === 'stage' &&
+    Boolean(options.isSpotlight) &&
+    (options.status === 'working' || options.status === 'blocked');
+  return { animated, cherryState };
+}
+
 function hashWorkerName(input: string): number {
   let hash = 2166136261;
   for (let index = 0; index < input.length; index += 1) {

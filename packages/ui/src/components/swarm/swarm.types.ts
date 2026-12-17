@@ -37,13 +37,7 @@ export type SwarmDecisionBannerProps = {
   readonly testID?: string;
 };
 
-export type SwarmOverviewStat = {
-  readonly key: string;
-  readonly label: string;
-  readonly value: string;
-};
-
-export type SwarmOverviewDecisionItem = {
+export type SwarmStageDecisionItem = {
   readonly id: string;
   readonly memberLabel: string;
   readonly title: string;
@@ -52,42 +46,19 @@ export type SwarmOverviewDecisionItem = {
   readonly onPress?: () => void;
 };
 
-export type SwarmOverviewArtifactItem = {
-  readonly id: string;
-  readonly label: string;
-  readonly producerLabel: string;
-  readonly summary?: string;
-};
-
-export type SwarmOverviewPanelProps = {
-  readonly goalLabel: string;
-  readonly goal: string;
-  readonly status: SwarmVisualStatus;
-  readonly statusLabel: string;
-  readonly progressRatio: number;
-  readonly stats: readonly SwarmOverviewStat[];
-  readonly summaryLabel?: string;
-  readonly summary?: string;
-  readonly decisionsLabel?: string;
-  readonly decisions?: readonly SwarmOverviewDecisionItem[];
-  readonly artifactsLabel?: string;
-  readonly artifacts?: readonly SwarmOverviewArtifactItem[];
-  readonly testID?: string;
-};
-
-export type SwarmRosterRowProps = {
-  readonly divided?: boolean;
+export type SwarmStageMemberItem = {
   readonly name: string;
   readonly roleLabel: string;
-  readonly status: SwarmMemberVisualStatus;
-  readonly statusLabel: string;
   readonly contextLabel: string;
   readonly modelLabel?: string;
-  readonly brief: string;
-  readonly statusNote?: string;
-  readonly unreadLabel?: string;
+  readonly status: SwarmMemberVisualStatus;
+  readonly statusLabel: string;
+  readonly progressRatio: number;
+  readonly isSpotlight: boolean;
+  readonly isSender: boolean;
+  readonly isRecipient: boolean;
+  readonly latestText?: string;
   readonly pendingLabel?: string;
-  readonly renderAvatar: (size: number) => ReactNode;
   readonly stopAction?: {
     readonly label: string;
     readonly disabled?: boolean;
@@ -95,6 +66,52 @@ export type SwarmRosterRowProps = {
     readonly onPress: () => void;
     readonly testID?: string;
   };
+};
+
+export type SwarmStageDelivery = {
+  readonly fromLabel: string;
+  readonly toLabel: string;
+  readonly summary: string;
+  readonly seqLabel: string;
+};
+
+export type SwarmStagePlaybackProps = {
+  readonly mode: 'live' | 'replay';
+  readonly atSeq: number;
+  readonly maxSeq: number;
+  readonly isPlaying: boolean;
+  readonly playbackRate: 1 | 2;
+  readonly densityBuckets: readonly number[];
+  readonly milestoneLabel?: string;
+  readonly onTogglePlay: () => void;
+  readonly onCycleRate: () => void;
+  readonly onJumpToLive: () => void;
+  readonly onSeekRatio: (ratio: number) => void;
+};
+
+export type SwarmStageViewLabels = {
+  readonly deliveryEmpty: string;
+  readonly jumpToLive: string;
+  readonly live: string;
+  readonly pause: string;
+  readonly play: string;
+  readonly replay: string;
+  readonly scrubberLabel: string;
+  readonly waitingForYou: string;
+};
+
+export type SwarmStageViewProps = {
+  readonly delivery?: SwarmStageDelivery;
+  readonly members: readonly SwarmStageMemberItem[];
+  readonly pendingDecisions: readonly SwarmStageDecisionItem[];
+  readonly playback: SwarmStagePlaybackProps;
+  readonly selectedMemberName?: string;
+  readonly onSelectMember: (memberName: string) => void;
+  readonly renderAvatar: (
+    memberName: string,
+    options: { readonly isSpotlight: boolean; readonly size: number },
+  ) => ReactNode;
+  readonly labels: SwarmStageViewLabels;
   readonly testID?: string;
 };
 
@@ -115,15 +132,102 @@ export type SwarmBoardArtifactChip = {
   readonly label: string;
 };
 
-export type SwarmBoardPostProps = {
-  readonly divided?: boolean;
+export type SwarmBoardFilterOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+  readonly testID?: string;
+};
+
+export type SwarmBoardMentionTarget = {
+  readonly name: string;
+  readonly onPress: () => void;
+};
+
+export type SwarmBoardMetaLine = {
+  readonly id: string;
+  readonly text: string;
+};
+
+export type SwarmBoardPostItem = {
+  readonly seq: number;
   readonly seqLabel: string;
   readonly authorLabel: string;
   readonly timestampLabel: string;
   readonly segments: readonly SwarmBoardSegment[];
   readonly markers: readonly SwarmBoardMarkerBadge[];
   readonly artifacts?: readonly SwarmBoardArtifactChip[];
+  readonly metaLines?: readonly SwarmBoardMetaLine[];
+  readonly isExpanded: boolean;
+  readonly onToggleExpand: () => void;
   readonly renderAvatar: (size: number) => ReactNode;
+  readonly testID?: string;
+};
+
+export type SwarmBoardViewProps = {
+  readonly filters: readonly SwarmBoardFilterOption[];
+  readonly mentionTargets?: readonly SwarmBoardMentionTarget[];
+  readonly pendingDecisions?: readonly SwarmStageDecisionItem[];
+  readonly posts: readonly SwarmBoardPostItem[];
+  readonly detailsLabel: string;
+  readonly emptyLabel: string;
+  readonly steerLabel?: string;
+  readonly waitingLabel?: string;
+  readonly testID?: string;
+};
+
+export type SwarmAuditStat = {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+};
+
+export type SwarmAuditMemberItem = {
+  readonly name: string;
+  readonly roleLabel: string;
+  readonly status: SwarmMemberVisualStatus;
+  readonly statusLabel: string;
+  readonly statsText: string;
+  readonly renderAvatar: (size: number) => ReactNode;
+};
+
+export type SwarmAuditDecisionItem = {
+  readonly id: string;
+  readonly memberLabel: string;
+  readonly kindLabel: string;
+  readonly statusLabel: string;
+  readonly statusTone: 'warning' | 'positive' | 'neutral';
+  readonly title: string;
+  readonly actionLabel?: string;
+  readonly onPress?: () => void;
+};
+
+export type SwarmAuditDeliverableItem = {
+  readonly id: string;
+  readonly seqLabel: string;
+  readonly authorLabel: string;
+  readonly title: string;
+  readonly detail: string;
+};
+
+export type SwarmAuditViewProps = {
+  readonly goalLabel: string;
+  readonly goal: string;
+  readonly status: SwarmVisualStatus;
+  readonly statusLabel: string;
+  readonly progressRatio: number;
+  readonly stats: readonly SwarmAuditStat[];
+  readonly summaryLabel?: string;
+  readonly summary?: string;
+  readonly membersLabel: string;
+  readonly memberSummaries: readonly SwarmAuditMemberItem[];
+  readonly decisionsLabel: string;
+  readonly decisionsEmptyLabel: string;
+  readonly decisions: readonly SwarmAuditDecisionItem[];
+  readonly deliverablesLabel: string;
+  readonly deliverablesEmptyLabel: string;
+  readonly deliverables: readonly SwarmAuditDeliverableItem[];
   readonly testID?: string;
 };
 

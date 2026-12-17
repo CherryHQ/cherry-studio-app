@@ -4,7 +4,7 @@ import type { SwarmRun } from '@/shared/swarm';
 
 import type { SwarmCoordinatorIdentity } from './swarmAvatarPreset';
 
-export type SwarmWorkbenchTab = 'overview' | 'roster' | 'board';
+export type SwarmWorkbenchTab = 'stage' | 'board' | 'audit';
 
 export type SwarmContextValue = {
   readonly swarms: readonly SwarmRun[];

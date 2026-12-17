@@ -33,7 +33,7 @@ export function SwarmProvider({
 
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [selectedSwarmId, setSelectedSwarmId] = useState<string>();
-  const [workbenchTab, setWorkbenchTab] = useState<SwarmWorkbenchTab>('overview');
+  const [workbenchTab, setWorkbenchTab] = useState<SwarmWorkbenchTab>('stage');
 
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [launcherNonce, setLauncherNonce] = useState(0);

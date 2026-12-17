@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { selectSwarmCapsule } from '@/shared/swarm';
 
-import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
+import { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmAvatarPreset';
 import { useSwarm } from './SwarmContext';
 import { getSwarmStatusLabel } from './swarmLabels';
 
@@ -30,13 +30,17 @@ export const SwarmCapsuleCard = memo(function SwarmCapsuleCard() {
     if (!primarySwarm) return [];
     return primarySwarm.members.map((member) => {
       const avatarConfig = resolveSwarmAvatarConfig(member.name, coordinator, member.status);
+      const renderMode = resolveSwarmAvatarRenderMode({
+        placement: 'capsule',
+        status: member.status,
+      });
       return {
         key: member.name,
         render: (size) => (
           <AgentAvatar
-            animated={false}
+            animated={renderMode.animated}
             avatar={avatarConfig.avatar}
-            cherryState={avatarConfig.cherryState}
+            cherryState={renderMode.cherryState}
             name={avatarConfig.name}
             size={size}
             uri={avatarConfig.uri}
@@ -90,7 +94,7 @@ export const SwarmCapsuleCard = memo(function SwarmCapsuleCard() {
       attentionText={attentionText}
       avatars={avatars}
       countText={countText}
-      onPress={() => openWorkbench({ swarmId: capsule.swarmId, tab: 'overview' })}
+      onPress={() => openWorkbench({ swarmId: capsule.swarmId, tab: 'stage' })}
       progressRatio={capsule.progressRatio}
       status={visualStatus}
       testID="chat-swarm-capsule"

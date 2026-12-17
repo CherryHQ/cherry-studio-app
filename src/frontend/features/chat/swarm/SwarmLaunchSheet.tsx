@@ -19,7 +19,7 @@ import {
   type SwarmTemplateId,
 } from '@/shared/swarm';
 
-import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
+import { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmAvatarPreset';
 import {
   getSwarmContextModeLabel,
   getSwarmRoleKeyLabel,
@@ -84,6 +84,7 @@ export function SwarmLaunchSheet({
     () =>
       draft.workers.map((worker) => {
         const avatarConfig = resolveSwarmAvatarConfig(worker.name, {});
+        const renderMode = resolveSwarmAvatarRenderMode({ placement: 'launch' });
         return {
           name: worker.name,
           roleLabel: getSwarmRoleKeyLabel(worker.roleLabelKey, t),
@@ -91,9 +92,9 @@ export function SwarmLaunchSheet({
           sliceTarget: worker.sliceTarget,
           renderAvatar: (size: number) => (
             <AgentAvatar
-              animated={false}
+              animated={renderMode.animated}
               avatar={avatarConfig.avatar}
-              cherryState="idle"
+              cherryState={renderMode.cherryState}
               name={avatarConfig.name}
               size={size}
             />

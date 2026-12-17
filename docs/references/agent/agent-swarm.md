@@ -23,6 +23,7 @@ second LLM runtime and no duplicated provider or approval stack.
 | Wake-on-Mention (`swarm_wait`) | Posting `@<worker>`, `@<group-prefix>`, or `@all` transitions targeted `waiting` workers back to `working` and dispatches follow-up instructions to their existing private subagent session. | `src/shared/swarm` (`resolveWakeTargets`) + `SwarmService` |
 | Permanent Kill (`kill`) | `swarm_stop` (worker or full swarm) transitions targeted member(s) to terminal `stopped` and cancels their active `SubagentCoordinator` run. Stopped workers cannot be revived; spawn a new name instead. | `src/shared/swarm` + `SwarmService` |
 | Centralized User Decisions | Pending tool approvals and `ask_user_question` prompts from any worker session project into a single FIFO `Waiting for you` queue attributed to the exact `@workerName`, surfaced in the existing `LocalInteractionHost` dock. | `src/shared/swarm` + `SwarmService` + `LocalInteractionHost` |
+| Replay & Audit Engine | Pure deterministic timeline (`buildSwarmReplayTimeline`), point-in-time Stage snapshot reconstruction (`reconstructSwarmSnapshotAt`), and structured audit/deliverables ledger (`selectSwarmAuditReport`), strictly decoupled from UI skins. | `src/shared/swarm/replay.ts` |
 | Preset Orchestration Templates | Three built-in templates (`deep-research-synthesis`, `red-blue-review`, `parallel-blind-opinions`) surfaced via `/swarm` and the composer tools menu confirmation card. | `src/shared/swarm` + `src/frontend/features/chat/swarm` |
 
 ## 2. Module and Layer Boundaries
@@ -33,9 +34,10 @@ library, so its pure reducer and contracts live in `src/shared/swarm/` instead o
 workspace package (zero edits to root `package.json`, `tsconfig.json`, or `jest.config.js`).
 
 ```text
-src/shared/swarm/ (@/shared/swarm)
+src/shared/swarm/ (@/shared/swarm)  ── Layer 1: Pure Logic / Replay / Audit Engine
   Pure TypeScript: domain types, name/mention/marker parsers, state machine & invariants,
-  preset templates, Overview / Roster / Board / Capsule / Approval Queue selectors.
+  preset templates, Capsule/Overview/Roster/Board/Approval selectors, and Replay & Audit engine
+  (`buildSwarmReplayTimeline`, `reconstructSwarmSnapshotAt`, `selectSwarmAuditReport`).
   Zero React, React Native, Expo, Drizzle, Pi, backend, or frontend imports.
          ▲
          │ imported by shared, backend, and frontend
@@ -65,19 +67,28 @@ src/shared/contracts/swarm.ts
          │ useBackendModule('swarm')
          │
 ┌────────┴────────────────────────────────────────────────────────────────┐
-│ Frontend                                                                │
+│ Frontend — Strict Headless Controller vs. Swappable Presentational UI   │
 │                                                                         │
-│ packages/ui/src/components/swarm/                                       │
-│   Monochrome CherryUI primitives (`Swarm.Capsule`, `Swarm.AvatarStack`, │
-│   `Swarm.OverviewPanel`, `Swarm.RosterRow`, `Swarm.BoardPost`,          │
-│   `Swarm.DecisionBanner`, `Swarm.LaunchCard`) over design tokens.       │
+│ Layer 2 (Headless Controllers & Shared Hooks — zero JSX / zero styling) │
+│   src/frontend/hooks/swarm/                                             │
+│     `useSessionSwarms` (TanStack Query + subscription),                 │
+│     `useSwarmPlaybackTimer` (shared `useEffect` + `useEffectEvent`      │
+│     interval driver so feature controllers remain effect/timer-free).   │
+│   src/frontend/features/chat/swarm/controller/                          │
+│     `useSwarmReplayController` (seek/play/pause/1x-2x/live/selection),  │
+│     `useSwarmWorkbenchController` (tabs/filters/@mention/stop/post).    │
+│   src/frontend/features/chat/swarm/swarmAvatarPreset.ts                 │
+│     `resolveSwarmAvatarRenderMode` (Hybrid CherryIpAvatar policy).      │
 │         ▲                                                               │
-│ src/frontend/hooks/swarm/                                               │
-│   `useSessionSwarms` (TanStack Query + backend subscription).           │
-│         ▲                                                               │
-│ src/frontend/features/chat/swarm/                                       │
-│   `SwarmProvider`, `SwarmCapsuleCard`, `SwarmWorkbenchSheet`,           │
-│   `SwarmDecisionBannerOverlay`, `SwarmLaunchSheet`, `/swarm` parser.    │
+│ Layer 3 (Swappable Presentational UI — zero store / zero replay math)   │
+│   packages/ui/src/components/swarm/                                     │
+│     `Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`,            │
+│     `Swarm.Capsule`, `Swarm.AvatarStack`, `Swarm.DecisionBanner`,       │
+│     `Swarm.LaunchCard` over monochrome design tokens.                   │
+│   src/frontend/features/chat/swarm/SwarmWorkbenchSheet.tsx              │
+│     Razor-thin shell binding Layer 2 controllers to Layer 3 views.      │
+│   `SwarmProvider`, `SwarmCapsuleCard`, `SwarmDecisionBannerOverlay`,    │
+│   `SwarmLaunchSheet`, `/swarm` parser.                                  │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -197,14 +208,63 @@ sequenceDiagram
    - Swarm-owned dispatches set `allowSettledParent: true` on `SubagentCoordinator` so post-turn user board nudges (`@worker ...`) can cleanly wake workers after the Coordinator's turn has succeeded without permanently stopping them.
    - `LocalInteractionHost` keeps the existing single bottom decision card while surfacing `Swarm.DecisionBanner` attributing the active prompt to `@workerName`, showing queued pending count, and offering one-tap entry to the Swarm Workbench.
 
-## 6. Mobile UI and Visual Contract
+## 6. Strict 3-Layer Separation, Hybrid Avatar Policy & Mobile UI Contract
 
 All visual surfaces live in `packages/ui/src/components/swarm/` and strictly follow
-[`DESIGN.md`](../../../DESIGN.md):
-- **Monochrome-first tokens**: Zero hardcoded colors; semantic tokens only (`bg-card`, `bg-secondary`, `border-border`, `border-border-subtle`, `text-foreground`, `text-muted-foreground`, `bg-warning`, `text-link`). Status always pairs icon/text cues with color (`Rest = Silent`).
-- **Compact Floating Capsule (`Swarm.Capsule` + `SwarmCapsuleCard`)**: Single-row `rounded-full` monochrome capsule (`20px` overlapping `AgentAvatar`s up to 3 + concise title + `tabular-nums` `done/total` counter + quiet `ActivityDot`/status mark + chevron) with a flush `2px` bottom progress hairline clipped inside `overflow-hidden` while active. Expands to `rounded-2xl` with a crisp 2nd line only when a member is genuinely `blocked` awaiting user decision.
-- **De-boxed 3-Tab Swarm Workbench (`SwarmWorkbenchSheet`)**: CherryUI `BottomSheet` (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs` (`Overview` / `Roster` / `Board`). Overview uses a single borderless-stat goal surface (no nested stat sub-cards) and hairline-divided decisions/artifacts; Roster and Board render lightweight hairline-separated (`border-t border-border-subtle`) rows instead of stacked bordered cards, with per-worker Stop controls and optional user board posting.
-- **Composer Entry (`/swarm` & Tools Menu)**: Typing `/swarm` (or `/swarm <goal>`) or tapping **Agent Swarm** in `ChatInputMenu` opens `SwarmLaunchSheet` with the 3 preset templates, hairline-divided roster preview, and confirmation action before dispatching to the Coordinator.
+[`DESIGN.md`](../../../DESIGN.md). The Swarm Workbench enforces a strict 3-layer separation so
+visual themes, motion skins, or Stage layouts can be swapped independently without touching
+replay math, audit aggregation, or controller hooks:
+
+1. **Layer 1 — Pure Replay & Audit Engine (`src/shared/swarm/replay.ts`)**:
+   - Zero React/RN/Expo imports.
+   - `buildSwarmReplayTimeline(run, bucketCount = 44)` derives deterministic `SwarmReplayEvent`s,
+     normalized 44-bucket density weights, and key milestones (`brief`, `handoff`, `decision_*`,
+     `completed`/`failed`/`stopped`).
+   - `reconstructSwarmSnapshotAt(run, atSeq: number | null)` reconstructs point-in-time Stage
+     snapshots (`mode: 'live' | 'replay'`, `activeDelivery`, per-member status/progress/sender/recipient,
+     visible messages, pending decisions) and enforces **at most one `isSpotlight` member** (`0` when
+     live and settled, honoring `Rest = Silent`).
+   - `selectSwarmAuditReport(run)` builds the structured goal, member contribution ledger, full
+     decision trail (`pending | resolved | cancelled`), and deliverables ledger.
+2. **Layer 2 — Headless Controllers & Hybrid `CherryIpAvatar` Policy**:
+   - `src/frontend/features/chat/swarm/controller/useSwarmReplayController.ts` owns playhead
+     scrubbing, play/pause, `1x`/`2x` rate toggle, jump-to-live, and member selection, delegating
+     intervals to `src/frontend/hooks/swarm/useSwarmPlaybackTimer.ts` (`useEffect` + `useEffectEvent`)
+     so `src/frontend/features/**` stays completely free of `useEffect` and raw timers.
+   - `src/frontend/features/chat/swarm/controller/useSwarmWorkbenchController.ts` owns tab state,
+     board filter state (`all | done | blocked | member:<name>`), quick `@mention` draft insertion,
+     expandable post metadata disclosure, and `useAsyncAction` Stop/Post mutations.
+   - **Hybrid `CherryIpAvatar` Performance Policy (`resolveSwarmAvatarRenderMode`)**:
+     At most **one** active spotlight member (`status === 'working' || status === 'blocked'`) on
+     the `stage` placement renders with `animated: true`. Every non-spotlight Stage tile, settled
+     member, Board row, Audit ledger row, Capsule stack avatar, Dock banner avatar, and Launch
+     preview renders with `animated: false` while still displaying live semantic `CherryIpState`
+     expressions (`running`, `paused`, `success`, `sleeping`, `idle`).
+3. **Layer 3 — Swappable Presentational UI (`packages/ui/src/components/swarm/` & razor-thin shell)**:
+   - **Monochrome-first tokens**: Zero hardcoded colors; semantic tokens only (`bg-card`,
+     `bg-secondary`, `border-border`, `border-border-subtle`, `border-border-strong`,
+     `text-foreground`, `text-muted-foreground`, `bg-warning`, `text-link`). Status always pairs
+     icon/text cues with color (`Rest = Silent`).
+   - **Compact Floating Capsule (`Swarm.Capsule` + `SwarmCapsuleCard`)**: Single-row `rounded-full`
+     monochrome capsule (`20px` overlapping static `AgentAvatar`s up to 3 + concise title +
+     `tabular-nums` `done/total` counter + quiet `ActivityDot`/status mark + chevron) with a flush
+     `2px` bottom progress hairline clipped inside `overflow-hidden` while active. Expands to
+     `rounded-2xl` with a crisp 2nd line only when a member is genuinely `blocked` awaiting user
+     decision.
+   - **3 Swappable Workbench Views (`SwarmWorkbenchSheet`)**: CherryUI `BottomSheet`
+     (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs` (**`Stage`** | **`Board`** |
+     **`Audit`**):
+     - `Swarm.StageView`: active delivery edge banner (`@from → @to · #seq`), hybrid single-spotlight
+       member tiles with hairline progress and per-worker Stop action, unified `Waiting for you`
+       decisions block, and scrubbable 44-bar replay timeline (`Play/Pause`, `1x/2x`, `Live`).
+     - `Swarm.BoardView`: `#seq` feed with filter chips, live inline pending-decision callout,
+       hairline-separated posts with expandable audit metadata disclosure (`recipients` & artifacts),
+       and quick `@mention` steering chips above the board composer footer.
+     - `Swarm.AuditView`: borderless-stat goal surface, Coordinator synthesis summary, Member ledger,
+       full Decision trail (`Pending` / `Resolved` / `Cancelled`), and Deliverables ledger.
+   - **Composer Entry (`/swarm` & Tools Menu)**: Typing `/swarm` (or `/swarm <goal>`) or tapping
+     **Agent Swarm** in `ChatInputMenu` opens `SwarmLaunchSheet` with the 3 preset templates,
+     hairline-divided roster preview, and confirmation action before dispatching to the Coordinator.
 
 ## 7. Audit Checklist
 
@@ -215,11 +275,13 @@ All visual surfaces live in `packages/ui/src/components/swarm/` and strictly fol
 - [x] SQLite schema `src/backend/data/db/schemas/agentSwarm.ts` exports `AgentSwarmRow`, `InsertAgentSwarmRow`, `AgentSwarmMessageRow`, `InsertAgentSwarmMessageRow`, with migration `0028_agent_swarm.sql` registered in `_journal.json` and `migrations.ts`.
 - [x] All 6 tools (`swarm_create`, `swarm_spawn`, `swarm_post`, `swarm_status`, `swarm_complete`, `swarm_stop`) are registered in `BUILT_IN_TOOL_CAPABILITY_IDS`, `BUILT_IN_TOOL_DESCRIPTORS`, `BUILT_IN_TOOL_TITLE_KEYS`, `builtInToolSource.ts`, and `agentSystemPrompt.ts`.
 - [x] All Swarm UI primitives live under `packages/ui/src/components/swarm/` (`kebab-case`, no hardcoded colors, no `export *`, documented in `docs/references/ui-capabilities.md`).
-- [x] Product UI in `src/frontend/features/chat/swarm/` uses zero raw RN primitives, zero presentation props (`size` owned by CherryUI `Swarm.*` render slots), and zero direct `useEffect` (subscription hook lives in `src/frontend/hooks/swarm/`).
-- [x] All 83 user-visible keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, and glossary compliance.
+- [x] Strict 3-layer UI separation enforced: Layer 1 pure Replay & Audit engine (`src/shared/swarm/replay.ts`) → Layer 2 headless React controllers (`src/frontend/features/chat/swarm/controller/` + `src/frontend/hooks/swarm/useSwarmPlaybackTimer.ts` + `resolveSwarmAvatarRenderMode`) → Layer 3 swappable presentational views (`Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`) bound by razor-thin `SwarmWorkbenchSheet.tsx`.
+- [x] Hybrid `CherryIpAvatar` Performance Policy enforced by `resolveSwarmAvatarRenderMode`: at most 1 active spotlight member on Stage renders `animated: true`; all other Stage, Board, Audit, Capsule, Dock, and Launch avatars render `animated: false` with semantic `CherryIpState`.
+- [x] Product UI in `src/frontend/features/chat/swarm/` uses zero raw RN primitives, zero presentation props (`size` owned by CherryUI `Swarm.*` render slots), and zero direct `useEffect` / raw `setInterval` (subscription & playback timer hooks live in `src/frontend/hooks/swarm/`).
+- [x] All 100 user-visible `chat.swarm.*` keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, glossary compliance, 0 `[to be translated]`, and 0 unused keys.
 - [x] Worker session binding is awaited before `SubagentCoordinator.invoke` so child sessions resolve `workerContext` deterministically on turn 1, and Swarm dispatches omit `taskId` so `PiDurableRuntime` creates ownerless child conversations cleanly.
-- [x] Unit & state-machine tests written for `src/shared/swarm`, `src/backend/services/swarm`, `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, `migrations.test.ts`, and `ChatScreen.test.tsx`).
-- [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all 63 touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all 77 TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.
+- [x] Unit & state-machine tests written for `src/shared/swarm` (including `replay.test.ts`), `src/backend/services/swarm`, `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (including `resolveSwarmAvatarRenderMode` policy tests), plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, `migrations.test.ts`, and `ChatScreen.test.tsx`.
+- [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all touched/new TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.
 
 ## 8. Skipped Checks
 

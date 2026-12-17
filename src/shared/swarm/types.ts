@@ -44,6 +44,8 @@ export type SwarmPendingDecision = {
   readonly status: SwarmDecisionStatus;
 };
 
+export type SwarmDecision = SwarmPendingDecision;
+
 export type SwarmMember = {
   readonly name: string;
   readonly role: SwarmMemberRole;

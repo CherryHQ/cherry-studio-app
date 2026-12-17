@@ -1,3 +1,19 @@
+export { useSwarmReplayController, useSwarmWorkbenchController } from './controller';
+export type {
+  SwarmBoardFilterMode,
+  SwarmPlaybackRate,
+  SwarmReplayController,
+  SwarmWorkbenchController,
+  SwarmWorkbenchControllerInput,
+  SwarmWorkbenchError,
+} from './controller';
+export { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmAvatarPreset';
+export type {
+  SwarmAvatarConfig,
+  SwarmAvatarPlacement,
+  SwarmAvatarRenderMode,
+  SwarmCoordinatorIdentity,
+} from './swarmAvatarPreset';
 export { SwarmCapsuleCard } from './SwarmCapsuleCard';
 export { useSwarm } from './SwarmContext';
 export type { SwarmContextValue, SwarmWorkbenchTab } from './SwarmContext';

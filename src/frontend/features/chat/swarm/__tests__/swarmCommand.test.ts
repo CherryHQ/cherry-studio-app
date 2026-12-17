@@ -7,6 +7,7 @@ import {
   spawnSwarmWorkers,
 } from '@/shared/swarm';
 
+import { resolveSwarmAvatarRenderMode } from '../swarmAvatarPreset';
 import { parseSwarmSlashCommand } from '../swarmCommand';
 
 describe('parseSwarmSlashCommand', () => {
@@ -79,5 +80,30 @@ describe('swarm UI session selectors', () => {
     expect(match?.decision?.id).toBe('dec-1');
     expect(match?.queueCount).toBe(1);
     expect(findSwarmDecisionForSession([run], 'unknown-session')).toBeUndefined();
+  });
+
+  test('resolveSwarmAvatarRenderMode enforces Hybrid CherryIpAvatar single-spotlight policy', () => {
+    expect(
+      resolveSwarmAvatarRenderMode({ placement: 'stage', isSpotlight: true, status: 'working' }),
+    ).toEqual({ animated: true, cherryState: 'running' });
+
+    expect(
+      resolveSwarmAvatarRenderMode({ placement: 'stage', isSpotlight: true, status: 'blocked' }),
+    ).toEqual({ animated: true, cherryState: 'paused' });
+
+    // Non-spotlight Stage member and settled Stage spotlight stay static (animated: false)
+    expect(
+      resolveSwarmAvatarRenderMode({ placement: 'stage', isSpotlight: false, status: 'working' }),
+    ).toEqual({ animated: false, cherryState: 'running' });
+    expect(
+      resolveSwarmAvatarRenderMode({ placement: 'stage', isSpotlight: true, status: 'done' }),
+    ).toEqual({ animated: false, cherryState: 'success' });
+
+    // Board, Audit, Capsule, Dock, and Launch placements never animate even if spotlight passed
+    for (const placement of ['board', 'audit', 'capsule', 'dock', 'launch'] as const) {
+      expect(
+        resolveSwarmAvatarRenderMode({ placement, isSpotlight: true, status: 'working' }).animated,
+      ).toBe(false);
+    }
   });
 });

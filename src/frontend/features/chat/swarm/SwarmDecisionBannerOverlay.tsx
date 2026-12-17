@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { findSwarmDecisionForSession } from '@/frontend/hooks/swarm';
 
-import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
+import { resolveSwarmAvatarConfig, resolveSwarmAvatarRenderMode } from './swarmAvatarPreset';
 import { useSwarm } from './SwarmContext';
 
 /**
@@ -32,6 +32,10 @@ export const SwarmDecisionBannerOverlay = memo(function SwarmDecisionBannerOverl
     coordinator,
     match.member.status,
   );
+  const renderMode = resolveSwarmAvatarRenderMode({
+    placement: 'dock',
+    status: match.member.status,
+  });
   const title = match.decision?.title || t('chat.swarm.decision.waitingPrompt');
   const queueLabel =
     match.queueCount > 1
@@ -41,14 +45,14 @@ export const SwarmDecisionBannerOverlay = memo(function SwarmDecisionBannerOverl
   return (
     <Swarm.DecisionBanner
       memberLabel={`@${match.member.name}`}
-      onOpenSwarm={() => openWorkbench({ swarmId: match.swarm.id, tab: 'overview' })}
+      onOpenSwarm={() => openWorkbench({ swarmId: match.swarm.id, tab: 'stage' })}
       openLabel={t('chat.swarm.decision.openWorkbench')}
       queueLabel={queueLabel}
       renderAvatar={(size) => (
         <AgentAvatar
-          animated={false}
+          animated={renderMode.animated}
           avatar={avatarConfig.avatar}
-          cherryState={avatarConfig.cherryState}
+          cherryState={renderMode.cherryState}
           name={avatarConfig.name}
           size={size}
           uri={avatarConfig.uri}

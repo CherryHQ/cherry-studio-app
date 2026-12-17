@@ -10,6 +10,25 @@ export {
 export type { ExpandedWorkerSpec, MentionSegment, ParsedMentions } from './mentions';
 
 export {
+  buildSwarmReplayTimeline,
+  DEFAULT_REPLAY_BUCKET_COUNT,
+  reconstructSwarmSnapshotAt,
+  selectSwarmAuditReport,
+} from './replay';
+export type {
+  SwarmAuditDeliverable,
+  SwarmAuditMemberSummary,
+  SwarmAuditReport,
+  SwarmReplayDelivery,
+  SwarmReplayEvent,
+  SwarmReplayEventKind,
+  SwarmReplayMemberSnapshot,
+  SwarmReplayMilestone,
+  SwarmReplaySnapshot,
+  SwarmReplayTimeline,
+} from './replay';
+
+export {
   selectPendingDecisionQueue,
   selectSwarmBoard,
   selectSwarmCapsule,
@@ -79,6 +98,7 @@ export type {
   SwarmBoardMarker,
   SwarmBoardMessage,
   SwarmContextMode,
+  SwarmDecision,
   SwarmDecisionKind,
   SwarmDecisionStatus,
   SwarmErrorCode,
