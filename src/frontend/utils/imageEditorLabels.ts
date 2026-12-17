@@ -16,6 +16,7 @@ export function imageEditorLabels(t: TFunction, mode: 'edit' | 'crop' = 'edit'):
     aspect: t('imageEditor.aspect'),
     aspectRatio: t('imageEditor.aspectRatio'),
     adjust: t('imageEditor.adjust'),
+    adjustmentsLocked: t('imageEditor.adjustmentsLocked'),
     annotate: t('imageEditor.annotate'),
     direction: t('imageEditor.direction'),
     perspective: t('imageEditor.perspective'),

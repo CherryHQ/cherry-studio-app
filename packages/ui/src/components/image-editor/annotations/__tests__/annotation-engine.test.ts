@@ -3,32 +3,21 @@ import {
   ANNOTATION_COLOR_PALETTE,
   appendFreehandPoint,
   buildSmoothPolylineSvgPath,
-  canRedoAnnotation,
-  canUndoAnnotation,
-  clearAnnotations,
   computeArrowGeometry,
   computeMosaicGridSize,
   computeOutputPixelRect,
   computeTextBadgeGeometry,
-  createAnnotationHistory,
-  createAnnotationId,
   cropViewportToFramePoint,
   estimateAnnotationTextWidth,
   framePointToCanvasPoint,
   framePointToOutputPixel,
   frameRectToCanvasRect,
   frameRectToOutputPixelRect,
-  hasAnnotations,
   hitTestTextAnnotation,
   isMeaningfulAnnotation,
-  MAX_ANNOTATION_HISTORY,
-  MAX_ANNOTATIONS,
   MAX_FREEHAND_POINTS,
   mirrorAnnotations,
   normalizeRectFromPoints,
-  pushAnnotation,
-  redoAnnotation,
-  removeAnnotation,
   resolveCanvasTextBadge,
   resolveLengthInCanvas,
   resolveLengthInOutput,
@@ -38,9 +27,6 @@ import {
   scaleStrokeRatioForCrop,
   simplifyPolyline,
   STROKE_WIDTH_RATIOS,
-  transformAnnotations,
-  undoAnnotation,
-  updateAnnotation,
   type ImageAnnotationItem,
 } from '../index';
 
@@ -147,6 +133,12 @@ describe('annotation coordinate mapping', () => {
     );
   });
 
+  test('scales thin strokes and output-pixel minimums with the preview', () => {
+    expect(resolveLengthInCanvas(0.006, 2000, 500, FULL_CROP, 320, 80, 2)).toBeCloseTo(0.48);
+    expect(resolveLengthInCanvas(0.001, 2000, 500, FULL_CROP, 320, 80, 2)).toBeCloseTo(0.32);
+    expect(resolveLengthInCanvas(0.045, 200, 100, FULL_CROP, 400, 200, 6)).toBeCloseTo(12);
+  });
+
   test('maps transformed-frame points and rects accurately into cropped output pixels', () => {
     const outputRect = computeOutputPixelRect(SUB_CROP, 1000, 1000);
     expect(outputRect).toEqual({ originX: 200, originY: 100, width: 500, height: 600 });
@@ -238,6 +230,20 @@ describe('annotation geometry helpers', () => {
     expect(simplified).toEqual([line[0], line[line.length - 1]]);
   });
 
+  test('preserves a reversal beyond either end of the segment, even on a closed stroke', () => {
+    const start = { x: 0.1, y: 0.4 };
+    const tip = { x: 0.9, y: 0.4 };
+    const end = { x: 0.2, y: 0.4 };
+    for (const points of [
+      [start, tip, end],
+      [end, start, tip],
+      [start, tip, start],
+    ]) {
+      expect(simplifyPolyline(points)).toEqual(points);
+    }
+    expect(buildSmoothPolylineSvgPath([start, tip, end])).toBe('M 0.1 0.4 L 0.9 0.4 L 0.2 0.4');
+  });
+
   test('builds valid smooth SVG paths for 1, 2, and multi-point strokes', () => {
     expect(buildSmoothPolylineSvgPath([])).toBe('');
     expect(buildSmoothPolylineSvgPath([{ x: 10, y: 20 }])).toContain('M 10 20');
@@ -255,8 +261,8 @@ describe('annotation geometry helpers', () => {
     const arrow = computeArrowGeometry({ x: 0, y: 0 }, { x: 100, y: 0 }, 4);
     expect(arrow).not.toBeNull();
     expect(arrow!.shaftEnd.x).toBeLessThan(100);
-    expect(arrow!.wingLeft.y).toBeLessThan(0);
-    expect(arrow!.wingRight.y).toBeGreaterThan(0);
+    expect(arrow!.wingLeft.y).toBeCloseTo(8.4);
+    expect(arrow!.wingRight.y).toBeCloseTo(-8.4);
     expect(arrow!.headSvgPath).toContain('Z');
   });
 
@@ -290,7 +296,29 @@ describe('annotation geometry helpers', () => {
     expect(farEdge.pillY + farEdge.pillHeight).toBeLessThan(300);
   });
 
-  test('filters zero-area drags and empty text while allowing single-tap freehand/mosaic dots', () => {
+  test.each([
+    [0, 0.5, false],
+    [0.5, 0, false],
+    [0.001, 0.5, true],
+  ] as const)('checks both dimensions of %s by %s boxes', (width, height, expected) => {
+    const rect = { x: 0.1, y: 0.1, width, height };
+    expect(
+      isMeaningfulAnnotation({ id: 'a', kind: 'rect', color: 'red', strokeWidth: 0.01, rect }),
+    ).toBe(expected);
+    expect(
+      isMeaningfulAnnotation({
+        id: 'b',
+        kind: 'mosaic',
+        style: 'pixelate',
+        shape: 'rect',
+        color: 'black',
+        blockSize: 0.04,
+        rect,
+      }),
+    ).toBe(expected);
+  });
+
+  test('filters tiny drags and empty text while allowing single-tap freehand dots', () => {
     expect(
       isMeaningfulAnnotation({
         id: 'a',
@@ -352,67 +380,5 @@ describe('annotation geometry helpers', () => {
         ANNOTATION_COLOR_PALETTE[id].textBackground,
       );
     }
-  });
-});
-
-describe('annotation command stack', () => {
-  test('supports push, update, remove, clear, undo, redo, and transform cleanly', () => {
-    let history = createAnnotationHistory();
-    expect(hasAnnotations(history)).toBe(false);
-    expect(canUndoAnnotation(history)).toBe(false);
-    expect(canRedoAnnotation(history)).toBe(false);
-
-    // Clearing empty history is a reference-preserving no-op.
-    expect(clearAnnotations(history)).toBe(history);
-
-    history = pushAnnotation(history, sampleAnnotations[0]);
-    history = pushAnnotation(history, sampleAnnotations[5]);
-    expect(history.present).toHaveLength(2);
-    expect(canUndoAnnotation(history)).toBe(true);
-
-    history = updateAnnotation(history, 'ann-6', (item) =>
-      item.kind === 'text' ? { ...item, text: 'Updated' } : item,
-    );
-    expect(history.present[1]).toMatchObject({ kind: 'text', text: 'Updated' });
-
-    // No-op update preserves identity.
-    expect(updateAnnotation(history, 'missing', (item) => item)).toBe(history);
-
-    history = clearAnnotations(history);
-    expect(hasAnnotations(history)).toBe(false);
-
-    // Undo restores all cleared annotations in one step.
-    history = undoAnnotation(history);
-    expect(history.present).toHaveLength(2);
-    expect(canRedoAnnotation(history)).toBe(true);
-
-    // Redo clears again.
-    history = redoAnnotation(history);
-    expect(history.present).toHaveLength(0);
-
-    // Undo back and remove one item, then transform.
-    history = undoAnnotation(history);
-    history = removeAnnotation(history, 'ann-1');
-    expect(history.present).toHaveLength(1);
-    history = transformAnnotations(history, rotateAnnotationsCw);
-    expect(history.present[0]).toMatchObject({
-      kind: 'text',
-      position: { x: 0.75, y: 0.5 },
-    });
-  });
-
-  test('enforces MAX_ANNOTATIONS and MAX_ANNOTATION_HISTORY bounds', () => {
-    let history = createAnnotationHistory();
-    for (let index = 1; index <= MAX_ANNOTATIONS + 5; index += 1) {
-      history = pushAnnotation(history, {
-        id: createAnnotationId(index),
-        kind: 'freehand',
-        color: 'red',
-        strokeWidth: 0.012,
-        points: [{ x: 0.5, y: 0.5 }],
-      });
-    }
-    expect(history.present).toHaveLength(MAX_ANNOTATIONS);
-    expect(history.past.length).toBeLessThanOrEqual(MAX_ANNOTATION_HISTORY);
   });
 });

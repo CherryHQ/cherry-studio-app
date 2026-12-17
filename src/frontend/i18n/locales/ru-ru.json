@@ -1420,6 +1420,7 @@
   "imageActions.savePermissionDenied": "Для сохранения требуется разрешение библиотеки фотографий.",
   "imageActions.saved": "Сохранено в фотографиях",
   "imageEditor.adjust": "Коррекция",
+  "imageEditor.adjustmentsLocked": "Очистите разметку, чтобы выровнять изображение или изменить перспективу.",
   "imageEditor.annotate": "Разметка",
   "imageEditor.aspect": "Обрезка",
   "imageEditor.aspectRatio": "Соотношение сторон",

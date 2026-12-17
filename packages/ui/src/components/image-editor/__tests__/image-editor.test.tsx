@@ -4,7 +4,9 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { MAX_ANNOTATIONS } from '../annotations';
 import { FULL_IMAGE_CROP } from '../crop-geometry';
+import { ImageAnnotateCanvas } from '../image-annotate-canvas';
 import { ImageEditor } from '../image-editor';
 import type { ImageEditorLabels, ImageEditorTab } from '../image-editor.types';
 
@@ -122,6 +124,7 @@ const labels: ImageEditorLabels = {
   aspect: 'Crop',
   aspectRatio: 'Aspect ratio',
   adjust: 'Adjust',
+  adjustmentsLocked: 'Clear annotations to straighten the image or adjust perspective.',
   annotate: 'Annotate',
   direction: 'Direction',
   perspective: 'Perspective',
@@ -220,7 +223,7 @@ function cropPan(): PanHandlers {
     .handlers;
 }
 
-function annotateGesture(): { pan: PanHandlers; tap?: TapHandlers } {
+function annotateGesture(): { pan: Omit<PanHandlers, 'onEnd'>; tap?: TapHandlers } {
   const detector = renderer.root
     .findAllByType(GestureDetector)
     .find(({ props }) => props.children.props.testID === 'image-annotate-canvas')!;
@@ -229,6 +232,17 @@ function annotateGesture(): { pan: PanHandlers; tap?: TapHandlers } {
     return { pan: gesture[0].handlers as PanHandlers, tap: gesture[1].handlers as TapHandlers };
   }
   return { pan: gesture.handlers as PanHandlers };
+}
+
+function tapBrush(panFirst: boolean) {
+  act(() => {
+    const { pan, tap } = annotateGesture();
+    const event = { x: 20, y: 40, translationX: 0, translationY: 0, numberOfPointers: 1 };
+    pan.onBegin(event);
+    if (panFirst) pan.onFinalize(event, false);
+    tap!.onFinalize!(event, true);
+    if (!panFirst) pan.onFinalize(event, false);
+  });
 }
 
 function displayedCrop() {
@@ -429,6 +443,96 @@ test('default edit mode exposes Crop, Adjust (Rotate/Perspective), and Annotate 
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+test.each([true, false])('stationary brush taps add one dot each (pan first: %s)', (panFirst) => {
+  loadEditor(undefined, 'annotate');
+  tapBrush(panFirst);
+  act(() => findAction(labels.toolMosaic).props.onPress());
+  tapBrush(panFirst);
+  pressDone();
+  const points = [{ x: 0.1, y: 0.2 }];
+  expect(onSubmit.mock.calls[0][0].annotations).toMatchObject([
+    { kind: 'freehand', points },
+    { kind: 'mosaic', shape: 'brush', points },
+  ]);
+});
+
+test('cancelled brush gestures leave no dot or pending draft', () => {
+  loadEditor(undefined, 'annotate');
+  const event = { x: 20, y: 40, translationX: 0, translationY: 0, numberOfPointers: 1 };
+  act(() => {
+    const { pan, tap } = annotateGesture();
+    pan.onBegin(event);
+    pan.onTouchesDown({ numberOfTouches: 2 });
+    pan.onFinalize(event, false);
+    tap!.onFinalize!(event, true);
+  });
+  act(() => {
+    const { pan, tap } = annotateGesture();
+    pan.onBegin(event);
+    tap!.onFinalize!(event, false);
+    pan.onFinalize(event, false);
+  });
+  expect(findAction(labels.undo).props.disabled).toBe(true);
+  pressDone();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+test('the editor caps annotations and retains the last 50 undo steps', () => {
+  loadEditor(undefined, 'annotate');
+  const { onAddAnnotation, nextAnnotationId } = renderer.root.findByType(ImageAnnotateCanvas).props;
+  act(() => {
+    for (let index = 0; index <= MAX_ANNOTATIONS; index += 1) {
+      onAddAnnotation({
+        id: nextAnnotationId(),
+        kind: 'freehand',
+        color: 'red',
+        strokeWidth: 0.012,
+        points: [{ x: 0.5, y: 0.5 }],
+      });
+    }
+  });
+  const undo = findAction(labels.undo).props.onPress;
+  act(() => {
+    for (let index = 0; index < 50; index += 1) undo();
+  });
+  expect(findAction(labels.undo).props.disabled).toBe(true);
+  pressDone();
+  expect(onSubmit.mock.calls[0][0].annotations).toHaveLength(MAX_ANNOTATIONS - 50);
+});
+
+test('the shared history locks adjustments with annotations and restores the prior transform', () => {
+  loadEditor(undefined, 'adjust');
+  const increase = labels.increase(labels.straighten);
+  act(() => findAction(increase).props.onPress());
+  act(() => findAction(labels.annotate).props.onPress());
+  tapBrush(true);
+  act(() => findAction(labels.adjust).props.onPress());
+  const slider = (label: string) =>
+    renderer.root.findAllByProps({ accessibilityLabel: label, accessibilityRole: 'adjustable' })[0];
+  expect(slider(labels.straighten).props.accessibilityState.disabled).toBe(true);
+  expect(slider(labels.straighten).props.accessibilityHint).toBe(labels.adjustmentsLocked);
+  expect(findAction(increase).props.disabled).toBe(true);
+  expect(findAction(labels.rotate).props.disabled).toBe(false);
+  act(() => findAction(labels.perspective).props.onPress());
+  for (const label of [labels.horizontal, labels.vertical]) {
+    expect(slider(label).props.accessibilityState.disabled).toBe(true);
+    act(() =>
+      slider(label).props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }),
+    );
+  }
+  act(() => findAction(labels.undo).props.onPress());
+  expect(slider(labels.horizontal).props.accessibilityState.disabled).toBe(false);
+  act(() => findAction(labels.redo).props.onPress());
+  expect(slider(labels.horizontal).props.accessibilityState.disabled).toBe(true);
+  pressDone();
+  expect(onSubmit.mock.calls[0][0]).toMatchObject({
+    straighten: 1,
+    horizontal: 0,
+    vertical: 0,
+    annotations: [{ kind: 'freehand', points: [{ x: 0.1, y: 0.2 }] }],
+  });
+});
+
 test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations with undo/redo/clear/compare', () => {
   loadEditor(undefined, 'annotate');
   expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
@@ -439,10 +543,10 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
 
   // 1. Freehand stroke in red.
   act(() => {
-    const { pan } = annotateGesture();
+    const { pan, tap } = annotateGesture();
     pan.onBegin({ x: 20, y: 20 });
+    tap!.onFinalize!({}, false);
     pan.onUpdate({ x: 100, y: 80, translationX: 80, translationY: 60, numberOfPointers: 1 });
-    pan.onEnd({ x: 100, y: 80, translationX: 80, translationY: 60, numberOfPointers: 1 }, true);
     pan.onFinalize(
       { x: 100, y: 80, translationX: 80, translationY: 60, numberOfPointers: 1 },
       true,
@@ -458,7 +562,6 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
     const { pan } = annotateGesture();
     pan.onBegin({ x: 40, y: 40 });
     pan.onTouchesDown({ numberOfTouches: 2 });
-    pan.onEnd({ x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 }, true);
     pan.onFinalize(
       { x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 },
       true,
@@ -470,7 +573,6 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
     const { pan } = annotateGesture();
     pan.onBegin({ x: 40, y: 40 });
     pan.onUpdate({ x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 });
-    pan.onEnd({ x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 }, true);
     pan.onFinalize(
       { x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 },
       true,
@@ -484,7 +586,6 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
     const { pan } = annotateGesture();
     pan.onBegin({ x: 10, y: 150 });
     pan.onUpdate({ x: 110, y: 190, translationX: 100, translationY: 40, numberOfPointers: 1 });
-    pan.onEnd({ x: 110, y: 190, translationX: 100, translationY: 40, numberOfPointers: 1 }, true);
     pan.onFinalize(
       { x: 110, y: 190, translationX: 100, translationY: 40, numberOfPointers: 1 },
       true,
@@ -502,6 +603,8 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
   ).toBeGreaterThan(0);
   const input = renderer.root.findByType(TextInput);
   act(() => input.props.onChangeText('Bug here'));
+  expect(findAction(labels.done).props.disabled).toBe(true);
+  expect(findAction(labels.done).props.accessibilityState.disabled).toBe(true);
   const confirmButtons = renderer.root
     .findAllByProps({ accessibilityLabel: labels.confirm })
     .filter((button) => typeof button.props.onPress === 'function');
@@ -520,6 +623,9 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
   expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
   act(() => findAction(labels.undo).props.onPress());
   expect(findAction(labels.clearAnnotations).props.disabled).toBe(false);
+  act(() => findAction(labels.redo).props.onPress());
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
+  act(() => findAction(labels.undo).props.onPress());
 
   pressDone();
   expect(onSubmit).toHaveBeenCalledTimes(1);

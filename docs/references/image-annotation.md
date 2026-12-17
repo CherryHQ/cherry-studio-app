@@ -22,7 +22,7 @@ changes to `packages/universal`, and no new native dependency (reuses installed
 
 | Concern | Owner | Runtime Dependencies |
 | --- | --- | --- |
-| Pure-TS vector schema, palette, coordinate math, geometry builders, and command stack | `packages/ui/src/components/image-editor/annotations/` | None (pure TS; zero React/RN/Expo/Skia imports) |
+| Pure-TS vector schema, palette, coordinate math, geometry builders, and annotation IDs | `packages/ui/src/components/image-editor/annotations/` | None (pure TS, zero React/RN/Expo/Skia imports) |
 | Public pure-TS entry consumed by `src/shared` and `src/backend` | `@cherrystudio/ui/image-annotations` (`packages/ui/src/image-annotations/index.ts`) | None (re-exports pure TS only) |
 | Live preview overlay, gesture canvas, annotation toolbar, and darkroom `Crop / Adjust / Annotate` mode switch | `packages/ui/src/components/image-editor/` | CherryUI (`react-native`, `react-native-gesture-handler`, `@shopify/react-native-skia`) |
 | Strict Zod input contract & animated/vector exclusion (`canEditFileImage`) | `src/shared/contracts/fileImageEdit.ts` | `zod`, `@cherrystudio/ui/image-annotations` |
@@ -89,7 +89,8 @@ Canonical annotation & crop space: (u, v) ∈ [0, 1] × [0, 1]
      by `visibleScale = Math.min(crop.width * geometry.width, crop.height * geometry.height) / frameMin`
      so a "Medium" stroke looks identical to the user's finger in the viewport, scales proportionally
      when zoomed out in Crop mode, and exports at the exact same pixel proportion on a 4000 px
-     photo (`lengthPx = ratio * frameMin`).
+     photo. Both renderers apply the stroke minimum in output pixels before the preview scales
+     that width to the displayed crop.
    - Because `Math.min(geometry.width, geometry.height)` is symmetric, 90° rotations keep all
      stroke, mosaic, and text sizes invariant.
 4. **Single shared output pixel rect**: `computeOutputPixelRect(crop, frameWidth, frameHeight)` is
@@ -121,15 +122,14 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
   so existing geometry-only callers and persisted contract expectations remain 100% backward
   compatible.
 
-### Command Stack & Unified Editor History (`annotation-commands.ts` + `image-editor.tsx`)
+### Unified Editor History (`image-editor.tsx`)
 
-- `annotation-commands.ts` exposes a pure, immutable, bounded (`MAX_ANNOTATION_HISTORY = 50`)
-  command stack (`createAnnotationHistory`, `pushAnnotation`, `updateAnnotation`,
-  `removeAnnotation`, `clearAnnotations`, `transformAnnotations`, `undoAnnotation`,
-  `redoAnnotation`, `canUndoAnnotation`, `canRedoAnnotation`, `hasAnnotations`) that preserves
-  object identity on no-op transitions.
-- Inside `ImageEditor`, `Snapshot = { edit: ImageEdit; aspect: Aspect }` unifies geometry and
-  annotation edits on a single 50-step Undo/Redo timeline:
+- `ImageEditor` keeps geometry, aspect ratio, and annotations together on one 50-step timeline.
+  - Straightening and perspective change the frame under existing annotations. The editor
+    disables these sliders until the current snapshot has no annotations.
+  - The top Done button stays disabled until the user confirms or dismisses the text draft.
+  - The drawing and mosaic brushes share one pending stroke between mutually exclusive pan and
+    tap gestures. A successful tap commits the initial dot once.
   - Drawing a stroke, placing/editing/moving/deleting a text label, or tapping **Clear annotations**
     each commits exactly one undoable snapshot.
   - **Clear annotations** removes only `edit.annotations` while preserving crop, rotation,
@@ -158,16 +158,14 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
      surface of size `grid = computeMosaicGridSize(outputWidth, outputHeight, blockSizePx)` (where
      `grid.width = max(1, round(outputWidth / blockSizePx))`,
      `grid.height = max(1, round(outputHeight / blockSizePx))`).
-   - It draws `baseSnapshot` into the tiny surface with `FilterMode.Linear`, collapsing every
-     `blockSizePx × blockSizePx` neighborhood into a single averaged RGBA sample (**irreversible
-     spatial information destruction**).
-   - It then clips the main canvas to the mosaic rectangle (`clipRect`) or stroked brush contour
-     (`Skia.Path.Stroke` with `StrokeCap.Round`/`StrokeJoin.Round`, or `Skia.Path.Circle` for a
-     single-tap dot) and draws the tiny pixelated snapshot back at full size using
-     `FilterMode.Nearest, MipmapMode.None`.
-   - **Privacy fail-safe**: If `Skia.Path.Stroke` ever returns `null` for a degenerate brush path,
-     the exporter falls back to drawing opaque solid circles/strokes in `MOSAIC_FALLBACK_FILL` so
-     a redacted region can **never** silently leak original pixels.
+   - It samples `baseSnapshot` with `FilterMode.Linear` and releases it as soon as it finishes
+     building the cache, before drawing annotations.
+   - Preview and export place an opaque `MOSAIC_FALLBACK_FILL` behind pixelated samples in each
+     rectangle, brush stroke, or dot. Transparent samples show this backing. Mosaic edges use
+     hard coverage to avoid blending the source into the redaction.
+   - Export draws the full shape before clipping the pixelated image to it. A missing bitmap
+     or brush contour leaves the opaque shape in place. If the brush path itself cannot be
+     created, export stops before encoding or writing a file.
 3. **Opaque solid redaction guarantee**:
    - `mosaic` with `style === 'solid'` forces `paint.setAlphaf(1)` and fills/strokes directly over
      the output pixels (`BlendMode.SrcOver` at 100% opacity), completely overwriting underlying
@@ -180,6 +178,8 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
    - Original source bytes on disk are never overwritten; only the newly created derivative enters
      the composer draft or library.
 5. **Live Preview parity (`image-annotation-overlay.tsx`)**:
+   - Preview caches committed drawing elements separately from the active stroke. Preview
+     and export both draw text above the other tools, preserving order within each layer.
    - Uses the exact same `resolveMosaicBlockPx`, `computeMosaicGridSize`, `resolveRectCornerRadius`,
      and `resolveCanvasTextBadge` helpers shared with `renderEditedImage.ts` and hit-testing, plus
      offscreen downsampled `SkImage` + `FilterMode.Nearest` inside Skia `<Mask>` when `pixelate`
@@ -246,11 +246,10 @@ All annotation ink hex constants live in **one single file**:
       preserving GIF / animated-WebP / SVG exclusion rules.
 - [x] All user-visible strings translated into all 13 locale JSON files in
       `src/frontend/i18n/locales/*.json` (sorted flat keys, zero placeholders).
-- [x] Unit tests written for annotation geometry, coordinate mapping, command stack, Skia export
+- [x] Unit tests written for annotation geometry, coordinate mapping, shared editor history, Skia export
       contract/rendering, and `ImageEditor` annotation state transitions.
 - [x] `packages/universal` completely untouched.
-- [x] Allowed static checks (`npx oxlint`, `npx oxfmt --check`, `git diff --check`) pass cleanly
-      and `simplify` review completed before commit.
+- [x] Static checks cover the changed sources, formatting, translation catalogs, and whitespace.
 
 ## Intentionally Skipped Checks
 
@@ -259,7 +258,7 @@ Per the active task's strict authorization guardrails, the following runtime/bui
 
 - `pnpm test` / `jest` (unit and component test execution)
 - `pnpm typecheck` / `pnpm typecheck:app` (full TypeScript compilation)
-- `pnpm check:changed` / `pnpm design:check` / `pnpm i18n:check` / `pnpm ui:check-boundaries`
+- `pnpm check:changed` / `pnpm design:check` / `pnpm ui:check-boundaries`
 - `pnpm install` / `pnpm rebuild` / local EAS builds
 - iOS Simulator / Android Emulator / physical device acceptance (light mode, dark mode, Reduce
   Motion, gesture responsiveness, and visual inspection of exported mosaic/text pixels)

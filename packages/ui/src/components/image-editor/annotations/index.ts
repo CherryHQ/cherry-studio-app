@@ -1,19 +1,4 @@
-export {
-  canRedoAnnotation,
-  canUndoAnnotation,
-  clearAnnotations,
-  createAnnotationHistory,
-  createAnnotationId,
-  hasAnnotations,
-  MAX_ANNOTATION_HISTORY,
-  pushAnnotation,
-  redoAnnotation,
-  removeAnnotation,
-  transformAnnotations,
-  undoAnnotation,
-  updateAnnotation,
-  type AnnotationHistoryState,
-} from './annotation-commands';
+export { createAnnotationId } from './annotation-commands';
 export {
   clampNumber,
   clampPoint,

@@ -124,9 +124,11 @@ test('quarter turns and mirrors transform annotations along with the image and o
   }
 
   const mirrored = mirrorImageEdit(withAnnotations, 'horizontal');
-  expect(mirrored.annotations?.[0]).toMatchObject({
-    kind: 'rect',
-    rect: { x: 0.6, y: 0.2, width: 0.3, height: 0.4 },
-  });
+  const mirroredRect = mirrored.annotations?.[0];
+  expect(mirroredRect?.kind).toBe('rect');
+  if (mirroredRect?.kind === 'rect') {
+    expect(mirroredRect.rect.x).toBeCloseTo(0.6);
+    expect(mirroredRect.rect).toMatchObject({ y: 0.2, width: 0.3, height: 0.4 });
+  }
   expect(rotateImageEdit(INITIAL_IMAGE_EDIT).annotations).toBeUndefined();
 });

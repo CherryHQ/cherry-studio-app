@@ -54,6 +54,11 @@ type CanvasFrame = {
 
 type RegisterPaint = (paint: SkPaint | undefined) => SkPaint | undefined;
 
+type AnnotationLayers = {
+  committed: readonly ImageAnnotationItem[];
+  draft: readonly ImageAnnotationItem[];
+};
+
 const useOptionalSkiaImage: (uri: string) => SkImage | null =
   typeof useImage === 'function' ? useImage : () => null;
 
@@ -62,7 +67,6 @@ const EMPTY_MOSAIC_MAP: ReadonlyMap<number, SkImage> = new Map();
 function createPaint(color: string, strokeWidth?: number): SkPaint | undefined {
   if (typeof Skia.Paint !== 'function') return undefined;
   const paint = Skia.Paint();
-  paint.setAntiAlias(true);
   if (strokeWidth === undefined) {
     paint.setStyle(PaintStyle.Fill);
   } else {
@@ -217,26 +221,30 @@ export function ImageAnnotationOverlay({
   selectedTextId?: string | null;
   onSelectText?: (annotation: TextAnnotation) => void;
 }) {
-  const allItems = useMemo(
-    () => (draftAnnotation ? [...annotations, draftAnnotation] : annotations),
-    [annotations, draftAnnotation],
-  );
+  const draft = useMemo(() => (draftAnnotation ? [draftAnnotation] : []), [draftAnnotation]);
   const frame = useMemo<CanvasFrame>(
     () => ({ crop, frameWidth, frameHeight, canvasWidth, canvasHeight }),
     [canvasHeight, canvasWidth, crop, frameHeight, frameWidth],
   );
 
-  const hasSkiaItems = allItems.some((item) => item.kind !== 'text');
-  const textItems = allItems.filter((item): item is TextAnnotation => item.kind === 'text');
-
-  if (allItems.length === 0 || canvasWidth <= 0 || canvasHeight <= 0) {
+  if ((!annotations.length && !draftAnnotation) || canvasWidth <= 0 || canvasHeight <= 0) {
     return null;
   }
+
+  const textItems = annotations.filter((item): item is TextAnnotation => item.kind === 'text');
+  if (draftAnnotation?.kind === 'text') textItems.push(draftAnnotation);
+  const hasSkiaItems =
+    annotations.some((item) => item.kind !== 'text') || draft.some((item) => item.kind !== 'text');
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {hasSkiaItems ? (
-        <SkiaAnnotationLayer items={allItems} frame={frame} matrix={matrix} source={source} />
+        <SkiaAnnotationLayer
+          layers={{ committed: annotations, draft }}
+          frame={frame}
+          matrix={matrix}
+          source={source}
+        />
       ) : null}
       {textItems.map((item) => {
         const { badge, fontSize } = resolveCanvasTextBadge(
@@ -292,18 +300,18 @@ export function ImageAnnotationOverlay({
 }
 
 function SkiaAnnotationLayer({
-  items,
+  layers,
   frame,
   matrix,
   source,
 }: {
-  items: readonly ImageAnnotationItem[];
+  layers: AnnotationLayers;
   frame: CanvasFrame;
   matrix?: number[];
   source?: { uri: string; width: number; height: number };
 }) {
   const sizes = new Set<number>();
-  for (const item of items) {
+  for (const item of [...layers.committed, ...layers.draft]) {
     if (item.kind === 'mosaic' && item.style === 'pixelate') {
       sizes.add(resolveMosaicBlockPx(item.blockSize, frame.frameWidth, frame.frameHeight));
     }
@@ -313,7 +321,7 @@ function SkiaAnnotationLayer({
 
   return blockSizesKey.length > 0 && source && matrixKey.length > 0 ? (
     <SkiaAnnotationCanvasWithMosaic
-      items={items}
+      layers={layers}
       frame={frame}
       blockSizesKey={blockSizesKey}
       matrixKey={matrixKey}
@@ -322,12 +330,12 @@ function SkiaAnnotationLayer({
       sourceHeight={source.height}
     />
   ) : (
-    <SkiaAnnotationCanvas items={items} frame={frame} mosaicImages={EMPTY_MOSAIC_MAP} />
+    <SkiaAnnotationCanvas layers={layers} frame={frame} mosaicImages={EMPTY_MOSAIC_MAP} />
   );
 }
 
 function SkiaAnnotationCanvasWithMosaic({
-  items,
+  layers,
   frame,
   blockSizesKey,
   matrixKey,
@@ -335,7 +343,7 @@ function SkiaAnnotationCanvasWithMosaic({
   sourceWidth,
   sourceHeight,
 }: {
-  items: readonly ImageAnnotationItem[];
+  layers: AnnotationLayers;
   frame: CanvasFrame;
   blockSizesKey: string;
   matrixKey: string;
@@ -357,27 +365,45 @@ function SkiaAnnotationCanvasWithMosaic({
     sourceHeight,
   });
 
-  return <SkiaAnnotationCanvas items={items} frame={frame} mosaicImages={mosaicImages} />;
+  return <SkiaAnnotationCanvas layers={layers} frame={frame} mosaicImages={mosaicImages} />;
 }
 
 function SkiaAnnotationCanvas({
-  items,
+  layers,
   frame,
   mosaicImages,
 }: {
-  items: readonly ImageAnnotationItem[];
+  layers: AnnotationLayers;
   frame: CanvasFrame;
   mosaicImages: ReadonlyMap<number, SkImage>;
 }) {
+  const committed = useAnnotationElements(layers.committed, frame, mosaicImages);
+  const draft = useAnnotationElements(layers.draft, frame, mosaicImages);
+  return (
+    <Canvas accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {committed}
+      {draft}
+    </Canvas>
+  );
+}
+
+function useAnnotationElements(
+  items: readonly ImageAnnotationItem[],
+  frame: CanvasFrame,
+  mosaicImages: ReadonlyMap<number, SkImage>,
+) {
   const { elements, paints } = useMemo(() => {
     const allocatedPaints: SkPaint[] = [];
-    const registerPaint: RegisterPaint = (paint) => {
-      if (paint) allocatedPaints.push(paint);
-      return paint;
-    };
 
     const rendered = items.map((item) => {
       if (item.kind === 'text') return null;
+      const registerPaint: RegisterPaint = (paint) => {
+        if (paint) {
+          paint.setAntiAlias(item.kind !== 'mosaic');
+          allocatedPaints.push(paint);
+        }
+        return paint;
+      };
 
       if (item.kind === 'freehand') {
         return renderPolylineShape(
@@ -443,11 +469,7 @@ function SkiaAnnotationCanvas({
     [paints],
   );
 
-  return (
-    <Canvas accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {elements}
-    </Canvas>
-  );
+  return elements;
 }
 
 function renderPolylineShape(
@@ -524,6 +546,7 @@ function renderMosaicElement(
 
   return (
     <Mask key={item.id} mode="alpha" mask={shapeNode}>
+      <Rect x={0} y={0} width={frame.canvasWidth} height={frame.canvasHeight} color={fill} />
       <SkiaImage
         image={mosaicImage}
         x={0}

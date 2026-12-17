@@ -1382,6 +1382,7 @@
   "imageActions.savePermissionDenied": "Kaydetmek için fotoğraf kitaplığı izni gerekiyor.",
   "imageActions.saved": "Fotoğraflara Kaydedildi",
   "imageEditor.adjust": "Ayarla",
+  "imageEditor.adjustmentsLocked": "Görüntüyü düzleştirmek veya perspektifi ayarlamak için işaretleri temizleyin.",
   "imageEditor.annotate": "İşaretle",
   "imageEditor.aspect": "Kırp",
   "imageEditor.aspectRatio": "En boy oranı",

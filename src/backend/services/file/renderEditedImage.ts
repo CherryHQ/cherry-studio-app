@@ -31,6 +31,7 @@ import {
   type SkImage,
   type SkPaint,
   type SkParagraph,
+  type SkPath,
   type SkSurface,
 } from '@shopify/react-native-skia';
 import { randomUUID } from 'expo-crypto';
@@ -153,17 +154,18 @@ function drawBrushStroke(
   strokeWidth: number,
   color: string,
   keep: KeepResource,
-): void {
+): SkPath | null {
   if (pxPoints.length === 1) {
     setFillPaint(paint, color);
     canvas.drawCircle(pxPoints[0].x, pxPoints[0].y, strokeWidth / 2, paint);
-    return;
+    return null;
   }
   const path = Skia.Path.MakeFromSVGString(buildSmoothPolylineSvgPath(pxPoints));
-  if (!path) return;
-  keep(path);
+  if (path) keep(path);
+  if (!path || path.isEmpty()) throw new Error('Cannot create annotation brush path.');
   setStrokePaint(paint, color, strokeWidth);
   canvas.drawPath(path, paint);
+  return path;
 }
 
 function drawPixelatedImage(
@@ -207,9 +209,10 @@ function renderAnnotationsToSurface({
   });
 
   const paint = keep(Skia.Paint());
-  paint.setAntiAlias(true);
 
   for (const item of annotations) {
+    // Partial edge coverage would blend the original pixels into a redaction.
+    paint.setAntiAlias(item.kind !== 'mosaic');
     if (item.kind === 'freehand') {
       const pxPoints = item.points.map((point) =>
         framePointToOutputPixel(point, frameWidth, frameHeight, outputRect),
@@ -267,38 +270,24 @@ function renderAnnotationsToSurface({
     }
 
     if (item.kind === 'mosaic') {
-      if (item.style === 'solid') {
-        const color = getAnnotationInkColor(item.color);
-        if (item.shape === 'rect') {
-          const rect = frameRectToOutputPixelRect(item.rect, frameWidth, frameHeight, outputRect);
-          setFillPaint(paint, color);
-          canvas.drawRect(Skia.XYWHRect(rect.x, rect.y, rect.width, rect.height), paint);
-        } else {
-          const pxPoints = item.points.map((point) =>
-            framePointToOutputPixel(point, frameWidth, frameHeight, outputRect),
-          );
-          const brushWidth = resolveLengthInOutput(item.strokeWidth, frameWidth, frameHeight, 6);
-          drawBrushStroke(canvas, paint, pxPoints, brushWidth, color, keep);
-        }
-        continue;
-      }
-
-      // Pixelated redaction: clip to rect or stroked brush contour, then sample the destructively
-      // downsampled bitmap with FilterMode.Nearest so original high-frequency pixels cannot survive.
-      const blockSizePx = resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight);
-      const mosaicImage = pixelateCache.get(blockSizePx);
+      // Cover the entire shape first. Transparent samples and failed clips must leave opaque ink.
+      const color =
+        item.style === 'solid' ? getAnnotationInkColor(item.color) : MOSAIC_FALLBACK_FILL;
+      const mosaicImage =
+        item.style === 'pixelate'
+          ? pixelateCache.get(resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight))
+          : undefined;
 
       if (item.shape === 'rect') {
         const rect = frameRectToOutputPixelRect(item.rect, frameWidth, frameHeight, outputRect);
         const skRect = Skia.XYWHRect(rect.x, rect.y, rect.width, rect.height);
+        setFillPaint(paint, color);
+        canvas.drawRect(skRect, paint);
         if (mosaicImage) {
           canvas.save();
           canvas.clipRect(skRect, ClipOp.Intersect, false);
           drawPixelatedImage(canvas, mosaicImage, outputRect);
           canvas.restore();
-        } else {
-          setFillPaint(paint, MOSAIC_FALLBACK_FILL);
-          canvas.drawRect(skRect, paint);
         }
         continue;
       }
@@ -307,37 +296,27 @@ function renderAnnotationsToSurface({
         framePointToOutputPixel(point, frameWidth, frameHeight, outputRect),
       );
       const brushWidth = resolveLengthInOutput(item.strokeWidth, frameWidth, frameHeight, 6);
-      let clipPath = null;
-      if (pxPoints.length === 1) {
-        clipPath = keep(Skia.Path.Circle(pxPoints[0].x, pxPoints[0].y, brushWidth / 2));
-      } else {
-        const centerPath = Skia.Path.MakeFromSVGString(buildSmoothPolylineSvgPath(pxPoints));
-        if (centerPath) {
-          keep(centerPath);
-          const stroked = Skia.Path.Stroke(centerPath, {
+      const centerPath = drawBrushStroke(canvas, paint, pxPoints, brushWidth, color, keep);
+      if (!mosaicImage) continue;
+      const clipPath = centerPath
+        ? Skia.Path.Stroke(centerPath, {
             width: brushWidth,
             cap: StrokeCap.Round,
             join: StrokeJoin.Round,
-          });
-          if (stroked) clipPath = keep(stroked);
-        }
-      }
-
-      if (mosaicImage && clipPath) {
+          })
+        : Skia.Path.Circle(pxPoints[0].x, pxPoints[0].y, brushWidth / 2);
+      if (clipPath) {
         canvas.save();
-        canvas.clipPath(clipPath, ClipOp.Intersect, true);
+        canvas.clipPath(keep(clipPath), ClipOp.Intersect, false);
         drawPixelatedImage(canvas, mosaicImage, outputRect);
         canvas.restore();
-      } else {
-        // Privacy fail-safe: if stroke contour generation fails on a degenerate path, paint opaque cover.
-        setFillPaint(paint, MOSAIC_FALLBACK_FILL);
-        for (const point of pxPoints) {
-          canvas.drawCircle(point.x, point.y, brushWidth / 2, paint);
-        }
       }
-      continue;
     }
+  }
 
+  // The preview places text badges above the Skia canvas, in their original order.
+  paint.setAntiAlias(true);
+  for (const item of annotations) {
     if (item.kind === 'text') {
       const trimmed = item.text.trim();
       if (trimmed.length === 0) continue;
@@ -401,23 +380,27 @@ function buildPixelatedMosaicCache({
   if (neededBlockSizes.size === 0) return cache;
 
   surface.flush();
-  const baseSnapshot = keep(surface.makeImageSnapshot());
-  for (const blockSizePx of neededBlockSizes) {
-    const grid = computeMosaicGridSize(outputRect.width, outputRect.height, blockSizePx);
-    const mosaicSurface = Skia.Surface.Make(grid.width, grid.height);
-    if (!mosaicSurface) continue;
-    keep(mosaicSurface);
-    mosaicSurface
-      .getCanvas()
-      .drawImageRectOptions(
-        baseSnapshot,
-        Skia.XYWHRect(0, 0, baseSnapshot.width(), baseSnapshot.height()),
-        Skia.XYWHRect(0, 0, grid.width, grid.height),
-        FilterMode.Linear,
-        MipmapMode.None,
-      );
-    mosaicSurface.flush();
-    cache.set(blockSizePx, keep(mosaicSurface.makeImageSnapshot()));
+  const baseSnapshot = surface.makeImageSnapshot();
+  try {
+    for (const blockSizePx of neededBlockSizes) {
+      const grid = computeMosaicGridSize(outputRect.width, outputRect.height, blockSizePx);
+      const mosaicSurface = Skia.Surface.Make(grid.width, grid.height);
+      if (!mosaicSurface) continue;
+      keep(mosaicSurface);
+      mosaicSurface
+        .getCanvas()
+        .drawImageRectOptions(
+          baseSnapshot,
+          Skia.XYWHRect(0, 0, baseSnapshot.width(), baseSnapshot.height()),
+          Skia.XYWHRect(0, 0, grid.width, grid.height),
+          FilterMode.Linear,
+          MipmapMode.None,
+        );
+      mosaicSurface.flush();
+      cache.set(blockSizePx, keep(mosaicSurface.makeImageSnapshot()));
+    }
+  } finally {
+    baseSnapshot.dispose();
   }
   return cache;
 }

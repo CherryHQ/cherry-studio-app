@@ -1401,6 +1401,7 @@
   "imageActions.savePermissionDenied": "Se requiere permiso de la biblioteca de fotos para guardar.",
   "imageActions.saved": "Guardado en Fotos",
   "imageEditor.adjust": "Ajustar",
+  "imageEditor.adjustmentsLocked": "Borra las anotaciones para enderezar la imagen o ajustar la perspectiva.",
   "imageEditor.annotate": "Anotar",
   "imageEditor.aspect": "Recortar",
   "imageEditor.aspectRatio": "Relación de aspecto",

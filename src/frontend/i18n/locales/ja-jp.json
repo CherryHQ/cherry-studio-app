@@ -1363,6 +1363,7 @@
   "imageActions.savePermissionDenied": "保存するにはフォトライブラリの許可が必要です。",
   "imageActions.saved": "写真に保存されました",
   "imageEditor.adjust": "調整",
+  "imageEditor.adjustmentsLocked": "傾きや遠近を補正するには、注釈をクリアしてください。",
   "imageEditor.annotate": "注釈",
   "imageEditor.aspect": "切り抜き",
   "imageEditor.aspectRatio": "縦横比",

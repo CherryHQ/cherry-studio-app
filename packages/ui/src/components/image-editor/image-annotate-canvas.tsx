@@ -33,13 +33,12 @@ type ActiveStrokeState =
       kind: 'draw';
       start: NormalizedPoint;
       item: ImageAnnotationItem;
-      cancelled: boolean;
+      recognizerFailed: boolean;
     }
   | {
       kind: 'move-text';
       original: TextAnnotation;
       draft: TextAnnotation;
-      cancelled: boolean;
     };
 
 /**
@@ -112,14 +111,48 @@ export function ImageAnnotateCanvas({
     return annotations.filter((item) => item.id !== movingTextId);
   }, [annotations, movingTextId]);
 
-  const cancelActive = () => {
-    const active = activeRef.current;
-    if (!active) return;
-    active.cancelled = true;
+  const isBrush = activeTool === 'freehand' || (activeTool === 'mosaic' && mosaicShape === 'brush');
+  const acceptsTap = activeTool === 'text' || isBrush;
+
+  const clearActive = () => {
+    if (!activeRef.current) return;
     activeRef.current = null;
     setDraft(null);
     setMovingTextId(null);
     onDrawingStateChange(false);
+  };
+
+  const cancelMultiTouch = ({ numberOfTouches }: { numberOfTouches: number }) => {
+    if (numberOfTouches > 1) clearActive();
+  };
+
+  const finalizeStroke = (_event: unknown, success: boolean) => {
+    const active = activeRef.current;
+    if (!active) return;
+    // A stationary Android tap can win after Pan fails. Keep the initial dot until
+    // one recognizer succeeds or both fail, regardless of their callback order.
+    if (isBrush && active.kind === 'draw' && !success && !active.recognizerFailed) {
+      active.recognizerFailed = true;
+      return;
+    }
+    clearActive();
+    if (!success || disabled) return;
+
+    if (active.kind === 'move-text') {
+      onMoveTextAnnotation(active.original.id, active.draft.position);
+      haptics.selection();
+      return;
+    }
+
+    const finalized =
+      active.item.kind === 'freehand' ||
+      (active.item.kind === 'mosaic' && active.item.shape === 'brush')
+        ? { ...active.item, points: simplifyPolyline(active.item.points) }
+        : active.item;
+    if (isMeaningfulAnnotation(finalized)) {
+      onAddAnnotation(finalized);
+      haptics.selection();
+    }
   };
 
   const toFramePoint = (x: number, y: number) =>
@@ -148,7 +181,7 @@ export function ImageAnnotateCanvas({
       if (activeTool === 'text') {
         const hit = hitTestText(start);
         if (!hit) return;
-        activeRef.current = { kind: 'move-text', original: hit, draft: hit, cancelled: false };
+        activeRef.current = { kind: 'move-text', original: hit, draft: hit };
         setMovingTextId(hit.id);
         setDraft(hit);
         onDrawingStateChange(true);
@@ -224,22 +257,18 @@ export function ImageAnnotateCanvas({
           };
         }
       }
-      activeRef.current = { kind: 'draw', start, item: initialItem, cancelled: false };
+      activeRef.current = { kind: 'draw', start, item: initialItem, recognizerFailed: false };
       setDraft(initialItem);
       onDrawingStateChange(true);
     })
-    .onTouchesDown((event) => {
-      if (event.numberOfTouches > 1) {
-        cancelActive();
-      }
-    })
+    .onTouchesDown(cancelMultiTouch)
     .onUpdate((event) => {
       if (event.numberOfPointers > 1) {
-        cancelActive();
+        clearActive();
         return;
       }
       const active = activeRef.current;
-      if (!active || active.cancelled) return;
+      if (!active) return;
       const point = toFramePoint(event.x, event.y);
 
       if (active.kind === 'move-text') {
@@ -266,39 +295,17 @@ export function ImageAnnotateCanvas({
       active.item = nextItem;
       setDraft(nextItem);
     })
-    .onEnd((_event, success) => {
-      const active = activeRef.current;
-      if (!active || active.cancelled || !success) return;
-
-      if (active.kind === 'move-text') {
-        onMoveTextAnnotation(active.original.id, active.draft.position);
-        haptics.selection();
-        return;
-      }
-
-      const finalized =
-        active.item.kind === 'freehand' ||
-        (active.item.kind === 'mosaic' && active.item.shape === 'brush')
-          ? { ...active.item, points: simplifyPolyline(active.item.points) }
-          : active.item;
-      if (isMeaningfulAnnotation(finalized)) {
-        onAddAnnotation(finalized);
-        haptics.selection();
-      }
-    })
-    .onFinalize(() => {
-      if (!activeRef.current) return;
-      activeRef.current = null;
-      setDraft(null);
-      setMovingTextId(null);
-      onDrawingStateChange(false);
-    });
+    .onFinalize(finalizeStroke);
 
   const tap = Gesture.Tap()
-    .enabled(!disabled && activeTool === 'text')
+    .enabled(!disabled && acceptsTap)
     .runOnJS(true)
+    .onTouchesDown(cancelMultiTouch)
+    .onFinalize((event, success) => {
+      if (isBrush) finalizeStroke(event, success);
+    })
     .onEnd((event, success) => {
-      if (!success || disabled) return;
+      if (!success || disabled || activeTool !== 'text') return;
       const point = toFramePoint(event.x, event.y);
       const hit = hitTestText(point);
       if (hit) {
@@ -309,7 +316,7 @@ export function ImageAnnotateCanvas({
     });
   /* eslint-enable react-hooks/refs */
 
-  const gesture = activeTool === 'text' ? Gesture.Exclusive(pan, tap) : pan;
+  const gesture = acceptsTap ? Gesture.Exclusive(pan, tap) : pan;
 
   return (
     <GestureDetector gesture={gesture}>

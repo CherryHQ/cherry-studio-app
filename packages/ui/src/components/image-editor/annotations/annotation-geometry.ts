@@ -56,7 +56,7 @@ export function appendFreehandPoint(
   return [...points, next];
 }
 
-function perpendicularDistance(
+function distanceToSegment(
   point: NormalizedPoint,
   lineStart: NormalizedPoint,
   lineEnd: NormalizedPoint,
@@ -64,11 +64,11 @@ function perpendicularDistance(
   const dx = lineEnd.x - lineStart.x;
   const dy = lineEnd.y - lineStart.y;
   const lengthSq = dx * dx + dy * dy;
-  if (lengthSq <= 1e-12) return Math.hypot(point.x - lineStart.x, point.y - lineStart.y);
-  return (
-    Math.abs(dy * point.x - dx * point.y + lineEnd.x * lineStart.y - lineEnd.y * lineStart.x) /
-    Math.sqrt(lengthSq)
-  );
+  const x = point.x - lineStart.x;
+  const y = point.y - lineStart.y;
+  if (lengthSq === 0) return Math.hypot(x, y);
+  const t = clampNumber((x * dx + y * dy) / lengthSq, 0, 1);
+  return Math.hypot(x - t * dx, y - t * dy);
 }
 
 function rdpSimplify(points: readonly NormalizedPoint[], epsilon: number): NormalizedPoint[] {
@@ -78,7 +78,7 @@ function rdpSimplify(points: readonly NormalizedPoint[], epsilon: number): Norma
   let maxDistance = 0;
   let splitIndex = 0;
   for (let index = 1; index < points.length - 1; index += 1) {
-    const distance = perpendicularDistance(points[index], first, last);
+    const distance = distanceToSegment(points[index], first, last);
     if (distance > maxDistance) {
       maxDistance = distance;
       splitIndex = index;
@@ -121,8 +121,17 @@ export function buildSmoothPolylineSvgPath(points: readonly PixelPoint[]): strin
   }
   const commands = [`M ${formatCoord(first.x)} ${formatCoord(first.y)}`];
   for (let index = 1; index < points.length - 1; index += 1) {
+    const previous = points[index - 1];
     const current = points[index];
     const next = points[index + 1];
+    // A quadratic control point alone never reaches the tip of a backtracking stroke.
+    const dot =
+      (current.x - previous.x) * (next.x - current.x) +
+      (current.y - previous.y) * (next.y - current.y);
+    if (dot < 0) {
+      commands.push(`L ${formatCoord(current.x)} ${formatCoord(current.y)}`);
+      continue;
+    }
     commands.push(
       `Q ${formatCoord(current.x)} ${formatCoord(current.y)} ${formatCoord((current.x + next.x) / 2)} ${formatCoord((current.y + next.y) / 2)}`,
     );
@@ -267,14 +276,18 @@ export function resolveCanvasTextBadge(
   frameHeight: number,
 ): { readonly badge: TextBadgeGeometry; readonly fontSize: number } {
   const anchor = framePointToCanvasPoint(item.position, crop, canvasWidth, canvasHeight);
-  const fontSize = resolveLengthInCanvas(
-    item.fontSize,
-    frameWidth,
-    frameHeight,
-    crop,
-    canvasWidth,
-    canvasHeight,
+  // Text keeps its readability minimum in view points.
+  const fontSize = Math.max(
     12,
+    resolveLengthInCanvas(
+      item.fontSize,
+      frameWidth,
+      frameHeight,
+      crop,
+      canvasWidth,
+      canvasHeight,
+      0,
+    ),
   );
   const estimatedWidth = estimateAnnotationTextWidth(item.text, fontSize, canvasWidth * 0.82);
   const badge = computeTextBadgeGeometry(
@@ -298,13 +311,13 @@ export function isMeaningfulAnnotation(item: ImageAnnotationItem): boolean {
         Math.hypot(item.end.x - item.start.x, item.end.y - item.start.y) >= MIN_DRAG_NORM_DISTANCE
       );
     case 'rect':
-      return (
-        item.rect.width >= MIN_DRAG_NORM_DISTANCE || item.rect.height >= MIN_DRAG_NORM_DISTANCE
-      );
     case 'mosaic':
-      return item.shape === 'brush'
-        ? item.points.length >= 1
-        : item.rect.width >= MIN_DRAG_NORM_DISTANCE || item.rect.height >= MIN_DRAG_NORM_DISTANCE;
+      if (item.kind === 'mosaic' && item.shape === 'brush') return item.points.length >= 1;
+      return (
+        item.rect.width > 0 &&
+        item.rect.height > 0 &&
+        Math.max(item.rect.width, item.rect.height) >= MIN_DRAG_NORM_DISTANCE
+      );
     case 'text':
       return item.text.trim().length > 0;
   }

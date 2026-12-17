@@ -1,4 +1,5 @@
-import { FilterMode, ImageFormat, Skia } from '@shopify/react-native-skia';
+import { MOSAIC_FALLBACK_FILL } from '@cherrystudio/ui/image-annotations';
+import { FilterMode, ImageFormat, PaintStyle, Skia } from '@shopify/react-native-skia';
 
 import { renderEditedImage } from '../renderEditedImage';
 
@@ -17,7 +18,7 @@ const createMockPaint = () => ({
   setStrokeWidth: jest.fn(),
 });
 
-const createMockPath = () => ({ dispose: jest.fn() });
+const createMockPath = () => ({ dispose: jest.fn(), isEmpty: () => false });
 
 const createMockParagraph = () => ({
   dispose: jest.fn(),
@@ -217,6 +218,14 @@ test('bakes freehand, arrow, rect, pixelated & solid mosaic, and text annotation
         ],
       },
       {
+        id: 'ann-7',
+        kind: 'text',
+        color: 'red',
+        fontSize: 0.05,
+        position: { x: 0.5, y: 0.45 },
+        text: 'API Key',
+      },
+      {
         id: 'ann-6',
         kind: 'mosaic',
         style: 'solid',
@@ -224,14 +233,6 @@ test('bakes freehand, arrow, rect, pixelated & solid mosaic, and text annotation
         color: 'black',
         blockSize: 0.04,
         rect: { x: 0.4, y: 0.4, width: 0.2, height: 0.1 },
-      },
-      {
-        id: 'ann-7',
-        kind: 'text',
-        color: 'red',
-        fontSize: 0.05,
-        position: { x: 0.5, y: 0.3 },
-        text: 'API Key',
       },
     ],
   });
@@ -249,9 +250,26 @@ test('bakes freehand, arrow, rect, pixelated & solid mosaic, and text annotation
   expect(mainCanvas.clipRect).toHaveBeenCalledTimes(1);
   expect(mainCanvas.clipPath).toHaveBeenCalledTimes(1);
   expect(mainCanvas.drawLine).toHaveBeenCalledTimes(1);
-  expect(mainCanvas.drawRect).toHaveBeenCalledTimes(1);
+  expect(mainCanvas.drawRect).toHaveBeenCalledTimes(2);
+  expect(mainCanvas.drawRect.mock.calls[0][0]).toEqual(mainCanvas.clipRect.mock.calls[0][0]);
+  expect(mainCanvas.drawRect.mock.invocationCallOrder[0]).toBeLessThan(
+    mainCanvas.clipRect.mock.invocationCallOrder[0],
+  );
+  expect(mainCanvas.drawPath).toHaveBeenLastCalledWith(
+    mockStroke.mock.calls[0][0],
+    createdPaints[0],
+  );
+  expect(mainCanvas.drawPath.mock.invocationCallOrder.at(-1)).toBeLessThan(
+    mainCanvas.clipPath.mock.invocationCallOrder[0],
+  );
+  expect(createdSurfaces[0].snapshots[0].dispose.mock.invocationCallOrder[0]).toBeLessThan(
+    mainCanvas.drawPath.mock.invocationCallOrder[0],
+  );
   expect(mainCanvas.drawRRect).toHaveBeenCalledTimes(3); // 1 rect + text pill fill + text pill border
   expect(createdParagraphs[0].paint).toHaveBeenCalledTimes(1);
+  expect(createdParagraphs[0].paint.mock.invocationCallOrder[0]).toBeGreaterThan(
+    mainCanvas.drawRect.mock.invocationCallOrder[1],
+  );
   expect(createdSurfaces[0].snapshots.at(-1)!.encodeToBytes).toHaveBeenCalledWith(
     ImageFormat.PNG,
     100,
@@ -274,29 +292,58 @@ test('bakes freehand, arrow, rect, pixelated & solid mosaic, and text annotation
   expect(mockDelete).toHaveBeenCalledTimes(1);
 });
 
-test('falls back to opaque solid circles if mosaic brush stroke contour generation returns null', async () => {
-  mockStroke.mockReturnValue(null);
-  await renderEditedImage('file:///source.png', 'image/png', {
+const mosaicBrush = {
+  id: 'ann-mosaic-fallback',
+  kind: 'mosaic',
+  style: 'pixelate',
+  shape: 'brush',
+  color: 'black',
+  strokeWidth: 0.08,
+  blockSize: 0.04,
+  points: [
+    { x: 0.3, y: 0.4 },
+    { x: 0.6, y: 0.4 },
+  ],
+} as const;
+
+function exportBrush(style: 'solid' | 'pixelate') {
+  return renderEditedImage('file:///source.png', 'image/png', {
     crop: { x: 0, y: 0, width: 1, height: 1 },
     rotation: 0,
-    annotations: [
-      {
-        id: 'ann-mosaic-fallback',
-        kind: 'mosaic',
-        style: 'pixelate',
-        shape: 'brush',
-        color: 'black',
-        strokeWidth: 0.08,
-        blockSize: 0.04,
-        points: [
-          { x: 0.3, y: 0.4 },
-          { x: 0.6, y: 0.4 },
-        ],
-      },
-    ],
+    annotations: [{ ...mosaicBrush, style }],
   });
+}
 
-  // Privacy fail-safe guarantees sensitive points are still covered with opaque circles.
-  expect(mainCanvas.drawCircle).toHaveBeenCalledTimes(2);
-  expect(createdPaints[0].setAlphaf).toHaveBeenCalledWith(1);
-});
+test.each(['contour', 'bitmap'])(
+  'covers the full simplified stroke when the mosaic %s is unavailable',
+  async (failure) => {
+    if (failure === 'contour') {
+      mockStroke.mockReturnValueOnce(null);
+    } else {
+      const make = jest.mocked(Skia.Surface.Make);
+      make.mockImplementationOnce(make.getMockImplementation()!).mockReturnValueOnce(null);
+    }
+    const result = await exportBrush('pixelate');
+    expect(Skia.Path.MakeFromSVGString).toHaveBeenCalledWith('M 240 240 L 480 240');
+    expect(mainCanvas.drawCircle).not.toHaveBeenCalled();
+    expect(mainCanvas.drawPath).toHaveBeenCalledWith(createdPaths[0], createdPaints[0]);
+    expect(createdPaints[0].setColor).toHaveBeenCalledWith(MOSAIC_FALLBACK_FILL);
+    expect(createdPaints[0].setStyle).toHaveBeenCalledWith(PaintStyle.Stroke);
+    expect(createdPaints[0].setStrokeWidth).toHaveBeenCalledWith(48);
+    expect(createdPaints[0].setAlphaf).toHaveBeenCalledWith(1);
+    expect(createdPaints[0].setAntiAlias).toHaveBeenNthCalledWith(1, false);
+    expect(mainCanvas.clipPath).not.toHaveBeenCalled();
+    expect(mockWrite).toHaveBeenCalledTimes(1);
+    result.release();
+  },
+);
+
+test.each(['solid', 'pixelate'] as const)(
+  'aborts before writing if the opaque %s brush path cannot be built',
+  async (style) => {
+    jest.mocked(Skia.Path.MakeFromSVGString).mockReturnValueOnce(null);
+    await expect(exportBrush(style)).rejects.toThrow('Cannot create annotation brush path');
+    expect(mockWrite).not.toHaveBeenCalled();
+    expect(createdSurfaces[0].dispose).toHaveBeenCalledTimes(1);
+  },
+);

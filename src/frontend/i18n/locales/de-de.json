@@ -1382,6 +1382,7 @@
   "imageActions.savePermissionDenied": "Zum Speichern ist eine Erlaubnis zur Fotobibliothek erforderlich.",
   "imageActions.saved": "Unter Fotos gespeichert",
   "imageEditor.adjust": "Anpassen",
+  "imageEditor.adjustmentsLocked": "Lösche die Markierungen, um das Bild zu begradigen oder die Perspektive anzupassen.",
   "imageEditor.annotate": "Markieren",
   "imageEditor.aspect": "Zuschneiden",
   "imageEditor.aspectRatio": "Seitenverhältnis",

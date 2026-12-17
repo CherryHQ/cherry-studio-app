@@ -1382,6 +1382,7 @@
   "imageActions.savePermissionDenied": "Photo library permission is required to save.",
   "imageActions.saved": "Saved to Photos",
   "imageEditor.adjust": "Adjust",
+  "imageEditor.adjustmentsLocked": "Clear annotations to straighten the image or adjust perspective.",
   "imageEditor.annotate": "Annotate",
   "imageEditor.aspect": "Crop",
   "imageEditor.aspectRatio": "Aspect ratio",

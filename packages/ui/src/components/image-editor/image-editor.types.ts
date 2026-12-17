@@ -36,6 +36,7 @@ export type ImageEditorLabels = {
   aspect: string;
   aspectRatio: string;
   adjust: string;
+  adjustmentsLocked: string;
   annotate: string;
   direction: string;
   perspective: string;

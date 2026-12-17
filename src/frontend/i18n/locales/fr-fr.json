@@ -1401,6 +1401,7 @@
   "imageActions.savePermissionDenied": "L'autorisation de la bibliothèque de photos est requise pour enregistrer.",
   "imageActions.saved": "Enregistré dans les photos",
   "imageEditor.adjust": "Ajuster",
+  "imageEditor.adjustmentsLocked": "Effacez les annotations pour redresser l’image ou ajuster la perspective.",
   "imageEditor.annotate": "Annoter",
   "imageEditor.aspect": "Recadrer",
   "imageEditor.aspectRatio": "Format de l’image",

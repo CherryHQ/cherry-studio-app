@@ -1382,6 +1382,7 @@
   "imageActions.savePermissionDenied": "Απαιτείται άδεια βιβλιοθήκης φωτογραφιών για αποθήκευση.",
   "imageActions.saved": "Αποθηκεύτηκε στις Φωτογραφίες",
   "imageEditor.adjust": "Προσαρμογή",
+  "imageEditor.adjustmentsLocked": "Διαγράψτε τις σημειώσεις για να ευθυγραμμίσετε την εικόνα ή να ρυθμίσετε την προοπτική.",
   "imageEditor.annotate": "Σημείωση",
   "imageEditor.aspect": "Περικοπή",
   "imageEditor.aspectRatio": "Αναλογία διαστάσεων",

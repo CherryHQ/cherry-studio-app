@@ -1401,6 +1401,7 @@
   "imageActions.savePermissionDenied": "Este necesară permisiunea pentru biblioteca foto pentru a salva.",
   "imageActions.saved": "Salvat în Fotografii",
   "imageEditor.adjust": "Ajustare",
+  "imageEditor.adjustmentsLocked": "Ștergeți adnotările pentru a îndrepta imaginea sau a ajusta perspectiva.",
   "imageEditor.annotate": "Adnotare",
   "imageEditor.aspect": "Decupare",
   "imageEditor.aspectRatio": "Raport de aspect",

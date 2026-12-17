@@ -169,6 +169,9 @@ export function ImageEditor({
   const isInteracting = isDraggingCrop || isDrawingAnnotation;
   const compareDisabled = disabled || preview !== null || isInteracting || !isPreviewReady;
   const actionDisabled = compareDisabled || isComparing;
+  const doneDisabled = actionDisabled || textDraft !== null;
+  // These transforms change the frame beneath annotations and cannot preserve axis-aligned boxes.
+  const adjustmentsLocked = Boolean(history.present.edit.annotations?.length);
   const dirty = JSON.stringify(edit) !== JSON.stringify(INITIAL_IMAGE_EDIT);
   const activeColor = annotationTool === 'mosaic' ? mosaicColor : annotationColor;
 
@@ -380,8 +383,8 @@ export function ImageEditor({
         <Pressable
           accessibilityLabel={isSaving ? labels.saving : labels.done}
           accessibilityRole="button"
-          accessibilityState={{ disabled: actionDisabled, busy: isSaving }}
-          disabled={actionDisabled}
+          accessibilityState={{ disabled: doneDisabled, busy: isSaving }}
+          disabled={doneDisabled}
           className="min-h-11 min-w-14 items-end justify-center active:opacity-70 disabled:opacity-40"
           onPress={() => (mode === 'crop' || dirty ? onSubmit(edit) : onCancel())}
         >
@@ -645,6 +648,11 @@ export function ImageEditor({
                 />
               </View>
             ) : null}
+            {adjustmentsLocked ? (
+              <Text className="text-center text-xs text-muted-foreground">
+                {labels.adjustmentsLocked}
+              </Text>
+            ) : null}
             {(adjustSection === 'direction'
               ? (['straighten'] as const)
               : (['horizontal', 'vertical'] as const)
@@ -656,13 +664,19 @@ export function ImageEditor({
                 zeroLabel={labels.zero}
                 increaseLabel={labels.increase(labels[field])}
                 decreaseLabel={labels.decrease(labels[field])}
-                disabled={disabled || isComparing || isDraggingCrop}
+                disabled={disabled || isComparing || isDraggingCrop || adjustmentsLocked}
+                accessibilityHint={adjustmentsLocked ? labels.adjustmentsLocked : undefined}
                 value={edit[field]}
-                onPreview={(value) =>
-                  setPreview(constrain({ ...history.present.edit, [field]: value }, aspect))
-                }
+                onPreview={(value) => {
+                  if (adjustmentsLocked) return;
+                  setPreview(constrain({ ...history.present.edit, [field]: value }, aspect));
+                }}
                 onCommit={(value) =>
-                  commit(constrain({ ...history.present.edit, [field]: value }, aspect))
+                  commitEdit((current) =>
+                    current.annotations?.length
+                      ? current
+                      : constrain({ ...current, [field]: value }, aspect),
+                  )
                 }
                 onCancel={() => setPreview(null)}
               />

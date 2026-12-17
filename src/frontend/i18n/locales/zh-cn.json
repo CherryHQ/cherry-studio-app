@@ -1363,6 +1363,7 @@
   "imageActions.savePermissionDenied": "保存需要相册权限",
   "imageActions.saved": "已保存到相册",
   "imageEditor.adjust": "调整",
+  "imageEditor.adjustmentsLocked": "清除标注后才能拉直图片或调整透视。",
   "imageEditor.annotate": "标注",
   "imageEditor.aspect": "裁切",
   "imageEditor.aspectRatio": "画面比例",

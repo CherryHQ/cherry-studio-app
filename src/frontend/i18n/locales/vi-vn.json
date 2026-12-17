@@ -1363,6 +1363,7 @@
   "imageActions.savePermissionDenied": "Cần có quyền của thư viện ảnh để lưu.",
   "imageActions.saved": "Đã lưu vào Ảnh",
   "imageEditor.adjust": "Điều chỉnh",
+  "imageEditor.adjustmentsLocked": "Xóa chú thích để căn thẳng ảnh hoặc điều chỉnh phối cảnh.",
   "imageEditor.annotate": "Chú thích",
   "imageEditor.aspect": "Cắt",
   "imageEditor.aspectRatio": "Tỷ lệ khung hình",

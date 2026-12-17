@@ -239,7 +239,7 @@ export function scaleTextFontRatioForCrop(
   );
 }
 
-/** Converts a frame-minor-axis ratio into view points on a canvas displaying `crop`. */
+/** Apply the minimum in output pixels before projecting into the displayed crop. */
 export function resolveLengthInCanvas(
   ratio: number,
   frameWidth: number,
@@ -253,7 +253,7 @@ export function resolveLengthInCanvas(
     canvasWidth / Math.max(1e-6, crop.width * frameWidth),
     canvasHeight / Math.max(1e-6, crop.height * frameHeight),
   );
-  return Math.max(minPx, ratio * Math.min(frameWidth, frameHeight) * scale);
+  return resolveLengthInOutput(ratio, frameWidth, frameHeight, minPx) * scale;
 }
 
 /** Converts a frame-minor-axis ratio into full-resolution output pixels. */
