@@ -13,7 +13,7 @@ import {
 import { agentService } from '@/backend/data/services/AgentService';
 import type { HttpClient } from '@/backend/services/http';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
-import type { Skill } from '@/shared/data/types/skill';
+import { CHERRY_SKILL_COMPATIBILITY, type Skill } from '@/shared/data/types/skill';
 import { cherryinSkillLocator, cherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
 import { createCherryinSkillSource } from '../cherryinSkillSource';
@@ -709,6 +709,11 @@ describe('createSkillsModule', () => {
       expect(changed).not.toHaveBeenCalled();
 
       const { signal } = new AbortController();
+      const length = await first.instructionLength();
+      expect(await skills.listUsableForAgent(a.id)).toEqual([]);
+      const body = await module.instructionReader.read(await skills.getById(first.id));
+      const instructions = `Package environment requirements (not verified): ${CHERRY_SKILL_COMPATIBILITY}\n\n${body}`;
+      expect(length).toBe([...instructions].length);
       const results = await Promise.all([first.enable(signal), second.enable(signal)]);
       expect(results.filter(Boolean)).toHaveLength(1);
       expect((await skills.listUsableForAgent(a.id)).map(({ skill }) => skill.id)).toEqual([
@@ -720,6 +725,7 @@ describe('createSkillsModule', () => {
       sqlite
         .prepare("UPDATE agent_global_skill SET content_hash = 'changed' WHERE id = ?")
         .run(stale.id);
+      expect(await stale.instructionLength()).toBeNull();
       expect(await stale.enable(signal)).toBe(false);
       sqlite
         .prepare('UPDATE agent_global_skill SET content_hash = ? WHERE id = ?')

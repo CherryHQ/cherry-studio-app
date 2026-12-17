@@ -1477,6 +1477,7 @@ describe('Skill turn preparation', () => {
       id,
       name,
       claim,
+      instructionLength: async () => 24,
       contentHash: entry.contentHash,
       checkLibrary: true,
       enable: enabled,
@@ -1665,6 +1666,35 @@ describe('Skill turn preparation', () => {
     },
   );
 
+  test.each(['changed agent', 'not originally offered', 'new personal package'])(
+    'a live refresh cannot extend what the original tools offered (%s)',
+    async (reason) => {
+      const h = suggestionHarness();
+      const first = await h.prepare();
+      const live = first.skills.live!;
+      const initial = live.offer!;
+      const rebuilt = await prepareDurableTurn(h.dependencies, textInput(), [], h.call.signal, {
+        recovering: true,
+        liveSkills: {
+          ...live,
+          agentId: reason === 'changed agent' ? 'other' : live.agentId,
+          offer:
+            reason === 'not originally offered'
+              ? undefined
+              : {
+                  ...initial,
+                  checkLibrary: reason === 'new personal package' ? false : initial.checkLibrary,
+                },
+        },
+      });
+      const load = rebuilt.tools.find((tool) => tool.providerName === 'load_skill')!;
+      expect((await load.execute(h.call)).value).toMatchObject({ status: 'error' });
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(h.ask).not.toHaveBeenCalled();
+      expect(h.enabled).not.toHaveBeenCalled();
+    },
+  );
+
   test('does not save an answer after the user cancels the turn', async () => {
     const h = suggestionHarness();
     const controller = new AbortController();
@@ -1679,6 +1709,7 @@ describe('Skill turn preparation', () => {
     const plan = await h.prepare();
     const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
     await expect(load.execute({ ...h.call, signal: controller.signal })).rejects.toThrow();
+    expect(plan.skills.live?.budget.has(h.id)).toBe(false);
     expect(h.ask).toHaveBeenCalledTimes(1);
     expect(h.enabled).not.toHaveBeenCalled();
     expect(plan.skills.scope.entries).toEqual(scope.entries);
@@ -1695,22 +1726,36 @@ describe('Skill turn preparation', () => {
     expect(plan.skills.scope.entries).toEqual(scope.entries);
   });
 
-  test('does not expose more than the accepted revision on a refresh after consent', async () => {
-    const h = suggestionHarness();
-    const plan = await h.prepare();
-    h.dependencies.skills!.resolve = async () => ({
-      ...scope,
-      entries: [{ ...scope.entries[0], id: h.id, contentHash: 'different' }],
-    });
-    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
-    const result = await load.execute(h.call);
-    expect(result.value).toMatchObject({
-      status: 'error',
-      message: expect.stringContaining('was enabled'),
-    });
-    expect(result.instructions).toBeUndefined();
-    expect(plan.skills.scope.entries).toEqual(scope.entries);
-  });
+  test.each(['different revision', 'unreadable entry'])(
+    'reports a saved binding without a load after consent (%s)',
+    async (reason) => {
+      const h = suggestionHarness();
+      const plan = await h.prepare();
+      h.dependencies.skills!.resolve = async () => ({
+        ...scope,
+        entries: [
+          {
+            ...scope.entries[0],
+            id: h.id,
+            contentHash: reason === 'different revision' ? 'different' : 'accepted',
+          },
+        ],
+        readInstructions: async () => null,
+      });
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      const result = await load.execute(h.call);
+      expect(result.value).toMatchObject({
+        status: 'error',
+        message: expect.stringContaining('was enabled'),
+      });
+      expect(h.enabled).toHaveBeenCalledTimes(1);
+      expect(result.instructions).toBeUndefined();
+      expect(plan.skills.live?.budget.has(h.id)).toBe(false);
+      if (reason === 'different revision') expect(plan.skills.scope.entries).toEqual(scope.entries);
+      const list = plan.tools.find((tool) => tool.providerName === 'list_skill_files')!;
+      expect((await list.execute(h.call)).value).toMatchObject({ status: 'error' });
+    },
+  );
 
   test('enabled Skills expose metadata without eagerly reading entry instructions', async () => {
     const harness = createHarness();

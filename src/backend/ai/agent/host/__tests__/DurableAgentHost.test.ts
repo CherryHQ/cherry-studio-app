@@ -2025,7 +2025,13 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
-  test('Cherry Office waits for the owning turn to confirm before delivering instructions', async () => {
+  test.each([
+    'initial plan',
+    'after approval',
+    'partial MCP outage',
+    'replaced package',
+    'revoked tool',
+  ])('Cherry Office respects the live offer and the current scope (%s)', async (scenario) => {
     const id = uuidv4();
     const office = {
       id,
@@ -2033,25 +2039,38 @@ describe('durable tool diagnostics', () => {
       folderName: 'cherry-office',
       description: 'Office files',
       contentHash: 'directory-sha256:abc',
-      files: ['SKILL.md'],
+      files: ['SKILL.md', 'references/presentation.md'],
       invocation: { modelInvocable: true, userInvocable: true },
       limitations: { scripts: [], unavailableTools: [] },
     };
     const enable = jest.fn(async () => true);
+    const claim = jest.fn(async () => true);
+    let revision = office.contentHash;
+    let canWrite = true;
     const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [],
+          pluginGuides: [],
+          unavailableServerIds: scenario === 'partial MCP outage' ? ['unrelated-server'] : [],
+        }),
+      },
       tools: {
-        getTools: async () => [
-          {
-            ref: { source: 'builtin', capabilityId: 'run_office_script' },
-            providerName: 'run_office_script',
-            displayName: 'Office',
-            description: 'Create a deck.',
-            deferred: true,
-            inputSchema: { type: 'object' },
-            approval: 'auto',
-            execute: async () => ({ value: null, artifacts: [] }),
-          },
-        ],
+        getTools: async () =>
+          !canWrite
+            ? []
+            : [
+                {
+                  ref: { source: 'builtin', capabilityId: 'run_office_script' },
+                  providerName: 'run_office_script',
+                  displayName: 'Office',
+                  description: 'Create a deck.',
+                  deferred: true,
+                  inputSchema: { type: 'object' },
+                  approval: 'auto',
+                  execute: async () => ({ value: null, artifacts: [] }),
+                },
+              ],
       },
       skills: {
         resolve: async () => ({
@@ -2065,8 +2084,9 @@ describe('durable tool diagnostics', () => {
       getBuiltInOffer: async () => ({
         name: 'cherry-office',
         id,
-        claim: async () => true,
-        contentHash: office.contentHash,
+        claim,
+        instructionLength: async () => 23,
+        contentHash: revision,
         checkLibrary: false,
         enable,
       }),
@@ -2082,6 +2102,32 @@ describe('durable tool diagnostics', () => {
       });
       const [turn] = state.copies.get(state.sessionId)!.turns;
       const signal = new AbortController().signal;
+      if (scenario !== 'initial plan' && scenario !== 'partial MCP outage') {
+        const approvalId = uuid();
+        const approval = state.execution()!.requestApproval(
+          turn.identity,
+          {
+            id: approvalId,
+            turnId: turn.identity.turnId,
+            toolCallId: 'search',
+            toolRef: { source: 'mcp', serverId: 'unrelated-server', rawToolName: 'search' },
+            displayName: 'Search',
+            input: {},
+            status: 'pending',
+          },
+          signal,
+        );
+        await settle();
+        if (scenario === 'replaced package') revision = 'directory-sha256:updated';
+        if (scenario === 'revoked tool') canWrite = false;
+        await state.host.respondApproval({
+          sessionId: state.sessionId,
+          turnId: turn.identity.turnId,
+          approvalId,
+          decision: 'approve',
+        });
+        await approval;
+      }
       const load = await state
         .execution()!
         .resolveTool(turn.identity, { source: 'builtin', capabilityId: 'load_skill' }, signal);
@@ -2089,6 +2135,12 @@ describe('durable tool diagnostics', () => {
       const response = load.execute({ ...request, input: { skill_id: id }, signal });
       await settle();
       expect(enable).not.toHaveBeenCalled();
+      if (scenario === 'replaced package' || scenario === 'revoked tool') {
+        expect(claim).not.toHaveBeenCalled();
+        expect((await response).value).toMatchObject({ status: 'error' });
+        return;
+      }
+      expect(claim).toHaveBeenCalledTimes(1);
       await state.host.respondQuestion({
         sessionId: state.sessionId,
         ...request,
@@ -2105,6 +2157,20 @@ describe('durable tool diagnostics', () => {
       });
       expect((await response).instructions?.text).toContain('Create editable slides.');
       expect(enable).toHaveBeenCalledTimes(1);
+      const list = await state
+        .execution()!
+        .resolveTool(
+          turn.identity,
+          { source: 'builtin', capabilityId: 'list_skill_files' },
+          signal,
+        );
+      const result = await list.execute({
+        ...request,
+        toolCallId: 'list-office',
+        input: { skill_id: id },
+        signal,
+      });
+      expect(result.value).toMatchObject({ files: ['SKILL.md', 'references/presentation.md'] });
     } finally {
       await state.host.close();
     }

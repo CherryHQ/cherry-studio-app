@@ -86,6 +86,7 @@ import { isSkillActivationCurrent, latestSkillActivations } from './skillHistory
 import {
   EMPTY_SKILL_SCOPE,
   createExpandingSkillScope,
+  type SkillInstructionBudget,
   type SkillScopeSource,
   type SkillTurnEntry,
   type SkillTurnScope,
@@ -182,8 +183,16 @@ export type TurnPlan = {
   usageAttribution: TurnUsageAttribution;
 };
 
+/** Only the original request can resume its offers and instruction charges. Never a grant. */
+type LiveTurnSkills = {
+  agentId: string;
+  budget: SkillInstructionBudget;
+  offer?: Pick<BuiltInSkillOffer, 'name' | 'id' | 'contentHash' | 'checkLibrary'>;
+};
+
 export type TurnSkillPlan = {
   scope: SkillTurnScope;
+  live?: LiveTurnSkills;
   findAndInstall?: boolean;
   create?: boolean;
   /** Explicitly selected Skills with their instructions already loaded. */
@@ -239,6 +248,7 @@ export type TurnScope = {
   workspaceFolderId?: string | null;
   readOnlyTools?: boolean;
   recovering?: boolean;
+  liveSkills?: LiveTurnSkills;
 };
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
@@ -834,15 +844,24 @@ export async function prepareResolvedTurn(
   }
   if (canUseSkills) {
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
+    const live = scope.liveSkills?.agentId === agent.id ? scope.liveSkills : undefined;
     const target = BUILT_IN_OFFICE_SKILL_NAME;
+    const previous = live?.offer;
     const offer =
-      !scope.recovering &&
+      (!scope.recovering || previous?.name === target) &&
       !parsed.skillAction &&
       !skills.selected.length &&
       skills !== EMPTY_TURN_SKILL_PLAN &&
       !skills.scope.entries.some(({ name }) => name === target) &&
       systemTools.some((tool) => canSuggestSkill(tool, target))
-        ? await resolveBuiltInOffer(dependencies, agent.id, parsed.sessionId, target, signal)
+        ? await resolveBuiltInOffer(
+            dependencies,
+            agent.id,
+            parsed.sessionId,
+            target,
+            signal,
+            previous,
+          )
         : null;
     if (offer) systemTools = withBuiltInOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
@@ -854,10 +873,32 @@ export async function prepareResolvedTurn(
     };
     if (skills.scope.entries.length > 0 || dependencies.skillWorkflow) {
       const loaded = [...skills.selected, ...(skills.active?.values() ?? [])];
+      const budget: SkillInstructionBudget =
+        live?.budget ??
+        new Map(
+          loaded.map(({ entry, instructions }) => [
+            entry.id,
+            { contentHash: entry.contentHash, characters: [...instructions].length },
+          ]),
+        );
+      skills.live = live ?? {
+        agentId: agent.id,
+        budget,
+        ...(offer
+          ? {
+              offer: {
+                name: offer.name,
+                id: offer.id,
+                contentHash: offer.contentHash,
+                checkLibrary: offer.checkLibrary,
+              },
+            }
+          : {}),
+      };
       const source = dependencies.skills;
       const language = dependencies.appLanguage?.() ?? 'en-US';
       skillTools = createSkillTools(skills.scope, {
-        loadedSkillIds: loaded.map(({ entry }) => entry.id),
+        budget,
         explicitSkillIds: [
           ...skills.selected.map(({ entry }) => entry.id),
           ...receipts
@@ -867,13 +908,6 @@ export async function prepareResolvedTurn(
             )
             .map((receipt) => receipt.skillId),
         ],
-        instructionCharacters: loaded.reduce(
-          (sum, { instructions }) => sum + [...instructions].length,
-          0,
-        ),
-        instructionLengths: new Map(
-          loaded.map(({ entry, instructions }) => [entry.id, [...instructions].length]),
-        ),
         ...(offer && source
           ? {
               suggestion: {
@@ -1255,11 +1289,19 @@ async function resolveBuiltInOffer(
   sessionId: string,
   name: BuiltInSkillName,
   signal: AbortSignal,
+  previous?: LiveTurnSkills['offer'],
 ) {
   if (!deps.skillWorkflow || deps.inheritedTask?.(sessionId)) return null;
   try {
     const offer = await raceAbort(deps.skillWorkflow.getBuiltInOffer(agentId, name), signal);
     if (offer?.name !== name) return null;
+    if (
+      previous &&
+      (previous.id !== offer.id ||
+        previous.contentHash !== offer.contentHash ||
+        (!previous.checkLibrary && offer.checkLibrary))
+    )
+      return null;
     if (deps.store.subagents && (await raceAbort(deps.store.subagents.parentId(sessionId), signal)))
       return null;
     return offer;

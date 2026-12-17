@@ -153,7 +153,7 @@ function inLibrary() {
   return or(eq(agentGlobalSkillTable.source, 'marketplace'), currentBuiltIn())!;
 }
 
-function libraryConditions(search?: string): SQL[] {
+function libraryConditions(search?: string, localizedBuiltIns?: BuiltInSkillName[]): SQL[] {
   const conditions = [inLibrary()];
   if (search) {
     const pattern = escapeLike(search);
@@ -161,6 +161,9 @@ function libraryConditions(search?: string): SQL[] {
       or(
         sql`${agentGlobalSkillTable.name} LIKE ${pattern} ESCAPE '\\'`,
         sql`${agentGlobalSkillTable.description} LIKE ${pattern} ESCAPE '\\'`,
+        localizedBuiltIns?.length
+          ? and(currentBuiltIn(), inArray(agentGlobalSkillTable.folderName, localizedBuiltIns))
+          : undefined,
       )!,
     );
   }
@@ -212,7 +215,7 @@ export class AgentGlobalSkillService {
    */
   async list(params: ListSkillsQueryParams): Promise<ListSkillsResult> {
     const query = ListSkillsQuerySchema.parse(params);
-    const conditions = libraryConditions(query.search);
+    const conditions = libraryConditions(query.search, query.localizedBuiltIns);
     if (query.cursor) {
       const { name, id } = decodeCursor(query.cursor);
       conditions.push(

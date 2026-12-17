@@ -121,6 +121,36 @@ describe('AgentGlobalSkillService', () => {
     }
   });
 
+  it('matches localized built-in descriptions before library pagination', async () => {
+    await install(record('a-notes', '会议演示文稿'));
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, record('cherry-office')));
+    const query = {
+      scope: 'library' as const,
+      search: '演示文稿',
+      localizedBuiltIns: ['cherry-office' as const],
+      limit: 1,
+    };
+    const first = await service.list(query);
+    expect(first.items.map(({ skill }) => skill.name)).toEqual(['a-notes']);
+    expect(first.nextCursor).toBeDefined();
+    const next = await service.list({ ...query, cursor: first.nextCursor });
+    expect(next.items.map(({ skill }) => skill.name)).toEqual(['cherry-office']);
+    expect(next.nextCursor).toBeUndefined();
+    expect((await service.list({ search: '演示文稿' })).items).toHaveLength(1);
+    const agent = await agentService.create({ name: 'Writer' });
+    await expect(service.list({ ...query, scope: 'agent', agentId: agent.id })).rejects.toThrow();
+  });
+
+  it('does not relabel a personal Skill with a matching built-in folder', async () => {
+    await install(record('cherry-office'));
+    const page = await service.list({
+      scope: 'library',
+      search: '演示文稿',
+      localizedBuiltIns: ['cherry-office'],
+    });
+    expect(page.items).toEqual([]);
+  });
+
   it.each(['cherry-office'])(
     'protects the app-owned %s and keeps bindings on upgrades',
     async (name) => {

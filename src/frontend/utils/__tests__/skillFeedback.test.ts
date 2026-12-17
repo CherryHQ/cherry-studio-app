@@ -11,6 +11,7 @@ import {
   formatSkillError,
   formatSkillErrorToast,
   formatSkillIssue,
+  matchingBuiltInSkills,
   toSkillErrorSummary,
 } from '../skillFeedback';
 
@@ -53,6 +54,15 @@ test('localizes the app-owned Office description without relabeling user skills'
   const t = i18n.getFixedT('zh-CN');
   expect(formatSkillDescription({ ...skill, source: 'builtin' }, t)).toContain('官方内置');
   expect(formatSkillDescription({ ...skill, source: 'marketplace' }, t)).toBe(skill.description);
+});
+
+test('matches only the current localized built-in descriptions for library queries', () => {
+  const zh = i18n.getFixedT('zh-CN');
+  const en = i18n.getFixedT('en-US');
+  expect(matchingBuiltInSkills(' 演示文稿 ', zh)).toEqual(['cherry-office']);
+  expect(matchingBuiltInSkills('演示文稿', en)).toEqual([]);
+  expect(matchingBuiltInSkills('eXcEl', en)).toEqual(['cherry-office']);
+  expect(matchingBuiltInSkills('   ', zh)).toEqual([]);
 });
 
 test('uses the active language for decimal separators', () => {

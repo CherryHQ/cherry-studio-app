@@ -39,6 +39,11 @@ installation ID and Agent choices. The library labels it as built in and omits u
 An existing user installation keeps its own folder and identity. Retired notes, research-brief and
 daily-agenda packages remain backup-only and do not reserve their names.
 
+Library search matches the displayed built-in description in the current app language. The
+client sends the matching built-in names with the literal query. The library checks package
+ownership and applies both matches before pagination. Personal packages keep their own text.
+Agent and composer searches retain their existing scopes.
+
 The entry points to a separate guide for each requested Office format. The guides adapt
 [Anthropic's Office Skills](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills)
 for the mobile tools, runtime and file delivery. Each reference identifies its source.
@@ -56,13 +61,24 @@ calls for checking their descriptions first. This routing is model guidance. The
 
 Only a direct `load_skill` request for the offered ID opens the app's localized question.
 This also applies in automatic tool mode. The Host shares the decision across concurrent calls.
+Before asking, the service measures the pinned package's entry with its environment and
+compatibility notes. Only the count leaves the service. The tool reserves that space for the
+pending answer, so concurrent loads cannot take it. A failed or declined load releases the space.
+If the entry cannot be read or cannot fit, the one-time question stays available for a later turn.
+
 Just before asking, the app reserves the suggestion once per built-in Skill and local profile
 in a device-local preference. Preparing a turn or discovering a tool does not consume it.
 Declining, skipping, cancelling or giving a custom answer never enables the Skill. A later chat,
 another Agent or an app restart cannot repeat that prompt. If the preference cannot be saved,
 the app skips the question. Regular tools remain available. Users can always add the Skill in
 Agent settings. A disabled binding suppresses the offer. Explicit
-Skill choices, management requests, child tasks, parallel answers and recovery skip suggestions.
+Skill choices, management requests, child tasks, parallel answers and recovery after restart skip suggestions.
+
+Approving another tool or retrying a failed tool discovery can rebuild the tool plan for the same
+live request. The Host keeps the original offer identity and instruction charges in memory for that
+request. It checks the current Agent, package ID, revision, personal library, tool availability and
+bindings again. A rebuilt plan cannot introduce an unadvertised offer. Reading a guide still
+requires a loaded revision in the current authorized scope. These facts expire with the request.
 
 On confirmation, the Skills service checks the Agent, absent binding and package revision again
 inside the write transaction. It enables only this Agent's binding and notifies existing readers.
