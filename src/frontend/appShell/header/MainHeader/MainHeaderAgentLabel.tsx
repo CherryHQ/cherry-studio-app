@@ -1,7 +1,7 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
@@ -82,12 +82,14 @@ export function MainHeaderAgentLabel({
   pressed?: boolean;
 }) {
   const { t } = useTranslation();
+  const isFocused = useIsFocused();
   const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
   return (
     <AvatarNamePill.Stack
       avatar={
         <AgentAvatar
           accessibilityLabel={label}
+          animated={isFocused}
           avatar={agent.avatar}
           badge={agent.isCloud ? <CloudMark /> : undefined}
           cherryState={agentActivity}

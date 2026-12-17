@@ -113,8 +113,11 @@ jest.mock('../usePinDragGesture', () => ({
   usePinDragGesture: () => ({}),
 }));
 
+const mockUseNavigationShell = jest.fn(() => mockShellState);
+
 jest.mock('../state', () => ({
-  useNavigationShell: () => mockShellState,
+  useNavigationShell: () => mockUseNavigationShell(),
+  useNavigationShellLayout: () => mockShellState,
   useNavigationShellInteraction: () => ({
     dragPosition: { x: createMockSharedValue(0), y: createMockSharedValue(0) },
     dragState: mockShellState.dragState,
@@ -172,6 +175,7 @@ describe('VerticalNavRail', () => {
       });
 
       expect(renderer!.toJSON()).toBeNull();
+      expect(mockUseNavigationShell).not.toHaveBeenCalled();
       expect(mockUseSafeAreaInsets).not.toHaveBeenCalled();
     },
   );

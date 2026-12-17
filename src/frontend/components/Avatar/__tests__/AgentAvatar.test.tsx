@@ -9,7 +9,7 @@ import { AgentAvatar } from '../components/AgentAvatar';
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
 jest.mock('@cherrystudio/ui/layout', () => ({
   avatarMetrics: {
-    mirror: { width: 64, height: 64 },
+    mirror: { width: 52, height: 52 },
   },
 }));
 jest.mock('@cherrystudio/ui/components', () => {
@@ -200,6 +200,20 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
     });
     expect(tree.root.findByType('avatar-mirror' as never).props.active).toBe(true);
     expect(tree.root.findByType('cherry-ip-avatar' as never).props.state).toBe('thinking');
+
+    act(() => {
+      tree.update(
+        <AgentAvatar
+          animated={false}
+          cherryState="thinking"
+          name="Mirror Bot"
+          onPress={onPress}
+          variant="mirror"
+        />,
+      );
+    });
+    expect(tree.root.findByType('avatar-mirror' as never).props.active).toBe(false);
+    expect(tree.root.findByType('cherry-ip-avatar' as never).props.animated).toBe(false);
 
     act(() => {
       tree.update(

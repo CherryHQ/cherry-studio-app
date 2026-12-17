@@ -21,6 +21,7 @@ let mockAgentId: string | undefined;
 let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
+let mockScreenFocused = true;
 let mockChatSource: {
   source: 'local' | 'remote' | 'team';
   openLocal: jest.Mock;
@@ -44,6 +45,7 @@ const mockUseConversationAgents = jest.fn((_enabled?: boolean) => ({
 }));
 
 jest.mock('expo-router', () => ({
+  useIsFocused: () => mockScreenFocused,
   useLocalSearchParams: () => ({
     agentId: mockAgentId,
     sessionId: mockSessionId,
@@ -63,6 +65,7 @@ jest.mock('@/frontend/components/Avatar', () => {
   return {
     AgentAvatar: ({
       accessibilityLabel,
+      animated,
       badge,
       cherryState,
       onPress,
@@ -70,6 +73,7 @@ jest.mock('@/frontend/components/Avatar', () => {
       variant,
     }: {
       accessibilityLabel?: string;
+      animated?: boolean;
       badge?: React.ReactNode;
       cherryState?: string;
       onPress?: () => void;
@@ -81,6 +85,7 @@ jest.mock('@/frontend/components/Avatar', () => {
         {
           accessibilityLabel,
           accessibilityRole: onPress ? 'button' : 'image',
+          animated,
           cherryState,
           onPress,
           testID,
@@ -251,6 +256,7 @@ describe('MainHeaderAgentLabel', () => {
     mockLastAgentId = null;
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
+    mockScreenFocused = true;
     mockChatSource = null;
     mockTeamOverlay = null;
   });
@@ -400,6 +406,29 @@ describe('MainHeaderAgentLabel', () => {
     expect(
       renderer!.root.findAllByProps({ testID: 'cloud-execution-mark' }, { deep: false }),
     ).toHaveLength(1);
+  });
+
+  it('pauses MainHeaderAgentLabel mirror animation when its hosting screen loses focus', async () => {
+    mockScreenFocused = true;
+
+    await act(async () => {
+      renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+
+    mockScreenFocused = false;
+    await act(async () => {
+      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    mockScreenFocused = true;
+    await act(async () => {
+      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
   });
 
   it('merges team agents with search, hides edit actions on cloud rows, distinguishes matching IDs by source, and switches to team chat', async () => {
