@@ -411,13 +411,18 @@ export function AssistantMessageActionsProvider({
       const current = latest.current;
       if (current.isBusy || current.actionPolicy.isSessionEditUnavailable) return;
       const message = current.messages.find((message) => message.key === messageId);
-      if (message?.actions.editQuestion?.availability.state === 'enabled')
+      const canSaveAndResend = message?.actions.editQuestion?.availability.state === 'enabled';
+      const canSaveOnly = message?.actions.saveQuestionEdit?.availability.state === 'enabled';
+      if (message && (canSaveAndResend || canSaveOnly)) {
         beginEdit({
           messageId,
           initialText: editInitialText(message),
           attachmentCount: (message.display.data.parts ?? []).filter((part) => part.type === 'file')
             .length,
+          ...(canSaveOnly ? { canSaveOnly: true } : {}),
+          ...(!canSaveAndResend ? { canSaveAndResend: false } : {}),
         });
+      }
     },
     [beginEdit],
   );

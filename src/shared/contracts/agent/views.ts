@@ -10,6 +10,7 @@ import { McpModelContentSchema, McpResultSourceSchema } from '@/shared/contracts
  */
 import { CompactionAnchorDataSchema } from '@/shared/data/types/compaction';
 import { MessageStatsSchema } from '@/shared/data/types/message';
+import { MessageEditHistorySchema } from '@/shared/data/types/messageEditHistory';
 import { MessageTranslationsSchema } from '@/shared/data/types/messageTranslation';
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { PluginTextReferenceSchema } from '@/shared/data/types/plugin';
@@ -525,6 +526,8 @@ export const AgentMessageViewSchema = z
     parts: z.array(AgentMessagePartSchema),
     // Local reading aids; execution and replay consume only parts.
     translations: MessageTranslationsSchema.optional(),
+    // Prior text revisions from in-place ("Save Only") edits; execution consumes only parts.
+    editHistory: MessageEditHistorySchema.optional(),
     stats: MessageStatsSchema.nullable(),
     modelId: UniqueModelIdSchema.nullable(),
     inferenceSnapshot: AgentInferenceSnapshotViewSchema.nullable(),

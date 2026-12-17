@@ -37,6 +37,7 @@ import {
   type AgentQueuedInput,
   type AgentSessionSnapshot,
   type AgentEditUserMessageInput,
+  type AgentSaveUserMessageEditInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -587,6 +588,12 @@ export function useAgentChatControls(
     },
     [client],
   );
+  const saveMessageEdit = useCallback(
+    async (input: AgentSaveUserMessageEditInput) => {
+      await client.saveUserMessageEdit(input);
+    },
+    [client],
+  );
   const compactContext = useCallback(
     (messageId: string) =>
       sessionId
@@ -617,6 +624,7 @@ export function useAgentChatControls(
       canSend,
       isApprovalPending,
       editMessage,
+      saveMessageEdit,
       isBusy,
       sendMessage: send,
     }),
@@ -630,6 +638,7 @@ export function useAgentChatControls(
       isApprovalPending,
       isBusy,
       pendingSend,
+      saveMessageEdit,
       send,
     ],
   );

@@ -80,10 +80,15 @@ import {
   type AgentSessionView,
 } from '@/shared/contracts/agent';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
+import {
+  appendMessageEditRevision,
+  readMessageEditHistory,
+} from '@/shared/data/types/messageEditHistory';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
+import { extractUserMessageEditableText } from '@/shared/utils/userMessageEdit';
 
 import { RuntimeCorruptLaneError, type RuntimeContextCheckpoint } from '../runtime';
 import type {
@@ -103,6 +108,7 @@ import type {
   ReserveSubmissionInput,
   ReserveSubmissionResult,
   SaveCompletedMessagePartsInput,
+  SaveUserMessageEditInput,
 } from './AgentSessionStore';
 import { finalizeMessageStats } from './messageSettlement';
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
@@ -1034,6 +1040,95 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         `/agent-sessions/${input.sessionId}`,
         `/agent-sessions/${input.sessionId}/messages`,
       ]);
+    return result;
+  }
+
+  async saveUserMessageEdit(input: SaveUserMessageEditInput): Promise<EditMessageResult> {
+    const result = await this.dbService.withWriteTx(async (tx): Promise<EditMessageResult> => {
+      const [session] = await tx
+        .select()
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)))
+        .limit(1);
+      if (!session) return { status: 'session-not-found' };
+      const [source] = await tx
+        .select(agentMessageViewColumns)
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, input.sessionId),
+            eq(agentSessionMessageTable.id, input.messageId),
+          ),
+        )
+        .limit(1);
+      if (!source) return { status: 'message-not-found' };
+      const [unsettled] = await tx
+        .select({ id: agentSessionMessageTable.id })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, input.sessionId),
+            inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
+          ),
+        )
+        .limit(1);
+      const isSettled = source.status !== 'pending' && source.status !== 'streaming';
+      const [assembled] = await attachAgentSessionMessagePartsTx(tx, [source], FULL_MESSAGE_PARTS);
+      const currentText = extractUserMessageEditableText(toRuntimeMessageView(assembled!).parts);
+      const nextText = extractUserMessageEditableText(input.parts);
+      if (
+        session.runtimeRevision !== input.expectedRevision ||
+        source.role !== 'user' ||
+        !isSettled ||
+        unsettled ||
+        !currentText ||
+        !nextText ||
+        (input.expectedText !== undefined && currentText !== input.expectedText.trim())
+      ) {
+        return { status: 'conflict' };
+      }
+
+      // Checkpoints anchored at or after this question may summarize the previous text.
+      await clearCheckpointsFrom(tx, input.sessionId, {
+        createdAt: source.createdAt,
+        id: source.id,
+      });
+      const editedAt = input.editedAt ?? Date.now();
+      const editHistory = appendMessageEditRevision(
+        readMessageEditHistory(source.data?.editHistory),
+        { text: currentText, editedAt },
+      );
+      const data = { ...source.data, editHistory };
+      const [row] = await tx
+        .update(agentSessionMessageTable)
+        .set({
+          data,
+          updatedAt: monotonicUpdateTimestamp(agentSessionMessageTable.updatedAt),
+        })
+        .where(eq(agentSessionMessageTable.id, source.id))
+        .returning(agentMessageViewColumns);
+      await writeAgentSessionMessagePartsTx(tx, {
+        sessionId: input.sessionId,
+        messageId: row.id,
+        parts: input.parts,
+        timestampMs: row.updatedAt,
+      });
+      await tx
+        .update(agentSessionTable)
+        .set({
+          runtimeRevision: input.expectedRevision + 1,
+          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+        })
+        .where(eq(agentSessionTable.id, session.id));
+      return { status: 'edited', message: toAgentMessageView({ ...row, parts: input.parts }) };
+    });
+    if (result.status === 'edited') {
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${input.sessionId}`,
+        `/agent-sessions/${input.sessionId}/messages`,
+      ]);
+    }
     return result;
   }
 

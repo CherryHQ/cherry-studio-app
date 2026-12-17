@@ -51,6 +51,12 @@ jest.mock('@test/cherry-ui/background-press', () =>
   jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
 );
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/disclosure', () =>
+  jest.requireActual('@test/cherry-ui').forward('DisclosureChevron', 'DisclosureContent'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 
 jest.mock('@test/cherry-ui/info-popover', () =>
   jest.requireActual('@test/cherry-ui').forward('InfoPopover'),
@@ -65,6 +71,9 @@ jest.mock('@cherrystudio/ui/components', () => ({
   MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
   MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
   PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+  VersionStepper: jest.requireActual('@cherrystudio/ui/components').VersionStepper,
+  EditedHistoryDisclosure: jest.requireActual('@cherrystudio/ui/components')
+    .EditedHistoryDisclosure,
   MessageQuote: ({ text }: { text: string }) =>
     jest.requireActual('react').createElement('MessageQuote', { text }),
 
@@ -77,8 +86,25 @@ jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
   ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
+  DisclosureChevron: (props: object) =>
+    jest.requireActual('react').createElement('DisclosureChevron', props),
+  DisclosureContent: ({ children, ...props }: { children?: ReactNode }) =>
+    jest.requireActual('react').createElement('DisclosureContent', props, children),
   InfoPopover: ({ children, ...props }: { children: ReactNode }) =>
     jest.requireActual('react').createElement('InfoPopover', props, children),
+  TactilePressable: ({
+    children,
+    ...props
+  }: {
+    children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
+  }) =>
+    jest
+      .requireActual('react')
+      .createElement(
+        'TactilePressable',
+        props,
+        typeof children === 'function' ? children({ pressed: false }) : children,
+      ),
 }));
 
 let mockCanSelectBranch = false;
@@ -314,17 +340,67 @@ describe('ChatMessage', () => {
       );
     });
 
-    const previous = renderer!.root
-      .findAllByType('Button')
-      .find((button) => button.props.testID === 'question-version-previous')!;
-    const next = renderer!.root
-      .findAllByType('Button')
-      .find((button) => button.props.testID === 'question-version-next')!;
+    const previous = renderer!.root.findByProps({ testID: 'question-version-previous' });
+    const next = renderer!.root.findByProps({ testID: 'question-version-next' });
+    const count = renderer!.root.findByProps({ testID: 'question-version-count' });
+    expect(count.props.children).toBe('2/2');
     expect(previous.props.disabled).toBe(false);
     expect(next.props.disabled).toBe(true);
     act(() => previous.props.onPress());
     expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
     expect(mockSelectBranch).toHaveBeenCalledWith({ messageId: 'user-1', targetId: 'user-0' });
+  });
+
+  test('renders EditedHistoryDisclosure for in-place edited user messages and hides it when unedited or selecting', () => {
+    const editedUserMessage: MessageListItem = {
+      ...createMessage('success'),
+      data: {
+        parts: [{ type: 'text', text: 'Third draft' }],
+        editHistory: [
+          { text: 'First draft', editedAt: Date.parse('2026-08-28T15:02:00') },
+          { text: 'Second draft', editedAt: Date.parse('2026-08-28T15:05:00') },
+        ],
+      },
+      id: 'user-edited',
+      role: 'user',
+    };
+    act(() => {
+      renderer = create(renderMessage(editedUserMessage));
+    });
+
+    const trigger = renderer!.root.findByProps({ testID: 'user-message-edit-history-trigger' });
+    expect(trigger.props.accessibilityLabel).toBe('chat.message.edited');
+    expect(
+      renderer!.root.findByProps({ testID: 'user-message-edit-history-content' }).props.children,
+    ).toBeNull();
+
+    act(() => trigger.props.onPress());
+    expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
+    const expandedText = JSON.stringify(
+      renderer!.root.findByProps({ testID: 'user-message-edit-history-content' }).props.children,
+    );
+    expect(expandedText).toContain('Second draft');
+    expect(expandedText).toContain('First draft');
+    expect(expandedText.indexOf('Second draft')).toBeLessThan(expandedText.indexOf('First draft'));
+
+    mockIsShareSelecting = true;
+    act(() => renderer!.update(renderMessage({ ...editedUserMessage })));
+    expect(
+      renderer!.root.findAllByProps({ testID: 'user-message-edit-history-trigger' }),
+    ).toHaveLength(0);
+
+    mockIsShareSelecting = false;
+    act(() =>
+      renderer!.update(
+        renderMessage({
+          ...editedUserMessage,
+          data: { parts: [{ type: 'text', text: 'Unedited' }] },
+        }),
+      ),
+    );
+    expect(
+      renderer!.root.findAllByProps({ testID: 'user-message-edit-history-trigger' }),
+    ).toHaveLength(0);
   });
 
   test.each([

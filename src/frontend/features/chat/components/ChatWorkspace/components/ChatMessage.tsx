@@ -1,15 +1,16 @@
 import {
   BackgroundPressExclusion,
   Button,
+  EditedHistoryDisclosure,
   Typography,
   MessageAuthor,
   MessageActions,
   MessageBubble,
   MessageFooter,
-  PageControls,
+  VersionStepper,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
@@ -205,7 +206,7 @@ function AssistantMessageFooter({
 /** The versions of an edited question, also available during generation. */
 function UserQuestionBranch({ message }: { message: MessageListItem }) {
   const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const locale = i18n?.resolvedLanguage ?? i18n?.language;
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const siblings = message.questionBranch?.siblings;
@@ -219,7 +220,9 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
   const previous = siblings[index - 1];
   const next = siblings[index + 1];
   return (
-    <PageControls
+    <VersionStepper
+      current={index + 1}
+      total={siblings.length}
       previousLabel={t('chat.branch.previousQuestion')}
       nextLabel={t('chat.branch.nextQuestion')}
       countLabel={`${(index + 1).toLocaleString(locale)}/${siblings.length.toLocaleString(locale)}`}
@@ -227,6 +230,54 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
       onPrevious={previous ? () => show(previous) : undefined}
       onNext={next ? () => show(next) : undefined}
       testID="question-version"
+    />
+  );
+}
+
+/** Quiet `Edited` cue beneath an in-place edited user message that reveals prior text revisions. */
+function UserMessageEditHistory({
+  editHistory,
+  messageId,
+}: {
+  editHistory: NonNullable<MessageListItem['data']['editHistory']>;
+  messageId: string;
+}) {
+  const { t } = useTranslation();
+  const preserveReadingPosition = useMessageListDisclosureToggle();
+  const revisions = useMemo(() => {
+    const items: {
+      id: string;
+      label: string;
+      text: string;
+      timestampLabel?: string;
+    }[] = [];
+    for (let index = editHistory.length - 1; index >= 0; index -= 1) {
+      const revision = editHistory[index]!;
+      items.push({
+        id: `${messageId}:edit:${index}:${revision.editedAt}`,
+        label:
+          index === 0
+            ? t('chat.message.editHistoryOriginal')
+            : t('chat.message.editHistoryRevision', { index }),
+        text: revision.text,
+        timestampLabel: formatMessageCreatedAt(new Date(revision.editedAt).toISOString()),
+      });
+    }
+    return items;
+  }, [editHistory, messageId, t]);
+  const handleExpandedChange = useCallback(() => {
+    preserveReadingPosition();
+  }, [preserveReadingPosition]);
+
+  return (
+    <EditedHistoryDisclosure
+      accessibilityHint={t('chat.message.editHistoryHint')}
+      align="end"
+      label={t('chat.message.edited')}
+      onExpandedChange={handleExpandedChange}
+      revisions={revisions}
+      testID="user-message-edit-history"
+      title={t('chat.message.editHistoryTitle')}
     />
   );
 }
@@ -300,6 +351,13 @@ export const ChatMessage = memo(function ChatMessage({
           message={message}
           quote={quoteFields?.quotes ? <MessageQuotePreview fields={quoteFields} /> : undefined}
         />
+        {!isSelecting && message.data.editHistory?.length ? (
+          <UserMessageEditHistory
+            editHistory={message.data.editHistory}
+            key={message.id}
+            messageId={message.id}
+          />
+        ) : null}
         {accessories}
         <UserMessageFooter isMessageActionsEnabled={isMessageActionsEnabled} message={message} />
       </ContentStack>

@@ -9,6 +9,7 @@ import type {
   AgentProtocol,
   AgentQueuedInput,
   AgentRetryMessageInput,
+  AgentSaveUserMessageEditInput,
   AgentSessionObservation,
   AgentSessionSnapshot,
   AgentSessionView,
@@ -416,6 +417,17 @@ export class AgentSessionChatClient {
     );
   }
 
+  async saveUserMessageEdit(input: AgentSaveUserMessageEditInput): Promise<AgentMessageView> {
+    // Save-only edits mutate the user message in place without touching subsequent replies.
+    return this.runTranscriptSubmission(
+      input.sessionId,
+      () => this.protocol.saveUserMessageEdit(input),
+      {
+        changesCitationHistory: false,
+      },
+    );
+  }
+
   /** One idle-only admission/observation lifecycle, with operation semantics kept by callers. */
   private async runTranscriptSubmission<Result>(
     sessionId: string,
@@ -515,10 +527,12 @@ export class AgentSessionChatClient {
         isTerminalMessage(persistedMessage) &&
         persistedMessage.turnId === liveMessage.turnId &&
         persistedMessage.status === liveMessage.status &&
-        // User input is immutable within a turn. Its live projection carries
-        // the execution's timestamp, which can outlive the stored user row.
-        (liveMessage.role === 'user' ||
-          Date.parse(persistedMessage.updatedAt) >= Date.parse(liveMessage.updatedAt))
+        // Unedited user input is immutable within a turn (its live projection carries
+        // the execution timestamp). Once edited in place, keep the live row until
+        // persisted history reflects the updated timestamp and edit history count.
+        ((liveMessage.role === 'user' && !liveMessage.editHistory?.length) ||
+          (Date.parse(persistedMessage.updatedAt) >= Date.parse(liveMessage.updatedAt) &&
+            (persistedMessage.editHistory?.length ?? 0) >= (liveMessage.editHistory?.length ?? 0)))
       ) {
         // Late usage can advance a terminal row beyond the finalized event.
         entry.liveMessages.delete(messageId);

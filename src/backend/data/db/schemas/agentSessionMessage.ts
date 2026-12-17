@@ -17,6 +17,7 @@ import type {
   JsonValue,
 } from '@/shared/contracts/agent';
 import type { MessageStats } from '@/shared/data/types/message';
+import type { MessageEditHistory } from '@/shared/data/types/messageEditHistory';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
 
 import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
@@ -24,7 +25,10 @@ import { agentSessionTable } from './agentSession';
 import { userModelTable } from './userModel';
 
 /** Message-owned metadata. Ordered protocol parts are stored separately. */
-export type AgentSessionMessageStoredData = { translations?: MessageTranslations };
+export type AgentSessionMessageStoredData = {
+  translations?: MessageTranslations;
+  editHistory?: MessageEditHistory;
+};
 export type StoredAgentMessagePart = AgentMessagePart;
 
 /**

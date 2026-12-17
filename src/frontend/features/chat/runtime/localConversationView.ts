@@ -68,6 +68,7 @@ export function createLocalConversationProjector(input: {
     | 'respondQuestion'
     | 'retryMessage'
     | 'editUserMessage'
+    | 'saveUserMessageEdit'
     | 'forkSession'
     | 'deleteTurn'
     | 'selectMessage'
@@ -193,6 +194,18 @@ export function createLocalConversationProjector(input: {
             ? {
                 editQuestion: action<{ text: string }, void>(undefined, true, ({ text }) =>
                   client.editUserMessage({ sessionId, messageId: message.id, text }),
+                ),
+                saveQuestionEdit: action<{ text: string; expectedText?: string }, void>(
+                  undefined,
+                  true,
+                  async ({ text, expectedText }) => {
+                    await client.saveUserMessageEdit({
+                      sessionId,
+                      messageId: message.id,
+                      text,
+                      ...(expectedText !== undefined ? { expectedText } : {}),
+                    });
+                  },
                 ),
               }
             : {}),

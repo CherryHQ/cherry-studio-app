@@ -191,6 +191,8 @@ export type ConversationMessage = {
     answerWith?: ConversationAction<{ modelId: UniqueModelId }, void>;
     /** Sends the edited text as a sibling question of this message; the original stays. */
     editQuestion?: ConversationAction<{ text: string }, void>;
+    /** Edits this user question's text in place without re-running or deleting subsequent replies. */
+    saveQuestionEdit?: ConversationAction<{ text: string; expectedText?: string }, void>;
     remove?: ConversationAction<void, void>;
     fork?: ConversationAction<{ title?: string }, ConversationRef>;
     /** Shows the branch containing another alternative at this message's branch point. */

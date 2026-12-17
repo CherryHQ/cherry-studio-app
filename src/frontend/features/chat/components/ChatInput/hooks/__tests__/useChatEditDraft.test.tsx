@@ -303,4 +303,41 @@ describe('useChatEditDraft', () => {
     expect(probeRef.current?.editing).toEqual(target);
     act(() => renderer.unmount());
   });
+
+  test('clearBuffer clears the live edit buffer on direct banner submit and restores draft cleanly or recovers on error', async () => {
+    const { probeRef, renderer } = render('Interrupted draft');
+    act(() => probeRef.current?.beginEdit(target));
+    act(() => probeRef.current?.setDraft('Revised in place'));
+
+    await act(() =>
+      probeRef.current!.submitEdit('Revised in place', false, acceptEdit, { clearBuffer: true }),
+    );
+    expect(probeRef.current?.editing).toBeNull();
+    expect(probeRef.current?.draft).toBe('Interrupted draft');
+    expect(probeRef.current?.attachmentCount).toBe(1);
+
+    act(() => probeRef.current?.beginEdit(target));
+    act(() => probeRef.current?.setDraft('Attempted save'));
+    const busyError = new AgentProtocolError({
+      code: 'SESSION_BUSY',
+      message: 'Busy',
+      retryable: true,
+    });
+    await act(async () => {
+      await expect(
+        probeRef.current!.submitEdit(
+          'Attempted save',
+          false,
+          async () => {
+            throw busyError;
+          },
+          { clearBuffer: true },
+        ),
+      ).rejects.toBe(busyError);
+    });
+    expect(probeRef.current?.editing).toEqual(target);
+    expect(probeRef.current?.draft).toBe('Attempted save');
+    expect(probeRef.current?.attachmentCount).toBe(0);
+    act(() => renderer.unmount());
+  });
 });

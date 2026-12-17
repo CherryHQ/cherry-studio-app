@@ -8,6 +8,7 @@ import type {
   AgentDeleteTurnInput,
   AgentEditUserMessageInput,
   AgentEditMessageInput,
+  AgentSaveUserMessageEditInput,
   AgentForkSessionInput,
   AgentRetryMessageInput,
   AgentReadReasoningInput,
@@ -108,6 +109,12 @@ export interface AgentProtocol {
    * normal-send queue.
    */
   editUserMessage(input: AgentEditUserMessageInput): Promise<void>;
+
+  /**
+   * Edits a settled user question's text in place without re-running or deleting
+   * subsequent replies, recording the prior text revision in `editHistory`.
+   */
+  saveUserMessageEdit(input: AgentSaveUserMessageEditInput): Promise<AgentMessageView>;
 
   /**
    * Selects the branch containing `messageId`. Unless it is already on the

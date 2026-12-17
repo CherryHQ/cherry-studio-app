@@ -495,6 +495,31 @@ describe('AssistantMessageActionsProvider', () => {
     });
   });
 
+  test('forwards save-only capability to composer edit mode when saveQuestionEdit is provided', () => {
+    const messages = createMessages();
+    messages[0] = {
+      ...messages[0]!,
+      actions: {
+        ...messages[0]!.actions,
+        saveQuestionEdit: {
+          availability: { state: 'enabled' },
+          execute: async () => ({ state: 'applied', value: undefined }),
+        },
+      },
+    };
+    act(() => {
+      renderer = create(<ProviderHarness messages={messages} probeRef={probeRef} />);
+    });
+    act(() => probeRef.current?.actions.editQuestion!({ messageId: 'user-1' }));
+
+    expect(mockBeginEdit).toHaveBeenCalledWith({
+      messageId: 'user-1',
+      initialText: 'Question',
+      attachmentCount: 0,
+      canSaveOnly: true,
+    });
+  });
+
   test('disables message actions during share selection and restores them on cancellation', () => {
     const store = createChatShareSelectionStore();
     mockShare

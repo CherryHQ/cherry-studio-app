@@ -150,9 +150,15 @@ jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/pencil', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 
+jest.mock('@test/cherry-ui/disclosure', () =>
+  jest.requireActual('@test/cherry-ui').forward('DisclosureChevron', 'DisclosureContent'),
+);
 jest.mock('@test/cherry-ui/disclosure-content', () => ({
   DisclosureContent: jest.requireActual('react-native').View,
 }));
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 jest.mock('@test/cherry-ui/info-popover', () =>
   jest.requireActual('@test/cherry-ui').forward('InfoPopover'),
 );
@@ -174,6 +180,23 @@ jest.mock('@cherrystudio/ui/components', () => {
     MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
     MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
     PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+    VersionStepper: jest.requireActual('@cherrystudio/ui/components').VersionStepper,
+    EditedHistoryDisclosure: jest.requireActual('@cherrystudio/ui/components')
+      .EditedHistoryDisclosure,
+    DisclosureChevron: (props: object) => createElement('DisclosureChevron', props),
+    DisclosureContent: ({ children, ...props }: { children?: ReactNode }) =>
+      createElement('DisclosureContent', props, children),
+    TactilePressable: ({
+      children,
+      ...props
+    }: {
+      children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
+    }) =>
+      createElement(
+        'TactilePressable',
+        props,
+        typeof children === 'function' ? children({ pressed: false }) : children,
+      ),
     MessageQuote: ({ text }: { text: string }) =>
       jest.requireActual('react').createElement('MessageQuote', { text }),
 
@@ -259,6 +282,7 @@ jest.mock('@/frontend/components/Message', () => ({
     const { createElement } = jest.requireActual('react');
     return createElement('UserMessage', { message });
   },
+  useMessageListDisclosureToggle: () => jest.fn(),
 }));
 
 jest.mock('@/frontend/components/Avatar', () => ({

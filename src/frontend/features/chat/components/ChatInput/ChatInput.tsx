@@ -4,12 +4,14 @@ import {
   Dialog,
   Typography,
   Composer,
+  useToast,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Keyboard } from 'react-native';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -49,6 +51,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { AgentProtocolError } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -119,6 +122,7 @@ export const ChatInput = memo(function ChatInput({
   subscriptionModelSource,
 }: ChatInputProps) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const quoteActions = useChatQuoteActions();
   const imageAttempt = useRef<ReturnType<NonNullable<typeof quoteActions>['capture']> | undefined>(
     undefined,
@@ -135,14 +139,19 @@ export const ChatInput = memo(function ChatInput({
     imageAttempt.current = undefined;
   }, []);
   useChatSelectionHandoff(selectionHandoff);
-  const { setDraft } = useComposerActions();
+  const { getState: getComposerState, setDraft } = useComposerActions();
   const previousAgentId = useRef(agentId);
   useLayoutEffect(() => {
     if (previousAgentId.current === agentId) return;
     previousAgentId.current = agentId;
     setDraft(removeSkillMentions);
   }, [agentId, setDraft]);
-  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
+  const { cancel, canSend, editMessage, isApprovalPending, isBusy, saveMessageEdit, sendMessage } =
+    controls;
+  const [pendingEditAction, setPendingEditAction] = useState<'saveOnly' | 'saveAndResend' | null>(
+    null,
+  );
+  const isSubmittingEdit = pendingEditAction !== null;
   const edit = useChatEditDraft();
   const { cancelEdit, editing, submitEdit } = edit;
   const editingInitialTrimmed = editing?.initialText.trim();
@@ -337,6 +346,114 @@ export const ChatInput = memo(function ChatInput({
   const cancelGeneration = useCallback(() => {
     void cancel();
   }, [cancel]);
+  const canResendEdit =
+    Boolean(editing && editing.canSaveAndResend !== false && sessionId) &&
+    canSendEdit &&
+    !isApprovalPending &&
+    Boolean(
+      selectedModelItem &&
+      (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model)),
+    ) &&
+    canSend !== false;
+  const reportEditFailure = useCallback(
+    (error: unknown) => {
+      if (
+        (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        return;
+      }
+      toast.show({
+        label: t(getSendErrorLabelKey(error) ?? 'chat.messageActions.editQuestionFailed'),
+        variant: 'danger',
+      });
+    },
+    [t, toast],
+  );
+  const handleSaveOnly = useCallback(async () => {
+    if (!editing?.canSaveOnly || !saveMessageEdit || !sessionId || isSubmittingEdit) return;
+    const { draft } = getComposerState();
+    const trimmed = draft.trim();
+    if (isBusy || !trimmed || trimmed === editing.initialText.trim()) return;
+    Keyboard.dismiss();
+    setPendingEditAction('saveOnly');
+    try {
+      await submitEdit(
+        draft,
+        isBusy,
+        (messageId) =>
+          saveMessageEdit({
+            sessionId,
+            messageId,
+            text: trimmed,
+            expectedText: editing.initialText,
+          }),
+        { clearBuffer: true },
+      );
+    } catch (error) {
+      reportEditFailure(error);
+    } finally {
+      setPendingEditAction(null);
+    }
+  }, [
+    editing,
+    getComposerState,
+    isBusy,
+    isSubmittingEdit,
+    reportEditFailure,
+    saveMessageEdit,
+    sessionId,
+    submitEdit,
+  ]);
+  const handleSaveAndResend = useCallback(async () => {
+    if (!editing || editing.canSaveAndResend === false || !sessionId || isSubmittingEdit) return;
+    const { attachments, draft } = getComposerState();
+    const trimmed = draft.trim();
+    if (isBusy || !trimmed || trimmed === editing.initialText.trim()) return;
+    Keyboard.dismiss();
+    setPendingEditAction('saveAndResend');
+    try {
+      await submitEdit(
+        draft,
+        isBusy,
+        (messageId) =>
+          editMessage(
+            buildEditUserMessageInput({
+              sessionId,
+              messageId,
+              text: draft,
+              attachmentCount: attachments.length,
+              mode,
+              replyModels,
+              modelOverrideId,
+              selectedModelId,
+              reasoningEfforts,
+              reasoningSelection,
+            }),
+          ),
+        { clearBuffer: true },
+      );
+    } catch (error) {
+      reportEditFailure(error);
+    } finally {
+      setPendingEditAction(null);
+    }
+  }, [
+    editMessage,
+    editing,
+    getComposerState,
+    isBusy,
+    isSubmittingEdit,
+    mode,
+    modelOverrideId,
+    reasoningEfforts,
+    reasoningSelection,
+    replyModels,
+    reportEditFailure,
+    selectedModelId,
+    sessionId,
+    submitEdit,
+  ]);
   const textControls = useMemo(
     () => ({ ...controls, sendMessage: submitMessage }),
     [controls, submitMessage],
@@ -348,6 +465,10 @@ export const ChatInput = memo(function ChatInput({
     isImageGenerationModel(selectedModelItem.model) &&
     !skillAction,
   );
+  const showSaveOnlyAction = Boolean(editing?.canSaveOnly && saveMessageEdit);
+  const showSaveAndResendAction = Boolean(
+    !isPaintingMode && editing && editing.canSaveAndResend !== false,
+  );
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -358,6 +479,40 @@ export const ChatInput = memo(function ChatInput({
         {editing ? (
           <BackgroundPressExclusion>
             <Composer.EditingBanner
+              actions={
+                showSaveOnlyAction || showSaveAndResendAction ? (
+                  <>
+                    {showSaveOnlyAction ? (
+                      <Button
+                        disabled={!canSendEdit || isSubmittingEdit || !sessionId}
+                        haptic="light"
+                        loading={pendingEditAction === 'saveOnly'}
+                        onPress={() => void handleSaveOnly()}
+                        shape="pill"
+                        size="xs"
+                        testID="chat-input-editing-save-only"
+                        variant="secondary"
+                      >
+                        {t('chat.input.editing.saveOnly')}
+                      </Button>
+                    ) : null}
+                    {showSaveAndResendAction ? (
+                      <Button
+                        disabled={!canResendEdit || isSubmittingEdit}
+                        haptic="light"
+                        loading={pendingEditAction === 'saveAndResend'}
+                        onPress={() => void handleSaveAndResend()}
+                        shape="pill"
+                        size="xs"
+                        testID="chat-input-editing-save-resend"
+                        variant="default"
+                      >
+                        {t('chat.input.editing.saveAndResend')}
+                      </Button>
+                    ) : null}
+                  </>
+                ) : undefined
+              }
               title={t('chat.input.editing.title')}
               detail={
                 (editing.attachmentCount ?? 0) > 0
@@ -374,7 +529,12 @@ export const ChatInput = memo(function ChatInput({
         {isPaintingMode && selectedModelItem ? (
           <PaintingInput
             onLinkPress={quoteActions?.previewQuote}
-            canSend={!controls.isApprovalPending && (!editing || canSendEdit) && canSend}
+            canSend={
+              !controls.isApprovalPending &&
+              (!editing || (editing.canSaveAndResend !== false && canSendEdit)) &&
+              !isSubmittingEdit &&
+              canSend
+            }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             menu={
               <ChatInputMenu
@@ -405,7 +565,7 @@ export const ChatInput = memo(function ChatInput({
             sshDraftId={sshDraftId}
             mode={mode}
             contextUsage={contextUsage}
-            canSendEdit={canSendEdit}
+            canSendEdit={canSendEdit && editing?.canSaveAndResend !== false && !isSubmittingEdit}
             edit={edit}
             agentId={agentId}
             skillAction={skillAction}

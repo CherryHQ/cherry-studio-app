@@ -102,6 +102,8 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   retryMessage: AgentProtocol['retryMessage'] = (input) => this.host.retryMessage(input);
   compactContext: AgentProtocol['compactContext'] = (input) => this.host.compactContext(input);
   editUserMessage: AgentProtocol['editUserMessage'] = (input) => this.host.editUserMessage(input);
+  saveUserMessageEdit: AgentProtocol['saveUserMessageEdit'] = (input) =>
+    this.host.saveUserMessageEdit(input);
   editMessage: AgentProtocol['editMessage'] = (input) => this.host.editMessage(input);
   selectMessage: AgentProtocol['selectMessage'] = (input) => this.host.selectMessage(input);
   deleteTurn: AgentProtocol['deleteTurn'] = (input) => this.host.deleteTurn(input);

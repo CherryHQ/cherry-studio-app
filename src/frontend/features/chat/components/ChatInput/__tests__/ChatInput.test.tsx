@@ -22,11 +22,19 @@ import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';
 import { createSkillMentionUrl } from '../utils/skillMentions';
 import { createSshMention } from '../utils/sshMentions';
-let mockEditing: { messageId: string; initialText: string; attachmentCount: number } | null = null;
+let mockEditing: {
+  messageId: string;
+  initialText: string;
+  attachmentCount: number;
+  canSaveOnly?: boolean;
+  canSaveAndResend?: boolean;
+} | null = null;
 let mockDraft = '';
 let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
+const mockSaveMessageEdit = jest.fn();
+const mockToastShow = jest.fn();
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 jest.mock('@test/cherry-ui/surface', () =>
   jest.requireActual('@test/cherry-ui').forward('Surface'),
@@ -53,13 +61,18 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Dialog: (props: object) => jest.requireActual('react').createElement('Dialog', props),
   Surface: ({ children, ...props }: { children?: ReactNode }) =>
     jest.requireActual('react').createElement('Surface', props, children),
+  useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
     editing: mockEditing,
     cancelEdit: jest.fn(),
-    submitEdit: (_text: string, _isBusy: boolean, send: (messageId: string) => Promise<void>) =>
-      send(mockEditing!.messageId),
+    submitEdit: (
+      _text: string,
+      _isBusy: boolean,
+      send: (messageId: string) => Promise<void>,
+      _options?: { clearBuffer?: boolean },
+    ) => send(mockEditing!.messageId),
   }),
 }));
 
@@ -106,6 +119,7 @@ let mockControls = {
   editMessage: mockEditMessage,
   isApprovalPending: false,
   isBusy: false,
+  saveMessageEdit: mockSaveMessageEdit,
   sendMessage: mockSend,
 };
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
@@ -328,6 +342,7 @@ beforeEach(() => {
   mockControls.isApprovalPending = false;
   mockControls.isBusy = false;
   mockEditMessage.mockResolvedValue(undefined);
+  mockSaveMessageEdit.mockResolvedValue(undefined);
   mockFields = fields;
   mockSend.mockResolvedValue(undefined);
 });
@@ -881,6 +896,70 @@ test('busy question edit cannot be sent even when its text changed', async () =>
   await mount();
   const composer = renderer.root.findByType('TextComposer' as never);
   expect(composer.props.canSend).toBe(false);
+});
+
+test('dual-mode question editing offers Save only (secondary) and Save & resend (default) pills', async () => {
+  mockEditing = {
+    messageId: 'question',
+    initialText: 'Original question',
+    attachmentCount: 0,
+    canSaveOnly: true,
+  };
+  mockDraft = 'Changed question';
+  await mount();
+
+  const saveOnly = renderer.root.findByProps({ testID: 'chat-input-editing-save-only' });
+  const saveAndResend = renderer.root.findByProps({ testID: 'chat-input-editing-save-resend' });
+  expect(saveOnly.props).toMatchObject({
+    disabled: false,
+    shape: 'pill',
+    variant: 'secondary',
+    children: 'chat.input.editing.saveOnly',
+  });
+  expect(saveAndResend.props).toMatchObject({
+    disabled: false,
+    shape: 'pill',
+    variant: 'default',
+    children: 'chat.input.editing.saveAndResend',
+  });
+
+  await act(async () => {
+    saveOnly.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockSaveMessageEdit).toHaveBeenCalledWith({
+    sessionId: 's',
+    messageId: 'question',
+    text: 'Changed question',
+    expectedText: 'Original question',
+  });
+  expect(mockEditMessage).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+
+  await act(async () => {
+    saveAndResend.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockEditMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ messageId: 'question', sessionId: 's', text: 'Changed question' }),
+  );
+  expect(mockSaveMessageEdit).toHaveBeenCalledTimes(1);
+});
+
+test('omits Save only when the message target does not support in-place edits and disables actions while unchanged', async () => {
+  mockEditing = {
+    messageId: 'question',
+    initialText: 'Original question',
+    attachmentCount: 0,
+    canSaveOnly: false,
+  };
+  mockDraft = 'Original question';
+  await mount();
+
+  expect(renderer.root.findAllByProps({ testID: 'chat-input-editing-save-only' })).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ testID: 'chat-input-editing-save-resend' }).props.disabled,
+  ).toBe(true);
 });
 
 test.each(['text', 'image'] as const)(

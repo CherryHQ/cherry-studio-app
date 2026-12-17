@@ -62,6 +62,7 @@ function fixture(initial: Partial<AgentSessionChatState> = {}) {
     respondQuestion: jest.fn(async () => undefined),
     retryMessage: jest.fn(async () => undefined),
     editUserMessage: jest.fn(async () => undefined),
+    saveUserMessageEdit: jest.fn(async () => message('question', 'user')),
     editMessage: jest.fn(async () => undefined),
     forkSession: jest.fn(async () => ({ id: 'fork' }) as never),
     deleteTurn: jest.fn(async () => undefined),
@@ -487,6 +488,49 @@ test('user branching and assistant reply editing keep distinct action contracts'
     messageId: 'question',
     text: 'Question revised',
   });
+});
+
+test('offers in-place saveQuestionEdit for settled local user messages, projects editHistory, and blocks while busy', async () => {
+  const f = fixture();
+  const userWithHistory: AgentMessageView = {
+    ...message('question', 'user'),
+    editHistory: [{ text: 'Original draft', editedAt: 1_700_000_000_000 }],
+  };
+  const projected = f.projector.message(userWithHistory, f.state);
+  expect(projected.display.data.editHistory).toEqual(userWithHistory.editHistory);
+  expect(projected.actions.saveQuestionEdit?.availability).toEqual({ state: 'enabled' });
+  expect(
+    await projected.actions.saveQuestionEdit!.execute({
+      text: 'Fixed typo',
+      expectedText: 'question',
+    }),
+  ).toEqual({ state: 'applied', value: undefined });
+  expect(f.client.saveUserMessageEdit).toHaveBeenCalledWith({
+    sessionId: 'session',
+    messageId: 'question',
+    text: 'Fixed typo',
+    expectedText: 'question',
+  });
+
+  f.client.saveUserMessageEdit.mockClear();
+  f.set({
+    activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
+  });
+  const busy = f.projector.message(userWithHistory, f.state);
+  expect(busy.actions.saveQuestionEdit?.availability).toEqual({
+    state: 'disabled',
+    reason: 'busy',
+  });
+  expect(await busy.actions.saveQuestionEdit!.execute({ text: 'Blocked' })).toMatchObject({
+    state: 'rejected',
+    failure: { code: 'conflict' },
+  });
+  expect(f.client.saveUserMessageEdit).not.toHaveBeenCalled();
+
+  expect(f.projector.message(message('answer'), f.state).actions.saveQuestionEdit).toBeUndefined();
+  expect(
+    f.projector.message(message('system', 'system'), f.state).actions.saveQuestionEdit,
+  ).toBeUndefined();
 });
 
 test('only assistant answers with a turn ID can offer removal', () => {

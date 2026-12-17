@@ -3891,6 +3891,121 @@ describe('SqliteAgentSessionStore message tree', () => {
     });
   });
 
+  test('saveUserMessageEdit edits a settled question in place, records editHistory, keeps subsequent replies, and survives fork', async () => {
+    const first = await settleTurn(store, sessionId, 'Q1 typo');
+    const second = await settleTurn(store, sessionId, 'Q2 follow-up');
+    const revisionBefore = (await store.getRuntimeRevision(sessionId))!;
+    const checkpointBefore = 'checkpoint-summary';
+    harness.raw
+      .prepare('UPDATE agent_session_message SET context_checkpoint = ? WHERE id = ?')
+      .run(checkpointBefore, second.assistantMessage.id);
+
+    const firstEdit = await store.saveUserMessageEdit({
+      sessionId,
+      messageId: first.userMessage.id,
+      parts: [
+        { id: first.userMessage.parts[0]!.id, type: 'text', text: 'Q1 fixed', state: 'done' },
+      ],
+      expectedText: 'Q1 typo',
+      expectedRevision: revisionBefore,
+      editedAt: 1_700_000_001_000,
+    });
+    expect(firstEdit.status).toBe('edited');
+    if (firstEdit.status !== 'edited') throw new Error('Expected edited result');
+    expect(firstEdit.message).toMatchObject({
+      id: first.userMessage.id,
+      parentId: first.userMessage.parentId,
+      turnId: first.turnId,
+      parts: [
+        { id: first.userMessage.parts[0]!.id, type: 'text', text: 'Q1 fixed', state: 'done' },
+      ],
+      editHistory: [{ text: 'Q1 typo', editedAt: 1_700_000_001_000 }],
+    });
+    // Subsequent replies and activeNodeId remain untouched.
+    expect(await ids()).toEqual([
+      first.userMessage.id,
+      first.assistantMessage.id,
+      second.userMessage.id,
+      second.assistantMessage.id,
+    ]);
+    expect(await activeNode()).toBe(second.assistantMessage.id);
+    expect(await store.getRuntimeRevision(sessionId)).toBe(revisionBefore + 1);
+    expect(
+      harness.raw
+        .prepare('SELECT searchable_text FROM agent_session_message WHERE id = ?')
+        .get(first.userMessage.id),
+    ).toEqual({ searchable_text: 'Q1 fixed' });
+    // Downstream checkpoints anchored after the edited question are cleared.
+    expect(
+      harness.raw
+        .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
+        .get(second.assistantMessage.id),
+    ).toEqual({ context_checkpoint: null });
+
+    // A second Save Only appends another revision and rejects stale expectedText / revision.
+    expect(
+      await store.saveUserMessageEdit({
+        sessionId,
+        messageId: first.userMessage.id,
+        parts: [{ id: first.userMessage.parts[0]!.id, type: 'text', text: 'Stale', state: 'done' }],
+        expectedText: 'Q1 typo',
+        expectedRevision: revisionBefore + 1,
+      }),
+    ).toEqual({ status: 'conflict' });
+    expect(
+      await store.saveUserMessageEdit({
+        sessionId,
+        messageId: first.userMessage.id,
+        parts: [
+          { id: first.userMessage.parts[0]!.id, type: 'text', text: 'Wrong rev', state: 'done' },
+        ],
+        expectedText: 'Q1 fixed',
+        expectedRevision: revisionBefore,
+      }),
+    ).toEqual({ status: 'conflict' });
+
+    const secondEdit = await store.saveUserMessageEdit({
+      sessionId,
+      messageId: first.userMessage.id,
+      parts: [
+        { id: first.userMessage.parts[0]!.id, type: 'text', text: 'Q1 polished', state: 'done' },
+      ],
+      expectedText: 'Q1 fixed',
+      expectedRevision: revisionBefore + 1,
+      editedAt: 1_700_000_002_000,
+    });
+    expect(secondEdit.status).toBe('edited');
+    if (secondEdit.status !== 'edited') throw new Error('Expected second edited result');
+    expect(secondEdit.message.editHistory).toEqual([
+      { text: 'Q1 typo', editedAt: 1_700_000_001_000 },
+      { text: 'Q1 fixed', editedAt: 1_700_000_002_000 },
+    ]);
+
+    // Assistant rows cannot be edited through saveUserMessageEdit.
+    expect(
+      await store.saveUserMessageEdit({
+        sessionId,
+        messageId: first.assistantMessage.id,
+        parts: [{ id: 'text-0', type: 'text', text: 'Nope', state: 'done' }],
+        expectedRevision: revisionBefore + 2,
+      }),
+    ).toEqual({ status: 'conflict' });
+
+    // Forking copies message metadata including editHistory.
+    const fork = await store.forkSession({
+      sessionId,
+      fromMessageId: second.assistantMessage.id,
+    });
+    expect(fork.status).toBe('forked');
+    if (fork.status === 'forked') {
+      const forkedMessages = await store.listMessages(fork.session.id);
+      expect(forkedMessages[0]?.editHistory).toEqual([
+        { text: 'Q1 typo', editedAt: 1_700_000_001_000 },
+        { text: 'Q1 fixed', editedAt: 1_700_000_002_000 },
+      ]);
+    }
+  });
+
   test('deleting a question removes all of its answers and keeps later questions on its parent', async () => {
     const first = await settleTurn(store, sessionId, 'Q1');
     const second = await settleTurn(store, sessionId, 'Q2');

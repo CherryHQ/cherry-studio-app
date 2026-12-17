@@ -79,7 +79,12 @@ export function useChatEditDraft() {
   }, [addAttachments, endEdit, setDraft]);
 
   const submitEdit = useCallback(
-    async (text: string, isBusy: boolean, send: (messageId: string) => Promise<void>) => {
+    async (
+      text: string,
+      isBusy: boolean,
+      send: (messageId: string) => Promise<void>,
+      options?: { clearBuffer?: boolean },
+    ) => {
       if (!editing || loadedMessageId.current !== editing.messageId) return;
       const trimmed = text.trim();
       if (isBusy || !trimmed || trimmed === editing.initialText.trim())
@@ -91,20 +96,32 @@ export function useChatEditDraft() {
 
       const attempt = Symbol();
       pendingEditSend.current = attempt;
+      const previousBuffer = options?.clearBuffer ? getState().draft : undefined;
+      if (options?.clearBuffer) {
+        setDraft('');
+      }
       try {
         await send(editing.messageId);
       } catch (error) {
         // A cancel or switch transfers the buffer away from this submission.
         if (pendingEditSend.current !== attempt) return;
-        if (error instanceof AgentProtocolError && error.view.code === 'MESSAGE_NOT_FOUND')
+        if (error instanceof AgentProtocolError && error.view.code === 'MESSAGE_NOT_FOUND') {
           finishEdit();
-        else pendingEditSend.current = undefined;
+          if (options?.clearBuffer && previousBuffer !== undefined) {
+            setDraft((current) => [previousBuffer, current].filter(Boolean).join('\n'));
+          }
+        } else {
+          pendingEditSend.current = undefined;
+          if (options?.clearBuffer && previousBuffer !== undefined) {
+            setDraft((current) => current || previousBuffer);
+          }
+        }
         // ComposerSurface restores the exact submitted text and reports the rejection.
         throw error;
       }
       if (pendingEditSend.current === attempt) finishEdit();
     },
-    [editing, finishEdit],
+    [editing, finishEdit, getState, setDraft],
   );
 
   return { cancelEdit, editing, submitEdit };

@@ -17,8 +17,10 @@ import {
   type MenuItem,
   Glyph,
   MessageActions,
+  VersionStepper,
   type ButtonProps,
 } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -302,6 +304,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
         ) : null;
       })}
       <AssistantOverflowMenu items={menuItems} label={t('common.more')} />
+      <AssistantVersionStepper message={message} />
       {translation && hasOpenedLanguagePicker ? (
         <OptionPickerBottomSheet<AppLanguage | ''>
           onClose={() =>
@@ -377,5 +380,42 @@ function AssistantOverflowMenu({ items, label }: { items: MenuItem[]; label: str
         variant="ghost"
       />
     </ActionMenu>
+  );
+}
+
+/** Inline `< 1/N >` version switcher inside `MessageActions` when sibling answers exist. */
+function AssistantVersionStepper({ message }: { message: MessageListItem }) {
+  const { t, i18n } = useTranslation();
+  const { selectBranch } = useAssistantMessageActions();
+  const preserveReadingPosition = useMessageListDisclosureToggle();
+  const siblings = message.branch?.siblings;
+  if (!siblings || siblings.length <= 1 || !selectBranch) {
+    return null;
+  }
+
+  const index = Math.max(
+    0,
+    siblings.findIndex((sibling) => sibling.id === message.id),
+  );
+  const locale = i18n?.resolvedLanguage ?? i18n?.language;
+  const previous = siblings[index - 1];
+  const next = siblings[index + 1];
+  const show = (targetId: string) => {
+    preserveReadingPosition();
+    void selectBranch({ messageId: message.id, targetId });
+  };
+
+  return (
+    <VersionStepper
+      countLabel={`${(index + 1).toLocaleString(locale)}/${siblings.length.toLocaleString(locale)}`}
+      current={index + 1}
+      nextLabel={t('chat.branch.next')}
+      onNext={next ? () => show(next.id) : undefined}
+      onPrevious={previous ? () => show(previous.id) : undefined}
+      pageLabel={t('chat.branch.answerVersionPage', { index: index + 1, total: siblings.length })}
+      previousLabel={t('chat.branch.previous')}
+      testID="assistant-version"
+      total={siblings.length}
+    />
   );
 }

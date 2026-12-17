@@ -383,6 +383,7 @@ export function toAgentMessageListItem(
         cache,
       ),
       ...(message.translations ? { translations: message.translations } : {}),
+      ...(message.editHistory ? { editHistory: message.editHistory } : {}),
     },
     id: message.id,
     ...(message.inferenceSnapshot?.status === 'supported' &&

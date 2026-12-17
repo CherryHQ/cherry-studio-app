@@ -21,6 +21,8 @@ const mockClient = {
   respondApproval: jest.fn(),
   respondQuestion: jest.fn(),
   retryMessage: jest.fn(),
+  editUserMessage: jest.fn(),
+  saveUserMessageEdit: jest.fn(),
   editMessage: jest.fn(),
   forkSession: jest.fn(),
   deleteTurn: jest.fn(),

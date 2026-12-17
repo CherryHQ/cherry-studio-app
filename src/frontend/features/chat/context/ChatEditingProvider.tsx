@@ -1,12 +1,16 @@
 import { createContext, type PropsWithChildren, useContext, useMemo, useState } from 'react';
 
 export type ChatEditingTarget = {
-  /** The settled user message being edited; it stays in the tree as an unselected branch. */
+  /** The settled user message being edited; it stays in the tree as an unselected branch on resend. */
   messageId: string;
   /** The sent text the composer draft starts from, including mention labels. */
   initialText: string;
-  /** Original stored files remain attached to the new question. */
+  /** Original stored files remain attached to the edited question. */
   attachmentCount?: number;
+  /** Whether the source supports in-place "Save Only" editing without re-running replies. */
+  canSaveOnly?: boolean;
+  /** Whether the source supports branching "Save & Resend" (defaults to true). */
+  canSaveAndResend?: boolean;
 };
 
 type ChatEditingContextValue = {

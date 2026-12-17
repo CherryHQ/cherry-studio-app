@@ -527,6 +527,13 @@ export { MessageActions } from './message-row/actions';
 export { MessageQuote } from './message-row/quote';
 export { PageControls } from './page-controls';
 export type { PageControlsProps } from './page-controls';
+export { VersionStepper } from './version-stepper';
+export type { VersionStepperProps } from './version-stepper';
+export { EditedHistoryDisclosure } from './edited-history-disclosure';
+export type {
+  EditedHistoryDisclosureProps,
+  EditedHistoryRevision,
+} from './edited-history-disclosure';
 export { TranscriptSelection } from './transcript-list/selection';
 export type { TranscriptSelectionControls } from './transcript-list/drag-selection';
 export { ExportPreview } from './export-preview';
