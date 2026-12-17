@@ -10,6 +10,7 @@ import {
   type SwarmBoardFilterOption,
   type SwarmBoardMentionTarget,
   type SwarmStageDecisionItem,
+  type SwarmStageHandoffItem,
   type SwarmVisualStatus,
   Tabs,
   type TabsItem,
@@ -20,7 +21,7 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
-import { ALL_MENTION_TARGET, type SwarmRun } from '@/shared/swarm';
+import { ALL_MENTION_TARGET, type SwarmRun, USER_ACTOR_NAME } from '@/shared/swarm';
 
 import { useSwarmReplayController, useSwarmWorkbenchController } from './controller';
 import {
@@ -38,6 +39,8 @@ import {
   getSwarmRoleLabel,
   getSwarmStatusLabel,
 } from './swarmLabels';
+
+const MAX_RECENT_HANDOFFS = 6;
 
 export type SwarmWorkbenchSheetProps = {
   readonly activeTab: SwarmWorkbenchTab;
@@ -58,7 +61,7 @@ export type SwarmWorkbenchSheetProps = {
 /**
  * Razor-thin binding shell connecting headless Swarm controllers
  * (`useSwarmWorkbenchController` + `useSwarmReplayController`) to the 3 swappable
- * presentational views (`Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`).
+ * Honeycomb/Group-Chat/Task-Board presentational views.
  */
 export function SwarmWorkbenchSheet({
   activeTab,
@@ -220,8 +223,63 @@ export function SwarmWorkbenchSheet({
     [memberByName, replay.snapshot.members, replay.snapshot.mode, rosterByName, t, workbench],
   );
 
-  const boardFilters = useMemo<readonly SwarmBoardFilterOption[]>(() => {
-    const base: SwarmBoardFilterOption[] = [
+  const stageCounts = useMemo(() => {
+    const workers = replay.snapshot.members.filter((member) => member.role === 'worker');
+    const doneWorkers = workers.filter((member) => member.status === 'done').length;
+    const workingWorkers = workers.filter((member) => member.status === 'working').length;
+    const blockedWorkers = workers.filter((member) => member.status === 'blocked').length;
+    return {
+      totalWorkers: workers.length,
+      doneWorkers,
+      workingWorkers,
+      blockedWorkers,
+    };
+  }, [replay.snapshot.members]);
+
+  const stageClusterLabel =
+    stageCounts.totalWorkers === 0
+      ? t('chat.swarm.capsule.preparing')
+      : workbench.overview.status === 'completed' && replay.snapshot.mode === 'live'
+        ? t('chat.swarm.capsule.completedSummary', {
+            done: stageCounts.doneWorkers,
+            total: stageCounts.totalWorkers,
+          })
+        : t('chat.swarm.capsule.progressSummary', {
+            working: stageCounts.workingWorkers,
+            done: stageCounts.doneWorkers,
+            total: stageCounts.totalWorkers,
+          });
+
+  const recentHandoffs = useMemo<readonly SwarmStageHandoffItem[]>(() => {
+    const candidates = replay.timeline.events.filter(
+      (event) => event.seq > 0 && (event.toMembers.length > 0 || event.kind !== 'message'),
+    );
+    const seen = new Set<string>();
+    const items: SwarmStageHandoffItem[] = [];
+    for (
+      let index = candidates.length - 1;
+      index >= 0 && items.length < MAX_RECENT_HANDOFFS;
+      index -= 1
+    ) {
+      const event = candidates[index]!;
+      const key = `${event.seq}:${event.kind}:${event.decisionId ?? event.fromMember}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        key,
+        seq: event.seq,
+        seqLabel: `#${event.seq}`,
+        fromMember: event.fromMember,
+        toMember: event.toMembers[0],
+        summary: event.summary,
+        timestampLabel: formatSwarmBoardTime(event.timestamp),
+      });
+    }
+    return items;
+  }, [replay.timeline.events]);
+
+  const boardFilters = useMemo<readonly SwarmBoardFilterOption[]>(
+    () => [
       {
         id: 'all',
         label: t('chat.swarm.board.filterAll'),
@@ -244,9 +302,9 @@ export function SwarmWorkbenchSheet({
           workbench.setBoardFilter(workbench.boardFilter === 'blocked' ? 'all' : 'blocked'),
         testID: 'swarm-board-filter-blocked',
       },
-    ];
-    return base;
-  }, [t, workbench]);
+    ],
+    [t, workbench],
+  );
 
   const mentionTargets = useMemo<readonly SwarmBoardMentionTarget[]>(() => {
     if (!workbench.isLive) return [];
@@ -274,33 +332,58 @@ export function SwarmWorkbenchSheet({
       : workbench.overview.status;
 
   const footer =
-    activeTab === 'board' && workbench.isLive ? (
+    activeTab === 'board' ? (
       <ContentStack gap="compact">
         {actionErrorText ? <NoticeLine text={actionErrorText} tone="danger" /> : null}
-        <Inline gap="compact">
-          <ContentStack size="remaining">
-            <Input
-              accessibilityLabel={t('chat.swarm.board.inputLabel')}
-              disabled={workbench.isPosting}
-              onChangeText={workbench.setBoardDraft}
-              onSubmitEditing={() => void workbench.handlePostBoardMessage()}
-              placeholder={t('chat.swarm.board.inputPlaceholder')}
-              returnKeyType="send"
-              testID="swarm-board-input"
-              value={workbench.boardDraft}
+        <Swarm.BoardDock
+          accessibilityLabel={t('chat.swarm.board.openAuditLabel')}
+          blockedWorkers={workbench.overview.blockedWorkers}
+          doneWorkers={workbench.overview.completedWorkers}
+          onOpenAudit={() => workbench.setActiveTab('audit')}
+          status={auditVisualStatus}
+          statusLabel={getSwarmStatusLabel(auditVisualStatus, t)}
+          stopAction={
+            workbench.isLive
+              ? {
+                  label: workbench.isStoppingSwarm
+                    ? t('chat.swarm.actions.stopping')
+                    : t('chat.swarm.actions.stopWorker'),
+                  disabled: workbench.isStoppingSwarm,
+                  loading: workbench.isStoppingSwarm,
+                  onPress: () => void workbench.handleStopSwarm(),
+                  testID: 'swarm-stop-all',
+                }
+              : undefined
+          }
+          testID="swarm-board-dock"
+          totalWorkers={workbench.overview.totalWorkers}
+        />
+        {workbench.isLive ? (
+          <Inline gap="compact">
+            <ContentStack size="remaining">
+              <Input
+                accessibilityLabel={t('chat.swarm.board.inputLabel')}
+                disabled={workbench.isPosting}
+                onChangeText={workbench.setBoardDraft}
+                onSubmitEditing={() => void workbench.handlePostBoardMessage()}
+                placeholder={t('chat.swarm.board.inputPlaceholder')}
+                returnKeyType="send"
+                testID="swarm-board-input"
+                value={workbench.boardDraft}
+              />
+            </ContentStack>
+            <Button
+              accessibilityLabel={t('chat.swarm.board.send')}
+              disabled={!workbench.boardDraft.trim() || workbench.isPosting}
+              icon={<Glyph icon={SendIcon} size="inherit" />}
+              loading={workbench.isPosting}
+              onPress={() => void workbench.handlePostBoardMessage()}
+              shape="pill"
+              size="sm"
+              testID="swarm-board-send"
             />
-          </ContentStack>
-          <Button
-            accessibilityLabel={t('chat.swarm.board.send')}
-            disabled={!workbench.boardDraft.trim() || workbench.isPosting}
-            loading={workbench.isPosting}
-            onPress={() => void workbench.handlePostBoardMessage()}
-            size="sm"
-            testID="swarm-board-send"
-          >
-            <Glyph fixed icon={SendIcon} size="control" tone="inverse" />
-          </Button>
-        </Inline>
+          </Inline>
+        ) : null}
       </ContentStack>
     ) : workbench.isLive ? (
       <ContentStack gap="compact">
@@ -344,9 +427,13 @@ export function SwarmWorkbenchSheet({
       <SheetContent layout="details">
         {activeTab === 'stage' ? (
           <Swarm.StageView
+            blockedWorkers={stageCounts.blockedWorkers}
+            clusterLabel={stageClusterLabel}
             delivery={
               replay.snapshot.activeDelivery
                 ? {
+                    fromMember: replay.snapshot.activeDelivery.from,
+                    toMembers: replay.snapshot.activeDelivery.to,
                     fromLabel: `@${replay.snapshot.activeDelivery.from}`,
                     toLabel: replay.snapshot.activeDelivery.to.map((m) => `@${m}`).join(', '),
                     summary: replay.snapshot.activeDelivery.summary,
@@ -354,12 +441,15 @@ export function SwarmWorkbenchSheet({
                   }
                 : undefined
             }
+            doneWorkers={stageCounts.doneWorkers}
             labels={{
               deliveryEmpty: t('chat.swarm.stage.deliveryEmpty'),
+              handoffs: t('chat.swarm.stage.handoffs'),
               jumpToLive: t('chat.swarm.stage.jumpToLive'),
               live: t('chat.swarm.stage.live'),
               pause: t('chat.swarm.stage.pause'),
               play: t('chat.swarm.stage.play'),
+              progress: t('chat.swarm.stage.progress'),
               replay: t('chat.swarm.stage.replay'),
               scrubberLabel: t('chat.swarm.stage.scrubberLabel'),
               waitingForYou: t('chat.swarm.overview.waitingForYou'),
@@ -379,15 +469,19 @@ export function SwarmWorkbenchSheet({
               onCycleRate: replay.cyclePlaybackRate,
               onJumpToLive: replay.jumpToLive,
               onSeekRatio: replay.seekRatio,
+              onSeekSeq: replay.seek,
             }}
+            recentHandoffs={recentHandoffs}
             renderAvatar={renderStageAvatar}
             selectedMemberName={replay.selectedMemberName}
             testID="swarm-stage-view"
+            totalWorkers={stageCounts.totalWorkers}
           />
         ) : null}
 
         {activeTab === 'board' ? (
           <Swarm.BoardView
+            collapseLabel={t('chat.swarm.board.collapse')}
             detailsLabel={t('chat.swarm.board.details')}
             emptyLabel={t('chat.swarm.board.empty')}
             filters={boardFilters}
@@ -417,6 +511,9 @@ export function SwarmWorkbenchSheet({
                 seq: item.message.seq,
                 seqLabel: `#${item.message.seq}`,
                 authorLabel: item.message.author,
+                isUser: item.message.author === USER_ACTOR_NAME,
+                charCount: item.message.text.length,
+                expandLabel: t('chat.swarm.board.expandFull', { count: item.message.text.length }),
                 timestampLabel: formatSwarmBoardTime(item.message.createdAt),
                 segments: item.segments,
                 markers: [
@@ -458,6 +555,7 @@ export function SwarmWorkbenchSheet({
 
         {activeTab === 'audit' ? (
           <Swarm.AuditView
+            blockedWorkers={workbench.overview.blockedWorkers}
             decisions={workbench.auditReport.decisions.map((decision) => {
               const statusCopy = getSwarmDecisionStatusLabel(decision.status, t);
               return {
@@ -483,6 +581,7 @@ export function SwarmWorkbenchSheet({
             }))}
             deliverablesEmptyLabel={t('chat.swarm.audit.deliverablesEmpty')}
             deliverablesLabel={t('chat.swarm.audit.deliverables')}
+            doneWorkers={workbench.overview.completedWorkers}
             goal={workbench.auditReport.goal}
             goalLabel={t('chat.swarm.overview.goal')}
             membersLabel={t('chat.swarm.audit.members')}
@@ -497,29 +596,12 @@ export function SwarmWorkbenchSheet({
               }),
               renderAvatar: (size) => renderStaticAvatar(member.name, 'audit', size),
             }))}
-            progressRatio={workbench.overview.progressRatio}
-            stats={[
-              {
-                key: 'workers',
-                label: t('chat.swarm.overview.statWorkers'),
-                value: `${workbench.overview.completedWorkers}/${workbench.overview.totalWorkers}`,
-              },
-              {
-                key: 'messages',
-                label: t('chat.swarm.overview.statMessages'),
-                value: String(workbench.auditReport.totalMessages),
-              },
-              {
-                key: 'decisions',
-                label: t('chat.swarm.audit.statDecisions'),
-                value: String(workbench.auditReport.decisions.length),
-              },
-            ]}
             status={auditVisualStatus}
             statusLabel={getSwarmStatusLabel(auditVisualStatus, t)}
             summary={workbench.overview.summary}
             summaryLabel={t('chat.swarm.overview.summary')}
             testID="swarm-audit-view"
+            totalWorkers={workbench.overview.totalWorkers}
           />
         ) : null}
       </SheetContent>

@@ -1,5 +1,6 @@
 import { SwarmAuditView } from './swarm-audit-view';
 import { SwarmAvatarStack } from './swarm-avatar-stack';
+import { SwarmBoardDock } from './swarm-board-dock';
 import { SwarmBoardView } from './swarm-board-view';
 import { SwarmCapsule } from './swarm-capsule';
 import { SwarmDecisionBanner } from './swarm-decision-banner';
@@ -9,6 +10,7 @@ import { SwarmStageView } from './swarm-stage-view';
 export const Swarm = {
   AuditView: SwarmAuditView,
   AvatarStack: SwarmAvatarStack,
+  BoardDock: SwarmBoardDock,
   BoardView: SwarmBoardView,
   Capsule: SwarmCapsule,
   DecisionBanner: SwarmDecisionBanner,
@@ -20,11 +22,11 @@ export type {
   SwarmAuditDecisionItem,
   SwarmAuditDeliverableItem,
   SwarmAuditMemberItem,
-  SwarmAuditStat,
   SwarmAuditViewProps,
   SwarmAvatarStackItem,
   SwarmAvatarStackProps,
   SwarmBoardArtifactChip,
+  SwarmBoardDockProps,
   SwarmBoardFilterOption,
   SwarmBoardMarkerBadge,
   SwarmBoardMentionTarget,
@@ -40,6 +42,7 @@ export type {
   SwarmMemberVisualStatus,
   SwarmStageDecisionItem,
   SwarmStageDelivery,
+  SwarmStageHandoffItem,
   SwarmStageMemberItem,
   SwarmStagePlaybackProps,
   SwarmStageViewLabels,

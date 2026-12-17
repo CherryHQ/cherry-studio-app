@@ -80,9 +80,11 @@ src/shared/contracts/swarm.ts
 │         ▲                                                               │
 │ Layer 3 (Swappable Presentational UI — zero store / zero replay math)   │
 │   packages/ui/src/components/swarm/                                     │
-│     `Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`,            │
-│     `Swarm.Capsule`, `Swarm.AvatarStack`, `Swarm.DecisionBanner`,       │
-│     `Swarm.LaunchCard` over monochrome design tokens.                   │
+│     `Swarm.StageView` (Honeycomb SVG topology + 44-bar pulse + live     │
+│     handoff feed), `Swarm.BoardView` (Group Chat stream),               │
+│     `Swarm.BoardDock` (floating progress dock), `Swarm.AuditView`       │
+│     (Task & Deliverables board), `Swarm.Capsule`, `Swarm.AvatarStack`,  │
+│     `Swarm.DecisionBanner`, `Swarm.LaunchCard` over monochrome tokens.  │
 │   src/frontend/features/chat/swarm/SwarmWorkbenchSheet.tsx              │
 │     Razor-thin shell binding Layer 2 controllers to Layer 3 views.      │
 │   `SwarmProvider`, `SwarmCapsuleCard`, `SwarmDecisionBannerOverlay`,    │
@@ -250,17 +252,27 @@ replay math, audit aggregation, or controller hooks:
      `2px` bottom progress hairline clipped inside `overflow-hidden` while active. Expands to
      `rounded-2xl` with a crisp 2nd line only when a member is genuinely `blocked` awaiting user
      decision.
-   - **3 Swappable Workbench Views (`SwarmWorkbenchSheet`)**: CherryUI `BottomSheet`
-     (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs` (**`Stage`** | **`Board`** |
-     **`Audit`**):
-     - `Swarm.StageView`: active delivery edge banner (`@from → @to · #seq`), hybrid single-spotlight
-       member tiles with hairline progress and per-worker Stop action, unified `Waiting for you`
-       decisions block, and scrubbable 44-bar replay timeline (`Play/Pause`, `1x/2x`, `Live`).
-     - `Swarm.BoardView`: `#seq` feed with filter chips, live inline pending-decision callout,
-       hairline-separated posts with expandable audit metadata disclosure (`recipients` & artifacts),
-       and quick `@mention` steering chips above the board composer footer.
-     - `Swarm.AuditView`: borderless-stat goal surface, Coordinator synthesis summary, Member ledger,
-       full Decision trail (`Pending` / `Resolved` / `Cancelled`), and Deliverables ledger.
+   - **3 Swappable Honeycomb / Group-Chat / Task-Board Workbench Views (`SwarmWorkbenchSheet`)**:
+     CherryUI `BottomSheet` (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs`
+     (**`Stage`** | **`Board`** | **`Audit`**):
+     - `Swarm.StageView` + internal `SwarmHoneycombCanvas`: airy `react-native-svg` + `useThemeColor`
+       honeycomb topology stage (faint hexagonal lattice, rounded-hexagon member tiles with corner
+       status dots and single-spotlight hybrid avatar, curved bezier cables + emphasized sender →
+       recipient handoff arc, floating cluster/handoff pill, compact focus strip), scrubbable 44-bar
+       activity pulse histogram (`pointerEvents="box-only"`, `min-h-11`, baseline dots for 0-density
+       buckets, `Play/Pause`, `1x/2x`, `Live`), segmented pill progress card (`done/total` + tight
+       member status rows), and tappable live handoff feed (`Activity` rows jumping directly to
+       `onSeekSeq(seq)`).
+     - `Swarm.BoardView` + `Swarm.BoardDock`: ultra-clean Group Chat stream with quiet pill filters,
+       right-aligned soft user bubbles (`bg-secondary`), left-aligned borderless agent speech cards
+       (`bg-card`) with `@mention` links, automatic >160-char collapse disclosures (`Show full · N chars` /
+       `Collapse`), artifact chips, expandable audit metadata, quick `@mention` steering chips, and a
+       signature single-row floating `Swarm.BoardDock` (`status · done/total · mini segmented bar ·
+       [Stop if live] · ⌃` jumping directly to `Audit`) above the rounded composer.
+     - `Swarm.AuditView`: airy single-card Task & Deliverables Board (`bg-card rounded-2xl`) with
+       segmented pill progress (`done/total`, zero heavy KPI stat boxes), Coordinator synthesis,
+       hairline-divided member checklist rows with right-aligned static avatars, Decision trail, and
+       Deliverables ledger.
    - **Composer Entry (`/swarm` & Tools Menu)**: Typing `/swarm` (or `/swarm <goal>`) or tapping
      **Agent Swarm** in `ChatInputMenu` opens `SwarmLaunchSheet` with the 3 preset templates,
      hairline-divided roster preview, and confirmation action before dispatching to the Coordinator.
@@ -277,7 +289,7 @@ replay math, audit aggregation, or controller hooks:
 - [x] Strict 3-layer UI separation enforced: Layer 1 pure Replay & Audit engine (`src/shared/swarm/replay.ts`) → Layer 2 headless React controllers (`src/frontend/features/chat/swarm/controller/` + `src/frontend/hooks/swarm/useSwarmPlaybackTimer.ts` + `resolveSwarmAvatarRenderMode`) → Layer 3 swappable presentational views (`Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`) bound by razor-thin `SwarmWorkbenchSheet.tsx`.
 - [x] Hybrid `CherryIpAvatar` Performance Policy enforced by `resolveSwarmAvatarRenderMode`: at most 1 active spotlight member on Stage renders `animated: true`; all other Stage, Board, Audit, Capsule, Dock, and Launch avatars render `animated: false` with semantic `CherryIpState`.
 - [x] Product UI in `src/frontend/features/chat/swarm/` uses zero raw RN primitives, zero presentation props (`size` owned by CherryUI `Swarm.*` render slots), and zero direct `useEffect` / raw `setInterval` (subscription & playback timer hooks live in `src/frontend/hooks/swarm/`).
-- [x] All 100 user-visible `chat.swarm.*` keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, glossary compliance, 0 `[to be translated]`, and 0 unused keys.
+- [x] All 102 user-visible `chat.swarm.*` keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, glossary compliance, 0 `[to be translated]`, and 0 unused keys.
 - [x] Worker session binding is awaited before `SubagentCoordinator.invoke` so child sessions resolve `workerContext` deterministically on turn 1, and Swarm dispatches omit `taskId` so `PiDurableRuntime` creates ownerless child conversations cleanly.
 - [x] Unit & state-machine tests written for `src/shared/swarm` (including `replay.test.ts`), `src/backend/services/swarm` (including `FileSwarmStore.test.ts`), `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (including `resolveSwarmAvatarRenderMode` policy tests), plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, and `ChatScreen.test.tsx`.
 - [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all touched/new TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.

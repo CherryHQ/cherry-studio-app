@@ -69,10 +69,22 @@ export type SwarmStageMemberItem = {
 };
 
 export type SwarmStageDelivery = {
+  readonly fromMember: string;
+  readonly toMembers: readonly string[];
   readonly fromLabel: string;
   readonly toLabel: string;
   readonly summary: string;
   readonly seqLabel: string;
+};
+
+export type SwarmStageHandoffItem = {
+  readonly key: string;
+  readonly seq: number;
+  readonly seqLabel: string;
+  readonly fromMember: string;
+  readonly toMember?: string;
+  readonly summary: string;
+  readonly timestampLabel: string;
 };
 
 export type SwarmStagePlaybackProps = {
@@ -87,22 +99,30 @@ export type SwarmStagePlaybackProps = {
   readonly onCycleRate: () => void;
   readonly onJumpToLive: () => void;
   readonly onSeekRatio: (ratio: number) => void;
+  readonly onSeekSeq: (seq: number) => void;
 };
 
 export type SwarmStageViewLabels = {
   readonly deliveryEmpty: string;
+  readonly handoffs: string;
   readonly jumpToLive: string;
   readonly live: string;
   readonly pause: string;
   readonly play: string;
+  readonly progress: string;
   readonly replay: string;
   readonly scrubberLabel: string;
   readonly waitingForYou: string;
 };
 
 export type SwarmStageViewProps = {
+  readonly clusterLabel: string;
   readonly delivery?: SwarmStageDelivery;
+  readonly doneWorkers: number;
+  readonly totalWorkers: number;
+  readonly blockedWorkers?: number;
   readonly members: readonly SwarmStageMemberItem[];
+  readonly recentHandoffs: readonly SwarmStageHandoffItem[];
   readonly pendingDecisions: readonly SwarmStageDecisionItem[];
   readonly playback: SwarmStagePlaybackProps;
   readonly selectedMemberName?: string;
@@ -154,6 +174,9 @@ export type SwarmBoardPostItem = {
   readonly seq: number;
   readonly seqLabel: string;
   readonly authorLabel: string;
+  readonly isUser?: boolean;
+  readonly charCount: number;
+  readonly expandLabel?: string;
   readonly timestampLabel: string;
   readonly segments: readonly SwarmBoardSegment[];
   readonly markers: readonly SwarmBoardMarkerBadge[];
@@ -166,21 +189,34 @@ export type SwarmBoardPostItem = {
 };
 
 export type SwarmBoardViewProps = {
+  readonly collapseLabel: string;
+  readonly detailsLabel: string;
+  readonly emptyLabel: string;
   readonly filters: readonly SwarmBoardFilterOption[];
   readonly mentionTargets?: readonly SwarmBoardMentionTarget[];
   readonly pendingDecisions?: readonly SwarmStageDecisionItem[];
   readonly posts: readonly SwarmBoardPostItem[];
-  readonly detailsLabel: string;
-  readonly emptyLabel: string;
   readonly steerLabel?: string;
   readonly waitingLabel?: string;
   readonly testID?: string;
 };
 
-export type SwarmAuditStat = {
-  readonly key: string;
-  readonly label: string;
-  readonly value: string;
+export type SwarmBoardDockProps = {
+  readonly accessibilityLabel: string;
+  readonly status: SwarmVisualStatus;
+  readonly statusLabel: string;
+  readonly doneWorkers: number;
+  readonly totalWorkers: number;
+  readonly blockedWorkers?: number;
+  readonly onOpenAudit: () => void;
+  readonly stopAction?: {
+    readonly label: string;
+    readonly disabled?: boolean;
+    readonly loading?: boolean;
+    readonly onPress: () => void;
+    readonly testID?: string;
+  };
+  readonly testID?: string;
 };
 
 export type SwarmAuditMemberItem = {
@@ -216,8 +252,9 @@ export type SwarmAuditViewProps = {
   readonly goal: string;
   readonly status: SwarmVisualStatus;
   readonly statusLabel: string;
-  readonly progressRatio: number;
-  readonly stats: readonly SwarmAuditStat[];
+  readonly doneWorkers: number;
+  readonly totalWorkers: number;
+  readonly blockedWorkers?: number;
   readonly summaryLabel?: string;
   readonly summary?: string;
   readonly membersLabel: string;

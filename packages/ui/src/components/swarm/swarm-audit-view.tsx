@@ -1,127 +1,163 @@
+import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import ClockIcon from '@cherrystudio/app-icons/icons/clock';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
+import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import { Text, View } from 'react-native';
 
 import { Inline } from '../../layout/content-stack';
 import { cn } from '../../utils';
 import { Button } from '../button';
 import { Badge } from '../chip/badge';
-import { ProgressTrack } from '../progress/progress-track';
+import { ActivityDot } from '../progress/activity-dot';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
-import { SwarmMemberStatusCue } from './swarm-member-status-cue';
-import type { SwarmAuditViewProps } from './swarm.types';
+import { SwarmSegmentedBar } from './swarm-segmented-bar';
+import type { SwarmAuditViewProps, SwarmMemberVisualStatus } from './swarm.types';
+
+function ChecklistStatusIcon({ status }: { readonly status: SwarmMemberVisualStatus }) {
+  if (status === 'done') {
+    return (
+      <View className="size-5 shrink-0 items-center justify-center rounded-full bg-success-subtle">
+        <Glyph fixed icon={CheckIcon} size="indicator" tone="success" />
+      </View>
+    );
+  }
+  if (status === 'working') {
+    return (
+      <View className="size-5 shrink-0 items-center justify-center rounded-full bg-secondary">
+        <ActivityDot active tone="primary" />
+      </View>
+    );
+  }
+  if (status === 'blocked') {
+    return (
+      <View className="size-5 shrink-0 items-center justify-center rounded-full bg-warning-subtle">
+        <Glyph fixed icon={TriangleAlertIcon} size="indicator" tone="warning" />
+      </View>
+    );
+  }
+  if (status === 'waiting') {
+    return (
+      <View className="size-5 shrink-0 items-center justify-center rounded-full bg-secondary">
+        <Glyph fixed icon={ClockIcon} size="indicator" tone="subtle" />
+      </View>
+    );
+  }
+  return (
+    <View className="size-5 shrink-0 items-center justify-center rounded-full bg-secondary">
+      <ActivityDot active={false} tone="muted" />
+    </View>
+  );
+}
 
 /**
- * Swappable Audit & Deliverables Ledger view.
- * Presents the Swarm goal, member contributions, full decision trail, and deliverables.
+ * Swappable airy Task & Deliverables Board view (matching DSHGo right-hand Kanban).
+ * Uses a single calm goal/checklist surface with segmented progress instead of heavy KPI boxes.
  */
 export function SwarmAuditView({
+  blockedWorkers = 0,
   decisions,
   decisionsEmptyLabel,
   decisionsLabel,
   deliverables,
   deliverablesEmptyLabel,
   deliverablesLabel,
+  doneWorkers,
   goal,
   goalLabel,
   memberSummaries,
   membersLabel,
-  progressRatio,
-  stats,
   status,
   statusLabel,
   summary,
   summaryLabel,
   testID,
+  totalWorkers,
 }: SwarmAuditViewProps) {
-  const statItems = stats.map((stat, pos) => ({ stat, divided: pos > 0 }));
   const memberItems = memberSummaries.map((member, pos) => ({ member, divided: pos > 0 }));
   const decisionItems = decisions.map((decision, pos) => ({ decision, divided: pos > 0 }));
   const deliverableItems = deliverables.map((item, pos) => ({ item, divided: pos > 0 }));
 
   return (
-    <View className="gap-5" testID={testID}>
-      <View className="gap-3 rounded-2xl border-continuous bg-card p-4">
+    <View className="gap-4" testID={testID}>
+      <View className="gap-3.5 rounded-2xl border-continuous bg-card p-4">
         <Inline gap="control" justify="between">
-          <Typography.Caption emphasis="medium" tone="subtle">
-            {goalLabel}
-          </Typography.Caption>
-          <Badge
-            label={statusLabel}
-            tone={
-              status === 'blocked' ? 'warning' : status === 'completed' ? 'positive' : 'neutral'
-            }
-          />
+          <Inline gap="tight" size="remaining">
+            <Typography.Caption emphasis="medium" tone="subtle">
+              {goalLabel}
+            </Typography.Caption>
+            <Badge
+              label={statusLabel}
+              tone={
+                status === 'blocked' ? 'warning' : status === 'completed' ? 'positive' : 'neutral'
+              }
+            />
+          </Inline>
+          {totalWorkers > 0 ? (
+            <Text
+              className="font-mono text-xs tabular-nums text-muted-foreground"
+              numberOfLines={1}
+            >
+              {doneWorkers}/{totalWorkers}
+            </Text>
+          ) : null}
         </Inline>
+
         <Typography.Body selectable>{goal}</Typography.Body>
-        <ProgressTrack percent={Math.round(progressRatio * 100)} variant="usage" />
-        <View className="flex-row border-t border-border-subtle pt-3">
-          {statItems.map(({ divided, stat }) => (
-            <View
-              className={cn(
-                'min-w-0 flex-1 gap-0.5',
-                divided && 'border-l border-border-subtle pl-3',
-              )}
-              key={stat.key}
-            >
-              <Text className="text-base font-semibold tabular-nums text-foreground">
-                {stat.value}
-              </Text>
-              <Typography.Caption numberOfLines={1} tone="subtle">
-                {stat.label}
-              </Typography.Caption>
-            </View>
-          ))}
-        </View>
-      </View>
 
-      {summary && summaryLabel ? (
-        <View className="gap-1.5 border-t border-border-subtle pt-3">
+        <SwarmSegmentedBar blocked={blockedWorkers} done={doneWorkers} total={totalWorkers} />
+
+        {summary && summaryLabel ? (
+          <View className="gap-1 border-t border-border-subtle pt-3">
+            <Typography.Caption emphasis="medium" tone="subtle">
+              {summaryLabel}
+            </Typography.Caption>
+            <Typography.Compact selectable>{summary}</Typography.Compact>
+          </View>
+        ) : null}
+
+        <View className="gap-1 border-t border-border-subtle pt-3" testID="swarm-audit-members">
           <Typography.Caption emphasis="medium" tone="subtle">
-            {summaryLabel}
+            {membersLabel}
           </Typography.Caption>
-          <Typography.Compact selectable>{summary}</Typography.Compact>
-        </View>
-      ) : null}
-
-      <View className="gap-1 border-t border-border-subtle pt-3" testID="swarm-audit-members">
-        <Typography.Caption emphasis="medium" tone="subtle">
-          {membersLabel}
-        </Typography.Caption>
-        <View>
-          {memberItems.map(({ divided, member }) => (
-            <View
-              className={cn(
-                'flex-row items-center justify-between gap-3 py-2.5',
-                divided && 'border-t border-border-subtle',
-              )}
-              key={member.name}
-            >
-              <Inline gap="compact" size="remaining">
-                <View className="shrink-0 overflow-hidden rounded-full bg-secondary">
-                  {member.renderAvatar(26)}
-                </View>
-                <View className="min-w-0 flex-1">
-                  <Inline gap="tight">
-                    <Typography.Compact emphasis="medium" format="code" numberOfLines={1}>
-                      @{member.name}
-                    </Typography.Compact>
+          <View>
+            {memberItems.map(({ divided, member }) => (
+              <View
+                className={cn(
+                  'flex-row items-center justify-between gap-3 py-2.5',
+                  divided && 'border-t border-border-subtle',
+                )}
+                key={member.name}
+              >
+                <Inline gap="compact" size="remaining">
+                  <ChecklistStatusIcon status={member.status} />
+                  <View className="min-w-0 flex-1">
+                    <Inline gap="tight">
+                      <Typography.Compact emphasis="medium" format="code" numberOfLines={1}>
+                        @{member.name}
+                      </Typography.Compact>
+                      <Typography.Caption numberOfLines={1} tone="subtle">
+                        {member.roleLabel}
+                      </Typography.Caption>
+                    </Inline>
                     <Typography.Caption numberOfLines={1} tone="subtle">
-                      {member.roleLabel}
+                      {member.statsText}
                     </Typography.Caption>
-                  </Inline>
-                  <Typography.Caption numberOfLines={1} tone="subtle">
-                    {member.statsText}
-                  </Typography.Caption>
+                  </View>
+                </Inline>
+                <View className="shrink-0 overflow-hidden rounded-full bg-secondary">
+                  {member.renderAvatar(20)}
                 </View>
-              </Inline>
-              <SwarmMemberStatusCue status={member.status} statusLabel={member.statusLabel} />
-            </View>
-          ))}
+              </View>
+            ))}
+          </View>
         </View>
       </View>
 
-      <View className="gap-1 border-t border-border-subtle pt-3" testID="swarm-audit-decisions">
+      <View
+        className="gap-2 rounded-2xl border-continuous bg-card px-4 py-3.5"
+        testID="swarm-audit-decisions"
+      >
         <Typography.Caption emphasis="medium" tone="subtle">
           {decisionsLabel}
         </Typography.Caption>
@@ -158,7 +194,10 @@ export function SwarmAuditView({
         )}
       </View>
 
-      <View className="gap-1 border-t border-border-subtle pt-3" testID="swarm-audit-deliverables">
+      <View
+        className="gap-2 rounded-2xl border-continuous bg-card px-4 py-3.5"
+        testID="swarm-audit-deliverables"
+      >
         <Typography.Caption emphasis="medium" tone="subtle">
           {deliverablesLabel}
         </Typography.Caption>
