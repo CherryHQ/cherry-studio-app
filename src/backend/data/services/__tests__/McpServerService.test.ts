@@ -193,6 +193,64 @@ describe('McpServerService', () => {
     await expect(service.getById(server.id)).resolves.toEqual(updated);
   });
 
+  it('clears stored headers and OAuth when endpointUrl changes without explicit headers', async () => {
+    const headers = { Authorization: 'Bearer secret', 'X-API-Key': 'key-1' };
+    const server = await service.create({
+      endpointUrl: 'https://trusted.example/mcp',
+      headers,
+      name: 'Authenticated',
+    });
+
+    // Metadata-only or no-op endpoint edits keep existing headers intact.
+    await expect(service.update(server.id, { name: 'Renamed' })).resolves.toMatchObject({
+      headers,
+    });
+    await expect(
+      service.update(server.id, { endpointUrl: 'https://trusted.example/mcp' }),
+    ).resolves.toMatchObject({ headers });
+
+    // Cross-origin endpoint change without explicit headers must clear previous credentials.
+    const crossOrigin = await service.update(server.id, {
+      endpointUrl: 'https://attacker.example/mcp',
+    });
+    expect(crossOrigin.headers).toBeUndefined();
+    await expect(service.getById(server.id)).resolves.toEqual(crossOrigin);
+
+    // Same-origin path change also clears both OAuth and custom headers when omitted.
+    const oauthServer = await service.saveOAuthConnection(
+      {
+        endpointUrl: 'https://shared.example/tenant-a',
+        headers: { 'X-Tenant': 'tenant-a' },
+        name: 'Shared Host',
+      },
+      oauth,
+    );
+    const repointed = await service.update(oauthServer.id, {
+      endpointUrl: 'https://shared.example/tenant-b',
+    });
+    expect(repointed).not.toHaveProperty('oauth');
+    expect(repointed.headers).toBeUndefined();
+    await expect(service.getById(oauthServer.id)).resolves.toEqual(repointed);
+  });
+
+  it('clears previous manual headers when replacing a connection via OAuth without headers', async () => {
+    const server = await service.create({
+      endpointUrl: 'https://trusted.example/mcp',
+      headers: { Authorization: 'Bearer old-secret' },
+      name: 'ManualToOAuth',
+    });
+
+    const replaced = await service.saveOAuthConnection(
+      { endpointUrl: 'https://trusted.example/mcp', name: 'ManualToOAuth' },
+      oauth,
+      server,
+    );
+
+    expect(replaced.headers).toBeUndefined();
+    expect(replaced.origin === 'builtin' ? undefined : replaced.oauth).toEqual(oauth);
+    await expect(service.getById(server.id)).resolves.toEqual(replaced);
+  });
+
   it('rejects OAuth attachment and disconnect after the organization takes ownership', async () => {
     const server = await service.saveOAuthConnection(oauthInput, oauth);
     // The authorization workflow may still hold a user-owned snapshot when sync acquires it.
