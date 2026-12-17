@@ -131,6 +131,7 @@ function Segments<Value extends RadioGroupValue>({
                   'min-h-8 items-center justify-center rounded-full px-3',
                   selected && 'bg-card shadow-xs dark:bg-secondary-active',
                 )}
+                collapsable={false}
               >
                 <Text
                   className={cn(

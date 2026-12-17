@@ -442,7 +442,10 @@ function PopoverMenuHeader({
         testID={testID}
       >
         {({ pressed }) => (
-          <View className={cn(POPOVER_HEADER_CLASS_NAME, pressed && 'bg-secondary-active')}>
+          <View
+            className={cn(POPOVER_HEADER_CLASS_NAME, pressed && 'bg-secondary-active')}
+            collapsable={false}
+          >
             {children}
           </View>
         )}

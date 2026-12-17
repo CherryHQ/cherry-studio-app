@@ -200,7 +200,10 @@ function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps)
       testID={testID}
     >
       {({ pressed }) => (
-        <View className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}>
+        <View
+          className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}
+          collapsable={false}
+        >
           <Animated.View
             className="min-h-9 flex-row items-center justify-between gap-3 px-2.5 py-1.5"
             style={animatedStyle}

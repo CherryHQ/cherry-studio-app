@@ -110,6 +110,46 @@ const squarePressAllowed = [
   'const base = "rounded-full px-3"; <Pressable className={cn(base, !disabled && "active:bg-secondary-active")} />;',
 ];
 
+const flattenableRoundedViewBlocked = [
+  '<View className={cn("rounded-xl", pressed && "bg-secondary")} />;',
+  '<View className={cn("rounded-xl", { "bg-secondary": pressed })} />;',
+  'import { pressSurface } from "../../utils/press-surface"; const spec = surface === "card" ? pressSurface.card : pressSurface.list; <View className={cn(spec.itemRadiusClassName, pressed && "bg-secondary-active", disabled && "opacity-40")} />;',
+  '<View className={isActive ? "bg-secondary-active/75 items-center rounded-full" : "items-center rounded-full"} style={{ height: 40, width: 64 }} />;',
+  '<View className={editing ? "rounded-3xl bg-transparent" : "rounded-3xl bg-chat-user"} />;',
+  '<View className={cn("rounded-xl", active ? "bg-secondary" : "bg-foreground/0")} />;',
+  '<View className={cn("h-1 w-9 rounded-full", isDraggable && "bg-border-strong")} testID={isDraggable ? "handle" : undefined} />;',
+  '<View className={cn("min-h-8 rounded-full", selected && "border border-border-strong")} />;',
+  '<View className={cn("rounded-xl", elevated && "shadow-xs")} />;',
+  '<View className={cn("rounded-xl", clipped && "overflow-hidden")} />;',
+  '<View className="rounded-xl dark:bg-secondary" />;',
+  '<View className={cn(isFirst && "rounded-t-2xl", active && "bg-secondary")} />;',
+  'const fill = className || (transparent ? "bg-transparent" : "bg-secondary"); <View className={`rounded-full ${fill}`} />;',
+];
+
+const flattenableRoundedViewAllowed = [
+  '<View className={cn("rounded-xl", pressed && "bg-secondary")} collapsable={false} />;',
+  '<Pressable className="rounded-xl active:bg-secondary" />;',
+  '<Animated.View className={cn("rounded-xl", selected && "bg-secondary")} />;',
+  '<View>{pressed ? <View className="absolute inset-0 rounded-xl bg-sidebar-accent" /> : null}</View>;',
+  '<View className={cn("rounded-xl", pressed && "bg-secondary")} pointerEvents="none" />;',
+  '<View className={cn("rounded-xl", pressed && "bg-secondary")} testID="menu-row" />;',
+  '<View className={cn("rounded-xl", pressed && "bg-secondary")} accessible />;',
+  '<View className={cn("rounded-xl", pressed && "bg-secondary")} onTouchStart={() => {}} />;',
+  'const styles = StyleSheet.create({ filled: { backgroundColor: "#fff" } }); <View className={cn("rounded-xl", selected && "border")} style={styles.filled} />;',
+  '<View className={cn("overflow-hidden rounded-xl", selected && "bg-secondary")} />;',
+  '<View className={cn("rounded-full", selected ? "bg-foreground" : "border-2 border-border-strong")} />;',
+  '<View className={cn("rounded-xl", selected ? "bg-card" : "bg-secondary")} />;',
+  '<View className={cn("rounded-xl opacity-80", pressed && "bg-secondary")} />;',
+  '<View className={active ? "rounded-2xl bg-secondary-active" : undefined} />;',
+  '<View className={pressed ? "rounded-xl bg-secondary" : "rounded-none"} />;',
+  '<View className={isPill ? "rounded-full" : "rounded-xl bg-secondary"} />;',
+  '<View className={cn("rounded-xl", disabled && "opacity-40")} />;',
+  '<View className={cn("rounded-xl", pressed && "ios:bg-secondary")} />;',
+  '<View className="rounded-xl px-3" />;',
+  'import { View } from "other-ui"; <View className={cn("rounded-xl", pressed && "bg-secondary")} />;',
+  'function Row({ View }) { return <View className={cn("rounded-xl", pressed && "bg-secondary")} />; }',
+];
+
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cached = new Map<string, LintDiagnostic[]>();
 
@@ -136,6 +176,8 @@ beforeAll(() => {
   for (const code of pressScaleAllowed) add(productFile, code);
   for (const code of squarePressBlocked) add(uiFile, code);
   for (const code of squarePressAllowed) add(uiFile, code);
+  for (const code of flattenableRoundedViewBlocked) add(uiFile, code);
+  for (const code of flattenableRoundedViewAllowed) add(uiFile, code);
 
   cached = lintFilesInWaves([...unique.values()]);
 });
@@ -214,4 +256,27 @@ describe('cherry-ui/no-square-press-background', () => {
   it.each(squarePressAllowed)('allows rounded or opacity press feedback in %s', (code) => {
     expect(violations(code, rule, uiFile)).toHaveLength(0);
   });
+});
+
+describe('cherry-ui/no-flattenable-rounded-view', () => {
+  const rule = 'cherry-ui/no-flattenable-rounded-view';
+
+  it.each(flattenableRoundedViewBlocked)(
+    'blocks Android-flattenable rounded View transitions in %s',
+    (code) => {
+      expect(violations(code, rule, uiFile)).toMatchObject([
+        {
+          severity: 'error',
+          message: expect.stringContaining('collapsable={false}'),
+        },
+      ]);
+    },
+  );
+
+  it.each(flattenableRoundedViewAllowed)(
+    'allows non-flattenable or non-transitioning rounded views in %s',
+    (code) => {
+      expect(violations(code, rule, uiFile)).toHaveLength(0);
+    },
+  );
 });
