@@ -1,9 +1,10 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   ReduceMotion,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -17,12 +18,16 @@ import { duration, easing, pressMotion, spring } from '../../../motion/tokens';
 import { cn } from '../../../utils';
 import { BackgroundPressExclusion } from '../../background-press';
 import { ActivityDot } from '../../progress/activity-dot';
+import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import { useTactilePress } from '../../tactile-pressable';
 import { Glyph } from '../../typography/glyph';
 
-const ENTER_OFFSET_Y = 20;
-const EXIT_DROP_Y = 48;
+const BUTTON_SIZE = 40;
 const DOCK_AVATAR_SIZE = 32;
+const DOCK_GAP_ABOVE_ACCESSORY = 12;
+const ENTER_OFFSET_Y = 20;
+const EXIT_DROP_Y = 56;
+const HORIZONTAL_INSET = 16;
 
 export type TaskAvatarDockItem = {
   id: string;
@@ -35,6 +40,8 @@ export type TaskAvatarDockItem = {
 
 export type TaskAvatarDockProps = {
   accessibilityLabel: string;
+  bottomAccessoryHeight?: SharedValue<number>;
+  gap?: number;
   items: readonly TaskAvatarDockItem[];
   testID?: string;
 };
@@ -57,7 +64,7 @@ function TaskAvatarSlot({
     scaleTo: pressMotion.scale,
   });
   const translateY = useSharedValue(reducedMotion ? 0 : ENTER_OFFSET_Y);
-  const scale = useSharedValue(reducedMotion ? 1 : 0.92);
+  const scale = useSharedValue(reducedMotion ? 1 : 0.9);
   const opacity = useSharedValue(0);
 
   useEffect(() => {
@@ -83,7 +90,7 @@ function TaskAvatarSlot({
           ),
         );
         scale.set(
-          withTiming(0.86, {
+          withTiming(0.76, {
             duration: duration.fast,
             easing: easing.settle,
             reduceMotion: ReduceMotion.Never,
@@ -125,13 +132,14 @@ function TaskAvatarSlot({
   const isAttention = item.state === 'attention';
 
   return (
-    <Animated.View pointerEvents={exiting ? 'none' : 'auto'} style={motionStyle}>
-      <Animated.View style={pressStyle}>
+    <Animated.View pointerEvents={exiting ? 'none' : 'box-none'} style={motionStyle}>
+      <BackgroundPressExclusion>
         <Pressable
           accessibilityLabel={item.accessibilityLabel}
           accessibilityRole="button"
-          className="size-11 items-center justify-center rounded-full active:opacity-80"
+          className="rounded-full active:opacity-80"
           disabled={exiting}
+          hitSlop={4}
           onPress={() => {
             haptics.light();
             item.onPress();
@@ -140,39 +148,55 @@ function TaskAvatarSlot({
           onPressOut={handlePressOut}
           testID={item.testID}
         >
-          <View
-            className={cn(
-              'size-9 items-center justify-center rounded-full border bg-popover shadow-sm',
-              isAttention ? 'border-warning' : 'border-border',
-            )}
-          >
-            {item.renderAvatar ? (
-              <View className="size-8 items-center justify-center overflow-hidden rounded-full">
-                {item.renderAvatar(DOCK_AVATAR_SIZE)}
+          <Animated.View className="rounded-full shadow-sm" style={pressStyle}>
+            <SurfaceFrame
+              className={cn('border bg-card', isAttention ? 'border-warning' : 'border-border')}
+              cornerRadius={BUTTON_SIZE / 2}
+              interactive
+              style={styles.surface}
+            >
+              <View
+                className={cn(
+                  'size-9 items-center justify-center rounded-full',
+                  isAttention ? 'border-[1.5px] border-warning' : undefined,
+                )}
+              >
+                {item.renderAvatar ? (
+                  <View className="size-8 items-center justify-center overflow-hidden rounded-full">
+                    {item.renderAvatar(DOCK_AVATAR_SIZE)}
+                  </View>
+                ) : (
+                  <Glyph
+                    icon={MonitorIcon}
+                    size="inline"
+                    tone={isAttention ? 'warning' : 'muted'}
+                    fixed
+                  />
+                )}
               </View>
-            ) : (
-              <Glyph
-                icon={MonitorIcon}
-                size="inline"
-                tone={isAttention ? 'warning' : 'muted'}
-                fixed
-              />
-            )}
-          </View>
-          <View className="absolute right-1 bottom-1 rounded-full border-2 border-background bg-background">
-            <ActivityDot active={!exiting} tone={isAttention ? 'warning' : 'primary'} />
-          </View>
+            </SurfaceFrame>
+            <View className="absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-card bg-card">
+              <ActivityDot active={!exiting} tone={isAttention ? 'warning' : 'primary'} />
+            </View>
+          </Animated.View>
         </Pressable>
-      </Animated.View>
+      </BackgroundPressExclusion>
     </Animated.View>
   );
 }
 
 /**
- * Compact horizontal dock of active Agent avatars above the composer. Only in-progress tasks are
- * shown; finished items drop smoothly downward behind the composer edge and unmount.
+ * Floating circular buttons for currently active Agent tasks pinned above the composer without any
+ * horizontal bar background. Finished buttons drop downward behind the composer with spring physics
+ * and unmount.
  */
-export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatarDockProps) {
+export function TaskAvatarDock({
+  accessibilityLabel,
+  bottomAccessoryHeight,
+  gap = DOCK_GAP_ABOVE_ACCESSORY,
+  items,
+  testID,
+}: TaskAvatarDockProps) {
   const [transition, setTransition] = useState<{
     prevItems: readonly TaskAvatarDockItem[];
     exiting: readonly TaskAvatarDockItem[];
@@ -203,26 +227,44 @@ export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatar
     });
   }, []);
 
+  const wrapStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -((bottomAccessoryHeight?.get() ?? 0) + gap) }],
+  }));
+
   if (items.length === 0 && exiting.length === 0) return null;
 
   return (
-    <BackgroundPressExclusion className="h-11 max-w-full self-start overflow-hidden">
-      <ScrollView
-        accessibilityLabel={accessibilityLabel}
-        className="h-11 grow-0"
-        contentContainerClassName="h-11 flex-row items-center gap-1"
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        showsHorizontalScrollIndicator={false}
-        testID={testID}
-      >
-        {items.map((item) => (
-          <TaskAvatarSlot key={item.id} exiting={false} item={item} onExited={handleExited} />
-        ))}
-        {exiting.map((item) => (
-          <TaskAvatarSlot key={item.id} exiting item={item} onExited={handleExited} />
-        ))}
-      </ScrollView>
-    </BackgroundPressExclusion>
+    <Animated.View
+      accessibilityLabel={accessibilityLabel}
+      pointerEvents="box-none"
+      style={[styles.wrap, wrapStyle]}
+      testID={testID}
+    >
+      {items.map((item) => (
+        <TaskAvatarSlot key={item.id} exiting={false} item={item} onExited={handleExited} />
+      ))}
+      {exiting.map((item) => (
+        <TaskAvatarSlot key={item.id} exiting item={item} onExited={handleExited} />
+      ))}
+    </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  surface: {
+    alignItems: 'center',
+    height: BUTTON_SIZE,
+    justifyContent: 'center',
+    width: BUTTON_SIZE,
+  },
+  wrap: {
+    alignItems: 'center',
+    bottom: 0,
+    flexDirection: 'row',
+    flexWrap: 'wrap-reverse',
+    gap: 10,
+    left: HORIZONTAL_INSET,
+    position: 'absolute',
+    right: HORIZONTAL_INSET,
+  },
+});

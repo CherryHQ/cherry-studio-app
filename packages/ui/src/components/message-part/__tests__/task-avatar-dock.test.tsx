@@ -15,6 +15,22 @@ jest.mock('../../../motion-preferences', () => ({
 jest.mock('../../background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
 }));
+jest.mock('../../surface/surface-frame/surface-frame', () => {
+  const { createElement } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    SurfaceFrame: ({
+      children,
+      cornerRadius,
+      style,
+    }: {
+      children?: React.ReactNode;
+      cornerRadius: number;
+      style?: object;
+    }) =>
+      createElement(View, { cornerRadius, style, testID: 'task-avatar-circle-surface' }, children),
+  };
+});
 jest.mock('../../tactile-pressable', () => ({
   useTactilePress: () => ({
     animatedStyle: {},
@@ -102,9 +118,16 @@ describe('TaskAvatarDock', () => {
       ),
     ).toHaveLength(1);
 
+    // Each active button renders inside its own circular SurfaceFrame without a bar background.
+    const surfaces = renderer!.root.findAll(
+      (node) => typeof node.type === 'string' && node.props.testID === 'task-avatar-circle-surface',
+    );
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0]!.props.cornerRadius).toBe(20);
+
     // Task completes and leaves active items: stays mounted during downward physics drop.
     renderDock([]);
-    expect(mockSpringTargets).toContain(48);
+    expect(mockSpringTargets).toContain(56);
     expect(mockSpringFinishers).toHaveLength(1);
     expect(
       renderer!.root.findAll(
@@ -141,7 +164,7 @@ describe('TaskAvatarDock', () => {
     mockSpringTargets.length = 0;
     mockTimingFinishers.length = 0;
     renderDock([]);
-    expect(mockSpringTargets).not.toContain(48);
+    expect(mockSpringTargets).not.toContain(56);
     expect(mockTimingFinishers).toHaveLength(1);
     act(() => mockTimingFinishers[0]!(true));
     expect(

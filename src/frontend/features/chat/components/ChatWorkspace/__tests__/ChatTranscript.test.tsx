@@ -45,6 +45,15 @@ jest.mock('../components/ChatArtifactsDrawer', () => {
   return { ChatArtifactsDrawer: () => React.createElement(View, { testID: 'artifacts-drawer' }) };
 });
 
+jest.mock('../../DesktopTaskQuickBar', () => {
+  const React = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    DesktopTaskQuickBar: (props: Record<string, unknown>) =>
+      React.createElement(View, { ...props, testID: 'desktop-task-quick-bar' }),
+  };
+});
+
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
@@ -121,29 +130,39 @@ describe('ChatTranscript', () => {
       renderer!.root.findAll(
         (node) => typeof node.type === 'string' && node.props.testID === 'artifacts-drawer',
       );
+    const quickBar = () =>
+      renderer!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'desktop-task-quick-bar',
+      );
     act(() => {
       renderer = create(transcript());
     });
     expect(drawer()).toHaveLength(0);
+    expect(quickBar()).toHaveLength(0);
 
     const element = () => transcript({ artifactsSessionId: 's1' });
     act(() => renderer!.update(element()));
     expect(drawer()).toHaveLength(1);
+    expect(quickBar()).toHaveLength(1);
 
     mockIsSelecting = true;
     act(() => renderer!.update(element()));
     expect(drawer()).toHaveLength(0);
+    expect(quickBar()).toHaveLength(0);
     mockIsSelecting = false;
     mockCoverVisible = true;
     act(() => renderer!.update(element()));
     expect(drawer()).toHaveLength(0);
+    expect(quickBar()).toHaveLength(0);
     mockCoverVisible = false;
     mockComposerPresented = true;
     act(() => renderer!.update(element()));
     expect(drawer()).toHaveLength(0);
+    expect(quickBar()).toHaveLength(0);
     mockComposerPresented = false;
     act(() => renderer!.update(element()));
     expect(drawer()).toHaveLength(1);
+    expect(quickBar()).toHaveLength(1);
   });
 
   test('keeps the transcript under the header while a layer hides it', () => {

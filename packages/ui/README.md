@@ -1828,8 +1828,9 @@ glyph on a rounded card.
 `TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
 `TaskCard` presents a compact two-line receipt with optional leading avatar artwork, metadata, and
 attention/error notices. Provide `action` only for a reachable destination. Use
-`TaskCard.AvatarDock` for compact active Agent avatars above the composer that exit downward when
-completed. Use `TaskCard.Result` for a saved entity with an edit action and optional primary action,
+`TaskCard.AvatarDock` for floating circular active Agent buttons pinned above the composer without
+a horizontal background bar, exiting downward when completed. Use `TaskCard.Result` for a saved
+entity with an edit action and optional primary action,
 and `TaskCard.Progress` to pair an operation label with its status above the details.
 `TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview` fits an image result
 without cropping. The caller resolves live data, approval state and navigation targets. Use

@@ -53,7 +53,6 @@ import {
   type ChatTurnNavigator,
   ChatWorkspace,
 } from './components/ChatWorkspace';
-import { DesktopTaskQuickBar } from './components/DesktopTaskQuickBar';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
 import { ChatContinuationContext } from './context/ChatContinuationContext';
@@ -428,13 +427,6 @@ function ResolvedChatContent({
     () => (
       <ContentStack gap="compact" pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
-        {!isPreview && sessionId ? (
-          <DesktopTaskQuickBar
-            key={sessionId}
-            messages={liveResourceMessages}
-            sessionId={sessionId}
-          />
-        ) : null}
         <ChatInput
           agentId={resolvedAgentId}
           controls={controls}
@@ -454,8 +446,6 @@ function ResolvedChatContent({
       controls,
       imageResult,
       inputPlaceholder,
-      isPreview,
-      liveResourceMessages,
       resolvedAgentId,
       selectionHandoff,
       sessionId,

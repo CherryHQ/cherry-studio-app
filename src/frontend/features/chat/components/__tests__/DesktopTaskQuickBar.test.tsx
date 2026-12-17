@@ -65,9 +65,11 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     TaskCard: {
       AvatarDock: ({
+        bottomAccessoryHeight,
         items,
         testID,
       }: {
+        bottomAccessoryHeight?: unknown;
         items: {
           id: string;
           onPress: () => void;
@@ -79,7 +81,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       }) =>
         createElement(
           View,
-          { testID },
+          { bottomAccessoryHeight, testID },
           items.map((item) =>
             createElement(
               'MockAvatarButton',

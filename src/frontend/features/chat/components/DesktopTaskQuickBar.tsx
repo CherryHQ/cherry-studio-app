@@ -1,6 +1,7 @@
 import { TaskCard, type TaskAvatarDockItem } from '@cherrystudio/ui/components';
 import { memo, use } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SharedValue } from 'react-native-reanimated';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -36,13 +37,15 @@ function ActiveDesktopAvatar({
 }
 
 /**
- * Displays compact avatars for currently active desktop Agent tasks directly above the composer.
- * Tasks exit smoothly downward behind the composer once they finish.
+ * Displays floating circular Agent buttons for active desktop tasks directly above the composer
+ * without adding a horizontal background strip. Finished buttons drop downward behind the composer.
  */
 export const DesktopTaskQuickBar = memo(function DesktopTaskQuickBar({
+  bottomAccessoryHeight,
   messages,
   sessionId,
 }: {
+  bottomAccessoryHeight?: SharedValue<number>;
   messages: readonly MessageListItem[];
   sessionId: string;
 }) {
@@ -88,6 +91,7 @@ export const DesktopTaskQuickBar = memo(function DesktopTaskQuickBar({
   return (
     <TaskCard.AvatarDock
       accessibilityLabel={t('desktopDispatch.pip.quickBarLabel')}
+      bottomAccessoryHeight={bottomAccessoryHeight}
       items={items}
       testID="desktop-task-quick-bar"
     />
