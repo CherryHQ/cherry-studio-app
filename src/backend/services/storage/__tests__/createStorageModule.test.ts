@@ -157,6 +157,7 @@ function createHarness(overrides?: {
     leases: {
       isStorageMutationGateFrozen: () => false,
       isBackupActive: () => false,
+      hasPendingAgentWork: () => false,
       hasActiveDocumentExport: () => false,
       getActiveDownloadDestinations: () => [],
       hasPendingDeepseekImport: () => false,
@@ -438,6 +439,77 @@ describe('createStorageModule', () => {
     expect(fs.stat('file:///cache/backups/proc1/staging.zip')).not.toBeNull();
     expect(fs.stat('file:///cache/DocumentPicker/picked.zip')).not.toBeNull();
     expect(fs.stat('file:///cache/PdfText/safe.json')).toBeNull();
+  });
+
+  test('protects Agent-owned staging caches and Pi working storage while an Agent turn is active', async () => {
+    const fs = new FakeStorageFileSystem();
+    fs.addFile('file:///cache/FileExports/AgentFileWrites/k1/part.txt', 1_200);
+    fs.addFile('file:///cache/OfficeJobs/job1/draft.docx', 2_300);
+    fs.addFile('file:///cache/ModelImages/model-image-1.jpg', 1_500);
+    fs.addFile('file:///cache/WecomFiles/doc.pdf', 800);
+    fs.addFile('file:///cache/DeepseekFiles/upload.json', 400);
+    fs.addFile('file:///cache/PdfText/unleased.json', 900);
+
+    const clearWorkingStorage = jest.fn(async () => {});
+    const { storage } = createHarness({
+      fs,
+      workingStorageBytes: 5_000,
+      clearWorkingStorage,
+      leases: {
+        hasPendingAgentWork: () => true,
+      },
+    });
+
+    const result = await storage.clearTempCache();
+
+    expect(clearWorkingStorage).not.toHaveBeenCalled();
+    expect(result.reclaimedBytes).toBe(900);
+    expect(result.skippedLeases).toEqual(['agent-working-storage']);
+    expect(fs.stat('file:///cache/FileExports/AgentFileWrites/k1/part.txt')).not.toBeNull();
+    expect(fs.stat('file:///cache/OfficeJobs/job1/draft.docx')).not.toBeNull();
+    expect(fs.stat('file:///cache/ModelImages/model-image-1.jpg')).not.toBeNull();
+    expect(fs.stat('file:///cache/WecomFiles/doc.pdf')).not.toBeNull();
+    expect(fs.stat('file:///cache/DeepseekFiles/upload.json')).not.toBeNull();
+    expect(fs.stat('file:///cache/PdfText/unleased.json')).toBeNull();
+  });
+
+  test('re-evaluates newly registered download and diagnostic leases mid-sweep across cooperative yields', async () => {
+    const fs = new FakeStorageFileSystem();
+    fs.addFile('file:///cache/DocumentExport/run1/out.pdf', 1_000);
+    fs.addFile('file:///cache/app-updates/update.apk', 4_000);
+    fs.addFile('file:///cache/Diagnostics/run-new/trace.jsonl', 600);
+    fs.addFile('file:///cache/Diagnostics/run-old/trace.jsonl', 500);
+
+    const activeDownloads: string[] = [];
+    let activeDiagnosticRoot: string | undefined;
+
+    const originalDelete = fs.delete.bind(fs);
+    fs.delete = (uri: string, kind: StorageFsNodeKind) => {
+      originalDelete(uri, kind);
+      // Simulate a download and diagnostic capture starting mid-sweep after the first deletion.
+      if (uri === 'file:///cache/DocumentExport/run1/out.pdf') {
+        activeDownloads.push('file:///cache/app-updates/update.apk');
+        activeDiagnosticRoot = 'file:///cache/Diagnostics/run-new';
+      }
+    };
+
+    const { storage } = createHarness({
+      fs,
+      leases: {
+        getActiveDownloadDestinations: () => activeDownloads,
+        getActiveDiagnosticTemporaryRootUri: () => activeDiagnosticRoot,
+      },
+    });
+
+    const result = await storage.clearTempCache();
+
+    expect(result.reclaimedBytes).toBe(1_500);
+    expect(result.skippedLeases).toEqual(expect.arrayContaining(['download', 'diagnostics']));
+    expect(fs.stat('file:///cache/DocumentExport/run1/out.pdf')).toBeNull();
+    expect(fs.stat('file:///cache/Diagnostics/run-old/trace.jsonl')).toBeNull();
+    // Mid-sweep newly leased entries must survive untouched.
+    expect(fs.stat('file:///cache/app-updates/update.apk')).not.toBeNull();
+    expect(fs.stat('file:///cache/Diagnostics/run-new/trace.jsonl')).not.toBeNull();
   });
 
   test('blocks symlink traversal and canonical sandbox escapes during measurement and deletion', async () => {

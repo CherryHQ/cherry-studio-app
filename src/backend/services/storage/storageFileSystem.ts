@@ -50,33 +50,20 @@ export function createExpoStorageFileSystem(): StorageFileSystem {
         const info = Paths.info(uri);
         if (!info.exists) return null;
         if (info.isDirectory) {
+          // Avoid `directory.info()`, which synchronously walks and sums the full subtree on JS.
           const directory = new Directory(uri);
-          let canonicalUri: string | undefined;
-          try {
-            canonicalUri = directory.info().uri;
-          } catch {
-            canonicalUri = undefined;
-          }
           return {
             uri: directory.uri,
             name: directory.name || basenameFromUri(directory.uri),
             kind: 'directory',
-            canonicalUri,
           };
         }
         const file = new File(uri);
-        let canonicalUri: string | undefined;
-        try {
-          canonicalUri = file.info().uri;
-        } catch {
-          canonicalUri = undefined;
-        }
         return {
           uri: file.uri,
           name: file.name || basenameFromUri(file.uri),
           kind: 'file',
           size: safeByteCount(file.size),
-          canonicalUri,
         };
       } catch {
         return null;

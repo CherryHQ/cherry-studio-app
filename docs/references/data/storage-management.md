@@ -71,14 +71,18 @@ One-Tap Clear Cache operates strictly on an explicit allowlist rather than blank
 
 | Target | Location | Active Lease Guard(s) | Behavior When Leased |
 | --- | --- | --- | --- |
-| Pi durable working DB | `pi-agent.db`, `-wal`, `-shm` via `agent.clearWorkingStorage()` | `storageMutationGate.isFrozen`, `backup` non-idle, or `DurableAgentHost` busy (`BackupError('busy')`) | Skipped safely; `'agent-working-storage'` (or `'backup'` / `'storage-gate'`) recorded in `skippedLeases`. Remaining unleased cache targets still clean cleanly. |
-| Export scratch | `{Paths.cache}/DocumentExport`, `DocumentExportStitch`, `HtmlConversion`, `ImageExports`, `FileExports`, `OfficeJobs`, `WecomFiles` | `documentExport.hasActiveWork()` (`sessions`, `conversion`, `htmlArtifacts`) or active download inside target | Skipped with `'document-export'` / `'download'`. |
-| Download & transfer scratch | `{Paths.cache}/app-updates`, `RemoteAttachments`, `SshTransfers`, `SshPreviews`, root `deepseek-import-*`, root `mcp-*` | `getActiveDownloadDestinations()` prefix match; `hasPendingDeepseekImport()` for `deepseek-import-*`; `storageMutationGate.isFrozen` for `SshTransfers` / `mcp-*` | Skipped with `'download'`, `'deepseek-import'`, or `'storage-gate'`. |
+| Pi durable working DB | `pi-agent.db`, `-wal`, `-shm` via `agent.clearWorkingStorage()` | `storageMutationGate.isFrozen`, `backup` non-idle, `configuredAgent?.hasPendingStorageWork()`, or `DurableAgentHost` busy (`BackupError('busy')`) | Skipped safely; `'agent-working-storage'` (or `'backup'` / `'storage-gate'`) recorded in `skippedLeases`. Remaining unleased cache targets still clean cleanly. |
+| Export & Agent turn staging | `{Paths.cache}/DocumentExport`, `DocumentExportStitch`, `HtmlConversion`, `ImageExports`, `FileExports`, `OfficeJobs`, `WecomFiles` | `documentExport.hasActiveWork()` (`sessions`, `conversion`, `htmlArtifacts`), `hasPendingAgentWork()` (`FileExports`, `OfficeJobs`, `WecomFiles`), `storageMutationGate.isFrozen` (`OfficeJobs`), or live active download inside target | Skipped with `'document-export'`, `'agent-working-storage'`, `'storage-gate'`, or `'download'`. |
+| Download & transfer scratch | `{Paths.cache}/app-updates`, `RemoteAttachments`, `SshTransfers`, `SshPreviews`, root `deepseek-import-*`, root `mcp-*` | Live `getActiveDownloadDestinations()` prefix match re-evaluated before each delete; `hasPendingDeepseekImport()` for `deepseek-import-*`; `storageMutationGate.isFrozen` for `SshTransfers` / `mcp-*` | Skipped with `'download'`, `'deepseek-import'`, or `'storage-gate'`. |
 | Voice ASR temp audio | `{Paths.cache}/deepseek-asr-*.wav` | `voice.getActivity().kind !== 'idle'` | Skipped with `'voice'`. |
-| Image decode & OCR/text caches | `{Paths.cache}/ModelImages`, `ImageEdits`, `ImagePicker`, `DocumentPicker`, `ImageManipulator`, `PdfText`, `DeepseekFiles`, `RemoteAgentAvatars`, `mcp-tool-catalog` | `backup` non-idle for `DocumentPicker`; `storageMutationGate.isFrozen` for `ModelImages` / `ImageEdits` | Skipped with `'backup'` / `'storage-gate'`. |
+| Image decode, provider upload & OCR/text caches | `{Paths.cache}/ModelImages`, `ImageEdits`, `ImagePicker`, `DocumentPicker`, `ImageManipulator`, `PdfText`, `DeepseekFiles`, `RemoteAgentAvatars`, `mcp-tool-catalog` | `hasPendingAgentWork()` for `ModelImages` / `DeepseekFiles`; `backup` non-idle for `DocumentPicker`; `storageMutationGate.isFrozen` for `ModelImages` / `ImageEdits` | Skipped with `'agent-working-storage'`, `'backup'`, or `'storage-gate'`. |
 | Backup scratch | `{Paths.cache}/backups`, root `backup-schema-*` | `backup.getState().phase !== 'idle'` OR `storageMutationGate.isFrozen` | Skipped completely with `'backup'` / `'storage-gate'`. |
-| Diagnostic scratch | `{Paths.cache}/Diagnostics` (uncommitted `DiagnosticScreenshots` drafts stay outside `tempCache`) | Current runtime's active `getActiveDiagnosticTemporaryRootUri()` (preserved while clearing older abandoned `run-*` dirs) | Current process's active diagnostic root skipped with `'diagnostics'`. |
+| Diagnostic scratch | `{Paths.cache}/Diagnostics` (uncommitted `DiagnosticScreenshots` drafts stay outside `tempCache`) | Live `getActiveDiagnosticTemporaryRootUri()` re-evaluated per entry (preserved while clearing older abandoned `run-*` dirs) | Current process's active diagnostic root skipped with `'diagnostics'`. |
 | Skill staging | `{Paths.cache}/SkillStaging` | `hasPendingSkillStorageWork()` OR `storageMutationGate.isFrozen` | Skipped with `'skill-staging'` / `'storage-gate'`. |
+
+All lease probes (`getActiveDownloadDestinations`, `getActiveDiagnosticTemporaryRootUri`, and per-spec
+blocking leases) are re-evaluated live right before each file or directory deletion across
+cooperative `yieldToRuntime()` boundaries so work that starts mid-sweep is never disrupted.
 
 ### Voice Model Per-Item Deletion Lease
 
@@ -103,11 +107,18 @@ Both measurement and deletion enforce strict containment:
    `Paths.cache.uri` (`canonicalChild.startsWith(canonicalCacheRootWithSlash)`). Deleting a root
    directory itself (`Paths.cache`, `Paths.document`, `storageDirectory()`, `databaseDirectory()`)
    is unconditionally forbidden.
-3. **Symlink Non-Traversal & Non-Following**:
-   - Entries reporting `isSymbolicLink === true` are **never** descended into during measurement
-     (preventing double-counting or sandbox escape) and **never** followed during deletion.
-   - If `resolveCanonicalUri` resolves an entry to a canonical URI outside its expected root, the
-     entry is skipped and counted in `skippedBoundaryViolations`.
+3. **Symlink Non-Traversal, Non-Following & Runtime Adapter Capabilities**:
+   - On the default `expo-file-system` JS adapter (`createExpoStorageFileSystem`), `stat()` uses
+     O(1) `Paths.info()` + `Directory`/`File` handles (deliberately avoiding `directory.info()`,
+     which synchronously walks and sums the full subtree on the JS thread). Because
+     `expo-file-system` JS does not expose native `lstat` or `realpath` metadata, runtime safety on
+     the default adapter rests on explicit cache allowlisting, lexical URI sanitization, strict
+     non-root containment, and depth/visited-set traversal bounds.
+   - Whenever a `StorageFileSystem` adapter supplies `isSymbolicLink` or
+     `canonicalUri`/`resolveCanonicalUri` (e.g., native metadata adapters or unit tests), entries
+     reporting `isSymbolicLink === true` are **never** descended into during measurement and
+     **never** followed during deletion, and any entry whose canonical URI escapes its allowed root
+     is skipped and counted in `skippedBoundaryViolations`.
 4. **Cycle & Depth Bounds**: Recursive directory measurement tracks canonical visited directory
    URIs in a `Set<string>` and enforces `MAX_TRAVERSAL_DEPTH = 16`, guaranteeing termination even
    against filesystem cycles.

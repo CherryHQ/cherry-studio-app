@@ -663,6 +663,7 @@ export function createBackend(
       removeVoiceModel: () => voice.localModel.remove(),
       leases: {
         isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
+        hasPendingAgentWork: () => configuredAgent?.hasPendingStorageWork() ?? false,
         hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
         hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
         hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,

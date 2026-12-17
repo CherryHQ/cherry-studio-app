@@ -9,9 +9,9 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import { useState, useSyncExternalStore } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
@@ -83,6 +83,7 @@ export function LocalStorageSection({
   } = useQuery({
     queryKey: LOCAL_STORAGE_BREAKDOWN_KEY,
     queryFn: ({ signal }) => storage.inspect({ signal }),
+    placeholderData: keepPreviousData,
     networkMode: 'always',
     gcTime: 0,
     staleTime: 0,
@@ -90,6 +91,13 @@ export function LocalStorageSection({
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
+
+  // Refresh sizes whenever the user returns from Trash, File Library, or Voice settings.
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
+    }, [queryClient]),
+  );
 
   const language = i18n.resolvedLanguage ?? i18n.language;
   const formatBytes = (bytes: number) => formatLocalStorageSize(bytes, t, language);
@@ -237,7 +245,7 @@ export function LocalStorageSection({
           isVoiceInUse
             ? 'settings.data.localStorage.category.voiceModelsInUse'
             : 'settings.data.localStorage.category.voiceModelsDownloaded',
-          { name: senseVoiceItem.name },
+          { name: senseVoiceItem.name, size: formatBytes(senseVoiceItem.bytes) },
         )
       : t('settings.data.localStorage.category.voiceModelsDescription');
 
@@ -287,7 +295,7 @@ export function LocalStorageSection({
 
       {senseVoiceItem && hasVoiceModelBytes ? (
         <Section.Item
-          description={`${voiceDescription} · ${formatBytes(senseVoiceItem.bytes)}`}
+          description={voiceDescription}
           label={t('settings.data.localStorage.category.voiceModels')}
           leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.voiceModels} />}
           testID="settings-data-category-voice-models"

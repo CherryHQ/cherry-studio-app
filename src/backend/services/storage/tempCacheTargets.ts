@@ -29,9 +29,9 @@ export const TEMP_CACHE_DIRECTORY_SPECS: readonly TempCacheDirectorySpec[] = [
   { name: 'DocumentExportStitch', leases: ['document-export'] },
   { name: 'HtmlConversion', leases: ['document-export'] },
   { name: 'ImageExports', leases: ['document-export'] },
-  { name: 'FileExports', leases: ['document-export'] },
-  { name: 'OfficeJobs', leases: ['document-export', 'storage-gate'] },
-  { name: 'WecomFiles', leases: ['document-export', 'download'] },
+  { name: 'FileExports', leases: ['document-export', 'agent-working-storage'] },
+  { name: 'OfficeJobs', leases: ['document-export', 'agent-working-storage', 'storage-gate'] },
+  { name: 'WecomFiles', leases: ['document-export', 'agent-working-storage', 'download'] },
 
   // Download & remote transfer scratch
   { name: 'app-updates', leases: ['download'] },
@@ -40,13 +40,13 @@ export const TEMP_CACHE_DIRECTORY_SPECS: readonly TempCacheDirectorySpec[] = [
   { name: 'SshPreviews', leases: [] },
 
   // Image decode, picker scratch, OCR text, and catalog caches
-  { name: 'ModelImages', leases: ['storage-gate'] },
+  { name: 'ModelImages', leases: ['agent-working-storage', 'storage-gate'] },
   { name: 'ImageEdits', leases: ['storage-gate'] },
   { name: 'ImagePicker', leases: [] },
   { name: 'DocumentPicker', leases: ['backup'] },
   { name: 'ImageManipulator', leases: [] },
   { name: 'PdfText', leases: [] },
-  { name: 'DeepseekFiles', leases: [] },
+  { name: 'DeepseekFiles', leases: ['agent-working-storage'] },
   { name: 'RemoteAgentAvatars', leases: [] },
   { name: 'mcp-tool-catalog', leases: [] },
 
