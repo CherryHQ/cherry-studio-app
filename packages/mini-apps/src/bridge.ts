@@ -290,22 +290,26 @@ function stripHtmlComments(html: string): string {
 type HtmlInjectionTarget =
   | { kind: 'after-head'; index: number }
   | { kind: 'after-html'; index: number }
-  | { kind: 'before-script'; index: number }
+  | { kind: 'before-tag'; index: number }
   | { kind: 'wrap' };
 
 /**
- * Scans authored HTML while skipping comments and quoted attributes so CSP and
- * `window.cherryApp` network lockdown ALWAYS land outside comments and ahead of any `<script>`.
+ * Scans leading HTML preamble (whitespace, comments, declarations, `<html>`, `<head>`)
+ * and stops on the first non-`html`/`head` tag or text node so neither HTML comments nor
+ * raw-text elements (`<style>`, `<title>`, `<textarea>`, `<script>`, etc.) can ever trap
+ * the offline CSP meta tag or the `window.cherryApp` network-lockdown bootstrap.
  */
 function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
   let headEnd: number | null = null;
   let htmlEnd: number | null = null;
-  let firstScriptStart: number | null = null;
+  let firstOtherTagStart: number | null = null;
 
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     if (lt === -1) break;
+    // Non-whitespace text in the preamble implicitly opens <body> in HTML5; stop before it.
+    if (html.slice(i, lt).trim().length > 0) break;
 
     if (html.startsWith('<!--', lt)) {
       const commentEnd = html.indexOf('-->', lt + 4);
@@ -315,10 +319,14 @@ function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
     }
 
     const next = html[lt + 1];
-    if (!next || !/[a-zA-Z]/.test(next)) {
-      i = lt + 1;
+    if (next === '!' || next === '?') {
+      const declEnd = findTagClose(html, lt + 2);
+      if (declEnd === -1) break;
+      i = declEnd;
       continue;
     }
+
+    if (!next || !/[a-zA-Z]/.test(next)) break;
 
     let nameEnd = lt + 1;
     while (nameEnd < html.length && /[a-zA-Z0-9-]/.test(html[nameEnd]!)) {
@@ -327,40 +335,35 @@ function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
     const boundary = html[nameEnd];
     const isValidTagBoundary =
       boundary === undefined || boundary === '>' || boundary === '/' || /\s/.test(boundary);
-    if (!isValidTagBoundary) {
-      i = nameEnd;
-      continue;
-    }
+    if (!isValidTagBoundary) break;
 
     const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
     const closeEnd = findTagClose(html, nameEnd);
     if (closeEnd === -1) break;
 
-    if (tagName === 'script' && firstScriptStart === null) {
-      firstScriptStart = lt;
-      break;
-    }
     if (tagName === 'html' && htmlEnd === null) {
       htmlEnd = closeEnd;
-    } else if (tagName === 'head' && headEnd === null) {
+      i = closeEnd;
+      continue;
+    }
+    if (tagName === 'head' && headEnd === null) {
       headEnd = closeEnd;
       break;
     }
 
-    i = closeEnd;
+    // Any other start tag (<style>, <script>, <title>, <textarea>, <body>, <svg>, ...) ends the preamble.
+    firstOtherTagStart = lt;
+    break;
   }
 
-  if (firstScriptStart !== null) {
-    if (htmlEnd !== null && htmlEnd <= firstScriptStart) {
-      return { kind: 'after-html', index: htmlEnd };
-    }
-    return { kind: 'before-script', index: firstScriptStart };
-  }
   if (headEnd !== null) {
     return { kind: 'after-head', index: headEnd };
   }
   if (htmlEnd !== null) {
     return { kind: 'after-html', index: htmlEnd };
+  }
+  if (firstOtherTagStart !== null) {
+    return { kind: 'before-tag', index: firstOtherTagStart };
   }
   return { kind: 'wrap' };
 }
@@ -388,8 +391,7 @@ export function createMiniAppHtml(input: CreateMiniAppHtmlInput): string {
     case 'after-head':
       return `${html.slice(0, target.index)}${injection}${html.slice(target.index)}`;
     case 'after-html':
-      return `${html.slice(0, target.index)}<head>${injection}</head>${html.slice(target.index)}`;
-    case 'before-script':
+    case 'before-tag':
       return `${html.slice(0, target.index)}<head>${injection}</head>${html.slice(target.index)}`;
     case 'wrap':
       return `<!doctype html><html><head>${injection}</head><body>${html}</body></html>`;

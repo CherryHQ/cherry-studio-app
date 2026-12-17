@@ -90,6 +90,33 @@ describe('Mini App WebView bridge and sandbox security', () => {
     expect(earlyCsp).toBeGreaterThan(-1);
     expect(earlyBridge).toBeGreaterThan(earlyCsp);
     expect(earlyAuthored).toBeGreaterThan(earlyBridge);
+
+    // Raw-text tags (<style>, <title>, <textarea>, etc.) containing a fake <head> must never trap CSP/bootstrap.
+    const styleTrapped = createMiniAppHtml({
+      app: { id: 'app-1', name: 'Style Trap', version: 1 },
+      html: '<!doctype html><style>/* <head> */</style><script>window.afterStyle=true;</script>',
+      nonce: 'nonce-3',
+      theme: THEME,
+    });
+    const styleStart = styleTrapped.indexOf('<style>');
+    const styleCsp = styleTrapped.indexOf('Content-Security-Policy');
+    const styleBridge = styleTrapped.indexOf('__cherryMiniAppInstalled');
+    expect(styleCsp).toBeGreaterThan(-1);
+    expect(styleBridge).toBeGreaterThan(styleCsp);
+    expect(styleStart).toBeGreaterThan(styleBridge);
+
+    // Declarations containing quoted <head> must be skipped cleanly before the real <head>.
+    const declQuoted = createMiniAppHtml({
+      app: { id: 'app-1', name: 'Decl Quoted', version: 1 },
+      html: '<!doctype html "a<head>b"><html><head><script>window.ok=1;</script></head><body>ok</body></html>',
+      nonce: 'nonce-4',
+      theme: THEME,
+    });
+    const declEnd = declQuoted.indexOf('"a<head>b">') + '"a<head>b">'.length;
+    expect(declQuoted.indexOf('Content-Security-Policy')).toBeGreaterThan(declEnd);
+    expect(declQuoted.indexOf('window.ok=1')).toBeGreaterThan(
+      declQuoted.indexOf('__cherryMiniAppInstalled'),
+    );
   });
 
   test('blocks all external navigation and subframe navigation', () => {
