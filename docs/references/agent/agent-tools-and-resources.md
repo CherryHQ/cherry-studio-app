@@ -1065,17 +1065,20 @@ background execution or recovery after the operating system terminates the app.
 ## MCP Connection Management
 
 `mcp_list_servers`, `mcp_get_server`, `mcp_create_server`, and `mcp_update_server` are deferred
-application tools. Reads are automatic; writes follow the Agent's existing approval preference.
-They use the same saved connections and mutation owner as the MCP settings page, so endpoint or
-header changes retire the previous authenticated connection and release a replaced OAuth grant.
-Successful writes invalidate the connection Data API queries even without a visible chat subscriber.
+application tools. Reads are automatic; writes always require approval (`autoApprovalEligible:
+false`) and are not promoted by the Agent's global `auto` mode. They use the same saved connections
+and mutation owner as the MCP settings page, so endpoint or header changes retire the previous
+authenticated connection and release a replaced OAuth grant. Successful writes invalidate the
+connection Data API queries even without a visible chat subscriber.
 
 Creation supports remote Streamable HTTP configuration only: name, HTTP(S) endpoint, optional
 static headers, enablement and disabled tool names. An omitted enablement keeps the existing
 disabled-by-default creation behavior. Mobile does not install or run stdio executables.
 Updates require a fresh `updatedAt`; the write transaction rejects concurrent changes. Unspecified
-fields stay unchanged; supplying `headers` replaces the whole map. These tools cannot create
-OAuth grants, configure bundled plugin authorizations, or bind a connection to an Agent.
+fields stay unchanged, except changing `endpointUrl` clears stored headers (alongside OAuth grants)
+unless `headers` is explicitly supplied; supplying `headers` replaces the whole map. These tools
+cannot create OAuth grants, configure bundled plugin authorizations, or bind a connection to an
+Agent.
 
 Receipts expose endpoint origin, header names, enablement and version metadata, never full URLs,
 header values or OAuth references. Saving does not verify connectivity, authentication or execution.
@@ -1151,8 +1154,10 @@ that binding version (or explicit `null` for creation), rechecks it in the write
 preserves every unrelated binding and per-tool override. New bindings start at `ask`; existing
 denials are preserved. A disabled server stays disabled. Binding changes invalidate the Agent's
 binding query and enter subsequent tool catalogs; they do not expand the active turn's snapshot.
-These three tools are deferred, with automatic reads and the existing Agent approval preference
-for writes. They do not configure connections or perform external authorization.
+These three tools are deferred, with automatic reads. `agent_set_avatar` follows the Agent's
+approval preference, while `agent_set_mcp_binding` always requires approval
+(`autoApprovalEligible: false`) and is not promoted by global `auto` mode. They do not configure
+connections or perform external authorization.
 Validation, resource and persistence failures use the Runtime's call-failure envelope so Pi,
 Code Mode and transcript projection all preserve the failed outcome. Failure messages remain
 sanitized and uncertain writes require reading current state before another write.

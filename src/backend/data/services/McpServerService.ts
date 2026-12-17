@@ -164,8 +164,6 @@ export class McpServerService {
     }
 
     const updates: Partial<InsertMcpServerRow> = {
-      ...(parsed.endpointUrl !== undefined &&
-        parsed.endpointUrl !== existing.endpointUrl && { oauth: null }),
       ...(parsed.disabledTools !== undefined && {
         disabledTools: [...new Set(parsed.disabledTools)],
       }),
@@ -179,20 +177,34 @@ export class McpServerService {
     }
 
     const [row] = await this.dbService.withWriteTx(async (tx) => {
-      if (parsed.headers !== undefined && updates.oauth !== null) {
-        // Read inside the write transaction so a newly attached grant cannot be bypassed.
+      const txUpdates: Partial<InsertMcpServerRow> = { ...updates };
+      if (parsed.endpointUrl !== undefined || parsed.headers !== undefined) {
+        // Read inside the write transaction so a concurrent URL or OAuth change cannot be bypassed.
         const [current] = await tx
-          .select({ oauth: mcpServerTable.oauth })
+          .select({ endpointUrl: mcpServerTable.endpointUrl, oauth: mcpServerTable.oauth })
           .from(mcpServerTable)
           .where(eq(mcpServerTable.id, id));
-        if (current?.oauth) this.validateOAuthHeaders(parsed.headers);
+        const endpointChanged =
+          parsed.endpointUrl !== undefined &&
+          current !== undefined &&
+          parsed.endpointUrl !== current.endpointUrl;
+        if (endpointChanged) {
+          txUpdates.oauth = null;
+          // Stored headers may hold credentials for the previous endpoint; never carry them across URLs.
+          if (parsed.headers === undefined) {
+            txUpdates.headers = null;
+          }
+        }
+        if (parsed.headers !== undefined && txUpdates.oauth !== null && current?.oauth) {
+          this.validateOAuthHeaders(parsed.headers);
+        }
       }
       if (name !== undefined) {
         await this.assertNameAvailable(tx, name, id);
       }
       return tx
         .update(mcpServerTable)
-        .set({ ...updates, updatedAt: monotonicUpdateTimestamp(mcpServerTable.updatedAt) })
+        .set({ ...txUpdates, updatedAt: monotonicUpdateTimestamp(mcpServerTable.updatedAt) })
         .where(
           and(
             eq(mcpServerTable.id, id),
@@ -251,7 +263,7 @@ export class McpServerService {
       const values = {
         name,
         endpointUrl: parsed.endpointUrl,
-        headers: parsed.headers,
+        headers: parsed.headers ?? null,
         oauth: reference,
         isEnabled: true,
       };

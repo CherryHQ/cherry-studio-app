@@ -184,6 +184,7 @@ describe('createSystemCapabilitySource', () => {
     for (const name of ['mcp_create_server', 'mcp_update_server'])
       expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
         approval: 'ask',
+        autoApprovalEligible: false,
         effect: 'write',
         deferred: true,
       });
@@ -265,12 +266,18 @@ describe('createSystemCapabilitySource', () => {
       effect: 'read',
       deferred: true,
     });
-    for (const name of ['agent_set_avatar', 'agent_set_mcp_binding'])
-      expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
-        approval: 'ask',
-        effect: 'write',
-        deferred: true,
-      });
+    expect(tools.find((tool) => tool.providerName === 'agent_set_avatar')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: true,
+      effect: 'write',
+      deferred: true,
+    });
+    expect(tools.find((tool) => tool.providerName === 'agent_set_mcp_binding')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'write',
+      deferred: true,
+    });
   });
 
   test('offers frequent file tools directly and defers library management with its approval policy', async () => {
