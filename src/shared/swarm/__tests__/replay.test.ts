@@ -209,4 +209,33 @@ describe('swarm replay & audit engine', () => {
     expect(timeline.events.at(-1)?.kind).toBe('stopped');
     expect(selectSwarmAuditReport(stopped).decisions[0]?.status).toBe('cancelled');
   });
+
+  test('keeps activeEvent and pendingDecisions consistent when scrubbing to a decision-anchored seq', () => {
+    let run = createSwarmRun({
+      id: 'swarm-anchor',
+      parentSessionId: 'session-1',
+      title: 'Anchor Test',
+      goal: 'Verify cutoff timestamp consistency',
+      now: 1000,
+    });
+    run = spawnSwarmWorkers(run, { name: 'builder', brief: 'Build', now: 1100 }).run; // seq 1
+    run = registerSwarmDecision(run, {
+      id: 'dec-anchor',
+      memberName: 'builder',
+      kind: 'approval',
+      title: 'Approve command',
+      now: 1150,
+    });
+    run = postSwarmMessage(run, {
+      author: 'coordinator',
+      text: '@builder Hold until approved',
+      now: 1300,
+    }).run; // seq 2
+
+    const atSeq1 = reconstructSwarmSnapshotAt(run, 1);
+    expect(atSeq1.mode).toBe('replay');
+    expect(atSeq1.activeEvent?.kind).toBe('decision_requested');
+    expect(atSeq1.pendingDecisions.map((d) => d.id)).toEqual(['dec-anchor']);
+    expect(atSeq1.members.find((m) => m.name === 'builder')?.status).toBe('blocked');
+  });
 });

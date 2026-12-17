@@ -13,6 +13,11 @@ export type SwarmPlaybackRate = 1 | 2;
 
 const BASE_PLAYBACK_INTERVAL_MS = 900;
 
+export type SwarmReplayControllerOptions = {
+  /** Pauses replay playback and stops the background interval when the Stage surface is hidden. */
+  readonly active?: boolean;
+};
+
 export type SwarmReplayController = {
   readonly timeline: SwarmReplayTimeline;
   readonly snapshot: SwarmReplaySnapshot;
@@ -33,7 +38,11 @@ export type SwarmReplayController = {
  * Pure headless React controller for Swarm Stage replay scrubbing and playback.
  * Zero JSX, zero layout styling, zero direct `useEffect` / raw timer usage.
  */
-export function useSwarmReplayController(run: SwarmRun): SwarmReplayController {
+export function useSwarmReplayController(
+  run: SwarmRun,
+  options?: SwarmReplayControllerOptions,
+): SwarmReplayController {
+  const active = options?.active ?? true;
   const [trackedSwarmId, setTrackedSwarmId] = useState(run.id);
   const [playheadSeq, setPlayheadSeq] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -50,12 +59,16 @@ export function useSwarmReplayController(run: SwarmRun): SwarmReplayController {
   const timeline = useMemo(() => buildSwarmReplayTimeline(run), [run]);
   const snapshot = useMemo(() => reconstructSwarmSnapshotAt(run, playheadSeq), [playheadSeq, run]);
 
-  // Auto-stop if timeline becomes empty while playing.
-  if (isPlaying && timeline.totalSeq === 0) {
+  // Auto-pause if the Stage is hidden or the timeline becomes empty while playing.
+  if (isPlaying && (!active || timeline.totalSeq === 0)) {
     setIsPlaying(false);
   }
 
   const advanceTick = () => {
+    if (!active) {
+      setIsPlaying(false);
+      return;
+    }
     if (timeline.totalSeq === 0) {
       setIsPlaying(false);
       setPlayheadSeq(null);
@@ -71,7 +84,7 @@ export function useSwarmReplayController(run: SwarmRun): SwarmReplayController {
   };
 
   useSwarmPlaybackTimer(
-    isPlaying,
+    isPlaying && active,
     playbackRate === 2 ? Math.round(BASE_PLAYBACK_INTERVAL_MS / 2) : BASE_PLAYBACK_INTERVAL_MS,
     advanceTick,
   );
@@ -98,13 +111,13 @@ export function useSwarmReplayController(run: SwarmRun): SwarmReplayController {
   );
 
   const play = useCallback(() => {
-    if (timeline.totalSeq === 0) return;
+    if (!active || timeline.totalSeq === 0) return;
     const startSeq = timeline.totalSeq > 1 ? 1 : 0;
     setPlayheadSeq((current) =>
       current === null || current >= timeline.totalSeq ? startSeq : current,
     );
     setIsPlaying(true);
-  }, [timeline.totalSeq]);
+  }, [active, timeline.totalSeq]);
 
   const pause = useCallback(() => {
     setIsPlaying(false);

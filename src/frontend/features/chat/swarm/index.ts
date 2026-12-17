@@ -3,6 +3,7 @@ export type {
   SwarmBoardFilterMode,
   SwarmPlaybackRate,
   SwarmReplayController,
+  SwarmReplayControllerOptions,
   SwarmWorkbenchController,
   SwarmWorkbenchControllerInput,
   SwarmWorkbenchError,

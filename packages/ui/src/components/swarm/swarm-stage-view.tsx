@@ -73,12 +73,13 @@ function ReplayScrubberBar({
         accessible
         accessibilityLabel={labels.scrubberLabel}
         accessibilityRole="adjustable"
-        className="h-7 flex-row items-end gap-0.5 py-0.5"
+        className="min-h-11 flex-row items-end gap-0.5 py-2"
         onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
         onMoveShouldSetResponder={() => playback.maxSeq > 0}
         onResponderGrant={handleScrub}
         onResponderMove={handleScrub}
         onStartShouldSetResponder={() => playback.maxSeq > 0}
+        pointerEvents="box-only"
         testID="swarm-replay-scrubber"
       >
         {bars.map((bar) => (
@@ -88,6 +89,7 @@ function ReplayScrubberBar({
               bar.isHead ? 'bg-foreground' : bar.filled ? 'bg-muted-foreground' : 'bg-secondary',
             )}
             key={bar.key}
+            pointerEvents="none"
             style={{ height: bar.height }}
           />
         ))}

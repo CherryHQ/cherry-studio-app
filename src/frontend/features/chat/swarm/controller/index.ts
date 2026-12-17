@@ -1,5 +1,9 @@
 export { useSwarmReplayController } from './useSwarmReplayController';
-export type { SwarmPlaybackRate, SwarmReplayController } from './useSwarmReplayController';
+export type {
+  SwarmPlaybackRate,
+  SwarmReplayController,
+  SwarmReplayControllerOptions,
+} from './useSwarmReplayController';
 export { useSwarmWorkbenchController } from './useSwarmWorkbenchController';
 export type {
   SwarmBoardFilterMode,

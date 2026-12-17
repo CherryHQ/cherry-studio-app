@@ -417,7 +417,8 @@ export function reconstructSwarmSnapshotAt(
         }
       : undefined;
 
-  const cutoffTimestamp = visibleMessages.at(-1)?.createdAt ?? run.createdAt;
+  const cutoffTimestamp =
+    visibleEvents.at(-1)?.timestamp ?? visibleMessages.at(-1)?.createdAt ?? run.createdAt;
   const pendingDecisions = isLive
     ? [...run.pendingDecisions]
         .filter((decision) => decision.status === 'pending')

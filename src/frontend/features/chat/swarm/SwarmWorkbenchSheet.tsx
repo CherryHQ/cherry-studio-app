@@ -87,7 +87,7 @@ export function SwarmWorkbenchSheet({
     onStopSwarm,
     onPostFailed: handlePostFailed,
   });
-  const replay = useSwarmReplayController(swarm);
+  const replay = useSwarmReplayController(swarm, { active: open && activeTab === 'stage' });
 
   const memberByName = useMemo(
     () => new Map(swarm.members.map((member) => [member.name, member])),
@@ -118,7 +118,7 @@ export function SwarmWorkbenchSheet({
       const avatarConfig = resolveSwarmAvatarConfig(memberName, coordinator, status);
       const mode = resolveSwarmAvatarRenderMode({
         placement: 'stage',
-        isSpotlight: options.isSpotlight,
+        isSpotlight: open && activeTab === 'stage' && options.isSpotlight,
         status,
       });
       return (
@@ -132,7 +132,7 @@ export function SwarmWorkbenchSheet({
         />
       );
     },
-    [coordinator, memberByName, replay.snapshot.members],
+    [activeTab, coordinator, memberByName, open, replay.snapshot.members],
   );
 
   const renderStaticAvatar = useCallback(
