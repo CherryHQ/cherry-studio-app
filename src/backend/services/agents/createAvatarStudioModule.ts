@@ -32,13 +32,13 @@ const DRAFTS_DIRECTORY = 'avatar-studio-drafts';
 
 const STYLE_PROMPTS: Record<AvatarStudioStyleId, string> = {
   toy3d:
-    'designer vinyl 3D collectible figure, soft matte studio lighting, clean silhouette, adorable proportions',
-  pet: 'charming stylized plush/illustrated mascot character, warm expressive eyes, soft clean shading',
+    'stylized modern 3D designer vinyl art-toy bust, tactile matte clay-and-satin finish, crisp sculptural minimalist geometry, refined studio rim lighting, clean charming stylized face, chunky head-heavy proportions',
+  pet: 'charming designer mascot head-and-shoulders portrait, tactile soft plush or felted wool shading, warm sparkling expressive eyes, rounded head-heavy silhouette',
   anime:
-    'crisp modern anime bust illustration, clean lineart, vibrant clear face expression, soft cel shading',
-  flat: 'refined modern vector-style flat character illustration, bold geometric silhouette, clean contrast',
+    'crisp modern anime headshot bust, refined expressive lineart, luminous eyes, soft cel shading, cohesive color palette',
+  flat: 'refined modern editorial vector character head, bold geometric silhouette, harmonious color blocks, crisp contrast',
   pixel:
-    'crisp high-craft 32-bit pixel art character sprite, bold readable silhouette, clean edges',
+    'high-craft 32-bit indie-game character bust sprite, bold readable silhouette, rich cohesive pixel shading, lively expression',
 };
 
 function draftDirectory(): Directory {
@@ -64,26 +64,27 @@ function buildBasePrompt(input: {
   const userSubject = input.prompt.trim();
   const personaHint =
     !userSubject && (input.agentName || input.agentInstructions)
-      ? `A friendly AI companion mascot inspired by "${input.agentName ?? 'Assistant'}" (${(input.agentInstructions ?? '').slice(0, 180)}).`
+      ? `An iconic original mascot character inspired by the personality and motif of "${input.agentName ?? 'Cherry'}"${input.agentInstructions ? ` (${input.agentInstructions.slice(0, 180)})` : ''}.`
       : '';
-  const subject = userSubject || personaHint || 'A cute friendly cherry-themed studio mascot';
+  const subject = userSubject
+    ? `Character concept: ${userSubject} (interpret abstract names or assistant titles as a charming, tasteful original mascot character with strong visual identity).`
+    : personaHint || 'An iconic playful cherry-themed studio mascot character.';
   return [
     subject,
     `Art direction: ${STYLE_PROMPTS[input.style]}.`,
-    'Composition: single centered front-facing bust or compact full-body character with ~12% empty margin on all four sides, readable at 64x64 mobile avatar size in both light and dark UI.',
-    'Background: completely transparent background (alpha 0), no ground shadow, no border frame, no text, no watermark, no props floating at the edges.',
+    'Framing: generous close-up head or chunky head-and-shoulders portrait filling ~85-90% of the square frame with balanced near-1:1 silhouette, so the face and expression read boldly at 48-64px mobile avatar size on both light and dark UI.',
+    'Presentation: isolated single centered subject on a clean transparent background (alpha 0) with crisp clean edges.',
   ].join(' ');
 }
 
 function buildStateSheetPrompt(): string {
   return [
-    'Using the attached character as the exact reference (identical identity, colors, art style, lighting, framing, and scale), draw a 2x2 expression sheet on a completely transparent background.',
-    'Place 4 equal-sized poses inside 4 invisible evenly spaced quadrants with generous padding, NO grid lines, NO borders, NO labels, NO text, and NO shadows:',
+    'Using the attached character as the exact reference (identical identity, proportions, close-up framing, colors, material, and lighting), render a 2x2 expression sheet on a clean transparent background (alpha 0).',
+    'Arrange 4 identically sized close-up portraits inside 4 evenly spaced invisible quadrants with pure transparent gaps between them, keeping scale and bottom alignment consistent across all 4 poses:',
     'Top-left: calm friendly neutral idle expression facing front.',
-    'Top-right: joyful happy smile with both eyes gently closed (suitable for blink and celebration).',
-    'Bottom-left: curious thoughtful thinking expression with slight head tilt.',
-    'Bottom-right: energetic lively speaking expression with open smile.',
-    'Keep the character size and bottom alignment identical across all four quadrants.',
+    'Top-right: joyful happy smile with both eyes gently closed (works for blink and celebration).',
+    'Bottom-left: curious thoughtful thinking expression with a subtle head tilt.',
+    'Bottom-right: lively energetic speaking expression with a bright open smile.',
   ].join(' ');
 }
 
@@ -96,8 +97,21 @@ function buildImageParams(
   const supports = strategy.resolveParameters(mode === 'edit' ? 1 : 0, mode)?.definition.supports;
   const params: ParamValues = {};
 
-  if (supports?.aspectRatio?.type === 'enum' && supports.aspectRatio.options.includes('1:1')) {
-    params.aspectRatio = '1:1';
+  if (supports?.aspectRatio?.type === 'enum') {
+    if (supports.aspectRatio.options.includes('1:1')) {
+      params.aspectRatio = '1:1';
+    } else if (supports.aspectRatio.options.includes('ASPECT_1_1')) {
+      params.aspectRatio = 'ASPECT_1_1';
+    }
+  }
+  if (supports?.size?.type === 'enum' && supports.size.options.includes('1024x1024')) {
+    params.size = '1024x1024';
+  }
+  if (
+    supports?.imageResolution?.type === 'enum' &&
+    supports.imageResolution.options.includes('1K')
+  ) {
+    params.imageResolution = '1K';
   }
   if (
     supports?.background?.type === 'enum' &&

@@ -54,13 +54,13 @@ export function MotionAvatarArtifactCard({ name, uri }: { name: string; uri: str
         </Typography.Compact>
         <Inline gap="compact" justify="center" wrap>
           {PREVIEW_STATES.map((state) => (
-            <Chip
+            <Chip.Selectable
               key={state}
               onSelectedChange={() => setActiveState(state)}
               selected={activeState === state}
             >
               {t(STATE_LABEL_KEYS[state])}
-            </Chip>
+            </Chip.Selectable>
           ))}
         </Inline>
       </ContentStack>

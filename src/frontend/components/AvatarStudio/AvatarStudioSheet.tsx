@@ -21,7 +21,7 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { avatarMetrics, CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { avatarMetrics, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
@@ -363,7 +363,7 @@ export function AvatarStudioSheet({
   const canUpgradeSheet = Boolean(
     capability?.tier === 'state-sheet' && draft?.manifest.kind === 'single',
   );
-  const mirrorUnit = Math.min(avatarMetrics.mirror.width, avatarMetrics.mirror.height);
+  const previewUnit = avatarMetrics.preview;
   const effectiveFrameStyle: AvatarFrameStyle =
     draft && !draft.manifest.hasTransparency ? 'circle' : frameStyle;
 
@@ -457,67 +457,65 @@ export function AvatarStudioSheet({
           />
         ) : step === 'preview' && draft ? (
           <ContentStack gap="panel">
-            <CardContainer bordered>
-              <ContentStack align="center" gap="item">
-                <AvatarNamePill.Stack
-                  avatar={
-                    <AvatarMirror
-                      accessibilityLabel={t('avatarStudio.preview.tapHint')}
-                      active={
-                        previewState === 'thinking' ||
-                        previewState === 'searching' ||
-                        previewState === 'running'
-                      }
-                      contentKind={effectiveFrameStyle === 'circle' ? 'image' : 'vector'}
-                      height={avatarMetrics.mirror.height}
-                      onPress={() => setReactionTrigger((count) => count + 1)}
-                      testID="avatar-studio-preview-mirror"
-                      width={avatarMetrics.mirror.width}
-                    >
-                      <MotionAvatar
-                        animated
-                        motionPresetOverride={motionPreset}
-                        posterUri={draft.posterUri}
-                        reactionTrigger={reactionTrigger}
-                        size={
-                          effectiveFrameStyle === 'bare'
-                            ? Math.round(mirrorUnit * MIRROR_BARE_SCALE)
-                            : mirrorUnit
-                        }
-                        state={previewState}
-                        uri={draft.cavatarUri}
-                      />
-                    </AvatarMirror>
-                  }
-                >
-                  <AvatarNamePill
-                    accessibilityLabel={agentName || t('avatarStudio.preview.defaultName')}
-                    name={agentName || t('avatarStudio.preview.defaultName')}
+            <ContentStack align="center" gap="item">
+              <AvatarNamePill.Stack
+                avatar={
+                  <AvatarMirror
+                    accessibilityLabel={t('avatarStudio.preview.tapHint')}
+                    active={
+                      previewState === 'thinking' ||
+                      previewState === 'searching' ||
+                      previewState === 'running'
+                    }
+                    contentKind={effectiveFrameStyle === 'circle' ? 'image' : 'vector'}
+                    height={previewUnit}
                     onPress={() => setReactionTrigger((count) => count + 1)}
-                  />
-                </AvatarNamePill.Stack>
-                <Typography.Caption align="center">
-                  {t('avatarStudio.preview.tapHint')}
+                    testID="avatar-studio-preview-mirror"
+                    width={previewUnit}
+                  >
+                    <MotionAvatar
+                      animated
+                      motionPresetOverride={motionPreset}
+                      posterUri={draft.posterUri}
+                      reactionTrigger={reactionTrigger}
+                      size={
+                        effectiveFrameStyle === 'bare'
+                          ? Math.round(previewUnit * MIRROR_BARE_SCALE)
+                          : previewUnit
+                      }
+                      state={previewState}
+                      uri={draft.cavatarUri}
+                    />
+                  </AvatarMirror>
+                }
+              >
+                <AvatarNamePill
+                  accessibilityLabel={agentName || t('avatarStudio.preview.defaultName')}
+                  name={agentName || t('avatarStudio.preview.defaultName')}
+                  onPress={() => setReactionTrigger((count) => count + 1)}
+                />
+              </AvatarNamePill.Stack>
+              <Typography.Caption align="center">
+                {t('avatarStudio.preview.tapHint')}
+              </Typography.Caption>
+              {draft.warnings.includes('opaque_background') ? (
+                <Typography.Caption align="center" tone="warning">
+                  {t('avatarStudio.warning.opaqueBackground')}
                 </Typography.Caption>
-                {draft.warnings.includes('opaque_background') ? (
-                  <Typography.Caption align="center" tone="warning">
-                    {t('avatarStudio.warning.opaqueBackground')}
-                  </Typography.Caption>
-                ) : null}
-              </ContentStack>
-            </CardContainer>
+              ) : null}
+            </ContentStack>
 
             <ContentStack gap="compact">
               <Typography.Caption>{t('avatarStudio.preview.statesLabel')}</Typography.Caption>
               <Inline gap="compact" wrap>
                 {PREVIEW_STATES.map((state) => (
-                  <Chip
+                  <Chip.Selectable
                     key={state}
                     onSelectedChange={() => setPreviewState(state)}
                     selected={previewState === state}
                   >
                     {t(STATE_LABEL_KEYS[state])}
-                  </Chip>
+                  </Chip.Selectable>
                 ))}
               </Inline>
             </ContentStack>
@@ -526,13 +524,13 @@ export function AvatarStudioSheet({
               <Typography.Caption>{t('avatarStudio.preview.motionLabel')}</Typography.Caption>
               <Inline gap="compact" wrap>
                 {PRESET_OPTIONS.map((option) => (
-                  <Chip
+                  <Chip.Selectable
                     key={option.id}
                     onSelectedChange={() => setMotionPreset(option.id)}
                     selected={motionPreset === option.id}
                   >
                     {t(option.labelKey)}
-                  </Chip>
+                  </Chip.Selectable>
                 ))}
               </Inline>
             </ContentStack>
@@ -541,14 +539,14 @@ export function AvatarStudioSheet({
               <Typography.Caption>{t('avatarStudio.preview.frameLabel')}</Typography.Caption>
               <Inline gap="compact" wrap>
                 {FRAME_OPTIONS.map((option) => (
-                  <Chip
+                  <Chip.Selectable
                     disabled={option.id === 'bare' && !draft.manifest.hasTransparency}
                     key={option.id}
                     onSelectedChange={() => setFrameStyle(option.id)}
                     selected={effectiveFrameStyle === option.id}
                   >
                     {t(option.labelKey)}
-                  </Chip>
+                  </Chip.Selectable>
                 ))}
               </Inline>
             </ContentStack>
@@ -598,13 +596,13 @@ export function AvatarStudioSheet({
               <Typography.Caption>{t('avatarStudio.compose.styleLabel')}</Typography.Caption>
               <Inline gap="compact" wrap>
                 {AVATAR_STUDIO_STYLES.map((styleId) => (
-                  <Chip
+                  <Chip.Selectable
                     key={styleId}
                     onSelectedChange={() => setStyle(styleId)}
                     selected={style === styleId}
                   >
                     {t(STYLE_LABEL_KEYS[styleId])}
-                  </Chip>
+                  </Chip.Selectable>
                 ))}
               </Inline>
             </ContentStack>

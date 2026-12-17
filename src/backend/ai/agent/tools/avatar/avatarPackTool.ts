@@ -6,6 +6,7 @@ import {
   AvatarFrameStyleSchema,
   AvatarMotionPresetSchema,
   DEFAULT_AVATAR_GRID_ORDER,
+  type AvatarCellRole,
 } from '@cherrystudio/avatar-motion/schema';
 import * as z from 'zod';
 
@@ -34,7 +35,9 @@ export type AvatarPackToolDependencies = {
 };
 
 const gridOrderSchema = z
-  .tuple([AvatarCellRoleSchema, AvatarCellRoleSchema, AvatarCellRoleSchema, AvatarCellRoleSchema])
+  .array(AvatarCellRoleSchema)
+  .min(4)
+  .max(4)
   .optional()
   .describe(
     'Order of the 4 cells (top-left, top-right, bottom-left, bottom-right) in a 2x2 state_sheet image. Defaults to ["idle", "happy_blink", "thinking", "active"].',
@@ -142,7 +145,10 @@ export function createAvatarPackTool(
           mode: data.mode,
           baseImageUri: baseFile.uri,
           sheetImageUri: sheetFile?.uri,
-          gridOrder: data.grid_order ?? DEFAULT_AVATAR_GRID_ORDER,
+          gridOrder:
+            (data.grid_order as
+              | readonly [AvatarCellRole, AvatarCellRole, AvatarCellRole, AvatarCellRole]
+              | undefined) ?? DEFAULT_AVATAR_GRID_ORDER,
           motionPreset: data.motion_preset ?? 'lively',
           frameStyle: data.frame_style ?? 'bare',
           modelId: sourceModelId,

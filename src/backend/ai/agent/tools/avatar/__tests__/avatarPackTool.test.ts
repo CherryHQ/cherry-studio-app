@@ -68,6 +68,7 @@ describe('createAvatarPackTool', () => {
     );
 
     const result = await tool.execute({
+      turnId: 'turn-1',
       toolCallId: 'call-1',
       input: {
         name: 'cyber-fox',
@@ -116,6 +117,7 @@ describe('createAvatarPackTool', () => {
     );
 
     const result = await tool.execute({
+      turnId: 'turn-2',
       toolCallId: 'call-2',
       input: {
         name: 'fox',

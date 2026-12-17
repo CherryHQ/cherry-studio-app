@@ -133,16 +133,16 @@ export function computeNormalizedCellPlacement(
   sourceHeight: number,
   targetSize: number,
   options: {
-    /** Padding fraction on each side (default 0.08 → 84% usable interior). */
+    /** Padding fraction on each side (default 0.03 → 94% usable interior). */
     paddingRatio?: number;
-    /** Target bottom baseline fraction in `[0, 1]` (default 0.92). */
+    /** Target bottom baseline fraction in `[0, 1]` (default 0.96). */
     baselineRatio?: number;
     /** Optional reference foreground height ratio from cell 0 for consistent scale across cells. */
     referenceHeightRatio?: number;
   } = {},
 ): { src: DrawRect; dst: DrawRect; appliedScale: number } {
-  const paddingRatio = options.paddingRatio ?? 0.08;
-  const baselineRatio = options.baselineRatio ?? 0.92;
+  const paddingRatio = options.paddingRatio ?? 0.03;
+  const baselineRatio = options.baselineRatio ?? 0.96;
   const usableSize = targetSize * (1 - paddingRatio * 2);
 
   // When background is opaque (no clean cutout), center-crop the full square without shifting.

@@ -89,6 +89,7 @@ export const MotionAvatarView = memo(function MotionAvatarView({
 }: MotionAvatarViewProps) {
   const [loaded, setLoaded] = useState<LoadedRuntimeAsset | null>(null);
   const [fallbackPosterUri, setFallbackPosterUri] = useState<string | null>(posterUri ?? null);
+  const [extractedFrameStyle, setExtractedFrameStyle] = useState<AvatarFrameStyle>('bare');
   const onManifestLoadedRef = useRef(onManifestLoaded);
   useEffect(() => {
     onManifestLoadedRef.current = onManifestLoaded;
@@ -103,6 +104,7 @@ export const MotionAvatarView = memo(function MotionAvatarView({
         const extracted = await extractAvatarAssets(uri);
         if (!active) return;
         setFallbackPosterUri(extracted.posterUri);
+        setExtractedFrameStyle(extracted.manifest.frameStyle);
         onManifestLoadedRef.current?.(extracted.manifest);
 
         if (!animated) {
@@ -260,13 +262,23 @@ export const MotionAvatarView = memo(function MotionAvatarView({
   });
 
   const clipRect = useMemo(() => Skia.XYWHRect(0, 0, size, size), [size]);
+  const clipCircle = useMemo(() => Skia.RRectXY(clipRect, size / 2, size / 2), [clipRect, size]);
+  const effectiveFrameStyle = manifest?.frameStyle ?? extractedFrameStyle;
+  const isCircle = effectiveFrameStyle === 'circle';
   const atlasRenderW = isStateSheet ? size * 2 : size;
   const atlasRenderH = isStateSheet ? size * 2 : size;
   const effectivePoster = fallbackPosterUri ?? posterUri ?? null;
 
   if (!shouldRunLoop || !loaded) {
     return (
-      <View accessible={false} style={{ height: size, width: size }} testID={testID}>
+      <View
+        accessible={false}
+        style={[
+          { height: size, width: size },
+          isCircle ? { borderRadius: size / 2, overflow: 'hidden' } : null,
+        ]}
+        testID={testID}
+      >
         {effectivePoster ? (
           <ExpoImage
             accessibilityIgnoresInvertColors
@@ -287,7 +299,7 @@ export const MotionAvatarView = memo(function MotionAvatarView({
       testID={testID}
     >
       <Canvas style={{ height: size, width: size }}>
-        <Group clip={clipRect}>
+        <Group clip={isCircle ? clipCircle : clipRect}>
           <SkiaImage
             fit="fill"
             height={atlasRenderH}
