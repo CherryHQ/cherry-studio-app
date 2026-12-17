@@ -205,6 +205,15 @@ test('answers carry the resolved agent avatar and their own model; questions sta
   expect(imageDoc.sections[2]).toMatchObject({
     avatar: { kind: 'image', assetId: 'assistant-avatar' },
   });
+
+  // Remote protocol allows agent names up to 4096 chars; header.title truncates safely to <= 256 UTF-16 units.
+  const longAssistant = `${'A'.repeat(255)}🍒Tail`;
+  const longNameDoc = toChatExportDocument([question, answer], {
+    ...options,
+    labels: { ...options.labels, assistant: longAssistant },
+  });
+  expect(longNameDoc.header?.title).toBe('A'.repeat(255));
+  expect(longNameDoc.header?.title.length).toBeLessThanOrEqual(256);
 });
 
 test('process, reasoning and intermediate prose never enter the share document', () => {

@@ -313,27 +313,50 @@ function ResolvedChatContent({
                 query: { ids: [...ids] },
                 signal,
               });
-              const messages = await Promise.all(
-                snapshot.messages.map(async (message) => {
-                  const parts = toAgentMessageDisplayParts(message.parts).parts ?? [];
-                  const known = collectCitationSources(parts);
-                  const missing = citationIds(parts).filter((id) => !known.has(id));
-                  return {
-                    ...message,
-                    modelName: resolveMessageModel(message)?.name,
-                    citationSources: missing.length
-                      ? await readCitations?.(message.id, missing, signal)
-                      : undefined,
-                  };
-                }),
-              );
-              const assistantAvatar = await prepareExportAgentAvatar(
-                {
-                  avatar: snapshot.assistantAvatar,
-                  avatarUri: snapshot.assistantAvatarUri,
-                },
-                signal,
-              );
+              const prepareAvatar = async () => {
+                const prepared = await prepareExportAgentAvatar(
+                  {
+                    avatar: snapshot.assistantAvatar,
+                    avatarUri: snapshot.assistantAvatarUri,
+                  },
+                  signal,
+                );
+                // If a managed avatar file rotated during preparation, refresh once from the Agent record.
+                if (
+                  prepared.kind !== 'image' &&
+                  snapshot.assistantAvatar?.startsWith('agent-avatar-file:') &&
+                  snapshot.session.agentId
+                ) {
+                  try {
+                    const latest = await api.get(`/agents/${snapshot.session.agentId}`, { signal });
+                    signal.throwIfAborted();
+                    return await prepareExportAgentAvatar(
+                      { avatar: latest.avatar, avatarUri: latest.avatarUri },
+                      signal,
+                    );
+                  } catch {
+                    signal.throwIfAborted();
+                  }
+                }
+                return prepared;
+              };
+              const [messages, assistantAvatar] = await Promise.all([
+                Promise.all(
+                  snapshot.messages.map(async (message) => {
+                    const parts = toAgentMessageDisplayParts(message.parts).parts ?? [];
+                    const known = collectCitationSources(parts);
+                    const missing = citationIds(parts).filter((id) => !known.has(id));
+                    return {
+                      ...message,
+                      modelName: resolveMessageModel(message)?.name,
+                      citationSources: missing.length
+                        ? await readCitations?.(message.id, missing, signal)
+                        : undefined,
+                    };
+                  }),
+                ),
+                prepareAvatar(),
+              ]);
               return {
                 title: snapshot.session.name,
                 assistantName: snapshot.assistantName,

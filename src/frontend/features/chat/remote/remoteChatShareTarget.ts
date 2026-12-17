@@ -1,17 +1,32 @@
-import type { AgentSummary, ConversationCatalog } from '@/frontend/appShell/conversation';
-import type { RemoteConversationSession } from '@/frontend/appShell/conversation/remote';
+import type {
+  AgentSummary,
+  CatalogCursor,
+  ConversationCatalog,
+} from '@/frontend/appShell/conversation';
+import {
+  selectRemoteAgentAvatarDigest,
+  type RemoteConversationSession,
+} from '@/frontend/appShell/conversation/remote';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 
 import type { ChatShareTarget } from '../share/chatShareTarget';
 import { prepareExportAgentAvatar } from '../share/prepareExportAgentAvatar';
 
+const MAX_AGENT_CATALOG_PAGES = 20;
+
 export type RemoteShareAssistantInfo = Pick<AgentSummary, 'emoji' | 'name' | 'remoteAvatar'> & {
   avatarUri?: string;
 };
 
-export type RemoteShareAssistantOptions = {
+export type RemoteShareContext = {
+  agentId?: string;
   assistant?: RemoteShareAssistantInfo;
-  catalog?: Pick<ConversationCatalog, 'peekAgentAvatarUri' | 'readAgentAvatar'>;
+  colorScheme?: 'light' | 'dark';
+};
+
+export type RemoteShareAssistantOptions = RemoteShareContext & {
+  catalog?: Pick<ConversationCatalog, 'listAgents' | 'peekAgentAvatarUri' | 'readAgentAvatar'>;
+  readContext?: () => RemoteShareContext;
 };
 
 export async function prepareRemoteChatSelection(
@@ -22,18 +37,14 @@ export async function prepareRemoteChatSelection(
 ) {
   const snapshot = await session.history.prepareSelection(ids, signal);
   signal.throwIfAborted();
-  const assistant = options?.assistant;
-  const digest = assistant?.remoteAvatar?.lightDigest;
-  let avatarUri =
-    assistant?.avatarUri ?? (digest ? options?.catalog?.peekAgentAvatarUri?.(digest) : undefined);
-  if (!avatarUri && digest && options?.catalog?.readAgentAvatar) {
-    try {
-      avatarUri = await options.catalog.readAgentAvatar(digest, signal);
-    } catch {
-      signal.throwIfAborted();
-      avatarUri = undefined;
-    }
+  const context = options?.readContext?.() ?? options;
+  const colorScheme = context?.colorScheme ?? 'light';
+  let assistant = context?.assistant;
+  const agentId = context?.agentId ?? session.state?.getSnapshot?.().agentId;
+  if (!assistant && agentId && options?.catalog?.listAgents) {
+    assistant = await findRemoteAgentInCatalog(options.catalog, agentId, signal);
   }
+  const avatarUri = await resolveRemoteAvatarUri(assistant, colorScheme, options?.catalog, signal);
   const assistantAvatar = await prepareExportAgentAvatar(
     { emoji: assistant?.emoji, avatarUri },
     signal,
@@ -43,6 +54,65 @@ export async function prepareRemoteChatSelection(
     assistantName: snapshot.assistantName ?? assistant?.name,
     assistantAvatar,
   };
+}
+
+async function findRemoteAgentInCatalog(
+  catalog: Pick<ConversationCatalog, 'listAgents'>,
+  agentId: string,
+  signal: AbortSignal,
+): Promise<RemoteShareAssistantInfo | undefined> {
+  let cursor: CatalogCursor | undefined;
+  const visited = new Set<string>();
+  try {
+    for (let pageIndex = 0; pageIndex < MAX_AGENT_CATALOG_PAGES; pageIndex += 1) {
+      const page = await catalog.listAgents(cursor, signal);
+      signal.throwIfAborted();
+      const matched = page.items.find((item) => item.id === agentId);
+      if (matched) {
+        return {
+          emoji: matched.emoji,
+          name: matched.name,
+          remoteAvatar: matched.remoteAvatar,
+        };
+      }
+      if (!page.next || visited.has(page.next)) break;
+      visited.add(page.next);
+      cursor = page.next;
+    }
+  } catch {
+    signal.throwIfAborted();
+  }
+  return undefined;
+}
+
+async function resolveRemoteAvatarUri(
+  assistant: RemoteShareAssistantInfo | undefined,
+  colorScheme: 'light' | 'dark',
+  catalog: Pick<ConversationCatalog, 'peekAgentAvatarUri' | 'readAgentAvatar'> | undefined,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (assistant?.avatarUri) return assistant.avatarUri;
+  const primaryDigest = selectRemoteAgentAvatarDigest(assistant?.remoteAvatar, colorScheme);
+  const fallbackDigest = assistant?.remoteAvatar?.lightDigest;
+  const digests =
+    primaryDigest && fallbackDigest && primaryDigest !== fallbackDigest
+      ? [primaryDigest, fallbackDigest]
+      : primaryDigest
+        ? [primaryDigest]
+        : [];
+  for (const digest of digests) {
+    const cached = catalog?.peekAgentAvatarUri?.(digest);
+    if (cached) return cached;
+    if (!catalog?.readAgentAvatar) continue;
+    try {
+      const resolved = await catalog.readAgentAvatar(digest, signal);
+      signal.throwIfAborted();
+      if (resolved) return resolved;
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  return undefined;
 }
 
 export function remoteChatShareTarget(

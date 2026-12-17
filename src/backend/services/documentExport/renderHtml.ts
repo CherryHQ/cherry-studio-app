@@ -137,15 +137,23 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
       }
     }
   };
+  const firstAnswerIndex = document.sections.findIndex(
+    (section) => section.presentation === 'message',
+  );
+  const hasRenderedHeader = Boolean(card && document.header);
   const visitAvatar = (avatar: ExportAvatar | undefined) => {
     if (avatar && typeof avatar === 'object' && avatar.kind === 'image') {
       const source = document.assets?.[avatar.assetId];
       if (source) sources.set(`asset:${avatar.assetId}`, source);
     }
   };
-  visitAvatar(document.header?.avatar);
-  document.sections.forEach((section) => {
-    visitAvatar(section.avatar);
+  if (hasRenderedHeader) visitAvatar(document.header?.avatar);
+  document.sections.forEach((section, index) => {
+    const hasRenderedHeading =
+      section.presentation === 'message' &&
+      Boolean(section.heading) &&
+      !(hasRenderedHeader && index === firstAnswerIndex);
+    if (hasRenderedHeading) visitAvatar(section.avatar);
     visitBlocks(section.blocks);
   });
   return { sources, render };
@@ -203,6 +211,8 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
         })
         .join('\n');
     const isDark = presentation.colorScheme === 'dark';
+    const avatarClasses = new Map<string, string>();
+    const avatarStyles: string[] = [];
     const renderAvatar = (avatar: ExportAvatar | undefined): string => {
       if (!avatar) return '';
       if (typeof avatar === 'string') {
@@ -211,18 +221,25 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
       if (avatar.kind === 'cherry-ip') {
         return `<span class="message-avatar message-avatar-vector" aria-hidden="true">${renderCherryIpAvatarSvg(avatar.outfit, avatar.color, isDark)}</span>`;
       }
-      const data = embeddedImage(`asset:${avatar.assetId}`);
-      return data
-        ? `<span class="message-avatar message-avatar-image" aria-hidden="true"><img class="message-avatar-img" src="${data}" alt=""></span>`
+      const key = `asset:${avatar.assetId}`;
+      let className = avatarClasses.get(key);
+      if (className === undefined) {
+        const data = embeddedImage(key);
+        if (data) {
+          className = `message-avatar-asset-${avatarStyles.length}`;
+          avatarStyles.push(`.${className}{background-image:url("${data}")}`);
+        } else {
+          className = '';
+        }
+        avatarClasses.set(key, className);
+      }
+      return className
+        ? `<span class="message-avatar message-avatar-image ${className}" aria-hidden="true"></span>`
         : '';
     };
-    const header =
-      card && document.header
-        ? `<div class="share-card-meta">${renderAvatar(document.header.avatar)}<span class="share-card-author">${escapeHtml(document.header.title)}</span>${document.header.date ? `<span class="share-card-date">${escapeHtml(document.header.date)}</span>` : ''}</div>`
-        : '';
-    const firstAnswerIndex = document.sections.findIndex(
-      (section) => section.presentation === 'message',
-    );
+    const header = hasRenderedHeader
+      ? `<div class="share-card-meta">${renderAvatar(document.header!.avatar)}<span class="share-card-author">${escapeHtml(document.header!.title)}</span>${document.header!.date ? `<span class="share-card-date">${escapeHtml(document.header!.date)}</span>` : ''}</div>`
+      : '';
     const body = document.sections
       .map((section, index) => {
         const references = new Set(
@@ -271,7 +288,8 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
       ? `<div class="share-card-body" data-share-card-max-height="${DOCUMENT_EXPORT_IMAGE_MAX_HEIGHT}" data-share-card-omission="${escapeHtml(presentation.imageFrame!.excerptLabel ?? '…')}">${content}</div>`
       : content;
     const footer = signature ? renderSignature(signature) : '';
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(document.title ?? '')}</title><style>${renderHtmlStyles(presentation)}</style></head><body><main class="${isImage ? 'image-print' : 'html-document'}${card && !signature ? ' is-unbranded' : ''}">${framedContent}${footer}</main></body></html>`;
+    const avatarStyleBlock = avatarStyles.length ? `\n${avatarStyles.join('\n')}` : '';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(document.title ?? '')}</title><style>${renderHtmlStyles(presentation)}${avatarStyleBlock}</style></head><body><main class="${isImage ? 'image-print' : 'html-document'}${card && !signature ? ' is-unbranded' : ''}">${framedContent}${footer}</main></body></html>`;
     return { html, issues };
   }
 }

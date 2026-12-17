@@ -5,13 +5,19 @@ import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
 
 import type { ConversationCatalog } from '../contracts';
 
+export function selectRemoteAgentAvatarDigest(
+  avatar: RemoteAgentAvatar | undefined,
+  colorScheme: 'light' | 'dark',
+): string | undefined {
+  return colorScheme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
+}
+
 export function useRemoteAgentAvatarUri(
   avatar: RemoteAgentAvatar | undefined,
   catalog: ConversationCatalog,
 ): string | undefined {
   const theme = useProductColorScheme();
-  const digest =
-    theme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
+  const digest = selectRemoteAgentAvatarDigest(avatar, theme);
   const cachedUri = digest ? catalog.peekAgentAvatarUri?.(digest) : undefined;
   const [resolved, setResolved] = useState<{
     catalog: ConversationCatalog;

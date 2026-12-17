@@ -217,7 +217,23 @@ function webpContainer(...chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-test('inspects still WebP formats (VP8, VP8L, VP8X) and rejects animated or truncated WebP', () => {
+const REAL_VP8_WEBP = Uint8Array.from(
+  Buffer.from(
+    'UklGRj4AAABXRUJQVlA4IDIAAADQAQCdASoDAAIAAUAmJaACdLoB+AADsAD+6SIf+8+fufP3Pn/Rn/+U/fI4/kcf/KBAAA==',
+    'base64',
+  ),
+);
+const REAL_VP8L_WEBP = Uint8Array.from(
+  Buffer.from('UklGRhwAAABXRUJQVlA4TA8AAAAvAYAAAAcQ/Y/+ByKi/wEA', 'base64'),
+);
+const REAL_VP8X_WEBP = Uint8Array.from(
+  Buffer.from(
+    'UklGRmAAAABXRUJQVlA4WAoAAAAQAAAAAwAAAQAAQUxQSAkAAAAAgICAgICAgIAAVlA4IDAAAAAQAgCdASoEAAIAAUAmJaACdLoB+AH4AAPIAP7scN/97BU5Nb/wff/bs2yr4/lMAAA=',
+    'base64',
+  ),
+);
+
+test('inspects real still WebP formats (VP8, VP8L, VP8X) and rejects corrupted, mismatched, or animated WebP', () => {
   const deepseekBytes = new Uint8Array(
     fs.readFileSync(path.resolve(process.cwd(), 'assets/avatars/deepseek.webp')),
   );
@@ -226,35 +242,48 @@ test('inspects still WebP formats (VP8, VP8L, VP8X) and rejects animated or trun
     height: 384,
     mediaType: 'image/webp',
   });
+  expect(inspectImage(REAL_VP8_WEBP)).toEqual({ width: 3, height: 2, mediaType: 'image/webp' });
+  expect(inspectImage(REAL_VP8L_WEBP)).toEqual({ width: 2, height: 3, mediaType: 'image/webp' });
+  expect(inspectImage(REAL_VP8X_WEBP)).toEqual({ width: 4, height: 2, mediaType: 'image/webp' });
 
-  const vp8lPayload = new Uint8Array(5);
-  vp8lPayload[0] = 0x2f;
-  // width = 64 (63), height = 48 (47)
-  new DataView(vp8lPayload.buffer).setUint32(1, 63 | (47 << 14), true);
-  const vp8l = webpContainer(webpChunk('VP8L', vp8lPayload));
-  expect(inspectImage(vp8l)).toEqual({ width: 64, height: 48, mediaType: 'image/webp' });
+  // Reject header-only VP8L without bitstream bytes.
+  const headerOnlyVp8l = new Uint8Array(5);
+  headerOnlyVp8l[0] = 0x2f;
+  expect(() => inspectImage(webpContainer(webpChunk('VP8L', headerOnlyVp8l)))).toThrow();
 
-  const vp8xPayload = new Uint8Array(10);
-  // width = 128 (127), height = 96 (95)
-  vp8xPayload[4] = 127;
-  vp8xPayload[7] = 95;
-  const stillVp8x = webpContainer(webpChunk('VP8X', vp8xPayload), webpChunk('VP8L', vp8lPayload));
-  expect(inspectImage(stillVp8x)).toEqual({ width: 128, height: 96, mediaType: 'image/webp' });
+  // Reject VP8L with non-zero version bits.
+  const badVersionVp8l = new Uint8Array(REAL_VP8L_WEBP);
+  badVersionVp8l[24] |= 0x20;
+  expect(() => inspectImage(badVersionVp8l)).toThrow();
 
-  const animatedFlagPayload = new Uint8Array(vp8xPayload);
-  animatedFlagPayload[0] = 0x02;
-  const animatedVp8x = webpContainer(
-    webpChunk('VP8X', animatedFlagPayload),
-    webpChunk('VP8L', vp8lPayload),
-  );
-  expect(() => inspectImage(animatedVp8x)).toThrow();
+  // Reject VP8 with show_frame=0 or invalid first-partition size.
+  const hiddenVp8 = new Uint8Array(REAL_VP8_WEBP);
+  hiddenVp8[20] &= ~0x10;
+  expect(() => inspectImage(hiddenVp8)).toThrow();
+  const oversizedPartitionVp8 = new Uint8Array(REAL_VP8_WEBP);
+  oversizedPartitionVp8[22] = 0xff;
+  expect(() => inspectImage(oversizedPartitionVp8)).toThrow();
+
+  // Reject VP8X whose outer canvas dimensions disagree with its inner image chunk.
+  const mismatchedCanvasVp8x = new Uint8Array(REAL_VP8X_WEBP);
+  mismatchedCanvasVp8x[24] = 99;
+  expect(() => inspectImage(mismatchedCanvasVp8x)).toThrow();
+
+  // Reject VP8X with animated flag or ANIM chunk.
+  const animatedFlagVp8x = new Uint8Array(REAL_VP8X_WEBP);
+  animatedFlagVp8x[20] |= 0x02;
+  expect(() => inspectImage(animatedFlagVp8x)).toThrow();
 
   const animatedChunk = webpContainer(
-    webpChunk('VP8X', vp8xPayload),
+    REAL_VP8X_WEBP.subarray(12, 30),
     webpChunk('ANIM', new Uint8Array(6)),
-    webpChunk('VP8L', vp8lPayload),
+    REAL_VP8X_WEBP.subarray(30),
   );
   expect(() => inspectImage(animatedChunk)).toThrow();
 
-  expect(() => inspectImage(stillVp8x.subarray(0, stillVp8x.length - 2))).toThrow();
+  // Reject truncated RIFF container / missing trailing padding byte.
+  expect(() => inspectImage(REAL_VP8X_WEBP.subarray(0, REAL_VP8X_WEBP.length - 2))).toThrow();
+  const missingPadVp8l = new Uint8Array(REAL_VP8L_WEBP.subarray(0, REAL_VP8L_WEBP.length - 1));
+  new DataView(missingPadVp8l.buffer).setUint32(4, missingPadVp8l.length - 8, true);
+  expect(() => inspectImage(missingPadVp8l)).toThrow();
 });

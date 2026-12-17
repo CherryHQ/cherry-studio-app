@@ -776,13 +776,9 @@ test('source-prepared images have independent byte admission while prose and ass
   ).toThrow(DocumentExportError);
 });
 
-test('renders image and Cherry IP avatars in HTML and single-card headers with theme-matched palettes', async () => {
-  // Minimal 1x1 lossless WebP (VP8L: 0x2f + 0x00000000).
-  const webp = Uint8Array.from([
-    0x52, 0x49, 0x46, 0x46, 0x12, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c,
-    0x05, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x00, 0x00,
-  ]);
-  const webpBase64 = btoa(String.fromCharCode(...webp));
+test('renders deduplicated image and Cherry IP avatars in HTML and single-card headers with theme-matched palettes', async () => {
+  // Real libwebp-encoded 2x3 lossless WebP.
+  const webpBase64 = 'UklGRhwAAABXRUJQVlA4TA8AAAAvAYAAAAcQ/Y/+ByKi/wEA';
   const imageDocument = normalizeDocument({
     kind: 'document',
     document: {
@@ -793,11 +789,18 @@ test('renders image and Cherry IP avatars in HTML and single-card headers with t
       },
       sections: [
         {
-          id: 'answer',
+          id: 'answer-1',
           heading: 'Photo Agent',
           presentation: 'message',
           avatar: { kind: 'image', assetId: 'assistant-avatar' },
-          blocks: [{ kind: 'markdown', source: 'Hello' }],
+          blocks: [{ kind: 'markdown', source: 'First reply' }],
+        },
+        {
+          id: 'answer-2',
+          heading: 'Photo Agent',
+          presentation: 'message',
+          avatar: { kind: 'image', assetId: 'assistant-avatar' },
+          blocks: [{ kind: 'markdown', source: 'Second reply' }],
         },
       ],
       assets: { 'assistant-avatar': { kind: 'prepared-image', base64: webpBase64 } },
@@ -812,9 +815,14 @@ test('renders image and Cherry IP avatars in HTML and single-card headers with t
     new AbortController().signal,
   );
   expect(htmlExport.issues).toEqual([]);
-  expect(htmlExport.html).toContain(
-    `<span class="message-avatar message-avatar-image" aria-hidden="true"><img class="message-avatar-img" src="data:image/webp;base64,${webpBase64}" alt=""></span>`,
-  );
+  const dataUrl = `data:image/webp;base64,${webpBase64}`;
+  expect(htmlExport.html.split(dataUrl)).toHaveLength(2);
+  expect(htmlExport.html).toContain(`.message-avatar-asset-0{background-image:url("${dataUrl}")}`);
+  expect(
+    htmlExport.html.match(
+      /<span class="message-avatar message-avatar-image message-avatar-asset-0" aria-hidden="true"><\/span>/g,
+    ),
+  ).toHaveLength(2);
 
   const cardExport = await renderHtml(
     imageDocument,
@@ -827,9 +835,45 @@ test('renders image and Cherry IP avatars in HTML and single-card headers with t
     new AbortController().signal,
   );
   expect(cardExport.issues).toEqual([]);
+  expect(cardExport.html.split(dataUrl)).toHaveLength(2);
   expect(cardExport.html).toContain(
-    `<div class="share-card-meta"><span class="message-avatar message-avatar-image" aria-hidden="true"><img class="message-avatar-img" src="data:image/webp;base64,${webpBase64}" alt=""></span><span class="share-card-author">Photo Agent</span><span class="share-card-date">2026/12/17</span></div>`,
+    '<div class="share-card-meta"><span class="message-avatar message-avatar-image message-avatar-asset-0" aria-hidden="true"></span><span class="share-card-author">Photo Agent</span><span class="share-card-date">2026/12/17</span></div>',
   );
+
+  // User-only HTML exports never render document.header, so an unused header avatar must not be resolved.
+  const userOnlyRead = jest.fn();
+  const userOnlyDoc = normalizeDocument({
+    kind: 'document',
+    document: {
+      header: {
+        title: 'Photo Agent',
+        avatar: { kind: 'image', assetId: 'unused-avatar' },
+      },
+      sections: [
+        {
+          id: 'question',
+          heading: 'You',
+          presentation: 'bubble',
+          blocks: [{ kind: 'text', text: 'Only question' }],
+        },
+      ],
+      assets: {
+        'unused-avatar': {
+          kind: 'managed-file',
+          fileEntryId: '00000000-0000-4000-8000-000000000001',
+        },
+      },
+    },
+  });
+  const userOnlyHtml = await renderHtml(
+    userOnlyDoc,
+    presentation,
+    new Map(),
+    userOnlyRead,
+    new AbortController().signal,
+  );
+  expect(userOnlyRead).not.toHaveBeenCalled();
+  expect(userOnlyHtml.issues).toEqual([]);
 
   const ipDocument = normalizeDocument({
     kind: 'document',
@@ -895,7 +939,7 @@ test('renders image and Cherry IP avatars in HTML and single-card headers with t
   expect(missingResult.html).not.toContain('Image unavailable');
 });
 
-test('validates structured export avatars and presentation colorScheme', async () => {
+test('validates structured export avatars, 64-unit text avatars, and presentation colorScheme', async () => {
   expect(() =>
     normalizeDocument({
       kind: 'document',
@@ -910,13 +954,23 @@ test('validates structured export avatars and presentation colorScheme', async (
       },
     }),
   ).toThrow(DocumentExportError);
+  expect(() =>
+    normalizeDocument({
+      kind: 'document',
+      document: {
+        sections: [
+          { id: 'too-long', avatar: 'a'.repeat(65), blocks: [{ kind: 'text', text: 'Hi' }] },
+        ],
+      },
+    }),
+  ).toThrow(DocumentExportError);
   const validDoc = normalizeDocument({
     kind: 'document',
     document: {
-      sections: [{ id: 'ok', avatar: '👨‍👩‍👧‍👦', blocks: [{ kind: 'text', text: 'Hi' }] }],
+      sections: [{ id: 'ok', avatar: 'a'.repeat(64), blocks: [{ kind: 'text', text: 'Hi' }] }],
     },
   });
-  expect(validDoc.sections[0].avatar).toBe('👨‍👩‍👧‍👦');
+  expect(validDoc.sections[0].avatar).toBe('a'.repeat(64));
   await expect(
     renderHtml(
       validDoc,

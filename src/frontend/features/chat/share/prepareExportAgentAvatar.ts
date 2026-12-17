@@ -1,4 +1,5 @@
 import { parseCherryIpAvatarSpec } from '@cherrystudio/cherry-avatar';
+import { fromByteArray, toByteArray } from 'base64-js';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -9,13 +10,13 @@ import {
   DEEPSEEK_AGENT_AVATAR,
   DEFAULT_EMPTY_AGENT_AVATAR,
 } from '@/shared/data/types/agent';
+import { assertValidExportImage, MAX_EXPORT_IMAGE_BYTES } from '@/shared/utils/inspectExportImage';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
 const MAX_DIRECT_AVATAR_BYTES = 64 * 1024;
-const MAX_READABLE_AVATAR_BYTES = 4 * 1024 * 1024;
 const EXPORT_AVATAR_DIMENSION = 128;
 const EXPORT_AVATAR_WEBP_QUALITY = 0.82;
-const MAX_TEXT_AVATAR_LENGTH = 32;
+const MAX_REMOTE_TEXT_AVATAR_LENGTH = 64;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 const DATA_IMAGE_BASE64_PATTERN = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i;
 
@@ -52,7 +53,9 @@ export async function prepareExportAgentAvatar(
     return { kind: 'cherry-ip', outfit: cherrySpec.outfit, color: cherrySpec.color };
   }
   const avatarEmoji =
-    (trimmedEmoji && trimmedEmoji.length <= MAX_TEXT_AVATAR_LENGTH ? trimmedEmoji : undefined) ??
+    (trimmedEmoji && trimmedEmoji.length <= MAX_REMOTE_TEXT_AVATAR_LENGTH
+      ? trimmedEmoji
+      : undefined) ??
     (input.avatar && AgentEmojiAvatarSchema.safeParse(input.avatar).success
       ? input.avatar
       : undefined);
@@ -79,20 +82,31 @@ async function readAvatarImageBase64(
   signal: AbortSignal,
 ): Promise<string | undefined> {
   const inlineMatch = DATA_IMAGE_BASE64_PATTERN.exec(uri);
-  if (inlineMatch) return validBase64(inlineMatch[1]);
+  if (inlineMatch) {
+    const base64 = validBase64(inlineMatch[1]);
+    if (!base64) return undefined;
+    try {
+      assertValidExportImage(toByteArray(base64));
+      return base64;
+    } catch {
+      return undefined;
+    }
+  }
   try {
     const file = new File(uri);
-    if (!file.exists || file.size <= 0 || file.size > MAX_READABLE_AVATAR_BYTES) return undefined;
-    if (file.size > MAX_DIRECT_AVATAR_BYTES) {
+    if (!file.exists || file.size <= 0 || file.size > MAX_EXPORT_IMAGE_BYTES) return undefined;
+    const bytes = await file.bytes();
+    signal.throwIfAborted();
+    // Validate still-image container headers and bounds before any native decoder touches the file.
+    assertValidExportImage(bytes);
+    if (bytes.byteLength > MAX_DIRECT_AVATAR_BYTES) {
       const resized = await downsampleAvatarImage(uri, signal).catch(() => {
         signal.throwIfAborted();
         return undefined;
       });
       if (resized) return resized;
     }
-    const base64 = validBase64(await file.base64());
-    signal.throwIfAborted();
-    return base64;
+    return fromByteArray(bytes);
   } catch {
     signal.throwIfAborted();
     return undefined;
@@ -119,11 +133,12 @@ async function downsampleAvatarImage(
     outputUri = saved.uri;
     signal.throwIfAborted();
     const outputFile = new File(outputUri);
-    if (!outputFile.exists || outputFile.size <= 0 || outputFile.size > MAX_READABLE_AVATAR_BYTES)
+    if (!outputFile.exists || outputFile.size <= 0 || outputFile.size > MAX_EXPORT_IMAGE_BYTES)
       return undefined;
-    const base64 = validBase64(await outputFile.base64());
+    const outputBytes = await outputFile.bytes();
     signal.throwIfAborted();
-    return base64;
+    assertValidExportImage(outputBytes);
+    return fromByteArray(outputBytes);
   } finally {
     image?.release();
     context.release();
@@ -144,9 +159,11 @@ async function readDeepseekAvatarBase64(signal: AbortSignal): Promise<string | u
     const [asset] = await Asset.loadAsync([DEEPSEEK_AVATAR_IMAGE]);
     signal.throwIfAborted();
     if (!asset?.localUri) return undefined;
-    const base64 = validBase64(await new File(asset.localUri).base64());
+    const bytes = await new File(asset.localUri).bytes();
     signal.throwIfAborted();
-    if (base64) cachedDeepseekBase64 = base64;
+    assertValidExportImage(bytes);
+    const base64 = fromByteArray(bytes);
+    cachedDeepseekBase64 = base64;
     return base64;
   } catch {
     signal.throwIfAborted();

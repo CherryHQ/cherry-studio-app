@@ -8,16 +8,28 @@ export function imageMeasurementScript(id: number, layout: ExportImageLayout) {
   return `(async function(){try{
     var main=document.querySelector('main');
     document.querySelectorAll('details').forEach(function(detail){detail.open=true;});
-    ${layout === 'pages' ? `var style=document.createElement('style');style.textContent='main img:not(.print-logo):not(.message-avatar-img){max-height:${IMAGE_PAGE_HEIGHT - 48}px;object-fit:contain}';document.head.appendChild(style);` : ''}
+    ${layout === 'pages' ? `var style=document.createElement('style');style.textContent='main img:not(.print-logo){max-height:${IMAGE_PAGE_HEIGHT - 48}px;object-fit:contain}';document.head.appendChild(style);` : ''}
     await document.fonts.ready;
     await Promise.all(Array.from(document.images).map(async function(image){
       try{await image.decode();}catch(error){
-        var avatar=image.closest('.message-avatar');
-        if(avatar){avatar.remove();return;}
         var container=image.closest('.export-image');
         if(!container)throw error;
         container.className='image-unavailable';
         container.textContent=container.getAttribute('data-export-unavailable');
+      }
+    }));
+    var avatarUrls=new Map();
+    main.querySelectorAll('.message-avatar-image').forEach(function(node){
+      var match=/^url\\(["']?(data:image\\/[^"')]+)["']?\\)$/.exec(getComputedStyle(node).backgroundImage||'');
+      if(!match)return;
+      var nodes=avatarUrls.get(match[1]);
+      if(nodes)nodes.push(node);else avatarUrls.set(match[1],[node]);
+    });
+    await Promise.all(Array.from(avatarUrls.entries()).map(async function(entry){
+      try{
+        var probe=new Image();probe.src=entry[0];await probe.decode();
+      }catch(error){
+        entry[1].forEach(function(node){node.remove();});
       }
     }));
     main.querySelectorAll('[data-export-formula]').forEach(function(element){
@@ -48,7 +60,7 @@ export function imageMeasurementScript(id: number, layout: ExportImageLayout) {
         Array.from(range.getClientRects()).forEach(function(rect){if(rect.width&&rect.height)ink.push(bounds(rect));});
       }
       // Keep the complete brand/QR footer on one page, including its padding and rule.
-      main.querySelectorAll('img,math,svg,tr,.code-block,.print-signature').forEach(function(element){
+      main.querySelectorAll('img,math,svg,tr,.code-block,.print-signature,.message-avatar').forEach(function(element){
         var rect=element.getBoundingClientRect();
         if(!rect.width||!rect.height)return;
         if(element.matches('tr,.code-block')){

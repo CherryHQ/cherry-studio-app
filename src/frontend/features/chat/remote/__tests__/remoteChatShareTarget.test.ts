@@ -1,6 +1,7 @@
+import type { CatalogCursor } from '@/frontend/appShell/conversation';
 import type { RemoteConversationSession } from '@/frontend/appShell/conversation/remote';
 
-import { remoteChatShareTarget } from '../remoteChatShareTarget';
+import { prepareRemoteChatSelection, remoteChatShareTarget } from '../remoteChatShareTarget';
 
 const mockPrepareAvatar = jest.fn();
 
@@ -8,11 +9,18 @@ jest.mock('../../share/prepareExportAgentAvatar', () => ({
   prepareExportAgentAvatar: (...args: unknown[]) => mockPrepareAvatar(...args),
 }));
 
-function createSession(snapshot: { title?: string; assistantName?: string; messages: [] }) {
+function createSession(
+  snapshot: { title?: string; assistantName?: string; messages: [] },
+  agentId?: string,
+  prepareImpl?: () => Promise<{ title?: string; assistantName?: string; messages: [] }>,
+) {
   return {
     ref: { source: { kind: 'desktop', connectionId: 'conn-1' }, sessionId: 'sess-1' },
+    state: {
+      getSnapshot: () => ({ agentId }),
+    },
     history: {
-      prepareSelection: jest.fn(async () => snapshot),
+      prepareSelection: jest.fn(prepareImpl ?? (async () => snapshot)),
       openLatest: jest.fn(),
     },
   } as unknown as RemoteConversationSession;
@@ -22,25 +30,29 @@ beforeEach(() => {
   mockPrepareAvatar.mockReset().mockResolvedValue({ kind: 'image', base64: 'QUFBQQ==' });
 });
 
-test('attaches remote assistant name and resolves remote avatar via catalog cache or read', async () => {
+test('attaches remote assistant name and resolves dark-mode digest before light fallback', async () => {
   const session = createSession({ title: 'Remote chat', messages: [] });
-  const digest = 'a'.repeat(64);
+  const lightDigest = 'a'.repeat(64);
+  const darkDigest = 'd'.repeat(64);
   const peekAgentAvatarUri = jest.fn(() => undefined);
-  const readAgentAvatar = jest.fn(async () => 'file:///cache/avatar.webp');
+  const readAgentAvatar = jest.fn(async (digest: string) =>
+    digest === darkDigest ? 'file:///cache/dark.webp' : 'file:///cache/light.webp',
+  );
   const target = remoteChatShareTarget(session, {
-    catalog: { peekAgentAvatarUri, readAgentAvatar },
+    catalog: { listAgents: jest.fn(), peekAgentAvatarUri, readAgentAvatar },
+    colorScheme: 'dark',
     assistant: {
       name: 'Desktop Bot',
       emoji: '🤖',
-      remoteAvatar: { mediaType: 'image/webp', lightDigest: digest },
+      remoteAvatar: { mediaType: 'image/webp', lightDigest, darkDigest },
     },
   });
   const signal = new AbortController().signal;
   const result = await target.prepareSelection(['m1'], signal);
-  expect(peekAgentAvatarUri).toHaveBeenCalledWith(digest);
-  expect(readAgentAvatar).toHaveBeenCalledWith(digest, signal);
+  expect(peekAgentAvatarUri).toHaveBeenCalledWith(darkDigest);
+  expect(readAgentAvatar).toHaveBeenCalledWith(darkDigest, signal);
   expect(mockPrepareAvatar).toHaveBeenCalledWith(
-    { emoji: '🤖', avatarUri: 'file:///cache/avatar.webp' },
+    { emoji: '🤖', avatarUri: 'file:///cache/dark.webp' },
     signal,
   );
   expect(result).toEqual({
@@ -51,12 +63,66 @@ test('attaches remote assistant name and resolves remote avatar via catalog cach
   });
 });
 
+test('reads latest context after history selection settles and paginates catalog when agent is not yet loaded', async () => {
+  let loadedAssistant:
+    | {
+        name: string;
+        emoji: string;
+        remoteAvatar?: { mediaType: 'image/webp'; lightDigest: string };
+      }
+    | undefined;
+  const session = createSession({ title: 'Remote chat', messages: [] }, 'agent-2', async () => {
+    loadedAssistant = { name: 'Loaded Mid-Flight', emoji: '🦊' };
+    return { title: 'Remote chat', messages: [] };
+  });
+  const signal = new AbortController().signal;
+  const midFlight = await prepareRemoteChatSelection(session, ['m1'], signal, {
+    readContext: () => ({ assistant: loadedAssistant, colorScheme: 'light' }),
+  });
+  expect(midFlight.assistantName).toBe('Loaded Mid-Flight');
+  expect(mockPrepareAvatar).toHaveBeenCalledWith({ emoji: '🦊', avatarUri: undefined }, signal);
+
+  mockPrepareAvatar.mockClear();
+  const digest = 'e'.repeat(64);
+  const listAgents = jest
+    .fn()
+    .mockResolvedValueOnce({
+      items: [{ id: 'agent-1', name: 'Other' }],
+      next: 'cursor-2' as CatalogCursor,
+    })
+    .mockResolvedValueOnce({
+      items: [
+        {
+          id: 'agent-2',
+          name: 'Catalog Bot',
+          emoji: '🐙',
+          remoteAvatar: { mediaType: 'image/webp', lightDigest: digest },
+        },
+      ],
+    });
+  const sessionCold = createSession({ title: 'Remote chat', messages: [] }, 'agent-2');
+  const fromCatalog = await prepareRemoteChatSelection(sessionCold, ['m1'], signal, {
+    catalog: {
+      listAgents,
+      peekAgentAvatarUri: () => 'file:///cache/catalog.webp',
+      readAgentAvatar: jest.fn(),
+    },
+    readContext: () => ({ assistant: undefined, colorScheme: 'light' }),
+  });
+  expect(listAgents).toHaveBeenCalledTimes(2);
+  expect(fromCatalog.assistantName).toBe('Catalog Bot');
+  expect(mockPrepareAvatar).toHaveBeenCalledWith(
+    { emoji: '🐙', avatarUri: 'file:///cache/catalog.webp' },
+    signal,
+  );
+});
+
 test('prefers an already-resolved themed avatar URI without re-reading the catalog', async () => {
   const session = createSession({ title: 'Remote chat', messages: [] });
   const peekAgentAvatarUri = jest.fn();
   const readAgentAvatar = jest.fn();
   const target = remoteChatShareTarget(session, {
-    catalog: { peekAgentAvatarUri, readAgentAvatar },
+    catalog: { listAgents: jest.fn(), peekAgentAvatarUri, readAgentAvatar },
     assistant: {
       name: 'Desktop Bot',
       emoji: '🤖',
@@ -83,6 +149,7 @@ test('falls back to emoji when remote avatar fetch fails', async () => {
   const session = createSession({ title: 'Remote chat', messages: [] });
   const target = remoteChatShareTarget(session, {
     catalog: {
+      listAgents: jest.fn(),
       peekAgentAvatarUri: () => undefined,
       readAgentAvatar: async () => {
         throw new Error('offline');

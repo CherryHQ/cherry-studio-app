@@ -212,7 +212,7 @@ export function toChatExportDocument(
   return {
     title: options.title,
     header: {
-      title: options.labels.assistant,
+      title: truncateUtf16(options.labels.assistant, MAX_EXPORT_HEADER_TITLE_LENGTH),
       avatar: assistantAvatar,
       ...(createdAt && dayjs(createdAt).isValid()
         ? { date: dayjs(createdAt).format('YYYY/MM/DD') }
@@ -221,6 +221,19 @@ export function toChatExportDocument(
     sections,
     assets,
   };
+}
+
+const MAX_EXPORT_HEADER_TITLE_LENGTH = 256;
+
+function truncateUtf16(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const end =
+    maxLength > 0 &&
+    value.charCodeAt(maxLength - 1) >= 0xd800 &&
+    value.charCodeAt(maxLength - 1) <= 0xdbff
+      ? maxLength - 1
+      : maxLength;
+  return value.slice(0, end);
 }
 
 function resolveExportAvatar(

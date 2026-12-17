@@ -37,7 +37,7 @@ const block: z.ZodType<ExportBlock> = z.lazy(() =>
   ]),
 );
 const avatarSchema: z.ZodType<ExportAvatar> = z.union([
-  z.string().max(32),
+  z.string().max(64),
   z.strictObject({ kind: z.literal('image'), assetId: z.string().min(1).max(255) }),
   z.strictObject({
     kind: z.literal('cherry-ip'),

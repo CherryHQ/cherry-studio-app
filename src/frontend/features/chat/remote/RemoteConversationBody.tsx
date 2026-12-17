@@ -5,6 +5,7 @@ import {
   ContentStack,
   useConversationLayout,
 } from '@cherrystudio/ui/layout';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import {
   type ComponentProps,
@@ -239,6 +240,7 @@ export function RemoteConversationBody({
     surface?: 'default' | 'sheet';
   }) {
   const isSheet = surface === 'sheet';
+  const colorScheme = useProductColorScheme();
   const assistantAvatarUri = useRemoteAgentAvatarUri(agent?.remoteAvatar, source.catalog);
   const isPreview = useIsPreview();
   const isFocused = useIsFocused() && !isPreview;
@@ -247,9 +249,10 @@ export function RemoteConversationBody({
   const { t } = useTranslation();
   const dockClearance = useNavigationDockClearance();
   const session = opened.session;
-  const assistantInfo = useMemo(
-    () =>
-      agent
+  const shareContext = useMemo(
+    () => ({
+      agentId: agent?.id ?? snapshot.agentId ?? target.agentId,
+      assistant: agent
         ? {
             avatarUri: assistantAvatarUri,
             emoji: agent.emoji,
@@ -257,20 +260,22 @@ export function RemoteConversationBody({
             remoteAvatar: agent.remoteAvatar,
           }
         : undefined,
-    [agent, assistantAvatarUri],
+      colorScheme,
+    }),
+    [agent, assistantAvatarUri, colorScheme, snapshot.agentId, target.agentId],
   );
-  const assistantRef = useRef(assistantInfo);
+  const shareContextRef = useRef(shareContext);
   useLayoutEffect(() => {
-    assistantRef.current = assistantInfo;
-  }, [assistantInfo]);
+    shareContextRef.current = shareContext;
+  }, [shareContext]);
   const shareTarget = useMemo(() => {
     if (!session) return undefined;
     return {
       ...remoteChatShareTarget(session),
       prepareSelection: (ids: readonly string[], signal: AbortSignal) =>
         prepareRemoteChatSelection(session, ids, signal, {
-          assistant: assistantRef.current,
           catalog: source.catalog,
+          readContext: () => shareContextRef.current,
         }),
     };
   }, [session, source.catalog]);
