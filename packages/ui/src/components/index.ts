@@ -623,7 +623,5 @@ export type {
   RealtimeVoiceCallOverlayProps,
   RealtimeVoiceCallPhase,
   RealtimeVoiceFloatingPillProps,
-  RealtimeVoiceTranscriptCardProps,
-  RealtimeVoiceTranscriptTurn,
   RealtimeVoiceWorkBanner,
 } from './realtime-voice';

@@ -20,7 +20,7 @@ import {
   SkillTextReferenceSchema,
 } from '@/shared/data/types/skill';
 import { SshTextReferenceSchema } from '@/shared/data/types/ssh';
-import { VoiceConversationTurnSchema } from '@/shared/data/types/uiParts';
+import { CherryVoiceTurnMetaSchema } from '@/shared/data/types/uiParts';
 import { TEXT_PREVIEW_MAX_CHARACTERS } from '@/shared/utils/textPreview';
 
 import { AiFailureSnapshotSchema as AgentFailureSnapshotSchema } from '../aiFailure';
@@ -427,17 +427,6 @@ const AgentToolMessagePartSchema = z
 export const AgentMessagePartSchema = z.discriminatedUnion('type', [
   z.strictObject({
     id: z.string().min(1),
-    type: z.literal('data-voice-conversation'),
-    data: z.strictObject({
-      turns: z.array(VoiceConversationTurnSchema).min(1),
-      startedAt: z.number().int().nonnegative().optional(),
-      endedAt: z.number().int().nonnegative().optional(),
-      durationMs: z.number().int().nonnegative().optional(),
-      modelName: z.string().min(1).optional(),
-    }),
-  }),
-  z.strictObject({
-    id: z.string().min(1),
     type: z.literal('data-search-suggestions'),
     data: z.strictObject({ html: z.string().max(100_000) }),
   }),
@@ -465,6 +454,7 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
       sshReferences: z.array(SshTextReferenceSchema).optional(),
       skillSelections: z.array(SkillActivationSchema).max(8).optional(),
       skillAction: SkillActionSchema.optional(),
+      voiceTurn: CherryVoiceTurnMetaSchema.optional(),
       state: z.enum(['streaming', 'done']),
     })
     .refine(hasQuotePair, { message: 'Quote and author must occur together.' }),
@@ -498,6 +488,15 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type AgentMessagePart = z.infer<typeof AgentMessagePartSchema>;
+
+/** True when every part is a timeline-only realtime voice turn (excluded from pi-durable). */
+export function isVoiceOnlyAgentMessageParts(
+  parts: readonly AgentMessagePart[] | undefined,
+): boolean {
+  return Boolean(
+    parts?.length && parts.every((part) => part.type === 'text' && part.voiceTurn !== undefined),
+  );
+}
 
 /** Full text for one consecutive reasoning phase, requested outside status-only list messages. */
 export const AgentReasoningDetailSchema = z.strictObject({

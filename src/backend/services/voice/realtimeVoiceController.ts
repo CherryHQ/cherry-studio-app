@@ -23,6 +23,7 @@ import {
   type VoiceErrorCode,
 } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import type { UniqueModelId } from '@/shared/data/types/model';
 
 import type { CloudVoiceAdapters } from './cloudVoiceAdapters';
 import { createNativeDuplexAudioSession, type NativeDuplexAudioSession } from './nativeDuplexAudio';
@@ -31,6 +32,10 @@ import {
   REALTIME_AGENT_TOOLS,
   type RealtimeAgentWorkHost,
 } from './realtimeAgentWork';
+import {
+  buildRealtimeVoiceInstructions,
+  type RealtimeSessionContext,
+} from './realtimeSessionContext';
 import {
   createRealtimePcmDecoder,
   createRealtimeSocket,
@@ -44,7 +49,12 @@ import type { createVoiceRuntime } from './VoiceRuntime';
 const logger = loggerService.withContext('RealtimeVoice');
 const CONNECT_TIMEOUT_MS = 15_000;
 
+export function voiceTurnMessageId(callId: string, turnId: string): string {
+  return `voice:${callId}:${turnId}`;
+}
+
 type Selection = Omit<Awaited<ReturnType<CloudVoiceAdapters['resolveRealtime']>>, 'modelName'> & {
+  uniqueModelId?: UniqueModelId;
   modelName?: string;
   route: RealtimeAudioRoute;
   voiceId: string;
@@ -52,9 +62,14 @@ type Selection = Omit<Awaited<ReturnType<CloudVoiceAdapters['resolveRealtime']>>
   language?: string;
   vadEagerness?: RealtimeVadEagerness;
   noiseReduction?: RealtimeNoiseReduction;
+  context?: RealtimeSessionContext;
 };
 type Lease = ReturnType<ReturnType<typeof createVoiceRuntime>['claimRealtime']>;
 type CallOwner = {
+  callId: string;
+  sessionId: string;
+  uniqueModelId?: UniqueModelId;
+  modelName?: string;
   lease: Lease;
   abort: AbortController;
   startup: Promise<void>;
@@ -65,6 +80,9 @@ type CallOwner = {
   getWork?: () => ReturnType<typeof createRealtimeAgentWork>;
   interrupt?: () => Promise<void>;
   sendText?: (text: string) => void;
+  persistQueue: Promise<void>;
+  persistedTurns: Map<string, string>;
+  persistFailed?: true;
   cleanups: (() => void)[];
 };
 
@@ -83,22 +101,19 @@ function createProviderSession(
     language,
     vadEagerness,
     noiseReduction,
+    context,
   }: Selection,
   hooks: SessionHooks,
 ) {
   const capabilities = getVoiceVendor(vendor).realtimeCapabilities;
+  const instructions = buildRealtimeVoiceInstructions(context, delegate);
   const options = {
     credential: credential satisfies VoiceCredential,
     model: modelId,
     voiceId: voiceId || undefined,
     ...(capabilities?.supportsLanguage && language ? { language } : {}),
-    ...(delegate
-      ? {
-          tools: REALTIME_AGENT_TOOLS,
-          instructions:
-            'Use the Agent tools for background work and continue the conversation after admission. System-generated Agent status updates describe existing work; do not resubmit it.',
-        }
-      : {}),
+    instructions,
+    ...(delegate ? { tools: REALTIME_AGENT_TOOLS } : {}),
   };
   const deps = { createWebSocket: createRealtimeSocket };
   switch (vendor) {
@@ -128,7 +143,13 @@ function createProviderSession(
     case 'gemini':
       return createGeminiLiveSession(options, deps);
     case 'volcengine':
-      return createVolcengineRealtimeSession(options, deps);
+      return createVolcengineRealtimeSession(
+        {
+          ...options,
+          ...(context?.agentName ? { botName: context.agentName } : {}),
+        },
+        deps,
+      );
     default:
       throw new VoiceError('unsupported', 'The selected voice model cannot start a realtime call.');
   }
@@ -147,6 +168,7 @@ function errorCode(error: unknown): VoiceErrorCode {
 export function createRealtimeVoiceController({
   claim,
   resolveSelection,
+  resolveSessionContext,
   requestMicrophone,
   getAgent,
   openAudio = createNativeDuplexAudioSession,
@@ -154,13 +176,70 @@ export function createRealtimeVoiceController({
 }: {
   claim(sessionId: string): Lease;
   resolveSelection(signal: AbortSignal): Promise<Selection>;
+  resolveSessionContext?(
+    sessionId: string,
+    signal: AbortSignal,
+  ): Promise<RealtimeSessionContext | undefined>;
   requestMicrophone(signal: AbortSignal): Promise<void>;
-  getAgent(): RealtimeAgentWorkHost & Pick<AgentProtocol, 'recordExternalContext'>;
+  getAgent(): RealtimeAgentWorkHost & Pick<AgentProtocol, 'recordVoiceTurn'>;
   openAudio?: typeof createNativeDuplexAudioSession;
   createSession?: typeof createProviderSession;
 }): RealtimeVoiceModule {
   const store = createRealtimeVoiceStore();
   let current: CallOwner | undefined;
+
+  function enqueuePersistedTurns(owner: CallOwner) {
+    const call = store.getCall();
+    if (!call || call.id !== owner.callId) return owner.persistQueue;
+    const pending = call.transcript.filter((turn) => {
+      if (turn.isDraft || !turn.text.trim()) return false;
+      const signature = `${turn.text.trim()}\0${turn.interrupted ? '1' : '0'}`;
+      return owner.persistedTurns.get(turn.id) !== signature;
+    });
+    if (!pending.length) return owner.persistQueue;
+    for (const turn of pending) {
+      const text = turn.text.trim();
+      const signature = `${text}\0${turn.interrupted ? '1' : '0'}`;
+      owner.persistedTurns.set(turn.id, signature);
+      owner.persistQueue = owner.persistQueue.then(async () => {
+        try {
+          await getAgent().recordVoiceTurn({
+            sessionId: owner.sessionId,
+            messageId: voiceTurnMessageId(owner.callId, turn.id),
+            callId: owner.callId,
+            turnId: turn.id,
+            role: turn.role,
+            text,
+            ...(turn.interrupted ? { interrupted: true } : {}),
+            ...(turn.role === 'assistant' && owner.uniqueModelId
+              ? { modelId: owner.uniqueModelId }
+              : {}),
+            ...(turn.role === 'assistant' && owner.modelName ? { modelName: owner.modelName } : {}),
+          });
+        } catch {
+          if (owner.persistedTurns.get(turn.id) === signature) {
+            owner.persistedTurns.delete(turn.id);
+          }
+          owner.persistFailed = true;
+          logger.warn('Realtime voice turn could not be saved');
+          if (store.getCall()?.id === owner.callId) {
+            store.update({ persistFailed: true });
+          }
+        }
+      });
+    }
+    return owner.persistQueue;
+  }
+
+  async function flushBeforeWork(owner: CallOwner, acknowledgment?: string) {
+    store.settleTranscript();
+    const ack = acknowledgment?.trim();
+    const latest = store.getCall()?.transcript.at(-1);
+    if (ack && latest?.role !== 'assistant') {
+      store.updateTranscript('assistant', ack, true);
+    }
+    await enqueuePersistedTurns(owner);
+  }
 
   function end(owner: CallOwner, failure?: VoiceErrorCode) {
     if (owner.ending) return owner.ending;
@@ -177,33 +256,13 @@ export function createRealtimeVoiceController({
       owner.lease.release();
 
       store.settleTranscript();
-      const call = store.getCall()!;
-      const endedAt = Date.now();
-      const durationMs =
-        call.startedAt !== null ? Math.max(0, endedAt - call.startedAt) : undefined;
-      let persistence: { transcriptMessageId?: string; persistFailed?: true } = {};
-      if (call.transcript.length) {
-        try {
-          const message = await getAgent().recordExternalContext({
-            sessionId: call.sessionId,
-            messageId: call.id,
-            turns: call.transcript.map(({ id, role, text, interrupted }) => ({
-              id,
-              role,
-              text,
-              ...(interrupted ? { interrupted: true } : {}),
-            })),
-            ...(call.startedAt !== null ? { startedAt: call.startedAt, endedAt, durationMs } : {}),
-            ...(call.modelName ? { modelName: call.modelName } : {}),
-          });
-          persistence = { transcriptMessageId: message.id };
-        } catch {
-          logger.warn('Realtime voice transcript could not be saved');
-          persistence = { persistFailed: true };
-        }
-      }
+      await enqueuePersistedTurns(owner);
       current = undefined;
-      store.update({ phase: 'closed', error: failure, ...persistence });
+      store.update({
+        phase: 'closed',
+        error: failure,
+        ...(owner.persistFailed ? { persistFailed: true } : {}),
+      });
     });
     store.update({ phase: 'ending' });
     store.setLevels({ input: 0, output: 0 });
@@ -221,25 +280,35 @@ export function createRealtimeVoiceController({
     // An aborted replacement still joins the old native operation before giving up the lease.
     await owner.lease.ready;
     signal.throwIfAborted();
-    const selection = await raceAbort(resolveSelection(signal), signal);
+    const [selection, sessionContext] = await Promise.all([
+      raceAbort(resolveSelection(signal), signal),
+      resolveSessionContext
+        ? raceAbort(resolveSessionContext(sessionId, signal), signal).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ]);
     const canDelegate =
       selection.delegate &&
       Boolean(getVoiceVendor(selection.vendor).realtimeCapabilities?.supportsTools);
     await requestMicrophone(signal);
     signal.throwIfAborted();
+    owner.uniqueModelId = selection.uniqueModelId;
+    owner.modelName = selection.modelName ?? selection.modelId;
     store.update({
       route: selection.route,
       vendorId: selection.vendor,
+      uniqueModelId: selection.uniqueModelId,
       modelId: selection.modelId,
-      modelName: selection.modelName ?? selection.modelId,
+      modelName: owner.modelName,
       canDelegate,
     });
 
     const session = (owner.session = createSession(
-      { ...selection, delegate: canDelegate },
+      { ...selection, delegate: canDelegate, context: sessionContext ?? selection.context },
       {
         onOpenAiInput: (id, text, final) => {
-          if (!owner.ending) store.updateTranscript('user', text, final, id);
+          if (owner.ending) return;
+          store.updateTranscript('user', text, final, id);
+          if (final) void enqueuePersistedTurns(owner);
         },
         addCleanup: (cleanup) => owner.cleanups.push(cleanup),
       },
@@ -308,6 +377,7 @@ export function createRealtimeVoiceController({
       hasPlayback = false;
       store.setLevels({ output: 0 });
       store.settleTranscript('assistant', { heardText, interrupted: true });
+      void enqueuePersistedTurns(owner);
       return audio.sink.flush();
     }
 
@@ -315,6 +385,7 @@ export function createRealtimeVoiceController({
       return (owner.work ??= createRealtimeAgentWork({
         agent: getAgent(),
         sessionId,
+        beforeSubmitWork: (acknowledgment) => flushBeforeWork(owner, acknowledgment),
         onChange: (work) => store.update({ work }),
         onTerminal(work) {
           if (!canDelegate) return;
@@ -346,6 +417,7 @@ export function createRealtimeVoiceController({
         case 'user_transcript':
           if (selection.vendor === 'gemini') suppressAudio = false;
           store.updateTranscript('user', event.text, event.final);
+          if (event.final) void enqueuePersistedTurns(owner);
           break;
         case 'assistant_transcript':
           if (!suppressAudio) store.updateTranscript('assistant', event.fullText, false);
@@ -369,6 +441,7 @@ export function createRealtimeVoiceController({
           responding = false;
           suppressAudio = false;
           store.settleTranscript();
+          void enqueuePersistedTurns(owner);
           const version = generation;
           if (hasPlayback)
             queuePlayback(async () => {
@@ -455,6 +528,7 @@ export function createRealtimeVoiceController({
     owner.sendText = (text) => {
       store.settleTranscript('user');
       store.updateTranscript('user', text, true);
+      void enqueuePersistedTurns(owner);
       session.sendText(text);
     };
     store.update({ phase: 'listening', startedAt: Date.now() });
@@ -462,11 +536,16 @@ export function createRealtimeVoiceController({
 
   async function start(sessionId: string, reconnecting = false) {
     if (current) throw new VoiceError('busy', 'A realtime call is already active.');
+    const callId = globalThis.crypto.randomUUID();
     const lease = claim(sessionId);
     const owner: CallOwner = {
+      callId,
+      sessionId,
       lease,
       abort: new AbortController(),
       startup: Promise.resolve().then(() => connect(owner, sessionId)),
+      persistQueue: Promise.resolve(),
+      persistedTurns: new Map(),
       cleanups: [],
     };
     current = owner;
@@ -476,7 +555,7 @@ export function createRealtimeVoiceController({
     lease.signal.addEventListener('abort', abort, { once: true });
     owner.cleanups.push(() => lease.signal.removeEventListener('abort', abort));
     store.replace({
-      id: globalThis.crypto.randomUUID(),
+      id: callId,
       sessionId,
       phase: reconnecting ? 'reconnecting' : 'connecting',
       startedAt: null,

@@ -3,7 +3,6 @@ import type { VoiceVendorId } from '@cherrystudio/voice-runtime/contracts';
 import type { AgentSessionStatus } from '@/shared/contracts/agent';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
-import type { VoiceConversationTurn } from '@/shared/data/types/uiParts';
 
 /** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
 export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
@@ -23,7 +22,12 @@ export type RealtimeVoicePhase =
   | 'ending'
   | 'closed';
 
-export type RealtimeVoiceTurn = VoiceConversationTurn;
+export type RealtimeVoiceTurn = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  interrupted?: boolean;
+};
 
 export type RealtimeVoiceWork = {
   turnId: string;
@@ -39,6 +43,7 @@ export type RealtimeVoiceCall = {
   minimized: boolean;
   route: RealtimeAudioRoute;
   vendorId?: VoiceVendorId;
+  uniqueModelId?: UniqueModelId;
   modelId?: string;
   modelName?: string;
   canDelegate?: boolean;
@@ -46,7 +51,6 @@ export type RealtimeVoiceCall = {
   work: RealtimeVoiceWork | null;
   error?: VoiceErrorCode;
   persistFailed?: true;
-  transcriptMessageId?: string;
 };
 
 export type RealtimeAudioLevels = { input: number; output: number };

@@ -7,7 +7,7 @@ import {
 import type { AgentEvent, AgentProtocol } from '@/shared/contracts/agent';
 
 import type { NativeDuplexAudioSession } from '../nativeDuplexAudio';
-import { createRealtimeVoiceController } from '../realtimeVoiceController';
+import { createRealtimeVoiceController, voiceTurnMessageId } from '../realtimeVoiceController';
 import { createVoiceRuntime } from '../VoiceRuntime';
 
 jest.mock('react-native-quick-base64', () => jest.requireActual('base64-js'));
@@ -73,9 +73,12 @@ function fixture(vendor: 'openai' | 'gemini' | 'volcengine' = 'gemini') {
         unsubscribe,
       };
     }),
-    recordExternalContext: jest
-      .fn()
-      .mockImplementation(async ({ messageId }) => ({ id: messageId })),
+    recordVoiceTurn: jest
+      .fn<
+        ReturnType<AgentProtocol['recordVoiceTurn']>,
+        Parameters<AgentProtocol['recordVoiceTurn']>
+      >()
+      .mockImplementation(async ({ messageId }) => ({ id: messageId }) as never),
   };
   let background!: () => void;
   const runtime = createVoiceRuntime({
@@ -100,6 +103,12 @@ function fixture(vendor: 'openai' | 'gemini' | 'volcengine' = 'gemini') {
       route: 'earpiece',
       delegate: true,
       voiceId: '',
+    }),
+    resolveSessionContext: async () => ({
+      agentName: 'Cherry Helper',
+      agentInstructions: 'Be concise.',
+      sessionTitle: 'Voice Test',
+      workspace: { name: 'Workspace', files: ['notes.md'] },
     }),
     requestMicrophone: async () => {},
     getAgent: () => agent,
@@ -178,42 +187,73 @@ test('captures PCM, plays PCM, flushes immediately on interrupt, and saves text 
   await f.realtime.end();
   expect(f.close).toHaveBeenCalledTimes(1);
   expect(f.stop).toHaveBeenCalledTimes(1);
-  expect(f.agent.recordExternalContext).toHaveBeenCalledWith({
+  expect(f.createSession).toHaveBeenCalledWith(
+    expect.objectContaining({
+      context: expect.objectContaining({
+        agentName: 'Cherry Helper',
+        sessionTitle: 'Voice Test',
+      }),
+    }),
+    expect.any(Object),
+  );
+  expect(f.agent.recordVoiceTurn).toHaveBeenCalledWith({
     sessionId: 'session',
-    messageId: callId,
-    startedAt: expect.any(Number),
-    endedAt: expect.any(Number),
-    durationMs: expect.any(Number),
-    modelName: 'model',
-    turns: [
-      { id: draftId, role: 'user', text: 'Question?' },
-      { id: expect.any(String), role: 'assistant', text: 'An answer', interrupted: true },
-    ],
+    messageId: voiceTurnMessageId(callId!, draftId!),
+    callId: callId!,
+    turnId: draftId!,
+    role: 'user',
+    text: 'Question?',
   });
-  expect(f.realtime.getCall()).toMatchObject({ phase: 'closed', transcriptMessageId: callId });
+  expect(f.agent.recordVoiceTurn).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sessionId: 'session',
+      callId: callId!,
+      role: 'assistant',
+      text: 'An answer',
+      interrupted: true,
+      modelName: 'model',
+    }),
+  );
+  expect(f.realtime.getCall()).toMatchObject({ phase: 'closed' });
   f.realtime.dismiss();
   expect(f.realtime.getCall()).toBeNull();
   expect(f.runtime.module.getActivity()).toEqual({ kind: 'idle' });
 });
 
-test('submits nonblocking Agent work, supports steering and cancellation, and forwards terminal status', async () => {
+test('flushes voice turns and acknowledgment before submit_work, supports steering and cancellation, and forwards terminal status', async () => {
   const f = fixture('openai');
+  const order: string[] = [];
+  f.agent.recordVoiceTurn.mockImplementation(async (input) => {
+    order.push(`voice:${input.role}:${input.text}`);
+    return { id: input.messageId } as never;
+  });
+  f.agent.submitMessage.mockImplementation(async (input) => {
+    order.push(`submit:${input.parts[0]?.type === 'text' ? input.parts[0].text : ''}`);
+    return { turnId: 'work', userMessageId: 'question', assistantMessageId: 'answer' };
+  });
   await f.realtime.start('session');
+  f.emit({ type: 'user_transcript', text: 'Check the repo files', final: true });
   f.emit({ type: 'phase', phase: 'thinking' });
   f.emit({
     type: 'tool_call',
     call: {
       callId: 'submit',
       name: 'submit_work',
-      argumentsJson: '{"text":"Research this","mode":"steer"}',
+      argumentsJson:
+        '{"instruction":"Inspect the repository files","acknowledgment":"Sure, checking the repo now.","mode":"steer"}',
     },
   });
   f.emit({ type: 'turn_complete' });
   await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(order).toEqual([
+    'voice:user:Check the repo files',
+    'voice:assistant:Sure, checking the repo now.',
+    'submit:Inspect the repository files',
+  ]);
   expect(f.agent.submitMessage).toHaveBeenCalledWith(
     expect.objectContaining({
       sessionId: 'session',
-      parts: [{ type: 'text', text: 'Research this' }],
+      parts: [{ type: 'text', text: 'Inspect the repository files' }],
     }),
   );
   expect(f.agent.steerQueuedInput).toHaveBeenCalledWith({ sessionId: 'session', turnId: 'work' });
@@ -249,7 +289,7 @@ test('submits nonblocking Agent work, supports steering and cancellation, and fo
 
 test('reports failed persistence on unexpected disconnect and reconnects with a fresh transport', async () => {
   const f = fixture('volcengine');
-  f.agent.recordExternalContext.mockRejectedValueOnce(new Error('DB unavailable'));
+  f.agent.recordVoiceTurn.mockRejectedValueOnce(new Error('DB unavailable'));
   await f.realtime.start('session');
   expect(f.createSession).toHaveBeenCalledWith(
     expect.objectContaining({ delegate: false }),
@@ -272,5 +312,5 @@ test('reports failed persistence on unexpected disconnect and reconnects with a 
   await f.realtime.sendToSession('Continue after the call');
   await f.realtime.end();
   expect(f.agent.cancelTurn).not.toHaveBeenCalled();
-  expect(f.agent.recordExternalContext).toHaveBeenCalledTimes(1);
+  expect(f.agent.recordVoiceTurn).toHaveBeenCalledTimes(1);
 });

@@ -7,7 +7,7 @@ import type {
   AgentMessageSibling,
   AgentMessageView,
   AgentReadToolOutputInput,
-  AgentRecordExternalContextInput,
+  AgentRecordVoiceTurnInput,
   AgentSessionView,
   SubagentTask,
 } from '@/shared/contracts/agent';
@@ -215,7 +215,7 @@ export interface SubagentStore {
 export interface AgentSessionStore {
   readonly subagents?: SubagentStore;
   createSession(input: AgentCreateSessionInput): Promise<AgentSessionView>;
-  recordExternalContext(input: AgentRecordExternalContextInput): Promise<{
+  recordVoiceTurn(input: AgentRecordVoiceTurnInput): Promise<{
     session: AgentSessionView;
     message: AgentMessageView;
   }>;

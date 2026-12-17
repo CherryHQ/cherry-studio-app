@@ -7,7 +7,6 @@ import * as z from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { SkillActionSchema, SkillIdSchema } from '@/shared/data/types/skill';
-import { VoiceConversationTurnSchema } from '@/shared/data/types/uiParts';
 
 import { AgentImageGenerationSchema, AgentInputPartsSchema } from './views';
 
@@ -81,16 +80,18 @@ export const AgentCreateSessionInputSchema = z.strictObject({
 });
 export type AgentCreateSessionInput = z.infer<typeof AgentCreateSessionInputSchema>;
 
-export const AgentRecordExternalContextInputSchema = z.strictObject({
+export const AgentRecordVoiceTurnInputSchema = z.strictObject({
   sessionId: z.string().min(1),
   messageId: z.string().min(1),
-  turns: z.array(VoiceConversationTurnSchema).min(1),
-  startedAt: z.number().int().nonnegative().optional(),
-  endedAt: z.number().int().nonnegative().optional(),
-  durationMs: z.number().int().nonnegative().optional(),
+  callId: z.string().min(1),
+  turnId: z.string().min(1),
+  role: z.enum(['user', 'assistant']),
+  text: z.string().refine((text) => text.trim().length > 0),
+  interrupted: z.boolean().optional(),
+  modelId: UniqueModelIdSchema.optional(),
   modelName: z.string().min(1).optional(),
 });
-export type AgentRecordExternalContextInput = z.infer<typeof AgentRecordExternalContextInputSchema>;
+export type AgentRecordVoiceTurnInput = z.infer<typeof AgentRecordVoiceTurnInputSchema>;
 
 export const AgentStartSessionInputSchema = z.strictObject({
   agentId: z.string().min(1),

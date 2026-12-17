@@ -496,10 +496,34 @@ export function createBackend(
     );
   const getVoice = deferModule(() => {
     const {
+      fileLibraryService,
+    }: typeof import('@/backend/data/services/FileLibraryService') = require('@/backend/data/services/FileLibraryService');
+    const {
       createVoice,
     }: typeof import('@/backend/services/voice') = require('@/backend/services/voice');
     return createVoice({
       getAgent: () => resolveAgent(),
+      sessionContext: {
+        getSession: (sessionId) => services.agentSession.getById(sessionId),
+        getAgent: (agentId) => services.agentData.getById(agentId),
+        listRecentMessages: async (sessionId, signal) =>
+          (
+            await services.agentSessionMessage.listByCursor(
+              sessionId,
+              { limit: 16, settledOnly: true },
+              signal,
+            )
+          ).items,
+        getWorkspace: async (folderId) => {
+          const folder = await fileLibraryService.folder(folderId);
+          if (!folder) return undefined;
+          const page = await fileLibraryService.list({ workspaceId: folderId, limit: 20 });
+          return {
+            name: folder.name,
+            files: page.items.map((item) => item.name),
+          };
+        },
+      },
       getRegion: async () => (await infrastructure.region.getRegion()) ?? 'CN',
       preference: services.preference,
       permissions: services.devicePermissions,

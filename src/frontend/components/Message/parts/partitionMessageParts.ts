@@ -127,8 +127,9 @@ export function partitionMessageParts(
       return;
     }
 
-    // A transcript failure or persisted voice session is the outcome, not hidden execution process.
-    if (part.type === 'data-error' || part.type === 'data-voice-conversation') {
+    // A transcript failure is the outcome, not hidden execution process. Keep
+    // it inline even when reasoning or partial answer text came before it.
+    if (part.type === 'data-error') {
       body.push({ index, kind: 'part', part });
       return;
     }
@@ -172,7 +173,6 @@ function findResultTextStartIndex(parts: readonly CherryMessagePart[]): number |
       part.type === 'source-url' ||
       part.type === 'data-search-suggestions' ||
       part.type === 'data-error' ||
-      part.type === 'data-voice-conversation' ||
       part.type === 'data-compaction-anchor' ||
       (part.type === 'file' && startIndex === undefined) ||
       isInvisiblePart(part)

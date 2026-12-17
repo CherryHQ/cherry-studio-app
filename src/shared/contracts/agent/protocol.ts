@@ -6,7 +6,7 @@
 import type { AgentEvent, AgentSessionObservation } from './events';
 import type {
   AgentCreateSessionInput,
-  AgentRecordExternalContextInput,
+  AgentRecordVoiceTurnInput,
   AgentDeleteTurnInput,
   AgentEditUserMessageInput,
   AgentEditMessageInput,
@@ -73,8 +73,8 @@ export interface AgentProtocol {
   /** Creates an empty local Session for a voice call before any transcript or task exists. */
   createSession(input: AgentCreateSessionInput): Promise<AgentSessionView>;
 
-  /** Appends settled reference context to the selected branch without submitting a turn. */
-  recordExternalContext(input: AgentRecordExternalContextInput): Promise<AgentMessageView>;
+  /** Appends or updates a timeline-only realtime voice turn without touching pi-durable. */
+  recordVoiceTurn(input: AgentRecordVoiceTurnInput): Promise<AgentMessageView>;
 
   /** Creates the durable Session when its first text submission is admitted. */
   startSession(input: AgentStartSessionInput): Promise<AgentSessionView>;

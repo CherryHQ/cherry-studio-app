@@ -3566,7 +3566,6 @@
   "voice.realtime.start": "Démarrer un appel vocal",
   "voice.realtime.text": "Saisir un message",
   "voice.realtime.transcript": "Conversation vocale",
-  "voice.realtime.transcript.open": "Ouvrir la transcription vocale",
   "voice.realtime.unmute": "Réactiver le micro",
   "voice.realtime.work.awaiting": "L’agent attend votre intervention",
   "voice.realtime.work.cancelled": "Tâche de l’agent annulée",

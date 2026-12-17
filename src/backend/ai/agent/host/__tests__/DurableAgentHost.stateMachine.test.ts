@@ -98,7 +98,6 @@ function createRuntime() {
   }
 
   const runtime: DurableAgentRuntime = {
-    recordExternalContext: jest.fn(async () => true),
     descriptor: new FakeRuntime().descriptor,
     initialize: async () => {},
     resume: () => {

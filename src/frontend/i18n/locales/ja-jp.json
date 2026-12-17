@@ -3492,7 +3492,6 @@
   "voice.realtime.start": "音声通話を開始",
   "voice.realtime.text": "メッセージを入力",
   "voice.realtime.transcript": "音声会話",
-  "voice.realtime.transcript.open": "音声通話の記録を開く",
   "voice.realtime.unmute": "ミュート解除",
   "voice.realtime.work.awaiting": "エージェントが入力を待っています",
   "voice.realtime.work.cancelled": "エージェントのタスクをキャンセルしました",

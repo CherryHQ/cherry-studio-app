@@ -82,7 +82,7 @@ import {
   readPiSubmission,
   type PiStoredConfiguration,
 } from './piDurableProjection';
-import { hasRunnablePiTasks, PI_EXTERNAL_CONTEXT_KIND, PiDurableRuntime } from './PiDurableRuntime';
+import { hasRunnablePiTasks, PiDurableRuntime } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
@@ -918,13 +918,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       if (record.status !== 'done' && (!allowUnanswered || record.status !== 'unanswered'))
         return { contextCheckpoint: null };
       if (record.entry === undefined) return { contextCheckpoint: null };
-      if (options.currentContext) {
-        if ((await runtime.nextInput(key, record)) !== undefined) {
-          return { contextCheckpoint: null };
-        }
-        const [tail] = (await runtime.history(laneKey(lane), 1)).entries;
-        // A checkpoint on the prior answer must not absorb a later transcript row.
-        if (tail?.kind === PI_EXTERNAL_CONTEXT_KIND) return { contextCheckpoint: null };
+      if (options.currentContext && (await runtime.nextInput(key, record)) !== undefined) {
+        return { contextCheckpoint: null };
       }
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
       const conversation = await runtime.conversation(key);
@@ -951,10 +946,6 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  recordExternalContext(lane: RuntimeLane, texts: readonly string[]) {
-    return this.requireRuntime().recordExternalContext(laneKey(lane), texts);
-  }
-
   async editReply(lane: RuntimeLane, input: Parameters<DurableAgentRuntime['editReply']>[1]) {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
@@ -975,15 +966,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     // A background summary prepared with the old answer must not land after the edit.
     await runtime.abort(key);
     const [tail] = (await runtime.history(key, 1)).entries;
-    // Rebuild edits from Cherry when the latest model context extends past the answer boundary.
-    if (!tail || tail.kind === PI_EXTERNAL_CONTEXT_KIND) return undefined;
     const view = await conversation.context(BACKGROUND_CONTEXT);
     const edits = createPiReplyEdits(
       view,
       await runtime.turnEntries(key, selected.record),
       input.parts,
     );
-    if (!edits) return undefined;
+    if (!tail || !edits) return undefined;
     await this.rebinding(lane, () =>
       runtime.editReply(key, {
         latest: latestInput.record,

@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 
 import { FilePart } from '../parts/FilePart';
 import { MessageParts } from '../parts/MessageParts';
-import { VoiceConversationPart } from '../parts/VoiceConversationPart';
 import type { MessageListItem } from '../types';
 import { attachmentNotices } from './attachmentNotices';
 import { partitionUserMessageParts } from './partitionUserMessageParts';
@@ -29,16 +28,6 @@ export const UserMessage = memo(function UserMessage({
     () => partitionUserMessageParts(message),
     [message],
   );
-  const standaloneVoicePart = useMemo(() => {
-    const parts = message.data.parts;
-    if (!parts || parts.length !== 1) return undefined;
-    const only = parts[0];
-    return only?.type === 'data-voice-conversation' ? only : undefined;
-  }, [message.data.parts]);
-
-  if (standaloneVoicePart && !attachments && !quote && !editingContext) {
-    return <VoiceConversationPart part={standaloneVoicePart} />;
-  }
   // Source-owned attachment cards report their own delivery.
   const notices = attachments ? [] : attachmentNotices(fileParts, t);
 

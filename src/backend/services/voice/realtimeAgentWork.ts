@@ -8,23 +8,46 @@ import type { AgentEvent, AgentProtocol } from '@/shared/contracts/agent';
 import type { RealtimeVoiceWork } from '@/shared/contracts/voice';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
-const SubmitWork = z.object({
-  text: z.string().trim().min(1),
-  mode: z.enum(['follow-up', 'steer']),
-});
+const SubmitWork = z
+  .object({
+    instruction: z.string().trim().min(1).optional(),
+    text: z.string().trim().min(1).optional(),
+    acknowledgment: z.string().trim().min(1).optional(),
+    mode: z.enum(['follow-up', 'steer']).optional(),
+  })
+  .refine((value) => Boolean(value.instruction || value.text), {
+    message: 'Task instruction is required.',
+  });
 const WorkTarget = z.object({ turnId: z.string().min(1).optional() });
 
 export const REALTIME_AGENT_TOOLS: readonly RealtimeToolDefinition[] = [
   {
     name: 'submit_work',
     description:
-      'Submit a task to the Agent and return immediately. Use follow-up to queue it, or steer to guide the current run.',
+      'Delegate a task to the background Agent (pi-durable) session so it executes with tools. ' +
+      'The background Agent does NOT receive the realtime voice conversation history, so you MUST extract a complete, self-contained task instruction (including concrete goals, files, decisions, and constraints agreed by voice) before calling this tool. ' +
+      'ONLY call this when the user genuinely needs tools, workspace inspection/edits, live lookups, MCP/skills, structured code/documents in the session, or explicitly asks the Agent to perform work. ' +
+      'Do NOT call this for quick conversational Q&A, general knowledge, simple explanations, or brainstorming that you can answer directly by voice.',
     parameters: {
       type: 'object',
-      required: ['text', 'mode'],
+      required: ['instruction'],
       properties: {
-        text: { type: 'string' },
-        mode: { type: 'string', enum: ['follow-up', 'steer'] },
+        instruction: {
+          type: 'string',
+          description:
+            'Complete, self-contained task instruction extracted from the voice discussion for the background Agent.',
+        },
+        acknowledgment: {
+          type: 'string',
+          description:
+            'Brief 1-sentence realtime voice reply acknowledging delegation (shown before the extracted task in the timeline if you have not already spoken a reply).',
+        },
+        mode: {
+          type: 'string',
+          enum: ['follow-up', 'steer'],
+          description:
+            'Use "follow-up" (default) to start or queue after current work; use "steer" to redirect an active run.',
+        },
       },
     },
   },
@@ -59,11 +82,13 @@ export function createRealtimeAgentWork({
   sessionId,
   onChange,
   onTerminal,
+  beforeSubmitWork,
 }: {
   agent: RealtimeAgentWorkHost;
   sessionId: string;
   onChange(work: RealtimeVoiceWork): void;
   onTerminal(work: RealtimeVoiceWork): void;
+  beforeSubmitWork?: (acknowledgment?: string) => Promise<void>;
 }) {
   const work = new Map<string, RealtimeVoiceWork>();
   const observed = new Map<string, RealtimeVoiceWork>();
@@ -109,8 +134,14 @@ export function createRealtimeAgentWork({
     return observation;
   }
 
-  async function admitWork(text: string, mode: 'follow-up' | 'steer' = 'follow-up') {
+  async function admitWork(
+    text: string,
+    mode: 'follow-up' | 'steer' = 'follow-up',
+    acknowledgment?: string,
+  ) {
     await ensureObservation();
+    if (disposed) throw new Error('The voice call has ended.');
+    await beforeSubmitWork?.(acknowledgment);
     if (disposed) throw new Error('The voice call has ended.');
     pendingSubmissions++;
     try {
@@ -138,8 +169,12 @@ export function createRealtimeAgentWork({
     }
   }
 
-  function submit(text: string, mode: 'follow-up' | 'steer' = 'follow-up') {
-    const next = admission.then(() => admitWork(text, mode));
+  function submit(
+    text: string,
+    mode: 'follow-up' | 'steer' = 'follow-up',
+    acknowledgment?: string,
+  ) {
+    const next = admission.then(() => admitWork(text, mode, acknowledgment));
     admission = next.then(
       () => undefined,
       () => undefined,
@@ -166,7 +201,10 @@ export function createRealtimeAgentWork({
       const args = parsed.ok ? parsed.value : undefined;
       if (call.name === 'submit_work') {
         const input = SubmitWork.safeParse(args);
-        if (input.success) return submit(input.data.text, input.data.mode);
+        const instruction = input.success ? (input.data.instruction ?? input.data.text) : undefined;
+        if (input.success && instruction) {
+          return submit(instruction, input.data.mode ?? 'follow-up', input.data.acknowledgment);
+        }
       } else {
         const input = WorkTarget.safeParse(args);
         if (input.success && call.name === 'get_work_status')

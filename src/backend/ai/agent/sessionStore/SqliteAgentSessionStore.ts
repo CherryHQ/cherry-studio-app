@@ -75,7 +75,7 @@ import {
   AgentMessageSiblingSchema,
   AgentProtocolError,
   type AgentCreateSessionInput,
-  type AgentRecordExternalContextInput,
+  type AgentRecordVoiceTurnInput,
   type AgentMessagePart,
   type AgentMessageSibling,
   type AgentMessageView,
@@ -254,12 +254,27 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     return session;
   }
 
-  async recordExternalContext(input: AgentRecordExternalContextInput) {
+  async recordVoiceTurn(input: AgentRecordVoiceTurnInput) {
+    const trimmedText = input.text.trim();
+    const parts: AgentMessagePart[] = [
+      {
+        id: `${input.messageId}:0`,
+        type: 'text',
+        text: trimmedText,
+        state: 'done',
+        voiceTurn: {
+          callId: input.callId,
+          turnId: input.turnId,
+          ...(input.role === 'assistant' && input.modelName ? { modelName: input.modelName } : {}),
+          ...(input.interrupted ? { interrupted: true } : {}),
+        },
+      },
+    ];
     const result = await this.dbService.withWriteTx(async (tx) => {
       const [session] = await tx
         .select()
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.id, input.sessionId));
+        .where(and(eq(agentSessionTable.id, input.sessionId), isNull(agentSessionTable.deletedAt)));
       if (!session)
         throw new AgentProtocolError({
           code: 'SESSION_NOT_FOUND',
@@ -282,25 +297,48 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           [existing],
           FULL_MESSAGE_PARTS,
         );
-        const message = toAgentMessageView(assembled!);
-        if (!message.parts.some((part) => part.type === 'data-voice-conversation'))
-          throw new Error('The external context identity is already in use.');
-        return { session: toAgentSessionView(session), message };
+        const existingMessage = toAgentMessageView(assembled!);
+        const existingPart =
+          existingMessage.parts.length === 1 && existingMessage.parts[0]?.type === 'text'
+            ? existingMessage.parts[0]
+            : undefined;
+        if (
+          existingMessage.role !== input.role ||
+          existingPart?.voiceTurn?.callId !== input.callId ||
+          existingPart.voiceTurn.turnId !== input.turnId
+        ) {
+          throw new Error('The voice turn identity is already in use.');
+        }
+        const unchanged =
+          existingPart.text === trimmedText &&
+          Boolean(existingPart.voiceTurn.interrupted) === Boolean(input.interrupted) &&
+          existingPart.voiceTurn.modelName ===
+            (input.role === 'assistant' ? input.modelName : undefined);
+        if (unchanged) {
+          return { session: toAgentSessionView(session), message: existingMessage };
+        }
+        const searchableText = toSearchableText(parts);
+        const [updatedRow] = await tx
+          .update(agentSessionMessageTable)
+          .set({
+            searchableText,
+            updatedAt: monotonicUpdateTimestamp(agentSessionMessageTable.updatedAt),
+          })
+          .where(eq(agentSessionMessageTable.id, existing.id))
+          .returning(agentMessageViewColumns);
+        await writeAgentSessionMessagePartsTx(tx, {
+          sessionId: session.id,
+          messageId: existing.id,
+          parts,
+          timestampMs: updatedRow.updatedAt,
+          updateSearchableText: false,
+        });
+        return {
+          session: toAgentSessionView(session),
+          message: toAgentMessageView({ ...updatedRow, parts }),
+        };
       }
 
-      const parts: AgentMessagePart[] = [
-        {
-          id: input.messageId,
-          type: 'data-voice-conversation',
-          data: {
-            turns: input.turns,
-            ...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
-            ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {}),
-            ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
-            ...(input.modelName ? { modelName: input.modelName } : {}),
-          },
-        },
-      ];
       const [position] = await advanceAgentSessionPositionTx(tx, session.id, 1);
       const [row] = await tx
         .insert(agentSessionMessageTable)
@@ -309,8 +347,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           sessionId: session.id,
           parentId: session.activeNodeId,
           pos: position!,
-          role: 'user',
+          role: input.role,
           status: 'success',
+          ...(input.role === 'assistant' && input.modelId
+            ? { modelId: sql`(SELECT id FROM user_model WHERE id = ${input.modelId})` }
+            : {}),
           data: {},
           searchableText: toSearchableText(parts),
         })

@@ -71,24 +71,16 @@ export interface CodePartData {
   language: string;
 }
 
-export const VoiceConversationTurnSchema = z.strictObject({
-  id: z.string().min(1),
-  role: z.enum(['user', 'assistant']),
-  text: z.string().refine((text) => text.trim().length > 0),
+/** Metadata attached to text parts created by realtime voice turns (excluded from pi-durable history). */
+export const CherryVoiceTurnMetaSchema = z.strictObject({
+  callId: z.string().min(1),
+  turnId: z.string().min(1),
+  modelName: z.string().min(1).optional(),
   interrupted: z.boolean().optional(),
 });
-export type VoiceConversationTurn = z.infer<typeof VoiceConversationTurnSchema>;
-
-export interface VoiceConversationPartData {
-  turns: VoiceConversationTurn[];
-  startedAt?: number;
-  endedAt?: number;
-  durationMs?: number;
-  modelName?: string;
-}
+export type CherryVoiceTurnMeta = z.infer<typeof CherryVoiceTurnMetaSchema>;
 
 export type CherryDataPartTypes = {
-  'voice-conversation': VoiceConversationPartData;
   'search-suggestions': { html: string };
   code: CodePartData;
   compact: CompactPartData;
@@ -118,6 +110,8 @@ export interface CherryTextMeta {
     reference?: { label: string; offset: number };
   }[];
   quoteAuthor?: { role: 'assistant'; name?: string };
+  /** Marks a realtime voice user/assistant turn persisted in the timeline (never fed to pi-durable). */
+  voiceTurn?: CherryVoiceTurnMeta;
 }
 
 /** Cherry metadata on a ReasoningUIPart. */
@@ -201,6 +195,7 @@ export const CherryTextMetaSchema: z.ZodType<CherryTextMeta> = z.object({
     .min(1)
     .optional(),
   quoteAuthor: z.object({ role: z.literal('assistant'), name: z.string().optional() }).optional(),
+  voiceTurn: CherryVoiceTurnMetaSchema.optional(),
 });
 
 export const CherryReasoningMetaSchema: z.ZodType<CherryReasoningMeta> = z.object({
@@ -288,4 +283,18 @@ export function withCherryMeta<P extends CherryMessagePart>(
       cherry: { ...existingCherry, ...(patch as Record<string, unknown>) },
     },
   } as P;
+}
+
+export function readVoiceTurnMeta(part: CherryMessagePart): CherryVoiceTurnMeta | undefined {
+  if (part.type !== 'text') return undefined;
+  return readCherryMeta(part)?.voiceTurn;
+}
+
+export function isVoiceTurnPart(part: CherryMessagePart): boolean {
+  return readVoiceTurnMeta(part) !== undefined;
+}
+
+export function isVoiceOnlyMessageParts(parts: readonly CherryMessagePart[] | undefined): boolean {
+  if (!parts?.length) return false;
+  return parts.every((part) => isVoiceTurnPart(part));
 }

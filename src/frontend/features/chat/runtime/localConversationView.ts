@@ -10,7 +10,7 @@ import {
   ConversationReadError,
   localConversationFailure,
 } from '@/frontend/appShell/conversation';
-import type { AgentMessageView } from '@/shared/contracts/agent';
+import { isVoiceOnlyAgentMessageParts, type AgentMessageView } from '@/shared/contracts/agent';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { editableReplyParts } from '@/shared/utils/assistantReply';
@@ -146,7 +146,8 @@ export function createLocalConversationProjector(input: {
       const cached = messages.get(message);
       if (cached?.retrying === retrying && cached.hasLostObservation === hasLostObservation)
         return cached.message;
-      const canModify = isSettled && !retrying && message.role !== 'system';
+      const isVoiceTurn = isVoiceOnlyAgentMessageParts(message.parts);
+      const canModify = isSettled && !retrying && message.role !== 'system' && !isVoiceTurn;
       const { turnId } = message;
       const transcript = projectLocalTranscriptMessage(
         retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
@@ -159,7 +160,8 @@ export function createLocalConversationProjector(input: {
           ? { ...transcript.display, status: 'error' }
           : transcript.display,
         actions: {
-          ...(message.role === 'assistant' &&
+          ...(!isVoiceTurn &&
+          message.role === 'assistant' &&
           message.status === 'success' &&
           editableReplyParts(message.parts).length > 0
             ? {

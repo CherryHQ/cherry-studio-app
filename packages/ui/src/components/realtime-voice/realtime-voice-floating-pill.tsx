@@ -163,7 +163,7 @@ export function RealtimeVoiceFloatingPill({
                   shape="pill"
                   size="xs"
                   testID="realtime-pill-mute"
-                  variant={muted ? 'destructive' : 'tonal'}
+                  variant={muted ? 'destructive' : 'secondary'}
                 />
                 <Button
                   accessibilityLabel={labels.end}

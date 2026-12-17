@@ -180,35 +180,44 @@ function toDisplayPart(
         ...(part.title ? { title: part.title } : {}),
       };
     case 'data-search-suggestions':
-    case 'data-voice-conversation':
     case 'data-compaction-anchor':
       return part;
-    case 'text':
-      return part.pluginReferences?.length ||
+    case 'text': {
+      const hasReferences = Boolean(
+        part.pluginReferences?.length ||
         part.skillReferences?.length ||
         part.selectionReferences?.length ||
         part.sshReferences?.length ||
         part.skillSelections?.length ||
-        part.skillAction ||
-        part.quotes
+        part.skillAction,
+      );
+      return hasReferences || part.quotes || part.voiceTurn
         ? withCherryMeta(
             { type: 'text', text: part.text, state: part.state },
             {
               ...(part.quotes ? { quotes: part.quotes, quoteAuthor: part.quoteAuthor } : {}),
-              references: [
-                ...(part.pluginReferences ?? []),
-                ...(part.skillReferences ?? []),
-                ...(part.selectionReferences ?? []),
-                ...(part.sshReferences ?? []),
-                ...(part.skillAction ? [{ type: 'skill-action', action: part.skillAction }] : []),
-                ...(part.skillSelections ?? []).map((activation) => ({
-                  type: 'skill',
-                  ...activation,
-                })),
-              ],
+              ...(part.voiceTurn ? { voiceTurn: part.voiceTurn } : {}),
+              ...(hasReferences
+                ? {
+                    references: [
+                      ...(part.pluginReferences ?? []),
+                      ...(part.skillReferences ?? []),
+                      ...(part.selectionReferences ?? []),
+                      ...(part.sshReferences ?? []),
+                      ...(part.skillAction
+                        ? [{ type: 'skill-action', action: part.skillAction }]
+                        : []),
+                      ...(part.skillSelections ?? []).map((activation) => ({
+                        type: 'skill',
+                        ...activation,
+                      })),
+                    ],
+                  }
+                : {}),
             },
           )
         : { type: 'text', text: part.text, state: part.state };
+    }
     case 'reasoning':
       return {
         type: part.type,
@@ -369,6 +378,13 @@ export function toAgentMessageListItem(
   }
 
   const model = resolveMessageModel(message);
+  const voiceModelName =
+    !model && message.role === 'assistant'
+      ? message.parts.find(
+          (part): part is Extract<AgentMessagePart, { type: 'text' }> =>
+            part.type === 'text' && Boolean(part.voiceTurn?.modelName),
+        )?.voiceTurn?.modelName
+      : undefined;
   const item = {
     agentSessionId: message.sessionId,
     createdAt: message.createdAt,
@@ -391,6 +407,7 @@ export function toAgentMessageListItem(
       ? { imageGeneration: message.inferenceSnapshot.snapshot.imageGeneration }
       : {}),
     ...(model ? { model } : {}),
+    ...(voiceModelName ? { modelName: voiceModelName } : {}),
     // Only answers are switched in the transcript; a question has one answer path to follow.
     ...(message.siblings && message.role === 'assistant'
       ? {

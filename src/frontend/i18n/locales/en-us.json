@@ -3529,7 +3529,6 @@
   "voice.realtime.start": "Start voice call",
   "voice.realtime.text": "Type a message",
   "voice.realtime.transcript": "Voice conversation",
-  "voice.realtime.transcript.open": "Open voice transcript",
   "voice.realtime.unmute": "Unmute",
   "voice.realtime.work.awaiting": "Agent needs your input",
   "voice.realtime.work.cancelled": "Agent task cancelled",

@@ -3603,7 +3603,6 @@
   "voice.realtime.start": "Начать голосовой звонок",
   "voice.realtime.text": "Введите сообщение",
   "voice.realtime.transcript": "Голосовой разговор",
-  "voice.realtime.transcript.open": "Открыть расшифровку звонка",
   "voice.realtime.unmute": "Включить микрофон",
   "voice.realtime.work.awaiting": "Агент ждёт вашего ответа",
   "voice.realtime.work.cancelled": "Задача агента отменена",

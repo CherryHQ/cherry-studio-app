@@ -3492,7 +3492,6 @@
   "voice.realtime.start": "开始语音通话",
   "voice.realtime.text": "输入消息",
   "voice.realtime.transcript": "语音对话",
-  "voice.realtime.transcript.open": "查看语音通话记录",
   "voice.realtime.unmute": "取消静音",
   "voice.realtime.work.awaiting": "智能体等待你的操作",
   "voice.realtime.work.cancelled": "智能体任务已取消",

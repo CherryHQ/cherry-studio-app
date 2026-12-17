@@ -3529,7 +3529,6 @@
   "voice.realtime.start": "Έναρξη φωνητικής κλήσης",
   "voice.realtime.text": "Πληκτρολογήστε μήνυμα",
   "voice.realtime.transcript": "Φωνητική συνομιλία",
-  "voice.realtime.transcript.open": "Άνοιγμα απομαγνητοφώνησης φωνής",
   "voice.realtime.unmute": "Ενεργοποίηση μικροφώνου",
   "voice.realtime.work.awaiting": "Ο πράκτορας περιμένει την παρέμβασή σας",
   "voice.realtime.work.cancelled": "Η εργασία του πράκτορα ακυρώθηκε",

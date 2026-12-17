@@ -201,7 +201,7 @@ function protocolWithObservation(
   return {
     cancelSubmission: jest.fn(),
     createSession: jest.fn(),
-    recordExternalContext: jest.fn(),
+    recordVoiceTurn: jest.fn(),
     compactContext: jest.fn(),
     steerQueuedInput: jest.fn(),
     cancelTurn: jest.fn(),

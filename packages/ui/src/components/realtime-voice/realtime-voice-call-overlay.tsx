@@ -260,7 +260,7 @@ export function RealtimeVoiceCallOverlay({
                         shape="pill"
                         size="xs"
                         testID="realtime-stop-agent"
-                        variant="tonal"
+                        variant="secondary"
                       />
                     ) : null}
                   </View>

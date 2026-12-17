@@ -30,6 +30,10 @@ import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine } from './engines';
 import { requireAccess, type SystemPromptQueue } from './microphoneAccess';
 import { isNativeDuplexAudioAvailable } from './nativeDuplexAudio';
+import {
+  loadRealtimeSessionContext,
+  type RealtimeSessionContextDeps,
+} from './realtimeSessionContext';
 import { createRealtimeVoiceController } from './realtimeVoiceController';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
@@ -77,6 +81,7 @@ export function createVoice({
   transcriptionLanguage,
   getRegion,
   getAgent,
+  sessionContext,
 }: {
   preference: VoicePreferences;
   permissions: SystemPromptQueue;
@@ -87,6 +92,7 @@ export function createVoice({
   transcriptionLanguage(): AppLanguage;
   getRegion(): Promise<NetworkRegion>;
   getAgent(): AgentProtocol;
+  sessionContext?: Omit<RealtimeSessionContextDeps, 'getSessionStatus'>;
 }) {
   const model = createVoiceModel(getRegion);
   const isBackgroundReadingAllowed = () =>
@@ -249,6 +255,19 @@ export function createVoice({
   const realtime = createRealtimeVoiceController({
     claim: runtime.claimRealtime,
     getAgent,
+    ...(sessionContext
+      ? {
+          resolveSessionContext: (sessionId, signal) =>
+            loadRealtimeSessionContext(
+              sessionId,
+              {
+                ...sessionContext,
+                getSessionStatus: (id) => getAgent().getSessionStatus(id),
+              },
+              signal,
+            ),
+        }
+      : {}),
     async resolveSelection(signal) {
       if (!isNativeDuplexAudioAvailable())
         throw new VoiceError('unsupported', 'Realtime calls require native duplex audio.');
@@ -269,6 +288,7 @@ export function createVoice({
           : savedLanguage || language().split('-')[0] || undefined;
       return {
         ...(await cloud.resolveRealtime(id, signal)),
+        uniqueModelId: id,
         voiceId,
         route,
         delegate,

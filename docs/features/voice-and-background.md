@@ -15,7 +15,8 @@ and Android background generation).
   tap `testID:chat-composer-realtime` in a local Agent session to open the full-screen
   [realtime voice overlay](../../src/frontend/features/chat/voice/RealtimeVoiceOverlay.tsx)
   (`testID:realtime-voice-overlay`). Minimizing collapses into `testID:realtime-voice-floating-pill`;
-  ending a call with spoken turns persists a `testID:voice-transcript-card` summary card in the chat.
+  spoken user and assistant turns stream into the chat timeline and persist per turn (isolated from
+  `pi-durable`), while delegated tasks are extracted into separate `submit_work` user messages.
 - Desktop pairing paste entry (related background/remote workflow): `testID:desktop-pairing-paste`.
 
 ## Verification Driver
@@ -29,7 +30,7 @@ and Android background generation).
     src/frontend/features/chat/voice/__tests__/DictationStatus.test.ts \
     src/frontend/features/chat/voice/__tests__/RealtimeVoiceOverlay.test.tsx \
     src/frontend/features/chat/voice/__tests__/ComposerRealtimeButton.test.tsx \
-    src/frontend/components/Message/parts/__tests__/VoiceConversationPart.test.tsx \
+    src/frontend/features/chat/voice/__tests__/useRealtimeVoiceMessages.test.ts \
     packages/ui/src/components/voice-visualizer/__tests__/voice-visualizer.test.tsx
   ```
 

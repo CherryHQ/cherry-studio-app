@@ -94,7 +94,7 @@ describe('SqliteAgentSessionStore conformance', () => {
     harness.cleanup();
   });
 
-  test('appends an idempotent voice transcript to the selected leaf without reserving an answer', async () => {
+  test('appends and idempotently updates per-turn voice messages without reserving an answer', async () => {
     const session = await store.createSession({ agentId, sessionId: uuidv7() });
     expect(await store.listMessages(session.id)).toEqual([]);
     const first = await store.reserveSubmission({
@@ -103,25 +103,80 @@ describe('SqliteAgentSessionStore conformance', () => {
       sessionId: session.id,
       userParts: [{ id: 'question', type: 'text', text: 'Question', state: 'done' }],
     });
-    const input = {
+    const userInput = {
       sessionId: session.id,
-      messageId: uuidv7(),
-      turns: [{ id: 'voice-user', role: 'user' as const, text: 'The voice conversation' }],
+      messageId: 'voice:call-1:u1',
+      callId: 'call-1',
+      turnId: 'u1',
+      role: 'user' as const,
+      text: 'The voice question',
     };
-    const saved = await store.recordExternalContext(input);
-    expect(saved.message).toMatchObject({
-      id: input.messageId,
+    const savedUser = await store.recordVoiceTurn(userInput);
+    expect(savedUser.message).toMatchObject({
+      id: userInput.messageId,
       parentId: first.assistantMessage.id,
       turnId: null,
+      role: 'user',
       status: 'success',
-      parts: [{ type: 'data-voice-conversation', data: { turns: input.turns } }],
+      parts: [
+        {
+          type: 'text',
+          text: 'The voice question',
+          state: 'done',
+          voiceTurn: { callId: 'call-1', turnId: 'u1' },
+        },
+      ],
     });
-    expect(saved.session.activeNodeId).toBe(input.messageId);
-    await expect(store.recordExternalContext(input)).resolves.toEqual(saved);
+    expect(savedUser.session.activeNodeId).toBe(userInput.messageId);
+    await expect(store.recordVoiceTurn(userInput)).resolves.toEqual(savedUser);
+
+    const assistantInput = {
+      sessionId: session.id,
+      messageId: 'voice:call-1:a1',
+      callId: 'call-1',
+      turnId: 'a1',
+      role: 'assistant' as const,
+      text: 'Partial voice reply',
+      modelName: 'GPT Realtime',
+    };
+    const savedAssistant = await store.recordVoiceTurn(assistantInput);
+    expect(savedAssistant.message).toMatchObject({
+      id: assistantInput.messageId,
+      parentId: userInput.messageId,
+      role: 'assistant',
+      parts: [
+        {
+          type: 'text',
+          text: 'Partial voice reply',
+          voiceTurn: { callId: 'call-1', turnId: 'a1', modelName: 'GPT Realtime' },
+        },
+      ],
+    });
+
+    const updatedAssistant = await store.recordVoiceTurn({
+      ...assistantInput,
+      text: 'Final voice reply',
+      interrupted: true,
+    });
+    expect(updatedAssistant.message.parts).toEqual([
+      {
+        id: 'voice:call-1:a1:0',
+        type: 'text',
+        text: 'Final voice reply',
+        state: 'done',
+        voiceTurn: {
+          callId: 'call-1',
+          turnId: 'a1',
+          modelName: 'GPT Realtime',
+          interrupted: true,
+        },
+      },
+    ]);
     expect((await store.listMessages(session.id)).map((message) => message.id)).toEqual([
       first.userMessage.id,
       first.assistantMessage.id,
-      input.messageId,
+      userInput.messageId,
+      assistantInput.messageId,
     ]);
     expect(await store.listUnsettledAssistantMessages()).toEqual([
       {
@@ -130,9 +185,6 @@ describe('SqliteAgentSessionStore conformance', () => {
         assistantMessageId: first.assistantMessage.id,
       },
     ]);
-    expect((await store.loadRuntimeTurnContext(session.id, null)).history.at(-1)).toEqual(
-      saved.message,
-    );
   });
 
   test('saves sparse completed parts without indexing or changing recency until settlement', async () => {

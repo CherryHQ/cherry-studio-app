@@ -81,27 +81,3 @@ export type RealtimeVoiceFloatingPillProps = {
   onToggleMute: () => void;
   onEnd: () => void;
 };
-
-export type RealtimeVoiceTranscriptTurn = {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  interrupted?: boolean;
-};
-
-export type RealtimeVoiceTranscriptCardProps = {
-  title: string;
-  metadata?: string;
-  preview: string;
-  turns: readonly RealtimeVoiceTranscriptTurn[];
-  labels: {
-    open: string;
-    sheetTitle: string;
-    userSpeaker: string;
-    assistantSpeaker: string;
-    interrupted: string;
-    copy: string;
-    copied: string;
-  };
-  onCopy?: (text: string) => void;
-};
