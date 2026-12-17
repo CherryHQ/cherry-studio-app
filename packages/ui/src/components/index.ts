@@ -8,6 +8,14 @@ export type {
   AccordionTriggerProps,
   AccordionVariant,
 } from './accordion';
+export {
+  ActivityHeatmap,
+  type ActivityHeatmapCellItem,
+  type ActivityHeatmapIntensity,
+  type ActivityHeatmapProps,
+  type ActivityHeatmapSelection,
+  type ActivityHeatmapWeekItem,
+} from './activity-heatmap';
 export { Alert, useAlert } from './alert';
 export type {
   AlertConfirmOptions,
@@ -286,6 +294,13 @@ export type {
 } from './progressive-blur';
 export { RadioGroup } from './radio-group';
 export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';
+export {
+  ReportStoryCard,
+  type ReportStoryCardProps,
+  type ReportStoryMetricItem,
+  type ReportStoryPosterProps,
+  type ReportStorySlideItem,
+} from './report-story-card';
 export { RollingNumber } from './rolling-number';
 export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';

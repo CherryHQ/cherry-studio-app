@@ -1,4 +1,5 @@
 import {
+  BUILT_IN_FOOTPRINT_REPORT_SKILL_NAME,
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   type BuiltInSkillName,
@@ -31,6 +32,12 @@ const sources = {
     'references/interactive.md': require('../skills/cherry-html/references/interactive.md'),
     'references/presentation.md': require('../skills/cherry-html/references/presentation.md'),
     'references/delivery.md': require('../skills/cherry-html/references/delivery.md'),
+  }),
+  [BUILT_IN_FOOTPRINT_REPORT_SKILL_NAME]: () => ({
+    'SKILL.md': require('../skills/cherry-footprint-report/SKILL.md'),
+    'LICENSE.txt': require('../skills/cherry-footprint-report/LICENSE.txt'),
+    'references/editorial-voice.md': require('../skills/cherry-footprint-report/references/editorial-voice.md'),
+    'references/report-schema.md': require('../skills/cherry-footprint-report/references/report-schema.md'),
   }),
 } satisfies Record<BuiltInSkillName, () => Record<string, string>>;
 

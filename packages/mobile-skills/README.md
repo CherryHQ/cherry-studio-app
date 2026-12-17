@@ -8,6 +8,7 @@ and license.
 | --- | --- | --- |
 | Cherry Office | [SKILL.md](skills/cherry-office/SKILL.md) | Editable presentations, documents and spreadsheets |
 | Cherry HTML | [SKILL.md](skills/cherry-html/SKILL.md) | Explicit requests for standalone HTML files |
+| Cherry Footprint Report | [SKILL.md](skills/cherry-footprint-report/SKILL.md) | Editorial daily, weekly, monthly, and yearly AI footprint reports |
 
 ## Public entries
 

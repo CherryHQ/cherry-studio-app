@@ -1,15 +1,11 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
-  ActionMenu,
-  BottomSheet,
+  ActivityHeatmap,
+  type ActivityHeatmapCellItem,
+  Analytics,
   Button,
   ContentState,
-  DateRangePicker,
-  type DateRangeValue,
   Tabs,
-  Typography,
-  Glyph,
-  Analytics,
 } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
@@ -19,327 +15,379 @@ import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useQuery } from '@/frontend/data';
-import type {
-  AiUsageRecordFilters,
-  AiUsageRecordGroupBy,
-  AiUsageRecordMetric,
-} from '@/shared/data/api/schemas/aiUsageRecords';
-
+import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import {
-  AiUsageBreakdown,
-  AiUsageComposition,
-  usageGroupLabel,
-} from './components/AiUsageBreakdown';
-import { AiUsageFilters, type UsageFilterScopes } from './components/AiUsageFilters';
-import { AiUsagePerformance } from './components/AiUsagePerformance';
-import { AiUsageTrend } from './components/AiUsageTrend';
-import {
-  customUsageRange,
-  usageGroupFilters,
-  usageRange,
-  type UsageRange,
-} from './utils/aiUsageAnalytics';
-import { addCalendarDays, toLocalDateKey } from './utils/aiUsageCalendar';
-import {
-  type AiUsageRecordsRouteInput,
-  buildAiUsageRecordsRouteParams,
-} from './utils/aiUsageRecordsRouteParams';
+  type FootprintPeriod,
+  aggregateFootprintPeriod,
+  buildActivityHeatmap,
+  generateDeterministicFootprintReport,
+  parseLocalDateKey,
+  resolvePeriodWindow,
+} from '@/shared/footprintReport';
 
-type UsageTab = 'overview' | 'composition' | 'performance';
-const PERIOD_LABELS = {
-  today: 'aiUsage.today',
-  '7d': 'aiUsage.period7Days',
-  '30d': 'aiUsage.period30Days',
-  all: 'aiUsage.periodAll',
-  custom: 'aiUsage.periodCustom',
-} as const;
+import { FootprintReportSheet } from './components/FootprintReportSheet';
+import { customUsageRange, formatUsageNumber } from './utils/aiUsageAnalytics';
+import { buildAiUsageRecordsRouteParams } from './utils/aiUsageRecordsRouteParams';
+import {
+  adaptStatsBucketsToRankings,
+  adaptTimelineBucketsToDailyRecords,
+  adaptUsageEntriesToSamples,
+  buildReportCopyPack,
+  localizeHeatmapWeeks,
+  localizedWeekdayLabels,
+  trailingYearWindow,
+} from './utils/footprintAdapter';
 
+/**
+ * Footprint & AI Report Center — primary landing experience for `/home/ai-usage`.
+ * Leads with personal rhythm and shareable editorial recaps while keeping raw token/cost
+ * auditing tucked into `/home/ai-usage-details`.
+ */
 export function AiUsageScreen() {
   const { i18n, t } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
-  const [range, setRange] = useState(() => usageRange('30d'));
-  const [todayEnd, setTodayEnd] = useState(() => usageRange('today').to);
-  const [tab, setTab] = useState<UsageTab>('overview');
-  const [metric, setMetric] = useState<AiUsageRecordMetric>('tokens');
-  const [rankingMetric, setRankingMetric] = useState<AiUsageRecordMetric>('tokens');
-  const [groupBy, setGroupBy] = useState<AiUsageRecordGroupBy>('model');
-  const [scopes, setScopes] = useState<UsageFilterScopes>({});
-  const [dateOpen, setDateOpen] = useState(false);
-  const filters: AiUsageRecordFilters = Object.assign(
-    {},
-    ...Object.values(scopes).map(usageGroupFilters),
-  );
-  const queryGroupBy = tab === 'composition' ? groupBy : 'model';
-  const queryMetric = tab === 'composition' ? rankingMetric : metric;
-  const query = useQuery('/ai-usage-records/analytics', {
+  const [referenceDate, setReferenceDate] = useState(() => new Date());
+  const [reportPeriod, setReportPeriod] = useState<FootprintPeriod>('weekly');
+  const [selectedCell, setSelectedCell] = useState<ActivityHeatmapCellItem>();
+  const [reportSheetOpen, setReportSheetOpen] = useState(false);
+
+  const yearWindow = trailingYearWindow(referenceDate);
+  const periodWindow = resolvePeriodWindow(reportPeriod, referenceDate);
+
+  const timelineQuery = useQuery('/ai-usage-records/timeline', {
     query: {
-      ...filters,
-      from: range.from,
-      to: range.to,
-      groupBy: queryGroupBy,
-      metric: queryMetric === 'cost' ? 'tokens' : queryMetric,
-      limit: tab === 'overview' ? 3 : 10,
-      includePerformance: tab === 'performance',
+      from: yearWindow.from,
+      to: yearWindow.to,
+      metric: 'requests',
+      limit: 50,
     },
   });
-  const data = query.data;
+  const allTimeQuery = useQuery('/ai-usage-records/analytics', {
+    query: {
+      from: 0,
+      to: yearWindow.to,
+      groupBy: 'model',
+      metric: 'requests',
+      limit: 1,
+    },
+  });
+  const periodModelQuery = useQuery('/ai-usage-records/analytics', {
+    query: {
+      from: periodWindow.fromMs,
+      to: periodWindow.toMs,
+      groupBy: 'model',
+      metric: 'requests',
+      limit: 10,
+    },
+  });
+  const periodSourceQuery = useQuery('/ai-usage-records/analytics', {
+    query: {
+      from: periodWindow.fromMs,
+      to: periodWindow.toMs,
+      groupBy: 'source',
+      metric: 'requests',
+      limit: 10,
+    },
+  });
+  const periodRecordsQuery = useQuery('/ai-usage-records', {
+    query: {
+      from: periodWindow.fromMs,
+      to: periodWindow.toMs,
+      limit: 200,
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
+    },
+  });
+
+  const isLoading = timelineQuery.isLoading && !timelineQuery.data;
+  const isRefreshing =
+    timelineQuery.isRefreshing ||
+    allTimeQuery.isRefreshing ||
+    periodModelQuery.isRefreshing ||
+    periodSourceQuery.isRefreshing;
+  const hasError = timelineQuery.isError && !timelineQuery.data;
+
   const refresh = () => {
-    const nextEnd = usageRange('today').to;
-    setTodayEnd(nextEnd);
-    if (range.period !== 'custom' && range.to === todayEnd) setRange(usageRange(range.period));
-    void query.refetch();
+    setReferenceDate(new Date());
+    void Promise.all([
+      timelineQuery.refetch(),
+      allTimeQuery.refetch(),
+      periodModelQuery.refetch(),
+      periodSourceQuery.refetch(),
+      periodRecordsQuery.refetch(),
+    ]);
   };
-  const openRecords = (next: AiUsageRecordsRouteInput) => {
+
+  const dailyRecords = adaptTimelineBucketsToDailyRecords(timelineQuery.data?.buckets ?? []);
+  const firstRecordAt = allTimeQuery.data?.firstRecordAt ?? null;
+  const heatmapModel = buildActivityHeatmap({
+    dailyRecords,
+    referenceDate,
+    firstRecordAt,
+    spanDays: 365,
+  });
+
+  const copyPack = buildReportCopyPack(t);
+  const periodSummary = aggregateFootprintPeriod({
+    period: reportPeriod,
+    referenceDate,
+    locale,
+    firstRecordAt,
+    dailyRecords,
+    agentRankings: adaptStatsBucketsToRankings(periodSourceQuery.data?.stats.buckets ?? []),
+    modelRankings: adaptStatsBucketsToRankings(periodModelQuery.data?.stats.buckets ?? []),
+    invocationSamples: adaptUsageEntriesToSamples(periodRecordsQuery.data?.items ?? []),
+    totalImages: periodModelQuery.data?.composition.imageCount ?? 0,
+  });
+  const activeReport = generateDeterministicFootprintReport(periodSummary, copyPack, referenceDate);
+
+  const heatmapWeeks = localizeHeatmapWeeks(heatmapModel, locale);
+  const weekdayLabels = localizedWeekdayLabels(locale);
+  const dayDateFormatter = new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const formatCellDate = (dateKey: string) => {
+    const parsed = parseLocalDateKey(dateKey);
+    return parsed ? dayDateFormatter.format(parsed) : dateKey;
+  };
+
+  const openDayRecords = (dateKey: string) => {
+    const dayRange = customUsageRange(dateKey, dateKey);
+    if (!dayRange) return;
     router.push({
       pathname: '/home/ai-usage-records',
-      params: buildAiUsageRecordsRouteParams(next),
+      params: buildAiUsageRecordsRouteParams({
+        range: dayRange,
+        filters: {},
+        scopeLabel: formatCellDate(dateKey),
+      }),
     });
   };
-  const span =
-    range.period === 'today' ? 1 : range.period === '7d' ? 7 : range.period === '30d' ? 30 : 0;
-  const shiftRange = (direction: number) =>
-    setRange({
-      ...range,
-      from: addCalendarDays(new Date(range.from), span * direction).getTime(),
-      to: addCalendarDays(new Date(range.to + 1), span * direction).getTime() - 1,
-    });
-  const rangeStart = range.period === 'all' ? (data?.firstRecordAt ?? range.to) : range.from;
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
-    month: '2-digit',
-    day: '2-digit',
-    ...(new Date(rangeStart).getFullYear() !== new Date(range.to).getFullYear() ||
-    new Date(range.to).getFullYear() !== new Date(todayEnd).getFullYear()
-      ? { year: '2-digit' as const }
-      : {}),
-  });
+
+  const topPartnerTitle =
+    periodSummary.favoriteAgent?.name ??
+    periodSummary.favoriteModel?.name ??
+    t('aiUsage.footprint.favoritePartnerEmpty');
+  const topPartnerDetail = periodSummary.favoriteAgent
+    ? periodSummary.favoriteModel
+      ? t('aiUsage.footprint.favoritePartnerShare', {
+          share: periodSummary.favoriteAgent.sharePercent,
+          model: periodSummary.favoriteModel.name,
+        })
+      : t('aiUsage.footprint.favoritePartnerShareOnly', {
+          share: periodSummary.favoriteAgent.sharePercent,
+        })
+    : periodSummary.favoriteModel
+      ? t('aiUsage.footprint.favoritePartnerShareOnly', {
+          share: periodSummary.favoriteModel.sharePercent,
+        })
+      : t('aiUsage.footprint.quietPeriodSubtitle');
+
+  const rhythmDetail = periodSummary.rhythm.peakWindowLabel
+    ? t('aiUsage.footprint.peakRhythmDetail', { window: periodSummary.rhythm.peakWindowLabel })
+    : t('aiUsage.footprint.peakRhythmEmptyDetail');
+
+  const creationParts = [
+    periodSummary.creations.images > 0
+      ? `${t('aiUsage.footprint.imagesLabel')} ${formatUsageNumber(periodSummary.creations.images, locale)}`
+      : null,
+    periodSummary.creations.documents > 0
+      ? `${t('aiUsage.footprint.documentsLabel')} ${formatUsageNumber(periodSummary.creations.documents, locale)}`
+      : null,
+    periodSummary.creations.miniApps > 0
+      ? `${t('aiUsage.footprint.miniAppsLabel')} ${formatUsageNumber(periodSummary.creations.miniApps, locale)}`
+      : null,
+    periodSummary.creations.codeTurns > 0
+      ? `${t('aiUsage.footprint.codeTurnsLabel')} ${formatUsageNumber(periodSummary.creations.codeTurns, locale)}`
+      : null,
+  ].filter(Boolean);
+  const creationsDetail =
+    creationParts.length > 0
+      ? creationParts.join(' · ')
+      : t('aiUsage.footprint.creationsEmptyDetail');
+
+  const periodTokens = periodModelQuery.data?.composition.totalTokens ?? null;
+  const rawBillingDetail =
+    periodTokens !== null && periodTokens > 0
+      ? `${formatCompactNumber(periodTokens)} ${t('aiUsage.tokens')}`
+      : undefined;
+
   return (
     <>
       <Analytics.Page topInset={contentTopInset} testID="ai-usage-content">
-        <Analytics.Controls>
-          <Tabs
-            accessibilityLabel={t('aiUsage.title')}
-            variant="underline"
-            layout="hug"
-            testID="ai-usage-views"
-            value={tab}
-            onValueChange={setTab}
-            items={[
-              {
-                value: 'overview',
-                label: t('aiUsage.overview'),
-                testID: 'ai-usage-tab-overview',
-              },
-              {
-                value: 'composition',
-                label: t('aiUsage.composition'),
-                testID: 'ai-usage-tab-composition',
-              },
-              {
-                value: 'performance',
-                label: t('aiUsage.performance'),
-                testID: 'ai-usage-tab-performance',
-              },
-            ]}
-          />
-          <Analytics.Period
-            accessibilityLabel={`${t('aiUsage.timeRange')}, ${t(PERIOD_LABELS[range.period])}, ${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
-            label={t(PERIOD_LABELS[range.period])}
-            range={`${dateFormatter.format(rangeStart)} – ${dateFormatter.format(range.to)}`}
-            onPress={() => setDateOpen(true)}
-            testID="ai-usage-periods"
-            shift={
-              span > 0
-                ? {
-                    previous: {
-                      label: t('aiUsage.previousPeriod'),
-                      disabled: addCalendarDays(new Date(range.from), -span).getTime() < 0,
-                      onPress: () => shiftRange(-1),
-                    },
-                    next: {
-                      label: t('aiUsage.nextPeriod'),
-                      disabled: range.to >= todayEnd,
-                      onPress: () => shiftRange(1),
-                    },
-                  }
-                : undefined
-            }
-          />
-          <AiUsageFilters range={range} scopes={scopes} onChange={setScopes} />
-        </Analytics.Controls>
-        <Analytics.Content refreshing={query.isRefreshing} onRefresh={refresh}>
-          {query.isError ? (
+        <Analytics.Content refreshing={isRefreshing} onRefresh={refresh}>
+          {hasError ? (
             <ContentState.Error
               title={t('aiUsage.loadError')}
               primaryAction={{ children: t('aiUsage.retry'), onPress: refresh }}
             />
           ) : null}
-          {query.isLoading ? (
+
+          {isLoading ? (
             <ContentState.Loading title={t('aiUsage.loading')} />
-          ) : !data ? null : (
+          ) : (
             <>
-              {tab === 'performance' ? (
-                data.performance ? (
-                  <AiUsagePerformance
-                    performance={data.performance}
-                    models={data.performanceByModel ?? []}
-                    locale={locale}
-                    onSelect={(model) =>
-                      openRecords({
-                        range,
-                        filters: {
-                          ...filters,
-                          providerId: model.providerId,
-                          modelId: model.modelId,
-                        },
-                        scopeLabel: model.modelId ?? t('aiUsage.unknownModel'),
+              <Analytics.FootprintHero
+                eyebrow={t('aiUsage.footprint.heroEyebrow')}
+                headlineUnit={t('aiUsage.footprint.daysTogetherUnit')}
+                headlineValue={formatUsageNumber(heatmapModel.daysTogether, locale)}
+                streakBadge={
+                  heatmapModel.currentStreak > 0
+                    ? t('aiUsage.footprint.streakBadge', {
+                        value: formatUsageNumber(heatmapModel.currentStreak, locale),
                       })
-                    }
-                  />
-                ) : null
-              ) : (
-                <>
-                  {tab === 'overview' ? (
-                    <AiUsageTrend
-                      key={JSON.stringify([range, filters, metric])}
-                      data={data}
-                      range={range}
-                      onMetricChange={setMetric}
-                      metric={metric}
-                      locale={locale}
-                      onOpenRecords={(point) =>
-                        openRecords({
-                          range: point
-                            ? { from: point.from, to: point.to, period: 'custom' }
-                            : range,
-                          filters,
-                        })
-                      }
-                    />
-                  ) : (
-                    <>
-                      <AiUsageComposition data={data} locale={locale} />
-                      <AiUsageBreakdown
-                        data={data}
-                        groupBy={groupBy}
-                        metric={rankingMetric}
-                        range={range}
-                        filters={filters}
-                        locale={locale}
-                        onGroupChange={setGroupBy}
-                        onMetricChange={setRankingMetric}
-                        onSelect={(bucket) =>
-                          openRecords({
-                            range,
-                            filters: { ...filters, ...usageGroupFilters(bucket) },
-                            costCurrency:
-                              rankingMetric === 'cost'
-                                ? (bucket.costCurrency ?? undefined)
-                                : undefined,
-                            scopeLabel: usageGroupLabel(bucket, t),
-                          })
+                    : undefined
+                }
+                subtitle={
+                  heatmapModel.totalCollaborations > 0
+                    ? t('aiUsage.footprint.heroSubtitle', {
+                        collaborations: formatUsageNumber(heatmapModel.totalCollaborations, locale),
+                        activeDays: formatUsageNumber(heatmapModel.activeDays, locale),
+                      })
+                    : t('aiUsage.footprint.heroSubtitleEmpty')
+                }
+                testID="footprint-hero"
+              >
+                <ActivityHeatmap
+                  accessibilityLabel={t('aiUsage.footprint.heatmapAccessibility')}
+                  formatCellAccessibilityLabel={(cell) =>
+                    t('aiUsage.footprint.heatmapCellAccessibility', {
+                      date: formatCellDate(cell.date),
+                      count: formatUsageNumber(cell.count, locale),
+                    })
+                  }
+                  legendLabels={{
+                    less: t('aiUsage.footprint.heatmapLess'),
+                    more: t('aiUsage.footprint.heatmapMore'),
+                    hint: t('aiUsage.footprint.heatmapHint'),
+                    clear: t('aiUsage.footprint.heatmapClear'),
+                  }}
+                  onSelectDate={setSelectedCell}
+                  selectedDate={selectedCell?.date}
+                  selection={
+                    selectedCell
+                      ? {
+                          date: selectedCell.date,
+                          dateLabel: formatCellDate(selectedCell.date),
+                          countLabel: t('aiUsage.footprint.tooltipCount', {
+                            value: formatUsageNumber(selectedCell.count, locale),
+                          }),
+                          actionLabel:
+                            selectedCell.count > 0 ? t('aiUsage.viewDetails') : undefined,
+                          onAction:
+                            selectedCell.count > 0
+                              ? () => openDayRecords(selectedCell.date)
+                              : undefined,
                         }
-                      />
-                      {data.composition.imageCount !== null ? (
-                        <Analytics.FooterValue
-                          label={t('aiUsage.images')}
-                          value={data.composition.imageCount.toLocaleString(locale)}
-                        />
-                      ) : null}
-                    </>
-                  )}
-                </>
-              )}
+                      : undefined
+                  }
+                  testID="footprint-heatmap"
+                  weekdayLabels={weekdayLabels}
+                  weeks={heatmapWeeks}
+                />
+              </Analytics.FootprintHero>
+
+              <Analytics.FootprintSummaryGrid
+                items={[
+                  {
+                    id: 'favorite-partner',
+                    label: t('aiUsage.footprint.favoritePartnerCardTitle'),
+                    value: topPartnerTitle,
+                    detail: topPartnerDetail,
+                    testID: 'footprint-card-partner',
+                  },
+                  {
+                    id: 'peak-rhythm',
+                    label: t('aiUsage.footprint.peakRhythmCardTitle'),
+                    value: copyPack.personaTitles[periodSummary.rhythm.persona],
+                    detail: rhythmDetail,
+                    badge: periodSummary.rhythm.peakWindowLabel ?? undefined,
+                    testID: 'footprint-card-rhythm',
+                  },
+                  {
+                    id: 'creations',
+                    label: t('aiUsage.footprint.creationsLabel'),
+                    value: formatUsageNumber(periodSummary.creations.totalCreations, locale),
+                    detail: creationsDetail,
+                    testID: 'footprint-card-creations',
+                  },
+                ]}
+                testID="footprint-summary-cards"
+              />
+
+              <Analytics.FootprintReportStudio
+                action={
+                  <Button
+                    haptic="light"
+                    icon={<SparklesIcon />}
+                    onPress={() => setReportSheetOpen(true)}
+                    size="lg"
+                    testID="footprint-generate-report-button"
+                  >
+                    {t('aiUsage.footprint.generateReport')}
+                  </Button>
+                }
+                description={t('aiUsage.footprint.reportStudioDescription')}
+                eyebrow={t('aiUsage.footprint.reportStudioEyebrow')}
+                periodControl={
+                  <Tabs
+                    accessibilityLabel={t('aiUsage.footprint.periodSelectorLabel')}
+                    items={[
+                      {
+                        value: 'daily',
+                        label: t('aiUsage.footprint.periodDaily'),
+                        testID: 'footprint-period-daily',
+                      },
+                      {
+                        value: 'weekly',
+                        label: t('aiUsage.footprint.periodWeekly'),
+                        testID: 'footprint-period-weekly',
+                      },
+                      {
+                        value: 'monthly',
+                        label: t('aiUsage.footprint.periodMonthly'),
+                        testID: 'footprint-period-monthly',
+                      },
+                      {
+                        value: 'yearly',
+                        label: t('aiUsage.footprint.periodYearly'),
+                        testID: 'footprint-period-yearly',
+                      },
+                    ]}
+                    onValueChange={(next) => setReportPeriod(next)}
+                    testID="footprint-period-tabs"
+                    value={reportPeriod}
+                    variant="segmented"
+                  />
+                }
+                testID="footprint-report-studio"
+                title={t('aiUsage.footprint.reportStudioTitle')}
+              />
+
+              <Analytics.FootprintQuietLink
+                detail={rawBillingDetail}
+                label={t('aiUsage.footprint.rawBillingLink')}
+                onPress={() => router.push('/home/ai-usage-details')}
+                testID="ai-usage-raw-billing-link"
+              />
             </>
           )}
         </Analytics.Content>
       </Analytics.Page>
-      <RouteHeader title={t('aiUsage.title')} />
-      {dateOpen ? (
-        <AiUsageDateRange
-          range={range}
-          onClose={() => setDateOpen(false)}
-          onApply={(next) => {
-            setRange(next);
-            setDateOpen(false);
-          }}
+      <RouteHeader title={t('aiUsage.footprint.title')} />
+      {reportSheetOpen ? (
+        <FootprintReportSheet
+          onClose={() => setReportSheetOpen(false)}
+          report={activeReport}
+          summary={periodSummary}
         />
       ) : null}
     </>
-  );
-}
-
-function AiUsageDateRange({
-  range,
-  onApply,
-  onClose,
-}: {
-  range: UsageRange;
-  onApply: (range: UsageRange) => void;
-  onClose: () => void;
-}) {
-  const { i18n, t } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
-  const [draft, setDraft] = useState<DateRangeValue>(() => ({
-    startDate: new Date(range.from === 0 ? range.to : range.from),
-    endDate: new Date(range.to),
-  }));
-  const nextRange =
-    draft.startDate && draft.endDate
-      ? customUsageRange(toLocalDateKey(draft.startDate), toLocalDateKey(draft.endDate))
-      : null;
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-  return (
-    <BottomSheet
-      open
-      onClose={onClose}
-      size="large"
-      title={t('aiUsage.timeRange')}
-      headerAction={
-        <ActionMenu
-          items={(['today', '7d', '30d', 'all'] as const).map((period) => ({
-            id: period,
-            label: t(PERIOD_LABELS[period]),
-            onPress: () => onApply(usageRange(period)),
-          }))}
-        >
-          <Button size="sm" variant="ghost">
-            <Button.Label>{t('aiUsage.quickRanges')}</Button.Label>
-            <Glyph icon={ChevronDownIcon} size="caption" tone="muted" />
-          </Button>
-        </ActionMenu>
-      }
-      footer={
-        <Button
-          disabled={!nextRange}
-          onPress={() => {
-            if (nextRange) onApply(nextRange);
-          }}
-        >
-          {t('common.done')}
-        </Button>
-      }
-    >
-      <Analytics.Calendar>
-        <Typography.Body accessibilityLiveRegion="polite" emphasis="medium">
-          {draft.startDate ? dateFormatter.format(draft.startDate) : t('aiUsage.fromDate')}
-          {' – '}
-          {draft.endDate ? dateFormatter.format(draft.endDate) : t('aiUsage.toDate')}
-        </Typography.Body>
-        <DateRangePicker
-          locale={locale}
-          minimumDate={new Date(0)}
-          value={draft}
-          onValueChange={setDraft}
-          testID="ai-usage-date-range"
-        />
-      </Analytics.Calendar>
-    </BottomSheet>
   );
 }

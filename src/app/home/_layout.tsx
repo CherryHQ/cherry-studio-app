@@ -8,6 +8,10 @@ export default function HomeStackLayout() {
     <Stack screenLayout={ReadingFrame} screenOptions={appearance.home}>
       <Stack.Screen name="ai-usage" options={routeOptions.fullScreenGesture} />
       <Stack.Screen
+        name="ai-usage-details"
+        options={{ ...appearance.form, ...routeOptions.fullScreenGesture }}
+      />
+      <Stack.Screen
         name="ai-usage-records"
         options={{ ...appearance.form, ...routeOptions.fullScreenGesture }}
       />
