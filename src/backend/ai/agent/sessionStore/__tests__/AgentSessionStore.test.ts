@@ -3899,6 +3899,12 @@ describe('SqliteAgentSessionStore message tree', () => {
     harness.raw
       .prepare('UPDATE agent_session_message SET context_checkpoint = ? WHERE id = ?')
       .run(checkpointBefore, second.assistantMessage.id);
+    harness.raw.prepare('UPDATE agent_session_message SET data = ? WHERE id = ?').run(
+      JSON.stringify({
+        translations: { 'zh-CN': { text: '旧翻译', updatedAt: 1_700_000_000_000 } },
+      }),
+      first.userMessage.id,
+    );
 
     const firstEdit = await store.saveUserMessageEdit({
       sessionId,
@@ -3912,6 +3918,7 @@ describe('SqliteAgentSessionStore message tree', () => {
     });
     expect(firstEdit.status).toBe('edited');
     if (firstEdit.status !== 'edited') throw new Error('Expected edited result');
+    expect(firstEdit.message.translations).toBeUndefined();
     expect(firstEdit.message).toMatchObject({
       id: first.userMessage.id,
       parentId: first.userMessage.parentId,

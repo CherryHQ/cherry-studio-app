@@ -11,13 +11,14 @@ both edited user turns and regenerated assistant turns.
 ### Goals
 
 - **Dual-Mode User Message Edit**: tapping the existing Edit icon in `UserMessageToolbar` enters
-  composer edit mode and offers two explicit commit actions:
-  1. **Save & Resend** (primary high-contrast monochrome button, `Button variant="default"` ->
-     `bg-foreground text-background`): creates a sibling user message under the same `parentId` and
-     triggers a fresh AI reply without forcing a sidebar branch fork.
-  2. **Save Only** (secondary quiet capsule, `Button variant="secondary"` -> `bg-secondary`
-     `text-foreground`): edits the settled user message's text in place without re-running or
-     deleting subsequent replies, recording the prior text revision so a subtle `Edited` cue
+  composer edit mode with a single-layer edit header and two explicit commit paths:
+  1. **Save & Resend** (Composer's primary circular send button, labeled
+     `chat.input.editing.saveAndResend`): creates a sibling user message under the same `parentId`
+     and triggers a fresh AI reply without forcing a sidebar branch fork.
+  2. **Save Only** (compact inline monochrome capsule, `Button variant="secondary" shape="pill"`
+     `size="xs"`, nestled directly inside the single-row floating `Composer.EditingBanner` pill
+     beside the `×` cancel icon): edits the settled user message's text in place without re-running
+     or deleting subsequent replies, recording the prior text revision so a subtle `Edited` cue
      (`text-xs text-muted-foreground`) appears beneath the bubble and expands on tap to inspect
      previous edits.
 - **In-Place `< 1/N >` Version Switcher**: when a user turn has multiple edited-and-resent sibling
@@ -108,7 +109,8 @@ export type MessageEditHistory = MessageEditRevision[];
    - Verifies non-deleted Session, `session.runtimeRevision === input.expectedRevision`, no
      unsettled rows in the Session, `source.role === 'user'`, and settled status.
    - Verifies optimistic concurrency (`expectedText` matches current text when supplied).
-   - Appends `{ text: previousText, editedAt }` to `source.data.editHistory`.
+   - Appends `{ text: previousText, editedAt }` to `source.data.editHistory` and clears any stale
+     `source.data.translations`.
    - Clears `contextCheckpoint` from the edited message forward (`clearCheckpointsFrom`) and
      increments `agent_session.runtimeRevision` so future model turns rebuild against the updated
      user text instead of stale compacted summaries.
@@ -127,21 +129,23 @@ export type MessageEditHistory = MessageEditRevision[];
   session (`ChatEditingProvider.beginEdit`), highlighting the edited bubble (`border-border-selected`)
   and marking subsequent messages with the quiet continuation rail (`border-border-subtle`), while
   stashing the interrupted composer draft and attachments.
-- **Mode selection inside `Composer.EditingBanner`**:
-  - Header pill (`Surface shape="pill"`, `testID="chat-input-editing-banner"`): shows edit title,
-    optional retained-attachment count, and Cancel (`X`) button.
-  - Action capsules (shown beneath the header pill via `Composer.EditingBanner`'s `actions` slot so
-    long localized labels in all 13 languages never crowd or truncate the title):
-    - **Save only** (`Button variant="secondary" shape="pill" size="xs" haptic="light"`,
-      `testID="chat-input-editing-save-only"`): quiet monochrome capsule; shown only when
-      `editing.canSaveOnly` is true and `saveMessageEdit` is available.
-    - **Save & resend** (`Button variant="default" shape="pill" size="xs" haptic="light"`,
-      `testID="chat-input-editing-save-resend"`): primary `bg-foreground text-background` capsule;
-      shown when `editing.canSaveAndResend !== false`.
-  - Both buttons stay disabled when the draft is blank, unchanged from `editing.initialText.trim()`,
-    while saving in place, or while the Session is busy.
-  - Pressing `Composer.Send` (or keyboard Enter with `enter_to_send`) continues to invoke
-    **Save & Resend**, preserving muscle memory and existing composer behavior.
+- **Single-layer mode selection**:
+  - `Composer.EditingBanner` remains ONE sleek single-row floating pill (`Surface shape="pill"`,
+    `testID="chat-input-editing-banner"`): `[PencilIcon] Editing` (plus optional `· N attachments`)
+    on the left, and the compact inline **Save only** capsule
+    (`Button variant="secondary" shape="pill" size="xs" haptic="light"`,
+    `testID="chat-input-editing-save-only"`, via `Composer.EditingBanner`'s `action` slot) right
+    beside the `×` Cancel icon on the right — zero stacked second action row above the composer.
+    Shown only when `editing.canSaveOnly` is true and `saveMessageEdit` is available.
+  - **Save & resend** is owned directly by the Composer's own primary circular send button
+    (`Composer.Send`, given `labels.send = t('chat.input.editing.saveAndResend')` and
+    `labels.sendFailed = t('chat.messageActions.editQuestionFailed')` via `ChatInputComposer`), and
+    keyboard Return when `enter_to_send` is enabled.
+  - When `editing.canSaveAndResend === false` (or when no sendable model is configured / approval
+    is pending), the primary circular send button stays disabled while the inline **Save only**
+    capsule remains usable; when the draft is blank, unchanged from `editing.initialText.trim()`,
+    while Save Only is in flight (`loading`), or while the Session is busy, both paths stay
+    disabled.
 - **Draft recovery**: `useChatEditDraft.submitEdit` supports `clearBuffer: true` for direct banner
   actions—clearing the edit buffer before awaiting persistence, restoring the stashed draft +
   attachments on commit without concatenating the edited prompt, and restoring the user's unsaved
@@ -200,7 +204,7 @@ export type MessageEditHistory = MessageEditRevision[];
 - `docs/references/ui-capabilities.md` — register `VersionStepper` and `EditedHistoryDisclosure`
 - `packages/ui/src/components/version-stepper/` — `VersionStepper` primitive + Jest tests
 - `packages/ui/src/components/edited-history-disclosure/` — `EditedHistoryDisclosure` primitive + Jest tests
-- `packages/ui/src/components/composer/components/composer-accessories.tsx` — `actions` slot on `ComposerEditingBanner`
+- `packages/ui/src/components/composer/components/composer-accessories.tsx` — single-row inline `action` slot on `ComposerEditingBanner`
 - `packages/ui/src/components/index.ts` — public named exports
 - `src/shared/data/types/messageEditHistory.ts` — Zod schema + bounded append + tolerant reader
 - `src/shared/utils/userMessageEdit.ts` — canonical text extraction + reference-preserving part remapping + Jest tests

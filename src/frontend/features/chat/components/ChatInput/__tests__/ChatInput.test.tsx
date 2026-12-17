@@ -898,7 +898,7 @@ test('busy question edit cannot be sent even when its text changed', async () =>
   expect(composer.props.canSend).toBe(false);
 });
 
-test('dual-mode question editing offers Save only (secondary) and Save & resend (default) pills', async () => {
+test('dual-mode question editing keeps Save only inside the single-row pill and routes primary send to Save & resend', async () => {
   mockEditing = {
     messageId: 'question',
     initialText: 'Original question',
@@ -908,19 +908,27 @@ test('dual-mode question editing offers Save only (secondary) and Save & resend 
   mockDraft = 'Changed question';
   await mount();
 
-  const saveOnly = renderer.root.findByProps({ testID: 'chat-input-editing-save-only' });
-  const saveAndResend = renderer.root.findByProps({ testID: 'chat-input-editing-save-resend' });
+  const banner = renderer.root.findByProps({ testID: 'chat-input-editing-banner' });
+  expect(banner.type).toBe('Surface');
+  expect(banner.props.shape).toBe('pill');
+  const saveOnly = banner.findByProps({ testID: 'chat-input-editing-save-only' });
+  expect(banner.findByProps({ testID: 'chat-input-editing-cancel' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'chat-input-editing-save-resend' })).toHaveLength(
+    0,
+  );
   expect(saveOnly.props).toMatchObject({
     disabled: false,
     shape: 'pill',
+    size: 'xs',
     variant: 'secondary',
     children: 'chat.input.editing.saveOnly',
   });
-  expect(saveAndResend.props).toMatchObject({
-    disabled: false,
-    shape: 'pill',
-    variant: 'default',
-    children: 'chat.input.editing.saveAndResend',
+
+  const composer = renderer.root.findByType('TextComposer' as never);
+  expect(composer.props.canSend).toBe(true);
+  expect(composer.props.labels).toMatchObject({
+    send: 'chat.input.editing.saveAndResend',
+    sendFailed: 'chat.messageActions.editQuestionFailed',
   });
 
   await act(async () => {
@@ -937,8 +945,7 @@ test('dual-mode question editing offers Save only (secondary) and Save & resend 
   expect(mockSend).not.toHaveBeenCalled();
 
   await act(async () => {
-    saveAndResend.props.onPress();
-    await Promise.resolve();
+    await composer.props.onSend({ text: 'Changed question', attachments: [] });
   });
   expect(mockEditMessage).toHaveBeenCalledWith(
     expect.objectContaining({ messageId: 'question', sessionId: 's', text: 'Changed question' }),
@@ -946,7 +953,36 @@ test('dual-mode question editing offers Save only (secondary) and Save & resend 
   expect(mockSaveMessageEdit).toHaveBeenCalledTimes(1);
 });
 
-test('omits Save only when the message target does not support in-place edits and disables actions while unchanged', async () => {
+test('disables primary resend when canSaveAndResend is false while keeping inline Save only usable', async () => {
+  mockEditing = {
+    messageId: 'question',
+    initialText: 'Original question',
+    attachmentCount: 0,
+    canSaveOnly: true,
+    canSaveAndResend: false,
+  };
+  mockDraft = 'Changed question';
+  await mount();
+
+  const composer = renderer.root.findByType('TextComposer' as never);
+  expect(composer.props.canSend).toBe(false);
+  const saveOnly = renderer.root.findByProps({ testID: 'chat-input-editing-save-only' });
+  expect(saveOnly.props.disabled).toBe(false);
+
+  await act(async () => {
+    saveOnly.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockSaveMessageEdit).toHaveBeenCalledWith({
+    sessionId: 's',
+    messageId: 'question',
+    text: 'Changed question',
+    expectedText: 'Original question',
+  });
+  expect(mockEditMessage).not.toHaveBeenCalled();
+});
+
+test('omits Save only when the message target does not support in-place edits and disables resend while unchanged', async () => {
   mockEditing = {
     messageId: 'question',
     initialText: 'Original question',
@@ -957,9 +993,7 @@ test('omits Save only when the message target does not support in-place edits an
   await mount();
 
   expect(renderer.root.findAllByProps({ testID: 'chat-input-editing-save-only' })).toHaveLength(0);
-  expect(
-    renderer.root.findByProps({ testID: 'chat-input-editing-save-resend' }).props.disabled,
-  ).toBe(true);
+  expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(false);
 });
 
 test.each(['text', 'image'] as const)(

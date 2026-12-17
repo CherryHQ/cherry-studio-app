@@ -32,51 +32,32 @@ export function extractUserMessageEditableText(parts: readonly AgentMessagePart[
 }
 
 function remapInlineReferences(parts: readonly AgentMessagePart[], text: string) {
-  const texts = parts.flatMap((part) => (part.type === 'text' ? [part] : []));
-  const pluginEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.pluginReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'plugin', reference }),
-    ),
-  );
-  const skillEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.skillReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'skill', reference }),
-    ),
-  );
-  const selectionEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.selectionReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'selection', reference }),
-    ),
-  );
-  const sshEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.sshReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'ssh', reference }),
-    ),
-  );
-  // A quote's inline label is a truncated excerpt; the stored quote carries
-  // the full selected text, so surviving labels must remap the whole quote.
-  const quoteEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.quotes ?? []).flatMap((quote): InlineReferenceEntry[] =>
-      quote.reference
-        ? [{ kind: 'quote', quote, reference: quote.reference, author: part.quoteAuthor }]
-        : [],
-    ),
-  );
-  // Quotes without an inline reference lead the request as a whole; the edit
-  // buffer never shows them as mentions, so they carry over unchanged.
-  const floatingQuotes = texts.flatMap((part) =>
-    (part.quotes ?? [])
-      .filter((quote) => !quote.reference)
-      .map((quote) => ({ quote, author: part.quoteAuthor })),
-  );
-  const ordered = [
-    ...pluginEntries,
-    ...skillEntries,
-    ...selectionEntries,
-    ...sshEntries,
-    ...quoteEntries,
-  ].sort((left, right) => left.reference.offset - right.reference.offset);
-  const kept: InlineReferenceEntry[] = [];
+  const texts = parts.filter((part) => part.type === 'text');
+  const ordered: InlineReferenceEntry[] = [];
+  const floatingQuotes: { quote: MessageQuote; author?: QuoteAuthor }[] = [];
+
+  for (const part of texts) {
+    for (const reference of part.pluginReferences ?? [])
+      ordered.push({ kind: 'plugin', reference });
+    for (const reference of part.skillReferences ?? []) ordered.push({ kind: 'skill', reference });
+    for (const reference of part.selectionReferences ?? [])
+      ordered.push({ kind: 'selection', reference });
+    for (const reference of part.sshReferences ?? []) ordered.push({ kind: 'ssh', reference });
+    for (const quote of part.quotes ?? []) {
+      // A quote's inline label is a truncated excerpt; floating quotes have no inline mention.
+      if (quote.reference)
+        ordered.push({
+          kind: 'quote',
+          quote,
+          reference: quote.reference,
+          author: part.quoteAuthor,
+        });
+      else floatingQuotes.push({ quote, author: part.quoteAuthor });
+    }
+  }
+
+  ordered.sort((left, right) => left.reference.offset - right.reference.offset);
+  const kept: (InlineReferenceEntry & { nextOffset: number })[] = [];
   const ranges: { start: number; end: number }[] = [];
   for (const entry of ordered) {
     const label = entry.reference.label;
@@ -90,48 +71,42 @@ function remapInlineReferences(parts: readonly AgentMessagePart[], text: string)
     }
     if (offset < 0) continue;
     ranges.push({ start: offset, end: offset + label.length });
+    kept.push({ ...entry, nextOffset: offset });
+  }
+  kept.sort((left, right) => left.nextOffset - right.nextOffset);
+
+  const pluginReferences: PluginTextReference[] = [];
+  const skillReferences: SkillTextReference[] = [];
+  const selectionReferences: SelectionTextReference[] = [];
+  const sshReferences: SshTextReference[] = [];
+  const quotes: MessageQuote[] = [];
+  let quoteAuthor: QuoteAuthor | undefined;
+
+  for (const entry of kept) {
+    const offset = entry.nextOffset;
     switch (entry.kind) {
       case 'plugin':
-        kept.push({ kind: 'plugin', reference: { ...entry.reference, offset } });
+        pluginReferences.push({ ...entry.reference, offset });
         break;
       case 'skill':
-        kept.push({ kind: 'skill', reference: { ...entry.reference, offset } });
+        skillReferences.push({ ...entry.reference, offset });
         break;
       case 'selection':
-        kept.push({ kind: 'selection', reference: { ...entry.reference, offset } });
+        selectionReferences.push({ ...entry.reference, offset });
         break;
       case 'ssh':
-        kept.push({ kind: 'ssh', reference: { ...entry.reference, offset } });
+        sshReferences.push({ ...entry.reference, offset });
         break;
       case 'quote':
-        kept.push({
-          kind: 'quote',
-          quote: entry.quote,
-          reference: { ...entry.reference, offset },
-          author: entry.author,
-        });
+        quotes.push({ ...entry.quote, reference: { ...entry.reference, offset } });
+        quoteAuthor ??= entry.author;
         break;
     }
   }
-  kept.sort((left, right) => left.reference.offset - right.reference.offset);
-  const pluginReferences = kept.flatMap((entry) =>
-    entry.kind === 'plugin' ? [entry.reference] : [],
-  );
-  const skillReferences = kept.flatMap((entry) =>
-    entry.kind === 'skill' ? [entry.reference] : [],
-  );
-  const selectionReferences = kept.flatMap((entry) =>
-    entry.kind === 'selection' ? [entry.reference] : [],
-  );
-  const sshReferences = kept.flatMap((entry) => (entry.kind === 'ssh' ? [entry.reference] : []));
-  const quotes = [
-    ...kept.flatMap((entry) =>
-      entry.kind === 'quote' ? [{ ...entry.quote, reference: entry.reference }] : [],
-    ),
-    ...floatingQuotes.map((entry) => entry.quote),
-  ];
-  const quoteAuthor =
-    kept.find((entry) => entry.kind === 'quote')?.author ?? floatingQuotes[0]?.author;
+  for (const entry of floatingQuotes) {
+    quotes.push(entry.quote);
+    quoteAuthor ??= entry.author;
+  }
 
   return {
     texts,

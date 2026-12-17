@@ -148,10 +148,7 @@ export const ChatInput = memo(function ChatInput({
   }, [agentId, setDraft]);
   const { cancel, canSend, editMessage, isApprovalPending, isBusy, saveMessageEdit, sendMessage } =
     controls;
-  const [pendingEditAction, setPendingEditAction] = useState<'saveOnly' | 'saveAndResend' | null>(
-    null,
-  );
-  const isSubmittingEdit = pendingEditAction !== null;
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const edit = useChatEditDraft();
   const { cancelEdit, editing, submitEdit } = edit;
   const editingInitialTrimmed = editing?.initialText.trim();
@@ -295,7 +292,8 @@ export const ChatInput = memo(function ChatInput({
     async (input: PaintingInputSubmission) => {
       // An edit submitted from the painting presentation still branches from
       // the edited question; the current model and image settings go with it.
-      if (editing)
+      if (editing) {
+        if (editing.canSaveAndResend === false) return;
         return submitEdit(input.prompt, isBusy, (messageId) =>
           editMessage(
             buildEditUserMessageInput({
@@ -312,6 +310,7 @@ export const ChatInput = memo(function ChatInput({
             }),
           ),
         );
+      }
       const attempt = imageAttempt.current;
       try {
         const result = await submitMessage({
@@ -346,37 +345,13 @@ export const ChatInput = memo(function ChatInput({
   const cancelGeneration = useCallback(() => {
     void cancel();
   }, [cancel]);
-  const canResendEdit =
-    Boolean(editing && editing.canSaveAndResend !== false && sessionId) &&
-    canSendEdit &&
-    !isApprovalPending &&
-    Boolean(
-      selectedModelItem &&
-      (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model)),
-    ) &&
-    canSend !== false;
-  const reportEditFailure = useCallback(
-    (error: unknown) => {
-      if (
-        (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') ||
-        (error instanceof Error && error.name === 'AbortError')
-      ) {
-        return;
-      }
-      toast.show({
-        label: t(getSendErrorLabelKey(error) ?? 'chat.messageActions.editQuestionFailed'),
-        variant: 'danger',
-      });
-    },
-    [t, toast],
-  );
   const handleSaveOnly = useCallback(async () => {
-    if (!editing?.canSaveOnly || !saveMessageEdit || !sessionId || isSubmittingEdit) return;
-    const { draft } = getComposerState();
+    if (!editing?.canSaveOnly || !saveMessageEdit || !sessionId || isSavingEdit) return;
+    const { draft, isSubmitting } = getComposerState();
     const trimmed = draft.trim();
-    if (isBusy || !trimmed || trimmed === editing.initialText.trim()) return;
+    if (isBusy || isSubmitting || !trimmed || trimmed === editing.initialText.trim()) return;
     Keyboard.dismiss();
-    setPendingEditAction('saveOnly');
+    setIsSavingEdit(true);
     try {
       await submitEdit(
         draft,
@@ -391,68 +366,29 @@ export const ChatInput = memo(function ChatInput({
         { clearBuffer: true },
       );
     } catch (error) {
-      reportEditFailure(error);
+      if (
+        (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        return;
+      }
+      toast.show({
+        label: t(getSendErrorLabelKey(error) ?? 'chat.messageActions.editQuestionFailed'),
+        variant: 'danger',
+      });
     } finally {
-      setPendingEditAction(null);
+      setIsSavingEdit(false);
     }
   }, [
     editing,
     getComposerState,
     isBusy,
-    isSubmittingEdit,
-    reportEditFailure,
+    isSavingEdit,
     saveMessageEdit,
     sessionId,
     submitEdit,
-  ]);
-  const handleSaveAndResend = useCallback(async () => {
-    if (!editing || editing.canSaveAndResend === false || !sessionId || isSubmittingEdit) return;
-    const { attachments, draft } = getComposerState();
-    const trimmed = draft.trim();
-    if (isBusy || !trimmed || trimmed === editing.initialText.trim()) return;
-    Keyboard.dismiss();
-    setPendingEditAction('saveAndResend');
-    try {
-      await submitEdit(
-        draft,
-        isBusy,
-        (messageId) =>
-          editMessage(
-            buildEditUserMessageInput({
-              sessionId,
-              messageId,
-              text: draft,
-              attachmentCount: attachments.length,
-              mode,
-              replyModels,
-              modelOverrideId,
-              selectedModelId,
-              reasoningEfforts,
-              reasoningSelection,
-            }),
-          ),
-        { clearBuffer: true },
-      );
-    } catch (error) {
-      reportEditFailure(error);
-    } finally {
-      setPendingEditAction(null);
-    }
-  }, [
-    editMessage,
-    editing,
-    getComposerState,
-    isBusy,
-    isSubmittingEdit,
-    mode,
-    modelOverrideId,
-    reasoningEfforts,
-    reasoningSelection,
-    replyModels,
-    reportEditFailure,
-    selectedModelId,
-    sessionId,
-    submitEdit,
+    t,
+    toast,
   ]);
   const textControls = useMemo(
     () => ({ ...controls, sendMessage: submitMessage }),
@@ -465,52 +401,31 @@ export const ChatInput = memo(function ChatInput({
     isImageGenerationModel(selectedModelItem.model) &&
     !skillAction,
   );
-  const showSaveOnlyAction = Boolean(editing?.canSaveOnly && saveMessageEdit);
-  const showSaveAndResendAction = Boolean(
-    !isPaintingMode && editing && editing.canSaveAndResend !== false,
-  );
+  const canResendEdit = editing?.canSaveAndResend !== false;
 
   return (
     <PaintingInputProvider result={latestImageResult}>
       <ContentStack gap="compact" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
-        {/* The edit banner owns the session above the text/image switch, so
-            it stays visible and cancellable in either presentation. */}
+        {/* Single-row floating edit pill: Save only stays inline beside Cancel, while
+            the Composer's own primary send button commits Save & resend. */}
         {editing ? (
           <BackgroundPressExclusion>
             <Composer.EditingBanner
-              actions={
-                showSaveOnlyAction || showSaveAndResendAction ? (
-                  <>
-                    {showSaveOnlyAction ? (
-                      <Button
-                        disabled={!canSendEdit || isSubmittingEdit || !sessionId}
-                        haptic="light"
-                        loading={pendingEditAction === 'saveOnly'}
-                        onPress={() => void handleSaveOnly()}
-                        shape="pill"
-                        size="xs"
-                        testID="chat-input-editing-save-only"
-                        variant="secondary"
-                      >
-                        {t('chat.input.editing.saveOnly')}
-                      </Button>
-                    ) : null}
-                    {showSaveAndResendAction ? (
-                      <Button
-                        disabled={!canResendEdit || isSubmittingEdit}
-                        haptic="light"
-                        loading={pendingEditAction === 'saveAndResend'}
-                        onPress={() => void handleSaveAndResend()}
-                        shape="pill"
-                        size="xs"
-                        testID="chat-input-editing-save-resend"
-                        variant="default"
-                      >
-                        {t('chat.input.editing.saveAndResend')}
-                      </Button>
-                    ) : null}
-                  </>
+              action={
+                editing.canSaveOnly && saveMessageEdit ? (
+                  <Button
+                    disabled={!canSendEdit || isSavingEdit || !sessionId}
+                    haptic="light"
+                    loading={isSavingEdit}
+                    onPress={() => void handleSaveOnly()}
+                    shape="pill"
+                    size="xs"
+                    testID="chat-input-editing-save-only"
+                    variant="secondary"
+                  >
+                    {t('chat.input.editing.saveOnly')}
+                  </Button>
                 ) : undefined
               }
               title={t('chat.input.editing.title')}
@@ -531,8 +446,8 @@ export const ChatInput = memo(function ChatInput({
             onLinkPress={quoteActions?.previewQuote}
             canSend={
               !controls.isApprovalPending &&
-              (!editing || (editing.canSaveAndResend !== false && canSendEdit)) &&
-              !isSubmittingEdit &&
+              (!editing || (canResendEdit && canSendEdit)) &&
+              !isSavingEdit &&
               canSend
             }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
@@ -565,7 +480,7 @@ export const ChatInput = memo(function ChatInput({
             sshDraftId={sshDraftId}
             mode={mode}
             contextUsage={contextUsage}
-            canSendEdit={canSendEdit && editing?.canSaveAndResend !== false && !isSubmittingEdit}
+            canSendEdit={canSendEdit && canResendEdit && !isSavingEdit}
             edit={edit}
             agentId={agentId}
             skillAction={skillAction}
@@ -746,7 +661,8 @@ const TextChatInput = memo(function TextChatInput({
   }, [closeModelPicker, openProviderSetup]);
   const handleSendPress = useCallback(
     async ({ attachments, text }: ComposerSendPayload) => {
-      if (editing)
+      if (editing) {
+        if (editing.canSaveAndResend === false) return;
         return submitEdit(text, isBusy, (messageId) =>
           editMessage(
             buildEditUserMessageInput({
@@ -763,6 +679,7 @@ const TextChatInput = memo(function TextChatInput({
             }),
           ),
         );
+      }
       const attempt = quoteActions?.capture(text);
       try {
         const plugins =
@@ -874,6 +791,17 @@ const TextChatInput = memo(function TextChatInput({
       submitEdit,
     ],
   );
+  const editComposerLabels = useMemo(
+    () =>
+      editing
+        ? {
+            send: t('chat.input.editing.saveAndResend'),
+            sendFailed: t('chat.messageActions.editQuestionFailed'),
+            stop: t('chat.input.action.stopGenerating'),
+          }
+        : undefined,
+    [editing, t],
+  );
   const getSendErrorLabel = useCallback(
     (error: unknown) => {
       if (error instanceof SshError) return sshErrorLabel(error, t);
@@ -905,6 +833,7 @@ const TextChatInput = memo(function TextChatInput({
             }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             getSendErrorLabel={getSendErrorLabel}
+            labels={editComposerLabels}
             onSend={handleSendPress}
             onStop={handleStop}
             streaming={isBusy}

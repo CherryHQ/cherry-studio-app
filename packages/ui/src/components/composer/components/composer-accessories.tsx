@@ -10,7 +10,7 @@ import { Typography } from '../../typography';
 import { Glyph } from '../../typography/glyph';
 
 export function ComposerEditingBanner({
-  actions,
+  action,
   cancelLabel,
   cancelTestID,
   detail,
@@ -18,7 +18,7 @@ export function ComposerEditingBanner({
   testID,
   title,
 }: {
-  actions?: ReactNode;
+  action?: ReactNode;
   cancelLabel: string;
   cancelTestID?: string;
   detail?: string;
@@ -26,7 +26,7 @@ export function ComposerEditingBanner({
   testID?: string;
   title: string;
 }) {
-  const pill = (
+  return (
     <View className="rounded-full shadow-sm">
       <Surface shape="pill" testID={testID}>
         <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
@@ -46,28 +46,20 @@ export function ComposerEditingBanner({
               </>
             ) : null}
           </Inline>
-          <Button
-            accessibilityLabel={cancelLabel}
-            icon={<Glyph icon={XIcon} tone="muted" />}
-            onPress={onCancel}
-            shape="pill"
-            size="xs"
-            testID={cancelTestID}
-            variant="ghost"
-          />
+          <View className="shrink-0 flex-row items-center gap-1">
+            {action}
+            <Button
+              accessibilityLabel={cancelLabel}
+              icon={<Glyph icon={XIcon} tone="muted" />}
+              onPress={onCancel}
+              shape="pill"
+              size="xs"
+              testID={cancelTestID}
+              variant="ghost"
+            />
+          </View>
         </View>
       </Surface>
-    </View>
-  );
-
-  if (!actions) {
-    return pill;
-  }
-
-  return (
-    <View className="gap-2">
-      {pill}
-      <View className="flex-row flex-wrap items-center justify-end gap-2 px-1">{actions}</View>
     </View>
   );
 }

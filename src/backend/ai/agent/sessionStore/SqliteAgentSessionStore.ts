@@ -1099,6 +1099,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         { text: currentText, editedAt },
       );
       const data = { ...source.data, editHistory };
+      delete data.translations;
       const [row] = await tx
         .update(agentSessionMessageTable)
         .set({
