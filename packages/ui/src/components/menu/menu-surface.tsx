@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
 import { cn } from '../../utils';
+import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../utils/press-surface';
 import { SurfaceFrame } from '../surface/surface-frame/surface-frame';
 
@@ -42,38 +43,44 @@ export function MenuSurface({
 
   if (!elevated) {
     return (
-      <View className={cn(pressSurface.menu.outerRadiusClassName, className)} style={style}>
-        <View
-          className={cn(
-            'max-h-full shrink overflow-hidden',
-            pressSurface.menu.outerRadiusClassName,
-          )}
-          style={contentStyle}
-        >
-          {children}
+      <GestureTouchBarrier>
+        <View className={cn(pressSurface.menu.outerRadiusClassName, className)} style={style}>
+          <View
+            className={cn(
+              'max-h-full shrink overflow-hidden',
+              pressSurface.menu.outerRadiusClassName,
+            )}
+            style={contentStyle}
+          >
+            {children}
+          </View>
         </View>
-      </View>
+      </GestureTouchBarrier>
     );
   }
 
   return (
-    <View
-      className={cn(
-        pressSurface.menu.outerRadiusClassName,
-        'shadow-2xl shadow-constant-black/15 dark:shadow-constant-black/60',
-      )}
-      style={style}
-    >
-      <SurfaceFrame
-        className={cn('max-h-full shrink', pressSurface.menu.outerRadiusClassName, className) ?? ''}
-        cornerRadius={cornerRadius}
-        fallbackOverlayClassName="dark:bg-secondary"
-        style={resolvedContentStyle}
-        tintClassName={tintClassName}
-        tintColor={undefined}
+    <GestureTouchBarrier>
+      <View
+        className={cn(
+          pressSurface.menu.outerRadiusClassName,
+          'shadow-2xl shadow-constant-black/15 dark:shadow-constant-black/60',
+        )}
+        style={style}
       >
-        {children}
-      </SurfaceFrame>
-    </View>
+        <SurfaceFrame
+          className={
+            cn('max-h-full shrink', pressSurface.menu.outerRadiusClassName, className) ?? ''
+          }
+          cornerRadius={cornerRadius}
+          fallbackOverlayClassName="dark:bg-secondary"
+          style={resolvedContentStyle}
+          tintClassName={tintClassName}
+          tintColor={undefined}
+        >
+          {children}
+        </SurfaceFrame>
+      </View>
+    </GestureTouchBarrier>
   );
 }
