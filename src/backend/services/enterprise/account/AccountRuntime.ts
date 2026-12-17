@@ -806,17 +806,20 @@ export class AccountRuntime implements AccountModule {
 
   /**
    * Redeems the callback the open attempt expects: a code carries the same state in its query and
-   * is exchanged with this attempt's verifier; a token never stands in for a code.
+   * is exchanged with this attempt's verifier; a token never stands in for a code. A callback that
+   * reports an error is refused even when it also carries a code or token.
    */
   private async completePrivateSso(redirects: SignInRedirects, url: string): Promise<boolean> {
     const pending = redirects.privateSso;
     const { state, params } = this.parsePrivateSsoCallback(url);
     if (!pending || state !== pending.state) throw new AccountError('rejected');
+    // This callback ends the attempt; its verifier is not kept for another one.
+    delete redirects.privateSso;
+    if (params.has('error')) throw new AccountError('rejected');
     const { address, codeVerifier, redirectUri } = pending;
     if (codeVerifier) {
       const code = params.get('code');
       if (!code || params.get('state') !== state) throw new AccountError('rejected');
-      delete redirects.privateSso;
       return this.admitPrivateSession(
         address,
         () =>
@@ -828,7 +831,6 @@ export class AccountRuntime implements AccountModule {
     }
     const token = params.get('token');
     if (!token) throw new AccountError('rejected');
-    delete redirects.privateSso;
     return this.admitPrivateSession(
       address,
       async () => ({ accessToken: token, refreshToken: null, serverUniqueId: null }),

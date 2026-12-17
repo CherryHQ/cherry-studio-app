@@ -1000,6 +1000,10 @@ describe('AccountRuntime', () => {
     it.each([
       ['another attempt', 'cb://auth/private-callback/state-2?token=sso-token'],
       ['no token', 'cb://auth/private-callback/state-1'],
+      [
+        'an error beside a token',
+        'cb://auth/private-callback/state-1?token=sso-token&error=denied',
+      ],
     ])('rejects a callback with %s and keeps the current data', async (_case, url) => {
       const { runtime, options } = setup({ _tag: 'signedOut' });
       options.openBrowser.mockResolvedValue(url);
@@ -1139,6 +1143,10 @@ describe('AccountRuntime', () => {
         ['a different state in its query', `${redirectUri}?code=code-1&state=state-2`],
         ['no state in its query', `${redirectUri}?code=code-1`],
         ['an error instead of a code', `${redirectUri}?error=ssoAccessDenied&state=state-1`],
+        [
+          'an error beside a code',
+          `${redirectUri}?code=code-1&error=ssoAccessDenied&state=state-1`,
+        ],
       ])('rejects a callback with %s', async (_case, url) => {
         const { runtime, options, api } = codeSetup();
         options.openBrowser.mockResolvedValue(url);
@@ -1148,6 +1156,10 @@ describe('AccountRuntime', () => {
         expect(api.exchangeSsoCode).not.toHaveBeenCalled();
         expect(options.credentials.write).not.toHaveBeenCalled();
         expect(options.profiles.setActive).not.toHaveBeenCalled();
+        // Nothing else observes the verifier, so read the attempt the runtime still holds.
+        expect(
+          (runtime as unknown as { redirects: { privateSso?: unknown } }).redirects.privateSso,
+        ).toBeUndefined();
       });
 
       it('treats a refused exchange as a rejected sign-in and keeps the current data', async () => {
