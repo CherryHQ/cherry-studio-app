@@ -271,8 +271,8 @@ importers:
         specifier: workspace:*
         version: link:packages/mobile-skills
       '@cherrystudio/provider-registry':
-        specifier: 0.10.4
-        version: 0.10.4(zod@4.6.6)
+        specifier: file:./vendor/cherrystudio-provider-registry-0.10.2.tgz
+        version: file:vendor/cherrystudio-provider-registry-0.10.2.tgz(zod@4.6.6)
       '@cherrystudio/relay-client':
         specifier: 0.1.0
         version: 0.1.0
@@ -288,6 +288,9 @@ importers:
       '@cherrystudio/universal':
         specifier: workspace:*
         version: link:packages/universal
+      '@cherrystudio/voice-runtime':
+        specifier: file:./vendor/cherrystudio-voice-runtime-0.1.0.tgz
+        version: file:vendor/cherrystudio-voice-runtime-0.1.0.tgz
       '@cherrystudio/web-search':
         specifier: 0.9.1
         version: 0.9.1
@@ -833,11 +836,14 @@ importers:
         specifier: 0.1.15
         version: 0.1.15(@ai-sdk/anthropic@3.0.103(zod@4.6.6))(@ai-sdk/google@3.0.132(patch_hash=1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e)(zod@4.6.6))(@ai-sdk/openai-compatible@2.0.72(patch_hash=d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60)(zod@4.6.6))(@ai-sdk/openai@3.0.137(patch_hash=7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c)(zod@4.6.6))(zod@4.6.6)
       '@cherrystudio/provider-registry':
-        specifier: 0.10.4
-        version: 0.10.4(zod@4.6.6)
+        specifier: file:../../vendor/cherrystudio-provider-registry-0.10.2.tgz
+        version: file:vendor/cherrystudio-provider-registry-0.10.2.tgz(zod@4.6.6)
       '@cherrystudio/universal':
         specifier: workspace:*
         version: link:../universal
+      '@cherrystudio/voice-runtime':
+        specifier: file:../../vendor/cherrystudio-voice-runtime-0.1.0.tgz
+        version: file:vendor/cherrystudio-voice-runtime-0.1.0.tgz
       '@opeoginni/github-copilot-openai-compatible':
         specifier: 1.0.0
         version: 1.0.0(zod@4.6.6)
@@ -1070,8 +1076,8 @@ importers:
   packages/universal:
     dependencies:
       '@cherrystudio/provider-registry':
-        specifier: 0.10.4
-        version: 0.10.4(zod@4.6.6)
+        specifier: file:../../vendor/cherrystudio-provider-registry-0.10.2.tgz
+        version: file:vendor/cherrystudio-provider-registry-0.10.2.tgz(zod@4.6.6)
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -1936,8 +1942,9 @@ packages:
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  '@cherrystudio/provider-registry@0.10.4':
-    resolution: {integrity: sha512-HFusWQgiK68TKfWewGzzeIUgmYWQoU8y5LIM6Z0DD3w7Sve9JSmagVCOoPkHkvFMgrGSglkqObv71YSGvBVQdw==}
+  '@cherrystudio/provider-registry@file:vendor/cherrystudio-provider-registry-0.10.2.tgz':
+    resolution: {integrity: sha512-+S4DRD89PEW/eu+0DH6g117qRZxx2wfgjSloH7AOkCpAk8/11scRwOr4SarfL8aOAq72tk18KT+EbRvzBNYIEw==, tarball: file:vendor/cherrystudio-provider-registry-0.10.2.tgz}
+    version: 0.10.2
     peerDependencies:
       zod: ^4.4.3
 
@@ -1954,6 +1961,10 @@ packages:
 
   '@cherrystudio/remote-transport@0.3.0':
     resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
+
+  '@cherrystudio/voice-runtime@file:vendor/cherrystudio-voice-runtime-0.1.0.tgz':
+    resolution: {integrity: sha512-UvTOivDrmazq1jl2jQkqOe1a4UZI0Mo+zyF5k8OlPU6UN3Prse7KM3OtL8YDHpUkSf2tpAS1K+I0QC2mTwevpg==, tarball: file:vendor/cherrystudio-voice-runtime-0.1.0.tgz}
+    version: 0.1.0
 
   '@cherrystudio/web-search@0.9.1':
     resolution: {integrity: sha512-taXM6bRmSoDQ/Fm1NWQOHwHMWJJFz9Qi54KMJJzjf+GvdvTwbNuzq7djkJjVwuNDGnGFLyaNIi87blbE2hgrSg==}
@@ -12647,7 +12658,7 @@ snapshots:
       yaml: 2.9.0
       zod: 4.6.6
 
-  '@cherrystudio/provider-registry@0.10.4(zod@4.6.6)':
+  '@cherrystudio/provider-registry@file:vendor/cherrystudio-provider-registry-0.10.2.tgz(zod@4.6.6)':
     dependencies:
       semver: 7.8.5
       zod: 4.6.6
@@ -12676,6 +12687,8 @@ snapshots:
       json-rpc-2.0: 1.8.1
     transitivePeerDependencies:
       - zod
+
+  '@cherrystudio/voice-runtime@file:vendor/cherrystudio-voice-runtime-0.1.0.tgz': {}
 
   '@cherrystudio/web-search@0.9.1':
     dependencies:

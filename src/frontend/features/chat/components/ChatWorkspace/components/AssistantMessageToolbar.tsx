@@ -64,9 +64,8 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
   const { isAssistantToolbarEnabled, speechSource, toolbarConfig } =
     useAssistantMessageActionsState();
-  const { canRetry, canAnswerWith, canEditAnswer, isEditAnswerUnavailable } = useChatMessageRow(
-    message.id,
-  );
+  const { canRetry, canAnswerWith, canFork, canEditAnswer, isEditAnswerUnavailable } =
+    useChatMessageRow(message.id);
   const {
     answerWithModel,
     editAnswer,
@@ -193,7 +192,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           },
         }
       : {}),
-    ...(forkFromAssistantMessage
+    ...(forkFromAssistantMessage && canFork
       ? {
           fork: {
             id: 'fork',

@@ -10,13 +10,15 @@ import {
   type SpeechProgress,
   type VoiceActivity,
   type VoiceCapability,
-  type VoiceEngineId,
   type VoiceModule,
   type VoiceRequestOptions,
+  type VoiceSelectionId,
 } from '@/shared/contracts/voice';
+import { isUniqueModelId } from '@/shared/data/types/model';
 import type { AppLanguage } from '@/shared/utils/languages';
 import { speakableText } from '@/shared/utils/speechText';
 
+import type { CloudVoiceAdapters } from './cloudVoiceAdapters';
 import type {
   DictationEngine,
   SpeechEngine,
@@ -42,8 +44,9 @@ export type BackgroundPlaybackSession = {
 
 export type VoiceRuntimeDependencies = {
   engines: VoiceEngines;
+  cloud?: Pick<CloudVoiceAdapters, 'dictation' | 'speech' | 'listVoices'>;
   preference: {
-    get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceEngineId | null>;
+    get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceSelectionId | null>;
   };
   playbackRate: {
     get(): SpeechPlaybackRate;
@@ -90,6 +93,7 @@ const SPEECH_ENGINE_CHANGED = 'The speech engine changed. Open the voice picker 
  */
 export function createVoiceRuntime({
   engines,
+  cloud,
   preference,
   playbackRate,
   language,
@@ -99,7 +103,12 @@ export function createVoiceRuntime({
   canSpeakInBackground = () => false,
   beginBackgroundPlayback,
 }: VoiceRuntimeDependencies): {
-  module: Omit<VoiceModule, 'localModel'>;
+  module: Omit<VoiceModule, 'localModel' | 'realtime'>;
+  claimRealtime(sessionId: string): {
+    ready: Promise<void>;
+    signal: AbortSignal;
+    release(): void;
+  };
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -246,10 +255,11 @@ export function createVoiceRuntime({
     applyResume(owner);
   }
 
-  function registry(capability: VoiceCapability) {
-    return engines[capability] as Partial<
-      Record<VoiceEngineId, DictationEngine | SpeechEngine | TranscriptionEngine>
-    >;
+  function findEngine(capability: VoiceCapability, id: VoiceSelectionId) {
+    if (!isUniqueModelId(id)) return engines[capability][id];
+    if (capability === 'dictation') return cloud?.dictation(id);
+    if (capability === 'speech') return cloud?.speech(id);
+    return undefined;
   }
 
   /** Dictation is opt-in; transcription defaults to SenseVoice; speech finds a supported engine. */
@@ -257,13 +267,16 @@ export function createVoiceRuntime({
     const stored = await preference.get(VOICE_ENGINE_PREFERENCE[capability]);
     signal.throwIfAborted();
     const selected =
-      VOICE_ENGINES.find((engine) => engine === stored) ??
-      (capability === 'transcription' ? 'sensevoice' : undefined);
+      capability !== 'transcription' && isUniqueModelId(stored)
+        ? stored
+        : (VOICE_ENGINES.find((engine) => engine === stored) ??
+          (capability === 'transcription' ? 'sensevoice' : undefined));
     if (capability === 'dictation' && !selected) return null;
     for (const id of selected ? [selected] : VOICE_ENGINES.filter((id) => id !== 'deepseek')) {
-      const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
+      const engine = findEngine(capability, id);
+      const status = (await engine?.status(signal)) ?? 'unsupported';
       signal.throwIfAborted();
-      if (status !== 'unsupported' || selected) return { id, status };
+      if (status !== 'unsupported' || selected) return { id, status, engine };
     }
     return null;
   }
@@ -271,7 +284,7 @@ export function createVoiceRuntime({
   async function resolve<T extends DictationEngine | SpeechEngine | TranscriptionEngine>(
     capability: VoiceCapability,
     signal: AbortSignal,
-    expectedEngine?: VoiceEngineId,
+    expectedEngine?: VoiceSelectionId,
   ): Promise<T> {
     const effective = await effectiveEngine(capability, signal);
     if (expectedEngine && effective?.id !== expectedEngine)
@@ -285,8 +298,8 @@ export function createVoiceRuntime({
       throw new VoiceError('not-configured', 'Select a dictation engine first.');
     if (effective?.status === 'needs-service')
       throw new VoiceError(
-        'service-not-configured',
-        'Configure the selected DeepSeek service first.',
+        isUniqueModelId(effective.id) ? 'provider-not-configured' : 'service-not-configured',
+        'Configure the selected voice provider first.',
       );
     if (effective?.status === 'needs-setup')
       throw new VoiceError(
@@ -300,7 +313,7 @@ export function createVoiceRuntime({
         'model-not-downloaded',
         'Download the offline voice model in voice settings.',
       );
-    if (effective?.status === 'ready') return registry(capability)[effective.id] as T;
+    if (effective?.status === 'ready') return effective.engine as T;
     throw new VoiceError('unsupported', `No ${capability} engine is available on this device.`);
   }
 
@@ -333,7 +346,7 @@ export function createVoiceRuntime({
     if (current?.activity.kind !== 'transcribing') current?.controller.abort();
   });
 
-  const module: Omit<VoiceModule, 'localModel'> = {
+  const module: Omit<VoiceModule, 'localModel' | 'realtime'> = {
     getTranscriptionStatus: (options) =>
       run(
         options,
@@ -342,7 +355,7 @@ export function createVoiceRuntime({
     getReadyTranscriptionEngine: (options) =>
       run(options, async (signal) => {
         const engine = await effectiveEngine('transcription', signal);
-        return engine?.status === 'ready' ? engine.id : null;
+        return engine?.status === 'ready' && !isUniqueModelId(engine.id) ? engine.id : null;
       }),
     async transcribeAudio(input, options) {
       if (current && current.activity.kind !== 'speaking')
@@ -377,13 +390,19 @@ export function createVoiceRuntime({
     getEngineStatus: (capability, engine, options) =>
       run(
         options,
-        async (signal) => (await registry(capability)[engine]?.status(signal)) ?? 'unsupported',
+        async (signal) => (await findEngine(capability, engine)?.status(signal)) ?? 'unsupported',
       ),
     getEffectiveEngine: (capability, options) =>
       run(options, async (signal) => (await effectiveEngine(capability, signal))?.id ?? null),
     listVoices: (engine, options) =>
       run(options, async (signal) => {
-        const speech = engines.speech[engine];
+        if (isUniqueModelId(engine) && cloud) {
+          return cloud.listVoices(engine, options?.capability ?? 'speech', signal);
+        }
+        const speech =
+          !isUniqueModelId(engine) && options?.capability !== 'realtime'
+            ? engines.speech[engine]
+            : undefined;
         if (!speech) throw new VoiceError('unsupported', `The ${engine} engine cannot speak.`);
         return speech.listVoices(language(), signal);
       }),
@@ -587,6 +606,12 @@ export function createVoiceRuntime({
 
   return {
     module,
+    claimRealtime(sessionId) {
+      if (isBackgrounded()) throw new VoiceError('failed', 'Voice calls require an active app.');
+      if (current?.activity.kind === 'realtime' || current?.activity.kind === 'transcribing')
+        throw new VoiceError('busy', 'Another voice operation is running.');
+      return claim({ kind: 'realtime', sessionId });
+    },
     revokeBackgroundPlayback,
     dispose() {
       disposal ??= (async () => {

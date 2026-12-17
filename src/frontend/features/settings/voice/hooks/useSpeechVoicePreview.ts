@@ -7,10 +7,10 @@ import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import type { VoiceSelectionId } from '@/shared/contracts/voice';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
-export function useSpeechVoicePreview(engine: VoiceEngineId) {
+export function useSpeechVoicePreview(engine: VoiceSelectionId) {
   const voice = useBackendModule('voice');
   const { t, i18n } = useTranslation();
   const { toast } = useToast();

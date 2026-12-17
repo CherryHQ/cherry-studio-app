@@ -45,6 +45,7 @@ import type {
   ProviderModelListSource,
   ProviderWebsites,
 } from '@/shared/data/types/provider';
+import { projectRealtimeVoiceModel } from '@/shared/utils/voiceModelSupport';
 
 import { projectLegacyApiFeatures } from './providerRegistryProjection';
 
@@ -742,12 +743,17 @@ export class ProviderRegistryService {
         serviceTierControl ? projectServiceTierControl(serviceTierControl) : undefined,
       );
       const apiModelId = registryOverride?.apiModelId ?? modelId;
-      results.push({
-        ...model,
-        apiModelId,
-        id: createUniqueModelId(providerId, apiModelId),
-        presetModelId: presetModel.id,
-      });
+      results.push(
+        projectRealtimeVoiceModel(
+          {
+            ...model,
+            apiModelId,
+            id: createUniqueModelId(providerId, apiModelId),
+            presetModelId: presetModel.id,
+          },
+          providerConfig?.presetProviderId ?? providerId,
+        ),
+      );
     }
 
     return results;
@@ -804,14 +810,19 @@ export class ProviderRegistryService {
         serviceTierControl ? projectServiceTierControl(serviceTierControl) : undefined,
       );
       const apiModelId = model.apiModelId ?? override.apiModelId ?? override.modelId;
-      results.push({
-        ...model,
-        apiModelId,
-        id: createUniqueModelId(providerId, apiModelId),
-        modelId: apiModelId,
-        presetModelId: presetModel.id,
-        providerId,
-      });
+      results.push(
+        projectRealtimeVoiceModel(
+          {
+            ...model,
+            apiModelId,
+            id: createUniqueModelId(providerId, apiModelId),
+            modelId: apiModelId,
+            presetModelId: presetModel.id,
+            providerId,
+          },
+          sourceProviderId ?? override.providerId,
+        ),
+      );
     }
 
     return results;

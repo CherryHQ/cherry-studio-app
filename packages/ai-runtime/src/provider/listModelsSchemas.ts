@@ -132,6 +132,16 @@ export const GeminiModelsResponseSchema = z.object({
     .transform((token) => token ?? undefined),
 });
 
+// === ElevenLabs (/v1/models) ===
+
+export const ElevenLabsModelsResponseSchema = z.array(
+  z.object({
+    model_id: z.string(),
+    name: z.string().optional(),
+    can_do_text_to_speech: z.boolean().optional(),
+  }),
+);
+
 // === Vertex AI Model Garden ===
 
 export const VertexPublisherModelsResponseSchema = z.object({

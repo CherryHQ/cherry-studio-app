@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -37,15 +38,23 @@ class PlaybackRequest : Record {
   @Field var deepLinkUrl: String? = null
 }
 
+internal class DuplexAudioOptions : Record {
+  @Field var id: String = ""
+  @Field var mode: String = "playback"
+  @Field var playbackSampleRate: Int? = null
+  @Field var route: String? = null
+}
+
 class VoiceInputModule : Module() {
   private var playbackId: String? = null
   private val lock = Any()
   private var transcription: SystemAudioTranscription? = null
   private var capture: VoiceCapture? = null
+  @Volatile private var duplexAudio: DuplexAudioEngine? = null
 
   override fun definition() = ModuleDefinition {
     Name("VoiceInput")
-    Events("finished", "level", "playbackCommand")
+    Events("finished", "level", "playbackCommand", "duplexPcm", "duplexEvent")
 
     AsyncFunction("beginPlayback") { request: PlaybackRequest, promise: Promise ->
       require(request.id.isNotEmpty()) { "Playback id is required" }
@@ -78,6 +87,52 @@ class VoiceInputModule : Module() {
     AsyncFunction("endPlayback") { id: String, promise: Promise ->
       SpeechPlaybackService.end(id, promise)
       if (playbackId == id) playbackId = null
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("startDuplexAudio") { options: DuplexAudioOptions ->
+      synchronized(lock) {
+        check(capture == null && duplexAudio == null) { "Voice input is busy" }
+        val next = DuplexAudioEngine(
+          options.id, options.mode, options.playbackSampleRate ?: 24000, requireNotNull(appContext.reactContext),
+        ) { event, body -> sendEvent(event, body) }
+        try {
+          next.start(options.route)
+        } catch (error: Exception) {
+          runCatching { next.stop() }.onFailure { error.addSuppressed(it) }
+          throw error
+        }
+        duplexAudio = next
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("writePlaybackPcm") { id: String, generation: Int, pcmBase64: String ->
+      duplexAudio?.takeIf { it.id == id }?.writePlayback(generation, pcmBase64)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("flushPlayback") { id: String ->
+      val audio = checkNotNull(duplexAudio?.takeIf { it.id == id }) { "Duplex audio session is inactive" }
+      audio.flushPlayback()
+    }.runOnQueue(Queues.MAIN)
+
+    Function("getPlaybackProgress") { id: String, generation: Int ->
+      duplexAudio?.takeIf { it.id == id }?.playbackProgress(generation)
+        ?: mapOf("playedFrames" to 0.0, "pendingFrames" to 0.0)
+    }
+
+    AsyncFunction("setPlaybackGain") { id: String, gain: Double ->
+      duplexAudio?.takeIf { it.id == id }?.setGain(gain.toFloat())
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("setAudioRoute") { id: String, route: String ->
+      duplexAudio?.takeIf { it.id == id }?.setRoute(route)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("setCaptureMuted") { id: String, muted: Boolean ->
+      duplexAudio?.takeIf { it.id == id }?.setMuted(muted)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("stopDuplexAudio") { id: String ->
+      stopDuplexAudio(id)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("modelDirectory") {
@@ -122,7 +177,7 @@ class VoiceInputModule : Module() {
 
     AsyncFunction("start") { id: String ->
       synchronized(lock) {
-        check(capture == null) { "Voice capture is busy" }
+        check(capture == null && duplexAudio == null) { "Voice capture is busy" }
         val context = requireNotNull(appContext.reactContext)
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
           "Microphone permission required"
@@ -157,9 +212,20 @@ class VoiceInputModule : Module() {
     OnDestroy {
       synchronized(lock) { capture }?.cancel()
       Handler(Looper.getMainLooper()).post {
+        runCatching { stopDuplexAudio() }.onFailure { Log.w("VoiceInput", "Duplex audio cleanup failed", it) }
         playbackId?.let { SpeechPlaybackService.end(it) }
         transcription?.cancel()
       }
+    }
+  }
+
+  private fun stopDuplexAudio(id: String? = null) = synchronized(lock) {
+    val audio = duplexAudio ?: return@synchronized
+    if (id != null && audio.id != id) return@synchronized
+    try {
+      audio.stop()
+    } finally {
+      duplexAudio = null
     }
   }
 }

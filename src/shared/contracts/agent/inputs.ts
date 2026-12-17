@@ -72,6 +72,27 @@ export const AgentSubmitMessageInputSchema = z.strictObject({
   skillAction: SkillActionSchema.optional(),
 });
 export type AgentSubmitMessageInput = z.infer<typeof AgentSubmitMessageInputSchema>;
+export const AgentCreateSessionInputSchema = z.strictObject({
+  agentId: z.string().min(1),
+  sessionId: z.string().min(1),
+  workspaceFolderId: z.uuid().optional(),
+  sessionModelId: UniqueModelIdSchema.optional(),
+});
+export type AgentCreateSessionInput = z.infer<typeof AgentCreateSessionInputSchema>;
+
+export const AgentRecordVoiceTurnInputSchema = z.strictObject({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  callId: z.string().min(1),
+  turnId: z.string().min(1),
+  role: z.enum(['user', 'assistant']),
+  text: z.string().refine((text) => text.trim().length > 0),
+  interrupted: z.boolean().optional(),
+  modelId: UniqueModelIdSchema.optional(),
+  modelName: z.string().min(1).optional(),
+});
+export type AgentRecordVoiceTurnInput = z.infer<typeof AgentRecordVoiceTurnInputSchema>;
+
 export const AgentStartSessionInputSchema = z.strictObject({
   agentId: z.string().min(1),
   /** Optional workspace chosen before sending the first message. */

@@ -25,6 +25,7 @@ import {
   SpeechPlaybackInsetProvider,
   SpeechPlaybackOverlay,
 } from '@/frontend/appShell/speechPlayback';
+import { RealtimeVoiceOverlay } from '@/frontend/features/chat/voice/RealtimeVoiceOverlay';
 import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
 
 export const unstable_settings = { initialRouteName: '(content)' };
@@ -68,6 +69,7 @@ function DrawerShell() {
                     />
                   </Stack>
                   <SpeechPlaybackOverlay />
+                  <RealtimeVoiceOverlay />
                 </ContentStack>
               </SpeechPlaybackInsetProvider>
             </Inline>
