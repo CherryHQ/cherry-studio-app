@@ -783,6 +783,15 @@ test('binds the capsule to the default display and cleans up a failed constructi
   expect(update).toMatch(
     /runCatching \{[\s\S]*?FloatingCapsuleOverlay\(app\)[\s\S]*?capsule.update\(update\)[\s\S]*?getOrDefault\(false\)[\s\S]*?overlay\?\.hide\(\)/,
   );
+  expect(bridge).toMatch(
+    /registerActivityLifecycleCallbacks[\s\S]*?unregisterActivityLifecycleCallbacks/,
+  );
+  expect(bridge).toContain('overlay?.setAppInForeground(');
+  expect(overlay).toMatch(/fun setAppInForeground\(inForeground: Boolean\)[\s\S]*?detachView\(\)/);
+  const pillBranch = overlay.split('"pill" -> {')[1]?.split('"card" -> {')[0];
+  expect(pillBranch).toBeDefined();
+  expect(pillBranch).not.toContain('phone_control_stop');
+  expect(pillBranch).not.toContain('"stop"');
 });
 
 test('reviews a pending action in Cherry and validates one-time approval before dispatch', () => {

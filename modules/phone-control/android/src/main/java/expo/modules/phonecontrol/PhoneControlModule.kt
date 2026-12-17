@@ -2,6 +2,9 @@ package expo.modules.phonecontrol
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -11,10 +14,12 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Display
+import android.view.View
 import android.view.ViewConfiguration
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
@@ -40,6 +45,11 @@ class PhoneControlModule : Module() {
   private var displayBridge: VirtualDisplayShellBridge? = null
   private var overlay: FloatingCapsuleOverlay? = null
   private var pairingWatch: Job? = null
+  private var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
+  private var trackedApplication: Application? = null
+  private val startedActivityIds = LinkedHashSet<Int>()
+  private var changingConfiguration = false
+  private var appInForeground = false
   private val context: Context? get() = appContext.reactContext?.applicationContext
   private val touchSlopPx: Int
     get() = context?.let { app -> ViewConfiguration.get(app).scaledTouchSlop } ?: 32
@@ -67,7 +77,10 @@ class PhoneControlModule : Module() {
       "onPairingStatusChanged",
     )
     OnCreate {
-      handler.post { PhoneControlAccessibilityService.eventListener = emitAccessibilityEvent }
+      handler.post {
+        PhoneControlAccessibilityService.eventListener = emitAccessibilityEvent
+        installForegroundTracker()
+      }
     }
     OnDestroy {
       handler.post {
@@ -75,6 +88,7 @@ class PhoneControlModule : Module() {
         if (PhoneControlAccessibilityService.eventListener === emitAccessibilityEvent) {
           PhoneControlAccessibilityService.eventListener = null
         }
+        uninstallForegroundTracker()
         overlay?.hide()
         overlay = null
         displayBridge?.let { bridge ->
@@ -164,13 +178,17 @@ class PhoneControlModule : Module() {
         overlay?.hide()
         true
       } else {
+        installForegroundTracker()
         val app = context
         val updated = runCatching {
           if (app == null || !Settings.canDrawOverlays(app)) return@runCatching false
           val capsule = overlay ?: FloatingCapsuleOverlay(app) { action ->
             if (action == "open" || action == "review_confirm") bringCherryToForeground()
             sendEvent("onPhoneControlCapsuleAction", mapOf("action" to action))
-          }.also { overlay = it }
+          }.also {
+            it.setAppInForeground(appInForeground)
+            overlay = it
+          }
           capsule.update(update)
         }.getOrDefault(false)
         if (!updated) {
@@ -244,6 +262,63 @@ class PhoneControlModule : Module() {
     VirtualDisplayShellBridge(it, scope) { status ->
       sendEvent("onPairingStatusChanged", status)
     }.also { bridge -> displayBridge = bridge }
+  }
+
+  private fun installForegroundTracker() {
+    if (lifecycleCallbacks != null) return
+    val app = context as? Application ?: return
+    val current = appContext.currentActivity
+    if (current != null && !current.isFinishing && !current.isDestroyed) {
+      val processInfo = ActivityManager.RunningAppProcessInfo()
+      ActivityManager.getMyMemoryState(processInfo)
+      val visible =
+        current.window?.decorView?.windowVisibility == View.VISIBLE ||
+          processInfo.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+      if (visible) startedActivityIds.add(System.identityHashCode(current))
+    }
+    appInForeground = startedActivityIds.isNotEmpty()
+    val callbacks = object : Application.ActivityLifecycleCallbacks {
+      override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+      override fun onActivityStarted(activity: Activity) = onActivityVisible(activity)
+      override fun onActivityResumed(activity: Activity) = onActivityVisible(activity)
+      override fun onActivityPaused(activity: Activity) = Unit
+      override fun onActivityStopped(activity: Activity) =
+        onActivityHidden(activity, activity.isChangingConfigurations)
+      override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+      override fun onActivityDestroyed(activity: Activity) =
+        onActivityHidden(activity, activity.isChangingConfigurations)
+    }
+    lifecycleCallbacks = callbacks
+    trackedApplication = app
+    app.registerActivityLifecycleCallbacks(callbacks)
+  }
+
+  private fun uninstallForegroundTracker() {
+    val callbacks = lifecycleCallbacks ?: return
+    trackedApplication?.unregisterActivityLifecycleCallbacks(callbacks)
+    trackedApplication = null
+    lifecycleCallbacks = null
+    startedActivityIds.clear()
+    changingConfiguration = false
+    appInForeground = false
+  }
+
+  private fun onActivityVisible(activity: Activity) {
+    startedActivityIds.add(System.identityHashCode(activity))
+    changingConfiguration = false
+    if (!appInForeground) {
+      appInForeground = true
+      overlay?.setAppInForeground(true)
+    }
+  }
+
+  private fun onActivityHidden(activity: Activity, changingConfig: Boolean) {
+    changingConfiguration = changingConfig
+    startedActivityIds.remove(System.identityHashCode(activity))
+    if (startedActivityIds.isEmpty() && !changingConfiguration && appInForeground) {
+      appInForeground = false
+      overlay?.setAppInForeground(false)
+    }
   }
 
   private fun bringCherryToForeground(): Boolean {

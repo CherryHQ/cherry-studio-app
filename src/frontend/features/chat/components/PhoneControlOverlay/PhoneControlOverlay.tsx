@@ -1,4 +1,5 @@
 import {
+  ActivityDot,
   Button,
   FloatingPreviewDock,
   type FloatingPreviewDockProps,
@@ -6,12 +7,19 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import {
+  ActionRow,
+  ContentStack,
+  Inline,
+  toolbarMetrics,
+  useHeaderInset,
+} from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { PhoneControlPauseDetail, PhoneControlState } from '@/shared/contracts/phoneControl';
@@ -112,15 +120,18 @@ function AgentPip({
   const { t } = useTranslation();
   const { toast } = useToast();
   const expansion = useComposerExpansion();
+  const headerHeight = useHeaderHeight();
+  const { top } = useSafeAreaInsets();
+  const topInset = useHeaderInset(headerHeight, 'overlay') || top + toolbarMetrics.rowHeight;
   const { isRunning, run } = useAsyncAction();
   const { state, setPipState } = phone;
   const { pendingConfirmation, pipState, status } = state;
   const waiting = status === 'waiting_user';
+  const needsAttention = waiting || status === 'paused';
 
   const collapse = useCallback(() => setPipState('collapsed'), [setPipState]);
   const pipVisible = isFocused && !expansion?.state.isPresented && !pendingConfirmation;
   const expanded = pipVisible && !notice && pipState === 'expanded';
-  useFocusedBackPress(collapse, expanded);
 
   const canUseMainScreen =
     waiting &&
@@ -153,6 +164,8 @@ function AgentPip({
         label: t('phoneControl.overlay.actionFailed', 'Could not change the phone task'),
         variant: 'danger',
       });
+    } else if (outcome.status === 'completed' && expanded) {
+      setPipState('collapsed');
     }
   };
 
@@ -167,13 +180,15 @@ function AgentPip({
   };
   if (!pipVisible) return null;
 
-  const anchor = composerHeight
-    ? {
-        composerHeight,
-        dockLift: expansion?.meta.dockLift,
-        editorMorphing: expansion?.meta.editorMorphing,
-      }
-    : {};
+  const anchor = {
+    topInset,
+    ...(composerHeight
+      ? {
+          composerHeight,
+          dockLift: expansion?.meta.dockLift,
+        }
+      : {}),
+  };
   const close = () => setPipState('closed');
   if (notice) {
     return pipState === 'closed' ? null : (
@@ -186,17 +201,34 @@ function AgentPip({
       />
     );
   }
+
+  const countLabel =
+    state.maxSteps == null
+      ? String(state.stepCount)
+      : t('phoneControl.overlay.stepProgress', '{{step}}/{{max}}', {
+          step: state.stepCount,
+          max: state.maxSteps,
+        });
+
   if (pipState === 'closed') {
     return (
       <FloatingPreviewDock
         {...anchor}
         variant="pill"
-        label={
+        accessibilityLabel={
           waiting
             ? t('phoneControl.overlay.needsYou', 'Needs you')
             : t('phoneControl.overlay.show', 'Show screen')
         }
-        tone={waiting ? 'warning' : undefined}
+        countLabel={countLabel}
+        label={
+          waiting
+            ? t('phoneControl.overlay.needsYou', 'Needs you')
+            : status === 'paused'
+              ? t('phoneControl.overlay.paused', 'Paused')
+              : appLabel
+        }
+        tone={needsAttention ? 'warning' : undefined}
         onPress={collapse}
         testID="phone-control-pip-closed"
       />
@@ -207,15 +239,8 @@ function AgentPip({
   const card = {
     ...anchor,
     title: appLabel,
-    closeLabel: t('phoneControl.overlay.hide', 'Hide screen'),
-    onClose: close,
-    countLabel:
-      state.maxSteps == null
-        ? String(state.stepCount)
-        : t('phoneControl.overlay.stepProgress', '{{step}}/{{max}}', {
-            step: state.stepCount,
-            max: state.maxSteps,
-          }),
+    countLabel,
+    tone: needsAttention ? ('warning' as const) : undefined,
     preview: {
       screenshotBase64: state.latestScreenshotBase64,
       accessibilityLabel: t('phoneControl.overlay.preview', 'Current phone screen'),
@@ -234,6 +259,8 @@ function AgentPip({
     return (
       <FloatingPreviewDock
         {...card}
+        closeLabel={t('phoneControl.overlay.hide', 'Hide screen')}
+        onClose={close}
         variant="collapsed"
         expandLabel={t('phoneControl.overlay.expand', 'Expand {{app}} screen', { app: appLabel })}
         onExpand={() => setPipState('expanded')}
@@ -245,45 +272,62 @@ function AgentPip({
   return (
     <FloatingPreviewDock
       {...card}
+      closeLabel={t('phoneControl.overlay.collapse', 'Collapse')}
       variant="expanded"
       onCollapse={collapse}
       testID="phone-control-pip-expanded"
       status={
-        <Typography.Compact emphasis="medium" tone={waiting ? 'warning' : 'default'}>
-          {waiting
-            ? t('phoneControl.overlay.needsYou', 'Needs you')
-            : status === 'paused'
-              ? t('phoneControl.overlay.paused', 'Paused')
-              : t('phoneControl.overlay.progress', 'In progress')}
-        </Typography.Compact>
+        <Inline gap="compact">
+          <ActivityDot
+            active={status === 'running'}
+            tone={needsAttention ? 'warning' : 'primary'}
+          />
+          <Typography.Compact emphasis="medium" tone={needsAttention ? 'warning' : 'default'}>
+            {waiting
+              ? t('phoneControl.overlay.needsYou', 'Needs you')
+              : status === 'paused'
+                ? t('phoneControl.overlay.paused', 'Paused')
+                : t('phoneControl.overlay.progress', 'In progress')}
+          </Typography.Compact>
+        </Inline>
       }
       actions={
-        <>
+        <ContentStack gap="compact">
           {canUseMainScreen ? (
             <Button
               disabled={isRunning}
               onPress={() => void runTaskAction(true)}
-              size="xs"
               testID="phone-control-resume-main"
             >
               <Button.Label>{t('phoneControl.overlay.resumeMain')}</Button.Label>
             </Button>
-          ) : null}
-          <Button onPress={collapse} size="xs" variant="secondary">
-            <Button.Label>{t('phoneControl.overlay.collapse', 'Collapse')}</Button.Label>
-          </Button>
-          <Button
-            disabled={isRunning || status === 'confirming'}
-            onPress={() => void runTaskAction()}
-            variant={canUseMainScreen ? 'secondary' : 'default'}
-            size="xs"
-          >
-            <Button.Label>{taskActionLabel}</Button.Label>
-          </Button>
-          <Button disabled={isRunning} onPress={() => void stop()} size="xs" variant="secondary">
-            <Button.Label>{t('phoneControl.overlay.stop', 'Stop')}</Button.Label>
-          </Button>
-        </>
+          ) : (
+            <Button
+              disabled={isRunning || status === 'confirming'}
+              onPress={() => void runTaskAction()}
+            >
+              <Button.Label>{taskActionLabel}</Button.Label>
+            </Button>
+          )}
+          <ActionRow>
+            {canUseMainScreen ? (
+              <Button
+                disabled={isRunning || status === 'confirming'}
+                onPress={() => void runTaskAction()}
+                variant="secondary"
+              >
+                <Button.Label>{taskActionLabel}</Button.Label>
+              </Button>
+            ) : (
+              <Button onPress={collapse} variant="secondary">
+                <Button.Label>{t('phoneControl.overlay.collapse', 'Collapse')}</Button.Label>
+              </Button>
+            )}
+            <Button disabled={isRunning} onPress={() => void stop()} variant="secondary">
+              <Button.Label>{t('phoneControl.overlay.stop', 'Stop')}</Button.Label>
+            </Button>
+          </ActionRow>
+        </ContentStack>
       }
     >
       {message || state.currentActionLabel ? (

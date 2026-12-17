@@ -29,7 +29,9 @@ bridge coordinates:
 - **OEM setup & floating capsule (`AndroidOemSetup`, `FloatingCapsuleOverlay`)**: Provides
   best-effort OEM autostart/background/security settings intents (Xiaomi/HyperOS, OPPO/ColorOS,
   vivo/OriginOS, Huawei, Samsung) and an interactive status capsule anchored on
-  `Display.DEFAULT_DISPLAY`.
+  `Display.DEFAULT_DISPLAY` that automatically hides while Cherry is in the foreground via
+  `ActivityLifecycleCallbacks`, renders an icon-and-status running pill without a stop button, and
+  docks takeover/confirmation prompts as a top-centered action bar.
 
 Source invariants are covered by `modules/phone-control/__tests__/nativeContract.test.ts` and
 backend/UI Jest suites. Native Kotlin compilation (including Release/R8 shrinking) and real OEM

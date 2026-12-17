@@ -25,6 +25,7 @@ const mockPhoneState = jest.fn<Partial<PhoneControlState>, []>(() => ({ status: 
 const mockTakeOver = jest.fn(async () => true);
 const mockResumeMain = jest.fn(async () => true);
 const mockRespond = jest.fn(async () => {});
+const mockSetPipState = jest.fn();
 
 jest.mock('../../../../../modules/phone-control', () => ({
   isPhoneControlAvailable: () => mockPhoneControlAvailable(),
@@ -35,12 +36,29 @@ jest.mock('@/frontend/hooks/phoneControl', () => ({
     bringTargetAppToForeground: mockTakeOver,
     resumeOnMainScreen: mockResumeMain,
     respondToConfirmation: mockRespond,
-    setPipState: jest.fn(),
+    setPipState: mockSetPipState,
   }),
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useFocusedBackPress: jest.fn() }));
 jest.mock('@test/cherry-ui/use-theme-color', () => ({
   useThemeColor: () => ['green', 'white'],
+}));
+jest.mock('@test/cherry-ui/bottom-sheet', () => ({
+  BottomSheet: ({
+    open,
+    children,
+    footer,
+    headerAction,
+    ...props
+  }: {
+    open: boolean;
+    children?: React.ReactNode;
+    footer?: React.ReactNode;
+    headerAction?: React.ReactNode;
+  }) =>
+    open
+      ? jest.requireActual('react').createElement('Sheet', props, headerAction, children, footer)
+      : null,
 }));
 jest.mock('@test/cherry-ui/image', () => ({ Image: 'Image' }));
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
@@ -151,6 +169,7 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  ActivityDot: 'ActivityDot',
   Button: Object.assign(
     ({ children, ...props }: { children?: React.ReactNode }) =>
       jest.requireActual('react').createElement('Button', props, children),
@@ -206,11 +225,14 @@ jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 52 }))
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
+  Easing: { bezier: () => () => 0, linear: () => 0 },
   Extrapolation: { CLAMP: 'clamp' },
+  ReduceMotion: { System: 'system' },
   interpolate: () => 1,
   useAnimatedStyle: () => ({}),
   useAnimatedReaction: jest.fn(),
   useDerivedValue: (get: () => number) => ({ get }),
+  withSpring: (value: unknown) => value,
   useSharedValue: (initial: unknown) => {
     const { useRef } = jest.requireActual('react');
     return useRef({
@@ -556,31 +578,51 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockRespond).toHaveBeenCalledWith('review', 'once');
   });
 
-  it.each(['collapsed', 'expanded'] as const)(
-    'takes over directly from the %s phone preview',
-    async (pipState) => {
-      mockPhoneControlAvailable.mockReturnValue(true);
-      mockPhoneState.mockReturnValue({
-        status: 'running',
-        taskId: 'task',
-        conversationId: 'session-1',
-        mode: 'virtual_display',
-        pipState,
-        targetPackageName: 'app.notes',
-        latestScreenshotBase64: 'bm90ZXM=',
-        recentSteps: [],
-      });
-      act(() => {
-        renderer = create(<ChatScreen />);
-      });
-      const preview = renderer!.root.findByProps({ testID: 'phone-control-preview-takeover' });
-      expect(preview.props.accessibilityLabel).toBe('phoneControl.overlay.tapToTakeOver');
-      await act(async () => {
-        preview.props.onPress();
-      });
-      expect(mockTakeOver).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('expands the collapsed PiP on tap and takes over from the expanded BottomSheet preview', async () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'running',
+      taskId: 'task',
+      conversationId: 'session-1',
+      mode: 'virtual_display',
+      pipState: 'collapsed',
+      targetPackageName: 'app.notes',
+      latestScreenshotBase64: 'bm90ZXM=',
+      recentSteps: [],
+    });
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(
+      renderer!.root.findAllByProps({ testID: 'phone-control-preview-takeover' }),
+    ).toHaveLength(0);
+    const pip = renderer!.root.findByProps({ testID: 'phone-control-pip-collapsed' });
+    await act(async () => {
+      pip.props.onPress();
+    });
+    expect(mockSetPipState).toHaveBeenCalledWith('expanded');
+
+    mockPhoneState.mockReturnValue({
+      status: 'running',
+      taskId: 'task',
+      conversationId: 'session-1',
+      mode: 'virtual_display',
+      pipState: 'expanded',
+      targetPackageName: 'app.notes',
+      latestScreenshotBase64: 'bm90ZXM=',
+      recentSteps: [],
+    });
+    act(() => {
+      renderer!.update(<ChatScreen />);
+    });
+    const preview = renderer!.root.findByProps({ testID: 'phone-control-preview-takeover' });
+    expect(preview.props.accessibilityLabel).toBe('phoneControl.overlay.tapToTakeOver');
+    await act(async () => {
+      preview.props.onPress();
+    });
+    expect(mockTakeOver).toHaveBeenCalledTimes(1);
+    expect(mockSetPipState).toHaveBeenLastCalledWith('collapsed');
+  });
 
   it('offers a main-screen continuation and hides diagnostic text on a virtual display conflict', async () => {
     mockPhoneControlAvailable.mockReturnValue(true);

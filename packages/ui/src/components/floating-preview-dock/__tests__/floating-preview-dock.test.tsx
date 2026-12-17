@@ -1,28 +1,53 @@
-import { ScrollView, StyleSheet } from 'react-native';
-import { type SharedValue, useAnimatedReaction, useAnimatedStyle } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { StyleSheet } from 'react-native';
+import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { toolbarMetrics } from '../../../layout/toolbar-metrics';
 import { composerContentGap } from '../../composer/utils/composer-dock-layout';
 import { FloatingPreviewDock, type FloatingPreviewDockProps } from '../floating-preview-dock';
 
 jest.mock('../../background-press', () => ({ BackgroundPressExclusion: 'Exclusion' }));
+jest.mock('../../bottom-sheet', () => ({
+  BottomSheet: ({
+    children,
+    footer,
+    headerAction,
+    ...props
+  }: {
+    children?: React.ReactNode;
+    footer?: React.ReactNode;
+    headerAction?: React.ReactNode;
+    open?: boolean;
+  }) =>
+    props.open
+      ? jest.requireActual('react').createElement('Sheet', props, headerAction, children, footer)
+      : null,
+}));
 jest.mock('../../button', () => ({ Button: 'Button' }));
+jest.mock('../../chip/badge', () => ({ Badge: 'Badge' }));
 jest.mock('../../surface', () => ({ Surface: 'Surface' }));
 jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'Target' }));
 jest.mock('../../image', () => ({ Image: 'Image' }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 34 }) }));
-let mockKeyboardProgress = 0;
-jest.mock('react-native-keyboard-controller', () => ({
-  useReanimatedKeyboardAnimation: () => ({ progress: { get: () => mockKeyboardProgress } }),
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
 }));
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: 'Anchor' },
+  Easing: { bezier: () => () => 0, linear: () => 0 },
+  ReduceMotion: { System: 'system' },
   useAnimatedStyle: jest.fn((calculate: () => object) => calculate()),
-  useAnimatedReaction: jest.fn(),
   useDerivedValue: (get: () => number) => ({ get }),
+  useSharedValue: <T,>(initial: T) => {
+    let current = initial;
+    return {
+      get: () => current,
+      set: (next: T) => {
+        current = next;
+      },
+    };
+  },
+  withSpring: <T,>(value: T) => value,
 }));
 
 const height = (value: number) => ({ get: () => value }) as SharedValue<number>;
@@ -37,7 +62,6 @@ function renderDock(props: FloatingPreviewDockProps) {
 
 afterEach(() => {
   act(() => renderer.unmount());
-  mockKeyboardProgress = 0;
   jest.clearAllMocks();
 });
 
@@ -46,12 +70,13 @@ it.each([
   [height(12), 34 + 80],
   [height(110), 110 + 80],
 ] as const)(
-  'clears the safe area and follows lift only with a composer (%#)',
+  'notice clears the safe area and follows lift only with a composer (%#)',
   (composerHeight, inset) => {
     const root = renderDock({
-      variant: 'pill',
-      label: 'Show',
-      onPress: jest.fn(),
+      variant: 'notice',
+      message: 'Timed out',
+      closeLabel: 'Close',
+      onClose: jest.fn(),
       composerHeight,
       dockLift: height(80),
     });
@@ -64,79 +89,88 @@ it.each([
   },
 );
 
-it('tracks live editor and keyboard movement but resizes the expanded card only at rest', () => {
-  let morphing = true;
-  let measured = 110;
-  renderDock({
-    variant: 'expanded',
-    title: 'Display',
-    countLabel: '1/5',
-    status: 'Active',
-    actions: null,
-    closeLabel: 'Hide',
-    onClose: jest.fn(),
-    onCollapse: jest.fn(),
-    preview: { accessibilityLabel: 'Preview', unavailableLabel: 'Unavailable' },
-    composerHeight: { get: () => measured } as SharedValue<number>,
-    dockLift: { get: () => 200 * mockKeyboardProgress } as SharedValue<number>,
-    editorMorphing: { get: () => morphing } as SharedValue<boolean>,
-  });
-  const [prepare, react] = jest.mocked(useAnimatedReaction).mock.calls[0]!;
-  const [style] = jest.mocked(useAnimatedStyle).mock.calls[0]!;
-  let previous: unknown = null;
-  function frame(expectedHeight: number) {
-    const next = prepare();
-    react(next, previous);
-    previous = next;
-    expect(style()).toMatchObject({
-      transform: [{ translateY: -(expectedHeight + composerContentGap) }],
-    });
-  }
-  frame(110);
-  measured = 150;
-  frame(150);
-  morphing = false;
-  mockKeyboardProgress = 0.5;
-  frame(250);
-  expect(scheduleOnRN).not.toHaveBeenCalled();
-  mockKeyboardProgress = 1;
-  frame(350);
-  frame(350);
-  expect(scheduleOnRN).toHaveBeenCalledTimes(1);
-  expect(scheduleOnRN).toHaveBeenCalledWith(expect.any(Function), 350 + composerContentGap);
-});
-
-it('consumes a drag or momentum stop without activating the preview, then allows a fresh tap', () => {
+it('anchors the minimized pill at the top-right below the header inset', () => {
   const onPress = jest.fn();
   const root = renderDock({
-    variant: 'expanded',
-    title: 'Display',
+    variant: 'pill',
+    label: 'Notes',
+    countLabel: '2/10',
+    topInset: 92,
+    onPress,
+    testID: 'pill',
+  });
+  const anchor = root.find(
+    (node) => node.props.pointerEvents === 'box-none' && node.props.style != null,
+  );
+  const style = StyleSheet.flatten(anchor.props.style);
+  expect(style.top).toBe(100);
+  const target = root.findByProps({ testID: 'pill' });
+  target.props.onPress();
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+it('anchors the collapsed PiP at the top-right by default, expands on tap, and closes cleanly', () => {
+  const onExpand = jest.fn();
+  const onClose = jest.fn();
+  const onTakeOver = jest.fn();
+  const root = renderDock({
+    variant: 'collapsed',
+    title: 'Notes',
     countLabel: '1/5',
-    status: 'Active',
-    actions: null,
     closeLabel: 'Hide',
-    onClose: jest.fn(),
-    onCollapse: jest.fn(),
+    expandLabel: 'Expand Notes',
+    onClose,
+    onExpand,
+    testID: 'pip-collapsed',
     preview: {
       screenshotBase64: 'c2NyZWVu',
       accessibilityLabel: 'Preview',
       unavailableLabel: 'Unavailable',
-      action: { label: 'Take over', onPress },
+      action: { label: 'Take over', onPress: onTakeOver, testID: 'takeover' },
     },
   });
-  const scroll = root.findByType(ScrollView).props;
-  const tap = root.findByProps({ accessibilityLabel: 'Take over' }).props.onPress;
-  scroll.onTouchStart();
-  scroll.onScrollBeginDrag();
-  scroll.onScrollEndDrag();
-  tap();
-  scroll.onMomentumScrollBegin();
-  scroll.onTouchStart();
-  scroll.onMomentumScrollEnd();
-  tap();
-  expect(onPress).not.toHaveBeenCalled();
+  const anchor = root.find(
+    (node) => node.props.pointerEvents === 'box-none' && node.props.style != null,
+  );
+  const style = StyleSheet.flatten(anchor.props.style);
+  expect(style.top).toBe(44 + toolbarMetrics.rowHeight + 8);
+  expect(style.transform).toEqual([{ translateX: 0 }, { translateY: 0 }]);
+  expect(root.findAllByProps({ testID: 'takeover' })).toHaveLength(0);
 
-  scroll.onTouchStart();
-  tap();
-  expect(onPress).toHaveBeenCalledTimes(1);
+  root.findByProps({ testID: 'pip-collapsed' }).props.onPress();
+  expect(onExpand).toHaveBeenCalledTimes(1);
+  expect(onTakeOver).not.toHaveBeenCalled();
+
+  root.findByProps({ accessibilityLabel: 'Hide' }).props.onPress();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('renders expanded controls inside CherryUI BottomSheet and activates takeover on preview press', () => {
+  const onCollapse = jest.fn();
+  const onTakeOver = jest.fn();
+  const root = renderDock({
+    variant: 'expanded',
+    title: 'Notes',
+    countLabel: '1/5',
+    status: 'Active',
+    actions: null,
+    closeLabel: 'Collapse',
+    onCollapse,
+    testID: 'pip-expanded',
+    preview: {
+      screenshotBase64: 'c2NyZWVu',
+      accessibilityLabel: 'Preview',
+      unavailableLabel: 'Unavailable',
+      action: { label: 'Take over', onPress: onTakeOver, testID: 'takeover' },
+    },
+  });
+  const sheet = root.findByProps({ testID: 'pip-expanded' });
+  expect(sheet.props.size).toBe('content');
+  expect(sheet.props.title).toBe('Notes');
+  expect(sheet.props.open).toBe(true);
+  sheet.props.onClose();
+  expect(onCollapse).toHaveBeenCalledTimes(1);
+
+  root.findByProps({ testID: 'takeover' }).props.onPress();
+  expect(onTakeOver).toHaveBeenCalledTimes(1);
 });

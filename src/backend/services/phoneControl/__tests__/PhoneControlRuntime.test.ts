@@ -702,7 +702,7 @@ test.each(['lost display', 'handoff'] as const)(
         status: 'waiting_user',
         mode: 'foreground_accessibility',
         displayId: 0,
-        pipState: 'expanded',
+        pipState: 'collapsed',
       });
     }
     native.getSelfCheck.mockResolvedValueOnce(disconnected);
@@ -870,6 +870,7 @@ test('rechecks accessibility and replaces a display lost during a manual pause',
   const { runtime, native } = task;
   const { result } = await task.start();
   await runtime.pauseTask();
+  expect(runtime.getSnapshot().pipState).toBe('collapsed');
   native.getSelfCheck.mockResolvedValueOnce({
     ...available,
     accessibilityEnabled: false,
@@ -1001,6 +1002,7 @@ test.each(['review_confirm', 'open_confirmation'])(
     events.emit('onPhoneControlCapsuleAction', { action });
     expect(native.bringCherryToForeground).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('notes-chat');
+    expect(runtime.getSnapshot().pipState).toBe('collapsed');
     release();
     events.emit('onWindowStateEvent', { displayId: 0, packageName: ownPackageName });
     events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'user_interrupt' });
@@ -1417,7 +1419,7 @@ test('an unanswered confirmation stops the task and releases both leases', async
     expect(runtime.getSnapshot()).toMatchObject({
       status: 'stopped',
       pauseReason: 'confirmation_timeout',
-      pipState: 'expanded',
+      pipState: 'collapsed',
       pendingConfirmation: null,
       displayId: null,
     });

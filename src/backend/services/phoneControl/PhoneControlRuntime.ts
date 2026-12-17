@@ -536,11 +536,10 @@ export class PhoneControlRuntime implements PhoneControlModule {
         this.publish({
           ...state,
           ...(lostDisplay && { displayId: null }),
-          ...((state.status === 'paused' ||
-            state.status === 'waiting_user' ||
-            state.pauseReason === 'confirmation_timeout') && {
-            pipState: 'expanded' as const,
-          }),
+          ...(state.pauseReason === 'confirmation_timeout' &&
+            this.snapshot.pipState === 'closed' && {
+              pipState: 'collapsed' as const,
+            }),
           ...(shouldClearScreenshot
             ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
             : {}),
@@ -679,8 +678,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
         gate.pause('unknown', 'keep_alive_failed');
       });
       task.capsuleEnabled = shouldShowCapsule && check.overlayPermissionGranted;
-      const openTask = () => {
-        this.setPipState('expanded');
+      const openTask = (expand = true) => {
+        if (expand) this.setPipState('expanded');
         void driver.bringCherryToForeground(ownPackageName).catch((error: unknown) => {
           logger.warn('Could not open Cherry for Phone Control', { error });
         });
@@ -709,8 +708,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
       };
       subscriptions.push(
         driver.addListener('onPhoneControlCapsuleAction', ({ action }) => {
-          if (action === 'open' || action === 'review_confirm' || action === 'open_confirmation')
-            openTask();
+          if (action === 'open') openTask(true);
+          if (action === 'review_confirm' || action === 'open_confirmation') openTask(false);
           if (action === 'user_done') void resumeFromCapsule();
           if (action === 'stop') gate.stop();
         }),
