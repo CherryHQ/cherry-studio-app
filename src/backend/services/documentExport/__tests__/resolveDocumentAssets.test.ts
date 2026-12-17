@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { fetch } from 'expo/fetch';
 
 import {
@@ -189,4 +192,69 @@ test('prepared image bytes render without any file or network reader and reject 
   expect(result.issues).toHaveLength(1);
   expect(read).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledTimes(networkCalls);
+});
+
+function webpChunk(fourcc: string, payload: Uint8Array): Uint8Array {
+  const padded = payload.length + (payload.length & 1);
+  const chunk = new Uint8Array(8 + padded);
+  for (let i = 0; i < 4; i++) chunk[i] = fourcc.charCodeAt(i);
+  new DataView(chunk.buffer).setUint32(4, payload.length, true);
+  chunk.set(payload, 8);
+  return chunk;
+}
+
+function webpContainer(...chunks: Uint8Array[]): Uint8Array {
+  const bodyLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new Uint8Array(12 + bodyLength);
+  for (let i = 0; i < 4; i++) out[i] = 'RIFF'.charCodeAt(i);
+  new DataView(out.buffer).setUint32(4, 4 + bodyLength, true);
+  for (let i = 0; i < 4; i++) out[8 + i] = 'WEBP'.charCodeAt(i);
+  let offset = 12;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+test('inspects still WebP formats (VP8, VP8L, VP8X) and rejects animated or truncated WebP', () => {
+  const deepseekBytes = new Uint8Array(
+    fs.readFileSync(path.resolve(process.cwd(), 'assets/avatars/deepseek.webp')),
+  );
+  expect(inspectImage(deepseekBytes)).toEqual({
+    width: 384,
+    height: 384,
+    mediaType: 'image/webp',
+  });
+
+  const vp8lPayload = new Uint8Array(5);
+  vp8lPayload[0] = 0x2f;
+  // width = 64 (63), height = 48 (47)
+  new DataView(vp8lPayload.buffer).setUint32(1, 63 | (47 << 14), true);
+  const vp8l = webpContainer(webpChunk('VP8L', vp8lPayload));
+  expect(inspectImage(vp8l)).toEqual({ width: 64, height: 48, mediaType: 'image/webp' });
+
+  const vp8xPayload = new Uint8Array(10);
+  // width = 128 (127), height = 96 (95)
+  vp8xPayload[4] = 127;
+  vp8xPayload[7] = 95;
+  const stillVp8x = webpContainer(webpChunk('VP8X', vp8xPayload), webpChunk('VP8L', vp8lPayload));
+  expect(inspectImage(stillVp8x)).toEqual({ width: 128, height: 96, mediaType: 'image/webp' });
+
+  const animatedFlagPayload = new Uint8Array(vp8xPayload);
+  animatedFlagPayload[0] = 0x02;
+  const animatedVp8x = webpContainer(
+    webpChunk('VP8X', animatedFlagPayload),
+    webpChunk('VP8L', vp8lPayload),
+  );
+  expect(() => inspectImage(animatedVp8x)).toThrow();
+
+  const animatedChunk = webpContainer(
+    webpChunk('VP8X', vp8xPayload),
+    webpChunk('ANIM', new Uint8Array(6)),
+    webpChunk('VP8L', vp8lPayload),
+  );
+  expect(() => inspectImage(animatedChunk)).toThrow();
+
+  expect(() => inspectImage(stillVp8x.subarray(0, stillVp8x.length - 2))).toThrow();
 });

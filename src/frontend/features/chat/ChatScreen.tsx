@@ -75,6 +75,7 @@ import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/Chat
 import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import type { ChatShareTarget } from './share/chatShareTarget';
+import { prepareExportAgentAvatar } from './share/prepareExportAgentAvatar';
 
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
 
@@ -326,9 +327,17 @@ function ResolvedChatContent({
                   };
                 }),
               );
+              const assistantAvatar = await prepareExportAgentAvatar(
+                {
+                  avatar: snapshot.assistantAvatar,
+                  avatarUri: snapshot.assistantAvatarUri,
+                },
+                signal,
+              );
               return {
                 title: snapshot.session.name,
                 assistantName: snapshot.assistantName,
+                assistantAvatar,
                 messages,
               };
             },

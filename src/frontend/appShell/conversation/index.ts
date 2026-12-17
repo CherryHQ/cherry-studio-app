@@ -27,6 +27,7 @@ export type {
   Readable,
   ResourceRead,
   ResourceValue,
+  TranscriptAvatar,
   TranscriptMessage,
   TranscriptSnapshot,
   WorkspaceRef,

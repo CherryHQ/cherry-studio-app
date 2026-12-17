@@ -1,3 +1,5 @@
+import { CHERRY_IP_COLORS, CHERRY_IP_VIEWBOX } from '@cherrystudio/cherry-avatar';
+
 import {
   DocumentExportError,
   type ExportDocument,
@@ -772,4 +774,156 @@ test('source-prepared images have independent byte admission while prose and ass
       },
     }),
   ).toThrow(DocumentExportError);
+});
+
+test('renders image and Cherry IP avatars in HTML and single-card headers with theme-matched palettes', async () => {
+  // Minimal 1x1 lossless WebP (VP8L: 0x2f + 0x00000000).
+  const webp = Uint8Array.from([
+    0x52, 0x49, 0x46, 0x46, 0x12, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c,
+    0x05, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  const webpBase64 = btoa(String.fromCharCode(...webp));
+  const imageDocument = normalizeDocument({
+    kind: 'document',
+    document: {
+      header: {
+        title: 'Photo Agent',
+        avatar: { kind: 'image', assetId: 'assistant-avatar' },
+        date: '2026/12/17',
+      },
+      sections: [
+        {
+          id: 'answer',
+          heading: 'Photo Agent',
+          presentation: 'message',
+          avatar: { kind: 'image', assetId: 'assistant-avatar' },
+          blocks: [{ kind: 'markdown', source: 'Hello' }],
+        },
+      ],
+      assets: { 'assistant-avatar': { kind: 'prepared-image', base64: webpBase64 } },
+    },
+  });
+
+  const htmlExport = await renderHtml(
+    imageDocument,
+    presentation,
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(htmlExport.issues).toEqual([]);
+  expect(htmlExport.html).toContain(
+    `<span class="message-avatar message-avatar-image" aria-hidden="true"><img class="message-avatar-img" src="data:image/webp;base64,${webpBase64}" alt=""></span>`,
+  );
+
+  const cardExport = await renderHtml(
+    imageDocument,
+    {
+      ...presentation,
+      imageFrame: { background: '#ffffff', label: 'Message', layout: 'single' },
+    },
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(cardExport.issues).toEqual([]);
+  expect(cardExport.html).toContain(
+    `<div class="share-card-meta"><span class="message-avatar message-avatar-image" aria-hidden="true"><img class="message-avatar-img" src="data:image/webp;base64,${webpBase64}" alt=""></span><span class="share-card-author">Photo Agent</span><span class="share-card-date">2026/12/17</span></div>`,
+  );
+
+  const ipDocument = normalizeDocument({
+    kind: 'document',
+    document: {
+      header: {
+        title: 'Ink Whale',
+        avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'ink' },
+      },
+      sections: [
+        {
+          id: 'answer',
+          heading: 'Ink Whale',
+          presentation: 'message',
+          avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'ink' },
+          blocks: [{ kind: 'markdown', source: 'Hello' }],
+        },
+      ],
+    },
+  });
+  const lightIp = await renderHtml(
+    ipDocument,
+    { ...presentation, colorScheme: 'light' },
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(lightIp.html).toContain(`viewBox="${CHERRY_IP_VIEWBOX}"`);
+  expect(lightIp.html).toContain(`fill="${CHERRY_IP_COLORS.ink.body}"`);
+
+  const darkIp = await renderHtml(
+    ipDocument,
+    { ...presentation, colorScheme: 'dark' },
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(darkIp.html).toContain(`fill="${CHERRY_IP_COLORS.ink.darkBody}"`);
+
+  const missingAssetDoc = normalizeDocument({
+    kind: 'document',
+    document: {
+      sections: [
+        {
+          id: 'answer',
+          heading: 'Missing',
+          presentation: 'message',
+          avatar: { kind: 'image', assetId: 'missing' },
+          blocks: [{ kind: 'markdown', source: 'Hello' }],
+        },
+      ],
+    },
+  });
+  const missingResult = await renderHtml(
+    missingAssetDoc,
+    presentation,
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(missingResult.html).toContain(
+    '<h2 class="message-heading"><span class="message-name">Missing</span></h2>',
+  );
+  expect(missingResult.html).not.toContain('Image unavailable');
+});
+
+test('validates structured export avatars and presentation colorScheme', async () => {
+  expect(() =>
+    normalizeDocument({
+      kind: 'document',
+      document: {
+        sections: [
+          {
+            id: 'bad',
+            avatar: { kind: 'cherry-ip', outfit: 'unknown' as never, color: 'cherry' },
+            blocks: [{ kind: 'text', text: 'Hi' }],
+          },
+        ],
+      },
+    }),
+  ).toThrow(DocumentExportError);
+  const validDoc = normalizeDocument({
+    kind: 'document',
+    document: {
+      sections: [{ id: 'ok', avatar: '👨‍👩‍👧‍👦', blocks: [{ kind: 'text', text: 'Hi' }] }],
+    },
+  });
+  expect(validDoc.sections[0].avatar).toBe('👨‍👩‍👧‍👦');
+  await expect(
+    renderHtml(
+      validDoc,
+      { ...presentation, colorScheme: 'sepia' as never },
+      new Map(),
+      jest.fn(),
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'invalid-input' });
 });

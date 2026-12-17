@@ -861,6 +861,7 @@ describe('AgentSessionMessageService persistence', () => {
   });
 
   test('reads a complete ordered selection and its title together, rejecting missing or foreign messages', async () => {
+    sqlite.prepare("UPDATE agent SET avatar = 'cherry-ip:whale:cobalt' WHERE id = 'agent-1'").run();
     insertMessage(sqlite, { createdAt: 100, id: 'first', text: 'First' });
     insertMessage(sqlite, { createdAt: 200, id: 'second', text: 'Second' });
     const snapshot = await agentSessionMessageService.readSelection('session-1', [
@@ -869,6 +870,7 @@ describe('AgentSessionMessageService persistence', () => {
     ]);
     expect(snapshot.session.id).toBe('session-1');
     expect(snapshot.assistantName).toBe('Agent');
+    expect(snapshot.assistantAvatar).toBe('cherry-ip:whale:cobalt');
     expect(snapshot.messages.map((message) => message.id)).toEqual(['first', 'second']);
     await expect(
       agentSessionMessageService.readSelection('session-1', ['first', 'missing']),

@@ -126,7 +126,10 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
           const {
             createAgentSessionMessageHandlers,
           }: typeof import('./agentSessionMessages') = require('./agentSessionMessages');
-          return createAgentSessionMessageHandlers(dependencies.agentSessionMessages);
+          return createAgentSessionMessageHandlers(
+            dependencies.agentSessionMessages,
+            dependencies.agentAvatars,
+          );
         },
       },
       {

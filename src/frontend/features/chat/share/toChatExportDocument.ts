@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 
-import type { TranscriptMessage } from '@/frontend/appShell/conversation';
+import type { TranscriptAvatar, TranscriptMessage } from '@/frontend/appShell/conversation';
 import { replaceChatCitations } from '@/frontend/utils/chatExportCitations';
 import {
   collectCitationSources,
@@ -12,10 +12,11 @@ import type { AgentMessageView } from '@/shared/contracts/agent';
 import {
   DOCUMENT_EXPORT_MAX_SECTIONS,
   DocumentExportError,
+  type ExportAvatar,
   type ExportBlock,
   type ExportDocument,
 } from '@/shared/contracts/documentExport';
-import { CHERRY_AGENT_AVATAR } from '@/shared/data/types/agent';
+import { DEFAULT_EMPTY_AGENT_AVATAR } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { AppLanguage } from '@/shared/utils/languages';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
@@ -26,6 +27,7 @@ import type { ChatShareTranslations } from './chatShareTarget';
 
 export type ChatExportOptions = {
   title: string;
+  assistantAvatar?: TranscriptAvatar;
   translations?: ChatShareTranslations;
   labels: {
     user: string;
@@ -57,6 +59,7 @@ export function toChatExportDocument(
   if (!messages.length || messages.some((message) => !isChatMessageExportable(message)))
     throw new Error('Invalid export selection');
   const assets: Record<string, NonNullable<ExportDocument['assets']>[string]> = {};
+  const assistantAvatar = resolveExportAvatar(options.assistantAvatar, assets);
   const messageParts = messages.map((message) => {
     const imageIds = new Set(
       message.parts.flatMap((part) =>
@@ -198,7 +201,7 @@ export function toChatExportDocument(
       heading: message.role === 'user' ? options.labels.user : options.labels.assistant,
       presentation: message.role === 'user' ? ('bubble' as const) : ('message' as const),
       ...(message.role === 'assistant' && {
-        avatar: CHERRY_AGENT_AVATAR,
+        avatar: assistantAvatar,
         ...(message.modelName && { model: message.modelName }),
       }),
       metadata,
@@ -210,7 +213,7 @@ export function toChatExportDocument(
     title: options.title,
     header: {
       title: options.labels.assistant,
-      avatar: CHERRY_AGENT_AVATAR,
+      avatar: assistantAvatar,
       ...(createdAt && dayjs(createdAt).isValid()
         ? { date: dayjs(createdAt).format('YYYY/MM/DD') }
         : {}),
@@ -218,6 +221,28 @@ export function toChatExportDocument(
     sections,
     assets,
   };
+}
+
+function resolveExportAvatar(
+  avatar: TranscriptAvatar | undefined,
+  assets: Record<string, NonNullable<ExportDocument['assets']>[string]>,
+): ExportAvatar {
+  if (!avatar) {
+    return {
+      kind: 'cherry-ip',
+      outfit: DEFAULT_EMPTY_AGENT_AVATAR.outfit,
+      color: DEFAULT_EMPTY_AGENT_AVATAR.color,
+    };
+  }
+  switch (avatar.kind) {
+    case 'emoji':
+      return avatar.value;
+    case 'cherry-ip':
+      return { kind: 'cherry-ip', outfit: avatar.outfit, color: avatar.color };
+    case 'image':
+      assets['assistant-avatar'] = { kind: 'prepared-image', base64: avatar.base64 };
+      return { kind: 'image', assetId: 'assistant-avatar' };
+  }
 }
 
 /** Match the article's final-answer boundary using persisted Agent parts, without UI projections. */

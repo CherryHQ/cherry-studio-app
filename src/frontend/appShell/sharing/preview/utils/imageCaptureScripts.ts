@@ -8,10 +8,12 @@ export function imageMeasurementScript(id: number, layout: ExportImageLayout) {
   return `(async function(){try{
     var main=document.querySelector('main');
     document.querySelectorAll('details').forEach(function(detail){detail.open=true;});
-    ${layout === 'pages' ? `var style=document.createElement('style');style.textContent='main img:not(.print-logo){max-height:${IMAGE_PAGE_HEIGHT - 48}px;object-fit:contain}';document.head.appendChild(style);` : ''}
+    ${layout === 'pages' ? `var style=document.createElement('style');style.textContent='main img:not(.print-logo):not(.message-avatar-img){max-height:${IMAGE_PAGE_HEIGHT - 48}px;object-fit:contain}';document.head.appendChild(style);` : ''}
     await document.fonts.ready;
     await Promise.all(Array.from(document.images).map(async function(image){
       try{await image.decode();}catch(error){
+        var avatar=image.closest('.message-avatar');
+        if(avatar){avatar.remove();return;}
         var container=image.closest('.export-image');
         if(!container)throw error;
         container.className='image-unavailable';

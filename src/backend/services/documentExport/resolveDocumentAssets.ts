@@ -179,7 +179,7 @@ async function fetchImage(value: string, signal: AbortSignal): Promise<Uint8Arra
   }
 }
 
-/** Inspect headers before any native decoder sees the source; only still PNG/JPEG are admitted. */
+/** Inspect headers before any native decoder sees the source; only still PNG/JPEG/WebP are admitted. */
 export function inspectImage(bytes: Uint8Array): {
   width: number;
   height: number;
@@ -232,7 +232,61 @@ export function inspectImage(bytes: Uint8Array): {
       position += size;
     }
   }
+  if (bytes.length >= 20 && view.getUint32(0) === 0x52494646 && view.getUint32(8) === 0x57454250) {
+    return inspectWebp(bytes, view);
+  }
   throw new Error('Unsupported image');
+}
+
+function inspectWebp(bytes: Uint8Array, view: DataView) {
+  const riffSize = view.getUint32(4, true);
+  const riffEnd = 8 + riffSize;
+  if (riffSize < 12 || riffEnd > bytes.length) throw new Error('Incomplete WebP');
+  const chunkId = view.getUint32(12);
+  const chunkSize = view.getUint32(16, true);
+  if (20 + chunkSize > riffEnd) throw new Error('Incomplete WebP');
+  if (chunkId === 0x56503820) {
+    if (
+      chunkSize < 10 ||
+      (bytes[20] & 0x01) !== 0 ||
+      bytes[23] !== 0x9d ||
+      bytes[24] !== 0x01 ||
+      bytes[25] !== 0x2a
+    )
+      throw new Error('Invalid WebP');
+    return {
+      width: view.getUint16(26, true) & 0x3fff,
+      height: view.getUint16(28, true) & 0x3fff,
+      mediaType: 'image/webp',
+    };
+  }
+  if (chunkId === 0x5650384c) {
+    if (chunkSize < 5 || bytes[20] !== 0x2f) throw new Error('Invalid WebP');
+    const bits = view.getUint32(21, true);
+    return {
+      width: (bits & 0x3fff) + 1,
+      height: ((bits >>> 14) & 0x3fff) + 1,
+      mediaType: 'image/webp',
+    };
+  }
+  if (chunkId === 0x56503858) {
+    if (chunkSize !== 10 || (bytes[20] & 0x02) !== 0) throw new Error('Invalid or animated WebP');
+    const width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+    const height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+    let position = 30;
+    let hasImage = false;
+    while (position + 8 <= riffEnd) {
+      const subId = view.getUint32(position);
+      const subSize = view.getUint32(position + 4, true);
+      if (position + 8 + subSize > riffEnd) throw new Error('Incomplete WebP');
+      if (subId === 0x414e494d || subId === 0x414e4d46) throw new Error('Animated WebP');
+      if (subId === 0x56503820 || subId === 0x5650384c) hasImage = true;
+      position += 8 + subSize + (subSize & 1);
+    }
+    if (!hasImage) throw new Error('Incomplete WebP');
+    return { width, height, mediaType: 'image/webp' };
+  }
+  throw new Error('Unsupported WebP');
 }
 
 function encodeBase64(bytes: Uint8Array): string {
