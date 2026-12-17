@@ -170,30 +170,22 @@ function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: Shortcu
 export type ShortcutStaticTileProps = {
   icon: ReactNode;
   label: string;
-  subtitle?: string;
   onPress: () => void;
   testID?: string;
 };
 
-function StaticTile({ icon, label, subtitle, onPress, testID }: ShortcutStaticTileProps) {
+function StaticTile({ icon, label, onPress, testID }: ShortcutStaticTileProps) {
   return (
     <Pressable
-      accessibilityLabel={subtitle ? `${label}, ${subtitle}` : label}
+      accessibilityLabel={label}
       accessibilityRole="button"
       className="min-h-29 w-full grow flex-col items-start justify-between rounded-3xl border-continuous border border-border-subtle bg-card p-4 active:opacity-80"
       onPress={onPress}
       testID={testID}
     >
-      <View className="w-full gap-0.5">
-        <Typography.Body emphasis="medium" numberOfLines={2}>
-          {label}
-        </Typography.Body>
-        {subtitle ? (
-          <Typography.Caption tone="subtle" numberOfLines={1}>
-            {subtitle}
-          </Typography.Caption>
-        ) : null}
-      </View>
+      <Typography.Body emphasis="medium" numberOfLines={2}>
+        {label}
+      </Typography.Body>
       <View className="-ml-0.5">{icon}</View>
     </Pressable>
   );

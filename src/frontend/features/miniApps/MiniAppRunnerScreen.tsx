@@ -1,5 +1,4 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
   ContentState,
@@ -63,7 +62,7 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
     (notice: { message: string; tone: 'default' | 'success' | 'danger' }) => {
       toast.show({
         label: notice.message,
-        variant: notice.tone === 'default' ? 'default' : notice.tone,
+        variant: notice.tone,
       });
     },
     [toast],
@@ -166,35 +165,13 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
         type: 'icon',
       },
       {
-        accessibilityLabel: t('miniApps.history.title'),
-        icon: HistoryIcon,
-        key: 'mini-app-history',
-        onPress: () => setHistoryOpen(true),
-        testID: 'mini-app-history-button',
-        type: 'icon',
-      },
-      {
         accessibilityLabel: t('common.more'),
         icon: EllipsisIcon,
         items: [
           {
-            id: 'pin',
-            label: t(
-              detail.app.pinnedToMore
-                ? 'miniApps.actions.unpinFromMore'
-                : 'miniApps.actions.pinToMore',
-            ),
-            onPress: handleTogglePin,
-          },
-          {
-            id: 'edit-details',
-            label: t('miniApps.actions.editDetails'),
-            onPress: () => setEditOpen(true),
-          },
-          {
-            id: 'reload',
-            label: t('miniApps.runner.reload'),
-            onPress: handleReload,
+            id: 'history',
+            label: t('miniApps.history.title'),
+            onPress: () => setHistoryOpen(true),
           },
           {
             id: 'toggle-source',
@@ -205,9 +182,28 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
             },
           },
           {
+            id: 'edit-details',
+            label: t('miniApps.actions.editDetails'),
+            onPress: () => setEditOpen(true),
+          },
+          {
+            id: 'pin',
+            label: t(
+              detail.app.pinnedToMore
+                ? 'miniApps.actions.unpinFromMore'
+                : 'miniApps.actions.pinToMore',
+            ),
+            onPress: handleTogglePin,
+          },
+          {
             id: 'export',
             label: t('miniApps.actions.exportArchive'),
             onPress: handleExport,
+          },
+          {
+            id: 'reload',
+            label: t('miniApps.runner.reload'),
+            onPress: handleReload,
           },
           {
             id: 'delete',

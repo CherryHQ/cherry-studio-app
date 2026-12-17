@@ -24,6 +24,7 @@ export {
   applyTableQuery,
   createInMemoryMiniAppStorageAdapter,
   createMiniAppStorageController,
+  writeMiniAppDataSnapshot,
   type MiniAppStorageAdapter,
   type MiniAppStorageController,
   type MiniAppStorageTx,

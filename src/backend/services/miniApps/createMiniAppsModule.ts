@@ -16,8 +16,10 @@ import {
   extractHtmlTitle,
   normalizeMiniAppNotifyTone,
   toMiniAppBridgeErrorResponse,
+  type MiniAppBridgeRequest,
   type MiniAppJsonObject,
   type MiniAppJsonValue,
+  type MiniAppNotifyTone,
   type MiniAppTableListOptions,
   type MiniAppTableQuery,
 } from '@/shared/miniApps';
@@ -38,20 +40,21 @@ export type CreateMiniAppsModuleDependencies = {
 };
 
 function isHtmlFile(filename: string, mediaType: string): boolean {
-  const lowerMedia = mediaType.toLowerCase();
-  if (lowerMedia.includes('html')) return true;
-  return /\.(html?|xhtml)$/i.test(filename);
+  return mediaType.toLowerCase().includes('html') || /\.(html?|xhtml)$/i.test(filename);
 }
 
 function stripHtmlExtension(filename: string): string {
-  const trimmed = filename.trim().replace(/\.(html?|xhtml)$/i, '');
-  return trimmed || 'Mini App';
+  return filename.trim().replace(/\.(html?|xhtml)$/i, '') || 'Mini App';
 }
 
 function asObject(value: unknown): MiniAppJsonObject | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  return value as MiniAppJsonObject;
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as MiniAppJsonObject)
+    : undefined;
 }
+
+const asString = (value: unknown) => (typeof value === 'string' ? value : '');
+const asOptionalString = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
 export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): MiniAppsModule {
   const store = new SqliteMiniAppStore({
@@ -81,6 +84,121 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
     return app;
   };
 
+  async function dispatchBridgeMethod(
+    appId: string,
+    request: MiniAppBridgeRequest,
+  ): Promise<{ result: unknown; notify?: { message: string; tone: MiniAppNotifyTone } }> {
+    const { params } = request;
+    switch (request.method) {
+      case 'kv.get':
+        return {
+          result: await moduleApi.queryData(appId, { kind: 'kv.get', key: asString(params.key) }),
+        };
+      case 'kv.list':
+        return {
+          result: await moduleApi.queryData(appId, {
+            kind: 'kv.list',
+            prefix: asOptionalString(params.prefix),
+            limit: typeof params.limit === 'number' ? params.limit : undefined,
+          }),
+        };
+      case 'kv.set':
+        return {
+          result: await moduleApi.mutateData(
+            appId,
+            { kind: 'kv.set', key: asString(params.key), value: params.value as MiniAppJsonValue },
+            { actor: 'app' },
+          ),
+        };
+      case 'kv.delete':
+        return {
+          result: await moduleApi.mutateData(
+            appId,
+            { kind: 'kv.delete', key: asString(params.key) },
+            { actor: 'app' },
+          ),
+        };
+      case 'tables.list':
+        return { result: await moduleApi.queryData(appId, { kind: 'tables.list' }) };
+      case 'table.list':
+        return {
+          result: await moduleApi.queryData(appId, {
+            kind: 'table.list',
+            table: asString(params.table),
+            options: asObject(params.options) as MiniAppTableListOptions | undefined,
+          }),
+        };
+      case 'table.get':
+        return {
+          result: await moduleApi.queryData(appId, {
+            kind: 'table.get',
+            table: asString(params.table),
+            id: asString(params.id),
+          }),
+        };
+      case 'table.query':
+        return {
+          result: await moduleApi.queryData(appId, {
+            kind: 'table.query',
+            table: asString(params.table),
+            query: (asObject(params.query) ?? {}) as MiniAppTableQuery,
+          }),
+        };
+      case 'table.insert':
+        return {
+          result: await moduleApi.mutateData(
+            appId,
+            {
+              kind: 'table.insert',
+              table: asString(params.table),
+              id: asOptionalString(params.id),
+              data: params.data as MiniAppJsonObject,
+            },
+            { actor: 'app' },
+          ),
+        };
+      case 'table.update':
+        return {
+          result: await moduleApi.mutateData(
+            appId,
+            {
+              kind: 'table.update',
+              table: asString(params.table),
+              id: asString(params.id),
+              patch: params.patch as MiniAppJsonObject,
+              merge: params.merge === false ? false : undefined,
+            },
+            { actor: 'app' },
+          ),
+        };
+      case 'table.delete':
+        return {
+          result: await moduleApi.mutateData(
+            appId,
+            { kind: 'table.delete', table: asString(params.table), id: asString(params.id) },
+            { actor: 'app' },
+          ),
+        };
+      case 'table.clear':
+        return {
+          result: await moduleApi.mutateData(
+            appId,
+            { kind: 'table.clear', table: asString(params.table) },
+            { actor: 'app' },
+          ),
+        };
+      case 'undo':
+        return {
+          result: await moduleApi.undoMutation(appId, asOptionalString(params.mutationId), 'app'),
+        };
+      case 'notify': {
+        const message = asString(params.message).trim().slice(0, 160);
+        const tone = normalizeMiniAppNotifyTone(params.tone);
+        return { result: { ok: true }, ...(message ? { notify: { message, tone } } : {}) };
+      }
+    }
+  }
+
   const moduleApi: MiniAppsModule = {
     list: (options) => store.listApps(options),
 
@@ -100,14 +218,12 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
         );
       }
       const html = await deps.files.readText(resolved.uri, MINI_APP_MAX_HTML_BYTES);
-      const derivedName =
-        input.name?.trim() || extractHtmlTitle(html) || stripHtmlExtension(resolved.entry.filename);
       return moduleApi.saveHtml({
         html,
         existingAppId: input.existingAppId,
         sourceFileEntryId: resolved.entry.id,
         sourceFilename: resolved.entry.filename,
-        name: input.existingAppId ? input.name : derivedName,
+        name: input.name,
         description: input.description,
         icon: input.icon,
         tone: input.tone,
@@ -122,22 +238,8 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
         : input.name?.trim() ||
           extractHtmlTitle(input.html) ||
           (input.sourceFilename ? stripHtmlExtension(input.sourceFilename) : 'Mini App');
-      const saved = await store.saveAppVersion({
-        existingAppId: input.existingAppId,
-        html: input.html,
-        name: derivedName,
-        description: input.description,
-        icon: input.icon,
-        tone: input.tone,
-        pinnedToMore: input.pinnedToMore,
-        sourceFileEntryId: input.sourceFileEntryId,
-        sourceFilename: input.sourceFilename,
-        summary: input.summary,
-      });
-      emit({
-        appId: saved.id,
-        kind: input.existingAppId ? 'version' : 'saved',
-      });
+      const saved = await store.saveAppVersion({ ...input, name: derivedName });
+      emit({ appId: saved.id, kind: input.existingAppId ? 'version' : 'saved' });
       return saved;
     },
 
@@ -147,11 +249,7 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
       return updated;
     },
 
-    async setPinned(appId, pinned) {
-      const updated = await store.updateMetadata(appId, { pinnedToMore: pinned });
-      emit({ appId: updated.id, kind: 'metadata' });
-      return updated;
-    },
+    setPinned: (appId, pinned) => moduleApi.updateMetadata(appId, { pinnedToMore: pinned }),
 
     listVersions: (appId) => store.listVersions(appId),
 
@@ -211,142 +309,11 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
 
     async handleBridgeRequest(appId, request): Promise<MiniAppBridgeHandleResult> {
       try {
-        const params = request.params;
-        switch (request.method) {
-          case 'kv.get': {
-            const result = await moduleApi.queryData(appId, {
-              kind: 'kv.get',
-              key: typeof params.key === 'string' ? params.key : '',
-            });
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'kv.list': {
-            const result = await moduleApi.queryData(appId, {
-              kind: 'kv.list',
-              prefix: typeof params.prefix === 'string' ? params.prefix : undefined,
-              limit: typeof params.limit === 'number' ? params.limit : undefined,
-            });
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'kv.set': {
-            const result = await moduleApi.mutateData(
-              appId,
-              {
-                kind: 'kv.set',
-                key: typeof params.key === 'string' ? params.key : '',
-                value: params.value as MiniAppJsonValue,
-              },
-              { actor: 'app' },
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'kv.delete': {
-            const result = await moduleApi.mutateData(
-              appId,
-              {
-                kind: 'kv.delete',
-                key: typeof params.key === 'string' ? params.key : '',
-              },
-              { actor: 'app' },
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'tables.list': {
-            const result = await moduleApi.queryData(appId, { kind: 'tables.list' });
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.list': {
-            const result = await moduleApi.queryData(appId, {
-              kind: 'table.list',
-              table: typeof params.table === 'string' ? params.table : '',
-              options: asObject(params.options) as MiniAppTableListOptions | undefined,
-            });
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.get': {
-            const result = await moduleApi.queryData(appId, {
-              kind: 'table.get',
-              table: typeof params.table === 'string' ? params.table : '',
-              id: typeof params.id === 'string' ? params.id : '',
-            });
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.query': {
-            const result = await moduleApi.queryData(appId, {
-              kind: 'table.query',
-              table: typeof params.table === 'string' ? params.table : '',
-              query: (asObject(params.query) ?? {}) as MiniAppTableQuery,
-            });
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.insert': {
-            const result = await moduleApi.mutateData(
-              appId,
-              {
-                kind: 'table.insert',
-                table: typeof params.table === 'string' ? params.table : '',
-                id: typeof params.id === 'string' ? params.id : undefined,
-                data: params.data as MiniAppJsonObject,
-              },
-              { actor: 'app' },
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.update': {
-            const result = await moduleApi.mutateData(
-              appId,
-              {
-                kind: 'table.update',
-                table: typeof params.table === 'string' ? params.table : '',
-                id: typeof params.id === 'string' ? params.id : '',
-                patch: params.patch as MiniAppJsonObject,
-                merge: params.merge === false ? false : undefined,
-              },
-              { actor: 'app' },
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.delete': {
-            const result = await moduleApi.mutateData(
-              appId,
-              {
-                kind: 'table.delete',
-                table: typeof params.table === 'string' ? params.table : '',
-                id: typeof params.id === 'string' ? params.id : '',
-              },
-              { actor: 'app' },
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'table.clear': {
-            const result = await moduleApi.mutateData(
-              appId,
-              {
-                kind: 'table.clear',
-                table: typeof params.table === 'string' ? params.table : '',
-              },
-              { actor: 'app' },
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'undo': {
-            const result = await moduleApi.undoMutation(
-              appId,
-              typeof params.mutationId === 'string' ? params.mutationId : undefined,
-              'app',
-            );
-            return { response: { id: request.id, ok: true, result } };
-          }
-          case 'notify': {
-            const message =
-              typeof params.message === 'string' ? params.message.trim().slice(0, 160) : '';
-            const tone = normalizeMiniAppNotifyTone(params.tone);
-            return {
-              response: { id: request.id, ok: true, result: { ok: true } },
-              ...(message ? { notify: { message, tone } } : {}),
-            };
-          }
-        }
+        const { notify, result } = await dispatchBridgeMethod(appId, request);
+        return {
+          response: { id: request.id, ok: true, result },
+          ...(notify ? { notify } : {}),
+        };
       } catch (error) {
         return { response: toMiniAppBridgeErrorResponse(request.id, error) };
       }
@@ -369,24 +336,20 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
           sourceFilename: detail.app.sourceFilename,
         },
         html: detail.html,
-        versions: snapshots.map((snapshot) => ({
-          version: snapshot.version,
-          html: snapshot.html,
-          summary: snapshot.summary,
-          createdAt: snapshot.createdAt,
+        versions: snapshots.map(({ version, html, summary, createdAt }) => ({
+          version,
+          html,
+          summary,
+          createdAt,
         })),
         data,
         exportedAt: deps.now ? deps.now() : Date.now(),
       });
-      return {
-        filename: createArchiveFilename(detail.app.name),
-        content,
-      };
+      return { filename: createArchiveFilename(detail.app.name), content };
     },
 
     async importArchive(rawJson) {
-      const decoded = decodeCherryAppArchive(rawJson);
-      const created = await store.importArchive(decoded);
+      const created = await store.importArchive(decodeCherryAppArchive(rawJson));
       emit({ appId: created.id, kind: 'saved' });
       return created;
     },

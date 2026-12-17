@@ -33,13 +33,27 @@ const ALLOWED_METHODS = new Set<MiniAppBridgeMethod>([
 
 const ALLOWED_NOTIFY_TONES = new Set<MiniAppNotifyTone>(['default', 'success', 'danger']);
 
+const MINI_APP_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'font-src data:',
+  'media-src data: blob:',
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
 function escapeAttribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 }
 
 /** Serialized JSON embedded inside an inline `<script>` without risking closing tags or line breaks. */
-function escapeScriptJson(json: string): string {
-  return json
+function scriptValue(value: unknown): string {
+  return JSON.stringify(value)
     .replaceAll('<', '\\u003c')
     .replaceAll('>', '\\u003e')
     .replaceAll('&', '\\u0026')
@@ -47,25 +61,13 @@ function escapeScriptJson(json: string): string {
     .replaceAll('\u2029', '\\u2029');
 }
 
-function scriptValue(value: unknown): string {
-  return escapeScriptJson(JSON.stringify(value));
+function invokeBridgeHook(fnName: string, payload: unknown): string {
+  return `window.${fnName}?.(${scriptValue(payload)});true;`;
 }
 
 /** Strict offline CSP: inline scripts/styles and data/blob media only; zero network egress or frames. */
 export function buildMiniAppCsp(): string {
-  return [
-    "default-src 'none'",
-    "script-src 'unsafe-inline'",
-    "style-src 'unsafe-inline'",
-    'img-src data: blob:',
-    'font-src data:',
-    'media-src data: blob:',
-    "connect-src 'none'",
-    "frame-src 'none'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-  ].join('; ');
+  return MINI_APP_CSP;
 }
 
 /** Navigation policy for the Mini App WebView: stays strictly inside the initial offline shell. */
@@ -134,30 +136,17 @@ if(window.navigator&&typeof window.navigator==='object'){
   defineLocked(window.navigator,'sendBeacon',function(){return false;});
 }
 
-const CSS_TOKEN_MAP={
-  background:'--cherry-background',
-  backgroundSubtle:'--cherry-background-subtle',
-  foreground:'--cherry-foreground',
-  mutedForeground:'--cherry-muted-foreground',
-  card:'--cherry-card',
-  cardForeground:'--cherry-card-foreground',
-  secondary:'--cherry-secondary',
-  secondaryForeground:'--cherry-secondary-foreground',
-  primary:'--cherry-primary',
-  primaryForeground:'--cherry-primary-foreground',
-  border:'--cherry-border',
-  borderSubtle:'--cherry-border-subtle',
-  destructive:'--cherry-destructive',
-  success:'--cherry-success',
-  warning:'--cherry-warning',
-  info:'--cherry-info',
-  radius:'--cherry-radius'
-};
-
 let currentTheme=${initialTheme};
 const themeListeners=new Set();
 const dataListeners=new Set();
-
+function subscribe(set,cb){
+  if(typeof cb!=='function')return function(){};
+  set.add(cb);
+  return function(){set.delete(cb);};
+}
+function themeSnapshot(){
+  return Object.freeze({colorScheme:currentTheme.colorScheme,tokens:Object.assign({},currentTheme.tokens)});
+}
 function applyTheme(next){
   if(!next||typeof next!=='object')return;
   currentTheme={
@@ -165,14 +154,15 @@ function applyTheme(next){
     tokens:Object.freeze(Object.assign({},next.tokens))
   };
   const root=document.documentElement;
-  if(root){
-    root.setAttribute('data-cherry-theme',currentTheme.colorScheme);
-    root.style.colorScheme=currentTheme.colorScheme;
-    const keys=Object.keys(CSS_TOKEN_MAP);
-    for(let i=0;i<keys.length;i+=1){
-      const k=keys[i];
-      const val=currentTheme.tokens[k];
-      if(typeof val==='string')root.style.setProperty(CSS_TOKEN_MAP[k],val);
+  if(!root)return;
+  root.setAttribute('data-cherry-theme',currentTheme.colorScheme);
+  root.style.colorScheme=currentTheme.colorScheme;
+  const keys=Object.keys(currentTheme.tokens);
+  for(let i=0;i<keys.length;i+=1){
+    const k=keys[i];
+    const val=currentTheme.tokens[k];
+    if(typeof val==='string'){
+      root.style.setProperty('--cherry-'+k.replace(/[A-Z]/g,function(m){return '-'+m.toLowerCase();}),val);
     }
   }
 }
@@ -186,13 +176,9 @@ function callHost(method,params){
       reject(new Error('Cherry Mini App host bridge is unavailable.'));
       return;
     }
-    reqSeq+=1;
-    const id='req-'+reqSeq;
+    const id='req-'+(++reqSeq);
     const timer=setTimeout(function(){
-      if(pending.has(id)){
-        pending.delete(id);
-        reject(new Error('Mini App bridge request timed out.'));
-      }
+      if(pending.delete(id))reject(new Error('Mini App bridge request timed out.'));
     },15000);
     pending.set(id,{resolve:resolve,reject:reject,timer:timer});
     try{
@@ -222,7 +208,7 @@ defineLocked(window,'__cherryMiniAppReceive',function(response){
 
 defineLocked(window,'__cherryMiniAppSyncTheme',function(nextTheme){
   applyTheme(nextTheme);
-  const snapshot={colorScheme:currentTheme.colorScheme,tokens:Object.assign({},currentTheme.tokens)};
+  const snapshot=themeSnapshot();
   themeListeners.forEach(function(cb){try{cb(snapshot);}catch(_e){}});
 });
 
@@ -233,17 +219,9 @@ defineLocked(window,'__cherryMiniAppDataChanged',function(event){
 const api=Object.freeze({
   version:${version},
   app:APP_META,
-  get theme(){return Object.freeze({colorScheme:currentTheme.colorScheme,tokens:Object.assign({},currentTheme.tokens)});},
-  onThemeChange:function(cb){
-    if(typeof cb!=='function')return function(){};
-    themeListeners.add(cb);
-    return function(){themeListeners.delete(cb);};
-  },
-  onDataChange:function(cb){
-    if(typeof cb!=='function')return function(){};
-    dataListeners.add(cb);
-    return function(){dataListeners.delete(cb);};
-  },
+  get theme(){return themeSnapshot();},
+  onThemeChange:function(cb){return subscribe(themeListeners,cb);},
+  onDataChange:function(cb){return subscribe(dataListeners,cb);},
   kv:Object.freeze({
     get:function(key){return callHost('kv.get',{key:key}).then(function(r){return r&&r.found?r.value:null;});},
     set:function(key,value){return callHost('kv.set',{key:key,value:value});},
@@ -283,15 +261,10 @@ function findTagClose(html: string, start: number): number {
   return -1;
 }
 
-function stripHtmlComments(html: string): string {
-  return html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
-}
-
 type HtmlInjectionTarget =
   | { kind: 'after-head'; index: number }
-  | { kind: 'after-html'; index: number }
-  | { kind: 'before-tag'; index: number }
-  | { kind: 'wrap' };
+  | { kind: 'head-wrap'; index: number }
+  | { kind: 'document-wrap' };
 
 /**
  * Scans leading HTML preamble (whitespace, comments, declarations, `<html>`, `<head>`)
@@ -300,11 +273,9 @@ type HtmlInjectionTarget =
  * the offline CSP meta tag or the `window.cherryApp` network-lockdown bootstrap.
  */
 function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
-  let headEnd: number | null = null;
   let htmlEnd: number | null = null;
-  let firstOtherTagStart: number | null = null;
-
   let i = 0;
+
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     if (lt === -1) break;
@@ -333,9 +304,9 @@ function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
       nameEnd += 1;
     }
     const boundary = html[nameEnd];
-    const isValidTagBoundary =
-      boundary === undefined || boundary === '>' || boundary === '/' || /\s/.test(boundary);
-    if (!isValidTagBoundary) break;
+    if (boundary !== undefined && boundary !== '>' && boundary !== '/' && !/\s/.test(boundary)) {
+      break;
+    }
 
     const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
     const closeEnd = findTagClose(html, nameEnd);
@@ -346,26 +317,14 @@ function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
       i = closeEnd;
       continue;
     }
-    if (tagName === 'head' && headEnd === null) {
-      headEnd = closeEnd;
-      break;
+    if (tagName === 'head') {
+      return { kind: 'after-head', index: closeEnd };
     }
-
     // Any other start tag (<style>, <script>, <title>, <textarea>, <body>, <svg>, ...) ends the preamble.
-    firstOtherTagStart = lt;
-    break;
+    return { kind: 'head-wrap', index: htmlEnd ?? lt };
   }
 
-  if (headEnd !== null) {
-    return { kind: 'after-head', index: headEnd };
-  }
-  if (htmlEnd !== null) {
-    return { kind: 'after-html', index: htmlEnd };
-  }
-  if (firstOtherTagStart !== null) {
-    return { kind: 'before-tag', index: firstOtherTagStart };
-  }
-  return { kind: 'wrap' };
+  return htmlEnd !== null ? { kind: 'head-wrap', index: htmlEnd } : { kind: 'document-wrap' };
 }
 
 /**
@@ -374,8 +333,10 @@ function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
  */
 export function createMiniAppHtml(input: CreateMiniAppHtmlInput): string {
   const html = validateMiniAppHtml(input.html);
-  const cspTag = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(buildMiniAppCsp())}">`;
-  const hasViewport = /<meta\s[^>]*name\s*=\s*["']viewport["']/i.test(stripHtmlComments(html));
+  const cspTag = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(MINI_APP_CSP)}">`;
+  const hasViewport = /<meta\s[^>]*name\s*=\s*["']viewport["']/i.test(
+    html.replace(/<!--[\s\S]*?(?:-->|$)/g, ''),
+  );
   const viewportTag = hasViewport
     ? ''
     : '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">';
@@ -387,27 +348,25 @@ export function createMiniAppHtml(input: CreateMiniAppHtmlInput): string {
   const injection = `<meta charset="utf-8">${cspTag}${viewportTag}${bridgeTag}`;
 
   const target = findMiniAppInjectionTarget(html);
-  switch (target.kind) {
-    case 'after-head':
-      return `${html.slice(0, target.index)}${injection}${html.slice(target.index)}`;
-    case 'after-html':
-    case 'before-tag':
-      return `${html.slice(0, target.index)}<head>${injection}</head>${html.slice(target.index)}`;
-    case 'wrap':
-      return `<!doctype html><html><head>${injection}</head><body>${html}</body></html>`;
+  if (target.kind === 'after-head') {
+    return `${html.slice(0, target.index)}${injection}${html.slice(target.index)}`;
   }
+  if (target.kind === 'head-wrap') {
+    return `${html.slice(0, target.index)}<head>${injection}</head>${html.slice(target.index)}`;
+  }
+  return `<!doctype html><html><head>${injection}</head><body>${html}</body></html>`;
 }
 
 export function createMiniAppReceiveScript(response: MiniAppBridgeResponse): string {
-  return `window.__cherryMiniAppReceive?.(${scriptValue(response)});true;`;
+  return invokeBridgeHook('__cherryMiniAppReceive', response);
 }
 
 export function createMiniAppThemeSyncScript(theme: MiniAppThemePayload): string {
-  return `window.__cherryMiniAppSyncTheme?.(${scriptValue(theme)});true;`;
+  return invokeBridgeHook('__cherryMiniAppSyncTheme', theme);
 }
 
 export function createMiniAppDataChangedScript(event: MiniAppDataChangedNotification): string {
-  return `window.__cherryMiniAppDataChanged?.(${scriptValue(event)});true;`;
+  return invokeBridgeHook('__cherryMiniAppDataChanged', event);
 }
 
 /** Validates an untrusted `WebView` `onMessage` string and verifies its closure-bound `nonce`. */
@@ -424,22 +383,21 @@ export function parseMiniAppBridgeMessage(
   } catch {
     return null;
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return null;
-  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
   const envelope = parsed as Record<string, unknown>;
-  if (envelope.channel !== MINI_APP_BRIDGE_CHANNEL || envelope.nonce !== expectedNonce) {
-    return null;
-  }
-  if (typeof envelope.id !== 'string' || !envelope.id || envelope.id.length > 64) {
-    return null;
-  }
   if (
+    envelope.channel !== MINI_APP_BRIDGE_CHANNEL ||
+    envelope.nonce !== expectedNonce ||
+    typeof envelope.id !== 'string' ||
+    !envelope.id ||
+    envelope.id.length > 64 ||
     typeof envelope.method !== 'string' ||
     !ALLOWED_METHODS.has(envelope.method as MiniAppBridgeMethod)
   ) {
     return null;
   }
+
   let params: MiniAppJsonObject = {};
   if (envelope.params !== undefined) {
     try {
@@ -448,18 +406,13 @@ export function parseMiniAppBridgeMessage(
       return null;
     }
   }
-  return {
-    id: envelope.id,
-    method: envelope.method as MiniAppBridgeMethod,
-    params,
-  };
+  return { id: envelope.id, method: envelope.method as MiniAppBridgeMethod, params };
 }
 
 export function normalizeMiniAppNotifyTone(tone: unknown): MiniAppNotifyTone {
-  if (typeof tone === 'string' && ALLOWED_NOTIFY_TONES.has(tone as MiniAppNotifyTone)) {
-    return tone as MiniAppNotifyTone;
-  }
-  return 'default';
+  return typeof tone === 'string' && ALLOWED_NOTIFY_TONES.has(tone as MiniAppNotifyTone)
+    ? (tone as MiniAppNotifyTone)
+    : 'default';
 }
 
 export function toMiniAppBridgeErrorResponse(id: string, error: unknown): MiniAppBridgeResponse {

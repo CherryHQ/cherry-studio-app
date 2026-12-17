@@ -15,9 +15,6 @@ import {
 } from '@/backend/data/db/schemas/miniApp';
 import type { MiniAppDetail, UpdateMiniAppMetadataInput } from '@/shared/contracts/miniApps';
 import {
-  MINI_APP_MAX_KV_KEYS,
-  MINI_APP_MAX_ROWS_PER_TABLE,
-  MINI_APP_MAX_TABLES,
   MINI_APP_MAX_VERSIONS,
   MiniAppProtocolError,
   computeContentHash,
@@ -25,19 +22,14 @@ import {
   normalizeMiniAppTone,
   planVersionRollback,
   retainLatestVersions,
-  validateJsonObject,
-  validateJsonValue,
-  validateKvKey,
   validateMiniAppDescription,
   validateMiniAppHtml,
   validateMiniAppName,
   validateMiniAppSummary,
-  validateRowId,
-  validateTableName,
+  writeMiniAppDataSnapshot,
   type DecodedCherryAppArchive,
   type MiniAppBadgeTone,
   type MiniAppIconId,
-  type MiniAppKvEntry,
   type MiniAppMutationLogEntry,
   type MiniAppRecord,
   type MiniAppStorageAdapter,
@@ -100,10 +92,7 @@ function toVersionSummary(row: Omit<MiniAppVersionRow, 'html'>): MiniAppVersionS
 }
 
 function toVersionSnapshot(row: MiniAppVersionRow): MiniAppVersionSnapshot {
-  return {
-    ...toVersionSummary(row),
-    html: row.html,
-  };
+  return { ...toVersionSummary(row), html: row.html };
 }
 
 function toTableRow(row: MiniAppTableRowRow): MiniAppTableRow {
@@ -129,17 +118,70 @@ function toMutationLogEntry(row: MiniAppMutationLogRow): MiniAppMutationLogEntry
   };
 }
 
+function buildMetadataPatch(
+  patch: UpdateMiniAppMetadataInput & {
+    sourceFileEntryId?: string | null;
+    sourceFilename?: string | null;
+  },
+) {
+  return {
+    ...(patch.name !== undefined ? { name: validateMiniAppName(patch.name) } : {}),
+    ...(patch.description !== undefined
+      ? { description: validateMiniAppDescription(patch.description) }
+      : {}),
+    ...(patch.icon !== undefined ? { icon: normalizeMiniAppIcon(patch.icon) } : {}),
+    ...(patch.tone !== undefined ? { tone: normalizeMiniAppTone(patch.tone) } : {}),
+    ...(patch.pinnedToMore !== undefined ? { pinnedToMore: patch.pinnedToMore } : {}),
+    ...(patch.sourceFileEntryId !== undefined
+      ? { sourceFileEntryId: patch.sourceFileEntryId }
+      : {}),
+    ...(patch.sourceFilename !== undefined ? { sourceFilename: patch.sourceFilename } : {}),
+  };
+}
+
+async function requireAppRow(tx: Database, appId: string): Promise<MiniAppRow> {
+  const rows = await tx.select().from(miniAppTable).where(eq(miniAppTable.id, appId)).limit(1);
+  const row = rows[0];
+  if (!row) {
+    throw new MiniAppProtocolError('not_found', `Mini App "${appId}" was not found.`);
+  }
+  return row;
+}
+
+async function insertAndPruneVersion(
+  tx: Database,
+  existingVersions: readonly { id: string; version: number }[],
+  nextRow: typeof miniAppVersionTable.$inferInsert & { id: string },
+): Promise<void> {
+  await tx.insert(miniAppVersionTable).values(nextRow);
+  const { prunedIds } = retainLatestVersions(
+    [...existingVersions, { id: nextRow.id, version: nextRow.version }],
+    MINI_APP_MAX_VERSIONS,
+  );
+  if (prunedIds.length > 0) {
+    await tx.delete(miniAppVersionTable).where(inArray(miniAppVersionTable.id, prunedIds));
+  }
+}
+
+const byKv = (appId: string, key: string) =>
+  and(eq(miniAppKvTable.appId, appId), eq(miniAppKvTable.key, key));
+const byTable = (appId: string, table: string) =>
+  and(eq(miniAppTableRowTable.appId, appId), eq(miniAppTableRowTable.tableName, table));
+const byTableRow = (appId: string, table: string, id: string) =>
+  and(
+    eq(miniAppTableRowTable.appId, appId),
+    eq(miniAppTableRowTable.tableName, table),
+    eq(miniAppTableRowTable.rowId, id),
+  );
+const byMutation = (appId: string, mutationId: string) =>
+  and(eq(miniAppMutationLogTable.appId, appId), eq(miniAppMutationLogTable.id, mutationId));
+
 function createStorageTx(tx: Database): MiniAppStorageTx {
   return {
     async getKv(appId, key) {
-      const rows = await tx
-        .select()
-        .from(miniAppKvTable)
-        .where(and(eq(miniAppKvTable.appId, appId), eq(miniAppKvTable.key, key)))
-        .limit(1);
+      const rows = await tx.select().from(miniAppKvTable).where(byKv(appId, key)).limit(1);
       const row = rows[0];
-      if (!row) return null;
-      return { key: row.key, value: row.value, updatedAt: row.updatedAt };
+      return row ? { key: row.key, value: row.value, updatedAt: row.updatedAt } : null;
     },
 
     async listKv(appId, prefix) {
@@ -148,11 +190,7 @@ function createStorageTx(tx: Database): MiniAppStorageTx {
         .from(miniAppKvTable)
         .where(eq(miniAppKvTable.appId, appId))
         .orderBy(asc(miniAppKvTable.key));
-      const entries: MiniAppKvEntry[] = rows.map((row) => ({
-        key: row.key,
-        value: row.value,
-        updatedAt: row.updatedAt,
-      }));
+      const entries = rows.map(({ key, value, updatedAt }) => ({ key, value, updatedAt }));
       return prefix ? entries.filter((entry) => entry.key.startsWith(prefix)) : entries;
     },
 
@@ -167,25 +205,17 @@ function createStorageTx(tx: Database): MiniAppStorageTx {
     async setKv(appId, entry) {
       await tx
         .insert(miniAppKvTable)
-        .values({
-          appId,
-          key: entry.key,
-          value: entry.value,
-          updatedAt: entry.updatedAt,
-        })
+        .values({ appId, key: entry.key, value: entry.value, updatedAt: entry.updatedAt })
         .onConflictDoUpdate({
           target: [miniAppKvTable.appId, miniAppKvTable.key],
-          set: {
-            value: entry.value,
-            updatedAt: entry.updatedAt,
-          },
+          set: { value: entry.value, updatedAt: entry.updatedAt },
         });
     },
 
     async deleteKv(appId, key) {
       const deleted = await tx
         .delete(miniAppKvTable)
-        .where(and(eq(miniAppKvTable.appId, appId), eq(miniAppKvTable.key, key)))
+        .where(byKv(appId, key))
         .returning({ key: miniAppKvTable.key });
       return deleted.length > 0;
     },
@@ -203,24 +233,13 @@ function createStorageTx(tx: Database): MiniAppStorageTx {
       const rows = await tx
         .select()
         .from(miniAppTableRowTable)
-        .where(
-          and(
-            eq(miniAppTableRowTable.appId, appId),
-            eq(miniAppTableRowTable.tableName, table),
-            eq(miniAppTableRowTable.rowId, id),
-          ),
-        )
+        .where(byTableRow(appId, table, id))
         .limit(1);
       return rows[0] ? toTableRow(rows[0]) : null;
     },
 
     async listTableRows(appId, table) {
-      const rows = await tx
-        .select()
-        .from(miniAppTableRowTable)
-        .where(
-          and(eq(miniAppTableRowTable.appId, appId), eq(miniAppTableRowTable.tableName, table)),
-        );
+      const rows = await tx.select().from(miniAppTableRowTable).where(byTable(appId, table));
       return rows.map(toTableRow);
     },
 
@@ -241,55 +260,27 @@ function createStorageTx(tx: Database): MiniAppStorageTx {
             miniAppTableRowTable.tableName,
             miniAppTableRowTable.rowId,
           ],
-          set: {
-            data: row.data,
-            createdAt: row.createdAt,
-            updatedAt: row.updatedAt,
-          },
+          set: { data: row.data, createdAt: row.createdAt, updatedAt: row.updatedAt },
         });
     },
 
     async deleteTableRow(appId, table, id) {
       const deleted = await tx
         .delete(miniAppTableRowTable)
-        .where(
-          and(
-            eq(miniAppTableRowTable.appId, appId),
-            eq(miniAppTableRowTable.tableName, table),
-            eq(miniAppTableRowTable.rowId, id),
-          ),
-        )
+        .where(byTableRow(appId, table, id))
         .returning({ rowId: miniAppTableRowTable.rowId });
       return deleted.length > 0;
     },
 
     async clearTable(appId, table) {
-      const existing = await tx
-        .select()
-        .from(miniAppTableRowTable)
-        .where(
-          and(eq(miniAppTableRowTable.appId, appId), eq(miniAppTableRowTable.tableName, table)),
-        );
+      const existing = await tx.select().from(miniAppTableRowTable).where(byTable(appId, table));
       if (existing.length === 0) return [];
-      await tx
-        .delete(miniAppTableRowTable)
-        .where(
-          and(eq(miniAppTableRowTable.appId, appId), eq(miniAppTableRowTable.tableName, table)),
-        );
+      await tx.delete(miniAppTableRowTable).where(byTable(appId, table));
       return existing.map(toTableRow);
     },
 
     async appendMutationLog(entry, maxEntries) {
-      await tx.insert(miniAppMutationLogTable).values({
-        id: entry.id,
-        appId: entry.appId,
-        actor: entry.actor,
-        summary: entry.summary,
-        op: entry.op,
-        inverse: entry.inverse,
-        undoneAt: entry.undoneAt,
-        createdAt: entry.createdAt,
-      });
+      await tx.insert(miniAppMutationLogTable).values(entry);
       const existing = await tx
         .select({ id: miniAppMutationLogTable.id })
         .from(miniAppMutationLogTable)
@@ -307,9 +298,7 @@ function createStorageTx(tx: Database): MiniAppStorageTx {
       const rows = await tx
         .select()
         .from(miniAppMutationLogTable)
-        .where(
-          and(eq(miniAppMutationLogTable.appId, appId), eq(miniAppMutationLogTable.id, mutationId)),
-        )
+        .where(byMutation(appId, mutationId))
         .limit(1);
       return rows[0] ? toMutationLogEntry(rows[0]) : null;
     },
@@ -340,9 +329,7 @@ function createStorageTx(tx: Database): MiniAppStorageTx {
       await tx
         .update(miniAppMutationLogTable)
         .set({ undoneAt })
-        .where(
-          and(eq(miniAppMutationLogTable.appId, appId), eq(miniAppMutationLogTable.id, mutationId)),
-        );
+        .where(byMutation(appId, mutationId));
     },
   };
 }
@@ -376,16 +363,15 @@ export class SqliteMiniAppStore {
   async listApps(options?: { pinnedOnly?: boolean; search?: string }): Promise<MiniAppRecord[]> {
     const rows = await this.db.withReadDb((tx) => {
       const base = tx.select().from(miniAppTable);
-      if (options?.pinnedOnly) {
-        return base
-          .where(eq(miniAppTable.pinnedToMore, true))
-          .orderBy(desc(miniAppTable.updatedAt), asc(miniAppTable.name));
-      }
-      return base.orderBy(
-        desc(miniAppTable.pinnedToMore),
-        desc(miniAppTable.updatedAt),
-        asc(miniAppTable.name),
-      );
+      return options?.pinnedOnly
+        ? base
+            .where(eq(miniAppTable.pinnedToMore, true))
+            .orderBy(desc(miniAppTable.updatedAt), asc(miniAppTable.name))
+        : base.orderBy(
+            desc(miniAppTable.pinnedToMore),
+            desc(miniAppTable.updatedAt),
+            asc(miniAppTable.name),
+          );
     });
     const records = rows.map(toMiniAppRecord);
     const query = options?.search?.trim().toLowerCase();
@@ -492,38 +478,25 @@ export class SqliteMiniAppStore {
 
     return this.db.withWriteTx(async (tx) => {
       if (input.existingAppId) {
-        const existingRows = await tx
-          .select()
-          .from(miniAppTable)
-          .where(eq(miniAppTable.id, input.existingAppId))
-          .limit(1);
-        const existing = existingRows[0];
-        if (!existing) {
-          throw new MiniAppProtocolError(
-            'not_found',
-            `Mini App "${input.existingAppId}" was not found.`,
-          );
-        }
+        const existing = await requireAppRow(tx, input.existingAppId);
         const existingVersions = await tx
           .select({ id: miniAppVersionTable.id, version: miniAppVersionTable.version })
           .from(miniAppVersionTable)
           .where(eq(miniAppVersionTable.appId, existing.id))
           .orderBy(desc(miniAppVersionTable.version));
-        const highestVersion = existingVersions.reduce(
-          (max, entry) => (entry.version > max ? entry.version : max),
-          existing.currentVersion,
-        );
-        const nextVersion = highestVersion + 1;
-        const versionId = this.createId();
-        const summary = validateMiniAppSummary(input.summary, `Version v${nextVersion}`);
+        const nextVersion =
+          existingVersions.reduce(
+            (max, entry) => Math.max(max, entry.version),
+            existing.currentVersion,
+          ) + 1;
 
-        await tx.insert(miniAppVersionTable).values({
-          id: versionId,
+        await insertAndPruneVersion(tx, existingVersions, {
+          id: this.createId(),
           appId: existing.id,
           version: nextVersion,
           html,
           htmlHash,
-          summary,
+          summary: validateMiniAppSummary(input.summary, `Version v${nextVersion}`),
           sourceFileEntryId:
             input.sourceFileEntryId !== undefined
               ? input.sourceFileEntryId
@@ -532,30 +505,10 @@ export class SqliteMiniAppStore {
           createdAt: now,
         });
 
-        const retention = retainLatestVersions(
-          [...existingVersions, { id: versionId, version: nextVersion }],
-          MINI_APP_MAX_VERSIONS,
-        );
-        if (retention.prunedIds.length > 0) {
-          await tx
-            .delete(miniAppVersionTable)
-            .where(inArray(miniAppVersionTable.id, retention.prunedIds));
-        }
-
         const updatedRows = await tx
           .update(miniAppTable)
           .set({
-            ...(input.name !== undefined ? { name: validateMiniAppName(input.name) } : {}),
-            ...(input.description !== undefined
-              ? { description: validateMiniAppDescription(input.description) }
-              : {}),
-            ...(input.icon !== undefined ? { icon: normalizeMiniAppIcon(input.icon) } : {}),
-            ...(input.tone !== undefined ? { tone: normalizeMiniAppTone(input.tone) } : {}),
-            ...(input.pinnedToMore !== undefined ? { pinnedToMore: input.pinnedToMore } : {}),
-            ...(input.sourceFileEntryId !== undefined
-              ? { sourceFileEntryId: input.sourceFileEntryId }
-              : {}),
-            ...(input.sourceFilename !== undefined ? { sourceFilename: input.sourceFilename } : {}),
+            ...buildMetadataPatch(input),
             currentVersion: nextVersion,
             latestHtmlHash: htmlHash,
             updatedAt: now,
@@ -566,21 +519,14 @@ export class SqliteMiniAppStore {
       }
 
       const appId = this.createId();
-      const versionId = this.createId();
-      const name = validateMiniAppName(input.name);
-      const description = validateMiniAppDescription(input.description);
-      const icon = normalizeMiniAppIcon(input.icon);
-      const tone = normalizeMiniAppTone(input.tone);
-      const summary = validateMiniAppSummary(input.summary, 'Initial save');
-
       const insertedApps = await tx
         .insert(miniAppTable)
         .values({
           id: appId,
-          name,
-          description,
-          icon,
-          tone,
+          name: validateMiniAppName(input.name),
+          description: validateMiniAppDescription(input.description),
+          icon: normalizeMiniAppIcon(input.icon),
+          tone: normalizeMiniAppTone(input.tone),
           pinnedToMore: Boolean(input.pinnedToMore),
           sourceFileEntryId: input.sourceFileEntryId ?? null,
           sourceFilename: input.sourceFilename ?? null,
@@ -592,12 +538,12 @@ export class SqliteMiniAppStore {
         .returning();
 
       await tx.insert(miniAppVersionTable).values({
-        id: versionId,
+        id: this.createId(),
         appId,
         version: 1,
         html,
         htmlHash,
-        summary,
+        summary: validateMiniAppSummary(input.summary, 'Initial save'),
         sourceFileEntryId: input.sourceFileEntryId ?? null,
         restoredFromVersion: null,
         createdAt: now,
@@ -611,26 +557,10 @@ export class SqliteMiniAppStore {
     this.assertWritable();
     const now = this.now();
     return this.db.withWriteTx(async (tx) => {
-      const existingRows = await tx
-        .select()
-        .from(miniAppTable)
-        .where(eq(miniAppTable.id, appId))
-        .limit(1);
-      if (!existingRows[0]) {
-        throw new MiniAppProtocolError('not_found', `Mini App "${appId}" was not found.`);
-      }
+      await requireAppRow(tx, appId);
       const updated = await tx
         .update(miniAppTable)
-        .set({
-          ...(patch.name !== undefined ? { name: validateMiniAppName(patch.name) } : {}),
-          ...(patch.description !== undefined
-            ? { description: validateMiniAppDescription(patch.description) }
-            : {}),
-          ...(patch.icon !== undefined ? { icon: normalizeMiniAppIcon(patch.icon) } : {}),
-          ...(patch.tone !== undefined ? { tone: normalizeMiniAppTone(patch.tone) } : {}),
-          ...(patch.pinnedToMore !== undefined ? { pinnedToMore: patch.pinnedToMore } : {}),
-          updatedAt: now,
-        })
+        .set({ ...buildMetadataPatch(patch), updatedAt: now })
         .where(eq(miniAppTable.id, appId))
         .returning();
       return toMiniAppRecord(updated[0]!);
@@ -641,26 +571,20 @@ export class SqliteMiniAppStore {
     this.assertWritable();
     const now = this.now();
     return this.db.withWriteTx(async (tx) => {
-      const appRows = await tx
-        .select()
-        .from(miniAppTable)
-        .where(eq(miniAppTable.id, appId))
-        .limit(1);
-      const app = appRows[0];
-      if (!app) {
-        throw new MiniAppProtocolError('not_found', `Mini App "${appId}" was not found.`);
-      }
+      const app = await requireAppRow(tx, appId);
       const versionRows = await tx
         .select()
         .from(miniAppVersionTable)
         .where(eq(miniAppVersionTable.appId, appId))
         .orderBy(desc(miniAppVersionTable.version));
-      const snapshots = versionRows.map(toVersionSnapshot);
-      const plan = planVersionRollback(snapshots, targetVersion, app.currentVersion);
-      const newVersionId = this.createId();
+      const plan = planVersionRollback(
+        versionRows.map(toVersionSnapshot),
+        targetVersion,
+        app.currentVersion,
+      );
 
-      await tx.insert(miniAppVersionTable).values({
-        id: newVersionId,
+      await insertAndPruneVersion(tx, versionRows, {
+        id: this.createId(),
         appId,
         version: plan.nextVersion,
         html: plan.html,
@@ -670,16 +594,6 @@ export class SqliteMiniAppStore {
         restoredFromVersion: plan.restoredFromVersion,
         createdAt: now,
       });
-
-      const retention = retainLatestVersions(
-        [...versionRows, { id: newVersionId, version: plan.nextVersion }],
-        MINI_APP_MAX_VERSIONS,
-      );
-      if (retention.prunedIds.length > 0) {
-        await tx
-          .delete(miniAppVersionTable)
-          .where(inArray(miniAppVersionTable.id, retention.prunedIds));
-      }
 
       // User data tables (`mini_app_kv`, `mini_app_table_row`, `mini_app_mutation_log`) are untouched.
       const updated = await tx
@@ -719,8 +633,7 @@ export class SqliteMiniAppStore {
       .sort((left, right) => left.version - right.version)
       .slice(-MINI_APP_MAX_VERSIONS);
     const head = sortedVersions[sortedVersions.length - 1]!;
-    const headHtml = decoded.html;
-    const headHash = computeContentHash(headHtml);
+    const headHash = computeContentHash(decoded.html);
 
     return this.db.withWriteTx(async (tx) => {
       const inserted = await tx
@@ -742,7 +655,7 @@ export class SqliteMiniAppStore {
         .returning();
 
       for (const entry of sortedVersions) {
-        const entryHtml = entry.version === head.version ? headHtml : entry.html;
+        const entryHtml = entry.version === head.version ? decoded.html : entry.html;
         await tx.insert(miniAppVersionTable).values({
           id: this.createId(),
           appId,
@@ -756,42 +669,7 @@ export class SqliteMiniAppStore {
         });
       }
 
-      const storageTx = createStorageTx(tx);
-      const kvEntries = Object.entries(decoded.data.kv);
-      if (kvEntries.length > MINI_APP_MAX_KV_KEYS) {
-        throw new MiniAppProtocolError('quota_exceeded', 'Imported KV entries exceed quota.');
-      }
-      for (const [rawKey, rawValue] of kvEntries) {
-        await storageTx.setKv(appId, {
-          key: validateKvKey(rawKey),
-          value: validateJsonValue(rawValue),
-          updatedAt: now,
-        });
-      }
-
-      const tableEntries = Object.entries(decoded.data.tables);
-      if (tableEntries.length > MINI_APP_MAX_TABLES) {
-        throw new MiniAppProtocolError('quota_exceeded', 'Imported tables exceed quota.');
-      }
-      for (const [rawTable, rows] of tableEntries) {
-        const table = validateTableName(rawTable);
-        if (rows.length > MINI_APP_MAX_ROWS_PER_TABLE) {
-          throw new MiniAppProtocolError(
-            'quota_exceeded',
-            `Imported table "${table}" exceeds row quota.`,
-          );
-        }
-        for (const row of rows) {
-          await storageTx.upsertTableRow(appId, {
-            table,
-            id: validateRowId(row.id),
-            data: validateJsonObject(row.data),
-            createdAt: Number.isFinite(row.createdAt) ? row.createdAt : now,
-            updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : now,
-          });
-        }
-      }
-
+      await writeMiniAppDataSnapshot(createStorageTx(tx), appId, decoded.data, now);
       return toMiniAppRecord(inserted[0]!);
     });
   }

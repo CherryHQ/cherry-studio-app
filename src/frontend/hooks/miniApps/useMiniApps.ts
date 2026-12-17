@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import type {
@@ -93,131 +93,36 @@ export function useMiniAppActions() {
   const miniApps = useBackendModule('miniApps');
   const queryClient = useQueryClient();
 
-  const invalidateAll = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: queryKeys.miniApps.all });
-  }, [queryClient]);
-
-  const saveFromFile = useCallback(
-    async (input: SaveMiniAppFromFileInput) => {
-      const saved = await miniApps.saveFromFile(input);
-      await invalidateAll();
-      return saved;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const saveHtml = useCallback(
-    async (input: SaveMiniAppHtmlInput) => {
-      const saved = await miniApps.saveHtml(input);
-      await invalidateAll();
-      return saved;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const updateMetadata = useCallback(
-    async (appId: string, patch: UpdateMiniAppMetadataInput) => {
-      const updated = await miniApps.updateMetadata(appId, patch);
-      await invalidateAll();
-      return updated;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const setPinned = useCallback(
-    async (appId: string, pinned: boolean) => {
-      const updated = await miniApps.setPinned(appId, pinned);
-      await invalidateAll();
-      return updated;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const restoreVersion = useCallback(
-    async (appId: string, version: number) => {
-      const restored = await miniApps.restoreVersion(appId, version);
-      await invalidateAll();
-      return restored;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const remove = useCallback(
-    async (appId: string) => {
-      const removed = await miniApps.delete(appId);
-      await invalidateAll();
-      return removed;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const queryData = useCallback(
-    (appId: string, request: MiniAppQueryRequest) => miniApps.queryData(appId, request),
-    [miniApps],
-  );
-
-  const mutateData = useCallback(
-    async (
-      appId: string,
-      op: MiniAppMutationOp,
-      meta: { actor: MiniAppActor; summary?: string },
-    ) => {
-      const result = await miniApps.mutateData(appId, op, meta);
-      await invalidateAll();
+  return useMemo(() => {
+    const withInvalidate = async <T>(run: () => Promise<T>): Promise<T> => {
+      const result = await run();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.miniApps.all });
       return result;
-    },
-    [invalidateAll, miniApps],
-  );
+    };
 
-  const undoMutation = useCallback(
-    async (appId: string, mutationId?: string, actor: MiniAppActor = 'user') => {
-      const result = await miniApps.undoMutation(appId, mutationId, actor);
-      await invalidateAll();
-      return result;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  const exportArchive = useCallback(
-    (appId: string, options?: { includeData?: boolean }) => miniApps.exportArchive(appId, options),
-    [miniApps],
-  );
-
-  const importArchive = useCallback(
-    async (rawJson: string) => {
-      const imported = await miniApps.importArchive(rawJson);
-      await invalidateAll();
-      return imported;
-    },
-    [invalidateAll, miniApps],
-  );
-
-  return useMemo(
-    () => ({
-      delete: remove,
-      exportArchive,
-      importArchive,
-      mutateData,
-      queryData,
-      restoreVersion,
-      saveFromFile,
-      saveHtml,
-      setPinned,
-      undoMutation,
-      updateMetadata,
-    }),
-    [
-      exportArchive,
-      importArchive,
-      mutateData,
-      queryData,
-      remove,
-      restoreVersion,
-      saveFromFile,
-      saveHtml,
-      setPinned,
-      undoMutation,
-      updateMetadata,
-    ],
-  );
+    return {
+      delete: (appId: string) => withInvalidate(() => miniApps.delete(appId)),
+      exportArchive: (appId: string, options?: { includeData?: boolean }) =>
+        miniApps.exportArchive(appId, options),
+      importArchive: (rawJson: string) => withInvalidate(() => miniApps.importArchive(rawJson)),
+      mutateData: (
+        appId: string,
+        op: MiniAppMutationOp,
+        meta: { actor: MiniAppActor; summary?: string },
+      ) => withInvalidate(() => miniApps.mutateData(appId, op, meta)),
+      queryData: (appId: string, request: MiniAppQueryRequest) =>
+        miniApps.queryData(appId, request),
+      restoreVersion: (appId: string, version: number) =>
+        withInvalidate(() => miniApps.restoreVersion(appId, version)),
+      saveFromFile: (input: SaveMiniAppFromFileInput) =>
+        withInvalidate(() => miniApps.saveFromFile(input)),
+      saveHtml: (input: SaveMiniAppHtmlInput) => withInvalidate(() => miniApps.saveHtml(input)),
+      setPinned: (appId: string, pinned: boolean) =>
+        withInvalidate(() => miniApps.setPinned(appId, pinned)),
+      undoMutation: (appId: string, mutationId?: string, actor: MiniAppActor = 'user') =>
+        withInvalidate(() => miniApps.undoMutation(appId, mutationId, actor)),
+      updateMetadata: (appId: string, patch: UpdateMiniAppMetadataInput) =>
+        withInvalidate(() => miniApps.updateMetadata(appId, patch)),
+    };
+  }, [miniApps, queryClient]);
 }

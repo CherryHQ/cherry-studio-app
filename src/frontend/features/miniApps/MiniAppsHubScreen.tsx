@@ -2,7 +2,6 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import UploadIcon from '@cherrystudio/app-icons/icons/upload';
 import {
   ActionMenu,
-  Badge,
   Button,
   ContentState,
   Section,
@@ -86,7 +85,6 @@ function MiniAppRow({
     <Section.IdentityItem
       description={app.description || app.sourceFilename || undefined}
       label={app.name}
-      labelAccessory={<Badge label={`v${app.currentVersion}`} tone="neutral" />}
       leading={<MiniAppBadge icon={app.icon} tone={app.tone} />}
       onPress={() => onOpen(app)}
       testID={`mini-app-row-${app.id}`}

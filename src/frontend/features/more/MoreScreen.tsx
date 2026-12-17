@@ -116,7 +116,6 @@ export function MoreScreen() {
                       onPress={() =>
                         router.push({ pathname: '/mini-apps/[appId]', params: { appId: app.id } })
                       }
-                      subtitle={`v${app.currentVersion}`}
                       testID={`more-pinned-mini-app-${app.id}`}
                     />
                   ))

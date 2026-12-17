@@ -11,7 +11,7 @@ Mini Apps (**我的小应用**) turn AI-generated standalone HTML pages (produce
   - Pure TypeScript domain module `src/shared/miniApps` (zero React, React Native, Expo, backend, frontend, or Node-only imports; guarded in [oxlint.config.mts](../../oxlint.config.mts)).
   - SQLite persistence via Drizzle migration `0028_mini_apps.sql` and a thin backend workflow module (`src/backend/services/miniApps`, exposed on `Backend['miniApps']`).
   - Built-in Agent tools (`miniapp_list`, `miniapp_query`, `miniapp_mutate`, `miniapp_undo`) with native CherryUI one-tap undo receipts in chat.
-  - Full-screen sandboxed Mini App runner (`/mini-apps/[appId]`) with minimal header (Back, Edit with AI, Version History / Data Undo, More menu) and More Hub integration (`/mini-apps` module + pinned Mini App direct-launch tiles on More Hub).
+  - Full-screen sandboxed Mini App runner (`/mini-apps/[appId]`) with minimal header (Back, Edit with AI, and `···` overflow menu housing History & Undo, View Source, Edit Details, Pin/Unpin, Export, Reload, and Delete) and More Hub integration (`/mini-apps` module + pinned Mini App direct-launch tiles on More Hub).
 - **Explicit non-goals:**
   - **No inline HTML sandbox rendering inside chat bubbles.** Existing `GenerativeUI` and chat transcript rendering remain untouched; chat surfaces only native CherryUI `TaskCard.Result` mutation receipts for `miniapp_mutate`.
   - **No edits to `packages/universal`.** The frozen universal inventory stays unchanged.
@@ -127,7 +127,7 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 
 ## Security And Offline Isolation
 
-1. **Offline CSP Lockdown:** `createMiniAppHtml` scans authored HTML while skipping HTML comments and quoted attributes so a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';`) and the `window.cherryApp` bootstrap ALWAYS land outside comments and ahead of any `<script>` tag. Mini Apps cannot phone home, load remote scripts/tracking pixels, submit forms, or nest iframes.
+1. **Offline CSP Lockdown:** `createMiniAppHtml` scans only the leading HTML preamble while skipping HTML comments, `<!`/`<?` declarations, and quoted attributes—stopping immediately before any non-`html`/`head` start tag (including raw-text elements like `<style>`, `<title>`, `<textarea>`, or `<script>`) or text node—so a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';`) and the `window.cherryApp` bootstrap ALWAYS land outside comments and ahead of any `<script>` tag. Mini Apps cannot phone home, load remote scripts/tracking pixels, submit forms, or nest iframes.
 2. **Runtime Network API Lockdown:** Before authored scripts execute, the injected bootstrap shadows `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon`, and `window.open` with non-writable stubs that reject/throw an explicit offline-sandbox error.
 3. **WebView Container Hardening:** The runner wraps `WebSurface` with `baseUrl: 'https://mini-app.invalid/'`, `incognito`, `sharedCookiesEnabled={false}`, `thirdPartyCookiesEnabled={false}`, `allowFileAccess={false}`, `allowFileAccessFromFileURLs={false}`, `allowUniversalAccessFromFileURLs={false}`, `geolocationEnabled={false}`, `mediaCapturePermissionGrantType="deny"`, `javaScriptCanOpenWindowsAutomatically={false}`, `setSupportMultipleWindows={false}`, and an `onShouldStartLoadWithRequest` gate that allows only `about:blank`, `https://mini-app.invalid/`, and same-document `#` fragments.
 4. **Nonce-Authenticated Bridge & Method Allowlist:** Each mount generates a fresh random UUID `nonce` captured privately in the bridge closure. Host `onMessage` rejects payloads over 512 KiB, verifies exact `nonce`, validates RPC method and parameters through `src/shared/miniApps`, and ALWAYS binds the request to the host-owned `appId` (the WebView never chooses or supplies an `appId`).
@@ -159,7 +159,7 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 - `src/frontend/appShell/navigationShell/{navRouteManifest,dockTabs,NavIcon,NavCardBadge}.ts(x)` + `MainTabsNavigator/{MainTabsNavigator,MainTabsNavigator.ios}.tsx` + updated tests (`dockTabs.test.ts`, `mainTabStackLayouts.test.tsx`, `MainTabsNavigator.ios.test.tsx`, `sidebarDestination.test.ts`)
 - `src/frontend/appShell/feedback/feedbackContext.ts`
 - `src/frontend/data/queryKeys/{miniApps,index}.ts`
-- `src/frontend/components/MiniAppBadge/{miniAppIcons,MiniAppBadge,SaveMiniAppSheet,index}.ts(x)`
+- `src/frontend/components/MiniAppBadge/{miniAppIcons,MiniAppBadge,MiniAppMetadataSheet,SaveMiniAppSheet,index}.ts(x)`
 - `src/frontend/hooks/miniApps/{readMiniAppArchiveFile,useMiniApps,useMiniAppWebViewBridge,index}.ts`
 - `src/frontend/features/miniApps/{MiniAppsHubScreen,MiniAppRunnerScreen,index}.ts(x)` + `components/{MiniAppHistorySheet,MiniAppEditSheet}.tsx`
 - `src/frontend/features/files/components/FileTextViewer.tsx`

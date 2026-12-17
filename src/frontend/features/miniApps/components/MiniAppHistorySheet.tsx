@@ -6,10 +6,11 @@ import {
   Section,
   SheetContent,
   Tabs,
+  Typography,
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline, StateRegion } from '@cherrystudio/ui/layout';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -145,30 +146,32 @@ export function MiniAppHistorySheet({
 
           {tab === 'versions' ? (
             <ContentStack gap="compact">
-              <Section.Note>{t('miniApps.history.versionsNote')}</Section.Note>
-              <Section>
+              <Typography.Description>{t('miniApps.history.versionsNote')}</Typography.Description>
+              <Section variant="plain">
                 {versions.map((entry) => {
                   const isCurrent = entry.version === currentVersion;
                   const meta = entry.restoredFromVersion
                     ? `${t('miniApps.history.restoredFrom', { version: entry.restoredFromVersion })} · ${formatTimestamp(entry.createdAt)}`
                     : formatTimestamp(entry.createdAt);
+                  const versionLabel = isCurrent
+                    ? entry.summary ||
+                      t('miniApps.history.versionLabel', { version: entry.version })
+                    : entry.summary
+                      ? `v${entry.version} · ${entry.summary}`
+                      : t('miniApps.history.versionLabel', { version: entry.version });
                   return (
                     <Section.IdentityItem
                       key={entry.id}
                       description={meta}
-                      label={
-                        entry.summary ||
-                        t('miniApps.history.versionLabel', { version: entry.version })
-                      }
+                      inset="none"
+                      label={versionLabel}
                       labelAccessory={
-                        <Badge
-                          label={
-                            isCurrent
-                              ? t('miniApps.history.currentVersion', { version: entry.version })
-                              : `v${entry.version}`
-                          }
-                          tone={isCurrent ? 'positive' : 'neutral'}
-                        />
+                        isCurrent ? (
+                          <Badge
+                            label={t('miniApps.history.currentVersion', { version: entry.version })}
+                            tone="neutral"
+                          />
+                        ) : undefined
                       }
                       trailing={
                         isCurrent ? undefined : (
@@ -201,20 +204,19 @@ export function MiniAppHistorySheet({
               />
             </StateRegion>
           ) : (
-            <Section>
+            <Section variant="plain">
               {mutations.map((entry) => {
                 const isUndone = entry.undoneAt !== null;
                 return (
                   <Section.IdentityItem
                     key={entry.id}
                     description={`${t(ACTOR_LABEL_KEYS[entry.actor])} · ${formatTimestamp(entry.createdAt)}`}
+                    inset="none"
                     label={entry.summary}
                     labelAccessory={
-                      <Inline gap="tight" size="fixed">
-                        {isUndone ? (
-                          <Badge label={t('miniApps.history.undoneBadge')} tone="neutral" />
-                        ) : null}
-                      </Inline>
+                      isUndone ? (
+                        <Badge label={t('miniApps.history.undoneBadge')} tone="neutral" />
+                      ) : undefined
                     }
                     trailing={
                       isUndone ? undefined : (

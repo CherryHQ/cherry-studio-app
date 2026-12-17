@@ -69,24 +69,96 @@ function computeArchiveChecksum(payload: CherryAppArchivePayload): string {
   return computeContentHash(JSON.stringify(payload));
 }
 
+function requireArchiveObject(value: unknown, message: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new MiniAppProtocolError('invalid_archive', message);
+  }
+  return value as Record<string, unknown>;
+}
+
+function normalizeTimestamp(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : fallback;
+}
+
+function normalizeManifest(raw: Record<string, unknown>): MiniAppManifest {
+  return {
+    name: validateMiniAppName(raw.name),
+    description: validateMiniAppDescription(raw.description),
+    icon: normalizeMiniAppIcon(raw.icon),
+    tone: normalizeMiniAppTone(raw.tone),
+    pinnedToMore: Boolean(raw.pinnedToMore),
+    sourceFilename:
+      typeof raw.sourceFilename === 'string' && raw.sourceFilename.trim()
+        ? raw.sourceFilename.trim().slice(0, 128)
+        : null,
+  };
+}
+
+function sanitizeArchiveData(raw: unknown, fallbackTimestamp: number): MiniAppDataSnapshot {
+  const source = requireArchiveObject(raw, 'Archive data block must be an object.');
+  const kv: Record<string, MiniAppJsonValue> = {};
+  if (source.kv !== undefined) {
+    const entries = Object.entries(
+      requireArchiveObject(source.kv, 'Archive kv block must be an object.'),
+    );
+    if (entries.length > MINI_APP_MAX_KV_KEYS) {
+      throw new MiniAppProtocolError('quota_exceeded', 'Archive KV entries exceed quota.');
+    }
+    for (const [key, value] of entries) {
+      kv[validateKvKey(key)] = validateJsonValue(value);
+    }
+  }
+  const tables: Record<string, Omit<MiniAppTableRow, 'table'>[]> = {};
+  if (source.tables !== undefined) {
+    const tableEntries = Object.entries(
+      requireArchiveObject(source.tables, 'Archive tables block must be an object.'),
+    );
+    if (tableEntries.length > MINI_APP_MAX_TABLES) {
+      throw new MiniAppProtocolError('quota_exceeded', 'Archive tables exceed quota.');
+    }
+    for (const [rawTable, rawRows] of tableEntries) {
+      const table = validateTableName(rawTable);
+      if (!Array.isArray(rawRows)) {
+        throw new MiniAppProtocolError(
+          'invalid_archive',
+          `Archive table "${table}" must be an array of rows.`,
+        );
+      }
+      if (rawRows.length > MINI_APP_MAX_ROWS_PER_TABLE) {
+        throw new MiniAppProtocolError(
+          'quota_exceeded',
+          `Archive table "${table}" exceeds row quota.`,
+        );
+      }
+      const seenIds = new Set<string>();
+      tables[table] = rawRows.map((item) => {
+        const record = requireArchiveObject(item, 'Archive table row must be an object.');
+        const id = validateRowId(record.id);
+        if (seenIds.has(id)) {
+          throw new MiniAppProtocolError(
+            'invalid_archive',
+            `Duplicate row id "${id}" in archive table "${table}".`,
+          );
+        }
+        seenIds.add(id);
+        const createdAt = normalizeTimestamp(record.createdAt, fallbackTimestamp);
+        return {
+          id,
+          data: validateJsonObject(record.data),
+          createdAt,
+          updatedAt: normalizeTimestamp(record.updatedAt, createdAt),
+        };
+      });
+    }
+  }
+  return { kv, tables };
+}
+
 /** Encodes a Mini App (manifest, HTML, bounded versions, and optional data) into a `.cherryapp` JSON string. */
 export function encodeCherryAppArchive(input: EncodeCherryAppArchiveInput): string {
   const html = validateMiniAppHtml(input.html);
-  const manifest: MiniAppManifest = {
-    name: validateMiniAppName(input.manifest.name),
-    description: validateMiniAppDescription(input.manifest.description),
-    icon: normalizeMiniAppIcon(input.manifest.icon),
-    tone: normalizeMiniAppTone(input.manifest.tone),
-    pinnedToMore: Boolean(input.manifest.pinnedToMore),
-    sourceFilename:
-      typeof input.manifest.sourceFilename === 'string' && input.manifest.sourceFilename.trim()
-        ? input.manifest.sourceFilename.trim().slice(0, 128)
-        : null,
-  };
-  const exportedAt =
-    typeof input.exportedAt === 'number' && Number.isFinite(input.exportedAt)
-      ? Math.floor(input.exportedAt)
-      : Date.now();
+  const manifest = normalizeManifest(input.manifest as unknown as Record<string, unknown>);
+  const exportedAt = normalizeTimestamp(input.exportedAt, Date.now());
   const versions = [...(input.versions ?? [])]
     .sort((left, right) => right.version - left.version)
     .slice(0, MINI_APP_MAX_VERSIONS)
@@ -94,7 +166,7 @@ export function encodeCherryAppArchive(input: EncodeCherryAppArchiveInput): stri
       version: Math.max(1, Math.floor(entry.version)),
       html: validateMiniAppHtml(entry.html),
       summary: validateMiniAppSummary(entry.summary),
-      createdAt: Number.isFinite(entry.createdAt) ? Math.floor(entry.createdAt) : exportedAt,
+      createdAt: normalizeTimestamp(entry.createdAt, exportedAt),
     }));
   const payload: CherryAppArchivePayload = {
     format: MINI_APP_FORMAT,
@@ -119,86 +191,6 @@ export function encodeCherryAppArchive(input: EncodeCherryAppArchiveInput): stri
   return serialized;
 }
 
-function sanitizeArchiveData(raw: unknown, fallbackTimestamp: number): MiniAppDataSnapshot {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new MiniAppProtocolError('invalid_archive', 'Archive data block must be an object.');
-  }
-  const source = raw as { kv?: unknown; tables?: unknown };
-  const kv: Record<string, MiniAppJsonValue> = {};
-  if (source.kv !== undefined) {
-    if (!source.kv || typeof source.kv !== 'object' || Array.isArray(source.kv)) {
-      throw new MiniAppProtocolError('invalid_archive', 'Archive kv block must be an object.');
-    }
-    const entries = Object.entries(source.kv as Record<string, unknown>);
-    if (entries.length > MINI_APP_MAX_KV_KEYS) {
-      throw new MiniAppProtocolError('quota_exceeded', 'Archive KV entries exceed quota.');
-    }
-    for (const [key, value] of entries) {
-      kv[validateKvKey(key)] = validateJsonValue(value);
-    }
-  }
-  const tables: Record<string, Omit<MiniAppTableRow, 'table'>[]> = {};
-  if (source.tables !== undefined) {
-    if (!source.tables || typeof source.tables !== 'object' || Array.isArray(source.tables)) {
-      throw new MiniAppProtocolError('invalid_archive', 'Archive tables block must be an object.');
-    }
-    const tableEntries = Object.entries(source.tables as Record<string, unknown>);
-    if (tableEntries.length > MINI_APP_MAX_TABLES) {
-      throw new MiniAppProtocolError('quota_exceeded', 'Archive tables exceed quota.');
-    }
-    for (const [rawTable, rawRows] of tableEntries) {
-      const table = validateTableName(rawTable);
-      if (!Array.isArray(rawRows)) {
-        throw new MiniAppProtocolError(
-          'invalid_archive',
-          `Archive table "${table}" must be an array of rows.`,
-        );
-      }
-      if (rawRows.length > MINI_APP_MAX_ROWS_PER_TABLE) {
-        throw new MiniAppProtocolError(
-          'quota_exceeded',
-          `Archive table "${table}" exceeds row quota.`,
-        );
-      }
-      const seenIds = new Set<string>();
-      tables[table] = rawRows.map((item) => {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) {
-          throw new MiniAppProtocolError('invalid_archive', 'Archive table row must be an object.');
-        }
-        const record = item as {
-          id?: unknown;
-          data?: unknown;
-          createdAt?: unknown;
-          updatedAt?: unknown;
-        };
-        const id = validateRowId(record.id);
-        if (seenIds.has(id)) {
-          throw new MiniAppProtocolError(
-            'invalid_archive',
-            `Duplicate row id "${id}" in archive table "${table}".`,
-          );
-        }
-        seenIds.add(id);
-        const createdAt =
-          typeof record.createdAt === 'number' && Number.isFinite(record.createdAt)
-            ? Math.floor(record.createdAt)
-            : fallbackTimestamp;
-        const updatedAt =
-          typeof record.updatedAt === 'number' && Number.isFinite(record.updatedAt)
-            ? Math.floor(record.updatedAt)
-            : createdAt;
-        return {
-          id,
-          data: validateJsonObject(record.data),
-          createdAt,
-          updatedAt,
-        };
-      });
-    }
-  }
-  return { kv, tables };
-}
-
 /** Validates and decodes a `.cherryapp` archive string, verifying format, integrity checksum, and quotas. */
 export function decodeCherryAppArchive(raw: string): DecodedCherryAppArchive {
   if (typeof raw !== 'string' || !raw.trim()) {
@@ -216,10 +208,7 @@ export function decodeCherryAppArchive(raw: string): DecodedCherryAppArchive {
   } catch {
     throw new MiniAppProtocolError('invalid_archive', 'Archive is not valid JSON.');
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new MiniAppProtocolError('invalid_archive', 'Archive root must be a JSON object.');
-  }
-  const envelope = parsed as Record<string, unknown>;
+  const envelope = requireArchiveObject(parsed, 'Archive root must be a JSON object.');
   if (envelope.format !== MINI_APP_FORMAT) {
     throw new MiniAppProtocolError('invalid_archive', 'Unsupported Mini App archive format.');
   }
@@ -233,49 +222,25 @@ export function decodeCherryAppArchive(raw: string): DecodedCherryAppArchive {
     throw new MiniAppProtocolError('invalid_archive', 'Archive checksum is missing.');
   }
   const { checksum, ...rest } = envelope;
-  const expectedChecksum = computeArchiveChecksum(rest as CherryAppArchivePayload);
-  if (checksum !== expectedChecksum) {
+  if (checksum !== computeArchiveChecksum(rest as CherryAppArchivePayload)) {
     throw new MiniAppProtocolError(
       'invalid_archive',
       'Archive checksum mismatch; file may be corrupted or modified.',
     );
   }
-  const rawManifest = envelope.manifest;
-  if (!rawManifest || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) {
-    throw new MiniAppProtocolError('invalid_archive', 'Archive manifest is missing.');
-  }
-  const manifestObj = rawManifest as Record<string, unknown>;
-  const exportedAt =
-    typeof envelope.exportedAt === 'number' && Number.isFinite(envelope.exportedAt)
-      ? Math.floor(envelope.exportedAt)
-      : Date.now();
-  const manifest: MiniAppManifest = {
-    name: validateMiniAppName(manifestObj.name),
-    description: validateMiniAppDescription(manifestObj.description),
-    icon: normalizeMiniAppIcon(manifestObj.icon),
-    tone: normalizeMiniAppTone(manifestObj.tone),
-    pinnedToMore: Boolean(manifestObj.pinnedToMore),
-    sourceFilename:
-      typeof manifestObj.sourceFilename === 'string' && manifestObj.sourceFilename.trim()
-        ? manifestObj.sourceFilename.trim().slice(0, 128)
-        : null,
-  };
+  const manifestObj = requireArchiveObject(envelope.manifest, 'Archive manifest is missing.');
+  const exportedAt = normalizeTimestamp(envelope.exportedAt, Date.now());
+  const manifest = normalizeManifest(manifestObj);
   const html = validateMiniAppHtml(envelope.html);
-  const rawVersions = envelope.versions;
+
   const versions: CherryAppArchiveVersion[] = [];
-  if (rawVersions !== undefined) {
-    if (!Array.isArray(rawVersions)) {
+  if (envelope.versions !== undefined) {
+    if (!Array.isArray(envelope.versions)) {
       throw new MiniAppProtocolError('invalid_archive', 'Archive versions must be an array.');
     }
     const seenVersions = new Set<number>();
-    for (const item of rawVersions.slice(0, MINI_APP_MAX_VERSIONS)) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        throw new MiniAppProtocolError(
-          'invalid_archive',
-          'Archive version entry must be an object.',
-        );
-      }
-      const entry = item as Record<string, unknown>;
+    for (const item of envelope.versions.slice(0, MINI_APP_MAX_VERSIONS)) {
+      const entry = requireArchiveObject(item, 'Archive version entry must be an object.');
       const version =
         typeof entry.version === 'number' && Number.isInteger(entry.version) && entry.version > 0
           ? entry.version
@@ -291,22 +256,19 @@ export function decodeCherryAppArchive(raw: string): DecodedCherryAppArchive {
         version,
         html: validateMiniAppHtml(entry.html),
         summary: validateMiniAppSummary(entry.summary),
-        createdAt:
-          typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
-            ? Math.floor(entry.createdAt)
-            : exportedAt,
+        createdAt: normalizeTimestamp(entry.createdAt, exportedAt),
       });
     }
   }
-  const data =
-    envelope.data !== undefined
-      ? sanitizeArchiveData(envelope.data, exportedAt)
-      : { kv: {}, tables: {} };
+
   return {
     manifest,
     html,
     versions: versions.sort((left, right) => right.version - left.version),
-    data,
+    data:
+      envelope.data !== undefined
+        ? sanitizeArchiveData(envelope.data, exportedAt)
+        : { kv: {}, tables: {} },
     exportedAt,
   };
 }

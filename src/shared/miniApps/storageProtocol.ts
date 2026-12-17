@@ -16,7 +16,6 @@ import {
   type MiniAppQueryRequest,
   type MiniAppQueryResult,
   type MiniAppTableCondition,
-  type MiniAppTableListOptions,
   type MiniAppTableQuery,
   type MiniAppTableRow,
   type MiniAppUndoInverse,
@@ -84,6 +83,12 @@ const VALID_CONDITION_OPS = new Set<MiniAppTableCondition['op']>([
   'lte',
 ]);
 
+function clampPositiveInt(value: unknown, fallback: number, max: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+    ? Math.min(value, max)
+    : fallback;
+}
+
 function readRowField(row: MiniAppTableRow, field: string): unknown {
   if (field === 'id') return row.id;
   if (field === 'createdAt') return row.createdAt;
@@ -99,10 +104,12 @@ function matchesCondition(row: MiniAppTableRow, condition: MiniAppTableCondition
       return actual === expected;
     case 'neq':
       return actual !== expected;
-    case 'contains': {
-      if (typeof actual !== 'string' || typeof expected !== 'string') return false;
-      return actual.toLowerCase().includes(expected.toLowerCase());
-    }
+    case 'contains':
+      return (
+        typeof actual === 'string' &&
+        typeof expected === 'string' &&
+        actual.toLowerCase().includes(expected.toLowerCase())
+      );
     case 'gt':
       return typeof actual === 'number' && typeof expected === 'number' && actual > expected;
     case 'gte':
@@ -118,9 +125,7 @@ function compareFieldValues(left: unknown, right: unknown): number {
   if (left === right) return 0;
   if (left === undefined || left === null) return 1;
   if (right === undefined || right === null) return -1;
-  if (typeof left === 'number' && typeof right === 'number') {
-    return left - right;
-  }
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
   const leftText = String(left);
   const rightText = String(right);
   return leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
@@ -150,19 +155,12 @@ export function applyTableQuery(
     if (cmp !== 0) return cmp * direction;
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
-  const total = filtered.length;
   const offset =
     typeof query.offset === 'number' && Number.isInteger(query.offset) && query.offset > 0
       ? query.offset
       : 0;
-  const limit =
-    typeof query.limit === 'number' && Number.isInteger(query.limit) && query.limit > 0
-      ? Math.min(query.limit, 500)
-      : 100;
-  return {
-    rows: filtered.slice(offset, offset + limit),
-    total,
-  };
+  const limit = clampPositiveInt(query.limit, 100, 500);
+  return { rows: filtered.slice(offset, offset + limit), total: filtered.length };
 }
 
 function defaultMutationSummary(op: MiniAppMutationOp): string {
@@ -182,6 +180,178 @@ function defaultMutationSummary(op: MiniAppMutationOp): string {
   }
 }
 
+/** Validates quotas/values and writes a full KV + table snapshot into an active write transaction. */
+export async function writeMiniAppDataSnapshot(
+  tx: MiniAppStorageTx,
+  appId: string,
+  snapshot: MiniAppDataSnapshot,
+  now: number,
+): Promise<void> {
+  const kvEntries = Object.entries(snapshot.kv);
+  if (kvEntries.length > MINI_APP_MAX_KV_KEYS) {
+    throw new MiniAppProtocolError('quota_exceeded', 'Imported KV entries exceed quota.');
+  }
+  for (const [rawKey, rawValue] of kvEntries) {
+    await tx.setKv(appId, {
+      key: validateKvKey(rawKey),
+      value: validateJsonValue(rawValue),
+      updatedAt: now,
+    });
+  }
+  const tableEntries = Object.entries(snapshot.tables);
+  if (tableEntries.length > MINI_APP_MAX_TABLES) {
+    throw new MiniAppProtocolError('quota_exceeded', 'Imported tables exceed quota.');
+  }
+  for (const [rawTable, rows] of tableEntries) {
+    const table = validateTableName(rawTable);
+    if (rows.length > MINI_APP_MAX_ROWS_PER_TABLE) {
+      throw new MiniAppProtocolError(
+        'quota_exceeded',
+        `Imported table "${table}" exceeds row quota.`,
+      );
+    }
+    for (const row of rows) {
+      await tx.upsertTableRow(appId, {
+        table,
+        id: validateRowId(row.id),
+        data: validateJsonObject(row.data),
+        createdAt: Number.isFinite(row.createdAt) ? row.createdAt : now,
+        updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : now,
+      });
+    }
+  }
+}
+
+type AppliedMutation = {
+  inverse: MiniAppUndoInverse;
+  affectedCount: number;
+  row?: MiniAppTableRow;
+  deleted?: boolean;
+};
+
+async function applyMutationOp(
+  tx: MiniAppStorageTx,
+  appId: string,
+  op: MiniAppMutationOp,
+  now: number,
+  createId: () => string,
+): Promise<AppliedMutation | null> {
+  switch (op.kind) {
+    case 'kv.set': {
+      const key = validateKvKey(op.key);
+      const value = validateJsonValue(op.value);
+      const existing = await tx.getKv(appId, key);
+      if (!existing && (await tx.countKv(appId)) >= MINI_APP_MAX_KV_KEYS) {
+        throw new MiniAppProtocolError(
+          'quota_exceeded',
+          `KV store reached the ${MINI_APP_MAX_KV_KEYS}-key limit.`,
+        );
+      }
+      await tx.setKv(appId, { key, value, updatedAt: now });
+      return {
+        inverse: existing
+          ? { kind: 'kv.restore', key, value: existing.value, updatedAt: existing.updatedAt }
+          : { kind: 'kv.delete', key },
+        affectedCount: 1,
+      };
+    }
+    case 'kv.delete': {
+      const key = validateKvKey(op.key);
+      const existing = await tx.getKv(appId, key);
+      if (!existing) return null;
+      await tx.deleteKv(appId, key);
+      return {
+        inverse: { kind: 'kv.restore', key, value: existing.value, updatedAt: existing.updatedAt },
+        affectedCount: 1,
+        deleted: true,
+      };
+    }
+    case 'table.insert': {
+      const table = validateTableName(op.table);
+      const id = op.id !== undefined ? validateRowId(op.id) : createId();
+      const data = validateJsonObject(op.data);
+      const existingTables = await tx.listTables(appId);
+      if (!existingTables.includes(table) && existingTables.length >= MINI_APP_MAX_TABLES) {
+        throw new MiniAppProtocolError(
+          'quota_exceeded',
+          `Mini App reached the ${MINI_APP_MAX_TABLES}-table limit.`,
+        );
+      }
+      const existingRows = await tx.listTableRows(appId, table);
+      const previous = existingRows.find((row) => row.id === id) ?? null;
+      if (!previous && existingRows.length >= MINI_APP_MAX_ROWS_PER_TABLE) {
+        throw new MiniAppProtocolError(
+          'quota_exceeded',
+          `Table "${table}" reached the ${MINI_APP_MAX_ROWS_PER_TABLE}-row limit.`,
+        );
+      }
+      const row: MiniAppTableRow = {
+        table,
+        id,
+        data,
+        createdAt: previous ? previous.createdAt : now,
+        updatedAt: now,
+      };
+      await tx.upsertTableRow(appId, row);
+      return {
+        inverse: previous
+          ? { kind: 'table.restoreRows', table, rows: [previous] }
+          : { kind: 'table.deleteRow', table, id },
+        affectedCount: 1,
+        row,
+      };
+    }
+    case 'table.update': {
+      const table = validateTableName(op.table);
+      const id = validateRowId(op.id);
+      const patch = validateJsonObject(op.patch);
+      const existing = await tx.getTableRow(appId, table, id);
+      if (!existing) {
+        throw new MiniAppProtocolError(
+          'not_found',
+          `Row "${id}" was not found in table "${table}".`,
+        );
+      }
+      const mergedData: MiniAppJsonObject =
+        op.merge === false ? patch : validateJsonObject({ ...existing.data, ...patch });
+      const row: MiniAppTableRow = {
+        table,
+        id,
+        data: mergedData,
+        createdAt: existing.createdAt,
+        updatedAt: now,
+      };
+      await tx.upsertTableRow(appId, row);
+      return {
+        inverse: { kind: 'table.restoreRows', table, rows: [existing] },
+        affectedCount: 1,
+        row,
+      };
+    }
+    case 'table.delete': {
+      const table = validateTableName(op.table);
+      const id = validateRowId(op.id);
+      const existing = await tx.getTableRow(appId, table, id);
+      if (!existing) return null;
+      await tx.deleteTableRow(appId, table, id);
+      return {
+        inverse: { kind: 'table.restoreRows', table, rows: [existing] },
+        affectedCount: 1,
+        deleted: true,
+      };
+    }
+    case 'table.clear': {
+      const table = validateTableName(op.table);
+      const removed = await tx.clearTable(appId, table);
+      if (removed.length === 0) return null;
+      return {
+        inverse: { kind: 'table.restoreRows', table, rows: removed },
+        affectedCount: removed.length,
+      };
+    }
+  }
+}
+
 export function createMiniAppStorageController(
   adapter: MiniAppStorageAdapter,
 ): MiniAppStorageController {
@@ -195,47 +365,32 @@ export function createMiniAppStorageController(
           case 'kv.get': {
             const key = validateKvKey(request.key);
             const entry = await tx.getKv(appId, key);
-            return {
-              kind: 'kv.get',
-              key,
-              found: entry !== null,
-              value: entry ? entry.value : null,
-            };
+            return { kind: 'kv.get', key, found: entry !== null, value: entry?.value ?? null };
           }
           case 'kv.list': {
             const prefix =
               typeof request.prefix === 'string' && request.prefix.length > 0
                 ? request.prefix
                 : undefined;
-            const limit =
-              typeof request.limit === 'number' &&
-              Number.isInteger(request.limit) &&
-              request.limit > 0
-                ? Math.min(request.limit, 500)
-                : 200;
+            const limit = clampPositiveInt(request.limit, 200, 500);
             const entries = await tx.listKv(appId, prefix);
             return { kind: 'kv.list', entries: entries.slice(0, limit) };
           }
-          case 'tables.list': {
-            const tables = await tx.listTables(appId);
-            return { kind: 'tables.list', tables };
-          }
+          case 'tables.list':
+            return { kind: 'tables.list', tables: await tx.listTables(appId) };
           case 'table.get': {
             const table = validateTableName(request.table);
             const id = validateRowId(request.id);
-            const row = await tx.getTableRow(appId, table, id);
-            return { kind: 'table.get', table, id, row };
+            return { kind: 'table.get', table, id, row: await tx.getTableRow(appId, table, id) };
           }
           case 'table.list': {
             const table = validateTableName(request.table);
-            const allRows = await tx.listTableRows(appId, table);
-            const result = applyTableQuery(allRows, request.options);
+            const result = applyTableQuery(await tx.listTableRows(appId, table), request.options);
             return { kind: 'table.list', table, rows: result.rows, total: result.total };
           }
           case 'table.query': {
             const table = validateTableName(request.table);
-            const allRows = await tx.listTableRows(appId, table);
-            const result = applyTableQuery(allRows, request.query);
+            const result = applyTableQuery(await tx.listTableRows(appId, table), request.query);
             return { kind: 'table.query', table, rows: result.rows, total: result.total };
           }
         }
@@ -247,151 +402,16 @@ export function createMiniAppStorageController(
       const summary = validateMiniAppSummary(meta.summary, defaultMutationSummary(op));
       return adapter.withWrite(async (tx) => {
         const now = getNow();
-        let inverse: MiniAppUndoInverse | null = null;
-        let affectedCount = 0;
-        let returnedRow: MiniAppTableRow | undefined;
-        let deleted: boolean | undefined;
-
-        switch (op.kind) {
-          case 'kv.set': {
-            const key = validateKvKey(op.key);
-            const value = validateJsonValue(op.value);
-            const existing = await tx.getKv(appId, key);
-            if (!existing) {
-              const count = await tx.countKv(appId);
-              if (count >= MINI_APP_MAX_KV_KEYS) {
-                throw new MiniAppProtocolError(
-                  'quota_exceeded',
-                  `KV store reached the ${MINI_APP_MAX_KV_KEYS}-key limit.`,
-                );
-              }
-            }
-            inverse = existing
-              ? { kind: 'kv.restore', key, value: existing.value, updatedAt: existing.updatedAt }
-              : { kind: 'kv.delete', key };
-            await tx.setKv(appId, { key, value, updatedAt: now });
-            affectedCount = 1;
-            break;
-          }
-          case 'kv.delete': {
-            const key = validateKvKey(op.key);
-            const existing = await tx.getKv(appId, key);
-            if (!existing) {
-              return {
-                mutationId: null,
-                summary,
-                opKind: op.kind,
-                affectedCount: 0,
-                deleted: false,
-              };
-            }
-            inverse = {
-              kind: 'kv.restore',
-              key,
-              value: existing.value,
-              updatedAt: existing.updatedAt,
-            };
-            await tx.deleteKv(appId, key);
-            affectedCount = 1;
-            deleted = true;
-            break;
-          }
-          case 'table.insert': {
-            const table = validateTableName(op.table);
-            const id = op.id !== undefined ? validateRowId(op.id) : adapter.createId();
-            const data = validateJsonObject(op.data);
-            const existingTables = await tx.listTables(appId);
-            if (!existingTables.includes(table) && existingTables.length >= MINI_APP_MAX_TABLES) {
-              throw new MiniAppProtocolError(
-                'quota_exceeded',
-                `Mini App reached the ${MINI_APP_MAX_TABLES}-table limit.`,
-              );
-            }
-            const existingRows = await tx.listTableRows(appId, table);
-            const previous = existingRows.find((row) => row.id === id) ?? null;
-            if (!previous && existingRows.length >= MINI_APP_MAX_ROWS_PER_TABLE) {
-              throw new MiniAppProtocolError(
-                'quota_exceeded',
-                `Table "${table}" reached the ${MINI_APP_MAX_ROWS_PER_TABLE}-row limit.`,
-              );
-            }
-            const row: MiniAppTableRow = {
-              table,
-              id,
-              data,
-              createdAt: previous ? previous.createdAt : now,
-              updatedAt: now,
-            };
-            inverse = previous
-              ? { kind: 'table.restoreRows', table, rows: [previous] }
-              : { kind: 'table.deleteRow', table, id };
-            await tx.upsertTableRow(appId, row);
-            affectedCount = 1;
-            returnedRow = row;
-            break;
-          }
-          case 'table.update': {
-            const table = validateTableName(op.table);
-            const id = validateRowId(op.id);
-            const patch = validateJsonObject(op.patch);
-            const existing = await tx.getTableRow(appId, table, id);
-            if (!existing) {
-              throw new MiniAppProtocolError(
-                'not_found',
-                `Row "${id}" was not found in table "${table}".`,
-              );
-            }
-            const mergedData: MiniAppJsonObject =
-              op.merge === false ? patch : validateJsonObject({ ...existing.data, ...patch });
-            const nextRow: MiniAppTableRow = {
-              table,
-              id,
-              data: mergedData,
-              createdAt: existing.createdAt,
-              updatedAt: now,
-            };
-            inverse = { kind: 'table.restoreRows', table, rows: [existing] };
-            await tx.upsertTableRow(appId, nextRow);
-            affectedCount = 1;
-            returnedRow = nextRow;
-            break;
-          }
-          case 'table.delete': {
-            const table = validateTableName(op.table);
-            const id = validateRowId(op.id);
-            const existing = await tx.getTableRow(appId, table, id);
-            if (!existing) {
-              return {
-                mutationId: null,
-                summary,
-                opKind: op.kind,
-                affectedCount: 0,
-                deleted: false,
-              };
-            }
-            inverse = { kind: 'table.restoreRows', table, rows: [existing] };
-            await tx.deleteTableRow(appId, table, id);
-            affectedCount = 1;
-            deleted = true;
-            break;
-          }
-          case 'table.clear': {
-            const table = validateTableName(op.table);
-            const removed = await tx.clearTable(appId, table);
-            if (removed.length === 0) {
-              return {
-                mutationId: null,
-                summary,
-                opKind: op.kind,
-                affectedCount: 0,
-              };
-            }
-            inverse = { kind: 'table.restoreRows', table, rows: removed };
-            affectedCount = removed.length;
-            break;
-          }
+        const applied = await applyMutationOp(tx, appId, op, now, adapter.createId);
+        if (!applied) {
+          return {
+            mutationId: null,
+            summary,
+            opKind: op.kind,
+            affectedCount: 0,
+            ...(op.kind === 'kv.delete' || op.kind === 'table.delete' ? { deleted: false } : {}),
+          };
         }
-
         const mutationId = adapter.createId();
         await tx.appendMutationLog(
           {
@@ -400,20 +420,19 @@ export function createMiniAppStorageController(
             actor: meta.actor,
             summary,
             op,
-            inverse,
+            inverse: applied.inverse,
             undoneAt: null,
             createdAt: now,
           },
           MINI_APP_MAX_MUTATION_LOG,
         );
-
         return {
           mutationId,
           summary,
           opKind: op.kind,
-          affectedCount,
-          ...(returnedRow ? { row: returnedRow } : {}),
-          ...(deleted !== undefined ? { deleted } : {}),
+          affectedCount: applied.affectedCount,
+          ...(applied.row ? { row: applied.row } : {}),
+          ...(applied.deleted !== undefined ? { deleted: applied.deleted } : {}),
         };
       });
     },
@@ -487,14 +506,12 @@ export function createMiniAppStorageController(
     async exportData(rawAppId) {
       const appId = validateMiniAppId(rawAppId);
       return adapter.withRead(async (tx) => {
-        const kvEntries = await tx.listKv(appId);
         const kv: Record<string, MiniAppJsonValue> = {};
-        for (const entry of kvEntries) {
+        for (const entry of await tx.listKv(appId)) {
           kv[entry.key] = entry.value;
         }
-        const tableNames = await tx.listTables(appId);
         const tables: Record<string, Omit<MiniAppTableRow, 'table'>[]> = {};
-        for (const table of tableNames) {
+        for (const table of await tx.listTables(appId)) {
           const rows = await tx.listTableRows(appId, table);
           tables[table] = rows.map(({ id, data, createdAt, updatedAt }) => ({
             id,
@@ -510,47 +527,22 @@ export function createMiniAppStorageController(
     async importData(rawAppId, snapshot) {
       const appId = validateMiniAppId(rawAppId);
       const now = getNow();
-      await adapter.withWrite(async (tx) => {
-        const kvEntries = Object.entries(snapshot.kv);
-        if (kvEntries.length > MINI_APP_MAX_KV_KEYS) {
-          throw new MiniAppProtocolError('quota_exceeded', 'Imported KV entries exceed quota.');
-        }
-        for (const [rawKey, rawValue] of kvEntries) {
-          const key = validateKvKey(rawKey);
-          const value = validateJsonValue(rawValue);
-          await tx.setKv(appId, { key, value, updatedAt: now });
-        }
-        const tableEntries = Object.entries(snapshot.tables);
-        if (tableEntries.length > MINI_APP_MAX_TABLES) {
-          throw new MiniAppProtocolError('quota_exceeded', 'Imported tables exceed quota.');
-        }
-        for (const [rawTable, rows] of tableEntries) {
-          const table = validateTableName(rawTable);
-          if (rows.length > MINI_APP_MAX_ROWS_PER_TABLE) {
-            throw new MiniAppProtocolError(
-              'quota_exceeded',
-              `Imported rows for table "${table}" exceed quota.`,
-            );
-          }
-          for (const row of rows) {
-            const id = validateRowId(row.id);
-            const data = validateJsonObject(row.data);
-            await tx.upsertTableRow(appId, {
-              table,
-              id,
-              data,
-              createdAt: Number.isFinite(row.createdAt) ? row.createdAt : now,
-              updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : now,
-            });
-          }
-        }
-      });
+      await adapter.withWrite((tx) => writeMiniAppDataSnapshot(tx, appId, snapshot, now));
     },
   };
 }
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  let value = map.get(key);
+  if (value === undefined) {
+    value = create();
+    map.set(key, value);
+  }
+  return value;
 }
 
 /** Deterministic in-memory storage adapter for unit tests and protocol verification. */
@@ -562,120 +554,83 @@ export function createInMemoryMiniAppStorageAdapter(options?: {
   const tablesByApp = new Map<string, Map<string, Map<string, MiniAppTableRow>>>();
   const logsByApp = new Map<string, MiniAppMutationLogEntry[]>();
 
-  const getAppKv = (appId: string) => {
-    let map = kvByApp.get(appId);
-    if (!map) {
-      map = new Map();
-      kvByApp.set(appId, map);
-    }
-    return map;
-  };
-
-  const getAppTables = (appId: string) => {
-    let map = tablesByApp.get(appId);
-    if (!map) {
-      map = new Map();
-      tablesByApp.set(appId, map);
-    }
-    return map;
-  };
-
-  const getAppLogs = (appId: string) => {
-    let list = logsByApp.get(appId);
-    if (!list) {
-      list = [];
-      logsByApp.set(appId, list);
-    }
-    return list;
-  };
+  const appKv = (appId: string) => getOrCreate(kvByApp, appId, () => new Map());
+  const appTables = (appId: string) => getOrCreate(tablesByApp, appId, () => new Map());
+  const appLogs = (appId: string) => getOrCreate(logsByApp, appId, () => []);
 
   const tx: MiniAppStorageTx = {
     async getKv(appId, key) {
-      const entry = getAppKv(appId).get(key);
+      const entry = appKv(appId).get(key);
       return entry ? cloneJson(entry) : null;
     },
     async listKv(appId, prefix) {
-      const entries = [...getAppKv(appId).values()].filter(
-        (entry) => !prefix || entry.key.startsWith(prefix),
-      );
-      entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-      return entries.map(cloneJson);
+      return [...appKv(appId).values()]
+        .filter((entry) => !prefix || entry.key.startsWith(prefix))
+        .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+        .map(cloneJson);
     },
     async countKv(appId) {
-      return getAppKv(appId).size;
+      return appKv(appId).size;
     },
     async setKv(appId, entry) {
-      getAppKv(appId).set(entry.key, cloneJson(entry));
+      appKv(appId).set(entry.key, cloneJson(entry));
     },
     async deleteKv(appId, key) {
-      return getAppKv(appId).delete(key);
+      return appKv(appId).delete(key);
     },
     async listTables(appId) {
-      return [...getAppTables(appId).entries()]
+      return [...appTables(appId).entries()]
         .filter(([, rows]) => rows.size > 0)
         .map(([name]) => name)
         .sort();
     },
     async getTableRow(appId, table, id) {
-      const row = getAppTables(appId).get(table)?.get(id);
+      const row = appTables(appId).get(table)?.get(id);
       return row ? cloneJson(row) : null;
     },
     async listTableRows(appId, table) {
-      const rows = getAppTables(appId).get(table);
+      const rows = appTables(appId).get(table);
       return rows ? [...rows.values()].map(cloneJson) : [];
     },
     async upsertTableRow(appId, row) {
-      const tables = getAppTables(appId);
-      let tableMap = tables.get(row.table);
-      if (!tableMap) {
-        tableMap = new Map();
-        tables.set(row.table, tableMap);
-      }
-      tableMap.set(row.id, cloneJson(row));
+      getOrCreate(appTables(appId), row.table, () => new Map()).set(row.id, cloneJson(row));
     },
     async deleteTableRow(appId, table, id) {
-      return getAppTables(appId).get(table)?.delete(id) ?? false;
+      return appTables(appId).get(table)?.delete(id) ?? false;
     },
     async clearTable(appId, table) {
-      const tableMap = getAppTables(appId).get(table);
+      const tableMap = appTables(appId).get(table);
       if (!tableMap) return [];
       const removed = [...tableMap.values()].map(cloneJson);
       tableMap.clear();
       return removed;
     },
     async appendMutationLog(entry, maxEntries) {
-      const logs = getAppLogs(entry.appId);
+      const logs = appLogs(entry.appId);
       logs.unshift(cloneJson(entry));
-      if (logs.length > maxEntries) {
-        logs.length = maxEntries;
-      }
+      if (logs.length > maxEntries) logs.length = maxEntries;
     },
     async getMutationLog(appId, mutationId) {
-      const found = getAppLogs(appId).find((entry) => entry.id === mutationId);
+      const found = appLogs(appId).find((entry) => entry.id === mutationId);
       return found ? cloneJson(found) : null;
     },
     async getLatestUndoableMutation(appId) {
-      const found = getAppLogs(appId).find((entry) => entry.undoneAt === null);
+      const found = appLogs(appId).find((entry) => entry.undoneAt === null);
       return found ? cloneJson(found) : null;
     },
     async listMutationLogs(appId, limit) {
-      return getAppLogs(appId).slice(0, limit).map(cloneJson);
+      return appLogs(appId).slice(0, limit).map(cloneJson);
     },
     async markMutationUndone(appId, mutationId, undoneAt) {
-      const found = getAppLogs(appId).find((entry) => entry.id === mutationId);
+      const found = appLogs(appId).find((entry) => entry.id === mutationId);
       if (found) found.undoneAt = undoneAt;
     },
   };
 
   return {
-    createId: () => {
-      sequence += 1;
-      return `miniapp-id-${sequence}`;
-    },
+    createId: () => `miniapp-id-${++sequence}`,
     now: options?.now,
     withRead: (fn) => fn(tx),
     withWrite: (fn) => fn(tx),
   };
 }
-
-export type { MiniAppTableListOptions };

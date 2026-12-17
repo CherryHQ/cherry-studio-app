@@ -25,6 +25,14 @@ const APP_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_JSON_DEPTH = 16;
 
+const HTML_ENTITIES: Readonly<Record<string, string>> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+};
+
 /** Exact UTF-8 byte length without relying on Buffer or TextEncoder globals. */
 export function utf8ByteLength(value: string): number {
   let bytes = 0;
@@ -55,28 +63,22 @@ export function computeContentHash(text: string): string {
   let h2 = 0x9e3779b1;
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
-    h1 ^= code;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= code ^ (index & 0xff);
-    h2 = Math.imul(h2, 0x01000193);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code ^ (index & 0xff), 0x01000193);
   }
-  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
-  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
-  return `${part1}${part2}`;
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 export function normalizeMiniAppIcon(icon: unknown): MiniAppIconId {
-  if (typeof icon === 'string' && ICON_SET.has(icon)) {
-    return icon as MiniAppIconId;
-  }
-  return DEFAULT_MINI_APP_ICON;
+  return typeof icon === 'string' && ICON_SET.has(icon)
+    ? (icon as MiniAppIconId)
+    : DEFAULT_MINI_APP_ICON;
 }
 
 export function normalizeMiniAppTone(tone: unknown): MiniAppBadgeTone {
-  if (typeof tone === 'string' && TONE_SET.has(tone)) {
-    return tone as MiniAppBadgeTone;
-  }
-  return DEFAULT_MINI_APP_TONE;
+  return typeof tone === 'string' && TONE_SET.has(tone)
+    ? (tone as MiniAppBadgeTone)
+    : DEFAULT_MINI_APP_TONE;
 }
 
 export function validateMiniAppId(appId: unknown): string {
@@ -124,22 +126,22 @@ export function validateMiniAppSummary(summary: unknown, fallback = ''): string 
     throw new MiniAppProtocolError('invalid_input', 'Summary must be a string.');
   }
   const trimmed = summary.trim();
-  if (!trimmed) return fallback;
-  return trimmed.slice(0, MINI_APP_MAX_SUMMARY_LENGTH);
+  return trimmed ? trimmed.slice(0, MINI_APP_MAX_SUMMARY_LENGTH) : fallback;
 }
 
 export function validateMiniAppHtml(html: unknown): string {
-  if (typeof html !== 'string') {
-    throw new MiniAppProtocolError('invalid_input', 'Mini App HTML must be a string.');
-  }
-  if (!html.trim()) {
-    throw new MiniAppProtocolError('invalid_input', 'Mini App HTML cannot be empty.');
+  if (typeof html !== 'string' || !html.trim()) {
+    throw new MiniAppProtocolError(
+      'invalid_input',
+      typeof html !== 'string'
+        ? 'Mini App HTML must be a string.'
+        : 'Mini App HTML cannot be empty.',
+    );
   }
   if (html.includes('\u0000')) {
     throw new MiniAppProtocolError('invalid_input', 'Mini App HTML cannot contain NUL bytes.');
   }
-  const bytes = utf8ByteLength(html);
-  if (bytes > MINI_APP_MAX_HTML_BYTES) {
+  if (utf8ByteLength(html) > MINI_APP_MAX_HTML_BYTES) {
     throw new MiniAppProtocolError(
       'quota_exceeded',
       `Mini App HTML exceeds the ${MINI_APP_MAX_HTML_BYTES}-byte limit.`,
@@ -148,21 +150,30 @@ export function validateMiniAppHtml(html: unknown): string {
   return html;
 }
 
-export function validateKvKey(key: unknown): string {
-  if (typeof key !== 'string') {
-    throw new MiniAppProtocolError('invalid_input', 'KV key must be a string.');
+function validateBoundedToken(
+  value: unknown,
+  label: string,
+  maxLength: number,
+  rejectReserved = false,
+): string {
+  if (typeof value !== 'string') {
+    throw new MiniAppProtocolError('invalid_input', `${label} must be a string.`);
   }
-  const trimmed = key.trim();
-  if (!trimmed || trimmed.length > MINI_APP_MAX_KEY_LENGTH || trimmed.includes('\u0000')) {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength || trimmed.includes('\u0000')) {
     throw new MiniAppProtocolError(
       'invalid_input',
-      `KV key must be 1–${MINI_APP_MAX_KEY_LENGTH} characters without NUL bytes.`,
+      `${label} must be 1–${maxLength} characters without NUL bytes.`,
     );
   }
-  if (FORBIDDEN_OBJECT_KEYS.has(trimmed)) {
-    throw new MiniAppProtocolError('invalid_input', `KV key "${trimmed}" is reserved.`);
+  if (rejectReserved && FORBIDDEN_OBJECT_KEYS.has(trimmed)) {
+    throw new MiniAppProtocolError('invalid_input', `${label} "${trimmed}" is reserved.`);
   }
   return trimmed;
+}
+
+export function validateKvKey(key: unknown): string {
+  return validateBoundedToken(key, 'KV key', MINI_APP_MAX_KEY_LENGTH, true);
 }
 
 export function validateTableName(table: unknown): string {
@@ -183,17 +194,7 @@ export function validateTableName(table: unknown): string {
 }
 
 export function validateRowId(id: unknown): string {
-  if (typeof id !== 'string') {
-    throw new MiniAppProtocolError('invalid_input', 'Row id must be a string.');
-  }
-  const trimmed = id.trim();
-  if (!trimmed || trimmed.length > MINI_APP_MAX_ROW_ID_LENGTH || trimmed.includes('\u0000')) {
-    throw new MiniAppProtocolError(
-      'invalid_input',
-      `Row id must be 1–${MINI_APP_MAX_ROW_ID_LENGTH} characters without NUL bytes.`,
-    );
-  }
-  return trimmed;
+  return validateBoundedToken(id, 'Row id', MINI_APP_MAX_ROW_ID_LENGTH);
 }
 
 function sanitizeJsonValueInternal(value: unknown, depth: number): MiniAppJsonValue {
@@ -235,8 +236,7 @@ export function validateJsonValue(
   maxBytes = MINI_APP_MAX_VALUE_BYTES,
 ): MiniAppJsonValue {
   const sanitized = sanitizeJsonValueInternal(value, 0);
-  const serialized = JSON.stringify(sanitized);
-  if (utf8ByteLength(serialized) > maxBytes) {
+  if (utf8ByteLength(JSON.stringify(sanitized)) > maxBytes) {
     throw new MiniAppProtocolError(
       'quota_exceeded',
       `Payload exceeds the ${maxBytes}-byte size limit.`,
@@ -261,15 +261,10 @@ export function extractHtmlTitle(html: string): string | null {
   const match = /<title[^>]*>([\s\S]{1,200}?)<\/title>/i.exec(html);
   if (!match?.[1]) return null;
   const decoded = match[1]
-    .replaceAll('&amp;', '&')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
+    .replaceAll(/&(?:amp|lt|gt|quot|#39);/g, (entity) => HTML_ENTITIES[entity] ?? entity)
     .replaceAll(/\s+/g, ' ')
     .trim();
-  if (!decoded) return null;
-  return decoded.slice(0, MINI_APP_MAX_NAME_LENGTH);
+  return decoded ? decoded.slice(0, MINI_APP_MAX_NAME_LENGTH) : null;
 }
 
 /** Derives a safe export filename ending in `.cherryapp`. */
