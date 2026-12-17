@@ -1,13 +1,4 @@
 import {
-  MINI_APP_BADGE_TONES,
-  MINI_APP_ICON_IDS,
-  MINI_APP_MAX_DESCRIPTION_LENGTH,
-  MINI_APP_MAX_NAME_LENGTH,
-  type MiniAppBadgeTone,
-  type MiniAppIconId,
-  type MiniAppRecord,
-} from '@cherrystudio/mini-apps';
-import {
   BottomSheet,
   Button,
   Chip,
@@ -29,6 +20,15 @@ import {
   getMiniAppIconComponent,
 } from '@/frontend/components/MiniAppBadge';
 import { useMiniAppActions } from '@/frontend/hooks/miniApps';
+import {
+  MINI_APP_BADGE_TONES,
+  MINI_APP_ICON_IDS,
+  MINI_APP_MAX_DESCRIPTION_LENGTH,
+  MINI_APP_MAX_NAME_LENGTH,
+  type MiniAppBadgeTone,
+  type MiniAppIconId,
+  type MiniAppRecord,
+} from '@/shared/miniApps';
 
 export type MiniAppEditSheetProps = {
   app: MiniAppRecord | null;

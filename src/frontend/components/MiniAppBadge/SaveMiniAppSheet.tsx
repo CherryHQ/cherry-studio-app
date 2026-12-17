@@ -1,16 +1,4 @@
 import {
-  DEFAULT_MINI_APP_ICON,
-  DEFAULT_MINI_APP_TONE,
-  MINI_APP_BADGE_TONES,
-  MINI_APP_ICON_IDS,
-  MINI_APP_MAX_DESCRIPTION_LENGTH,
-  MINI_APP_MAX_NAME_LENGTH,
-  MINI_APP_MAX_SUMMARY_LENGTH,
-  type MiniAppBadgeTone,
-  type MiniAppIconId,
-  type MiniAppRecord,
-} from '@cherrystudio/mini-apps';
-import {
   BottomSheet,
   Button,
   Chip,
@@ -27,6 +15,18 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useMiniAppActions, useMiniAppBySourceFile } from '@/frontend/hooks/miniApps';
+import {
+  DEFAULT_MINI_APP_ICON,
+  DEFAULT_MINI_APP_TONE,
+  MINI_APP_BADGE_TONES,
+  MINI_APP_ICON_IDS,
+  MINI_APP_MAX_DESCRIPTION_LENGTH,
+  MINI_APP_MAX_NAME_LENGTH,
+  MINI_APP_MAX_SUMMARY_LENGTH,
+  type MiniAppBadgeTone,
+  type MiniAppIconId,
+  type MiniAppRecord,
+} from '@/shared/miniApps';
 
 import { MiniAppBadge } from './MiniAppBadge';
 import {

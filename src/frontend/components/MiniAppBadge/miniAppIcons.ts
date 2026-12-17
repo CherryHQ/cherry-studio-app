@@ -11,7 +11,8 @@ import PackageIcon from '@cherrystudio/app-icons/icons/package';
 import PaletteIcon from '@cherrystudio/app-icons/icons/palette';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
-import type { MiniAppBadgeTone, MiniAppIconId } from '@cherrystudio/mini-apps';
+
+import type { MiniAppBadgeTone, MiniAppIconId } from '@/shared/miniApps';
 
 export const MINI_APP_ICON_COMPONENTS: Readonly<Record<MiniAppIconId, LucideIconComponent>> = {
   sparkles: SparklesIcon,

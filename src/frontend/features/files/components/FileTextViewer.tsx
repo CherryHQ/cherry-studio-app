@@ -1,4 +1,3 @@
-import { extractHtmlTitle } from '@cherrystudio/mini-apps';
 import {
   Button,
   ContentState,
@@ -20,6 +19,7 @@ import { SaveMiniAppSheet } from '@/frontend/components/MiniAppBadge';
 import { queryKeys } from '@/frontend/data';
 import { readFileText } from '@/frontend/utils/readFileText';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import { extractHtmlTitle } from '@/shared/miniApps';
 import { aiContentMarkdownBody } from '@/shared/utils/aiContentText';
 
 import type { FileViewerSource } from '../fileViewerSource';

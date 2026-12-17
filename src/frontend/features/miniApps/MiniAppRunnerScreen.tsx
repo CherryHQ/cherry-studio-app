@@ -1,7 +1,6 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { miniAppNavigationAction } from '@cherrystudio/mini-apps';
 import {
   ContentState,
   DocumentReader,
@@ -25,6 +24,7 @@ import {
 } from '@/frontend/hooks/miniApps';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { MiniAppDetail } from '@/shared/contracts/miniApps';
+import { miniAppNavigationAction } from '@/shared/miniApps';
 
 import { MiniAppEditSheet } from './components/MiniAppEditSheet';
 import { MiniAppHistorySheet } from './components/MiniAppHistorySheet';

@@ -1,4 +1,3 @@
-import { isMiniAppProtocolError } from '@cherrystudio/mini-apps';
 import { TaskCard, useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -10,6 +9,7 @@ import {
   MiniAppMutationToolResultSchema,
   type MiniAppMutationToolResult,
 } from '@/shared/contracts/miniApps';
+import { isMiniAppProtocolError } from '@/shared/miniApps';
 
 import { GenericToolPart } from './GenericToolPart';
 import type { ToolPartDetailProps } from './toolPartState';

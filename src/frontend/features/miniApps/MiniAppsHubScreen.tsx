@@ -1,6 +1,5 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import UploadIcon from '@cherrystudio/app-icons/icons/upload';
-import type { MiniAppRecord } from '@cherrystudio/mini-apps';
 import {
   ActionMenu,
   Badge,
@@ -26,6 +25,7 @@ import {
   useMiniAppActions,
   useMiniAppsList,
 } from '@/frontend/hooks/miniApps';
+import type { MiniAppRecord } from '@/shared/miniApps';
 
 import { MiniAppEditSheet } from './components/MiniAppEditSheet';
 

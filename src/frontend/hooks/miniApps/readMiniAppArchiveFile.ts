@@ -1,5 +1,6 @@
-import { MINI_APP_MAX_ARCHIVE_BYTES, MiniAppProtocolError } from '@cherrystudio/mini-apps';
 import { File } from 'expo-file-system';
+
+import { MINI_APP_MAX_ARCHIVE_BYTES, MiniAppProtocolError } from '@/shared/miniApps';
 
 /** Reads a user-selected `.cherryapp` archive URI while enforcing the archive byte cap. */
 export async function readMiniAppArchiveFile(uri: string): Promise<string> {

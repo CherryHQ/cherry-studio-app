@@ -1,5 +1,6 @@
-import { MiniAppProtocolError, utf8ByteLength } from '@cherrystudio/mini-apps';
 import { File } from 'expo-file-system';
+
+import { MiniAppProtocolError, utf8ByteLength } from '@/shared/miniApps';
 
 /** Reads a managed HTML file from disk after enforcing the Mini App HTML byte budget. */
 export async function readMiniAppHtmlFile(uri: string, maxBytes: number): Promise<string> {

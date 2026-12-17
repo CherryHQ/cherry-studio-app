@@ -1,5 +1,6 @@
-import type { MiniAppBadgeTone, MiniAppIconId } from '@cherrystudio/mini-apps';
 import { NavigationDock } from '@cherrystudio/ui/components';
+
+import type { MiniAppBadgeTone, MiniAppIconId } from '@/shared/miniApps';
 
 import { getMiniAppIconComponent } from './miniAppIcons';
 

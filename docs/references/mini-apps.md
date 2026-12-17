@@ -8,7 +8,7 @@ Mini Apps (**我的小应用**) turn AI-generated standalone HTML pages (produce
 
 - **In scope:**
   - Save any complete managed `text/html` file as a persistent Mini App (name, description, icon, badge tone, optional More Hub pin, or save as a new version of an existing Mini App) from `/files/[fileEntryId]` and Library file actions.
-  - Dedicated workspace package `@cherrystudio/mini-apps` (`packages/mini-apps`, pure TypeScript, zero React/React Native/Expo/Node-only imports).
+  - Pure TypeScript domain module `src/shared/miniApps` (zero React, React Native, Expo, backend, frontend, or Node-only imports; guarded in [oxlint.config.mts](../../oxlint.config.mts)).
   - SQLite persistence via Drizzle migration `0028_mini_apps.sql` and a thin backend workflow module (`src/backend/services/miniApps`, exposed on `Backend['miniApps']`).
   - Built-in Agent tools (`miniapp_list`, `miniapp_query`, `miniapp_mutate`, `miniapp_undo`) with native CherryUI one-tap undo receipts in chat.
   - Full-screen sandboxed Mini App runner (`/mini-apps/[appId]`) with minimal header (Back, Edit with AI, Version History / Data Undo, More menu) and More Hub integration (`/mini-apps` module + pinned Mini App direct-launch tiles on More Hub).
@@ -20,7 +20,7 @@ Mini Apps (**我的小应用**) turn AI-generated standalone HTML pages (produce
 ## Architecture And Package Boundary
 
 ```text
-packages/mini-apps (@cherrystudio/mini-apps, pure TS, zero RN/Expo)
+src/shared/miniApps (pure TS, zero RN/Expo/backend/frontend)
   ├── types.ts            Core domain types, icon/tone vocabularies, size/retention limits
   ├── validation.ts       Input validation, prototype-key guards, HTML title extractor, FNV-1a hash
   ├── versioning.ts       10-version snapshot retention & rollback planner (preserves user data)
@@ -44,7 +44,7 @@ packages/mini-apps (@cherrystudio/mini-apps, pure TS, zero RN/Expo)
 
 ### Dependency Rules
 
-- `packages/mini-apps/src/**` is pure TypeScript with zero imports from `react`, `react-native`, `expo`, `@expo/*`, or `@/*` app paths (enforced in [oxlint.config.mts](../../oxlint.config.mts)).
+- `src/shared/miniApps/**` is pure TypeScript with zero imports from `react`, `react-native`, `expo`, `@expo/*`, `@/backend/*`, `@/frontend/*`, `@/app/*`, or `@/bootstrap/*` (enforced in [oxlint.config.mts](../../oxlint.config.mts)). Root `package.json`, `tsconfig.json`, `jest.config.js`, and `packages/universal` remain untouched.
 - `src/frontend/**` accesses Mini Apps exclusively through `useBackendModule('miniApps')` wrapped by hooks in `src/frontend/hooks/miniApps/` — never touching SQLite or backend services directly.
 - Independent feature page trees (`files`, `library`, `more`, `miniApps`) never import each other; shared UI (`MiniAppBadge`, `SaveMiniAppSheet`) lives in `src/frontend/components/MiniAppBadge`.
 - All `useEffect` subscriptions and WebView message bridge wiring live inside `src/frontend/hooks/miniApps/`, keeping `src/frontend/features/miniApps/**` free of raw effects and timers per `cherry-page/no-use-effect`.
@@ -54,7 +54,7 @@ packages/mini-apps (@cherrystudio/mini-apps, pure TS, zero RN/Expo)
 
 ### 1. Injected `window.cherryApp` WebView Bridge
 
-Injected before authored HTML scripts execute inside the sandboxed runner (`createMiniAppHtml` in [bridge.ts](../../packages/mini-apps/src/bridge.ts)). The object is deeply frozen (`Object.freeze`) and holds the session `nonce` privately inside its closure so user scripts cannot forge raw host messages.
+Injected before authored HTML scripts execute inside the sandboxed runner (`createMiniAppHtml` in [bridge.ts](../../src/shared/miniApps/bridge.ts)). The object is deeply frozen (`Object.freeze`) and holds the session `nonce` privately inside its closure so user scripts cannot forge raw host messages.
 
 | Surface | Signature | Semantics |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 
 ### `.cherryapp` Portable Archive Codec
 
-- Single UTF-8 JSON file (`*.cherryapp`) validated by `encodeCherryAppArchive` / `decodeCherryAppArchive` in [codec.ts](../../packages/mini-apps/src/codec.ts).
+- Single UTF-8 JSON file (`*.cherryapp`) validated by `encodeCherryAppArchive` / `decodeCherryAppArchive` in [codec.ts](../../src/shared/miniApps/codec.ts).
 - Carries `format: 'cherry-mini-app'`, `formatVersion: 1`, `manifest`, active `html`, optional version history (capped at 10), optional `data` (`kv` + `tables`), and an FNV-1a integrity `checksum`.
 - Export uses the existing `shareTextFile` helper ([shareFile.ts](../../src/frontend/appShell/fileExport/shareFile.ts)); import reads a picked `.cherryapp` file via `expo-document-picker` and `readMiniAppArchiveFile` ([readMiniAppArchiveFile.ts](../../src/frontend/hooks/miniApps/readMiniAppArchiveFile.ts), enforcing the 6 MiB `MINI_APP_MAX_ARCHIVE_BYTES` budget), validates checksum and quotas, and installs it under a fresh local `appId` so imported apps never collide with existing data.
 
@@ -130,17 +130,17 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 1. **Offline CSP Lockdown:** `createMiniAppHtml` scans authored HTML while skipping HTML comments and quoted attributes so a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';`) and the `window.cherryApp` bootstrap ALWAYS land outside comments and ahead of any `<script>` tag. Mini Apps cannot phone home, load remote scripts/tracking pixels, submit forms, or nest iframes.
 2. **Runtime Network API Lockdown:** Before authored scripts execute, the injected bootstrap shadows `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon`, and `window.open` with non-writable stubs that reject/throw an explicit offline-sandbox error.
 3. **WebView Container Hardening:** The runner wraps `WebSurface` with `baseUrl: 'https://mini-app.invalid/'`, `incognito`, `sharedCookiesEnabled={false}`, `thirdPartyCookiesEnabled={false}`, `allowFileAccess={false}`, `allowFileAccessFromFileURLs={false}`, `allowUniversalAccessFromFileURLs={false}`, `geolocationEnabled={false}`, `mediaCapturePermissionGrantType="deny"`, `javaScriptCanOpenWindowsAutomatically={false}`, `setSupportMultipleWindows={false}`, and an `onShouldStartLoadWithRequest` gate that allows only `about:blank`, `https://mini-app.invalid/`, and same-document `#` fragments.
-4. **Nonce-Authenticated Bridge & Method Allowlist:** Each mount generates a fresh random UUID `nonce` captured privately in the bridge closure. Host `onMessage` rejects payloads over 512 KiB, verifies exact `nonce`, validates RPC method and parameters through `@cherrystudio/mini-apps`, and ALWAYS binds the request to the host-owned `appId` (the WebView never chooses or supplies an `appId`).
+4. **Nonce-Authenticated Bridge & Method Allowlist:** Each mount generates a fresh random UUID `nonce` captured privately in the bridge closure. Host `onMessage` rejects payloads over 512 KiB, verifies exact `nonce`, validates RPC method and parameters through `src/shared/miniApps`, and ALWAYS binds the request to the host-owned `appId` (the WebView never chooses or supplies an `appId`).
 5. **Per-`appId` Storage Isolation:** Every SQL query and composite primary key includes `app_id`. Cross-app reads, writes, or undos are structurally impossible from `window.cherryApp`, and `undoMutation` verifies `entry.appId === appId`.
 6. **Input & Archive Hygiene:** Prototype-pollution keys (`__proto__`, `constructor`, `prototype`) are rejected in table rows, filters, and `.cherryapp` archives. Strict byte limits bound HTML (`2 MiB`), KV/row payloads (`256 KiB`), archive imports (`6 MiB`), and bridge responses.
 
 ## Files Changed And Audit Checklist
 
-### Core Package & Workspace Wiring
-- `packages/mini-apps/package.json`, `packages/mini-apps/README.md`
-- `packages/mini-apps/src/{types,validation,versioning,storageProtocol,codec,bridge,index}.ts`
-- `packages/mini-apps/src/__tests__/{codec,bridge,storageProtocol,versioning}.test.ts`
-- `package.json` (`dependencies` + `expo.doctor.reactNativeDirectoryCheck.exclude`), `tsconfig.json`, `jest.config.js`, `oxlint.config.mts`, `docs/references/shared-building-blocks.md`
+### Shared Pure-TS Domain Core & Boundary Guard
+- `src/shared/miniApps/README.md`
+- `src/shared/miniApps/{types,validation,versioning,storageProtocol,codec,bridge,index}.ts`
+- `src/shared/miniApps/__tests__/{codec,bridge,storageProtocol,versioning}.test.ts`
+- `oxlint.config.mts`, `docs/references/shared-building-blocks.md`
 
 ### Backend, Persistence & Agent Tools
 - `src/backend/data/db/schemas/miniApp.ts`, `src/backend/data/db/schemas/index.ts`
@@ -170,7 +170,7 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 - All 13 locale catalogs in `src/frontend/i18n/locales/*.json`
 
 ### Audit Checklist
-- [x] Pure TS package `@cherrystudio/mini-apps` contains zero RN/Expo/Node-only imports and is guarded by Oxlint boundary rules.
+- [x] Pure TS domain module `src/shared/miniApps` contains zero RN/Expo/backend/frontend/Node-only imports and is guarded by Oxlint boundary rules; root `package.json`, `tsconfig.json`, and `jest.config.js` remain untouched.
 - [x] `packages/universal` is untouched and inline chat HTML rendering is not introduced.
 - [x] SQLite Drizzle schema matches `0028_mini_apps.sql` table names, column nullability, composite PKs, named indexes, and `ON DELETE CASCADE` FKs.
 - [x] Version rollback preserves user KV and table data; retention caps snapshots at 10.
@@ -184,9 +184,8 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 
 Per the active task's strict static-only authorization guardrails, the following checks were **NOT executed** by the author and must be run in authorized verification:
 
-- `pnpm install` (workspace link generation for `@cherrystudio/mini-apps`; TypeScript/Jest path mappings were added in `tsconfig.json` and `jest.config.js` so typecheck and Jest can resolve the package before install, while Metro bundling on device requires `pnpm install`).
 - `pnpm typecheck` / `pnpm typecheck:app`
-- `pnpm test` / `jest` (including `packages/mini-apps/src/__tests__/*`, `src/backend/services/miniApps/__tests__/*`, `src/backend/ai/agent/tools/__tests__/miniAppTools.test.ts`, `schemaSqlEquivalence.test.ts`, `migrations.test.ts`, `navRouteManifest.test.ts`, `dockTabs.test.ts`, `NavIcon.test.tsx`, `MoreScreen.test.tsx`, and `builtInToolSource.test.ts`)
+- `pnpm test` / `jest` (including `src/shared/miniApps/__tests__/*`, `src/backend/services/miniApps/__tests__/*`, `src/backend/ai/agent/tools/__tests__/miniAppTools.test.ts`, `schemaSqlEquivalence.test.ts`, `migrations.test.ts`, `navRouteManifest.test.ts`, `dockTabs.test.ts`, `NavIcon.test.tsx`, `MoreScreen.test.tsx`, and `builtInToolSource.test.ts`)
 - `pnpm check:changed` / `pnpm i18n:check` / `pnpm design:check` / `pnpm docs:check-links` / `pnpm ui:check-boundaries`
 - Native builds, simulator runs, and Light/Dark/Reduce-Motion device visual verification.
 

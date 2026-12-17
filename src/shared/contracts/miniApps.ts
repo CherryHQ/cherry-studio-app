@@ -1,3 +1,5 @@
+import * as z from 'zod';
+
 import {
   MINI_APP_BADGE_TONES,
   MINI_APP_ICON_IDS,
@@ -15,8 +17,7 @@ import {
   type MiniAppRecord,
   type MiniAppUndoResult,
   type MiniAppVersionSummary,
-} from '@cherrystudio/mini-apps';
-import * as z from 'zod';
+} from '@/shared/miniApps';
 
 export type MiniAppDetail = {
   app: MiniAppRecord;

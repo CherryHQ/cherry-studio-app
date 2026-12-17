@@ -1,3 +1,19 @@
+import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { v4 as uuidv4 } from 'uuid';
+
+import type { Database, DbService } from '@/backend/data/db/DbService';
+import {
+  miniAppKvTable,
+  miniAppMutationLogTable,
+  miniAppTable,
+  miniAppTableRowTable,
+  miniAppVersionTable,
+  type MiniAppMutationLogRow,
+  type MiniAppRow,
+  type MiniAppTableRowRow,
+  type MiniAppVersionRow,
+} from '@/backend/data/db/schemas/miniApp';
+import type { MiniAppDetail, UpdateMiniAppMetadataInput } from '@/shared/contracts/miniApps';
 import {
   MINI_APP_MAX_KV_KEYS,
   MINI_APP_MAX_ROWS_PER_TABLE,
@@ -29,23 +45,7 @@ import {
   type MiniAppTableRow,
   type MiniAppVersionSnapshot,
   type MiniAppVersionSummary,
-} from '@cherrystudio/mini-apps';
-import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { v4 as uuidv4 } from 'uuid';
-
-import type { Database, DbService } from '@/backend/data/db/DbService';
-import {
-  miniAppKvTable,
-  miniAppMutationLogTable,
-  miniAppTable,
-  miniAppTableRowTable,
-  miniAppVersionTable,
-  type MiniAppMutationLogRow,
-  type MiniAppRow,
-  type MiniAppTableRowRow,
-  type MiniAppVersionRow,
-} from '@/backend/data/db/schemas/miniApp';
-import type { MiniAppDetail, UpdateMiniAppMetadataInput } from '@/shared/contracts/miniApps';
+} from '@/shared/miniApps';
 
 type StoreDb = Pick<DbService, 'withReadDb' | 'withWriteTx'>;
 
@@ -360,7 +360,7 @@ export class SqliteMiniAppStore {
     this.now = deps.now ?? (() => Date.now());
   }
 
-  /** Storage adapter passed to `@cherrystudio/mini-apps`'s protocol controller. */
+  /** Storage adapter passed to `@/shared/miniApps`'s protocol controller. */
   createStorageAdapter(): MiniAppStorageAdapter {
     return {
       createId: this.createId,

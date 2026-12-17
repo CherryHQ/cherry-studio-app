@@ -590,7 +590,6 @@ export function createOxlintConfig(options?: {
           'src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/ui/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/universal/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
-          'packages/mini-apps/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/ai-runtime/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
         ],
         excludeFiles: ['packages/ui/src/scripts/**'],
@@ -748,7 +747,6 @@ export function createOxlintConfig(options?: {
         files: [
           'src/**/*.{js,jsx,ts,tsx}',
           'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
-          'packages/mini-apps/src/**/*.{js,jsx,ts,tsx}',
           'packages/ui/src/**/*.{js,jsx,ts,tsx}',
         ],
         rules: { 'cherry-boundaries/no-export-all': 'error' },
@@ -968,24 +966,17 @@ export function createOxlintConfig(options?: {
         ],
       ),
       restrictedImports(
-        ['packages/mini-apps/src/**/*.{ts,tsx}'],
+        ['src/shared/miniApps/**/*.{ts,tsx}'],
         [
           {
-            group: ['@/*', '@/*/**', '@logger'],
+            group: ['@/backend/*', '@/frontend/*', '@/app/*', '@/bootstrap/*', '@logger'],
             message:
-              '@cherrystudio/mini-apps must not depend on app code; the dependency direction is app -> package.',
+              'src/shared/miniApps is a pure TypeScript domain module and must not import backend, frontend, app, or bootstrap code.',
           },
           {
             ...sharedPlatformIndependence,
             message:
-              '@cherrystudio/mini-apps is a pure TypeScript runtime package and must not import React, React Native, or Expo.',
-          },
-        ],
-        [
-          {
-            target: 'packages/mini-apps/src',
-            from: 'src',
-            message: 'Packages must not depend on app code.',
+              'src/shared/miniApps is a pure TypeScript domain module and must not import React, React Native, or Expo.',
           },
         ],
       ),

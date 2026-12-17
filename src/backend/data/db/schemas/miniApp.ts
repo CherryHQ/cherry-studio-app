@@ -1,12 +1,3 @@
-import type {
-  MiniAppActor,
-  MiniAppBadgeTone,
-  MiniAppIconId,
-  MiniAppJsonObject,
-  MiniAppJsonValue,
-  MiniAppMutationOp,
-  MiniAppUndoInverse,
-} from '@cherrystudio/mini-apps';
 import {
   index,
   integer,
@@ -15,6 +6,16 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
+
+import type {
+  MiniAppActor,
+  MiniAppBadgeTone,
+  MiniAppIconId,
+  MiniAppJsonObject,
+  MiniAppJsonValue,
+  MiniAppMutationOp,
+  MiniAppUndoInverse,
+} from '@/shared/miniApps';
 
 import { createUpdateTimestamps, uuidPrimaryKey } from './_columnHelpers';
 

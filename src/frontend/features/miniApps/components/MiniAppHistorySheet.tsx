@@ -1,4 +1,3 @@
-import type { MiniAppActor, MiniAppVersionSummary } from '@cherrystudio/mini-apps';
 import {
   Badge,
   BottomSheet,
@@ -15,6 +14,7 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useMiniAppActions, useMiniAppMutationsLog } from '@/frontend/hooks/miniApps';
+import type { MiniAppActor, MiniAppVersionSummary } from '@/shared/miniApps';
 
 export type MiniAppHistorySheetProps = {
   open: boolean;

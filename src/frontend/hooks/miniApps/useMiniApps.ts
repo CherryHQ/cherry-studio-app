@@ -1,4 +1,3 @@
-import type { MiniAppActor, MiniAppMutationOp, MiniAppQueryRequest } from '@cherrystudio/mini-apps';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
 
@@ -8,6 +7,7 @@ import type {
   SaveMiniAppHtmlInput,
   UpdateMiniAppMetadataInput,
 } from '@/shared/contracts/miniApps';
+import type { MiniAppActor, MiniAppMutationOp, MiniAppQueryRequest } from '@/shared/miniApps';
 
 /** Keeps React Query caches fresh whenever SQLite Mini App metadata, versions, or data change. */
 export function useMiniAppsSubscription() {

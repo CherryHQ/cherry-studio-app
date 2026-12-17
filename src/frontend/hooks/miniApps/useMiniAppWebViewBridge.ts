@@ -1,3 +1,9 @@
+import type { WebSurface } from '@cherrystudio/ui/components';
+import { useProductColorScheme, useThemeColor } from '@cherrystudio/ui/utils';
+import { randomUUID } from 'expo-crypto';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useBackendModule } from '@/frontend/data';
 import {
   MINI_APP_SHELL_ORIGIN,
   createMiniAppDataChangedScript,
@@ -7,13 +13,7 @@ import {
   parseMiniAppBridgeMessage,
   type MiniAppNotifyTone,
   type MiniAppThemePayload,
-} from '@cherrystudio/mini-apps';
-import type { WebSurface } from '@cherrystudio/ui/components';
-import { useProductColorScheme, useThemeColor } from '@cherrystudio/ui/utils';
-import { randomUUID } from 'expo-crypto';
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
-import { useBackendModule } from '@/frontend/data';
+} from '@/shared/miniApps';
 
 const MINI_APP_THEME_TOKEN_NAMES = [
   'background',

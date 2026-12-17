@@ -90,7 +90,6 @@ module.exports = {
       '<rootDir>/packages/file-preview-webview/node_modules/@cherrystudio/file-preview/dist/core.js',
     '^@cherrystudio/universal/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@cherrystudio/mcp-app-webview$': '<rootDir>/packages/mcp-app-webview/src/index.ts',
-    '^@cherrystudio/mini-apps$': '<rootDir>/packages/mini-apps/src/index.ts',
     '^@cherrystudio/ai-runtime/(.*)$': '<rootDir>/packages/ai-runtime/src/$1/index.ts',
     '^@shared/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@/assets/(.*)$': '<rootDir>/assets/$1',

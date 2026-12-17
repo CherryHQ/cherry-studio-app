@@ -1,10 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { MINI_APP_MAX_VERSIONS, MiniAppProtocolError } from '@cherrystudio/mini-apps';
-
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import type { MiniAppChangeEvent } from '@/shared/contracts/miniApps';
 import type { FileEntryId } from '@/shared/data/types/file';
+import { MINI_APP_MAX_VERSIONS, MiniAppProtocolError } from '@/shared/miniApps';
 
 import { createMiniAppsModule, type MiniAppsFilePort } from '../createMiniAppsModule';
 

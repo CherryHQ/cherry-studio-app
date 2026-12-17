@@ -1,3 +1,11 @@
+import type { DbService } from '@/backend/data/db/DbService';
+import type { ResolvedFile } from '@/shared/contracts/file';
+import type {
+  MiniAppBridgeHandleResult,
+  MiniAppChangeEvent,
+  MiniAppsModule,
+} from '@/shared/contracts/miniApps';
+import type { FileEntryId } from '@/shared/data/types/file';
 import {
   MINI_APP_MAX_HTML_BYTES,
   MiniAppProtocolError,
@@ -12,16 +20,7 @@ import {
   type MiniAppJsonValue,
   type MiniAppTableListOptions,
   type MiniAppTableQuery,
-} from '@cherrystudio/mini-apps';
-
-import type { DbService } from '@/backend/data/db/DbService';
-import type { ResolvedFile } from '@/shared/contracts/file';
-import type {
-  MiniAppBridgeHandleResult,
-  MiniAppChangeEvent,
-  MiniAppsModule,
-} from '@/shared/contracts/miniApps';
-import type { FileEntryId } from '@/shared/data/types/file';
+} from '@/shared/miniApps';
 
 import { SqliteMiniAppStore } from './SqliteMiniAppStore';
 

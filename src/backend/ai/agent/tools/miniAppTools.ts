@@ -1,11 +1,3 @@
-import {
-  isMiniAppProtocolError,
-  type MiniAppJsonObject,
-  type MiniAppJsonValue,
-  type MiniAppMutationOp,
-  type MiniAppQueryRequest,
-  type MiniAppTableCondition,
-} from '@cherrystudio/mini-apps';
 import * as z from 'zod';
 
 import {
@@ -13,6 +5,14 @@ import {
   MiniAppUndoToolResultSchema,
   type MiniAppsModule,
 } from '@/shared/contracts/miniApps';
+import {
+  isMiniAppProtocolError,
+  type MiniAppJsonObject,
+  type MiniAppJsonValue,
+  type MiniAppMutationOp,
+  type MiniAppQueryRequest,
+  type MiniAppTableCondition,
+} from '@/shared/miniApps';
 
 import type { RuntimeTool, RuntimeToolResult } from '../runtime';
 import { toolValidationError, toRuntimeInputSchema } from './runtimeToolSchema';
