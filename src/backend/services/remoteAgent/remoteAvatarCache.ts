@@ -15,8 +15,7 @@ type FetchAvatar = (digest: string) => Promise<DesktopResult<'agent.avatars.read
 const extensions = { 'image/webp': 'webp', 'image/png': 'png' } as const;
 const cachedUris = new Map<string, string>();
 const pendingDiskReads = new Map<string, Promise<string | undefined>>();
-const defaultPendingReads = new Map<string, Promise<string | undefined>>();
-const scopedPendingReads = new WeakMap<object, Map<string, Promise<string | undefined>>>();
+const pendingReads = new Map<string, Promise<string | undefined>>();
 
 export function peekCachedRemoteAvatarUri(digest: string): string | undefined {
   return cachedUris.get(digest);
@@ -86,32 +85,31 @@ export async function resolveRemoteAvatarUri(
   digest: string,
   fetchAvatar: FetchAvatar,
   signal?: AbortSignal,
-  scope?: object,
+  options?: { dedupe?: boolean },
 ): Promise<string | undefined> {
   if (signal?.aborted || !REMOTE_AGENT_AVATAR_DIGEST_PATTERN.test(digest)) return undefined;
   const cached = peekCachedRemoteAvatarUri(digest);
   if (cached) return cached;
 
-  let pendingReads = defaultPendingReads;
-  if (scope) {
-    let scoped = scopedPendingReads.get(scope);
-    if (!scoped) {
-      scoped = new Map();
-      scopedPendingReads.set(scope, scoped);
-    }
-    pendingReads = scoped;
-  }
-
-  let pending = pendingReads.get(digest);
-  if (!pending) {
-    pending = readOrFetchAvatar(digest, fetchAvatar)
+  const run = () =>
+    readOrFetchAvatar(digest, fetchAvatar)
       .then((uri) => {
         if (uri) cachedUris.set(digest, uri);
         return uri;
       })
-      .catch(() => undefined)
-      .finally(() => pendingReads.delete(digest));
-    pendingReads.set(digest, pending);
+      .catch(() => undefined);
+
+  let pending: Promise<string | undefined>;
+  if (options?.dedupe === false) {
+    pending = run();
+  } else {
+    const existing = pendingReads.get(digest);
+    if (existing) {
+      pending = existing;
+    } else {
+      pending = run().finally(() => pendingReads.delete(digest));
+      pendingReads.set(digest, pending);
+    }
   }
   // A disappearing avatar detaches its caller while other surfaces can finish the same read.
   return signal ? raceAbort(pending, signal).catch(() => undefined) : pending;

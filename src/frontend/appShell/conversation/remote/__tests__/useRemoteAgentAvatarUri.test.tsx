@@ -257,3 +257,85 @@ it('skips source state subscriptions and aborts pending reads when disabled or w
   });
   expect(readAgentAvatar.mock.calls[0]?.[1].aborted).toBe(true);
 });
+
+it('re-verifies stale resolved images when re-enabled after hidden reconnect drops avatar support', async () => {
+  mockTheme = 'light';
+  const state = createConversationState<{ availability: Availability }>({
+    availability: { state: 'enabled' },
+  });
+  let supportsAvatars = true;
+  let memoryCached: string | undefined;
+  const readAgentAvatar = jest.fn(async () => {
+    if (!supportsAvatars) return undefined;
+    memoryCached = avatarUri(lightDigest);
+    return memoryCached;
+  });
+  const catalog: ConversationCatalog = {
+    ...catalogQueries,
+    peekAgentAvatarUri: () => (supportsAvatars ? memoryCached : undefined),
+    readAgentAvatar,
+  };
+
+  await act(async () => {
+    renderer = create(<Probe avatar={light} catalog={catalog} enabled state={state} />);
+  });
+  expect(readAgentAvatar).toHaveBeenCalledTimes(1);
+  expect(shown()).toBe(avatarUri(lightDigest));
+
+  await act(async () => {
+    renderer.update(<Probe avatar={light} catalog={catalog} enabled={false} state={state} />);
+  });
+  await act(async () => {
+    state.set({ availability: { state: 'disabled', reason: 'offline' } });
+    supportsAvatars = false;
+    state.set({ availability: { state: 'enabled' } });
+  });
+  expect(readAgentAvatar).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    renderer.update(<Probe avatar={light} catalog={catalog} enabled state={state} />);
+  });
+  expect(readAgentAvatar).toHaveBeenCalledTimes(2);
+  expect(shown()).toBe('fallback');
+});
+
+it('re-verifies stale resolved images after switching through an emoji-only agent during reconnect', async () => {
+  mockTheme = 'light';
+  const state = createConversationState<{ availability: Availability }>({
+    availability: { state: 'enabled' },
+  });
+  let supportsAvatars = true;
+  let memoryCached: string | undefined;
+  const readAgentAvatar = jest.fn(async () => {
+    if (!supportsAvatars) return undefined;
+    memoryCached = avatarUri(lightDigest);
+    return memoryCached;
+  });
+  const catalog: ConversationCatalog = {
+    ...catalogQueries,
+    peekAgentAvatarUri: () => (supportsAvatars ? memoryCached : undefined),
+    readAgentAvatar,
+  };
+
+  await act(async () => {
+    renderer = create(<Probe avatar={light} catalog={catalog} state={state} />);
+  });
+  expect(readAgentAvatar).toHaveBeenCalledTimes(1);
+  expect(shown()).toBe(avatarUri(lightDigest));
+
+  await act(async () => {
+    renderer.update(<Probe avatar={undefined} catalog={catalog} state={state} />);
+  });
+  await act(async () => {
+    state.set({ availability: { state: 'disabled', reason: 'offline' } });
+    supportsAvatars = false;
+    state.set({ availability: { state: 'enabled' } });
+  });
+  expect(readAgentAvatar).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    renderer.update(<Probe avatar={light} catalog={catalog} state={state} />);
+  });
+  expect(readAgentAvatar).toHaveBeenCalledTimes(2);
+  expect(shown()).toBe('fallback');
+});

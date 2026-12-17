@@ -838,7 +838,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
             });
           },
           sharedSignal,
-          this,
+          { dedupe: false },
         ),
       );
     } catch {

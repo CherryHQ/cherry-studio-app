@@ -42,56 +42,43 @@ export function useRemoteAgentAvatarUri(
   const matchedResolvedUri =
     resolved?.catalog === catalog && resolved.digest === digest ? resolved.uri : undefined;
   const currentUri = cachedUri ?? matchedResolvedUri;
-  const settledWhileDisabled = useRef<{
+  const settledAttempt = useRef<{
     catalog: ConversationCatalog;
     digest: string;
-  } | null>(null);
-  const verifiedOnline = useRef<{
-    catalog: ConversationCatalog;
-    digest: string;
+    sourceEnabled: boolean;
   } | null>(null);
 
   useEffect(() => {
-    if (!enabled || !digest || !catalog.readAgentAvatar) return;
-    if (!sourceEnabled) {
-      verifiedOnline.current = null;
-      if (
-        cachedUri ||
-        matchedResolvedUri ||
-        (settledWhileDisabled.current?.catalog === catalog &&
-          settledWhileDisabled.current.digest === digest)
-      ) {
-        return;
-      }
-    } else if (cachedUri) {
-      verifiedOnline.current = { catalog, digest };
+    if (!enabled || !digest || !catalog.readAgentAvatar) {
+      settledAttempt.current = null;
       return;
-    } else if (
-      matchedResolvedUri &&
-      verifiedOnline.current?.catalog === catalog &&
-      verifiedOnline.current.digest === digest
+    }
+    if (
+      settledAttempt.current?.catalog === catalog &&
+      settledAttempt.current.digest === digest &&
+      settledAttempt.current.sourceEnabled === sourceEnabled
     ) {
+      return;
+    }
+    settledAttempt.current = null;
+    if (sourceEnabled ? cachedUri : cachedUri || matchedResolvedUri) {
+      settledAttempt.current = { catalog, digest, sourceEnabled };
       return;
     }
     const controller = new AbortController();
     void catalog.readAgentAvatar(digest, controller.signal).then((uri) => {
       if (controller.signal.aborted) return;
+      settledAttempt.current = { catalog, digest, sourceEnabled };
       if (uri) {
-        settledWhileDisabled.current = null;
-        if (sourceEnabled) verifiedOnline.current = { catalog, digest };
         setResolved((current) =>
           current?.catalog === catalog && current.digest === digest && current.uri === uri
             ? current
             : { catalog, digest, uri },
         );
-      } else {
-        verifiedOnline.current = null;
-        settledWhileDisabled.current = { catalog, digest };
-        if (sourceEnabled) {
-          setResolved((current) =>
-            current?.catalog === catalog && current.digest === digest ? undefined : current,
-          );
-        }
+      } else if (sourceEnabled) {
+        setResolved((current) =>
+          current?.catalog === catalog && current.digest === digest ? undefined : current,
+        );
       }
     });
     return () => controller.abort();

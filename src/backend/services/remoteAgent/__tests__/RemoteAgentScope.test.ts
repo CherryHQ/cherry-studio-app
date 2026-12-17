@@ -181,6 +181,7 @@ it('enforces emoji fallback on incapable sessions, serves disk cache offline, bo
   const test = fixture();
   const digest = 'a'.repeat(64);
   const uri = `file:///cache/${digest}.webp`;
+  const pendingReads: { digest: string; finish: () => void }[] = [];
   const peek = jest.spyOn(remoteAvatarCache, 'peekCachedRemoteAvatarUri').mockReturnValue(uri);
   const resolve = jest
     .spyOn(remoteAvatarCache, 'resolveRemoteAvatarUri')
@@ -223,6 +224,9 @@ it('enforces emoji fallback on incapable sessions, serves disk cache offline, bo
     });
     await expect(test.source.readAvatar(digest)).resolves.toBe(uri);
     expect(test.source.peekAvatarUri(digest)).toBe(uri);
+    expect(resolve).toHaveBeenCalledWith(digest, expect.any(Function), expect.any(AbortSignal), {
+      dedupe: false,
+    });
     expect(test.request).toHaveBeenCalledWith(
       'agent.avatars.read',
       { digest },
@@ -233,7 +237,6 @@ it('enforces emoji fallback on incapable sessions, serves disk cache offline, bo
     // the last consumer dequeues queued reads before they issue an RPC.
     let activeReads = 0;
     let maxActiveReads = 0;
-    const pendingReads: { digest: string; finish: () => void }[] = [];
     const digests = Array.from({ length: 6 }, (_, index) => `${index}`.repeat(64));
     const cancelledDigest = '9'.repeat(64);
     const cancelledController = new AbortController();
@@ -299,9 +302,10 @@ it('enforces emoji fallback on incapable sessions, serves disk cache offline, bo
       items: [{ id: 'a' }],
     });
   } finally {
+    test.source.dispose();
+    while (pendingReads.length) pendingReads.shift()!.finish();
     peek.mockRestore();
     resolve.mockRestore();
-    test.source.dispose();
     await test.source.drain();
   }
 });

@@ -160,37 +160,37 @@ it('returns undefined without caching when the fetcher reports the avatar capabi
   expect(fetchAvatar).toHaveBeenCalledTimes(2);
 });
 
-it('isolates in-flight fetches across scopes while sharing verified results once cached', async () => {
+it('isolates in-flight fetches when dedupe is disabled while sharing verified results once cached', async () => {
   const { result } = avatar('multi desktop avatar');
   const slowUnavailable = Promise.withResolvers<undefined>();
-  const scopeA = {};
-  const scopeB = {};
+  const abortedController = new AbortController();
   const fetchA = jest.fn(() => slowUnavailable.promise);
   const fetchB = jest.fn(async () => result);
 
-  const pendingA = resolveRemoteAvatarUri(result.digest, fetchA, undefined, scopeA);
-  const pendingB = resolveRemoteAvatarUri(result.digest, fetchB, undefined, scopeB);
+  const pendingA = resolveRemoteAvatarUri(result.digest, fetchA, abortedController.signal, {
+    dedupe: false,
+  });
+  abortedController.abort();
+  const pendingB = resolveRemoteAvatarUri(result.digest, fetchB, undefined, { dedupe: false });
 
+  await expect(pendingA).resolves.toBeUndefined();
   await expect(pendingB).resolves.toBe(path(result.digest));
   expect(fetchB).toHaveBeenCalledTimes(1);
 
   slowUnavailable.resolve(undefined);
-  await expect(pendingA).resolves.toBeUndefined();
   expect(peekCachedRemoteAvatarUri(result.digest)).toBe(path(result.digest));
 });
 
-it('coordinates corrupted disk cleanup across scopes without throwing when both recover', async () => {
+it('coordinates corrupted disk cleanup across unshared fetches without throwing when both recover', async () => {
   const { bytes, result } = avatar('corrupted recovery');
   const uri = path(result.digest);
   mockFiles.set(uri, new Uint8Array(bytes.byteLength));
-  const scopeA = {};
-  const scopeB = {};
   const fetchA = jest.fn(async () => result);
   const fetchB = jest.fn(async () => result);
 
   const [resolvedA, resolvedB] = await Promise.all([
-    resolveRemoteAvatarUri(result.digest, fetchA, undefined, scopeA),
-    resolveRemoteAvatarUri(result.digest, fetchB, undefined, scopeB),
+    resolveRemoteAvatarUri(result.digest, fetchA, undefined, { dedupe: false }),
+    resolveRemoteAvatarUri(result.digest, fetchB, undefined, { dedupe: false }),
   ]);
 
   expect(resolvedA).toBe(uri);
