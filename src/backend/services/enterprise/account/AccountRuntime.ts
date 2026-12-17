@@ -770,7 +770,8 @@ export class AccountRuntime implements AccountModule {
     if (!callback) throw new AccountError('unavailable');
     const api = this.options.createPrivateApi(enterpriseAddress);
     const { sso: protocol } = await this.readSignInMethods(api);
-    if (!protocol) throw new AccountError('unavailable');
+    // The server can stop offering single sign-on after it was reached.
+    if (!protocol) throw new AccountError('ssoUnavailable');
     const state = this.options.createSsoState();
     const redirectUri = `${callback}/${state}`;
     const pkce = protocol === 'code' ? await this.options.createPkceChallenge() : undefined;

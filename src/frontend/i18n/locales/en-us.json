@@ -10,6 +10,7 @@
   "account.error.failed": "Could not complete this account action. Try again.",
   "account.error.rejected": "The enterprise server didn’t accept this account.",
   "account.error.response": "The account service returned an invalid response. Try again later.",
+  "account.error.ssoUnavailable": "This server doesn’t offer SSO.",
   "account.error.unavailable": "Cloud sign-in is not configured for this app.",
   "account.hidePassword": "Hide password",
   "account.kind.organization": "Organization account",

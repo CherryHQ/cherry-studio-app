@@ -10,6 +10,7 @@
   "account.error.failed": "Não foi possível concluir esta ação da conta. Tenta novamente.",
   "account.error.rejected": "O servidor empresarial não aceitou esta conta.",
   "account.error.response": "O serviço de contas devolveu uma resposta inválida. Tenta novamente mais tarde.",
+  "account.error.ssoUnavailable": "Este servidor não disponibiliza SSO.",
   "account.error.unavailable": "O início de sessão na nuvem não está configurado para esta aplicação.",
   "account.hidePassword": "Ocultar palavra-passe",
   "account.kind.organization": "Conta de organização",

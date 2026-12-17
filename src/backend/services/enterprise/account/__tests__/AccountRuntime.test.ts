@@ -873,9 +873,10 @@ describe('AccountRuntime', () => {
       api.readSignInMethods.mockResolvedValueOnce({ sso: null });
       api.readSignInMethods.mockRejectedValueOnce(new HttpError('Offline', { kind: 'network' }));
       options.createPrivateApi.mockReturnValue(api);
+      // The server withdrew single sign-on; this is not the app's missing cloud sign-in.
       await expect(
         runtime.signIn({ method: 'sso', address: privateProfile.address! }),
-      ).rejects.toMatchObject({ code: 'unavailable' });
+      ).rejects.toMatchObject({ code: 'ssoUnavailable' });
       await expect(
         runtime.signIn({ method: 'sso', address: privateProfile.address! }),
       ).rejects.toMatchObject({ code: 'connection' });

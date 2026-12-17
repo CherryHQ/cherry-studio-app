@@ -10,6 +10,7 @@
   "account.error.failed": "帳號操作失敗，請重試。",
   "account.error.rejected": "企業服務未接受此帳號",
   "account.error.response": "帳號服務傳回的資料無效，請稍後重試。",
+  "account.error.ssoUnavailable": "此服務未提供單一登入。",
   "account.error.unavailable": "目前應用程式尚未設定一般登入。",
   "account.hidePassword": "隱藏密碼",
   "account.kind.organization": "組織帳號",

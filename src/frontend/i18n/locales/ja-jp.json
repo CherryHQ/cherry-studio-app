@@ -10,6 +10,7 @@
   "account.error.failed": "アカウント操作を完了できませんでした。もう一度お試しください。",
   "account.error.rejected": "企業サーバーがこのアカウントを受け付けませんでした。",
   "account.error.response": "アカウントサービスから無効な応答が返されました。しばらくしてからもう一度お試しください。",
+  "account.error.ssoUnavailable": "このサーバーは SSO に対応していません。",
   "account.error.unavailable": "このアプリではクラウドへのログインが設定されていません。",
   "account.hidePassword": "パスワードを非表示",
   "account.kind.organization": "組織アカウント",

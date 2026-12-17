@@ -10,6 +10,7 @@
   "account.error.failed": "Не удалось выполнить действие с аккаунтом. Повторите попытку.",
   "account.error.rejected": "Корпоративный сервер не принял этот аккаунт.",
   "account.error.response": "Сервис аккаунтов вернул некорректный ответ. Повторите попытку позже.",
+  "account.error.ssoUnavailable": "Этот сервер не поддерживает SSO.",
   "account.error.unavailable": "Вход в облако не настроен для этого приложения.",
   "account.hidePassword": "Скрыть пароль",
   "account.kind.organization": "Аккаунт организации",

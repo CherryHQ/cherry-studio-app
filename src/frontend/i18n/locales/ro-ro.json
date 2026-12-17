@@ -10,6 +10,7 @@
   "account.error.failed": "Acțiunea asupra contului nu a putut fi finalizată. Încearcă din nou.",
   "account.error.rejected": "Serverul companiei nu a acceptat acest cont.",
   "account.error.response": "Serviciul de conturi a returnat un răspuns nevalid. Încearcă din nou mai târziu.",
+  "account.error.ssoUnavailable": "Acest server nu oferă SSO.",
   "account.error.unavailable": "Autentificarea în cloud nu este configurată pentru această aplicație.",
   "account.hidePassword": "Ascunde parola",
   "account.kind.organization": "Cont de organizație",

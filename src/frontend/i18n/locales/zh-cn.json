@@ -10,6 +10,7 @@
   "account.error.failed": "账号操作失败，请重试。",
   "account.error.rejected": "企业服务未接受此账号",
   "account.error.response": "账号服务返回的数据无效，请稍后重试。",
+  "account.error.ssoUnavailable": "此服务未提供单点登录。",
   "account.error.unavailable": "当前应用尚未配置普通登录。",
   "account.hidePassword": "隐藏密码",
   "account.kind.organization": "组织账号",

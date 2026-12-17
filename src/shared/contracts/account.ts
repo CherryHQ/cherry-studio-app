@@ -17,7 +17,9 @@ export type AccountErrorCode =
   | 'failed'
   | 'response'
   /** The enterprise server rejected the account or organization. */
-  | 'rejected';
+  | 'rejected'
+  /** The private deployment does not offer single sign-on. */
+  | 'ssoUnavailable';
 
 export class AccountError extends Error {
   constructor(

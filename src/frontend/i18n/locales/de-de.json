@@ -10,6 +10,7 @@
   "account.error.failed": "Die Kontoaktion konnte nicht abgeschlossen werden. Bitte erneut versuchen.",
   "account.error.rejected": "Der Unternehmensserver hat dieses Konto nicht akzeptiert.",
   "account.error.response": "Der Kontodienst hat eine ungültige Antwort zurückgegeben. Bitte später erneut versuchen.",
+  "account.error.ssoUnavailable": "Dieser Server bietet kein SSO an.",
   "account.error.unavailable": "Die Cloud-Anmeldung ist für diese App nicht konfiguriert.",
   "account.hidePassword": "Passwort ausblenden",
   "account.kind.organization": "Organisationskonto",
