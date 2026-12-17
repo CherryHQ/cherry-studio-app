@@ -1,6 +1,7 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -38,6 +39,7 @@ export type AvatarPresetPickerSheetProps = {
   colorGroupLabel: string;
   cameraLabel: string;
   photosLabel: string;
+  aiGenerateLabel?: string;
   outfits: readonly AvatarPresetOutfitOption[];
   colors: readonly AvatarPresetColorOption[];
   selectedColor: CherryIpColorId;
@@ -46,6 +48,7 @@ export type AvatarPresetPickerSheetProps = {
   onSelectColor: (id: CherryIpColorId) => void;
   onSelectCamera: () => void;
   onSelectPhotos: () => void;
+  onSelectAiGenerate?: () => void;
 };
 
 /**
@@ -64,6 +67,7 @@ export function AvatarPresetPickerSheet({
   colorGroupLabel,
   cameraLabel,
   photosLabel,
+  aiGenerateLabel,
   outfits,
   colors,
   selectedColor,
@@ -72,6 +76,7 @@ export function AvatarPresetPickerSheet({
   onSelectColor,
   onSelectCamera,
   onSelectPhotos,
+  onSelectAiGenerate,
 }: AvatarPresetPickerSheetProps) {
   return (
     <BottomSheet onClose={onClose} open={open} size="content" testID={testID} title={title}>
@@ -156,28 +161,41 @@ export function AvatarPresetPickerSheet({
           ))}
         </View>
 
-        <View className="flex-row gap-3 border-t border-border pt-4">
-          <View className="flex-1">
+        <View className="gap-3 border-t border-border pt-4">
+          {onSelectAiGenerate && aiGenerateLabel ? (
             <Button
-              icon={<CameraIcon className="size-4 text-foreground" />}
-              onPress={onSelectCamera}
+              icon={<SparklesIcon />}
+              onPress={onSelectAiGenerate}
               size="sm"
-              testID="cherry-avatar-camera"
-              variant="secondary"
+              testID="cherry-avatar-ai-generate"
+              variant="default"
             >
-              <Button.Label>{cameraLabel}</Button.Label>
+              <Button.Label>{aiGenerateLabel}</Button.Label>
             </Button>
-          </View>
-          <View className="flex-1">
-            <Button
-              icon={<ImageIcon className="size-4 text-foreground" />}
-              onPress={onSelectPhotos}
-              size="sm"
-              testID="cherry-avatar-photos"
-              variant="secondary"
-            >
-              <Button.Label>{photosLabel}</Button.Label>
-            </Button>
+          ) : null}
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <Button
+                icon={<CameraIcon className="size-4 text-foreground" />}
+                onPress={onSelectCamera}
+                size="sm"
+                testID="cherry-avatar-camera"
+                variant="secondary"
+              >
+                <Button.Label>{cameraLabel}</Button.Label>
+              </Button>
+            </View>
+            <View className="flex-1">
+              <Button
+                icon={<ImageIcon className="size-4 text-foreground" />}
+                onPress={onSelectPhotos}
+                size="sm"
+                testID="cherry-avatar-photos"
+                variant="secondary"
+              >
+                <Button.Label>{photosLabel}</Button.Label>
+              </Button>
+            </View>
           </View>
         </View>
       </View>

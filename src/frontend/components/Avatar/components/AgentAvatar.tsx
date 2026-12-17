@@ -1,3 +1,4 @@
+import type { AvatarFrameStyle } from '@cherrystudio/avatar-motion/schema';
 import {
   type CherryIpColorId,
   type CherryIpOutfitId,
@@ -9,6 +10,7 @@ import {
   type AvatarMirrorProps,
   CherryIpAvatar,
   IdentityAvatar,
+  MotionAvatar,
   Profile,
 } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
@@ -51,6 +53,10 @@ type AgentAvatarProps = {
   testID?: string;
   /** Resolved image URI — an Agent's `avatarUri`, or a draft the user just picked. */
   uri?: null | string;
+  /** Resolved `.cavatar` archive URI for live Skia/Reanimated playback in `mirror` and `detail`. */
+  motionUri?: null | string;
+  /** Stored frame mode from the `.cavatar` manifest (`bare` sits flush on AvatarNamePill). */
+  motionFrame?: AvatarFrameStyle | null;
   variant?: AgentAvatarVariant;
 };
 
@@ -58,6 +64,9 @@ type ResolvedAgentArtwork = {
   avatarEmoji: string | undefined;
   cachePolicy: 'memory' | 'memory-disk';
   cherrySpec: { color: CherryIpColorId; outfit: CherryIpOutfitId } | undefined;
+  motionFrameStyle: AvatarFrameStyle;
+  motionUri: string | undefined;
+  posterUri: string | undefined;
   recyclingKey: string | null | undefined;
   source: AvatarMirrorProps['source'];
 };
@@ -92,11 +101,11 @@ function AgentMirrorAvatar({
 
   const handleMirrorPress = useCallback(() => {
     setReactionTrigger((count) => count + 1);
-    if (artwork.cherrySpec && cherryState === 'idle') {
+    if ((artwork.cherrySpec || artwork.motionUri) && cherryState === 'idle') {
       showTapState(pickPlayfulState(tapState));
     }
     onPress?.();
-  }, [artwork.cherrySpec, cherryState, onPress, showTapState, tapState]);
+  }, [artwork.cherrySpec, artwork.motionUri, cherryState, onPress, showTapState, tapState]);
 
   const effectiveCherryState = cherryState !== 'idle' ? cherryState : (tapState ?? 'idle');
   const isMirrorActive =
@@ -105,6 +114,8 @@ function AgentMirrorAvatar({
       effectiveCherryState === 'searching' ||
       effectiveCherryState === 'running');
   const mirrorUnit = Math.min(avatarMetrics.mirror.width, avatarMetrics.mirror.height);
+  const motionMirrorSize =
+    artwork.motionFrameStyle === 'bare' ? Math.round(mirrorUnit * MIRROR_VECTOR_SCALE) : mirrorUnit;
 
   return (
     <AvatarMirror
@@ -112,15 +123,31 @@ function AgentMirrorAvatar({
       active={isMirrorActive}
       badge={badge}
       cachePolicy={artwork.cachePolicy}
-      emoji={artwork.source || artwork.cherrySpec ? undefined : (artwork.avatarEmoji ?? '')}
+      contentKind={
+        artwork.motionUri ? (artwork.motionFrameStyle === 'circle' ? 'image' : 'vector') : undefined
+      }
+      emoji={
+        artwork.source || artwork.cherrySpec || artwork.motionUri
+          ? undefined
+          : (artwork.avatarEmoji ?? '')
+      }
       height={avatarMetrics.mirror.height}
       onPress={handleMirrorPress}
       recyclingKey={artwork.recyclingKey}
-      source={artwork.source}
+      source={artwork.motionUri ? undefined : artwork.source}
       testID={testID}
       width={avatarMetrics.mirror.width}
     >
-      {!artwork.source && artwork.cherrySpec ? (
+      {artwork.motionUri ? (
+        <MotionAvatar
+          animated={animated}
+          posterUri={artwork.posterUri}
+          reactionTrigger={reactionTrigger}
+          size={motionMirrorSize}
+          state={effectiveCherryState}
+          uri={artwork.motionUri}
+        />
+      ) : !artwork.source && artwork.cherrySpec ? (
         <CherryIpAvatar
           animated={animated}
           color={artwork.cherrySpec.color}
@@ -151,26 +178,31 @@ export const AgentAvatar = memo(function AgentAvatar({
   size,
   testID,
   uri,
+  motionUri,
+  motionFrame,
   variant = 'list',
 }: AgentAvatarProps) {
   const resolvedSize = size ?? (variant === 'detail' ? Profile.avatarSize : AGENT_AVATAR_SIZE);
   const resolvedAnimated = animated ?? variant !== 'list';
   const cachePolicy = uri?.startsWith('data:') ? 'memory' : 'memory-disk';
   const label = accessibilityLabel ?? name;
+  const resolvedMotionUri = variant !== 'list' && motionUri ? motionUri : undefined;
+  const resolvedMotionFrameStyle: AvatarFrameStyle = motionFrame ?? 'bare';
 
   const builtInImage = avatar === DEEPSEEK_AGENT_AVATAR ? DEEPSEEK_AVATAR_IMAGE : undefined;
   const source = useMemo(() => (uri ? { uri } : builtInImage), [builtInImage, uri]);
-  const explicitCherrySpec = source
-    ? undefined
-    : (parseCherryIpAvatarSpec(emoji?.trim()) ?? parseCherryIpAvatarSpec(avatar ?? undefined));
+  const explicitCherrySpec =
+    source || resolvedMotionUri
+      ? undefined
+      : (parseCherryIpAvatarSpec(emoji?.trim()) ?? parseCherryIpAvatarSpec(avatar ?? undefined));
   const avatarEmoji =
-    source || explicitCherrySpec
+    source || explicitCherrySpec || resolvedMotionUri
       ? undefined
       : emoji?.trim() ||
         (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
   const cherrySpec =
     explicitCherrySpec ??
-    (!source && !avatarEmoji
+    (!source && !avatarEmoji && !resolvedMotionUri
       ? { color: DEFAULT_EMPTY_AVATAR_COLOR, outfit: DEFAULT_EMPTY_AVATAR_OUTFIT }
       : undefined);
 
@@ -182,6 +214,9 @@ export const AgentAvatar = memo(function AgentAvatar({
           avatarEmoji,
           cachePolicy,
           cherrySpec,
+          motionFrameStyle: resolvedMotionFrameStyle,
+          motionUri: resolvedMotionUri,
+          posterUri: uri ?? undefined,
           recyclingKey: uri || avatar,
           source,
         }}
@@ -201,7 +236,15 @@ export const AgentAvatar = memo(function AgentAvatar({
       cachePolicy={cachePolicy}
       emoji={avatarEmoji}
       fallbackContent={
-        cherrySpec ? (
+        resolvedMotionUri ? (
+          <MotionAvatar
+            animated={resolvedAnimated}
+            posterUri={uri}
+            size={resolvedSize}
+            state={cherryState}
+            uri={resolvedMotionUri}
+          />
+        ) : cherrySpec ? (
           <CherryIpAvatar
             animated={resolvedAnimated}
             color={cherrySpec.color}
@@ -213,7 +256,7 @@ export const AgentAvatar = memo(function AgentAvatar({
       }
       recyclingKey={uri || avatar}
       size={resolvedSize}
-      source={source}
+      source={resolvedMotionUri ? undefined : source}
       testID={testID}
     />
   );

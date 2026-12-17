@@ -1,3 +1,4 @@
+import type { AvatarFrameStyle } from '@cherrystudio/avatar-motion/schema';
 import {
   CHERRY_IP_COLOR_IDS,
   CHERRY_IP_COLORS,
@@ -13,9 +14,10 @@ import {
   AvatarPresetPickerSheet,
 } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AvatarStudioSheet, type AvatarStudioSelection } from '@/frontend/components/AvatarStudio';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 
 import { CHERRY_IP_COLOR_LABEL_KEYS, CHERRY_IP_OUTFIT_LABEL_KEYS } from '../utils/cherryIpLabels';
@@ -25,35 +27,45 @@ type PickerSource = 'camera' | 'photos';
 
 export type AgentAvatarPickerSheetProps = {
   agentName: string;
+  agentInstructions?: string;
   currentAvatar?: string | null;
   currentAvatarUri?: string | null;
+  currentAvatarMotionUri?: string | null;
+  currentAvatarMotionFrame?: AvatarFrameStyle | null;
   onClose: () => void;
   onImagePickError: (error: unknown) => void;
   onSelectImage: (sourceUri: string) => Promise<void> | void;
+  onSelectMotionAvatar?: (selection: AvatarStudioSelection) => Promise<void> | void;
   onSelectPreset: (outfit: CherryIpOutfitId, color: CherryIpColorId) => void;
   open: boolean;
 };
 
 /**
  * BottomSheet picker for Agent avatars: live Cherry IP character preview,
- * 11 minimal-flat shapes, 8 studio color palettes, random roll, and camera/photo upload.
+ * 11 minimal-flat shapes, 8 studio color palettes, random roll, AI Avatar Studio,
+ * and camera/photo upload.
  */
 export function AgentAvatarPickerSheet({
   agentName,
+  agentInstructions,
   currentAvatar,
   currentAvatarUri,
+  currentAvatarMotionUri,
+  currentAvatarMotionFrame,
   onClose,
   onImagePickError,
   onSelectImage,
+  onSelectMotionAvatar,
   onSelectPreset,
   open,
 }: AgentAvatarPickerSheetProps) {
   const { t } = useTranslation();
   const isSelectingRef = useRef(false);
   const requestCameraAccess = useCameraAccess();
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
 
   const parsedSpec = parseCherryIpAvatarSpec(currentAvatar ?? undefined);
-  const hasCustomImage = Boolean(currentAvatarUri);
+  const hasCustomArtwork = Boolean(currentAvatarMotionUri || currentAvatarUri);
   const selectedOutfit: CherryIpOutfitId = parsedSpec?.outfit ?? 'mochi';
   const selectedColor: CherryIpColorId = parsedSpec?.color ?? 'cherry';
 
@@ -98,9 +110,9 @@ export function AgentAvatarPickerSheet({
       CHERRY_IP_OUTFIT_IDS.map((outfitId) => ({
         id: outfitId,
         label: t(CHERRY_IP_OUTFIT_LABEL_KEYS[outfitId]),
-        selected: !hasCustomImage && parsedSpec?.outfit === outfitId,
+        selected: !hasCustomArtwork && parsedSpec?.outfit === outfitId,
       })),
-    [hasCustomImage, parsedSpec?.outfit, t],
+    [hasCustomArtwork, parsedSpec?.outfit, t],
   );
 
   const colors = useMemo<readonly AvatarPresetColorOption[]>(
@@ -108,17 +120,19 @@ export function AgentAvatarPickerSheet({
       CHERRY_IP_COLOR_IDS.map((colorId) => ({
         id: colorId,
         label: t(CHERRY_IP_COLOR_LABEL_KEYS[colorId]),
-        selected: !hasCustomImage && selectedColor === colorId,
+        selected: !hasCustomArtwork && selectedColor === colorId,
         swatch: CHERRY_IP_COLORS[colorId].swatch,
       })),
-    [hasCustomImage, selectedColor, t],
+    [hasCustomArtwork, selectedColor, t],
   );
 
-  const renderCustomPreview = hasCustomImage
+  const renderCustomPreview = hasCustomArtwork
     ? (previewSize: number) => (
         <AgentAvatar
-          animated={false}
+          animated={Boolean(currentAvatarMotionUri && open)}
           avatar={currentAvatar}
+          motionFrame={currentAvatarMotionFrame}
+          motionUri={currentAvatarMotionUri}
           name={agentName}
           size={previewSize}
           testID="agent-avatar-picker-preview"
@@ -128,27 +142,45 @@ export function AgentAvatarPickerSheet({
       )
     : undefined;
 
+  const handleOpenStudio = useCallback(() => {
+    onClose();
+    setIsStudioOpen(true);
+  }, [onClose]);
+
   return (
-    <AvatarPresetPickerSheet
-      cameraLabel={t('chat.media.camera')}
-      colorGroupLabel={t('agent.avatar.colorGroup')}
-      colors={colors}
-      onClose={onClose}
-      onRandom={() => onSelectPreset(pickRandomCherryIpOutfit(selectedOutfit), selectedColor)}
-      onSelectCamera={() => void selectImage('camera')}
-      onSelectColor={(colorId) => onSelectPreset(selectedOutfit, colorId)}
-      onSelectOutfit={(outfitId) => onSelectPreset(outfitId, selectedColor)}
-      onSelectPhotos={() => void selectImage('photos')}
-      open={open}
-      outfits={outfits}
-      photosLabel={t('chat.media.photos')}
-      presetsLabel={t('agent.avatar.presets')}
-      randomLabel={t('agent.avatar.random')}
-      renderCustomPreview={renderCustomPreview}
-      selectedColor={selectedColor}
-      selectedOutfit={selectedOutfit}
-      testID="agent-avatar-picker-sheet"
-      title={t('agent.avatar.pickerTitle')}
-    />
+    <>
+      <AvatarPresetPickerSheet
+        aiGenerateLabel={onSelectMotionAvatar ? t('avatarStudio.pickerEntry') : undefined}
+        cameraLabel={t('chat.media.camera')}
+        colorGroupLabel={t('agent.avatar.colorGroup')}
+        colors={colors}
+        onClose={onClose}
+        onRandom={() => onSelectPreset(pickRandomCherryIpOutfit(selectedOutfit), selectedColor)}
+        onSelectAiGenerate={onSelectMotionAvatar ? handleOpenStudio : undefined}
+        onSelectCamera={() => void selectImage('camera')}
+        onSelectColor={(colorId) => onSelectPreset(selectedOutfit, colorId)}
+        onSelectOutfit={(outfitId) => onSelectPreset(outfitId, selectedColor)}
+        onSelectPhotos={() => void selectImage('photos')}
+        open={open}
+        outfits={outfits}
+        photosLabel={t('chat.media.photos')}
+        presetsLabel={t('agent.avatar.presets')}
+        randomLabel={t('agent.avatar.random')}
+        renderCustomPreview={renderCustomPreview}
+        selectedColor={selectedColor}
+        selectedOutfit={selectedOutfit}
+        testID="agent-avatar-picker-sheet"
+        title={t('agent.avatar.pickerTitle')}
+      />
+      {isStudioOpen && onSelectMotionAvatar ? (
+        <AvatarStudioSheet
+          agentInstructions={agentInstructions}
+          agentName={agentName}
+          onApply={onSelectMotionAvatar}
+          onClose={() => setIsStudioOpen(false)}
+          open={isStudioOpen}
+        />
+      ) : null}
+    </>
   );
 }
