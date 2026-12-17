@@ -1,4 +1,5 @@
 import { getVertexImageModelMetadata, isVertexProvider } from '@cherrystudio/ai-runtime/provider';
+import { normalizeModelId } from '@cherrystudio/provider-registry';
 import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
@@ -27,6 +28,8 @@ import {
   type Model,
   MODALITY,
   parseUniqueModelId,
+  REASONING_EFFORT,
+  type ReasoningEffort,
   type UniqueModelId,
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -149,13 +152,100 @@ const presetDeltaFields = new Set<keyof InsertUserModelRow>([
   'pricing',
 ]);
 
-function applyStoredFields(baseline: Model, row: UserModelRow, apiModelId: string): Model {
-  const reasoning = row.reasoning
-    ? {
-        ...row.reasoning,
-        selectableEfforts: row.reasoning.selectableEfforts ?? row.reasoning.supportedEfforts ?? [],
-      }
-    : baseline.reasoning;
+const GPT_6_3_ASTRA_MODEL_ID_PATTERN = /^gpt-6-3-astra(?:$|-)/;
+
+const STALE_GPT6_ASTRA_EFFORTS: readonly ReasoningEffort[] = [
+  REASONING_EFFORT.NONE,
+  REASONING_EFFORT.LOW,
+  REASONING_EFFORT.MEDIUM,
+  REASONING_EFFORT.HIGH,
+  REASONING_EFFORT.XHIGH,
+  REASONING_EFFORT.MAX,
+];
+
+function extractEffortControlValues(
+  reasoning: NonNullable<UserModelRow['reasoning']> | Model['reasoning'] | undefined | null,
+): readonly ReasoningEffort[] | undefined {
+  if (!reasoning?.controls || reasoning.controls.length !== 1) {
+    return undefined;
+  }
+  const [control] = reasoning.controls;
+  return control?.kind === 'effort' ? control.values : undefined;
+}
+
+function isExactEffortList(
+  efforts: readonly ReasoningEffort[] | undefined,
+  expected: readonly ReasoningEffort[],
+): boolean {
+  return (
+    efforts !== undefined &&
+    efforts.length === expected.length &&
+    expected.every((effort, index) => efforts[index] === effort)
+  );
+}
+
+/**
+ * Detect `gpt-6.3-astra` rows persisted under `@cherrystudio/provider-registry@0.10.2` where generic
+ * `^gpt-6` fallback saved `['none', 'low', 'medium', 'high', 'xhigh', 'max']`.
+ */
+function shouldRefreshStaleNoneReasoning(
+  modelId: string,
+  stored: NonNullable<UserModelRow['reasoning']>,
+  fresh: Model['reasoning'] | undefined,
+): boolean {
+  if (!GPT_6_3_ASTRA_MODEL_ID_PATTERN.test(normalizeModelId(modelId))) {
+    return false;
+  }
+  const freshValues = extractEffortControlValues(fresh);
+  const storedValues = extractEffortControlValues(stored);
+  if (!freshValues?.length || !storedValues || freshValues.includes(REASONING_EFFORT.NONE)) {
+    return false;
+  }
+  if (!isExactEffortList(storedValues, STALE_GPT6_ASTRA_EFFORTS)) {
+    return false;
+  }
+  const storedEfforts = stored.selectableEfforts ?? stored.supportedEfforts;
+  if (storedEfforts !== undefined && !isExactEffortList(storedEfforts, STALE_GPT6_ASTRA_EFFORTS)) {
+    return false;
+  }
+  if (
+    stored.selectableEfforts !== undefined &&
+    stored.supportedEfforts !== undefined &&
+    !isExactEffortList(stored.supportedEfforts, STALE_GPT6_ASTRA_EFFORTS)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function applyStoredFields(
+  baseline: Model,
+  row: UserModelRow,
+  apiModelId: string,
+  freshReasoning?: Model['reasoning'],
+): Model {
+  const refreshStaleReasoning =
+    row.presetModelId === null &&
+    row.reasoning !== null &&
+    shouldRefreshStaleNoneReasoning(row.modelId, row.reasoning, freshReasoning);
+  const preservedDefaultEffort =
+    refreshStaleReasoning &&
+    row.reasoning?.defaultEffort !== undefined &&
+    row.reasoning.defaultEffort !== REASONING_EFFORT.NONE &&
+    extractEffortControlValues(freshReasoning)?.includes(row.reasoning.defaultEffort)
+      ? row.reasoning.defaultEffort
+      : undefined;
+  const reasoning = refreshStaleReasoning
+    ? freshReasoning && preservedDefaultEffort
+      ? { ...freshReasoning, defaultEffort: preservedDefaultEffort }
+      : freshReasoning
+    : row.reasoning
+      ? {
+          ...row.reasoning,
+          selectableEfforts:
+            row.reasoning.selectableEfforts ?? row.reasoning.supportedEfforts ?? [],
+        }
+      : baseline.reasoning;
 
   return {
     ...baseline,
@@ -226,7 +316,7 @@ function materializeStoredModel(row: UserModelRow, providerConfig?: ModelProvide
   const baseline = createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
   return projectVertexImageModel(
-    applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId),
+    applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId, baseline.reasoning),
     providerConfig,
   );
 }
@@ -263,6 +353,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     ? (registryBaseline ?? createCustomModel(row.providerId, row.modelId))
     : createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
+  const freshReasoning = registryBaseline?.reasoning ?? baseline.reasoning;
   const model = projectVertexImageModel(
     applyStoredFields(
       baseline,
@@ -270,6 +361,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
       legacyMimoApiModelId
         ? (registryData.registryOverride?.apiModelId ?? legacyMimoApiModelId)
         : row.modelId,
+      freshReasoning,
     ),
     providerConfig,
   );
