@@ -531,6 +531,8 @@ export async function bindPiStream(
   return (model, context, options) => {
     const {
       reportFetchFailure,
+      omitReasoningEffort,
+      shouldOmitReasoningEffort,
       trace,
       maxPayloadBytes,
       payloadBudget,
@@ -689,7 +691,9 @@ export async function bindPiStream(
           ? applyPiRequestParameters(
               budgetedPayload,
               adapter.api,
-              binding.requestParameters,
+              omitReasoningEffort
+                ? { ...binding.requestParameters, selection: 'default' }
+                : binding.requestParameters,
               effectiveMaxTokens,
               temperature,
             )
@@ -706,6 +710,21 @@ export async function bindPiStream(
           providerId,
         );
         if (responseFiles) requestPayload = await responseFiles.apply(requestPayload);
+        if (adapter.api === 'openai-completions') {
+          const body = errorRecord(requestPayload);
+          if (
+            body &&
+            typeof body.reasoning_effort === 'string' &&
+            (omitReasoningEffort ||
+              shouldOmitReasoningEffort?.(
+                typeof body.model === 'string' ? body.model : requestModel.id,
+                body.reasoning_effort,
+                Array.isArray(body.tools) && body.tools.length > 0,
+              ))
+          ) {
+            delete body.reasoning_effort;
+          }
+        }
         trace?.setAttributes(
           piModelPayloadAttributes(
             requestPayload,

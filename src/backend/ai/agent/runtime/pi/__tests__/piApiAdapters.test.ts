@@ -970,6 +970,15 @@ describe('Pi API adapters', () => {
     expect(JSON.stringify(records.at(-1))).not.toContain('private');
   });
 
+  test('projects only recognized chat completion efforts', () => {
+    const effort = (value: string) =>
+      piModelPayloadAttributes({ reasoning_effort: value }, 'openai-completions')[
+        'gen_ai.request.reasoning.effort'
+      ];
+    expect(effort('none')).toBe('none');
+    expect(effort('private')).toBeUndefined();
+  });
+
   test('projects safe Responses request options without leaking user-authored values', () => {
     const attributes = piModelPayloadAttributes(
       {

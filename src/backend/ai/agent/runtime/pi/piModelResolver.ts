@@ -81,6 +81,7 @@ import {
   positiveTokenCount,
   resolvePiOutputPolicy,
 } from './piOutputReservation';
+import { withPiReasoningFallback } from './piReasoningFallback';
 import type { ReadPiResponsesPdf } from './piResponsesFiles';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
@@ -541,7 +542,11 @@ export function createPiModelResolver(
           adapter.api === 'openai-codex-responses' ? undefined : runtimeOptions.temperature,
         azureApiVersion,
       };
-      const bindDocuments = (stream: Awaited<ReturnType<typeof bindPiStream>>, apiKey: string) => {
+      const bindProviderStream = (
+        bound: Awaited<ReturnType<typeof bindPiStream>>,
+        apiKey: string,
+      ) => {
+        const stream = withPiReasoningFallback(bound, provider.id);
         if (!deepseekFiles) return stream;
         const auth = Object.entries(headers).find(
           ([name]) => name.toLowerCase() === 'authorization',
@@ -571,7 +576,7 @@ export function createPiModelResolver(
           }
         });
       };
-      const primaryStream = bindDocuments(
+      const primaryStream = bindProviderStream(
         await bindPiStream(adapter, streamBinding),
         selectedApiKey.value,
       );
@@ -631,7 +636,7 @@ export function createPiModelResolver(
                   apiKey: selected.value,
                 });
                 usageContext.credentialReceipt = selected.apiKeySelection;
-                return bindDocuments(stream, selected.value);
+                return bindProviderStream(stream, selected.value);
               }),
             ]);
 

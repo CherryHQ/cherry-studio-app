@@ -56,6 +56,47 @@ describe('AiFailureMessage', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'shows only safe parameter diagnostics inline for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      for (const parameter of ['reasoning_effort', 'temperature']) {
+        let renderer!: ReturnType<typeof create>;
+        act(() => {
+          renderer = create(
+            <I18nextProvider i18n={i18n}>
+              <AiFailureMessage
+                data={{
+                  reasonCode: 'invalid_input',
+                  retryable: true,
+                  message: 'private stack trace',
+                  source: { layer: 'provider', code: 'provider_error' },
+                  context: {
+                    statusCode: 400,
+                    responseBody: JSON.stringify({
+                      error: {
+                        param: parameter,
+                        type: 'invalid_request_error',
+                        message: 'Bearer sk-secret',
+                      },
+                    }),
+                  },
+                }}
+              />
+            </I18nextProvider>,
+          );
+        });
+        const { message } = renderer.root.findByType('MessagePartError').props;
+        expect(message).toContain('HTTP 400');
+        expect(message).toContain('invalid_request_error');
+        expect(message).toContain(parameter);
+        expect(message).not.toMatch(/private|stack|Bearer|sk-secret|chat.errorPart/);
+        act(() => renderer.unmount());
+      }
+    },
+  );
+
   test.each([
     ['attachment_model_unsupported', DEFAULT_APP_LANGUAGE, 'attachments.issue.model-unsupported'],
     ['attachment_unavailable', 'zh-CN', 'attachments.issue.unavailable'],

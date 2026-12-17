@@ -24,6 +24,7 @@ import {
   type AiFailureData,
   isAiFailureReason,
   readAiFailureDetail,
+  readProviderFailureSummary,
 } from './aiFailureDetail';
 
 export const AiFailureModelSwitchContext = createContext<(() => void) | undefined>(undefined);
@@ -138,6 +139,21 @@ export function AiFailureMessage({
     : isAiFailureReason(reasonCode)
       ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
       : undefined;
+  const summary =
+    reasonCode === 'invalid_input' && !failureMessageKey
+      ? readProviderFailureSummary(data)
+      : undefined;
+  const parameterMessage = summary?.parameter
+    ? summary.status && summary.code
+      ? t('chat.errorPart.message.rejectedParameter', summary)
+      : summary.status
+        ? t('chat.errorPart.message.rejectedParameterStatus', summary)
+        : summary.code
+          ? t('chat.errorPart.message.rejectedParameterCode', summary)
+          : undefined
+    : summary?.status === 400 && summary.code
+      ? t('chat.errorPart.message.invalidRequest', summary)
+      : undefined;
   const message = streamingRequired
     ? t('chat.errorPart.message.streamingRequired')
     : outputLengthLimit
@@ -146,7 +162,8 @@ export function AiFailureMessage({
         ? t('chat.errorPart.message.webLookupFailed')
         : cloudMessage
           ? t(cloudMessage)
-          : (fallbackMessage ??
+          : (parameterMessage ??
+            fallbackMessage ??
             t(
               code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
                 ? 'cloud.amd.activationRequired'

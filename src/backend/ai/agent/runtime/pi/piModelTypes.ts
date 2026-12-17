@@ -32,6 +32,8 @@ export type PiStreamFn = (
   model: Model<Api>,
   context: TranscriptContext,
   options?: SimpleStreamOptions & {
+    omitReasoningEffort?: boolean;
+    shouldOmitReasoningEffort?: (wireModel: string, effort: string, hasTools: boolean) => boolean;
     trace?: TraceSpan;
     maxPayloadBytes?: number;
     payloadBudget?: PiStreamPayloadBudget;
