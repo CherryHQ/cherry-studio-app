@@ -13,7 +13,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useTransientValue } from '@cherrystudio/ui/utils';
-import { type ReactNode, useCallback, useState } from 'react';
+import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import { AgentEmojiAvatarSchema, DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
 
@@ -138,7 +138,7 @@ function AgentMirrorAvatar({
  * resolved image, bundled image, Cherry IP preset, configured emoji, or the
  * empty-avatar fallback (red mochi). Rendered without neutral background fills.
  */
-export function AgentAvatar({
+export const AgentAvatar = memo(function AgentAvatar({
   accessibilityLabel,
   animated,
   avatar,
@@ -158,7 +158,7 @@ export function AgentAvatar({
   const label = accessibilityLabel ?? name;
 
   const builtInImage = avatar === DEEPSEEK_AGENT_AVATAR ? DEEPSEEK_AVATAR_IMAGE : undefined;
-  const source = uri ? { uri } : builtInImage;
+  const source = useMemo(() => (uri ? { uri } : builtInImage), [builtInImage, uri]);
   const explicitCherrySpec = source
     ? undefined
     : (parseCherryIpAvatarSpec(emoji?.trim()) ?? parseCherryIpAvatarSpec(avatar ?? undefined));
@@ -216,4 +216,4 @@ export function AgentAvatar({
       testID={testID}
     />
   );
-}
+});

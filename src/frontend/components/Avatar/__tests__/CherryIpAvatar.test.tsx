@@ -112,6 +112,21 @@ describe('CherryIpAvatar', () => {
     expect(rafSpy).not.toHaveBeenCalled();
   });
 
+  it('skips ambient motion subscriptions and hidden xEyes paths on static list avatars', () => {
+    const reduceMotionSpy = jest.spyOn(AccessibilityInfo, 'addEventListener');
+    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+
+    act(() => {
+      tree = create(<CherryIpAvatar color="cherry" outfit="mochi" size={28} state="idle" />);
+    });
+
+    expect(reduceMotionSpy).not.toHaveBeenCalled();
+    expect(appStateSpy).not.toHaveBeenCalled();
+    const paths = tree.root.findAllByType('path' as never);
+    // Body + left eye + right eye (no hidden xEyes paths when xEyesOpacity === 0).
+    expect(paths).toHaveLength(3);
+  });
+
   it('adapts the ink palette for dark mode', () => {
     act(() => {
       tree = create(<CherryIpAvatar color="ink" outfit="sprout" size={40} />);

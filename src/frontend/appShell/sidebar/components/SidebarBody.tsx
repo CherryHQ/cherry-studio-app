@@ -1,6 +1,6 @@
 import ClockIcon from '@cherrystudio/app-icons/icons/clock';
 import { Drawer, type RenderDrawerViewport } from '@cherrystudio/ui/components';
-import { type ComponentProps, useCallback, useRef } from 'react';
+import { type ComponentProps, memo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
@@ -20,7 +20,7 @@ type RegisterEndReachedHandler = (handler?: () => void) => void;
  * both. `ScrollShadow` and the header gradient dissolve rows into the sidebar
  * surface at the top.
  */
-export function SidebarBody({
+export const SidebarBody = memo(function SidebarBody({
   dockHeight,
   photo,
 }: {
@@ -55,7 +55,7 @@ export function SidebarBody({
       )}
     </Drawer.Body>
   );
-}
+});
 
 function SidebarBodyContent({
   registerEndReachedHandler,

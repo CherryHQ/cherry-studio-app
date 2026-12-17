@@ -182,6 +182,74 @@ describe('catalog consumer ownership', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps subscribed local agent sessions fresh across collapse/re-expand and refreshes only after a catalog change', async () => {
+    jest.useFakeTimers();
+    const listeners = new Set<(kind: 'agents' | 'sessions') => void>();
+    const agentRef = 'agent-a' as AgentRef;
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const listAgents = jest.fn(async () => ({ items: [] }));
+    const listSessions = jest.fn(async () => ({
+      items: [{ ref: { source: mockSource.ref, sessionId: 's1' }, title: 'Initial' }],
+    }));
+    mockSource.catalog.listAgents = listAgents;
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    const renderGroups = (expanded: boolean) => (
+      <QueryClientProvider client={query}>
+        <Consumer id="agents" />
+        {expanded ? <Sessions agent={agentRef} /> : null}
+      </QueryClientProvider>
+    );
+
+    try {
+      await act(async () => {
+        tree = create(renderGroups(true));
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listAgents).toHaveBeenCalledTimes(1);
+      expect(listSessions).toHaveBeenCalledTimes(1);
+      expect(listeners.size).toBe(1);
+
+      // Collapse for 2 minutes with no changes, then expand again: cache stays fresh with zero re-queries.
+      await act(async () => tree.update(renderGroups(false)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120_000);
+      });
+      await act(async () => tree.update(renderGroups(true)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(1);
+
+      // Collapse, emit a real sessions change while collapsed (no eager refetch), then re-expand to refresh once.
+      await act(async () => tree.update(renderGroups(false)));
+      listSessions.mockResolvedValue({
+        items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: 'Updated' }],
+      });
+      await act(async () => {
+        for (const listener of listeners) listener('sessions');
+        await jest.advanceTimersByTimeAsync(350);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(1);
+
+      await act(async () => tree.update(renderGroups(true)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(2);
+      expect(sessions.items[0]?.title).toBe('Updated');
+    } finally {
+      await act(async () => tree?.unmount());
+      query.clear();
+      jest.useRealTimers();
+    }
+  });
+
   it.each([
     [{ kind: 'desktop', connectionId: 'pc' }, 2],
     [{ kind: 'local' }, 1],

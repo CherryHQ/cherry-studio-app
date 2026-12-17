@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useSyncExternalStore } from 'react';
 
 import type {
@@ -7,8 +7,82 @@ import type {
   CatalogPage,
   ConversationRef,
   ConversationListStatus,
+  ConversationSource,
 } from './contracts';
 import { useConversationSource, useConversationSourceState } from './ConversationSourceBoundary';
+
+const CATALOG_INVALIDATION_DELAY_MS = 300;
+
+function catalogEventKind(keyKind: unknown): string | undefined {
+  if (typeof keyKind !== 'string') return undefined;
+  return keyKind === 'session-children' || keyKind === 'session-path' ? 'sessions' : keyKind;
+}
+
+type LocalCatalogSubscription = {
+  refs: number;
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+  unsubscribe?: () => void;
+};
+
+const localCatalogSubscriptions = new WeakMap<
+  QueryClient,
+  WeakMap<ConversationSource, LocalCatalogSubscription>
+>();
+
+/**
+ * Shares one catalog-change subscription per local source so collapsed/unmounted queries stay
+ * fresh indefinitely (`staleTime: Infinity`) until a real mutation marks them stale for next open.
+ */
+function retainLocalCatalogSubscription(queryClient: QueryClient, source: ConversationSource) {
+  let bySource = localCatalogSubscriptions.get(queryClient);
+  if (!bySource) {
+    bySource = new WeakMap();
+    localCatalogSubscriptions.set(queryClient, bySource);
+  }
+  let entry = bySource.get(source);
+  if (!entry) {
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const scopeKey = source.catalog.cacheScope ?? source.scope;
+    const unsubscribe = source.catalog.subscribe?.((changed, changedAgent) => {
+      const timerKey = `${changed}:${changedAgent ?? ''}`;
+      if (timers.has(timerKey)) return;
+      timers.set(
+        timerKey,
+        setTimeout(() => {
+          timers.delete(timerKey);
+          void queryClient.invalidateQueries({
+            predicate: (query) => {
+              const key = query.queryKey;
+              if (key[0] !== 'conversation-catalog' || key[2] !== scopeKey) return false;
+              const ref = key[1] as ConversationSource['ref'] | undefined;
+              if (ref?.kind !== 'local') return false;
+              if (catalogEventKind(key[3]) !== changed) return false;
+              if (changed === 'sessions' && changedAgent && key[3] === 'sessions' && key[4]) {
+                return key[4] === changedAgent;
+              }
+              return true;
+            },
+          });
+        }, CATALOG_INVALIDATION_DELAY_MS),
+      );
+    });
+    entry = { refs: 0, timers, unsubscribe };
+    bySource.set(source, entry);
+  }
+  entry.refs += 1;
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    entry.refs -= 1;
+    if (entry.refs > 0) return;
+    entry.unsubscribe?.();
+    for (const timer of entry.timers.values()) clearTimeout(timer);
+    entry.timers.clear();
+    if (bySource.get(source) === entry) bySource.delete(source);
+  };
+}
 
 export function useCatalog<T>(
   key: readonly string[],
@@ -16,13 +90,15 @@ export function useCatalog<T>(
   enabled = true,
   options: { refetchInterval?: number | false } = {},
 ) {
-  const kind = ['session-children', 'session-path'].includes(key[0]!) ? 'sessions' : key[0];
+  const kind = catalogEventKind(key[0]);
   const source = useConversationSource();
   const { availability } = useConversationSourceState();
   const queryClient = useQueryClient();
   const consumer = useId();
   // Workspace choices carry runtime refs. Metadata pages can survive a source release.
   const shared = kind !== 'workspaces';
+  const isEventDrivenLocal =
+    shared && source.ref.kind === 'local' && Boolean(source.catalog.subscribe);
   const queryKey = shared
     ? ['conversation-catalog', source.ref, source.catalog.cacheScope ?? source.scope, ...key]
     : ['conversation', source.scope, 'catalog', ...key, consumer];
@@ -43,10 +119,10 @@ export function useCatalog<T>(
     getNextPageParam: (page) => page.next,
     enabled: active,
     retry: false,
-    gcTime: shared ? 5 * 60_000 : 0,
-    staleTime: refetchInterval ? 0 : shared ? 30_000 : 0,
+    gcTime: isEventDrivenLocal ? Infinity : shared ? 5 * 60_000 : 0,
+    staleTime: refetchInterval ? 0 : isEventDrivenLocal ? Infinity : shared ? 30_000 : 0,
     refetchInterval,
-    refetchOnMount: source.ref.kind === 'local' && source.catalog.subscribe ? true : 'always',
+    refetchOnMount: isEventDrivenLocal ? true : 'always',
   });
   useEffect(() => {
     const key = JSON.parse(serializedKey) as unknown[];
@@ -66,6 +142,11 @@ export function useCatalog<T>(
     return shared ? undefined : release;
   }, [queryClient, serializedKey, retired, shared]);
   useEffect(() => {
+    if (!isEventDrivenLocal) return;
+    return retainLocalCatalogSubscription(queryClient, source);
+  }, [isEventDrivenLocal, queryClient, source]);
+  useEffect(() => {
+    if (isEventDrivenLocal) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = source.catalog.subscribe?.((changed, changedAgent) => {
       if (changed !== kind) return;
@@ -76,13 +157,13 @@ export function useCatalog<T>(
           { queryKey: JSON.parse(serializedKey), exact: true },
           { cancelRefetch: source.ref.kind === 'team' },
         );
-      }, 300);
+      }, CATALOG_INVALIDATION_DELAY_MS);
     });
     return () => {
       unsubscribe?.();
       clearTimeout(timer);
     };
-  }, [agentKey, source, kind, queryClient, serializedKey]);
+  }, [agentKey, isEventDrivenLocal, source, kind, queryClient, serializedKey]);
   const items = useMemo(
     () => (retired ? [] : (query.data?.pages.flatMap((page) => page.items) ?? [])),
     [query.data, retired],

@@ -178,7 +178,13 @@ jest.mock('../../context', () => ({
     startNewConversation: mockStartNewConversation,
   }),
 }));
-jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
+const mockAgentAvatarRender = jest.fn();
+jest.mock('@/frontend/components/Avatar', () => ({
+  AgentAvatar: (props: Record<string, unknown>) => {
+    mockAgentAvatarRender(props);
+    return null;
+  },
+}));
 jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatus: () => null }));
 jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
@@ -240,6 +246,7 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   easing: { settle: undefined },
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({
+  useLoadingFeedback: jest.requireActual('@cherrystudio/ui/utils').useLoadingFeedback,
   useProductColorScheme: jest.requireActual('@cherrystudio/ui/utils').useProductColorScheme,
 
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
@@ -1266,4 +1273,100 @@ it('does not recreate flat viewport extraData when chat source target changes wi
   mockChatSource = { ...mockChatSource };
   act(() => renderer.update(tree()));
   expect(viewport.extraData).toBe(firstExtraData);
+});
+
+it('keeps tree viewport renderItem and extraData stable across drawer open and close', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockIsSessionTreeEnabled = true;
+  mockSidebarPresence = 'closed';
+  let viewport: { renderItem?: unknown; extraData?: unknown } = {};
+  let renderViewportCalls = 0;
+  const renderViewport: RenderDrawerViewport = (header, list) => {
+    renderViewportCalls += 1;
+    viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
+    return header;
+  };
+  const registerEndReachedHandler = jest.fn();
+  const updateList = () =>
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={registerEndReachedHandler}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+
+  // Local tree list keeps renderItem and extraData stable across drawer open and close.
+  updateList();
+  expect(renderViewportCalls).toBe(1);
+  const closedLocalViewport = viewport;
+  expect(closedLocalViewport.renderItem).toEqual(expect.any(Function));
+  expect(closedLocalViewport.extraData).toBeDefined();
+
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(renderViewportCalls).toBe(2);
+  expect(viewport.renderItem).toBe(closedLocalViewport.renderItem);
+  expect(viewport.extraData).toBe(closedLocalViewport.extraData);
+
+  // Desktop tree list re-enables session queries on open while keeping renderItem/extraData stable.
+  mockSidebarPresence = 'closed';
+  mockSource = {
+    ref: { kind: 'desktop', connectionId: 'pc-1' },
+    scope: 'desktop-scope' as ConversationSource['scope'],
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' } }),
+      subscribe: () => () => {},
+    },
+    catalog: {
+      listAgents: async () => ({ items: [] }),
+      listSessions: async () => ({ items: [] }),
+      listSessionChildren: async () => ({ items: [] }),
+    },
+    dispose: () => {},
+  };
+  updateList();
+  const closedDesktopViewport = viewport;
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, false, { includeBranches: false });
+
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, true, { includeBranches: false });
+  expect(viewport.renderItem).toBe(closedDesktopViewport.renderItem);
+  expect(viewport.extraData).toBe(closedDesktopViewport.extraData);
+});
+
+it('keeps agent groups on the ScrollView viewport and skips avatar re-renders on expand/collapse', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  let capturedList: unknown = 'unset';
+  const renderViewport: RenderDrawerViewport = (header, list) => {
+    capturedList = list;
+    return header;
+  };
+
+  mockAgentAvatarRender.mockClear();
+  act(() => {
+    renderer.update(
+      <SidebarConversationList
+        mode="agents"
+        showLoading
+        registerEndReachedHandler={jest.fn()}
+        renderViewport={renderViewport}
+      />,
+    );
+  });
+
+  expect(capturedList).toBeUndefined();
+  expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
+
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBeDefined();
+  expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
+
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).toHaveLength(0);
+  expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
 });

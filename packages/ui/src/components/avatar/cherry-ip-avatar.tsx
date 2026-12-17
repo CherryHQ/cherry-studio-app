@@ -32,6 +32,45 @@ import { useAmbientMotion } from '../../motion-preferences';
 
 const FRAME_INTERVAL_MS = 33;
 const REACTION_GAZE_HOLD_MS = 1100;
+const MAX_STATIC_FRAME_CACHE_ENTRIES = 256;
+
+type CachedStaticCherryIpFrame = {
+  frame: CherryIpFrame;
+  palette: ReturnType<typeof resolveCherryIpPalette>;
+};
+
+const staticFrameCache = new Map<string, CachedStaticCherryIpFrame>();
+
+function getStaticCherryIpEntry(
+  outfit: CherryIpOutfitId,
+  color: CherryIpColorId,
+  state: CherryIpState,
+  size: number,
+  isDark: boolean,
+): CachedStaticCherryIpFrame {
+  const key = `${outfit}:${color}:${state}:${size}:${isDark ? 1 : 0}`;
+  const cached = staticFrameCache.get(key);
+  if (cached) return cached;
+
+  const palette = resolveCherryIpPalette(color, isDark);
+  const staticRig = createCherryIpRig({
+    outfit,
+    state,
+    numericSize: size,
+    trackMouse: false,
+    animated: false,
+  });
+  const entry: CachedStaticCherryIpFrame = {
+    frame: computeCherryIpFrame(staticRig, palette, true),
+    palette,
+  };
+  if (staticFrameCache.size >= MAX_STATIC_FRAME_CACHE_ENTRIES) {
+    const oldestKey = staticFrameCache.keys().next().value;
+    if (oldestKey !== undefined) staticFrameCache.delete(oldestKey);
+  }
+  staticFrameCache.set(key, entry);
+  return entry;
+}
 
 export interface CherryIpAvatarProps {
   outfit: CherryIpOutfitId;
@@ -42,6 +81,17 @@ export interface CherryIpAvatarProps {
   /** Increment to trigger a brief playful gaze nudge when animated. */
   reactionTrigger?: number;
   testID?: string;
+}
+
+function hasSvgTransform(t: CherryIpTransform | undefined): boolean {
+  if (!t) return false;
+  return (
+    (t.rotate ?? 0) !== 0 ||
+    (t.sx ?? 1) !== 1 ||
+    (t.sy ?? 1) !== 1 ||
+    (t.tx ?? 0) !== 0 ||
+    (t.ty ?? 0) !== 0
+  );
 }
 
 function toSvgTransformProps(t: CherryIpTransform | undefined) {
@@ -119,7 +169,7 @@ function renderExtraElement(spec: ExtraElementSpec, slot: number): ReactNode {
       break;
   }
 
-  if (!spec.transform) {
+  if (!hasSvgTransform(spec.transform)) {
     return <G key={slot}>{shape}</G>;
   }
 
@@ -130,38 +180,179 @@ function renderExtraElement(spec: ExtraElementSpec, slot: number): ReactNode {
   );
 }
 
-/**
- * React Native SVG renderer for platform-independent Cherry IP avatars.
- * Static by default (`animated = false`); when animated, runs a 30fps rAF loop
- * that pauses on backgrounding, respects OS Reduce Motion, and stops once settled.
- */
-export const CherryIpAvatar = memo(function CherryIpAvatar({
-  outfit,
-  color = DEFAULT_CHERRY_IP_COLOR,
-  state = 'idle',
-  size = 40,
-  animated = false,
-  reactionTrigger = 0,
+function CherryIpSvg({
+  frame,
+  palette,
+  size,
   testID,
-}: CherryIpAvatarProps) {
+}: {
+  frame: CherryIpFrame;
+  palette: ReturnType<typeof resolveCherryIpPalette>;
+  size: number;
+  testID?: string;
+}) {
+  const [dotA, dotB] = frame.accents.dots;
+  const [starA, starB] = frame.accents.stars;
+  const [lineA, lineB] = frame.accents.lines;
+  const spiritBody = (
+    <>
+      {frame.extra?.map(renderExtraElement)}
+      <Path d={frame.bodyPath} fill={palette.body} />
+      {frame.blushOpacity > 0 ? (
+        <>
+          <Ellipse
+            cx={frame.blushL.cx}
+            cy={frame.blushL.cy}
+            fill={palette.blush}
+            opacity={frame.blushOpacity}
+            rx={8.5}
+            ry={4.8}
+          />
+          <Ellipse
+            cx={frame.blushR.cx}
+            cy={frame.blushR.cy}
+            fill={palette.blush}
+            opacity={frame.blushOpacity}
+            rx={8.5}
+            ry={4.8}
+          />
+        </>
+      ) : null}
+      {frame.eyeOpacity > 0 ? (
+        <>
+          <Path d={frame.eyeLPath} fill={palette.eye} opacity={frame.eyeOpacity} />
+          <Path d={frame.eyeRPath} fill={palette.eye} opacity={frame.eyeOpacity} />
+        </>
+      ) : null}
+      {frame.xEyesOpacity > 0 ? (
+        <G opacity={frame.xEyesOpacity} {...toSvgTransformProps(frame.xEyesTransform)}>
+          <Path
+            d={CHERRY_IP_X_EYE_LEFT_PATH}
+            fill="none"
+            stroke={palette.eye}
+            strokeLinecap="round"
+            strokeWidth={6}
+          />
+          <Path
+            d={CHERRY_IP_X_EYE_RIGHT_PATH}
+            fill="none"
+            stroke={palette.eye}
+            strokeLinecap="round"
+            strokeWidth={6}
+          />
+        </G>
+      ) : null}
+    </>
+  );
+
+  return (
+    <View accessible={false} style={{ height: size, width: size }} testID={testID}>
+      <Svg height={size} viewBox={CHERRY_IP_VIEWBOX} width={size}>
+        {hasSvgTransform(frame.spiritTransform) ? (
+          <G {...toSvgTransformProps(frame.spiritTransform)}>{spiritBody}</G>
+        ) : (
+          spiritBody
+        )}
+
+        {frame.accents.visible ? (
+          <G>
+            {dotA.opacity > 0 ? (
+              <G key="dot-a" {...toSvgTransformProps(dotA.transform)}>
+                <Circle cx={0} cy={0} fill={palette.prop} opacity={dotA.opacity} r={3.6} />
+              </G>
+            ) : null}
+            {dotB.opacity > 0 ? (
+              <G key="dot-b" {...toSvgTransformProps(dotB.transform)}>
+                <Circle cx={0} cy={0} fill={palette.prop} opacity={dotB.opacity} r={5.3} />
+              </G>
+            ) : null}
+            {starA.opacity > 0 ? (
+              <G key="star-a" {...toSvgTransformProps(starA.transform)}>
+                <Path d={CHERRY_IP_STAR_PATH} fill="#FFB62E" opacity={starA.opacity} />
+              </G>
+            ) : null}
+            {starB.opacity > 0 ? (
+              <G key="star-b" {...toSvgTransformProps(starB.transform)}>
+                <Path d={CHERRY_IP_STAR_PATH} fill="#FFB62E" opacity={starB.opacity} />
+              </G>
+            ) : null}
+            {lineA.opacity > 0 && lineA.d ? (
+              <Path
+                key="line-a"
+                d={lineA.d}
+                fill="none"
+                opacity={lineA.opacity}
+                stroke={palette.prop}
+                strokeLinecap="round"
+                strokeWidth={4.2}
+              />
+            ) : null}
+            {lineB.opacity > 0 && lineB.d ? (
+              <Path
+                key="line-b"
+                d={lineB.d}
+                fill="none"
+                opacity={lineB.opacity}
+                stroke={palette.prop}
+                strokeLinecap="round"
+                strokeWidth={4.2}
+              />
+            ) : null}
+          </G>
+        ) : null}
+      </Svg>
+    </View>
+  );
+}
+
+/** Static list-friendly path with zero motion subscriptions, refs, or timers. */
+function StaticCherryIpAvatar({
+  safeColor,
+  safeOutfit,
+  size,
+  state,
+  testID,
+}: {
+  safeColor: CherryIpColorId;
+  safeOutfit: CherryIpOutfitId;
+  size: number;
+  state: CherryIpState;
+  testID?: string;
+}) {
+  const { theme } = useUniwind();
+  const { frame, palette } = getStaticCherryIpEntry(
+    safeOutfit,
+    safeColor,
+    state,
+    size,
+    theme === 'dark',
+  );
+  return <CherryIpSvg frame={frame} palette={palette} size={size} testID={testID} />;
+}
+
+function AnimatedCherryIpAvatar({
+  reactionTrigger,
+  safeColor,
+  safeOutfit,
+  size,
+  state,
+  testID,
+}: {
+  reactionTrigger: number;
+  safeColor: CherryIpColorId;
+  safeOutfit: CherryIpOutfitId;
+  size: number;
+  state: CherryIpState;
+  testID?: string;
+}) {
   const { theme } = useUniwind();
   const isDark = theme === 'dark';
-  const effectiveAnimated = useAmbientMotion(animated);
+  const effectiveAnimated = useAmbientMotion(true);
 
-  const safeOutfit: CherryIpOutfitId = CHERRY_IP_SHAPES[outfit] ? outfit : 'sprout';
-  const safeColor: CherryIpColorId = CHERRY_IP_COLORS[color] ? color : DEFAULT_CHERRY_IP_COLOR;
-  const palette = useMemo(() => resolveCherryIpPalette(safeColor, isDark), [safeColor, isDark]);
-
-  const staticFrame = useMemo(() => {
-    const staticRig = createCherryIpRig({
-      outfit: safeOutfit,
-      state,
-      numericSize: size,
-      trackMouse: false,
-      animated: false,
-    });
-    return computeCherryIpFrame(staticRig, palette, true);
-  }, [safeOutfit, state, size, palette]);
+  const { frame: staticFrame, palette } = useMemo(
+    () => getStaticCherryIpEntry(safeOutfit, safeColor, state, size, isDark),
+    [safeOutfit, safeColor, state, size, isDark],
+  );
 
   const [animatedFrame, setAnimatedFrame] = useState<CherryIpFrame>(() => staticFrame);
   const [prevEffectiveAnimated, setPrevEffectiveAnimated] = useState(effectiveAnimated);
@@ -311,100 +502,53 @@ export const CherryIpAvatar = memo(function CherryIpAvatar({
     };
   }, [effectiveAnimated]);
 
-  const frame = effectiveAnimated ? animatedFrame : staticFrame;
-  const [dotA, dotB] = frame.accents.dots;
-  const [starA, starB] = frame.accents.stars;
-  const [lineA, lineB] = frame.accents.lines;
+  return (
+    <CherryIpSvg
+      frame={effectiveAnimated ? animatedFrame : staticFrame}
+      palette={palette}
+      size={size}
+      testID={testID}
+    />
+  );
+}
+
+/**
+ * React Native SVG renderer for platform-independent Cherry IP avatars.
+ * Static by default (`animated = false`); when animated, runs a 30fps rAF loop
+ * that pauses on backgrounding, respects OS Reduce Motion, and stops once settled.
+ */
+export const CherryIpAvatar = memo(function CherryIpAvatar({
+  outfit,
+  color = DEFAULT_CHERRY_IP_COLOR,
+  state = 'idle',
+  size = 40,
+  animated = false,
+  reactionTrigger = 0,
+  testID,
+}: CherryIpAvatarProps) {
+  const safeOutfit: CherryIpOutfitId = CHERRY_IP_SHAPES[outfit] ? outfit : 'sprout';
+  const safeColor: CherryIpColorId = CHERRY_IP_COLORS[color] ? color : DEFAULT_CHERRY_IP_COLOR;
+
+  if (!animated) {
+    return (
+      <StaticCherryIpAvatar
+        safeColor={safeColor}
+        safeOutfit={safeOutfit}
+        size={size}
+        state={state}
+        testID={testID}
+      />
+    );
+  }
 
   return (
-    <View accessible={false} style={{ height: size, width: size }} testID={testID}>
-      <Svg height={size} viewBox={CHERRY_IP_VIEWBOX} width={size}>
-        <G {...toSvgTransformProps(frame.spiritTransform)}>
-          {frame.extra?.map(renderExtraElement)}
-          <Path d={frame.bodyPath} fill={palette.body} />
-          <Ellipse
-            cx={frame.blushL.cx}
-            cy={frame.blushL.cy}
-            fill={palette.blush}
-            opacity={frame.blushOpacity}
-            rx={8.5}
-            ry={4.8}
-          />
-          <Ellipse
-            cx={frame.blushR.cx}
-            cy={frame.blushR.cy}
-            fill={palette.blush}
-            opacity={frame.blushOpacity}
-            rx={8.5}
-            ry={4.8}
-          />
-          <Path d={frame.eyeLPath} fill={palette.eye} opacity={frame.eyeOpacity} />
-          <Path d={frame.eyeRPath} fill={palette.eye} opacity={frame.eyeOpacity} />
-          <G opacity={frame.xEyesOpacity} {...toSvgTransformProps(frame.xEyesTransform)}>
-            <Path
-              d={CHERRY_IP_X_EYE_LEFT_PATH}
-              fill="none"
-              stroke={palette.eye}
-              strokeLinecap="round"
-              strokeWidth={6}
-            />
-            <Path
-              d={CHERRY_IP_X_EYE_RIGHT_PATH}
-              fill="none"
-              stroke={palette.eye}
-              strokeLinecap="round"
-              strokeWidth={6}
-            />
-          </G>
-        </G>
-
-        {frame.accents.visible ? (
-          <G>
-            {dotA.opacity > 0 ? (
-              <G key="dot-a" {...toSvgTransformProps(dotA.transform)}>
-                <Circle cx={0} cy={0} fill={palette.prop} opacity={dotA.opacity} r={3.6} />
-              </G>
-            ) : null}
-            {dotB.opacity > 0 ? (
-              <G key="dot-b" {...toSvgTransformProps(dotB.transform)}>
-                <Circle cx={0} cy={0} fill={palette.prop} opacity={dotB.opacity} r={5.3} />
-              </G>
-            ) : null}
-            {starA.opacity > 0 ? (
-              <G key="star-a" {...toSvgTransformProps(starA.transform)}>
-                <Path d={CHERRY_IP_STAR_PATH} fill="#FFB62E" opacity={starA.opacity} />
-              </G>
-            ) : null}
-            {starB.opacity > 0 ? (
-              <G key="star-b" {...toSvgTransformProps(starB.transform)}>
-                <Path d={CHERRY_IP_STAR_PATH} fill="#FFB62E" opacity={starB.opacity} />
-              </G>
-            ) : null}
-            {lineA.opacity > 0 && lineA.d ? (
-              <Path
-                key="line-a"
-                d={lineA.d}
-                fill="none"
-                opacity={lineA.opacity}
-                stroke={palette.prop}
-                strokeLinecap="round"
-                strokeWidth={4.2}
-              />
-            ) : null}
-            {lineB.opacity > 0 && lineB.d ? (
-              <Path
-                key="line-b"
-                d={lineB.d}
-                fill="none"
-                opacity={lineB.opacity}
-                stroke={palette.prop}
-                strokeLinecap="round"
-                strokeWidth={4.2}
-              />
-            ) : null}
-          </G>
-        ) : null}
-      </Svg>
-    </View>
+    <AnimatedCherryIpAvatar
+      reactionTrigger={reactionTrigger}
+      safeColor={safeColor}
+      safeOutfit={safeOutfit}
+      size={size}
+      state={state}
+      testID={testID}
+    />
   );
 });
