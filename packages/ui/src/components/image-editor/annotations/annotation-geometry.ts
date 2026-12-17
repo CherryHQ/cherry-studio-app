@@ -222,6 +222,30 @@ export function computeMosaicGridSize(
   };
 }
 
+/**
+ * Estimates rendered text width in pixels, weighting wide CJK/fullwidth/emoji glyphs (~1.0em)
+ * separately from narrow Latin glyphs (~0.6em) so preview pill centering and hit-testing track
+ * Skia Paragraph layout across scripts.
+ */
+export function estimateAnnotationTextWidth(
+  text: string,
+  fontSizePx: number,
+  maxWidth: number,
+): number {
+  let units = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code >= 0x2e80 || code > 0xffff) {
+      units += 1;
+    } else if (char === ' ') {
+      units += 0.34;
+    } else {
+      units += 0.6;
+    }
+  }
+  return Math.min(maxWidth, Math.max(fontSizePx * 1.6, units * fontSizePx));
+}
+
 /** Computes a high-contrast text label pill centered on `anchor` and clamped inside canvas bounds. */
 export function computeTextBadgeGeometry(
   anchor: PixelPoint,
@@ -303,9 +327,10 @@ export function hitTestTextAnnotation(
       canvasHeight,
       12,
     );
-    const estimatedTextWidth = Math.min(
+    const estimatedTextWidth = estimateAnnotationTextWidth(
+      item.text,
+      fontSizePx,
       canvasWidth * 0.82,
-      Math.max(fontSizePx * 2, item.text.length * fontSizePx * 0.62),
     );
     const estimatedTextHeight = fontSizePx * 1.3;
     const badge = computeTextBadgeGeometry(

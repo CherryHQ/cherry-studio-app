@@ -17,6 +17,7 @@ export {
   createAnnotationHistory,
   createAnnotationId,
   cropViewportToFramePoint,
+  estimateAnnotationTextWidth,
   framePointToCanvasPoint,
   framePointToOutputPixel,
   frameRectToCanvasRect,

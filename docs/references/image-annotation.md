@@ -183,8 +183,14 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
    - Uses the exact same `computeMosaicGridSize` + offscreen downsampled `SkImage` +
      `FilterMode.Nearest` inside Skia `<Mask>` when `pixelate` annotations exist, and mounts zero
      Skia canvases when there are no annotations (Zero-Cost Default).
+   - Mosaic preview bitmaps are cached exclusively on primitive geometry, source, and sorted
+     block-size scalars so 60–120Hz touch-move frames and text typing never re-rasterize or churn
+     `SkImage` handles.
    - If the pixelated preview bitmap is still decoding on the first frame, the masked region shows
      `MOSAIC_FALLBACK_FILL` immediately so private content stays obscured during editing too.
+   - When `AnnotationTextComposer` opens for placing or editing a text label, `ImageEditor` mounts
+     CherryUI's `KeyboardSpacer` (accounting for the host's bottom safe-area inset) so the soft
+     keyboard never covers the input or confirm button.
 
 ## `DESIGN.md` Literal Color Compliance
 

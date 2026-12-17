@@ -11,8 +11,10 @@ import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizon
 import UndoIcon from '@cherrystudio/app-icons/icons/undo-2';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptics } from '../../haptics';
+import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { Image } from '../image';
 import { ActionMenu } from '../menu';
 import {
@@ -143,6 +145,10 @@ export function ImageEditor({
   const [isPreviewReady, setIsPreviewReady] = useState(true);
   const annotationSeqRef = useRef(1);
   const screen = useWindowDimensions();
+  const editorSource = useMemo(
+    () => (sourceSize ? { uri, width: sourceSize.width, height: sourceSize.height } : null),
+    [sourceSize, uri],
+  );
 
   const { aspect } = history.present;
   const edit = preview ?? history.present.edit;
@@ -152,7 +158,7 @@ export function ImageEditor({
     [edit, getGeometry, sourceSize],
   );
   const ready =
-    sourceSize !== null && geometry !== null && viewport.width > 0 && viewport.height > 0;
+    editorSource !== null && geometry !== null && viewport.width > 0 && viewport.height > 0;
   const disabled = isSaving || !ready;
   const isInteracting = isDraggingCrop || isDrawingAnnotation;
   const compareDisabled = disabled || preview !== null || isInteracting || !isPreviewReady;
@@ -375,7 +381,7 @@ export function ImageEditor({
                 disabled={isSaving || isComparing || preview !== null || !isPreviewReady}
                 edit={edit}
                 geometry={geometry}
-                source={{ uri, ...sourceSize }}
+                source={editorSource}
                 width={viewport.width}
                 height={viewport.height}
                 activeTool={annotationTool}
@@ -402,7 +408,7 @@ export function ImageEditor({
                 geometry={geometry}
                 ratio={normalizedRatio}
                 labels={labels}
-                source={{ uri, ...sourceSize }}
+                source={editorSource}
                 width={viewport.width}
                 height={viewport.height}
                 onChange={commitCrop}
@@ -741,8 +747,14 @@ export function ImageEditor({
           ))}
         </View>
       ) : null}
+      {textDraft ? <EditorKeyboardSpacer /> : null}
     </View>
   );
+}
+
+function EditorKeyboardSpacer() {
+  const { bottom } = useSafeAreaInsets();
+  return <KeyboardSpacer bottomInset={bottom} testID="image-editor-keyboard-spacer" />;
 }
 
 function DirectionAction({

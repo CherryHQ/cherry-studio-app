@@ -45,6 +45,7 @@ export {
   computeArrowGeometry,
   computeMosaicGridSize,
   computeTextBadgeGeometry,
+  estimateAnnotationTextWidth,
   hitTestTextAnnotation,
   isMeaningfulAnnotation,
   simplifyPolyline,

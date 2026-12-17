@@ -40,7 +40,7 @@ const FreehandAnnotationSchema = z.strictObject({
   kind: z.literal('freehand'),
   color: AnnotationColorSchema,
   strokeWidth: StrokeWidthSchema,
-  points: z.array(NormalizedPointSchema).min(1).max(MAX_FREEHAND_POINTS),
+  points: z.array(NormalizedPointSchema).min(1).max(MAX_FREEHAND_POINTS).readonly(),
 });
 
 const ArrowAnnotationSchema = z.strictObject({
@@ -68,7 +68,7 @@ const MosaicBrushAnnotationSchema = z.strictObject({
   color: AnnotationColorSchema,
   strokeWidth: StrokeWidthSchema,
   blockSize: MosaicBlockSizeSchema,
-  points: z.array(NormalizedPointSchema).min(1).max(MAX_FREEHAND_POINTS),
+  points: z.array(NormalizedPointSchema).min(1).max(MAX_FREEHAND_POINTS).readonly(),
 });
 
 const MosaicRectAnnotationSchema = z.strictObject({
@@ -111,7 +111,7 @@ export const FileImageEditSchema = z.strictObject({
   vertical: z.number().min(-45).max(45).default(0),
   flipHorizontal: z.boolean().default(false),
   flipVertical: z.boolean().default(false),
-  annotations: z.array(ImageAnnotationItemSchema).max(MAX_ANNOTATIONS).optional(),
+  annotations: z.array(ImageAnnotationItemSchema).max(MAX_ANNOTATIONS).readonly().optional(),
 });
 
 export const EditFileImageInputSchema = FileImageEditSchema.extend({

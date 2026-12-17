@@ -13,6 +13,7 @@ import {
   createAnnotationHistory,
   createAnnotationId,
   cropViewportToFramePoint,
+  estimateAnnotationTextWidth,
   framePointToCanvasPoint,
   framePointToOutputPixel,
   frameRectToCanvasRect,
@@ -262,7 +263,12 @@ describe('annotation geometry helpers', () => {
     expect(computeMosaicGridSize(20, 20, 200)).toEqual({ width: 1, height: 1 });
   });
 
-  test('clamps text badge geometry inside canvas edges', () => {
+  test('clamps text badge geometry inside canvas edges and weights CJK wider than Latin', () => {
+    const latinWidth = estimateAnnotationTextWidth('ABCD', 20, 300);
+    const cjkWidth = estimateAnnotationTextWidth('报错位置', 20, 300);
+    expect(cjkWidth).toBeGreaterThan(latinWidth);
+    expect(estimateAnnotationTextWidth('报错位置'.repeat(20), 20, 180)).toBe(180);
+
     const badge = computeTextBadgeGeometry({ x: 0, y: 0 }, 80, 20, 16, 300, 300);
     expect(badge.pillX).toBeGreaterThan(0);
     expect(badge.pillY).toBeGreaterThan(0);

@@ -28,6 +28,7 @@ import {
   computeMosaicGridSize,
   computeOutputPixelRect,
   computeTextBadgeGeometry,
+  estimateAnnotationTextWidth,
   framePointToCanvasPoint,
   frameRectToCanvasRect,
   getAnnotationInkColor,
@@ -71,30 +72,50 @@ function resolveMosaicBlockPx(blockSize: number, frameWidth: number, frameHeight
   return Math.max(6, Math.round(resolveLengthInOutput(blockSize, frameWidth, frameHeight, 6)));
 }
 
+/**
+ * Caches downsampled mosaic preview bitmaps keyed exclusively on primitive geometry/source/block
+ * scalars so 60–120Hz touch-move frames and text edits never re-rasterize or churn `SkImage` handles.
+ */
 function usePixelatedPreviewImages({
-  blockSizes,
-  crop,
+  blockSizesKey,
+  cropX,
+  cropY,
+  cropWidth,
+  cropHeight,
   frameHeight,
   frameWidth,
-  matrix,
-  source,
+  matrixKey,
+  sourceUri,
+  sourceWidth,
+  sourceHeight,
 }: {
-  blockSizes: readonly number[];
-  crop: ImageCrop;
+  blockSizesKey: string;
+  cropX: number;
+  cropY: number;
+  cropWidth: number;
+  cropHeight: number;
   frameHeight: number;
   frameWidth: number;
-  matrix: readonly number[];
-  source: { uri: string; width: number; height: number };
+  matrixKey: string;
+  sourceUri: string;
+  sourceWidth: number;
+  sourceHeight: number;
 }): ReadonlyMap<number, SkImage> {
-  const decoded = useOptionalSkiaImage(source.uri);
+  const decoded = useOptionalSkiaImage(sourceUri);
 
   const map = useMemo(() => {
     const result = new Map<number, SkImage>();
-    if (!decoded || blockSizes.length === 0 || typeof Skia.Surface?.Make !== 'function') {
+    if (!decoded || !blockSizesKey || !matrixKey || typeof Skia.Surface?.Make !== 'function') {
       return result;
     }
 
-    const outputRect = computeOutputPixelRect(crop, frameWidth, frameHeight);
+    const blockSizes = blockSizesKey.split(',').map(Number);
+    const matrix = matrixKey.split(',').map(Number);
+    const outputRect = computeOutputPixelRect(
+      { x: cropX, y: cropY, width: cropWidth, height: cropHeight },
+      frameWidth,
+      frameHeight,
+    );
     for (const blockSizePx of blockSizes) {
       const grid = computeMosaicGridSize(outputRect.width, outputRect.height, blockSizePx);
       const surface = Skia.Surface.Make(grid.width, grid.height);
@@ -108,7 +129,7 @@ function usePixelatedPreviewImages({
         canvas.drawImageRectOptions(
           decoded,
           Skia.XYWHRect(0, 0, decoded.width(), decoded.height()),
-          Skia.XYWHRect(0, 0, source.width, source.height),
+          Skia.XYWHRect(0, 0, sourceWidth, sourceHeight),
           FilterMode.Linear,
           MipmapMode.None,
         );
@@ -120,7 +141,19 @@ function usePixelatedPreviewImages({
       }
     }
     return result;
-  }, [blockSizes, crop, decoded, frameHeight, frameWidth, matrix, source]);
+  }, [
+    blockSizesKey,
+    cropHeight,
+    cropWidth,
+    cropX,
+    cropY,
+    decoded,
+    frameHeight,
+    frameWidth,
+    matrixKey,
+    sourceHeight,
+    sourceWidth,
+  ]);
 
   useEffect(
     () => () => {
@@ -155,7 +188,7 @@ export function ImageAnnotationOverlay({
   frameHeight: number;
   canvasWidth: number;
   canvasHeight: number;
-  matrix?: readonly number[];
+  matrix?: number[];
   source?: { uri: string; width: number; height: number };
   interactiveText?: boolean;
   selectedTextId?: string | null;
@@ -198,10 +231,7 @@ export function ImageAnnotationOverlay({
           canvasHeight,
           12,
         );
-        const estimatedWidth = Math.min(
-          canvasWidth * 0.82,
-          Math.max(fontSize * 1.8, item.text.length * fontSize * 0.62),
-        );
+        const estimatedWidth = estimateAnnotationTextWidth(item.text, fontSize, canvasWidth * 0.82);
         const estimatedHeight = fontSize * 1.3;
         const badge = computeTextBadgeGeometry(
           anchor,
@@ -275,30 +305,31 @@ function SkiaAnnotationLayer({
   frameHeight: number;
   canvasWidth: number;
   canvasHeight: number;
-  matrix?: readonly number[];
+  matrix?: number[];
   source?: { uri: string; width: number; height: number };
 }) {
-  const pixelateBlockSizes = useMemo(() => {
-    const sizes = new Set<number>();
-    for (const item of items) {
-      if (item.kind === 'mosaic' && item.style === 'pixelate') {
-        sizes.add(resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight));
-      }
+  const sizes = new Set<number>();
+  for (const item of items) {
+    if (item.kind === 'mosaic' && item.style === 'pixelate') {
+      sizes.add(resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight));
     }
-    return [...sizes];
-  }, [frameHeight, frameWidth, items]);
+  }
+  const blockSizesKey = [...sizes].sort((a, b) => a - b).join(',');
+  const matrixKey = matrix ? matrix.join(',') : '';
 
-  return pixelateBlockSizes.length > 0 && source && matrix ? (
+  return blockSizesKey.length > 0 && source && matrixKey.length > 0 ? (
     <SkiaAnnotationCanvasWithMosaic
       items={items}
-      blockSizes={pixelateBlockSizes}
+      blockSizesKey={blockSizesKey}
       crop={crop}
       frameWidth={frameWidth}
       frameHeight={frameHeight}
       canvasWidth={canvasWidth}
       canvasHeight={canvasHeight}
-      matrix={matrix}
-      source={source}
+      matrixKey={matrixKey}
+      sourceUri={source.uri}
+      sourceWidth={source.width}
+      sourceHeight={source.height}
     />
   ) : (
     <SkiaAnnotationCanvas
@@ -315,32 +346,41 @@ function SkiaAnnotationLayer({
 
 function SkiaAnnotationCanvasWithMosaic({
   items,
-  blockSizes,
+  blockSizesKey,
   crop,
   frameWidth,
   frameHeight,
   canvasWidth,
   canvasHeight,
-  matrix,
-  source,
+  matrixKey,
+  sourceUri,
+  sourceWidth,
+  sourceHeight,
 }: {
   items: readonly ImageAnnotationItem[];
-  blockSizes: readonly number[];
+  blockSizesKey: string;
   crop: ImageCrop;
   frameWidth: number;
   frameHeight: number;
   canvasWidth: number;
   canvasHeight: number;
-  matrix: readonly number[];
-  source: { uri: string; width: number; height: number };
+  matrixKey: string;
+  sourceUri: string;
+  sourceWidth: number;
+  sourceHeight: number;
 }) {
   const mosaicImages = usePixelatedPreviewImages({
-    blockSizes,
-    crop,
+    blockSizesKey,
+    cropX: crop.x,
+    cropY: crop.y,
+    cropWidth: crop.width,
+    cropHeight: crop.height,
     frameHeight,
     frameWidth,
-    matrix,
-    source,
+    matrixKey,
+    sourceUri,
+    sourceWidth,
+    sourceHeight,
   });
 
   return (

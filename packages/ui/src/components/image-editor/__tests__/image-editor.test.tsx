@@ -86,6 +86,9 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: (initial: unknown) => useState(() => mockCreateSharedValue(initial))[0],
   };
 });
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
+}));
 jest.mock('../../image', () => ({
   Image: (props: object) => jest.requireActual('react').createElement('SourceImage', props),
 }));
@@ -484,17 +487,22 @@ test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations wi
     );
   });
 
-  // 4. Add a text label via tap and confirm composer.
+  // 4. Add a text label via tap, verify KeyboardSpacer mounts above soft keyboard, and confirm composer.
   act(() => findAction(labels.toolText).props.onPress());
+  expect(renderer.root.findAllByProps({ testID: 'image-editor-keyboard-spacer' })).toHaveLength(0);
   act(() => {
     annotateGesture().tap?.onEnd?.({ x: 100, y: 60 }, true);
   });
+  expect(
+    renderer.root.findAllByProps({ testID: 'image-editor-keyboard-spacer' }).length,
+  ).toBeGreaterThan(0);
   const input = renderer.root.findByType(TextInput);
   act(() => input.props.onChangeText('Bug here'));
   const confirmButtons = renderer.root
     .findAllByProps({ accessibilityLabel: labels.confirm })
     .filter((button) => typeof button.props.onPress === 'function');
   act(() => confirmButtons.at(-1)!.props.onPress());
+  expect(renderer.root.findAllByProps({ testID: 'image-editor-keyboard-spacer' })).toHaveLength(0);
 
   // 5. Hold-to-compare disables tools while pressed and releases cleanly.
   const compare = renderer.root.findAllByProps({ accessibilityLabel: labels.compare })[0];
