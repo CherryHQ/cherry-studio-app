@@ -120,6 +120,33 @@ describe('Drawer list press surface geometry', () => {
     ).toHaveLength(0);
   });
 
+  it('lets flat rows without a branch position paint their own inset highlight inside DrawerRow', () => {
+    act(() => {
+      renderer = create(
+        <DrawerBranchFrame>
+          {(renderCanvas) =>
+            renderCanvas(
+              <DrawerRow pressed>
+                <Text>Flat row</Text>
+              </DrawerRow>,
+            )
+          }
+        </DrawerBranchFrame>,
+      );
+    });
+
+    const backdrop = renderer!.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props?.className === 'string' &&
+        node.props.className.includes('bg-sidebar-accent'),
+    );
+    const classes = String(backdrop.props.className).split(/\s+/);
+    expect(classes).toContain('inset-y-0.5');
+    expect(classes).toContain('rounded-xl');
+    expect(classes).toContain('border-continuous');
+  });
+
   it('applies 2px vertical inset and continuous rounded-xl press highlights on group DrawerPressable', () => {
     act(() => {
       renderer = create(

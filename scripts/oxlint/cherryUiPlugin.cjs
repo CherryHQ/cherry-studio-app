@@ -1139,11 +1139,17 @@ module.exports = {
       },
       create(context) {
         const { sourceCode } = context;
-        const bgExpr = /^((?:(?:dark|light|active):)*)bg-/;
+        const bgExpr = /^((?:(?:ios|android|web|native|dark|light|active):)*)bg-/;
         const radiusExpr =
-          /^((?:(?:dark|light|active):)*)rounded(?:-(t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-([a-z0-9[\].%-]+))?$/;
+          /^((?:(?:ios|android|web|native|dark|light|active):)*)rounded(?:-(t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-([a-z0-9[\].%-]+))?$/;
         const zeroRadiusValue = /^(?:none|\[0(?:\.0+)?(?:[a-z%]+)?\])$/;
         const pressSurfaceRadiusProps = new Set(['itemRadiusClassName', 'outerRadiusClassName']);
+        const envCells = [
+          { key: 'ios:light', platform: 'ios', theme: 'light' },
+          { key: 'ios:dark', platform: 'ios', theme: 'dark' },
+          { key: 'android:light', platform: 'android', theme: 'light' },
+          { key: 'android:dark', platform: 'android', theme: 'dark' },
+        ];
         const activePseudoElements = new Set([
           'Pressable',
           'TouchableOpacity',
@@ -1183,6 +1189,29 @@ module.exports = {
                 : undefined;
           if (!name) return false;
           return activePseudoElements.has(name) || name.endsWith('Pressable');
+        }
+
+        function parseModifiers(prefixStr) {
+          const parts = prefixStr ? prefixStr.split(':').filter(Boolean) : [];
+          let theme = 'any';
+          let platform = 'any';
+          let hasActive = false;
+          for (const part of parts) {
+            if (part === 'dark' || part === 'light') {
+              if (theme !== 'any' && theme !== part) return null;
+              theme = part;
+            } else if (part === 'ios' || part === 'android' || part === 'web') {
+              if (platform !== 'any' && platform !== part) return null;
+              platform = part;
+            } else if (part === 'active') {
+              hasActive = true;
+            }
+          }
+          if (platform === 'web') return null;
+          const complexity =
+            (theme !== 'any' ? 1 : 0) + (platform !== 'any' ? 1 : 0) + (hasActive ? 1 : 0);
+          const modifierKey = [...new Set(parts)].sort().join(':');
+          return { theme, platform, hasActive, complexity, modifierKey };
         }
 
         function evalCond(node, pressedVal) {
@@ -1269,24 +1298,31 @@ module.exports = {
             }
           }
           if (node.type === 'BinaryExpression') {
-            const leftVal = evalCond(node.left, true);
-            const rightVal = evalCond(node.right, true);
+            const literalBool = (expr) => {
+              const inner = unwrap(expr);
+              return inner?.type === 'Literal' && typeof inner.value === 'boolean'
+                ? inner.value
+                : undefined;
+            };
+            const leftBool = literalBool(node.left);
+            const rightBool = literalBool(node.right);
             const leftFlip = pressFlip(node.left);
             const rightFlip = pressFlip(node.right);
-            if (
-              (node.operator === '===' || node.operator === '==') &&
-              (leftVal === 'false' || rightVal === 'false')
-            ) {
-              const target = leftVal === 'false' ? rightFlip : leftFlip;
-              return { activates: target.deactivates, deactivates: target.activates };
-            }
-            if (
-              (node.operator === '!==' || node.operator === '!=') &&
-              (leftVal === 'true' || rightVal === 'true')
-            ) {
-              const target =
-                node.left.type === 'Literal' && node.left.value === true ? rightFlip : leftFlip;
-              return { activates: target.deactivates, deactivates: target.activates };
+            const eq = node.operator === '===' || node.operator === '==';
+            const neq = node.operator === '!==' || node.operator === '!=';
+            if (eq || neq) {
+              if (leftBool !== undefined) {
+                const invert = eq ? leftBool === false : leftBool === true;
+                return invert
+                  ? { activates: rightFlip.deactivates, deactivates: rightFlip.activates }
+                  : rightFlip;
+              }
+              if (rightBool !== undefined) {
+                const invert = eq ? rightBool === false : rightBool === true;
+                return invert
+                  ? { activates: leftFlip.deactivates, deactivates: leftFlip.activates }
+                  : leftFlip;
+              }
             }
             return {
               activates: leftFlip.activates || rightFlip.activates,
@@ -1296,23 +1332,71 @@ module.exports = {
           return { activates: false, deactivates: false };
         }
 
-        function hasFullCornersForTheme(radiusTokens, theme, allowActiveRadius) {
-          let overall;
-          const corners = { tl: undefined, tr: undefined, bl: undefined, br: undefined };
-          const tiers = [[], [], []];
+        function isMountedUnderPressedCondition(jsxAttrNode) {
+          let current = jsxAttrNode.parent?.parent;
+          while (current?.parent) {
+            const parent = current.parent;
+            if (parent.type === 'JSXFragment') {
+              current = parent;
+              continue;
+            }
+            if (parent.type === 'ConditionalExpression') {
+              const flip = pressFlip(parent.test);
+              if (parent.consequent === current && flip.activates) return true;
+              if (parent.alternate === current && flip.deactivates) return true;
+              current = parent;
+              continue;
+            }
+            if (parent.type === 'LogicalExpression' && parent.operator === '&&') {
+              if (parent.right === current && pressFlip(parent.left).activates) return true;
+              current = parent;
+              continue;
+            }
+            break;
+          }
+          return false;
+        }
+
+        function mergeTailwindRadiusTokens(radiusTokens) {
+          const out = [];
           for (const token of radiusTokens) {
             const match = radiusExpr.exec(token);
             if (!match) continue;
-            const prefixes = match[1];
-            const hasDark = prefixes.includes('dark:');
-            const hasLight = prefixes.includes('light:');
-            const hasActive = prefixes.includes('active:');
-            if (hasDark && hasLight) continue;
-            if (hasDark && theme !== 'dark') continue;
-            if (hasLight && theme !== 'light') continue;
-            if (hasActive && !allowActiveRadius) continue;
-            const complexity = (hasDark || hasLight ? 1 : 0) + (hasActive ? 1 : 0);
-            tiers[complexity].push(match);
+            const mods = parseModifiers(match[1]);
+            if (!mods) continue;
+            const side = match[2];
+            if (!side) {
+              for (let i = out.length - 1; i >= 0; i -= 1) {
+                if (out[i].modifierKey === mods.modifierKey) out.splice(i, 1);
+              }
+            } else {
+              const covered = new Set(cornerGroups[side]);
+              for (let i = out.length - 1; i >= 0; i -= 1) {
+                if (out[i].modifierKey !== mods.modifierKey || !out[i].side) continue;
+                const prevCorners = cornerGroups[out[i].side];
+                if (prevCorners.every((corner) => covered.has(corner))) {
+                  out.splice(i, 1);
+                }
+              }
+            }
+            out.push({ token, modifierKey: mods.modifierKey, side });
+          }
+          return out.map((entry) => entry.token);
+        }
+
+        function hasFullCornersForEnv(radiusTokens, env, allowActiveRadius) {
+          let overall;
+          const corners = { tl: undefined, tr: undefined, bl: undefined, br: undefined };
+          const tiers = [[], [], [], []];
+          for (const token of radiusTokens) {
+            const match = radiusExpr.exec(token);
+            if (!match) continue;
+            const mods = parseModifiers(match[1]);
+            if (!mods) continue;
+            if (mods.theme !== 'any' && mods.theme !== env.theme) continue;
+            if (mods.platform !== 'any' && mods.platform !== env.platform) continue;
+            if (mods.hasActive && !allowActiveRadius) continue;
+            tiers[mods.complexity].push(match);
           }
           for (const bucket of tiers) {
             for (const match of bucket) {
@@ -1344,22 +1428,28 @@ module.exports = {
           return tokens.filter((token) => radiusExpr.test(token));
         }
 
-        function findPressedByTheme(tokens, insidePressed) {
-          let light;
-          let dark;
+        function findPressedByEnv(tokens, insidePressed) {
+          let pressedBg;
           for (const token of tokens) {
             const match = bgExpr.exec(token);
             if (!match) continue;
-            const prefixes = match[1];
-            const hasActive = prefixes.includes('active:');
-            if (!insidePressed && !hasActive) continue;
-            const hasDark = prefixes.includes('dark:');
-            const hasLight = prefixes.includes('light:');
-            if (hasDark && hasLight) continue;
-            if (!hasDark && !light) light = token;
-            if (!hasLight && !dark) dark = token;
+            const mods = parseModifiers(match[1]);
+            if (!mods) continue;
+            if (!insidePressed && !mods.hasActive) continue;
+            for (const cell of envCells) {
+              if (mods.theme !== 'any' && mods.theme !== cell.theme) continue;
+              if (mods.platform !== 'any' && mods.platform !== cell.platform) continue;
+              if (!pressedBg) pressedBg = {};
+              if (!pressedBg[cell.key]) pressedBg[cell.key] = token;
+            }
           }
-          return { light, dark };
+          return pressedBg;
+        }
+
+        function mergePressedBg(left, right) {
+          if (!left) return right;
+          if (!right) return left;
+          return { ...right, ...left };
         }
 
         function collectConjuncts(node, negated = false) {
@@ -1450,10 +1540,7 @@ module.exports = {
         }
 
         function isInert(branches) {
-          return branches.every(
-            (branch) =>
-              branch.radiusTokens.length === 0 && !branch.pressedBgLight && !branch.pressedBgDark,
-          );
+          return branches.every((branch) => branch.radiusTokens.length === 0 && !branch.pressedBg);
         }
 
         function isPressSurfaceSpec(node, seen = new Set()) {
@@ -1495,7 +1582,10 @@ module.exports = {
                   .map(([k, v]) => `${k}=${v ? 1 : 0}`)
                   .join('&')
               : '';
-            const key = `${branch.pressedBgLight ? '1' : '0'}${branch.pressedBgDark ? '1' : '0'}|${branch.radiusTokens.join(' ')}|${assumptionKey}`;
+            const bgKey = branch.pressedBg
+              ? envCells.map((cell) => (branch.pressedBg[cell.key] ? '1' : '0')).join('')
+              : '0000';
+            const key = `${bgKey}|${branch.radiusTokens.join(' ')}|${assumptionKey}`;
             if (seen.has(key)) continue;
             seen.add(key);
             out.push(branch);
@@ -1505,14 +1595,7 @@ module.exports = {
         }
 
         function combineBranches(listOfBranchSets) {
-          let results = [
-            {
-              radiusTokens: [],
-              pressedBgLight: undefined,
-              pressedBgDark: undefined,
-              assumptions: undefined,
-            },
-          ];
+          let results = [{ radiusTokens: [], pressedBg: undefined, assumptions: undefined }];
           for (const branchSet of listOfBranchSets) {
             const next = [];
             for (const base of results) {
@@ -1521,8 +1604,7 @@ module.exports = {
                 if (assumptions === null) continue;
                 next.push({
                   radiusTokens: [...base.radiusTokens, ...branch.radiusTokens],
-                  pressedBgLight: base.pressedBgLight ?? branch.pressedBgLight,
-                  pressedBgDark: base.pressedBgDark ?? branch.pressedBgDark,
+                  pressedBg: mergePressedBg(base.pressedBg, branch.pressedBg),
                   assumptions,
                 });
               }
@@ -1532,17 +1614,78 @@ module.exports = {
           return results;
         }
 
-        const emptyBranch = [
-          {
-            radiusTokens: [],
-            pressedBgLight: undefined,
-            pressedBgDark: undefined,
-            assumptions: undefined,
-          },
-        ];
+        const emptyBranch = [{ radiusTokens: [], pressedBg: undefined, assumptions: undefined }];
 
-        function resolveObjectProperty(objectNode, prop, seen, insidePressed) {
-          let current = emptyBranch;
+        function resolveSpreadArg(argNode, prop, current, seen, insidePressed) {
+          argNode = unwrap(argNode);
+          if (!argNode) return current;
+          if (argNode.type === 'ObjectExpression') {
+            return resolveObjectProperty(argNode, prop, seen, insidePressed, current);
+          }
+          if (argNode.type === 'LogicalExpression' && argNode.operator === '&&') {
+            const condVal = evalCond(argNode.left, true);
+            if (condVal === 'false') return current;
+            const overrideBranches = resolveSpreadArg(
+              argNode.right,
+              prop,
+              current,
+              seen,
+              insidePressed,
+            );
+            if (condVal === 'true') return overrideBranches;
+            const { trueSets, falseSets } = conditionAssumptionSets(argNode.left);
+            return dedupeBranches([
+              ...withAssumptionSets(current, falseSets),
+              ...withAssumptionSets(overrideBranches, trueSets),
+            ]);
+          }
+          if (argNode.type === 'ConditionalExpression') {
+            const condVal = evalCond(argNode.test, true);
+            if (condVal === 'true') {
+              return resolveSpreadArg(argNode.consequent, prop, current, seen, insidePressed);
+            }
+            if (condVal === 'false') {
+              return resolveSpreadArg(argNode.alternate, prop, current, seen, insidePressed);
+            }
+            const consBranches = resolveSpreadArg(
+              argNode.consequent,
+              prop,
+              current,
+              seen,
+              insidePressed,
+            );
+            const altBranches = resolveSpreadArg(
+              argNode.alternate,
+              prop,
+              current,
+              seen,
+              insidePressed,
+            );
+            const { trueSets, falseSets } = conditionAssumptionSets(argNode.test);
+            return dedupeBranches([
+              ...withAssumptionSets(consBranches, trueSets),
+              ...withAssumptionSets(altBranches, falseSets),
+            ]);
+          }
+          if (argNode.type === 'Identifier') {
+            const resolved = localValue(sourceCode, argNode);
+            if (resolved && resolved !== argNode && !seen.has(resolved)) {
+              const nextSeen = new Set(seen);
+              nextSeen.add(resolved);
+              return resolveSpreadArg(resolved, prop, current, nextSeen, insidePressed);
+            }
+          }
+          return dedupeBranches([...current, ...emptyBranch]);
+        }
+
+        function resolveObjectProperty(
+          objectNode,
+          prop,
+          seen,
+          insidePressed,
+          initial = emptyBranch,
+        ) {
+          let current = initial;
           for (const entry of objectNode.properties) {
             if (entry.type === 'Property') {
               if (propertyName(entry) === prop) {
@@ -1550,77 +1693,9 @@ module.exports = {
               }
               continue;
             }
-            if (entry.type !== 'SpreadElement') continue;
-            const spreadArg = unwrap(entry.argument);
-            if (spreadArg?.type === 'ObjectExpression') {
-              if (
-                spreadArg.properties.some(
-                  (nested) => nested.type === 'SpreadElement' || propertyName(nested) === prop,
-                )
-              ) {
-                current = resolveObjectProperty(spreadArg, prop, seen, insidePressed);
-              }
-              continue;
+            if (entry.type === 'SpreadElement') {
+              current = resolveSpreadArg(entry.argument, prop, current, seen, insidePressed);
             }
-            if (
-              spreadArg?.type === 'LogicalExpression' &&
-              spreadArg.operator === '&&' &&
-              unwrap(spreadArg.right)?.type === 'ObjectExpression'
-            ) {
-              const condVal = evalCond(spreadArg.left, true);
-              if (condVal === 'false') continue;
-              const spreadObj = unwrap(spreadArg.right);
-              const overrides = spreadObj.properties.some(
-                (nested) => nested.type === 'SpreadElement' || propertyName(nested) === prop,
-              );
-              if (!overrides) continue;
-              const overrideBranches = resolveObjectProperty(spreadObj, prop, seen, insidePressed);
-              if (condVal === 'true') {
-                current = overrideBranches;
-              } else {
-                const { trueSets, falseSets } = conditionAssumptionSets(spreadArg.left);
-                current = dedupeBranches([
-                  ...withAssumptionSets(current, falseSets),
-                  ...withAssumptionSets(overrideBranches, trueSets),
-                ]);
-              }
-              continue;
-            }
-            if (spreadArg?.type === 'ConditionalExpression') {
-              const cons = unwrap(spreadArg.consequent);
-              const alt = unwrap(spreadArg.alternate);
-              const consBranches =
-                cons?.type === 'ObjectExpression' &&
-                cons.properties.some((n) => n.type === 'SpreadElement' || propertyName(n) === prop)
-                  ? resolveObjectProperty(cons, prop, seen, insidePressed)
-                  : current;
-              const altBranches =
-                alt?.type === 'ObjectExpression' &&
-                alt.properties.some((n) => n.type === 'SpreadElement' || propertyName(n) === prop)
-                  ? resolveObjectProperty(alt, prop, seen, insidePressed)
-                  : current;
-              const { trueSets, falseSets } = conditionAssumptionSets(spreadArg.test);
-              current = dedupeBranches([
-                ...withAssumptionSets(consBranches, trueSets),
-                ...withAssumptionSets(altBranches, falseSets),
-              ]);
-              continue;
-            }
-            const resolvedSpread = localValue(sourceCode, spreadArg);
-            if (resolvedSpread?.type === 'ObjectExpression' && !seen.has(resolvedSpread)) {
-              const nextSeen = new Set(seen);
-              nextSeen.add(resolvedSpread);
-              if (
-                resolvedSpread.properties.some(
-                  (nested) => nested.type === 'SpreadElement' || propertyName(nested) === prop,
-                )
-              ) {
-                current = resolveObjectProperty(resolvedSpread, prop, nextSeen, insidePressed);
-              }
-              continue;
-            }
-            // Conservative fallback for opaque spreads that may overwrite the property.
-            current = dedupeBranches([...current, ...emptyBranch]);
           }
           return current;
         }
@@ -1631,12 +1706,10 @@ module.exports = {
 
           if (node.type === 'Literal') {
             const tokens = splitTokens(node.value);
-            const pressed = findPressedByTheme(tokens, insidePressed);
             return [
               {
                 radiusTokens: extractRadiusTokens(tokens),
-                pressedBgLight: pressed.light,
-                pressedBgDark: pressed.dark,
+                pressedBg: findPressedByEnv(tokens, insidePressed),
                 assumptions: undefined,
               },
             ];
@@ -1646,12 +1719,10 @@ module.exports = {
             const parts = [];
             for (let i = 0; i < node.quasis.length; i += 1) {
               const tokens = splitTokens(node.quasis[i].value.cooked ?? '');
-              const pressed = findPressedByTheme(tokens, insidePressed);
               parts.push([
                 {
                   radiusTokens: extractRadiusTokens(tokens),
-                  pressedBgLight: pressed.light,
-                  pressedBgDark: pressed.dark,
+                  pressedBg: findPressedByEnv(tokens, insidePressed),
                   assumptions: undefined,
                 },
               ]);
@@ -1708,7 +1779,14 @@ module.exports = {
           }
 
           if (node.type === 'CallExpression' && node.callee.name === 'cn') {
-            return combineBranches(node.arguments.map((arg) => evaluate(arg, seen, insidePressed)));
+            return dedupeBranches(
+              combineBranches(node.arguments.map((arg) => evaluate(arg, seen, insidePressed))).map(
+                (branch) => ({
+                  ...branch,
+                  radiusTokens: mergeTailwindRadiusTokens(branch.radiusTokens),
+                }),
+              ),
+            );
           }
 
           if (node.type === 'ObjectExpression') {
@@ -1732,12 +1810,10 @@ module.exports = {
                 keyBranches = evaluate(prop.key, seen, propPressed);
               } else if (prop.key?.type === 'Identifier') {
                 const tokens = [prop.key.name];
-                const pressed = findPressedByTheme(tokens, propPressed);
                 keyBranches = [
                   {
                     radiusTokens: extractRadiusTokens(tokens),
-                    pressedBgLight: pressed.light,
-                    pressedBgDark: pressed.dark,
+                    pressedBg: findPressedByEnv(tokens, propPressed),
                     assumptions: undefined,
                   },
                 ];
@@ -1783,12 +1859,7 @@ module.exports = {
             }
             if (pressSurfaceRadiusProps.has(prop) && isPressSurfaceSpec(node.object, seen)) {
               return [
-                {
-                  radiusTokens: ['rounded-lg'],
-                  pressedBgLight: undefined,
-                  pressedBgDark: undefined,
-                  assumptions: undefined,
-                },
+                { radiusTokens: ['rounded-lg'], pressedBg: undefined, assumptions: undefined },
               ];
             }
             return emptyBranch;
@@ -1802,28 +1873,15 @@ module.exports = {
             const expr =
               node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
             const allowActiveRadius = elementSupportsActivePseudo(node);
-            for (const branch of evaluate(expr)) {
-              if (
-                branch.pressedBgLight &&
-                !hasFullCornersForTheme(branch.radiusTokens, 'light', allowActiveRadius)
-              ) {
-                context.report({
-                  node,
-                  messageId: 'square',
-                  data: { token: branch.pressedBgLight },
-                });
-                return;
-              }
-              if (
-                branch.pressedBgDark &&
-                !hasFullCornersForTheme(branch.radiusTokens, 'dark', allowActiveRadius)
-              ) {
-                context.report({
-                  node,
-                  messageId: 'square',
-                  data: { token: branch.pressedBgDark },
-                });
-                return;
+            const mountedUnderPressed = isMountedUnderPressedCondition(node);
+            for (const branch of evaluate(expr, new Set(), mountedUnderPressed)) {
+              if (!branch.pressedBg) continue;
+              for (const cell of envCells) {
+                const token = branch.pressedBg[cell.key];
+                if (token && !hasFullCornersForEnv(branch.radiusTokens, cell, allowActiveRadius)) {
+                  context.report({ node, messageId: 'square', data: { token } });
+                  return;
+                }
               }
             }
           },

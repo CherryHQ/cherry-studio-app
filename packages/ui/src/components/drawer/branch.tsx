@@ -87,23 +87,7 @@ const sidebarRowFrameClassName = cn(
   'relative min-h-11 flex-row items-stretch',
   pressSurface.list.itemRadiusClassName,
 );
-const renderFlatCanvas: DrawerBranchRenderCanvas = (content, options) =>
-  options === undefined ? (
-    content
-  ) : (
-    <View className="relative">
-      {options.pressed ? (
-        <View
-          pointerEvents="none"
-          className={cn(
-            'absolute inset-x-0 inset-y-0.5 bg-sidebar-accent',
-            pressSurface.list.itemRadiusClassName,
-          )}
-        />
-      ) : null}
-      {content}
-    </View>
-  );
+const renderFlatCanvas: DrawerBranchRenderCanvas = (content) => content;
 
 function FlatSidebarRowFrame({
   children,

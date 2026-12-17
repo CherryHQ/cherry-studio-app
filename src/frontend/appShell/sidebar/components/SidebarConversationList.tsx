@@ -1098,11 +1098,11 @@ function DestinationSessionRow({
                         leading
                       )
                     }
-                    pressed={false}
+                    pressed={position ? false : pressed}
                   >
                     <SidebarSessionContent title={session.title} status={status} />
                   </Drawer.Row>,
-                  { pressed },
+                  position ? { pressed } : undefined,
                 )
               }
             </Drawer.Button>
@@ -1294,7 +1294,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
             leading={
               position ? <Drawer.Indent leading={leading} depth={position.depth} /> : leading
             }
-            pressed={false}
+            pressed={position ? false : pressed}
           >
             <SidebarSessionContent
               isCloud={isCloud}
@@ -1311,7 +1311,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
               </Drawer.Selection>
             ) : null}
           </Drawer.Row>,
-          { pressed },
+          position ? { pressed } : undefined,
         )
       }
     </ContextMenu.Trigger>
