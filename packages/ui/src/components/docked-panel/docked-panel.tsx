@@ -144,6 +144,13 @@ function Frame({
     opacity: (1 - wakeProgress.get()) * breath.get(),
     transform: [{ translateX: (HANDLE_WIDTH - BAR_WIDTH - 10) * edgeProgress.get() }],
   }));
+  const tuckedIndicatorStyle = useAnimatedStyle(() => ({
+    opacity: 1 - wakeProgress.get(),
+    transform: [{ translateX: (HANDLE_WIDTH - BAR_WIDTH - 10) * edgeProgress.get() }],
+  }));
+  const breathOpacityStyle = useAnimatedStyle(() => ({
+    opacity: breath.get(),
+  }));
   const capsuleStyle = useAnimatedStyle(() => ({
     opacity: wakeProgress.get(),
     transform: [{ scale: 0.9 + 0.1 * wakeProgress.get() }],
@@ -303,13 +310,23 @@ function Frame({
                 style={HANDLE_SIZE}
                 testID={`${idPrefix}-handle`}
               >
-                <Animated.View
-                  className={cn(
-                    'absolute left-[5px] h-10 rounded-full',
-                    attention ? 'bg-warning' : 'bg-foreground',
-                  )}
-                  style={[{ width: BAR_WIDTH }, barStyle]}
-                />
+                {attention ? (
+                  <Animated.View
+                    className="absolute left-[5px] items-center gap-1"
+                    style={[{ width: BAR_WIDTH }, tuckedIndicatorStyle]}
+                  >
+                    <View className="size-2 rounded-full bg-warning" />
+                    <Animated.View
+                      className="h-7 rounded-full bg-warning"
+                      style={[{ width: BAR_WIDTH }, breathOpacityStyle]}
+                    />
+                  </Animated.View>
+                ) : (
+                  <Animated.View
+                    className="absolute left-[5px] h-10 rounded-full bg-foreground"
+                    style={[{ width: BAR_WIDTH }, barStyle]}
+                  />
+                )}
                 <Animated.View style={capsuleStyle}>
                   <Surface
                     interactive

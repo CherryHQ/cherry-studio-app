@@ -287,10 +287,35 @@ describe('ToolApprovalSheet', () => {
 
     await press('desktopDispatch.approval.showDetails');
     const expandedPreview = renderedTexts().find((value) => value.startsWith('A long brief.'));
-    expect(expandedPreview!.length).toBeGreaterThan(collapsedPreview!.length);
+    expect(expandedPreview).toBe(text);
     expect(renderedTexts()).not.toContain(JSON.stringify(input));
     await press('desktopDispatch.approval.confirm');
     expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved: true });
+  });
+
+  test('hides raw JSON and blocks approval when desktop dispatch approval input is invalid', async () => {
+    const rawInput = {
+      connection_id: 'conn-secret-uuid',
+      agent_id: 'agent-secret-uuid',
+      title: '   ',
+      text: 'Run task',
+    };
+    const { onRespond } = render({
+      approvals: [
+        makeApproval({
+          toolName: 'desktop_dispatch_task',
+          displayName: 'Dispatch task to desktop',
+          input: rawInput,
+        }),
+      ],
+    });
+
+    expect(renderedTexts()).toContain('remoteAgent.interactionUnavailable');
+    expect(renderedTexts().some((value) => value.includes('conn-secret-uuid'))).toBe(false);
+    await press('desktopDispatch.approval.confirm');
+    expect(onRespond).not.toHaveBeenCalled();
+    await press(denyLabel);
+    expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved: false });
   });
 
   test('localizes the default workspace and hides fallback IDs and character count on ordinary desktop dispatches', () => {

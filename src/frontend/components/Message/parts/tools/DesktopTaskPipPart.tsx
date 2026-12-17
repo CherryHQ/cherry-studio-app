@@ -3,14 +3,16 @@ import { use, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
+import { readCherryMeta } from '@/shared/data/types/uiParts';
 import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
 import {
+  DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
   useLiveRemoteSessionPreview,
   useRecoveredRemoteDispatch,
 } from './desktopTaskPipHooks';
-import { buildDesktopTaskPipViewModel, type DesktopTaskPipViewModel } from './desktopTaskPipModel';
+import { buildDesktopTaskPipViewModel } from './desktopTaskPipModel';
 import type { ToolMessagePart } from './toolPartState';
 
 export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
@@ -20,16 +22,6 @@ export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
     <PendingDesktopTaskPip part={part} />
   );
 }
-
-const receiptStates = {
-  running: 'running',
-  completed: 'completed',
-  failed: 'failed',
-  'awaiting-approval': 'attention',
-  'pending-confirm': 'attention',
-  offline: 'neutral',
-  dispatched: 'neutral',
-} satisfies Record<DesktopTaskPipViewModel['state'], TaskCardProps['state']>;
 
 const DISPATCH_ERROR_KEYS: Record<string, string> = {
   ATTACHMENT_UNAVAILABLE: 'desktopDispatch.pip.error.attachmentUnavailable',
@@ -60,8 +52,10 @@ function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
     ? t('desktopDispatch.pip.attachments', { count: view.attachmentCount })
     : undefined;
 
+  const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
   let state: TaskCardProps['state'] = 'running';
   let status = t('desktopDispatch.pip.status.pending-confirm');
+  let notice: string | undefined;
   if (part.state === 'approval-requested') {
     state = 'attention';
     status = t('desktopDispatch.pip.status.awaiting-approval');
@@ -71,6 +65,10 @@ function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
   ) {
     state = 'neutral';
     status = t('desktopDispatch.pip.status.denied');
+  } else if (part.state === 'output-error' && isSettledByApp) {
+    state = 'neutral';
+    status = t('chat.tool.unfinished');
+    notice = t('chat.tool.unfinishedDetail');
   } else if (part.state === 'output-error') {
     state = 'failed';
     status = t('desktopDispatch.pip.status.failed');
@@ -82,6 +80,7 @@ function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
     <TaskCard
       attachments={attachments}
       metadata={metadata}
+      notice={notice}
       state={state}
       status={status}
       summary={summary}
@@ -152,7 +151,7 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
       attachments={attachments}
       metadata={metadata}
       notice={notice}
-      state={receiptStates[view.state]}
+      state={DESKTOP_TASK_CARD_STATES[view.state]}
       status={status}
       summary={summary}
       title={title}

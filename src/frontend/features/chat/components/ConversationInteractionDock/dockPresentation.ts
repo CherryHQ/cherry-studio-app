@@ -144,19 +144,18 @@ export function summarizeToolApproval(
 
   if (approval.toolName === 'desktop_dispatch_task') {
     const parsed = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
-    if (parsed.success) {
-      const connection =
-        readableDesktopTargetName(parsed.data.connectionName, parsed.data.connectionId) ??
-        t('desktopDispatch.pip.desktop');
-      const agent = readableDesktopTargetName(parsed.data.agentName, parsed.data.agentId);
-      const destination = [connection, agent].filter(Boolean).join(' › ');
-      return {
-        kind: 'summary',
-        text: `${destination} · ${parsed.data.title}`,
-        hasDetails: true,
-        title,
-      };
-    }
+    if (!parsed.success) return undefined;
+    const connection =
+      readableDesktopTargetName(parsed.data.connectionName, parsed.data.connectionId) ??
+      t('desktopDispatch.pip.desktop');
+    const agent = readableDesktopTargetName(parsed.data.agentName, parsed.data.agentId);
+    const destination = [connection, agent].filter(Boolean).join(' › ');
+    return {
+      kind: 'summary',
+      text: `${destination} · ${parsed.data.title}`,
+      hasDetails: true,
+      title,
+    };
   }
 
   if (approval.toolName === 'create_skill') {

@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 import type { RemoteSessionLivePreview } from '@/shared/contracts/remoteAgent';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
+import type { CherryMessagePart } from '@/shared/data/types/message';
+import { withCherryMeta } from '@/shared/data/types/uiParts';
 
 import { DesktopTaskPipPart } from '../DesktopTaskPipPart';
 import type { ToolMessagePart } from '../toolPartState';
@@ -191,5 +193,28 @@ describe('DesktopTaskPipPart', () => {
     expect(
       denied.some((text) => text.includes('conn-uuid-1') || text.includes('agent-uuid-1')),
     ).toBe(false);
+  });
+
+  test('preserves unfinished unknown-result status when an in-flight dispatch is interrupted by the app', () => {
+    const interrupted = render(
+      withCherryMeta(
+        makePart({
+          state: 'output-error',
+          input: {
+            connection_id: 'conn-uuid-1',
+            agent_id: 'agent-uuid-1',
+            title: 'Deploy release',
+            text: 'Run deployment script',
+          },
+          output: undefined,
+        }) as unknown as Extract<CherryMessagePart, { type: 'dynamic-tool' }>,
+        { settledByApp: true },
+      ) as ToolMessagePart,
+    );
+
+    expect(interrupted).toContain('Deploy release');
+    expect(interrupted).toContain('chat.tool.unfinished');
+    expect(interrupted).toContain('chat.tool.unfinishedDetail');
+    expect(interrupted).not.toContain('desktopDispatch.pip.status.failed');
   });
 });

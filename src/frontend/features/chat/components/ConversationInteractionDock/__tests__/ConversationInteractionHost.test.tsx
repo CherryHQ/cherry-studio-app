@@ -1501,3 +1501,35 @@ it('renders desktop dispatch approval directly in LocalApprovalDock without raw 
   expect(renderer.root.findByProps({ children: 'Fix task card style' })).toBeDefined();
   expect(renderer.root.findAllByProps({ children: 'agent-uuid-1' })).toHaveLength(0);
 });
+
+it('does not leak raw desktop dispatch arguments in LocalApprovalDock when approval payload is invalid', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connection_id: 'conn-raw-1',
+      agent_id: 'agent-raw-1',
+      title: '   ',
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'remoteAgent.interactionUnavailable' }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
+});

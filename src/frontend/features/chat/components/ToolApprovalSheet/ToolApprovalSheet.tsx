@@ -79,6 +79,9 @@ export function ToolApprovalSheet({
   const isSkillApproval =
     approval.toolName === 'create_skill' || approval.toolName === 'install_skill';
   const isDesktopDispatch = approval.toolName === 'desktop_dispatch_task';
+  const desktopDispatchInvalid =
+    isDesktopDispatch && !DesktopDispatchApprovalInputSchema.safeParse(approval.input).success;
+  const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
   const approveLabel =
     approval.toolName === 'create_skill'
       ? t('skills.create.name')
@@ -89,7 +92,7 @@ export function ToolApprovalSheet({
           : t('chat.tool.approval.continue');
   const submit = async (approved: boolean) => {
     const { approvalId } = approval;
-    if (!canDecide || (approved && !canApprove) || submitting.current.has(approvalId)) {
+    if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
       return;
     }
     submitting.current.add(approvalId);
@@ -110,7 +113,7 @@ export function ToolApprovalSheet({
       footer={
         <ToolApprovalSheetActions
           canRespond={canDecide}
-          canApprove={canApprove}
+          canApprove={effectiveCanApprove}
           isSubmitting={response.isSubmitting}
           approveLabel={approveLabel}
           denyLabel={t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny')}
@@ -142,6 +145,9 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   if (approval.toolName === 'desktop_dispatch_task') {
     const dispatch = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
     if (dispatch.success) return <DesktopDispatchApproval input={dispatch.data} />;
+    return (
+      <Typography.Description>{t('remoteAgent.interactionUnavailable')}</Typography.Description>
+    );
   }
   if (approval.toolName === 'create_skill') {
     const skill = CreateSkillInputSchema.safeParse(approval.input);
@@ -220,12 +226,7 @@ export function DesktopDispatchApproval({
     ? DESKTOP_BRIEF_DOCK_PREVIEW_LENGTH
     : DESKTOP_BRIEF_PREVIEW_LENGTH;
   const isTruncated = text.length > previewLimit;
-  const shownText =
-    isTruncated && !expandedBrief
-      ? `${text.slice(0, previewLimit)}…`
-      : text.length > DESKTOP_BRIEF_PREVIEW_LENGTH * 4
-        ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH * 4)}…`
-        : text;
+  const shownText = isTruncated && !expandedBrief ? `${text.slice(0, previewLimit)}…` : text;
   const isOverflowing = textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH;
 
   return (

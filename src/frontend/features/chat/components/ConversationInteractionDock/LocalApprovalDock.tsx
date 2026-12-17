@@ -92,11 +92,13 @@ export function LocalApprovalDock({
   const desktopDispatch = isDesktopDispatch
     ? DesktopDispatchApprovalInputSchema.safeParse(currentApproval.input).data
     : undefined;
-  const preview = desktopDispatch ? undefined : summarizeToolApproval(currentApproval, t);
+  const desktopDispatchInvalid = isDesktopDispatch && !desktopDispatch;
+  const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
+  const preview = isDesktopDispatch ? undefined : summarizeToolApproval(currentApproval, t);
 
   const submit = async (approved: boolean) => {
     const { approvalId } = currentApproval;
-    if (!canDecide || (approved && !canApprove) || submitting.current.has(approvalId)) {
+    if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
       return;
     }
     submitting.current.add(approvalId);
@@ -112,7 +114,13 @@ export function LocalApprovalDock({
   };
 
   const hasBody = Boolean(
-    consentText || desktopDispatch || preview || isLoading || isError || children,
+    consentText ||
+    desktopDispatch ||
+    desktopDispatchInvalid ||
+    preview ||
+    isLoading ||
+    isError ||
+    children,
   );
 
   return (
@@ -121,7 +129,7 @@ export function LocalApprovalDock({
       footer={
         <ContentStack gap="control">
           <InteractionCard.Action
-            disabled={!canDecide || !canApprove}
+            disabled={!canDecide || !effectiveCanApprove}
             label={approveLabel}
             loading={response.isSubmitting}
             onPress={() => void submit(true)}
@@ -163,6 +171,10 @@ export function LocalApprovalDock({
               input={desktopDispatch}
               scrollable
             />
+          ) : desktopDispatchInvalid ? (
+            <Typography.Description>
+              {t('remoteAgent.interactionUnavailable')}
+            </Typography.Description>
           ) : null}
           {preview ? (
             <DockPreviewStrip

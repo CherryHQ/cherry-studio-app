@@ -1,9 +1,10 @@
-import { TaskCard, type TaskCardProps } from '@cherrystudio/ui/components';
+import { TaskCard } from '@cherrystudio/ui/components';
 import { memo, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
 import {
+  DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
   type DesktopTaskPipViewModel,
   type MessageListItem,
@@ -25,30 +26,25 @@ type TrackerState = {
   dismissed: ReadonlySet<string>;
 };
 
-const PILL_STATES = {
-  running: 'running',
-  completed: 'completed',
-  failed: 'failed',
-  'awaiting-approval': 'attention',
-  'pending-confirm': 'attention',
-  offline: 'neutral',
-  dispatched: 'neutral',
-} satisfies Record<DesktopTaskPipViewModel['state'], TaskCardProps['state']>;
-
 function createTracker(
   sessionId: string,
-  seeded: boolean,
+  hasPersistedResources: boolean,
+  liveKeys: ReadonlySet<string>,
+  persistedKeys: ReadonlySet<string>,
   sessions: readonly DesktopTaskPipViewModel[],
 ): TrackerState {
-  const initialKeys = new Set<string>();
-  const tracked = new Set<string>();
+  const tracked = new Set<string>(liveKeys);
   for (const view of sessions) {
     const key = desktopTaskPipTargetKey(view);
-    if (!key) continue;
-    if (seeded) initialKeys.add(key);
-    if (isRemoteDispatchActive(view.state)) tracked.add(key);
+    if (key && isRemoteDispatchActive(view.state)) tracked.add(key);
   }
-  return { sessionId, seeded, initialKeys, tracked, dismissed: new Set() };
+  const initialKeys = new Set<string>();
+  if (hasPersistedResources) {
+    for (const key of persistedKeys) {
+      if (!liveKeys.has(key)) initialKeys.add(key);
+    }
+  }
+  return { sessionId, seeded: hasPersistedResources, initialKeys, tracked, dismissed: new Set() };
 }
 
 /**
@@ -64,35 +60,50 @@ export const DesktopTaskQuickBar = memo(function DesktopTaskQuickBar({
 }) {
   const { t } = useTranslation();
   const openSheet = use(OpenRemoteSessionSheetContext);
-  const { isPending, sessions } = useSessionDesktopTasks(sessionId, messages);
+  const { hasPersistedResources, liveKeys, persistedKeys, sessions } = useSessionDesktopTasks(
+    sessionId,
+    messages,
+  );
   const [tracker, setTracker] = useState<TrackerState>(() =>
-    createTracker(sessionId, !isPending, sessions),
+    createTracker(sessionId, hasPersistedResources, liveKeys, persistedKeys, sessions),
   );
 
   let current = tracker;
   if (tracker.sessionId !== sessionId) {
-    current = createTracker(sessionId, !isPending, sessions);
-    setTracker(current);
-  } else if (!tracker.seeded && !isPending) {
-    const initialKeys = new Set<string>();
-    const tracked = new Set(tracker.tracked);
-    for (const view of sessions) {
-      const key = desktopTaskPipTargetKey(view);
-      if (!key) continue;
-      initialKeys.add(key);
-      if (isRemoteDispatchActive(view.state)) tracked.add(key);
-    }
-    current = { ...tracker, seeded: true, initialKeys, tracked };
+    current = createTracker(sessionId, hasPersistedResources, liveKeys, persistedKeys, sessions);
     setTracker(current);
   } else {
+    let nextSeeded = current.seeded;
+    let nextInitialKeys: Set<string> | undefined;
     let nextTracked: Set<string> | undefined;
     let nextDismissed: Set<string> | undefined;
+
+    for (const key of liveKeys) {
+      if (!(nextTracked ?? current.tracked).has(key)) {
+        nextTracked ??= new Set(current.tracked);
+        nextTracked.add(key);
+      }
+    }
+
+    if (!current.seeded && hasPersistedResources) {
+      nextSeeded = true;
+      nextInitialKeys = new Set<string>();
+      const trackedSoFar = nextTracked ?? current.tracked;
+      for (const key of persistedKeys) {
+        if (!liveKeys.has(key) && !trackedSoFar.has(key)) {
+          nextInitialKeys.add(key);
+        }
+      }
+    }
+
+    const effectiveInitialKeys = nextInitialKeys ?? current.initialKeys;
     for (const view of sessions) {
       const key = desktopTaskPipTargetKey(view);
       if (!key) continue;
       const active = isRemoteDispatchActive(view.state);
-      const isFresh = current.seeded && !current.initialKeys.has(key);
-      if ((active || isFresh) && !(nextTracked ?? current.tracked).has(key)) {
+      const isFreshPersisted =
+        nextSeeded && persistedKeys.has(key) && !effectiveInitialKeys.has(key);
+      if ((active || isFreshPersisted) && !(nextTracked ?? current.tracked).has(key)) {
         nextTracked ??= new Set(current.tracked);
         nextTracked.add(key);
       }
@@ -101,9 +112,12 @@ export const DesktopTaskQuickBar = memo(function DesktopTaskQuickBar({
         nextDismissed.delete(key);
       }
     }
-    if (nextTracked || nextDismissed) {
+
+    if (nextSeeded !== current.seeded || nextInitialKeys || nextTracked || nextDismissed) {
       current = {
         ...current,
+        seeded: nextSeeded,
+        initialKeys: nextInitialKeys ?? current.initialKeys,
         tracked: nextTracked ?? current.tracked,
         dismissed: nextDismissed ?? current.dismissed,
       };
@@ -169,7 +183,7 @@ export const DesktopTaskQuickBar = memo(function DesktopTaskQuickBar({
               if (autoDismissOnOpen) dismissKey(key);
               openSheet(target);
             }}
-            state={PILL_STATES[view.state]}
+            state={DESKTOP_TASK_CARD_STATES[view.state]}
             status={status}
             testID={`desktop-task-pill-${key}`}
             title={title}

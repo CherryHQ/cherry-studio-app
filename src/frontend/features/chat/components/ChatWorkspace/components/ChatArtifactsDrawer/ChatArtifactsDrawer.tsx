@@ -84,7 +84,11 @@ function ArtifactsHandle({
       initialDock={initialDock}
       onDockChange={persistDock}
       handleHint={t('chat.artifactsDrawer.handleHint')}
-      handleLabel={t('chat.artifactsDrawer.open')}
+      handleLabel={
+        hasAttention
+          ? `${t('chat.artifactsDrawer.open')}, ${t('desktopDispatch.pip.status.awaiting-approval')}`
+          : t('chat.artifactsDrawer.open')
+      }
     >
       <DrawerSections fileEntryIds={fileEntryIds} onClose={controller.close} sessions={sessions} />
     </DockedPanel>

@@ -15,11 +15,11 @@ import {
 
 /** Shares the session resources query and live remote subscriptions between the drawer and composer quick bar. */
 export function useSessionDesktopTasks(sessionId: string, messages: readonly MessageListItem[]) {
-  const { data, isPending } = useQuery('/agent-sessions/:sessionId/messages/resources', {
+  const { data } = useQuery('/agent-sessions/:sessionId/messages/resources', {
     params: { sessionId },
     queryKey: [...queryKeys.agentSessions.messages(sessionId), 'resources'],
   });
-  const { remoteSessions, fileEntryIds } = useMemo(
+  const { remoteSessions, fileEntryIds, liveKeys, persistedKeys } = useMemo(
     () => reconcileChatArtifactsDrawer(data, messages),
     [data, messages],
   );
@@ -35,7 +35,9 @@ export function useSessionDesktopTasks(sessionId: string, messages: readonly Mes
 
   return {
     fileEntryIds,
-    isPending: Boolean(isPending),
+    hasPersistedResources: data !== undefined,
+    liveKeys,
+    persistedKeys,
     remoteSessions,
     sessions,
   };

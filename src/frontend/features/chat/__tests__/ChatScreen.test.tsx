@@ -239,6 +239,10 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 
+jest.mock('expo-router/react-navigation', () => ({
+  useHeaderHeight: () => 0,
+}));
+
 jest.mock('@/frontend/appShell/header', () => ({ MainHeader: () => null }));
 jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 

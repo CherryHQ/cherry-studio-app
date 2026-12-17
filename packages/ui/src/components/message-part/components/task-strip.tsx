@@ -4,12 +4,14 @@ import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import type { PropsWithChildren } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { haptics } from '../../../haptics';
+import { pressMotion } from '../../../motion/tokens';
 import { cn } from '../../../utils';
 import { BackgroundPressExclusion } from '../../background-press';
 import { ActivityDot } from '../../progress/activity-dot';
-import { TactilePressable } from '../../tactile-pressable';
+import { useTactilePress } from '../../tactile-pressable';
 import { Typography } from '../../typography';
 import { Glyph } from '../../typography/glyph';
 import type { TaskCardProps } from './task-card';
@@ -37,7 +39,7 @@ export function TaskStrip({
     <BackgroundPressExclusion>
       <ScrollView
         accessibilityLabel={accessibilityLabel}
-        contentContainerClassName="flex-row items-center gap-2 px-1 py-0.5"
+        contentContainerClassName="flex-row items-center gap-2 px-1"
         horizontal
         keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={false}
@@ -58,6 +60,9 @@ export function TaskPill({
   testID,
   title,
 }: TaskPillProps) {
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    scaleTo: pressMotion.subtleScale,
+  });
   const isAttention = state === 'attention';
   const isFailed = state === 'failed';
   const shellClass = isAttention
@@ -67,25 +72,27 @@ export function TaskPill({
       : 'border-border bg-popover';
 
   return (
-    <View
-      className={cn(
-        'h-8 max-w-60 flex-row items-center overflow-hidden rounded-full border shadow-sm',
-        shellClass,
-      )}
-    >
-      <TactilePressable
+    <Animated.View className="h-11 max-w-60 flex-row items-center" style={animatedStyle}>
+      <View
+        className={cn(
+          'absolute inset-x-0 top-1.5 bottom-1.5 rounded-full border shadow-sm',
+          shellClass,
+        )}
+        pointerEvents="none"
+      />
+      <Pressable
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="button"
-        className="h-full min-w-0 shrink justify-center rounded-full"
-        contentClassName={cn(
-          'min-w-0 flex-row items-center gap-1.5 pl-2.5',
+        className={cn(
+          'h-full min-w-0 shrink flex-row items-center gap-1.5 rounded-full pl-2.5 active:opacity-75',
           dismiss ? 'pr-1.5' : 'pr-3',
         )}
-        hitSlop={4}
         onPress={() => {
           haptics.light();
           onPress();
         }}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
         testID={testID}
       >
         {state === 'running' ? (
@@ -117,16 +124,12 @@ export function TaskPill({
             {`· ${status}`}
           </Typography.Caption>
         ) : null}
-      </TactilePressable>
+      </Pressable>
       {dismiss ? (
         <Pressable
           accessibilityLabel={dismiss.accessibilityLabel}
           accessibilityRole="button"
-          className={cn(
-            'h-full items-center justify-center rounded-full pr-2 pl-1',
-            isAttention || isFailed ? 'active:opacity-75' : 'active:bg-secondary',
-          )}
-          hitSlop={6}
+          className="h-full min-w-9 items-center justify-center rounded-full pr-2.5 pl-1.5 active:opacity-60"
           onPress={() => {
             haptics.light();
             dismiss.onPress();
@@ -136,6 +139,6 @@ export function TaskPill({
           <Glyph icon={XIcon} size="indicator" tone={isFailed ? 'error' : 'subtle'} fixed />
         </Pressable>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }

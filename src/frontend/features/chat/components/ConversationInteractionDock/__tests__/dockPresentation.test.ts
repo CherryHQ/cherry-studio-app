@@ -201,6 +201,18 @@ describe('dockPresentation', () => {
     });
 
     expect(
+      summarizeToolApproval(
+        {
+          approvalId: 'a2-invalid',
+          displayName: 'Dispatch',
+          toolName: 'desktop_dispatch_task',
+          input: { connection_id: 'conn-raw', agent_id: 'agent-raw', title: '   ' },
+        },
+        identityT,
+      ),
+    ).toBeUndefined();
+
+    expect(
       summarizeToolApproval({ approvalId: 'a3', displayName: 'Tool', input: {} }, identityT),
     ).toBeUndefined();
   });

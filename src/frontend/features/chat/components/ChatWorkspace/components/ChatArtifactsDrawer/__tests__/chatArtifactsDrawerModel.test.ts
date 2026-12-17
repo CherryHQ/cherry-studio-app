@@ -123,6 +123,8 @@ describe('reconcileChatArtifactsDrawer', () => {
     expect(reconcileChatArtifactsDrawer(undefined, [])).toEqual({
       remoteSessions: [],
       fileEntryIds: [],
+      liveKeys: new Set(),
+      persistedKeys: new Set(),
     });
   });
 });

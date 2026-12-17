@@ -472,12 +472,11 @@ it('spills the complete oversized UTF-16 brief after negotiating attachments', a
   expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
     ...TARGET,
     agentName: 'Desktop Agent',
-    workspaceName: 'Repository',
   });
   expect(test.source.dispose).toHaveBeenCalledTimes(1);
 });
 
-it('seeds readable names from saved lastTarget and resolves missing names before persisting receipts', async () => {
+it('seeds verified names from saved lastTarget, ignores unverified model workspace names, and returns receipts without post-start discovery', async () => {
   const test = fixture();
   test.get.mockResolvedValueOnce({
     ...TARGET,
@@ -494,22 +493,49 @@ it('seeds readable names from saved lastTarget and resolves missing names before
     agentName: 'Desktop Agent',
     workspaceName: 'Repository',
   });
-
-  const fresh = fixture();
-  const receipt = DesktopDispatchResultSchema.parse(
-    (await fresh.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace })).value,
+  const savedReceipt = DesktopDispatchResultSchema.parse(
+    (await test.run('dispatch_task', { ...INPUT, workspace: TARGET.workspace })).value,
   );
-  expect(receipt).toMatchObject({
+  expect(savedReceipt).toMatchObject({
     status: 'dispatched',
     connectionName: 'Work desktop',
     agentName: 'Desktop Agent',
     workspaceName: 'Repository',
   });
-  expect(fresh.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
     ...TARGET,
     agentName: 'Desktop Agent',
     workspaceName: 'Repository',
   });
+  expect(test.source.listAgents).not.toHaveBeenCalled();
+  expect(test.source.listWorkspaces).not.toHaveBeenCalled();
+
+  const unverified = fixture();
+  const spoofedInput = {
+    ...INPUT,
+    workspace: { kind: 'registered' as const, id: 'ws', name: 'Spoofed workspace' },
+  };
+  const unverifiedApproval = unverified.tool('dispatch_task').approvalInput!(spoofedInput);
+  expect(DesktopDispatchApprovalInputSchema.parse(unverifiedApproval)).toMatchObject({
+    connectionName: 'pc',
+    agentName: 'agent',
+    workspaceName: 'ws',
+  });
+  const receipt = DesktopDispatchResultSchema.parse(
+    (await unverified.run('dispatch_task', spoofedInput)).value,
+  );
+  expect(receipt).toMatchObject({
+    status: 'dispatched',
+    connectionName: 'Work desktop',
+    agentName: 'agent',
+    workspaceName: 'ws',
+  });
+  expect(unverified.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
+    ...TARGET,
+    workspace: { kind: 'registered', id: 'ws' },
+  });
+  expect(unverified.source.listAgents).not.toHaveBeenCalled();
+  expect(unverified.source.listWorkspaces).not.toHaveBeenCalled();
 });
 
 it.each(['unsupported', 'full'])(
@@ -571,11 +597,7 @@ it('persists pending targets on a best effort basis and accepts eight attachment
   });
   expect(receipt.attachments).toHaveLength(8);
   expect(test.source.start.mock.calls[0][0].text).toBe(text);
-  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
-    ...TARGET,
-    agentName: 'Desktop Agent',
-    workspaceName: 'Repository',
-  });
+  expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', TARGET);
   expect(test.createTextArtifact).not.toHaveBeenCalled();
 });
 

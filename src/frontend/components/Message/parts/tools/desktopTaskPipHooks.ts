@@ -1,3 +1,4 @@
+import type { TaskCardProps } from '@cherrystudio/ui/components';
 import { useMemo, useSyncExternalStore } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
@@ -14,6 +15,16 @@ export const DESKTOP_TASK_PIP_STATUS_KEYS = {
   'pending-confirm': 'desktopDispatch.pip.status.pending-confirm',
   dispatched: 'desktopDispatch.pip.status.dispatched',
 } as const satisfies Record<DesktopTaskPipViewModel['state'], string>;
+
+export const DESKTOP_TASK_CARD_STATES = {
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  'awaiting-approval': 'attention',
+  'pending-confirm': 'attention',
+  offline: 'neutral',
+  dispatched: 'neutral',
+} as const satisfies Record<DesktopTaskPipViewModel['state'], TaskCardProps['state']>;
 
 type RemoteObserver<TSnapshot> = {
   read(agent: RemoteAgentModule): TSnapshot | undefined;

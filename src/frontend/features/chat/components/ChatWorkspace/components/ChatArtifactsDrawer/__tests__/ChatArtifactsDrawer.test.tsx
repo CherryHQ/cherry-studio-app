@@ -476,12 +476,16 @@ describe('ChatArtifactsDrawer', () => {
     render(remoteResources);
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
     const handle = identified('chat-artifacts-handle')[0];
+    expect(handle.props.accessibilityLabel).toBe(
+      'chat.artifactsDrawer.open, desktopDispatch.pip.status.awaiting-approval',
+    );
     expect(
       handle.findAll(
         (node) =>
-          typeof node.props.className === 'string' && node.props.className.includes('bg-warning'),
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('size-2 rounded-full bg-warning'),
       ).length,
-    ).toBeGreaterThan(0);
+    ).toBeGreaterThanOrEqual(2);
 
     act(() => mockTap!(null, true));
     const approvalRow = renderer!.root.findAll(

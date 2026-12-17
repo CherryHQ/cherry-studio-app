@@ -47,7 +47,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
-  const { Pressable, Text, View } = jest.requireActual('react-native');
+  const { Text, View } = jest.requireActual('react-native');
   return {
     TaskCard: {
       Strip: ({ children, testID }: PropsWithChildren<{ testID?: string }>) =>
@@ -71,13 +71,16 @@ jest.mock('@cherrystudio/ui/components', () => {
           View,
           { state },
           createElement(
-            Pressable,
+            'MockPillButton',
             { onPress, state, testID },
             createElement(Text, null, title),
             status ? createElement(Text, null, status) : null,
           ),
           dismiss
-            ? createElement(Pressable, { onPress: dismiss.onPress, testID: dismiss.testID })
+            ? createElement('MockDismissButton', {
+                onPress: dismiss.onPress,
+                testID: dismiss.testID,
+              })
             : null,
         ),
     },
@@ -114,7 +117,7 @@ function makeMessage(id: string, output: DesktopDispatchResult): MessageListItem
         {
           type: 'dynamic-tool',
           toolName: 'desktop_dispatch_task',
-          toolRef: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+          toolMetadata: { cherry: { tool: { type: 'builtin' } } },
           toolCallId: `call-${id}`,
           state: 'output-available',
           input: {},
@@ -140,7 +143,7 @@ describe('DesktopTaskQuickBar', () => {
   });
 
   function renderBar(
-    data: AgentSessionResources,
+    data: AgentSessionResources | undefined,
     messages: readonly MessageListItem[] = [],
     sessionId = 'session-1',
     isPending = false,
@@ -161,10 +164,17 @@ describe('DesktopTaskQuickBar', () => {
     return renderer!.root
       .findAll(
         (node) =>
+          typeof node.type === 'string' &&
           typeof node.props.testID === 'string' &&
           node.props.testID.startsWith('desktop-task-pill-session:'),
       )
       .map((node) => node.props.testID as string);
+  }
+
+  function findButton(testID: string) {
+    return renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.testID === testID,
+    );
   }
 
   test('hides historical completed tasks on initial open while surfacing active and approval-blocked tasks first', () => {
@@ -234,9 +244,7 @@ describe('DesktopTaskQuickBar', () => {
     expect(pillTestIDs()).toEqual(['desktop-task-pill-session:pc:task-1']);
 
     // Opening while still running keeps the pill visible.
-    act(() =>
-      renderer!.root.findByProps({ testID: 'desktop-task-pill-session:pc:task-1' }).props.onPress(),
-    );
+    act(() => findButton('desktop-task-pill-session:pc:task-1').props.onPress());
     expect(mockOpenSheet).toHaveBeenCalledTimes(1);
     expect(pillTestIDs()).toEqual(['desktop-task-pill-session:pc:task-1']);
 
@@ -250,14 +258,10 @@ describe('DesktopTaskQuickBar', () => {
       mockLiveListeners.forEach((listener) => listener());
     });
     expect(pillTestIDs()).toEqual(['desktop-task-pill-session:pc:task-1']);
-    expect(
-      renderer!.root.findByProps({ testID: 'desktop-task-pill-dismiss-session:pc:task-1' }),
-    ).toBeDefined();
+    expect(findButton('desktop-task-pill-dismiss-session:pc:task-1')).toBeDefined();
 
     // Tapping a completed pill opens the sheet and clears the pill.
-    act(() =>
-      renderer!.root.findByProps({ testID: 'desktop-task-pill-session:pc:task-1' }).props.onPress(),
-    );
+    act(() => findButton('desktop-task-pill-session:pc:task-1').props.onPress());
     expect(mockOpenSheet).toHaveBeenCalledTimes(2);
     expect(pillTestIDs()).toEqual([]);
 
@@ -282,10 +286,68 @@ describe('DesktopTaskQuickBar', () => {
     renderBar(empty, [makeMessage('m-live', fresh)]);
     expect(pillTestIDs()).toEqual(['desktop-task-pill-session:pc:fresh-1']);
 
-    act(() =>
-      renderer!.root
-        .findByProps({ testID: 'desktop-task-pill-dismiss-session:pc:fresh-1' })
-        .props.onPress(),
+    act(() => findButton('desktop-task-pill-dismiss-session:pc:fresh-1').props.onPress());
+    expect(pillTestIDs()).toEqual([]);
+  });
+
+  test('tracks a live dispatch arriving while initial resources are still loading and hides historical tasks after query error recovery', () => {
+    // Scenario A: a live dispatch arrives before persisted resources finish loading.
+    const fresh = makeDispatch('fresh-during-load', 'Fresh task');
+    renderBar(undefined, [makeMessage('m-live', fresh)], 'session-a', true);
+    expect(pillTestIDs()).toEqual(['desktop-task-pill-session:pc:fresh-during-load']);
+
+    mockPreviews.set('pc:old-done', {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'completed',
+    });
+    mockPreviews.set('pc:fresh-during-load', {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'completed',
+    });
+    renderBar(
+      {
+        dispatches: [
+          {
+            messageId: 'm-live',
+            toolCallId: 'c-live',
+            input: null,
+            output: fresh,
+          },
+          {
+            messageId: 'm-old',
+            toolCallId: 'c-old',
+            input: null,
+            output: makeDispatch('old-done', 'Old task'),
+          },
+        ],
+        files: [],
+      },
+      [],
+      'session-a',
+      false,
+    );
+    expect(pillTestIDs()).toEqual(['desktop-task-pill-session:pc:fresh-during-load']);
+
+    // Scenario B: initial resource query fails (data undefined, isPending false), then succeeds later.
+    renderBar(undefined, [], 'session-b', false);
+    expect(pillTestIDs()).toEqual([]);
+    renderBar(
+      {
+        dispatches: [
+          {
+            messageId: 'm-old',
+            toolCallId: 'c-old',
+            input: null,
+            output: makeDispatch('old-done', 'Old task'),
+          },
+        ],
+        files: [],
+      },
+      [],
+      'session-b',
+      false,
     );
     expect(pillTestIDs()).toEqual([]);
   });
