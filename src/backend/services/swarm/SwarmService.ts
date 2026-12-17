@@ -58,7 +58,6 @@ export type SpawnSwarmWorkersParams = {
   readonly n?: number;
   readonly tasks?: readonly string[];
   readonly contextMode?: SwarmContextMode;
-  readonly forkFrom?: string;
   readonly modelId?: string;
   readonly originMessageId?: string;
   readonly workspaceFolderId?: string | null;
@@ -170,7 +169,7 @@ export class SwarmService implements SwarmModule {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly listeners = new Map<string, Set<() => void>>();
   private readonly workerSubscriptions = new Map<string, () => void>();
-  private readonly activeControllers = new Map<string, Set<AbortController>>();
+  private readonly activeControllers = new Map<string, Map<string, Set<AbortController>>>();
   private executor: SwarmWorkerExecutor | undefined;
 
   constructor(private readonly store: SwarmStore) {}
@@ -270,7 +269,6 @@ export class SwarmService implements SwarmModule {
         n: params.n,
         tasks: params.tasks,
         contextMode: params.contextMode,
-        forkFrom: params.forkFrom,
         modelId: params.modelId,
       });
       await this.store.saveRun(result.run, result.boardMessages);
@@ -290,12 +288,18 @@ export class SwarmService implements SwarmModule {
       };
     }
 
+    const isCoordinatorCaller =
+      (params.ownerName?.trim() || COORDINATOR_MEMBER_NAME) === COORDINATOR_MEMBER_NAME;
+    const parentOriginMessageId = isCoordinatorCaller
+      ? (params.originMessageId ?? run.originMessageId)
+      : run.originMessageId;
+
     const receipts = await Promise.all(
       spawned.map((member) =>
         this.executeWorkerRun({
           swarmId: run.id,
           parentSessionId: run.parentSessionId,
-          originMessageId: params.originMessageId ?? run.originMessageId,
+          originMessageId: parentOriginMessageId,
           workspaceFolderId: params.workspaceFolderId,
           member,
           prompt: buildWorkerBootstrapPrompt(run, member),
@@ -328,12 +332,16 @@ export class SwarmService implements SwarmModule {
         .map((name) => result.run.members.find((member) => member.name === name))
         .filter((member): member is SwarmMember => Boolean(member && member.role === 'worker'));
 
+      const parentOriginMessageId =
+        params.author === COORDINATOR_MEMBER_NAME
+          ? (params.originMessageId ?? result.run.originMessageId)
+          : result.run.originMessageId;
       const settled = await Promise.all(
         targets.map((member) =>
           this.executeWorkerRun({
             swarmId: result.run.id,
             parentSessionId: result.run.parentSessionId,
-            originMessageId: params.originMessageId ?? result.run.originMessageId,
+            originMessageId: parentOriginMessageId,
             workspaceFolderId: params.workspaceFolderId,
             member,
             prompt: buildWorkerFollowUpPrompt(result.run, member, result.message),
@@ -440,6 +448,7 @@ export class SwarmService implements SwarmModule {
       return stopped;
     });
 
+    this.abortMemberControllers(run.id, memberName);
     if (stoppedMember.subagentSessionId) {
       this.unsubscribeWorkerStatus(stoppedMember.subagentSessionId);
       await this.stopWorkerSessions(run.parentSessionId, [
@@ -534,21 +543,41 @@ export class SwarmService implements SwarmModule {
     this.executor = undefined;
   }
 
-  private registerController(swarmId: string, controller: AbortController): () => void {
-    const set = this.activeControllers.get(swarmId) ?? new Set<AbortController>();
+  private registerController(
+    swarmId: string,
+    memberName: string,
+    controller: AbortController,
+  ): () => void {
+    const byMember = this.activeControllers.get(swarmId) ?? new Map<string, Set<AbortController>>();
+    const set = byMember.get(memberName) ?? new Set<AbortController>();
     set.add(controller);
-    this.activeControllers.set(swarmId, set);
+    byMember.set(memberName, set);
+    this.activeControllers.set(swarmId, byMember);
     return () => {
       set.delete(controller);
-      if (set.size === 0) this.activeControllers.delete(swarmId);
+      if (set.size === 0) byMember.delete(memberName);
+      if (byMember.size === 0) this.activeControllers.delete(swarmId);
     };
   }
 
-  private abortSwarmControllers(swarmId: string): void {
-    const controllers = this.activeControllers.get(swarmId);
+  private abortMemberControllers(swarmId: string, memberName: string): void {
+    const byMember = this.activeControllers.get(swarmId);
+    const controllers = byMember?.get(memberName);
     if (!controllers) return;
     for (const controller of [...controllers]) {
-      controller.abort(new Error('Swarm stopped.'));
+      controller.abort(new Error(`Swarm worker @${memberName} stopped.`));
+    }
+    byMember?.delete(memberName);
+    if (byMember?.size === 0) this.activeControllers.delete(swarmId);
+  }
+
+  private abortSwarmControllers(swarmId: string): void {
+    const byMember = this.activeControllers.get(swarmId);
+    if (!byMember) return;
+    for (const controllers of [...byMember.values()]) {
+      for (const controller of [...controllers]) {
+        controller.abort(new Error('Swarm stopped.'));
+      }
     }
     this.activeControllers.delete(swarmId);
   }
@@ -641,7 +670,11 @@ export class SwarmService implements SwarmModule {
   }): Promise<SpawnWorkerReceipt> {
     const executor = this.executor!;
     const controller = new AbortController();
-    const unregisterController = this.registerController(params.swarmId, controller);
+    const unregisterController = this.registerController(
+      params.swarmId,
+      params.member.name,
+      controller,
+    );
     const onParentAbort = () => controller.abort(params.signal?.reason);
     params.signal?.addEventListener('abort', onParentAbort, { once: true });
     if (params.signal?.aborted) controller.abort(params.signal.reason);
@@ -759,8 +792,17 @@ export class SwarmService implements SwarmModule {
           });
           next = posted.run;
           newMessage = posted.message;
-        } else if (!postedBlocked && member.status !== 'done') {
-          next = transitionMemberStatus(next, memberName, 'done', { now });
+        } else {
+          if (!postedBlocked && member.status !== 'done') {
+            next = transitionMemberStatus(next, memberName, 'done', { now });
+          }
+          if (artifacts.length > 0) {
+            const seen = new Set(next.artifacts.map((item) => item.id));
+            const additions = artifacts.filter((item) => !seen.has(item.id));
+            if (additions.length > 0) {
+              next = { ...next, artifacts: [...next.artifacts, ...additions], updatedAt: now };
+            }
+          }
         }
       } else if (result.state === 'stopped') {
         next = transitionMemberStatus(next, memberName, 'stopped', {

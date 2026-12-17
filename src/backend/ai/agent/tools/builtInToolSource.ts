@@ -280,7 +280,7 @@ export function createSystemCapabilitySource(
         const originMessageId = messageRef?.kind === 'agent-session' ? messageRef.id : undefined;
         for (const tool of createSwarmTools(services.swarm, {
           sessionId,
-          originMessageId,
+          originMessageId: workerContext ? undefined : originMessageId,
           workspaceFolderId: fileAccess.folderId,
           workerContext,
         })) {

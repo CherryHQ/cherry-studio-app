@@ -29,6 +29,7 @@ import {
 } from '@/shared/swarm';
 
 import { resolveSwarmAvatarConfig, type SwarmCoordinatorIdentity } from './swarmAvatarPreset';
+import type { SwarmWorkbenchTab } from './SwarmContext';
 import {
   formatSwarmBoardTime,
   getSwarmContextModeLabel,
@@ -37,8 +38,6 @@ import {
   getSwarmRoleLabel,
   getSwarmStatusLabel,
 } from './swarmLabels';
-
-export type SwarmWorkbenchTab = 'overview' | 'roster' | 'board';
 
 type BoardFilterMode = 'all' | 'done' | 'blocked';
 
@@ -177,7 +176,7 @@ export function SwarmWorkbenchSheet({
             size="sm"
             testID="swarm-board-send"
           >
-            <Glyph fixed icon={SendIcon} size="control" tone="onPrimary" />
+            <Glyph fixed icon={SendIcon} size="control" tone="inverse" />
           </Button>
         </Inline>
       </ContentStack>

@@ -16,6 +16,7 @@ import type { AgentSessionStore, SubagentStore } from '../sessionStore/AgentSess
 
 type Context = Omit<RuntimeSubagentCall, 'taskId'> & {
   taskId?: number;
+  allowSettledParent?: boolean;
   parentId: string;
   originId: string;
   workspaceFolderId?: string | null;
@@ -355,7 +356,11 @@ export class SubagentCoordinator implements SubagentProtocol {
     if (!answer && run.state === 'queued') {
       const parent = await this.deps.store.getMessage(task.parentId, run.originId);
       signal.throwIfAborted();
-      if (parent?.status !== 'pending' && parent?.status !== 'streaming') {
+      const parentAllowsAdmit =
+        parent?.status === 'pending' ||
+        parent?.status === 'streaming' ||
+        (Boolean(context.allowSettledParent) && parent?.status === 'success');
+      if (!parentAllowsAdmit) {
         finish(run, 'stopped');
       } else if (run.state === 'queued') {
         await this.admit(context, task, run, signal);

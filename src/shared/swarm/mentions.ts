@@ -7,6 +7,7 @@ import {
   type SwarmBoardMessage,
   SwarmError,
   type SwarmMember,
+  type SwarmPendingDecision,
 } from './types';
 
 const WORKER_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,23}$/;
@@ -173,18 +174,26 @@ export function parseBoardMarkers(text: string): readonly SwarmBoardMarker[] {
  * Resolves which members should wake when a message lands on the shared board.
  * - Never wakes the author.
  * - Never wakes terminal `stopped` members.
- * - Wakes `waiting` members (and `done` members when explicitly re-mentioned by name).
+ * - Never wakes members with active pending user decisions (prevents overlapping runs while suspended).
+ * - Wakes `waiting` members (and `done` or decision-free `blocked` members when explicitly re-mentioned).
  */
 export function resolveWakeTargets(
   message: Pick<SwarmBoardMessage, 'author' | 'mentions' | 'isBroadcast'>,
   members: readonly SwarmMember[],
+  pendingDecisions: readonly SwarmPendingDecision[] = [],
 ): readonly string[] {
   const explicit = new Set(message.mentions);
+  const decisionBlocked = new Set(
+    pendingDecisions
+      .filter((decision) => decision.status === 'pending')
+      .map((decision) => decision.memberName),
+  );
   const targets: string[] = [];
 
   for (const member of members) {
     if (member.name === message.author) continue;
     if (member.status === 'stopped') continue;
+    if (decisionBlocked.has(member.name)) continue;
 
     if (explicit.has(member.name)) {
       if (member.status === 'waiting' || member.status === 'done' || member.status === 'blocked') {

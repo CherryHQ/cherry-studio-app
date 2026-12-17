@@ -361,14 +361,19 @@ export class DurableAgentHost implements AgentProtocol {
 
   configureSwarm(swarm: SwarmService): void {
     this.swarm = swarm;
-    swarm.configureExecutor(this.createSwarmWorkerExecutor());
     if (this.accepting) {
-      void swarm
-        .reconcileInterrupted()
-        .catch((error: unknown) =>
-          logger.warn('Failed to reconcile interrupted swarms', error as Error),
-        );
+      this.attachSwarmExecutor();
     }
+  }
+
+  private attachSwarmExecutor(): void {
+    if (!this.swarm) return;
+    this.swarm.configureExecutor(this.createSwarmWorkerExecutor());
+    void this.swarm
+      .reconcileInterrupted()
+      .catch((error: unknown) =>
+        logger.warn('Failed to reconcile interrupted swarms', error as Error),
+      );
   }
 
   private createSwarmWorkerExecutor(): SwarmWorkerExecutor {
@@ -407,6 +412,7 @@ export class DurableAgentHost implements AgentProtocol {
           {
             parentId: input.parentSessionId,
             originId,
+            allowSettledParent: true,
             sessionId,
             userId,
             answerId,
@@ -945,6 +951,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.accepting = true;
       initialized = true;
       this.conversations.resume();
+      this.attachSwarmExecutor();
       this.reconcileScreenAwake();
       recovery?.end('ok');
       this.publishAccepting();
@@ -1277,6 +1284,7 @@ export class DurableAgentHost implements AgentProtocol {
     return (this.suspension ??= this.traceOperation('ai.suspend', {}, async () => {
       this.accepting = false;
       this.suspended = true;
+      this.swarm?.configureExecutor(undefined);
       this.subagents?.suspend();
       this.publishAccepting();
       this.reconcileScreenAwake();

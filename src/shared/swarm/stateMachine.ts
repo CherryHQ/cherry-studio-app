@@ -194,11 +194,6 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
       'Forked workers inherit the parent conversation model and cannot override `modelId`.',
     );
   }
-  const forkFrom =
-    contextMode === 'fork' ? input.forkFrom?.trim() || COORDINATOR_MEMBER_NAME : undefined;
-  if (forkFrom) {
-    findMemberOrThrow(run, forkFrom);
-  }
 
   const specs = expandSpawnNames(input.name, { n: input.n, tasks: input.tasks });
   const existingNames = new Set(run.members.map((member) => member.name));
@@ -244,7 +239,6 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
       brief: memberBrief,
       ...(spec.sliceTarget ? { sliceTarget: spec.sliceTarget } : {}),
       contextMode,
-      ...(forkFrom ? { forkFrom } : {}),
       ...(modelId ? { modelId } : {}),
       lastReadSeq: seq,
       lastPostedSeq: 0,
@@ -349,7 +343,7 @@ export function postSwarmMessage(
     createdAt: now,
   };
 
-  const wakeTargets = resolveWakeTargets(message, run.members);
+  const wakeTargets = resolveWakeTargets(message, run.members, run.pendingDecisions);
   const wakeSet = new Set(wakeTargets);
 
   const members = run.members.map((member) => {
@@ -370,12 +364,9 @@ export function postSwarmMessage(
     }
 
     if (wakeSet.has(member.name)) {
-      const hasPendingDecisions = run.pendingDecisions.some(
-        (decision) => decision.memberName === member.name && decision.status === 'pending',
-      );
       return {
         ...member,
-        status: hasPendingDecisions ? 'blocked' : 'working',
+        status: 'working' as const,
         updatedAt: now,
       };
     }

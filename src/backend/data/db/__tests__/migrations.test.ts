@@ -1103,6 +1103,8 @@ describe('bundled SQLite migrations', () => {
         'agent_session_message_part',
         'agent_session_tool_output',
         'agent_skill',
+        'agent_swarm',
+        'agent_swarm_message',
         'agent_tool_binding',
         'ai_usage_record',
         'app_state',
@@ -1734,6 +1736,41 @@ describe('Skill tables', () => {
       expect(
         database.prepare('SELECT id, deleted_at, trashed_with FROM agent_session').all(),
       ).toEqual([{ id: 'legacy-session', deleted_at: null, trashed_with: null }]);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('creates agent_swarm and agent_swarm_message tables with cascading deletes in 0028', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      applyMigrations(database);
+
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent-1', 'Coordinator', 'a0', 1, 1);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('session-1', 'agent-1', 'Swarm Chat', 10, 1, 1);
+        INSERT INTO agent_swarm (id, parent_session_id, title, goal, created_at, updated_at)
+        VALUES ('swarm-1', 'session-1', 'Audit', 'Verify migration', 10, 10);
+        INSERT INTO agent_swarm_message (id, swarm_id, seq, author, text, created_at)
+        VALUES ('msg-1', 'swarm-1', 1, 'coordinator', '@reviewer check migration', 11);
+      `);
+
+      expect(() =>
+        database.exec(
+          "INSERT INTO agent_swarm_message (id, swarm_id, seq, author, text, created_at) VALUES ('msg-dup', 'swarm-1', 1, 'coordinator', 'dup seq', 12)",
+        ),
+      ).toThrow(/UNIQUE/);
+
+      database.exec("DELETE FROM agent_session WHERE id = 'session-1'");
+      expect(database.prepare('SELECT count(*) AS count FROM agent_swarm').get()).toEqual({
+        count: 0,
+      });
+      expect(database.prepare('SELECT count(*) AS count FROM agent_swarm_message').get()).toEqual({
+        count: 0,
+      });
     } finally {
       database.close();
     }

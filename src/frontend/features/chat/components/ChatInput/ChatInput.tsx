@@ -65,7 +65,8 @@ import {
   type useAgentChatControls,
   useAgentChatImageResult,
 } from '../../runtime';
-import { parseSwarmSlashCommand, useSwarm } from '../../swarm';
+import { parseSwarmSlashCommand } from '../../swarm/swarmCommand';
+import { useSwarm } from '../../swarm/SwarmContext';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {

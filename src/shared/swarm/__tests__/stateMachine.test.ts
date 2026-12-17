@@ -157,7 +157,7 @@ describe('swarm state machine & invariants', () => {
     });
     run = first.run;
     expect(first.spawned).toHaveLength(1);
-    expect(first.spawned[0]?.forkFrom).toBe(COORDINATOR_MEMBER_NAME);
+    expect(first.spawned[0]?.contextMode).toBe('fork');
     expect(first.boardMessages[0]?.seq).toBe(1);
     expect(first.boardMessages[0]?.text).toContain('@builder');
 
@@ -370,6 +370,15 @@ describe('swarm state machine & invariants', () => {
 
     expect(selectPendingDecisionQueue(run)).toHaveLength(1);
     expect(run.members.find((m) => m.name === 'builder')?.status).toBe('blocked');
+
+    // Mentioning a decision-blocked worker must NOT wake or transition it while a decision is pending
+    const blockedMention = postSwarmMessage(run, {
+      author: USER_ACTOR_NAME,
+      text: '@builder status update?',
+      now: 1250,
+    });
+    expect(blockedMention.wakeTargets).toEqual([]);
+    expect(blockedMention.run.members.find((m) => m.name === 'builder')?.status).toBe('blocked');
 
     const resolved = resolveSwarmDecision(run, {
       decisionId: 'dec-1',

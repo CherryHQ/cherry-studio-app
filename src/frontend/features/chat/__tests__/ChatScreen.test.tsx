@@ -47,6 +47,23 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('../share/ChatShareSelectionProvider', () => ({
   ChatShareSelectionProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
+jest.mock('../swarm', () => ({
+  SwarmProvider: ({ children }: { children?: React.ReactNode }) => children,
+  SwarmCapsuleCard: () => null,
+  SwarmDecisionBannerOverlay: () => null,
+  useSwarm: () => ({
+    swarms: [],
+    coordinator: {},
+    canLaunch: false,
+    openWorkbench: jest.fn(),
+    closeWorkbench: jest.fn(),
+    openLauncher: jest.fn(),
+    closeLauncher: jest.fn(),
+    stopSwarm: jest.fn(),
+    stopMember: jest.fn(),
+    postUserMessage: jest.fn(),
+  }),
+}));
 jest.mock('../share/ChatShareControls', () => ({
   ChatShareComposerGuard: ({ children }: { children: React.ReactNode }) => children,
   ChatShareSelectionControls: () => null,

@@ -73,7 +73,6 @@ const spawnWorkersSchema = z.strictObject({
   n: z.number().int().min(1).max(12).optional(),
   tasks: z.array(z.string().trim().min(1).max(2000)).min(1).max(12).optional(),
   contextMode: z.enum(['fresh', 'fork']).optional(),
-  forkFrom: z.string().trim().min(1).max(24).optional(),
   model: z.string().trim().min(1).max(200).optional(),
 });
 
@@ -248,7 +247,6 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
             n: parsed.n,
             tasks: parsed.tasks,
             contextMode: parsed.contextMode,
-            forkFrom: parsed.forkFrom,
             modelId: parsed.model,
             originMessageId: context.originMessageId,
             workspaceFolderId: context.workspaceFolderId,

@@ -6,7 +6,7 @@ import { AgentAvatar } from '@/frontend/components/Avatar';
 import { findSwarmDecisionForSession } from '@/frontend/hooks/swarm';
 
 import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
-import { useSwarm } from './SwarmProvider';
+import { useSwarm } from './SwarmContext';
 
 /**
  * Attributes a pending approval or question inside the centralized interaction dock

@@ -1,4 +1,11 @@
-import { BottomSheet, Button, NoticeLine, SheetContent, Swarm } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  NoticeLine,
+  SheetContent,
+  Swarm,
+  type SwarmLaunchWorkerPreview,
+} from '@cherrystudio/ui/components';
 import { ActionRow, ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -73,7 +80,7 @@ export function SwarmLaunchSheet({
     [t, templateId],
   );
 
-  const workerPreviews = useMemo(
+  const workerPreviews = useMemo<readonly SwarmLaunchWorkerPreview[]>(
     () =>
       draft.workers.map((worker) => {
         const avatarConfig = resolveSwarmAvatarConfig(worker.name, {});
@@ -82,7 +89,7 @@ export function SwarmLaunchSheet({
           roleLabel: getSwarmRoleKeyLabel(worker.roleLabelKey, t),
           contextLabel: getSwarmContextModeLabel(worker.contextMode, t),
           sliceTarget: worker.sliceTarget,
-          renderAvatar: (size) => (
+          renderAvatar: (size: number) => (
             <AgentAvatar
               animated={false}
               avatar={avatarConfig.avatar}

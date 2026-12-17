@@ -10,8 +10,8 @@ import { AgentAvatar } from '@/frontend/components/Avatar';
 import { selectSwarmCapsule } from '@/shared/swarm';
 
 import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
+import { useSwarm } from './SwarmContext';
 import { getSwarmStatusLabel } from './swarmLabels';
-import { useSwarm } from './SwarmProvider';
 
 /**
  * Compact inline progress capsule rendered directly above the chat composer whenever

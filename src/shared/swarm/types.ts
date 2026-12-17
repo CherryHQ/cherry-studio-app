@@ -53,7 +53,6 @@ export type SwarmMember = {
   readonly brief: string;
   readonly sliceTarget?: string;
   readonly contextMode: SwarmContextMode;
-  readonly forkFrom?: string;
   readonly modelId?: string;
   readonly subagentSessionId?: string;
   readonly subagentAnswerId?: string;
@@ -116,7 +115,6 @@ export type SpawnWorkersInput = {
   readonly n?: number;
   readonly tasks?: readonly string[];
   readonly contextMode?: SwarmContextMode;
-  readonly forkFrom?: string;
   readonly modelId?: string;
   readonly now?: number;
 };

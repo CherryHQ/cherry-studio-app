@@ -162,7 +162,7 @@ sequenceDiagram
 | Tool | Caller Scope | Effect | Parameters | Behavior |
 | --- | --- | --- | --- | --- |
 | `swarm_create` | Coordinator only | write | `title`, `goal`, `templateId?`, `maxBoardHistory?` | Initializes a new `active` Swarm bound to `parentSessionId` with `coordinator` on the roster. |
-| `swarm_spawn` | Coordinator or Worker (helpers) | write | `swarmId`, `name`, `brief`, `n?`, `tasks?`, `contextMode?` (`fresh`\|`fork`), `forkFrom?`, `model?` | Validates worker name(s), enforces uniqueness & `<= 24` char limit, posts public `@<name> <brief>` on the board, and executes each worker on `SubagentCoordinator`. |
+| `swarm_spawn` | Coordinator or Worker (helpers) | write | `swarmId`, `name`, `brief`, `n?`, `tasks?`, `contextMode?` (`fresh`\|`fork`), `model?` | Validates worker name(s), enforces uniqueness & `<= 24` char limit, posts public `@<name> <brief>` on the board, and executes each worker on `SubagentCoordinator` (using the parent conversation's `originMessageId` for both coordinator and helper spawns). |
 | `swarm_post` | Coordinator & Workers | write | `swarmId`, `text`, `artifacts?`, `readSince?` | Appends a monotonic `#seq` post, parses `@mentions`/`@all` and `[done]`/`[blocked]` markers, wakes targeted `waiting` workers, enforces bounded history, and optionally returns newer posts since `readSince`. |
 | `swarm_status` | Coordinator & Workers | read | `swarmId`, `since?`, `seqs?`, `limit?` | Returns projected overview, roster states, pending decisions, and board slice without mutating state. |
 | `swarm_complete` | Coordinator only | write | `swarmId`, `summary`, `artifacts?` | Records final coordinator synthesis on the board, transitions run to `completed`, cancels remaining pending decisions, and stops any still-running helpers. |
@@ -188,10 +188,13 @@ sequenceDiagram
 4. **Durable persistence & cascade deletion**:
    - `agent_swarm.parent_session_id` references `agent_session(id) ON DELETE CASCADE`; `agent_swarm_message.swarm_id` references `agent_swarm(id) ON DELETE CASCADE`.
    - Deleting a parent Session removes its Swarms and Board messages cleanly; `MobileAgentHost` also stops owned subagent runs before deletion.
-5. **Process restart & interruption recovery**:
-   - On initialization (or when a host generation closes), `SwarmService.reconcileInterrupted()` scans `active` Swarms, transitions unfinished `working`/`waiting`/`blocked` members to `stopped`, cancels stale `pendingDecisions`, and marks the run `stopped` (or `failed` when accompanied by an unrecoverable error) so the UI never displays a stuck spinner after app restart.
+5. **Process restart & suspend/resume recovery**:
+   - Inside `DurableAgentHost.initialize()` (when `this.accepting` becomes `true`, covering both cold boot and resume after suspend), the host attaches the `SwarmWorkerExecutor` and invokes `SwarmService.reconcileInterrupted()`, which scans `active` Swarms, transitions unfinished `working`/`waiting`/`blocked` members to `stopped`, cancels stale `pendingDecisions`, and marks the run `stopped` so the UI never displays a stuck spinner after app restart.
+   - `suspendInternal()` and `closeGeneration()` detach the executor alongside `SubagentCoordinator.suspend()`, and `stopMember` aborts per-`(swarmId, memberName)` `AbortController`s even before `onSessionBound` commits.
 6. **Centralized approval & question queue**:
    - `SwarmService` observes child worker session status (`awaiting-approval`, `awaiting-input`) via `SwarmWorkerExecutor`.
+   - `resolveWakeTargets` excludes members with active pending decisions so `@mention` posts never dispatch overlapping runs while a worker is suspended awaiting user input.
+   - Swarm-owned dispatches set `allowSettledParent: true` on `SubagentCoordinator` so post-turn user board nudges (`@worker ...`) can cleanly wake workers after the Coordinator's turn has succeeded without permanently stopping them.
    - `LocalInteractionHost` keeps the existing single bottom decision card while surfacing `Swarm.DecisionBanner` attributing the active prompt to `@workerName`, showing queued pending count, and offering one-tap entry to the Swarm Workbench.
 
 ## 6. Mobile UI and Visual Contract
@@ -215,14 +218,14 @@ All visual surfaces live in `packages/ui/src/components/swarm/` and strictly fol
 - [x] Product UI in `src/frontend/features/chat/swarm/` uses zero raw RN primitives, zero presentation props (`size` owned by CherryUI `Swarm.*` render slots), and zero direct `useEffect` (subscription hook lives in `src/frontend/hooks/swarm/`).
 - [x] All 83 user-visible keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, and glossary compliance.
 - [x] Worker session binding is awaited before `SubagentCoordinator.invoke` so child sessions resolve `workerContext` deterministically on turn 1, and Swarm dispatches omit `taskId` so `PiDurableRuntime` creates ownerless child conversations cleanly.
-- [x] Unit & state-machine tests written for `src/shared/swarm`, `src/backend/services/swarm`, `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (plus exhaustive catalog mock updates in `builtInToolSource.test.ts` and `createAppBootstrapRuntime.test.ts`).
-- [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all 60 touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all 74 TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.
+- [x] Unit & state-machine tests written for `src/shared/swarm`, `src/backend/services/swarm`, `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, `migrations.test.ts`, and `ChatScreen.test.tsx`).
+- [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all 63 touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all 77 TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.
 
 ## 8. Skipped Checks
 
 The following commands are intentionally skipped in this authoring turn per task authorization
-guardrails and must be executed by `@verifier-core` / CI:
+guardrails (independent verifiers are also read-only) and are deferred to authorized CI / local test execution:
 - `pnpm typecheck` / `tsc --noEmit`
-- `pnpm test` / `jest` (including the new unit suites under `src/shared/swarm/__tests__/`, `src/backend/services/swarm/__tests__/`, `src/backend/ai/agent/tools/swarm/__tests__/`, and `src/frontend/features/chat/swarm/__tests__/`)
+- `pnpm test` / `jest` (including the new unit suites under `src/shared/swarm/__tests__/`, `src/backend/services/swarm/__tests__/`, `src/backend/ai/agent/tools/swarm/__tests__/`, and `src/frontend/features/chat/swarm/__tests__/`, plus updated `migrations.test.ts`, `ChatScreen.test.tsx`, `builtInToolSource.test.ts`, and `createAppBootstrapRuntime.test.ts`)
 - `pnpm check:changed`, `pnpm i18n:check`, `pnpm ui:check-boundaries`, `pnpm design:check`
 - Native builds, Metro bundling, and simulator/device verification (light/dark/Reduce Motion visual QA).

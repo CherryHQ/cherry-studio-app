@@ -71,6 +71,7 @@ export function SwarmLaunchCard({
         </Typography.Caption>
         <Input
           accessibilityLabel={goalLabel}
+          multiline
           multilineMode="autoGrow"
           onChangeText={onChangeGoal}
           placeholder={goalPlaceholder}

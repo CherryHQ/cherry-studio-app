@@ -256,4 +256,93 @@ describe('SwarmService', () => {
 
     await service.dispose();
   });
+
+  test('preserves parent originMessageId for worker-spawned helpers, aborts pre-bind stopMember, and retains artifacts after explicit [done]', async () => {
+    const store = new MemorySwarmStore();
+    const service = new SwarmService(store);
+    let abortedPreBind = false;
+
+    const fake = createFakeExecutor(async (input, { bind, signal }) => {
+      if (input.memberName === 'slow-worker') {
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) {
+            abortedPreBind = true;
+            return resolve();
+          }
+          signal.addEventListener(
+            'abort',
+            () => {
+              abortedPreBind = true;
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        return {
+          sessionId: '',
+          answerId: '',
+          state: 'stopped',
+          files: [],
+        };
+      }
+      const childId = `child-${input.memberName}`;
+      await bind(childId, `ans-${input.memberName}`);
+      await service.postBoardMessage({
+        swarmId: input.swarmId,
+        author: input.memberName,
+        text: `@${input.memberName === 'helper' ? 'lead' : 'coordinator'} [done] Completed slice.`,
+      });
+      return {
+        sessionId: childId,
+        answerId: `ans-${input.memberName}`,
+        state: 'completed',
+        report: 'Done.',
+        files:
+          input.memberName === 'helper'
+            ? [{ fileEntryId: 'helper-file-1', mediaType: 'text/plain', filename: 'helper.txt' }]
+            : [],
+      };
+    });
+    service.configureExecutor(fake.executor);
+
+    const run = await service.createSwarm({
+      parentSessionId: 'parent-4',
+      originMessageId: 'parent-origin-msg',
+      title: 'Helper & Abort Test',
+      goal: 'Verify helper origin and pre-bind stop',
+    });
+
+    await service.spawnWorkers({
+      swarmId: run.id,
+      name: 'lead',
+      brief: 'Coordinate helper',
+      originMessageId: 'parent-origin-msg',
+    });
+
+    // Worker spawns a helper; even if a worker-local originMessageId is supplied, parent origin must win
+    const helperOutcome = await service.spawnWorkers({
+      swarmId: run.id,
+      name: 'helper',
+      ownerName: 'lead',
+      brief: 'Assist lead',
+      originMessageId: 'child-lead-local-msg',
+    });
+    expect(
+      fake.dispatchedInputs.find((item) => item.memberName === 'helper')?.originMessageId,
+    ).toBe('parent-origin-msg');
+    expect(helperOutcome.run.artifacts.some((a) => a.fileEntryId === 'helper-file-1')).toBe(true);
+
+    // Stopping a worker before onSessionBound commits still aborts its AbortController
+    const slowPromise = service.spawnWorkers({
+      swarmId: run.id,
+      name: 'slow-worker',
+      brief: 'Hang before bind',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await service.stopMember(run.id, 'slow-worker', 'Cancelled early');
+    await slowPromise;
+    expect(abortedPreBind).toBe(true);
+
+    await service.dispose();
+  });
 });
