@@ -409,7 +409,7 @@ export function SwarmWorkbenchSheet({
       footer={footer}
       onClose={onClose}
       open={open}
-      sizes={['medium', 'large']}
+      size="large"
       testID="swarm-workbench-sheet"
       title={swarm.title}
     >
