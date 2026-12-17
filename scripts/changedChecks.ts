@@ -219,6 +219,13 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     tests: ['packages/ui/src/components/composer/__tests__/composer.test.tsx'],
   },
   {
+    description: 'Concentric press-surface geometry',
+    matches: (filePath) =>
+      filePath === 'packages/design-tokens/src/styles/native.css' ||
+      filePath === 'packages/design-tokens/src/styles/shadcn.css',
+    tests: ['packages/ui/src/utils/__tests__/press-surface.test.ts'],
+  },
+  {
     description: 'Initial typography variables',
     matches: (filePath) => filePath === 'src/frontend/styles/global.css',
     tests: ['src/frontend/styles/__tests__/typographyVariables.test.ts'],

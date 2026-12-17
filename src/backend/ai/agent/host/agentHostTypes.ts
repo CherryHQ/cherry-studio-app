@@ -34,7 +34,13 @@ export type MobileAgentHostNaming = Pick<
  */
 export type MobileAgentHostPorts = {
   subagentsEnabled?(): boolean;
-  resolveSubagentModel?(name: string): Promise<import('@/shared/data/types/model').UniqueModelId>;
+  resolveSubagentModel?(
+    name: string,
+    options?: {
+      allowedModelIds?: readonly import('@/shared/data/types/model').UniqueModelId[] | null;
+    },
+  ): Promise<import('@/shared/data/types/model').UniqueModelId>;
+  workspaceContainsFile?(folderId: string, fileEntryId: string): Promise<boolean>;
   scriptSandbox?(): RuntimeScriptSandbox | undefined;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(

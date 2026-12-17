@@ -1,6 +1,10 @@
 import * as z from 'zod';
 
-import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema';
+import {
+  assertPortableToolSchema,
+  toRuntimeInputSchema,
+  toolValidationError,
+} from '../runtimeToolSchema';
 
 describe('toRuntimeInputSchema', () => {
   test('drops what only repeats a type and keeps real constraints', () => {
@@ -26,6 +30,56 @@ describe('toRuntimeInputSchema', () => {
       required: ['at', 'id', 'code', 'limit', 'page', 'pattern'],
       additionalProperties: false,
     });
+  });
+
+  test('rejects tuple schemas whose JSON Schema uses prefixItems or non-object items', () => {
+    const tupleSchema = z.strictObject({
+      range: z.tuple([z.int().nonnegative(), z.int().nonnegative()]),
+    });
+
+    expect(() => toRuntimeInputSchema(tupleSchema, 'input')).toThrow(
+      /prefixItems|items must be a JSON Schema object/,
+    );
+  });
+
+  test('allows object properties and default payloads containing items or prefixItems', () => {
+    const schema = z.strictObject({
+      items: z.array(z.string()),
+      prefixItems: z.string(),
+      options: z
+        .strictObject({
+          items: z.array(z.string()),
+        })
+        .default({ items: [] }),
+    });
+
+    expect(toRuntimeInputSchema(schema, 'input')).toEqual({
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'string' } },
+        prefixItems: { type: 'string' },
+        options: {
+          type: 'object',
+          properties: {
+            items: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['items'],
+          additionalProperties: false,
+          default: { items: [] },
+        },
+      },
+      required: ['items', 'prefixItems'],
+      additionalProperties: false,
+    });
+  });
+
+  test('assertPortableToolSchema rejects $schema markers and non-object items', () => {
+    expect(() =>
+      assertPortableToolSchema({ $schema: 'https://json-schema.org/draft/2020-12/schema' }),
+    ).toThrow(/\$schema/);
+    expect(() => assertPortableToolSchema({ type: 'array', items: [{ type: 'string' }] })).toThrow(
+      /items must be a JSON Schema object/,
+    );
   });
 });
 

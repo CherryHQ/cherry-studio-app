@@ -525,14 +525,16 @@ const AgentSortableListItem = withResourcePolicy(
           menuItems={menuItems}
           movable={canMove}
           renderOverlay={() => (
-            <AgentListRow
-              agent={item}
-              isEditing={false}
-              isSelected={false}
-              onEdit={onEdit}
-              onOpenChat={onOpenChat}
-              onToggle={onToggle}
-            />
+            <IdentityList.Slice first={isFirst} last={item.id === lastId} overlay>
+              <AgentListRow
+                agent={item}
+                isEditing={false}
+                isSelected={false}
+                onEdit={onEdit}
+                onOpenChat={onOpenChat}
+                onToggle={onToggle}
+              />
+            </IdentityList.Slice>
           )}
         >
           <AgentSortableSlice

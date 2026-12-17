@@ -343,3 +343,59 @@ test('check passes the untouched comparison snapshot to the package checker and 
     `file:///managed/${SOURCE}`,
   ]);
 });
+
+test('emits object items for docx charRange so providers like Moonshot accept edit_document and read_office_content', async () => {
+  const { tools, execute } = setup();
+  const editDoc = tools.find((tool) => tool.providerName === 'edit_document')!;
+  const readDoc = tools.find((tool) => tool.providerName === 'read_office_content')!;
+
+  const editCharRange = (
+    editDoc.inputSchema as {
+      properties: {
+        edits: {
+          items: { properties: { anchor: { properties: { charRange: Record<string, unknown> } } } };
+        };
+      };
+    }
+  ).properties.edits.items.properties.anchor.properties.charRange;
+  expect(editCharRange).toMatchObject({
+    type: 'array',
+    items: { type: 'integer', minimum: 0 },
+    minItems: 2,
+    maxItems: 2,
+  });
+  expect(editCharRange).not.toHaveProperty('prefixItems');
+
+  const readBranches = (
+    readDoc.inputSchema as {
+      properties: { anchor: { oneOf?: { properties?: Record<string, unknown> }[] } };
+    }
+  ).properties.anchor.oneOf;
+  const readDocxAnchor = readBranches?.find(
+    (branch) => branch.properties && 'charRange' in branch.properties,
+  );
+  expect(readDocxAnchor?.properties?.charRange).toMatchObject({
+    type: 'array',
+    items: { type: 'integer', minimum: 0 },
+    minItems: 2,
+    maxItems: 2,
+  });
+
+  for (const badRange of [[0], [0, 1, 2], [-1, 5]]) {
+    await expect(
+      execute({
+        edits: [
+          {
+            anchor: { format: 'docx', paragraph: 0, charRange: badRange },
+            expect_text: 'hello',
+            find: 'hello',
+            replace: 'world',
+          },
+        ],
+      }),
+    ).resolves.toMatchObject({
+      value: { status: 'error' },
+      failure: { error: { code: 'office_failed' } },
+    });
+  }
+});

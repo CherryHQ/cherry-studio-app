@@ -19,7 +19,7 @@ import { AgentEmojiAvatarSchema, DEEPSEEK_AGENT_AVATAR } from '@/shared/data/typ
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
 const AGENT_AVATAR_SIZE = 40;
-const MIRROR_VECTOR_SCALE = 0.82;
+const MIRROR_VECTOR_SCALE = 1.12;
 const DEFAULT_EMPTY_AVATAR_OUTFIT: CherryIpOutfitId = 'mochi';
 const DEFAULT_EMPTY_AVATAR_COLOR: CherryIpColorId = 'cherry';
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
@@ -100,9 +100,10 @@ function AgentMirrorAvatar({
 
   const effectiveCherryState = cherryState !== 'idle' ? cherryState : (tapState ?? 'idle');
   const isMirrorActive =
-    effectiveCherryState === 'thinking' ||
-    effectiveCherryState === 'searching' ||
-    effectiveCherryState === 'running';
+    animated &&
+    (effectiveCherryState === 'thinking' ||
+      effectiveCherryState === 'searching' ||
+      effectiveCherryState === 'running');
   const mirrorUnit = Math.min(avatarMetrics.mirror.width, avatarMetrics.mirror.height);
 
   return (

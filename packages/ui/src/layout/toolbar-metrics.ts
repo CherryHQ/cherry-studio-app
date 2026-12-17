@@ -13,8 +13,11 @@ export const toolbarMetrics = {
   accessoryGap: 8,
   selectionHeight: 48,
   selectionGap: 8,
-  hangingTitlePaddingTop: avatarMetrics.mirror.height - IOS_NATIVE_BAR_HEIGHT,
-  hangingCenterTopOffset: avatarMetrics.mirror.height - TOOLBAR_ROW_HEIGHT,
+  hangingTitlePaddingTop: Math.max(0, avatarMetrics.mirror.height - IOS_NATIVE_BAR_HEIGHT),
+  hangingCenterTopOffset: Math.max(
+    0,
+    Math.round((TOOLBAR_ROW_HEIGHT - avatarMetrics.mirror.height) / 2),
+  ),
 } as const;
 
 export function getSelectionListInset(bottomInset: number, dockClearance: number) {

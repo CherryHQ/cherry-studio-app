@@ -1129,5 +1129,764 @@ module.exports = {
         };
       },
     },
+    'no-square-press-background': {
+      meta: {
+        schema: [],
+        messages: {
+          square:
+            '[cherry-ui] Pressed background "{{token}}" must not use square corners -> Apply a non-zero concentric rounded-* class covering all four corners (or pressSurface from packages/ui/src/utils/press-surface.ts) -> See DESIGN.md#shape-and-spacing.',
+        },
+      },
+      create(context) {
+        const { sourceCode } = context;
+        const bgExpr = /^((?:(?:ios|android|web|native|dark|light|active):)*)bg-/;
+        const radiusExpr =
+          /^((?:(?:ios|android|web|native|dark|light|active):)*)rounded(?:-(t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-([a-z0-9[\].%-]+))?$/;
+        const zeroRadiusValue = /^(?:none|\[0(?:\.0+)?(?:[a-z%]+)?\])$/;
+        const pressSurfaceRadiusProps = new Set(['itemRadiusClassName', 'outerRadiusClassName']);
+        const envCells = [
+          { key: 'ios:light', platform: 'ios', theme: 'light' },
+          { key: 'ios:dark', platform: 'ios', theme: 'dark' },
+          { key: 'android:light', platform: 'android', theme: 'light' },
+          { key: 'android:dark', platform: 'android', theme: 'dark' },
+        ];
+        const activePseudoElements = new Set([
+          'Pressable',
+          'TouchableOpacity',
+          'TouchableHighlight',
+          'TouchableWithoutFeedback',
+          'TouchableNativeFeedback',
+          'Text',
+          'TextInput',
+        ]);
+        const cornerGroups = {
+          t: ['tl', 'tr'],
+          b: ['bl', 'br'],
+          l: ['tl', 'bl'],
+          r: ['tr', 'br'],
+          s: ['tl', 'bl'],
+          e: ['tr', 'br'],
+          tl: ['tl'],
+          tr: ['tr'],
+          bl: ['bl'],
+          br: ['br'],
+          ss: ['tl'],
+          se: ['tr'],
+          es: ['bl'],
+          ee: ['br'],
+        };
+
+        function elementSupportsActivePseudo(jsxAttrNode) {
+          const opening = jsxAttrNode.parent;
+          if (opening?.type !== 'JSXOpeningElement') return false;
+          const nameNode = opening.name;
+          const name =
+            nameNode?.type === 'JSXIdentifier'
+              ? nameNode.name
+              : nameNode?.type === 'JSXMemberExpression' &&
+                  nameNode.property?.type === 'JSXIdentifier'
+                ? nameNode.property.name
+                : undefined;
+          if (!name) return false;
+          return activePseudoElements.has(name) || name.endsWith('Pressable');
+        }
+
+        function parseModifiers(prefixStr) {
+          const parts = prefixStr ? prefixStr.split(':').filter(Boolean) : [];
+          let theme = 'any';
+          let platform = 'any';
+          let hasActive = false;
+          for (const part of parts) {
+            if (part === 'dark' || part === 'light') {
+              if (theme !== 'any' && theme !== part) return null;
+              theme = part;
+            } else if (part === 'ios' || part === 'android' || part === 'web') {
+              if (platform !== 'any' && platform !== part) return null;
+              platform = part;
+            } else if (part === 'active') {
+              hasActive = true;
+            }
+          }
+          if (platform === 'web') return null;
+          const complexity =
+            (theme !== 'any' ? 1 : 0) + (platform !== 'any' ? 1 : 0) + (hasActive ? 1 : 0);
+          const modifierKey = [...new Set(parts)].sort().join(':');
+          return { theme, platform, hasActive, complexity, modifierKey };
+        }
+
+        function evalCond(node, pressedVal) {
+          node = unwrap(node);
+          if (!node) return 'unknown';
+          if (node.type === 'Literal' && typeof node.value === 'boolean') {
+            return node.value ? 'true' : 'false';
+          }
+          if (node.type === 'Identifier') {
+            return node.name === 'pressed' ? (pressedVal ? 'true' : 'false') : 'unknown';
+          }
+          if (node.type === 'MemberExpression') {
+            return memberName(node) === 'pressed' ? (pressedVal ? 'true' : 'false') : 'unknown';
+          }
+          if (node.type === 'UnaryExpression' && node.operator === '!') {
+            const inner = evalCond(node.argument, pressedVal);
+            return inner === 'true' ? 'false' : inner === 'false' ? 'true' : 'unknown';
+          }
+          if (node.type === 'LogicalExpression') {
+            const left = evalCond(node.left, pressedVal);
+            const right = evalCond(node.right, pressedVal);
+            if (node.operator === '&&') {
+              if (left === 'false' || right === 'false') return 'false';
+              if (left === 'true' && right === 'true') return 'true';
+              return 'unknown';
+            }
+            if (node.operator === '||') {
+              if (left === 'true' || right === 'true') return 'true';
+              if (left === 'false' && right === 'false') return 'false';
+              return 'unknown';
+            }
+          }
+          if (node.type === 'BinaryExpression') {
+            const left = evalCond(node.left, pressedVal);
+            const right = evalCond(node.right, pressedVal);
+            if (left !== 'unknown' && right !== 'unknown') {
+              const equal = left === right;
+              if (node.operator === '===' || node.operator === '==') {
+                return equal ? 'true' : 'false';
+              }
+              if (node.operator === '!==' || node.operator === '!=') {
+                return equal ? 'false' : 'true';
+              }
+            }
+          }
+          return 'unknown';
+        }
+
+        function pressFlip(node) {
+          node = unwrap(node);
+          if (!node) return { activates: false, deactivates: false };
+          if (node.type === 'Identifier') {
+            return { activates: node.name === 'pressed', deactivates: false };
+          }
+          if (node.type === 'MemberExpression') {
+            return { activates: memberName(node) === 'pressed', deactivates: false };
+          }
+          if (node.type === 'UnaryExpression' && node.operator === '!') {
+            const inner = pressFlip(node.argument);
+            return { activates: inner.deactivates, deactivates: inner.activates };
+          }
+          if (node.type === 'LogicalExpression') {
+            const left = pressFlip(node.left);
+            const right = pressFlip(node.right);
+            if (node.operator === '&&') {
+              return {
+                activates:
+                  (left.activates && evalCond(node.right, true) !== 'false') ||
+                  (right.activates && evalCond(node.left, true) !== 'false'),
+                deactivates:
+                  (left.deactivates && evalCond(node.right, false) !== 'false') ||
+                  (right.deactivates && evalCond(node.left, false) !== 'false'),
+              };
+            }
+            if (node.operator === '||') {
+              return {
+                activates:
+                  (left.activates && evalCond(node.right, false) !== 'true') ||
+                  (right.activates && evalCond(node.left, false) !== 'true'),
+                deactivates:
+                  (left.deactivates && evalCond(node.right, true) !== 'true') ||
+                  (right.deactivates && evalCond(node.left, true) !== 'true'),
+              };
+            }
+          }
+          if (node.type === 'BinaryExpression') {
+            const literalBool = (expr) => {
+              const inner = unwrap(expr);
+              return inner?.type === 'Literal' && typeof inner.value === 'boolean'
+                ? inner.value
+                : undefined;
+            };
+            const leftBool = literalBool(node.left);
+            const rightBool = literalBool(node.right);
+            const leftFlip = pressFlip(node.left);
+            const rightFlip = pressFlip(node.right);
+            const eq = node.operator === '===' || node.operator === '==';
+            const neq = node.operator === '!==' || node.operator === '!=';
+            if (eq || neq) {
+              if (leftBool !== undefined) {
+                const invert = eq ? leftBool === false : leftBool === true;
+                return invert
+                  ? { activates: rightFlip.deactivates, deactivates: rightFlip.activates }
+                  : rightFlip;
+              }
+              if (rightBool !== undefined) {
+                const invert = eq ? rightBool === false : rightBool === true;
+                return invert
+                  ? { activates: leftFlip.deactivates, deactivates: leftFlip.activates }
+                  : leftFlip;
+              }
+            }
+            return {
+              activates: leftFlip.activates || rightFlip.activates,
+              deactivates: leftFlip.deactivates || rightFlip.deactivates,
+            };
+          }
+          return { activates: false, deactivates: false };
+        }
+
+        function isMountedUnderPressedCondition(jsxAttrNode) {
+          let current = jsxAttrNode.parent?.parent;
+          while (current?.parent) {
+            const parent = current.parent;
+            if (parent.type === 'JSXFragment') {
+              current = parent;
+              continue;
+            }
+            if (parent.type === 'ConditionalExpression') {
+              const flip = pressFlip(parent.test);
+              if (parent.consequent === current && flip.activates) return true;
+              if (parent.alternate === current && flip.deactivates) return true;
+              current = parent;
+              continue;
+            }
+            if (parent.type === 'LogicalExpression' && parent.operator === '&&') {
+              if (parent.right === current && pressFlip(parent.left).activates) return true;
+              current = parent;
+              continue;
+            }
+            break;
+          }
+          return false;
+        }
+
+        function mergeTailwindRadiusTokens(radiusTokens) {
+          const out = [];
+          for (const token of radiusTokens) {
+            const match = radiusExpr.exec(token);
+            if (!match) continue;
+            const mods = parseModifiers(match[1]);
+            if (!mods) continue;
+            const side = match[2];
+            if (!side) {
+              for (let i = out.length - 1; i >= 0; i -= 1) {
+                if (out[i].modifierKey === mods.modifierKey) out.splice(i, 1);
+              }
+            } else {
+              const covered = new Set(cornerGroups[side]);
+              for (let i = out.length - 1; i >= 0; i -= 1) {
+                if (out[i].modifierKey !== mods.modifierKey || !out[i].side) continue;
+                const prevCorners = cornerGroups[out[i].side];
+                if (prevCorners.every((corner) => covered.has(corner))) {
+                  out.splice(i, 1);
+                }
+              }
+            }
+            out.push({ token, modifierKey: mods.modifierKey, side });
+          }
+          return out.map((entry) => entry.token);
+        }
+
+        function hasFullCornersForEnv(radiusTokens, env, allowActiveRadius) {
+          let overall;
+          const corners = { tl: undefined, tr: undefined, bl: undefined, br: undefined };
+          const tiers = [[], [], [], []];
+          for (const token of radiusTokens) {
+            const match = radiusExpr.exec(token);
+            if (!match) continue;
+            const mods = parseModifiers(match[1]);
+            if (!mods) continue;
+            if (mods.theme !== 'any' && mods.theme !== env.theme) continue;
+            if (mods.platform !== 'any' && mods.platform !== env.platform) continue;
+            if (mods.hasActive && !allowActiveRadius) continue;
+            tiers[mods.complexity].push(match);
+          }
+          for (const bucket of tiers) {
+            for (const match of bucket) {
+              const side = match[2];
+              const value = match[3];
+              const isRounded = !(value !== undefined && zeroRadiusValue.test(value));
+              if (!side) {
+                overall = isRounded;
+              } else {
+                for (const corner of cornerGroups[side]) {
+                  corners[corner] = isRounded;
+                }
+              }
+            }
+          }
+          return (
+            (corners.tl ?? overall) === true &&
+            (corners.tr ?? overall) === true &&
+            (corners.bl ?? overall) === true &&
+            (corners.br ?? overall) === true
+          );
+        }
+
+        function splitTokens(text) {
+          return typeof text === 'string' ? text.split(/\s+/).filter(Boolean) : [];
+        }
+
+        function extractRadiusTokens(tokens) {
+          return tokens.filter((token) => radiusExpr.test(token));
+        }
+
+        function findPressedByEnv(tokens, insidePressed) {
+          let pressedBg;
+          for (const token of tokens) {
+            const match = bgExpr.exec(token);
+            if (!match) continue;
+            const mods = parseModifiers(match[1]);
+            if (!mods) continue;
+            if (!insidePressed && !mods.hasActive) continue;
+            for (const cell of envCells) {
+              if (mods.theme !== 'any' && mods.theme !== cell.theme) continue;
+              if (mods.platform !== 'any' && mods.platform !== cell.platform) continue;
+              if (!pressedBg) pressedBg = {};
+              if (!pressedBg[cell.key]) pressedBg[cell.key] = token;
+            }
+          }
+          return pressedBg;
+        }
+
+        function mergePressedBg(left, right) {
+          if (!left) return right;
+          if (!right) return left;
+          return { ...right, ...left };
+        }
+
+        function collectConjuncts(node, negated = false) {
+          node = unwrap(node);
+          if (!node) return [];
+          if (evalCond(node, true) !== 'unknown') return [];
+          if (node.type === 'UnaryExpression' && node.operator === '!') {
+            return collectConjuncts(node.argument, !negated);
+          }
+          if (node.type === 'LogicalExpression') {
+            const leftVal = evalCond(node.left, true);
+            const rightVal = evalCond(node.right, true);
+            if (!negated && node.operator === '&&') {
+              return [
+                ...collectConjuncts(node.left, false),
+                ...collectConjuncts(node.right, false),
+              ];
+            }
+            if (negated && node.operator === '||') {
+              return [...collectConjuncts(node.left, true), ...collectConjuncts(node.right, true)];
+            }
+            if (!negated && node.operator === '||') {
+              if (leftVal === 'false') return collectConjuncts(node.right, false);
+              if (rightVal === 'false') return collectConjuncts(node.left, false);
+            }
+            if (negated && node.operator === '&&') {
+              if (leftVal === 'true') return collectConjuncts(node.right, true);
+              if (rightVal === 'true') return collectConjuncts(node.left, true);
+            }
+          }
+          return [{ key: sourceCode.getText(node), expected: !negated }];
+        }
+
+        function atomsToAssumption(atoms) {
+          if (atoms.length === 0) return undefined;
+          const out = {};
+          for (const { key, expected } of atoms) {
+            if (key in out && out[key] !== expected) return null;
+            out[key] = expected;
+          }
+          return out;
+        }
+
+        function conditionAssumptionSets(node) {
+          const trueAtoms = collectConjuncts(node, false);
+          const falseAtoms = collectConjuncts(node, true);
+          let trueSets;
+          if (falseAtoms.length > 1 && trueAtoms.length <= 1) {
+            trueSets = falseAtoms.map(({ key, expected }) => ({ [key]: !expected }));
+          } else {
+            const merged = atomsToAssumption(trueAtoms);
+            trueSets = merged === null ? [] : [merged];
+          }
+          let falseSets;
+          if (trueAtoms.length > 1 && falseAtoms.length <= 1) {
+            falseSets = trueAtoms.map(({ key, expected }) => ({ [key]: !expected }));
+          } else {
+            const merged = atomsToAssumption(falseAtoms);
+            falseSets = merged === null ? [] : [merged];
+          }
+          return { trueSets, falseSets };
+        }
+
+        function mergeAssumptions(left, right) {
+          if (!left) return right;
+          if (!right) return left;
+          const merged = { ...left };
+          for (const [key, value] of Object.entries(right)) {
+            if (key in merged && merged[key] !== value) return null;
+            merged[key] = value;
+          }
+          return merged;
+        }
+
+        function withAssumptionSets(branches, assumptionSets) {
+          const out = [];
+          for (const assumption of assumptionSets) {
+            if (!assumption) {
+              out.push(...branches);
+              continue;
+            }
+            for (const branch of branches) {
+              const merged = mergeAssumptions(branch.assumptions, assumption);
+              if (merged !== null) out.push({ ...branch, assumptions: merged });
+            }
+          }
+          return out;
+        }
+
+        function isInert(branches) {
+          return branches.every((branch) => branch.radiusTokens.length === 0 && !branch.pressedBg);
+        }
+
+        function isPressSurfaceSpec(node, seen = new Set()) {
+          node = unwrap(node);
+          if (!node) return false;
+          if (node.type === 'MemberExpression') {
+            const obj = unwrap(node.object);
+            if (obj?.type !== 'Identifier') return false;
+            const imported = importedBinding(sourceCode, obj);
+            return Boolean(
+              imported &&
+              imported.name === 'pressSurface' &&
+              /(?:^|\/)press-surface(?:\.[cm]?[jt]s)?$/.test(imported.source),
+            );
+          }
+          if (node.type === 'ConditionalExpression') {
+            return (
+              isPressSurfaceSpec(node.consequent, seen) && isPressSurfaceSpec(node.alternate, seen)
+            );
+          }
+          if (node.type === 'Identifier') {
+            const resolved = localValue(sourceCode, node);
+            if (resolved && resolved !== node && !seen.has(resolved)) {
+              const nextSeen = new Set(seen);
+              nextSeen.add(resolved);
+              return isPressSurfaceSpec(resolved, nextSeen);
+            }
+          }
+          return false;
+        }
+
+        function dedupeBranches(branches) {
+          const seen = new Set();
+          const out = [];
+          for (const branch of branches) {
+            const assumptionKey = branch.assumptions
+              ? Object.entries(branch.assumptions)
+                  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                  .map(([k, v]) => `${k}=${v ? 1 : 0}`)
+                  .join('&')
+              : '';
+            const bgKey = branch.pressedBg
+              ? envCells.map((cell) => (branch.pressedBg[cell.key] ? '1' : '0')).join('')
+              : '0000';
+            const key = `${bgKey}|${branch.radiusTokens.join(' ')}|${assumptionKey}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(branch);
+            if (out.length >= 64) break;
+          }
+          return out;
+        }
+
+        function combineBranches(listOfBranchSets) {
+          let results = [{ radiusTokens: [], pressedBg: undefined, assumptions: undefined }];
+          for (const branchSet of listOfBranchSets) {
+            const next = [];
+            for (const base of results) {
+              for (const branch of branchSet) {
+                const assumptions = mergeAssumptions(base.assumptions, branch.assumptions);
+                if (assumptions === null) continue;
+                next.push({
+                  radiusTokens: [...base.radiusTokens, ...branch.radiusTokens],
+                  pressedBg: mergePressedBg(base.pressedBg, branch.pressedBg),
+                  assumptions,
+                });
+              }
+            }
+            results = dedupeBranches(next);
+          }
+          return results;
+        }
+
+        const emptyBranch = [{ radiusTokens: [], pressedBg: undefined, assumptions: undefined }];
+
+        function resolveSpreadArg(argNode, prop, current, seen, insidePressed) {
+          argNode = unwrap(argNode);
+          if (!argNode) return current;
+          if (argNode.type === 'ObjectExpression') {
+            return resolveObjectProperty(argNode, prop, seen, insidePressed, current);
+          }
+          if (argNode.type === 'LogicalExpression' && argNode.operator === '&&') {
+            const condVal = evalCond(argNode.left, true);
+            if (condVal === 'false') return current;
+            const overrideBranches = resolveSpreadArg(
+              argNode.right,
+              prop,
+              current,
+              seen,
+              insidePressed,
+            );
+            if (condVal === 'true') return overrideBranches;
+            const { trueSets, falseSets } = conditionAssumptionSets(argNode.left);
+            return dedupeBranches([
+              ...withAssumptionSets(current, falseSets),
+              ...withAssumptionSets(overrideBranches, trueSets),
+            ]);
+          }
+          if (argNode.type === 'ConditionalExpression') {
+            const condVal = evalCond(argNode.test, true);
+            if (condVal === 'true') {
+              return resolveSpreadArg(argNode.consequent, prop, current, seen, insidePressed);
+            }
+            if (condVal === 'false') {
+              return resolveSpreadArg(argNode.alternate, prop, current, seen, insidePressed);
+            }
+            const consBranches = resolveSpreadArg(
+              argNode.consequent,
+              prop,
+              current,
+              seen,
+              insidePressed,
+            );
+            const altBranches = resolveSpreadArg(
+              argNode.alternate,
+              prop,
+              current,
+              seen,
+              insidePressed,
+            );
+            const { trueSets, falseSets } = conditionAssumptionSets(argNode.test);
+            return dedupeBranches([
+              ...withAssumptionSets(consBranches, trueSets),
+              ...withAssumptionSets(altBranches, falseSets),
+            ]);
+          }
+          if (argNode.type === 'Identifier') {
+            const resolved = localValue(sourceCode, argNode);
+            if (resolved && resolved !== argNode && !seen.has(resolved)) {
+              const nextSeen = new Set(seen);
+              nextSeen.add(resolved);
+              return resolveSpreadArg(resolved, prop, current, nextSeen, insidePressed);
+            }
+          }
+          return dedupeBranches([...current, ...emptyBranch]);
+        }
+
+        function resolveObjectProperty(
+          objectNode,
+          prop,
+          seen,
+          insidePressed,
+          initial = emptyBranch,
+        ) {
+          let current = initial;
+          for (const entry of objectNode.properties) {
+            if (entry.type === 'Property') {
+              if (propertyName(entry) === prop) {
+                current = evaluate(entry.value, seen, insidePressed);
+              }
+              continue;
+            }
+            if (entry.type === 'SpreadElement') {
+              current = resolveSpreadArg(entry.argument, prop, current, seen, insidePressed);
+            }
+          }
+          return current;
+        }
+
+        function evaluate(node, seen = new Set(), insidePressed = false, objectValues = false) {
+          node = unwrap(node);
+          if (!node) return emptyBranch;
+
+          if (node.type === 'Literal') {
+            const tokens = splitTokens(node.value);
+            return [
+              {
+                radiusTokens: extractRadiusTokens(tokens),
+                pressedBg: findPressedByEnv(tokens, insidePressed),
+                assumptions: undefined,
+              },
+            ];
+          }
+
+          if (node.type === 'TemplateLiteral') {
+            const parts = [];
+            for (let i = 0; i < node.quasis.length; i += 1) {
+              const tokens = splitTokens(node.quasis[i].value.cooked ?? '');
+              parts.push([
+                {
+                  radiusTokens: extractRadiusTokens(tokens),
+                  pressedBg: findPressedByEnv(tokens, insidePressed),
+                  assumptions: undefined,
+                },
+              ]);
+              if (i < node.expressions.length) {
+                parts.push(evaluate(node.expressions[i], seen, insidePressed));
+              }
+            }
+            return combineBranches(parts);
+          }
+
+          if (node.type === 'ConditionalExpression') {
+            const whenPressed = evalCond(node.test, true);
+            const flip = pressFlip(node.test);
+            const consequentPressed = insidePressed || flip.activates;
+            const alternatePressed = insidePressed || flip.deactivates;
+            if (whenPressed === 'true') {
+              return evaluate(node.consequent, seen, consequentPressed);
+            }
+            if (whenPressed === 'false') {
+              return evaluate(node.alternate, seen, alternatePressed);
+            }
+            const consequent = evaluate(node.consequent, seen, consequentPressed);
+            const alternate = evaluate(node.alternate, seen, alternatePressed);
+            if (isInert(consequent) && isInert(alternate)) return emptyBranch;
+            const { trueSets, falseSets } = conditionAssumptionSets(node.test);
+            return dedupeBranches([
+              ...withAssumptionSets(consequent, trueSets),
+              ...withAssumptionSets(alternate, falseSets),
+            ]);
+          }
+
+          if (node.type === 'LogicalExpression') {
+            if (node.operator === '&&') {
+              const whenPressed = evalCond(node.left, true);
+              if (whenPressed === 'false') return emptyBranch;
+              const rightPressed = insidePressed || pressFlip(node.left).activates;
+              if (whenPressed === 'true') return evaluate(node.right, seen, rightPressed);
+              const right = evaluate(node.right, seen, rightPressed);
+              if (isInert(right)) return emptyBranch;
+              const { trueSets, falseSets } = conditionAssumptionSets(node.left);
+              return dedupeBranches([
+                ...withAssumptionSets(emptyBranch, falseSets),
+                ...withAssumptionSets(right, trueSets),
+              ]);
+            }
+            return dedupeBranches([
+              ...evaluate(node.left, seen, insidePressed),
+              ...evaluate(node.right, seen, insidePressed),
+            ]);
+          }
+
+          if (node.type === 'ArrayExpression') {
+            return combineBranches(node.elements.map((el) => evaluate(el, seen, insidePressed)));
+          }
+
+          if (node.type === 'CallExpression' && node.callee.name === 'cn') {
+            return dedupeBranches(
+              combineBranches(node.arguments.map((arg) => evaluate(arg, seen, insidePressed))).map(
+                (branch) => ({
+                  ...branch,
+                  radiusTokens: mergeTailwindRadiusTokens(branch.radiusTokens),
+                }),
+              ),
+            );
+          }
+
+          if (node.type === 'ObjectExpression') {
+            if (objectValues) {
+              const branches = [];
+              for (const prop of node.properties) {
+                if (prop.type === 'Property') {
+                  branches.push(...evaluate(prop.value, seen, insidePressed));
+                }
+              }
+              return branches.length > 0 ? dedupeBranches(branches) : emptyBranch;
+            }
+            const parts = [];
+            for (const prop of node.properties) {
+              if (prop.type !== 'Property') continue;
+              const whenPressed = evalCond(prop.value, true);
+              if (whenPressed === 'false') continue;
+              const propPressed = insidePressed || pressFlip(prop.value).activates;
+              let keyBranches;
+              if (prop.computed || prop.key?.type === 'Literal') {
+                keyBranches = evaluate(prop.key, seen, propPressed);
+              } else if (prop.key?.type === 'Identifier') {
+                const tokens = [prop.key.name];
+                keyBranches = [
+                  {
+                    radiusTokens: extractRadiusTokens(tokens),
+                    pressedBg: findPressedByEnv(tokens, propPressed),
+                    assumptions: undefined,
+                  },
+                ];
+              } else {
+                continue;
+              }
+              if (isInert(keyBranches)) continue;
+              if (whenPressed === 'true') {
+                parts.push(keyBranches);
+              } else {
+                const { trueSets, falseSets } = conditionAssumptionSets(prop.value);
+                parts.push(
+                  dedupeBranches([
+                    ...withAssumptionSets(emptyBranch, falseSets),
+                    ...withAssumptionSets(keyBranches, trueSets),
+                  ]),
+                );
+              }
+            }
+            return combineBranches(parts);
+          }
+
+          if (node.type === 'Identifier') {
+            const resolved = localValue(sourceCode, node);
+            if (resolved && resolved !== node && !seen.has(resolved)) {
+              const nextSeen = new Set(seen);
+              nextSeen.add(resolved);
+              return evaluate(resolved, nextSeen, insidePressed, objectValues);
+            }
+            return emptyBranch;
+          }
+
+          if (node.type === 'MemberExpression') {
+            const prop = memberName(node);
+            const target = localValue(sourceCode, node.object);
+            if (target?.type === 'ObjectExpression' && !seen.has(target)) {
+              const nextSeen = new Set(seen);
+              nextSeen.add(target);
+              if (prop !== undefined) {
+                return resolveObjectProperty(target, prop, nextSeen, insidePressed);
+              }
+              return evaluate(target, nextSeen, insidePressed, true);
+            }
+            if (pressSurfaceRadiusProps.has(prop) && isPressSurfaceSpec(node.object, seen)) {
+              return [
+                { radiusTokens: ['rounded-lg'], pressedBg: undefined, assumptions: undefined },
+              ];
+            }
+            return emptyBranch;
+          }
+
+          return emptyBranch;
+        }
+
+        return {
+          'JSXAttribute[name.name="className"]'(node) {
+            const expr =
+              node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
+            const allowActiveRadius = elementSupportsActivePseudo(node);
+            const mountedUnderPressed = isMountedUnderPressedCondition(node);
+            for (const branch of evaluate(expr, new Set(), mountedUnderPressed)) {
+              if (!branch.pressedBg) continue;
+              for (const cell of envCells) {
+                const token = branch.pressedBg[cell.key];
+                if (token && !hasFullCornersForEnv(branch.radiusTokens, cell, allowActiveRadius)) {
+                  context.report({ node, messageId: 'square', data: { token } });
+                  return;
+                }
+              }
+            }
+          },
+        };
+      },
+    },
   },
 };
