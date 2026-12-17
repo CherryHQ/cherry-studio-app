@@ -507,6 +507,39 @@ describe('MCP Runtime adapter', () => {
     expect(serialized).not.toContain('A'.repeat(1024));
     expect(() => JSON.parse(serialized)).not.toThrow();
   });
+
+  it('marks MCP tools deferred by default and passes readOnly through to result storage', async () => {
+    const storeResult = jest.fn(async () => ({
+      value: {
+        content: [{ type: 'text', text: '[MCP binary content omitted in read-only mode]' }],
+      },
+      artifacts: [],
+      images: [],
+    }));
+    const [tool] = createMcpRuntimeTools(
+      [{ approval: 'ask', readOnly: true, workspaceFolderId: 'ws-1', descriptor: descriptor() }],
+      {
+        invoke: async () => ({
+          content: [{ type: 'image', data: 'abc', mimeType: 'image/png' }],
+        }),
+        storeResult,
+      },
+    );
+    expect(tool!.deferred).toBe(true);
+    const result = await tool!.execute({
+      input: { query: 'chart' },
+      signal: new AbortController().signal,
+      toolCallId: 'call-ro',
+      turnId: 'turn-ro',
+    });
+    expect(storeResult).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal), 'ws-1', {
+      readOnly: true,
+    });
+    expect(result.artifacts).toEqual([]);
+    expect(result.modelContent).toEqual([
+      { type: 'text', text: '[MCP image omitted in read-only mode]' },
+    ]);
+  });
 });
 
 describe('MCP active request timeout', () => {

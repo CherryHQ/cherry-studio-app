@@ -17,7 +17,9 @@ export type AccountErrorCode =
   | 'failed'
   | 'response'
   /** The enterprise server rejected the account or organization. */
-  | 'rejected';
+  | 'rejected'
+  /** The private deployment does not offer single sign-on. */
+  | 'ssoUnavailable';
 
 export class AccountError extends Error {
   constructor(
@@ -66,6 +68,8 @@ export type PrivateServer = Readonly<{
   /** Normalized address, as the following sign-in uses it. */
   address: string;
   sso: boolean;
+  /** False when the server accepts only single sign-on and this build can open it. */
+  canUsePassword: boolean;
 }>;
 
 /**

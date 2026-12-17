@@ -4,9 +4,11 @@ import {
   DOCUMENT_EXPORT_MAX_SECTIONS,
   DocumentExportError,
   type DocumentExportInput,
+  type ExportAvatar,
   type ExportBlock,
   type ExportDocument,
 } from '@/shared/contracts/documentExport';
+import { CherryIpColorIdSchema, CherryIpOutfitIdSchema } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 const text = z.string().max(500_000);
@@ -34,12 +36,21 @@ const block: z.ZodType<ExportBlock> = z.lazy(() =>
     }),
   ]),
 );
+const avatarSchema: z.ZodType<ExportAvatar> = z.union([
+  z.string().max(64),
+  z.strictObject({ kind: z.literal('image'), assetId: z.string().min(1).max(255) }),
+  z.strictObject({
+    kind: z.literal('cherry-ip'),
+    outfit: CherryIpOutfitIdSchema,
+    color: CherryIpColorIdSchema,
+  }),
+]);
 const documentSchema = z.strictObject({
   title: text.optional(),
   header: z
     .strictObject({
       title: z.string().max(256),
-      avatar: z.string().max(16).optional(),
+      avatar: avatarSchema.optional(),
       date: z.string().max(256).optional(),
     })
     .optional(),
@@ -61,7 +72,7 @@ const documentSchema = z.strictObject({
         id: text,
         heading: text.optional(),
         presentation: z.enum(['bubble', 'message']).optional(),
-        avatar: z.string().max(16).optional(),
+        avatar: avatarSchema.optional(),
         model: z.string().max(256).optional(),
         metadata: z
           .array(z.strictObject({ label: text, value: text }))

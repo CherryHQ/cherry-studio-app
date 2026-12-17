@@ -26,8 +26,39 @@ const TokenResponseSchema = z.object({
   user: PrivateUserSchema,
 });
 
+/**
+ * Servers before PKCE single sign-on omit `browserSso`, and servers before required single sign-on
+ * omit `passwordLogin`; a malformed value reads as omitted.
+ */
+const ClientVersionSchema = z.object({
+  browserSso: z.object({ protocol: z.string() }).nullish().catch(undefined),
+  passwordLogin: z.boolean().optional().catch(undefined),
+});
+
 const SSO_PATH = '/auth/casdoor';
 const SSO_AUTHORIZATION_PATH = '/login/oauth/authorize';
+const SSO_START_PATH = '/auth/sso/start';
+const SSO_EXCHANGE_PATH = '/auth/sso/exchange';
+
+/**
+ * `code` returns an authorization code that the app redeems with its PKCE verifier; `token`
+ * returns the access token itself on the callback, as servers before PKCE do.
+ */
+export type PrivateSsoProtocol = 'code' | 'token';
+
+/** How a deployment accepts sign-in, as its unauthenticated endpoints describe it. */
+export type PrivateSignInMethods = {
+  sso: PrivateSsoProtocol | null;
+  /** False only when the server says members must use single sign-on. */
+  canUsePassword: boolean;
+};
+
+export type PrivateSsoExchange = {
+  code: string;
+  state: string;
+  redirectUri: string;
+  codeVerifier: string;
+};
 
 /**
  * The v2 private deployment's password exchanges and browser single sign-on; credentials never
@@ -57,29 +88,73 @@ export function createPrivateAccountApi(baseUrl: string) {
       user: value.user,
     };
   };
+  /** A deployment with token single sign-on redirects its sign-in page to Casdoor's authorization. */
+  const offersTokenSso = async () => {
+    const response = await probe.request<string>({
+      method: 'GET',
+      path: SSO_PATH,
+      query: { client: 'web' },
+      credentials: 'omit',
+      redirect: 'manual',
+      responseType: 'text',
+      maxResponseBytes: 64 * 1024,
+      truncateResponse: true,
+    });
+    return (
+      response.status >= 300 &&
+      response.status < 400 &&
+      (response.headers.location ?? '').includes(SSO_AUTHORIZATION_PATH)
+    );
+  };
   return {
     signIn: (username: string, password: string) => exchange('/auth/login', { username, password }),
     refresh: (refreshToken: string) => exchange('/auth/refresh', { refreshToken }),
-    /** A deployment with single sign-on redirects its sign-in page to Casdoor's authorization. */
-    supportsSso: async () => {
-      const response = await probe.request<string>({
+    /**
+     * The single sign-on this deployment offers. `/client/version` names PKCE when the server has
+     * it and null when it has none; a server that names neither is probed at `/auth/casdoor`.
+     * Password sign-in stays available unless `/client/version` sets `passwordLogin` to false.
+     */
+    readSignInMethods: async (): Promise<PrivateSignInMethods> => {
+      const response = await probe.request<unknown>({
         method: 'GET',
-        path: SSO_PATH,
-        query: { client: 'web' },
+        path: '/client/version',
         credentials: 'omit',
+        // A redirect, such as a proxy sending unknown paths to a login page, names neither.
         redirect: 'manual',
-        responseType: 'text',
-        maxResponseBytes: 64 * 1024,
-        truncateResponse: true,
+        maxResponseBytes: 1024 * 1024,
       });
-      return (
-        response.status >= 300 &&
-        response.status < 400 &&
-        (response.headers.location ?? '').includes(SSO_AUTHORIZATION_PATH)
-      );
+      const parsed =
+        response.status >= 200 && response.status < 300
+          ? ClientVersionSchema.safeParse(response.data)
+          : undefined;
+      const version = parsed?.success ? parsed.data : undefined;
+      const canUsePassword = version?.passwordLogin !== false;
+      const browserSso = version?.browserSso;
+      if (browserSso?.protocol === 'authorization-code-pkce')
+        return { sso: 'code', canUsePassword };
+      if (browserSso === null) return { sso: null, canUsePassword };
+      return { sso: (await offersTokenSso()) ? 'token' : null, canUsePassword };
     },
     /** The server returns the access token to `redirectUri` in its `token` query parameter. */
-    ssoUrl: (redirectUri: string) =>
+    tokenSsoUrl: (redirectUri: string) =>
       `${baseUrl}${SSO_PATH}?${new URLSearchParams({ client: 'web', redirect_uri: redirectUri })}`,
+    /** The server returns `code` and `state` to `redirectUri`, bound to this S256 challenge. */
+    codeSsoUrl: ({
+      redirectUri,
+      state,
+      codeChallenge,
+    }: {
+      redirectUri: string;
+      state: string;
+      codeChallenge: string;
+    }) =>
+      `${baseUrl}${SSO_START_PATH}?${new URLSearchParams({
+        redirect_uri: redirectUri,
+        state,
+        code_challenge: codeChallenge,
+        code_challenge_method: 'S256',
+      })}`,
+    /** Redeems a single sign-on code once, with the verifier of the challenge it was issued for. */
+    exchangeSsoCode: (input: PrivateSsoExchange) => exchange(SSO_EXCHANGE_PATH, input),
   };
 }

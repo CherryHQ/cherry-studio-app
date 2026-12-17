@@ -1,3 +1,5 @@
+import { CHERRY_IP_COLORS, CHERRY_IP_VIEWBOX } from '@cherrystudio/cherry-avatar';
+
 import {
   DocumentExportError,
   type ExportDocument,
@@ -772,4 +774,226 @@ test('source-prepared images have independent byte admission while prose and ass
       },
     }),
   ).toThrow(DocumentExportError);
+});
+
+test('renders deduplicated image and Cherry IP avatars in HTML and single-card headers with theme-matched palettes', async () => {
+  // Real libwebp-encoded 2x3 lossless WebP.
+  const webpBase64 = 'UklGRhwAAABXRUJQVlA4TA8AAAAvAYAAAAcQ/Y/+ByKi/wEA';
+  const imageDocument = normalizeDocument({
+    kind: 'document',
+    document: {
+      header: {
+        title: 'Photo Agent',
+        avatar: { kind: 'image', assetId: 'assistant-avatar' },
+        date: '2026/12/17',
+      },
+      sections: [
+        {
+          id: 'answer-1',
+          heading: 'Photo Agent',
+          presentation: 'message',
+          avatar: { kind: 'image', assetId: 'assistant-avatar' },
+          blocks: [{ kind: 'markdown', source: 'First reply' }],
+        },
+        {
+          id: 'answer-2',
+          heading: 'Photo Agent',
+          presentation: 'message',
+          avatar: { kind: 'image', assetId: 'assistant-avatar' },
+          blocks: [{ kind: 'markdown', source: 'Second reply' }],
+        },
+      ],
+      assets: { 'assistant-avatar': { kind: 'prepared-image', base64: webpBase64 } },
+    },
+  });
+
+  const htmlExport = await renderHtml(
+    imageDocument,
+    presentation,
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(htmlExport.issues).toEqual([]);
+  const dataUrl = `data:image/webp;base64,${webpBase64}`;
+  expect(htmlExport.html.split(dataUrl)).toHaveLength(2);
+  expect(htmlExport.html).toContain(`.message-avatar-asset-0{background-image:url("${dataUrl}")}`);
+  expect(
+    htmlExport.html.match(
+      /<span class="message-avatar message-avatar-image message-avatar-asset-0" aria-hidden="true"><\/span>/g,
+    ),
+  ).toHaveLength(2);
+
+  const cardExport = await renderHtml(
+    imageDocument,
+    {
+      ...presentation,
+      imageFrame: { background: '#ffffff', label: 'Message', layout: 'single' },
+    },
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(cardExport.issues).toEqual([]);
+  expect(cardExport.html.split(dataUrl)).toHaveLength(2);
+  expect(cardExport.html).toContain(
+    '<div class="share-card-meta"><span class="message-avatar message-avatar-image message-avatar-asset-0" aria-hidden="true"></span><span class="share-card-author">Photo Agent</span><span class="share-card-date">2026/12/17</span></div>',
+  );
+
+  // User-only HTML exports never render document.header, so an unused header avatar must not be resolved.
+  const userOnlyRead = jest.fn();
+  const userOnlyDoc = normalizeDocument({
+    kind: 'document',
+    document: {
+      header: {
+        title: 'Photo Agent',
+        avatar: { kind: 'image', assetId: 'unused-avatar' },
+      },
+      sections: [
+        {
+          id: 'question',
+          heading: 'You',
+          presentation: 'bubble',
+          blocks: [{ kind: 'text', text: 'Only question' }],
+        },
+      ],
+      assets: {
+        'unused-avatar': {
+          kind: 'managed-file',
+          fileEntryId: '00000000-0000-4000-8000-000000000001',
+        },
+      },
+    },
+  });
+  const userOnlyHtml = await renderHtml(
+    userOnlyDoc,
+    presentation,
+    new Map(),
+    userOnlyRead,
+    new AbortController().signal,
+  );
+  expect(userOnlyRead).not.toHaveBeenCalled();
+  expect(userOnlyHtml.issues).toEqual([]);
+
+  const ipDocument = normalizeDocument({
+    kind: 'document',
+    document: {
+      header: {
+        title: 'Ink Whale',
+        avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'ink' },
+      },
+      sections: [
+        {
+          id: 'answer',
+          heading: 'Ink Whale',
+          presentation: 'message',
+          avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'ink' },
+          blocks: [{ kind: 'markdown', source: 'Hello' }],
+        },
+      ],
+    },
+  });
+  const lightIp = await renderHtml(
+    ipDocument,
+    { ...presentation, colorScheme: 'light' },
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(lightIp.html).toContain(`viewBox="${CHERRY_IP_VIEWBOX}"`);
+  expect(lightIp.html).toContain(`fill="${CHERRY_IP_COLORS.ink.body}"`);
+
+  const darkIp = await renderHtml(
+    ipDocument,
+    { ...presentation, colorScheme: 'dark' },
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(darkIp.html).toContain(`fill="${CHERRY_IP_COLORS.ink.darkBody}"`);
+
+  const missingAssetDoc = normalizeDocument({
+    kind: 'document',
+    document: {
+      sections: [
+        {
+          id: 'answer',
+          heading: 'Missing',
+          presentation: 'message',
+          avatar: { kind: 'image', assetId: 'missing' },
+          blocks: [{ kind: 'markdown', source: 'Hello' }],
+        },
+      ],
+    },
+  });
+  const missingResult = await renderHtml(
+    missingAssetDoc,
+    presentation,
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(missingResult.html).toContain(
+    '<h2 class="message-heading"><span class="message-name">Missing</span></h2>',
+  );
+  expect(missingResult.html).not.toContain('Image unavailable');
+});
+
+test('validates structured export avatars, 64-unit text avatars, and presentation colorScheme', async () => {
+  expect(() =>
+    normalizeDocument({
+      kind: 'document',
+      document: {
+        sections: [
+          {
+            id: 'bad',
+            avatar: { kind: 'cherry-ip', outfit: 'unknown' as never, color: 'cherry' },
+            blocks: [{ kind: 'text', text: 'Hi' }],
+          },
+        ],
+      },
+    }),
+  ).toThrow(DocumentExportError);
+  expect(() =>
+    normalizeDocument({
+      kind: 'document',
+      document: {
+        sections: [
+          { id: 'too-long', avatar: 'a'.repeat(65), blocks: [{ kind: 'text', text: 'Hi' }] },
+        ],
+      },
+    }),
+  ).toThrow(DocumentExportError);
+  const validDoc = normalizeDocument({
+    kind: 'document',
+    document: {
+      sections: [
+        {
+          id: 'ok',
+          heading: 'Remote',
+          presentation: 'message',
+          avatar: 'a'.repeat(64),
+          blocks: [{ kind: 'text', text: 'Hi' }],
+        },
+      ],
+    },
+  });
+  expect(validDoc.sections[0].avatar).toBe('a'.repeat(64));
+  const textAvatarHtml = await renderHtml(
+    validDoc,
+    presentation,
+    new Map(),
+    jest.fn(),
+    new AbortController().signal,
+  );
+  expect(textAvatarHtml.html).toContain('overflow:hidden;white-space:nowrap');
+  await expect(
+    renderHtml(
+      validDoc,
+      { ...presentation, colorScheme: 'sepia' as never },
+      new Map(),
+      jest.fn(),
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'invalid-input' });
 });

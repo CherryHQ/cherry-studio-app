@@ -6,20 +6,26 @@ import {
   Switch,
   Typography,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { defineComponent, useFormValidation, useStateField } from '@openuidev/react-lang';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 function useValidation(label: string, value: string | number | undefined, constraints: unknown) {
   const form = useFormValidation();
   const { registerField, unregisterField, clearFieldError } = form ?? {};
-  const rules = parseStructuredRules(constraints);
+  const constraintsJson = constraints == null ? '' : JSON.stringify(constraints);
+  const rules = useMemo(
+    () => parseStructuredRules(constraintsJson ? JSON.parse(constraintsJson) : undefined),
+    [constraintsJson],
+  );
+  const getValue = useCommittedCallback(() => value);
   useLayoutEffect(() => {
-    registerField?.(label, rules, () => value);
-  }, [label, registerField, rules, value]);
+    registerField?.(label, rules, getValue);
+  }, [getValue, label, registerField, rules]);
   useLayoutEffect(
     () => () => {
       unregisterField?.(label);
@@ -141,6 +147,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
     component: function Choice({ props: { label, value, options } }) {
       const field = useStateField(label, value);
       const [expanded, setExpanded] = useState(false);
+      const preserveReadingPosition = useMessageListDisclosureToggle();
       if (field.value === undefined) return null;
       const selected = Array.isArray(field.value) ? field.value : [field.value];
       return (
@@ -149,7 +156,10 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
             <SelectField
               accessibilityLabel={label}
               accessibilityState={{ expanded }}
-              onPress={() => setExpanded(!expanded)}
+              onPress={() => {
+                preserveReadingPosition();
+                setExpanded(!expanded);
+              }}
             >
               <SelectField.Label>{label}</SelectField.Label>
               <SelectField.Value>
@@ -176,6 +186,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
                           checked ? selected.filter((i) => i !== index) : [...selected, index],
                         );
                       } else {
+                        if (name === 'Select') preserveReadingPosition();
                         field.setValue(index);
                         setExpanded(false);
                       }

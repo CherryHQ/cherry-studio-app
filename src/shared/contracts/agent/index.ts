@@ -22,9 +22,11 @@
 export {
   isActiveSubagentRun,
   SubagentCommandSchema,
+  SubagentDelegationSchema,
   SubagentTaskSchema,
   type SubagentActivity,
   type SubagentCommand,
+  type SubagentDelegation,
   type SubagentRun,
   type SubagentTask,
   type SubagentSummary,

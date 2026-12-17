@@ -10,9 +10,12 @@ import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
 import { components } from '../library';
 import { readProgram } from '../program';
 
+const mockCardRender = jest.fn();
+
 function MockCard({
   children,
 }: React.PropsWithChildren<{ title?: string; busy?: boolean; loadingLabel?: string }>) {
+  mockCardRender();
   return <>{children}</>;
 }
 
@@ -58,9 +61,11 @@ jest.mock('@cherrystudio/ui/components', () => ({
     return createElement('Label', null, label);
   },
 }));
+const mockPreserveReadingPosition = jest.fn();
 jest.mock('@cherrystudio/ui/layout', () => ({
   ContentStack: 'Stack',
   Inline: 'Inline',
+  useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
 jest.mock('@/frontend/components/FullscreenContent', () => ({
@@ -1071,6 +1076,157 @@ test('hides a dynamic chart with mismatched query length instead of crashing the
   host.usage.mockReturnValueOnce([1200, 1500, 1800]);
   await act(async () => root.findByType('Slider').props.onValueChange(3));
   expect(root.findByType('BarChart').props.points).toHaveLength(3);
+});
+
+test('an unresolved edit resolves through subscribeHistory without replacing host', () => {
+  const source = 'root = Card("Budget",[total])';
+  let baseReady = false;
+  const listeners = new Set<() => void>();
+  const stableHost = {
+    ...host,
+    previous: () =>
+      baseReady
+        ? { scope: 'prior-subscribed', source: source + '\ntotal = Metric("Total", 50)' }
+        : undefined,
+    subscribeHistory: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  act(() => {
+    renderer = create(
+      <GenerativeUI
+        source={source}
+        scope="later-subscribed"
+        host={stableHost}
+        fallback={<>Original</>}
+      />,
+    );
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  expect(listeners.size).toBe(1);
+  baseReady = true;
+  act(() => {
+    for (const listener of listeners) listener();
+  });
+  expect(renderer.root.findByType('Result').props.children).toBe(50);
+  expect(listeners.size).toBe(0);
+});
+
+test('cached validation keeps persisted input state isolated per scope across remounts', () => {
+  const source =
+    'root = Card("Share",[Slider("Days",$days,1,9),Metric("Cost",$days*10)])\n$days = 3';
+  act(() => {
+    renderer = create(<GenerativeUI scope="scope-a" source={source} fallback={<>Original</>} />);
+  });
+  act(() => renderer.root.findByType('Slider').props.onValueChange(7));
+  expect(renderer.root.findByType('Result').props.children).toBe(70);
+  act(() => renderer.unmount());
+
+  act(() => {
+    renderer = create(<GenerativeUI scope="scope-b" source={source} fallback={<>Original</>} />);
+  });
+  expect(renderer.root.findByType('Slider').props.value).toBe(3);
+  expect(renderer.root.findByType('Result').props.children).toBe(30);
+  act(() => renderer.unmount());
+
+  act(() => {
+    renderer = create(<GenerativeUI scope="scope-a" source={source} fallback={<>Original</>} />);
+  });
+  expect(renderer.root.findByType('Slider').props.value).toBe(7);
+  expect(renderer.root.findByType('Result').props.children).toBe(70);
+});
+
+test('permanently invalid or rejected cards do not stay subscribed to history updates', () => {
+  const listeners = new Set<() => void>();
+  let base: { scope: string; source: string } | undefined;
+  const stableHost = {
+    ...host,
+    previous: jest.fn(() => base),
+    subscribeHistory: jest.fn((listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }),
+  };
+
+  act(() => {
+    renderer = create(
+      <GenerativeUI
+        source={'not valid openui ('}
+        scope="invalid-syntax"
+        host={stableHost}
+        fallback={<>Original</>}
+      />,
+    );
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  expect(stableHost.subscribeHistory).not.toHaveBeenCalled();
+
+  act(() => {
+    renderer.update(
+      <GenerativeUI
+        source={'root = Card("Too big", [Text("' + 'A'.repeat(8192) + '")])'}
+        scope="oversized"
+        host={stableHost}
+        fallback={<>Original</>}
+      />,
+    );
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  expect(stableHost.subscribeHistory).not.toHaveBeenCalled();
+
+  // A valid patch waits while base is absent, then unsubscribes once a non-matching base arrives.
+  act(() => {
+    renderer.update(
+      <GenerativeUI
+        source={'total = Metric("Cost", 50)'}
+        scope="unmatched-patch"
+        host={stableHost}
+        fallback={<>Original</>}
+      />,
+    );
+  });
+  expect(listeners.size).toBe(1);
+  base = { scope: 'other-base', source: 'root = Card("Other", [Text("No total")])' };
+  act(() => {
+    for (const listener of listeners) listener();
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  expect(listeners.size).toBe(0);
+});
+
+test('updating fallback during trailing prose streaming does not rerender a settled card', () => {
+  const source = 'root = Card("Stable", [Text("Ready")])';
+  act(() => {
+    renderer = create(
+      <GenerativeUI scope="memo-fallback" host={host} source={source} fallback={<>Original 1</>} />,
+    );
+  });
+  const rendersAfterMount = mockCardRender.mock.calls.length;
+  act(() => {
+    renderer.update(
+      <GenerativeUI scope="memo-fallback" host={host} source={source} fallback={<>Original 2</>} />,
+    );
+  });
+  expect(mockCardRender).toHaveBeenCalledTimes(rendersAfterMount);
+});
+
+test('toggling a Select control notifies the message list disclosure hook', () => {
+  const source = 'root = Card("Pick", [Select("Tier", $tier, ["Low", "High"])])\n$tier = 0';
+  act(() => {
+    renderer = create(
+      <GenerativeUI scope="select-disclosure" source={source} fallback={<>Original</>} />,
+    );
+  });
+  expect(mockPreserveReadingPosition).not.toHaveBeenCalled();
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Tier' }).props.onPress());
+  expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
+  act(() => renderer.root.findAllByType('Option')[1].props.onPress());
+  expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
 });
 
 test('opens ChartFullscreenModal when tapping the expand trigger on BarChart or LineChart', () => {
