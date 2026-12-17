@@ -10,6 +10,7 @@
   "account.error.failed": "Bu hesap işlemi tamamlanamadı. Yeniden deneyin.",
   "account.error.rejected": "Kurumsal sunucu bu hesabı kabul etmedi.",
   "account.error.response": "Hesap hizmeti geçersiz bir yanıt döndürdü. Daha sonra yeniden deneyin.",
+  "account.error.ssoUnavailable": "Bu sunucu SSO sunmuyor.",
   "account.error.unavailable": "Bu uygulama için bulut oturumu açma yapılandırılmamış.",
   "account.hidePassword": "Parolayı gizle",
   "account.kind.organization": "Kuruluş hesabı",

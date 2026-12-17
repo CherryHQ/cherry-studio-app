@@ -10,6 +10,7 @@
   "account.error.failed": "Impossible de terminer cette action sur le compte. Réessayez.",
   "account.error.rejected": "Le serveur d’entreprise n’a pas accepté ce compte.",
   "account.error.response": "Le service de comptes a renvoyé une réponse non valide. Réessayez plus tard.",
+  "account.error.ssoUnavailable": "Ce serveur ne propose pas le SSO.",
   "account.error.unavailable": "La connexion au cloud n’est pas configurée pour cette application.",
   "account.hidePassword": "Masquer le mot de passe",
   "account.kind.organization": "Compte d’organisation",

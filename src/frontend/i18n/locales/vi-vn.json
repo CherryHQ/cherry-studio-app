@@ -10,6 +10,7 @@
   "account.error.failed": "Không thể hoàn tất thao tác tài khoản này. Vui lòng thử lại.",
   "account.error.rejected": "Máy chủ doanh nghiệp không chấp nhận tài khoản này.",
   "account.error.response": "Dịch vụ tài khoản trả về phản hồi không hợp lệ. Vui lòng thử lại sau.",
+  "account.error.ssoUnavailable": "Máy chủ này không hỗ trợ SSO.",
   "account.error.unavailable": "Ứng dụng này chưa được cấu hình để đăng nhập đám mây.",
   "account.hidePassword": "Ẩn mật khẩu",
   "account.kind.organization": "Tài khoản tổ chức",
