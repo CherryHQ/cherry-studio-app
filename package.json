@@ -135,7 +135,7 @@
     "@cherrystudio/file-preview-webview": "workspace:*",
     "@cherrystudio/mcp-app-webview": "workspace:*",
     "@cherrystudio/mermaid-webview": "workspace:*",
-    "@cherrystudio/provider-registry": "0.10.2",
+    "@cherrystudio/provider-registry": "0.10.4",
     "@cherrystudio/relay-client": "0.1.0",
     "@cherrystudio/remote-protocol": "0.13.0",
     "@cherrystudio/remote-transport": "0.3.0",
