@@ -17,9 +17,7 @@ type ShareTextFallback = {
 };
 
 type UseFullscreenExportActionsOptions = {
-  /** Label override for the primary copy button (defaults to Copy Markdown). */
   copyPrimaryLabel?: string;
-  /** Toast override after the primary copy succeeds. */
   copyPrimarySuccessLabel?: string;
   csvText?: string;
   filenameBase: string;
@@ -30,7 +28,7 @@ type UseFullscreenExportActionsOptions = {
 };
 
 /**
- * Shared Copy Markdown/CSV, Save image, and Share action handlers for fullscreen content modals.
+ * Shared Copy Markdown/CSV, Save image, and Share props for FullscreenContentViewer modals.
  */
 export function useFullscreenExportActions({
   copyPrimaryLabel,
@@ -57,43 +55,33 @@ export function useFullscreenExportActions({
 
   useEffect(() => releaseTrackedCapture, [releaseTrackedCapture]);
 
+  const copyText = useCallback(
+    (text: string, successLabel: string) => {
+      void Clipboard.setStringAsync(text).then(
+        (copied) => {
+          if (copied === false) throw new Error('Clipboard write failed');
+          toast.show({ label: successLabel, variant: 'success' });
+        },
+        () => {
+          toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
+        },
+      );
+    },
+    [t, toast],
+  );
+
   const onCopyMarkdown = useMemo(
     () =>
       markdownText
-        ? () => {
-            void Clipboard.setStringAsync(markdownText).then(
-              (copied) => {
-                if (copied === false) throw new Error('Clipboard write failed');
-                toast.show({
-                  label: copyPrimarySuccessLabel ?? t('chat.fullscreen.copiedMarkdown'),
-                  variant: 'success',
-                });
-              },
-              () => {
-                toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
-              },
-            );
-          }
+        ? () =>
+            copyText(markdownText, copyPrimarySuccessLabel ?? t('chat.fullscreen.copiedMarkdown'))
         : undefined,
-    [copyPrimarySuccessLabel, markdownText, t, toast],
+    [copyPrimarySuccessLabel, copyText, markdownText, t],
   );
 
   const onCopyCsv = useMemo(
-    () =>
-      csvText
-        ? () => {
-            void Clipboard.setStringAsync(csvText).then(
-              (copied) => {
-                if (copied === false) throw new Error('Clipboard write failed');
-                toast.show({ label: t('chat.fullscreen.copiedCsv'), variant: 'success' });
-              },
-              () => {
-                toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
-              },
-            );
-          }
-        : undefined,
-    [csvText, t, toast],
+    () => (csvText ? () => copyText(csvText, t('chat.fullscreen.copiedCsv')) : undefined),
+    [copyText, csvText, t],
   );
 
   const onSaveImage = useCallback(() => {
@@ -106,12 +94,8 @@ export function useFullscreenExportActions({
       captureReleaseRef.current = captured.release;
       return [{ uri: captured.uri }];
     })
-      .catch((error) => {
-        logger.warn('Fullscreen image save failed', error as Error);
-      })
-      .finally(() => {
-        setIsSavingImage(false);
-      });
+      .catch((error) => logger.warn('Fullscreen image save failed', error as Error))
+      .finally(() => setIsSavingImage(false));
   }, [isSavingImage, releaseTrackedCapture, saveImagesToPhotos]);
 
   const onShare = useCallback(() => {
@@ -127,11 +111,7 @@ export function useFullscreenExportActions({
           const captured = await captureViewToPng(stageRef);
           try {
             await shareFile(
-              {
-                filename: `${filenameBase}.png`,
-                mediaType: 'image/png',
-                uri: captured.uri,
-              },
+              { filename: `${filenameBase}.png`, mediaType: 'image/png', uri: captured.uri },
               { watermark: { kind: 'none' } },
             );
             return;
@@ -139,9 +119,7 @@ export function useFullscreenExportActions({
             captured.release();
           }
         }
-        if (shareFallbackText) {
-          await shareTextFile(async () => shareFallbackText);
-        }
+        if (shareFallbackText) await shareTextFile(async () => shareFallbackText);
       } catch (error) {
         logger.warn('Fullscreen share failed', error as Error);
         toast.show({ label: t('chat.fullscreen.exportFailed'), variant: 'danger' });
@@ -168,6 +146,7 @@ export function useFullscreenExportActions({
   );
 
   return {
+    captureRef: stageRef,
     isSavingImage,
     isSharing,
     labels,
@@ -175,6 +154,5 @@ export function useFullscreenExportActions({
     onCopyMarkdown,
     onSaveImage,
     onShare,
-    stageRef,
   };
 }

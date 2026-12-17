@@ -25,9 +25,25 @@ const ZOOM_TIMING = {
 
 type Dimensions = { height: number; width: number };
 
+const INITIAL_PINCH = {
+  active: false,
+  lastFocalX: 0,
+  lastFocalY: 0,
+  startFocalX: 0,
+  startFocalY: 0,
+  startScale: 1,
+  startX: 0,
+  startY: 0,
+};
+
+function clamp(value: number, limit: number) {
+  'worklet';
+  return Math.min(limit, Math.max(-limit, value));
+}
+
 /**
  * UI-thread pinch-zoom, 2D pan, and double-tap zoom for fullscreen tables, charts, and media.
- * Remaps screen drag vectors when the stage is rotated 90 degrees into landscape mode.
+ * Remaps unrotated stage touch coordinates when rotated 90 degrees into landscape mode.
  */
 export function useFullscreenZoom({
   content,
@@ -47,59 +63,83 @@ export function useFullscreenZoom({
   const scale = useSharedValue(1);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
-  const savedX = useSharedValue(0);
-  const savedY = useSharedValue(0);
-  const pinchActive = useSharedValue(false);
-  const pinchStartScale = useSharedValue(1);
-  const pinchStartX = useSharedValue(0);
-  const pinchStartY = useSharedValue(0);
-  const pinchStartFocalX = useSharedValue(0);
-  const pinchStartFocalY = useSharedValue(0);
-  const pinchLastFocalX = useSharedValue(0);
-  const pinchLastFocalY = useSharedValue(0);
+  const saved = useSharedValue({ x: 0, y: 0 });
+  const pinchState = useSharedValue(INITIAL_PINCH);
   const wasZoomed = useSharedValue(false);
-
-  const stageSize = useSharedValue(stage);
-  const viewportSize = useSharedValue(viewport);
-  const contentSize = useSharedValue(content);
-  const landscape = useSharedValue(isLandscape);
+  const layout = useSharedValue({
+    contentH: content.height,
+    contentW: content.width,
+    landscape: isLandscape,
+    stageH: stage.height,
+    stageW: stage.width,
+    vpH: viewport.height,
+    vpW: viewport.width,
+  });
 
   useLayoutEffect(() => {
-    stageSize.set(stage);
-    viewportSize.set(viewport);
-    contentSize.set(content);
-    landscape.set(isLandscape);
-  }, [content, contentSize, isLandscape, landscape, stage, stageSize, viewport, viewportSize]);
+    layout.set({
+      contentH: content.height,
+      contentW: content.width,
+      landscape: isLandscape,
+      stageH: stage.height,
+      stageW: stage.width,
+      vpH: viewport.height,
+      vpW: viewport.width,
+    });
+  }, [
+    content.height,
+    content.width,
+    isLandscape,
+    layout,
+    stage.height,
+    stage.width,
+    viewport.height,
+    viewport.width,
+  ]);
 
   const notifyZoomChange = useCommittedCallback(onZoomChange);
+
+  const cancelMotion = useCallback(() => {
+    'worklet';
+    cancelAnimation(scale);
+    cancelAnimation(translateX);
+    cancelAnimation(translateY);
+  }, [scale, translateX, translateY]);
 
   const toLocalOffset = useCallback(
     (screenX: number, screenY: number) => {
       'worklet';
-      const st = stageSize.get();
-      const ox = screenX - st.width / 2;
-      const oy = screenY - st.height / 2;
-      return landscape.get() ? { x: oy, y: -ox } : { x: ox, y: oy };
+      const l = layout.get();
+      const ox = screenX - l.stageW / 2;
+      const oy = screenY - l.stageH / 2;
+      return l.landscape ? { x: oy, y: -ox } : { x: ox, y: oy };
     },
-    [landscape, stageSize],
+    [layout],
   );
 
   const computeBounds = useCallback(
     (nextScale: number) => {
       'worklet';
-      const vp = viewportSize.get();
-      const ct = contentSize.get();
-      const effectiveW = ct.width > 0 ? ct.width : vp.width;
-      const effectiveH = ct.height > 0 ? ct.height : vp.height;
+      const l = layout.get();
+      const effectiveW = l.contentW > 0 ? l.contentW : l.vpW;
+      const effectiveH = l.contentH > 0 ? l.contentH : l.vpH;
       return {
-        maxX: Math.max(0, (effectiveW * nextScale - vp.width) / 2),
-        maxY: Math.max(0, (effectiveH * nextScale - vp.height) / 2),
+        maxX: Math.max(0, (effectiveW * nextScale - l.vpW) / 2),
+        maxY: Math.max(0, (effectiveH * nextScale - l.vpH) / 2),
       };
     },
-    [contentSize, viewportSize],
+    [layout],
   );
 
-  const resetZoom = useCallback(() => {
+  const markZoomed = useCallback(() => {
+    'worklet';
+    if (!wasZoomed.get()) {
+      wasZoomed.set(true);
+      scheduleOnRN(notifyZoomChange, true);
+    }
+  }, [notifyZoomChange, wasZoomed]);
+
+  const resetAnimated = useCallback(() => {
     'worklet';
     const shouldNotify = wasZoomed.get();
     wasZoomed.set(false);
@@ -107,207 +147,150 @@ export function useFullscreenZoom({
     scale.set(withTiming(1, ZOOM_TIMING));
     translateX.set(withTiming(0, ZOOM_TIMING));
     translateY.set(withTiming(0, ZOOM_TIMING));
-    savedX.set(0);
-    savedY.set(0);
-  }, [notifyZoomChange, savedX, savedY, scale, translateX, translateY, wasZoomed]);
+    saved.set({ x: 0, y: 0 });
+  }, [notifyZoomChange, saved, scale, translateX, translateY, wasZoomed]);
 
   const resetFromJs = useCallback(() => {
-    cancelAnimation(scale);
-    cancelAnimation(translateX);
-    cancelAnimation(translateY);
+    cancelMotion();
     wasZoomed.set(false);
     notifyZoomChange(false);
     scale.set(withTiming(1, ZOOM_TIMING));
     translateX.set(withTiming(0, ZOOM_TIMING));
     translateY.set(withTiming(0, ZOOM_TIMING));
-    savedX.set(0);
-    savedY.set(0);
-  }, [notifyZoomChange, savedX, savedY, scale, translateX, translateY, wasZoomed]);
+    saved.set({ x: 0, y: 0 });
+  }, [cancelMotion, notifyZoomChange, saved, scale, translateX, translateY, wasZoomed]);
 
   const resetImmediate = useCallback(() => {
-    cancelAnimation(scale);
-    cancelAnimation(translateX);
-    cancelAnimation(translateY);
-    pinchActive.set(false);
+    cancelMotion();
+    pinchState.set(INITIAL_PINCH);
     wasZoomed.set(false);
     scale.set(1);
     translateX.set(0);
     translateY.set(0);
-    savedX.set(0);
-    savedY.set(0);
-  }, [pinchActive, savedX, savedY, scale, translateX, translateY, wasZoomed]);
+    saved.set({ x: 0, y: 0 });
+  }, [cancelMotion, pinchState, saved, scale, translateX, translateY, wasZoomed]);
 
-  const pan = useMemo(
-    () =>
-      Gesture.Pan()
-        .maxPointers(1)
-        .onStart(() => {
-          if (pinchActive.get()) return;
-          cancelAnimation(scale);
-          cancelAnimation(translateX);
-          cancelAnimation(translateY);
-          savedX.set(translateX.get());
-          savedY.set(translateY.get());
-        })
-        .onUpdate((event) => {
-          if (pinchActive.get()) return;
-          // In rotated 90deg clockwise landscape mode, screen +Y maps to local +X and screen +X maps to local -Y.
-          const dx = landscape.get() ? event.translationY : event.translationX;
-          const dy = landscape.get() ? -event.translationX : event.translationY;
-          translateX.set(savedX.get() + dx);
-          translateY.set(savedY.get() + dy);
-        })
-        .onEnd(() => {
-          if (pinchActive.get()) return;
-          const s = scale.get();
-          const { maxX, maxY } = computeBounds(s);
-          const currentX = translateX.get();
-          const currentY = translateY.get();
-          const targetX = Math.min(maxX, Math.max(-maxX, currentX));
-          const targetY = Math.min(maxY, Math.max(-maxY, currentY));
-          savedX.set(targetX);
-          savedY.set(targetY);
-          if (targetX !== currentX) translateX.set(withSpring(targetX, ZOOM_SPRING));
-          if (targetY !== currentY) translateY.set(withSpring(targetY, ZOOM_SPRING));
-        }),
-    [computeBounds, landscape, pinchActive, savedX, savedY, scale, translateX, translateY],
-  );
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .maxPointers(1)
+      .onStart(() => {
+        if (pinchState.get().active) return;
+        cancelMotion();
+        saved.set({ x: translateX.get(), y: translateY.get() });
+      })
+      .onUpdate((event) => {
+        if (pinchState.get().active) return;
+        const isRotated = layout.get().landscape;
+        const dx = isRotated ? event.translationY : event.translationX;
+        const dy = isRotated ? -event.translationX : event.translationY;
+        const origin = saved.get();
+        translateX.set(origin.x + dx);
+        translateY.set(origin.y + dy);
+      })
+      .onEnd(() => {
+        if (pinchState.get().active) return;
+        const { maxX, maxY } = computeBounds(scale.get());
+        const currentX = translateX.get();
+        const currentY = translateY.get();
+        const targetX = clamp(currentX, maxX);
+        const targetY = clamp(currentY, maxY);
+        saved.set({ x: targetX, y: targetY });
+        if (targetX !== currentX) translateX.set(withSpring(targetX, ZOOM_SPRING));
+        if (targetY !== currentY) translateY.set(withSpring(targetY, ZOOM_SPRING));
+      });
 
-  const pinch = useMemo(
-    () =>
-      Gesture.Pinch()
-        .onStart((event) => {
-          cancelAnimation(scale);
-          cancelAnimation(translateX);
-          cancelAnimation(translateY);
-          const focal = toLocalOffset(event.focalX, event.focalY);
-          pinchActive.set(true);
-          pinchStartScale.set(scale.get());
-          pinchStartX.set(translateX.get());
-          pinchStartY.set(translateY.get());
-          pinchStartFocalX.set(focal.x);
-          pinchStartFocalY.set(focal.y);
-          pinchLastFocalX.set(focal.x);
-          pinchLastFocalY.set(focal.y);
-        })
-        .onUpdate((event) => {
-          if (event.numberOfPointers < 2) return;
-          const focal = toLocalOffset(event.focalX, event.focalY);
-          const startScale = pinchStartScale.get();
-          const nextScale = Math.min(
-            MAX_SCALE * PINCH_MAX_OVERSCALE,
-            Math.max(PINCH_MIN_OVERSCALE, startScale * event.scale),
-          );
-          const ratio = nextScale / startScale;
-          scale.set(nextScale);
-          translateX.set(focal.x - (pinchStartFocalX.get() - pinchStartX.get()) * ratio);
-          translateY.set(focal.y - (pinchStartFocalY.get() - pinchStartY.get()) * ratio);
-          pinchLastFocalX.set(focal.x);
-          pinchLastFocalY.set(focal.y);
-        })
-        .onFinalize(() => {
-          if (!pinchActive.get()) return;
-          pinchActive.set(false);
-          const currentScale = scale.get();
-          if (currentScale <= 1.01) {
-            resetZoom();
-            return;
-          }
-          const targetScale = Math.min(MAX_SCALE, currentScale);
-          const focalX = pinchLastFocalX.get();
-          const focalY = pinchLastFocalY.get();
-          const ratio = targetScale / currentScale;
-          const rawX =
-            targetScale !== currentScale
-              ? focalX - (focalX - translateX.get()) * ratio
-              : translateX.get();
-          const rawY =
-            targetScale !== currentScale
-              ? focalY - (focalY - translateY.get()) * ratio
-              : translateY.get();
-          const { maxX, maxY } = computeBounds(targetScale);
-          const targetX = Math.min(maxX, Math.max(-maxX, rawX));
-          const targetY = Math.min(maxY, Math.max(-maxY, rawY));
+    const pinch = Gesture.Pinch()
+      .onStart((event) => {
+        cancelMotion();
+        const focal = toLocalOffset(event.focalX, event.focalY);
+        pinchState.set({
+          active: true,
+          lastFocalX: focal.x,
+          lastFocalY: focal.y,
+          startFocalX: focal.x,
+          startFocalY: focal.y,
+          startScale: scale.get(),
+          startX: translateX.get(),
+          startY: translateY.get(),
+        });
+      })
+      .onUpdate((event) => {
+        if (event.numberOfPointers < 2) return;
+        const state = pinchState.get();
+        const focal = toLocalOffset(event.focalX, event.focalY);
+        const nextScale = Math.min(
+          MAX_SCALE * PINCH_MAX_OVERSCALE,
+          Math.max(PINCH_MIN_OVERSCALE, state.startScale * event.scale),
+        );
+        const ratio = nextScale / state.startScale;
+        scale.set(nextScale);
+        translateX.set(focal.x - (state.startFocalX - state.startX) * ratio);
+        translateY.set(focal.y - (state.startFocalY - state.startY) * ratio);
+        pinchState.set({ ...state, lastFocalX: focal.x, lastFocalY: focal.y });
+      })
+      .onFinalize(() => {
+        const state = pinchState.get();
+        if (!state.active) return;
+        pinchState.set({ ...state, active: false });
+        const currentScale = scale.get();
+        if (currentScale <= 1.01) {
+          resetAnimated();
+          return;
+        }
+        const targetScale = Math.min(MAX_SCALE, currentScale);
+        const ratio = targetScale / currentScale;
+        const currentX = translateX.get();
+        const currentY = translateY.get();
+        const rawX =
+          targetScale !== currentScale
+            ? state.lastFocalX - (state.lastFocalX - currentX) * ratio
+            : currentX;
+        const rawY =
+          targetScale !== currentScale
+            ? state.lastFocalY - (state.lastFocalY - currentY) * ratio
+            : currentY;
+        const { maxX, maxY } = computeBounds(targetScale);
+        const targetX = clamp(rawX, maxX);
+        const targetY = clamp(rawY, maxY);
+        saved.set({ x: targetX, y: targetY });
+        if (targetScale !== currentScale) scale.set(withSpring(targetScale, ZOOM_SPRING));
+        if (targetX !== currentX) translateX.set(withSpring(targetX, ZOOM_SPRING));
+        if (targetY !== currentY) translateY.set(withSpring(targetY, ZOOM_SPRING));
+        markZoomed();
+      });
 
-          savedX.set(targetX);
-          savedY.set(targetY);
-          if (targetScale !== currentScale) {
-            scale.set(withSpring(targetScale, ZOOM_SPRING));
-          }
-          if (targetX !== translateX.get()) {
-            translateX.set(withSpring(targetX, ZOOM_SPRING));
-          }
-          if (targetY !== translateY.get()) {
-            translateY.set(withSpring(targetY, ZOOM_SPRING));
-          }
-          if (!wasZoomed.get()) {
-            wasZoomed.set(true);
-            scheduleOnRN(notifyZoomChange, true);
-          }
-        }),
-    [
-      computeBounds,
-      notifyZoomChange,
-      pinchActive,
-      pinchLastFocalX,
-      pinchLastFocalY,
-      pinchStartFocalX,
-      pinchStartFocalY,
-      pinchStartScale,
-      pinchStartX,
-      pinchStartY,
-      resetZoom,
-      savedX,
-      savedY,
-      scale,
-      toLocalOffset,
-      translateX,
-      translateY,
-      wasZoomed,
-    ],
-  );
+    const doubleTap = Gesture.Tap()
+      .numberOfTaps(2)
+      .onEnd((event) => {
+        if (scale.get() > 1.01) {
+          resetAnimated();
+          return;
+        }
+        const local = toLocalOffset(event.x, event.y);
+        const { maxX, maxY } = computeBounds(DOUBLE_TAP_SCALE);
+        const targetX = clamp(-local.x * (DOUBLE_TAP_SCALE - 1), maxX);
+        const targetY = clamp(-local.y * (DOUBLE_TAP_SCALE - 1), maxY);
+        scale.set(withTiming(DOUBLE_TAP_SCALE, ZOOM_TIMING));
+        translateX.set(withTiming(targetX, ZOOM_TIMING));
+        translateY.set(withTiming(targetY, ZOOM_TIMING));
+        saved.set({ x: targetX, y: targetY });
+        markZoomed();
+      });
 
-  const doubleTap = useMemo(
-    () =>
-      Gesture.Tap()
-        .numberOfTaps(2)
-        .onEnd((event) => {
-          if (scale.get() > 1.01) {
-            resetZoom();
-            return;
-          }
-          const local = toLocalOffset(event.x, event.y);
-          const { maxX, maxY } = computeBounds(DOUBLE_TAP_SCALE);
-          const targetX = Math.min(maxX, Math.max(-maxX, -local.x * (DOUBLE_TAP_SCALE - 1)));
-          const targetY = Math.min(maxY, Math.max(-maxY, -local.y * (DOUBLE_TAP_SCALE - 1)));
-          scale.set(withTiming(DOUBLE_TAP_SCALE, ZOOM_TIMING));
-          translateX.set(withTiming(targetX, ZOOM_TIMING));
-          translateY.set(withTiming(targetY, ZOOM_TIMING));
-          savedX.set(targetX);
-          savedY.set(targetY);
-          if (!wasZoomed.get()) {
-            wasZoomed.set(true);
-            scheduleOnRN(notifyZoomChange, true);
-          }
-        }),
-    [
-      computeBounds,
-      notifyZoomChange,
-      resetZoom,
-      savedX,
-      savedY,
-      scale,
-      toLocalOffset,
-      translateX,
-      translateY,
-      wasZoomed,
-    ],
-  );
-
-  const gesture = useMemo(
-    () => Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan)),
-    [doubleTap, pan, pinch],
-  );
+    return Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
+  }, [
+    cancelMotion,
+    computeBounds,
+    layout,
+    markZoomed,
+    pinchState,
+    resetAnimated,
+    saved,
+    scale,
+    toLocalOffset,
+    translateX,
+    translateY,
+  ]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [

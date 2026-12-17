@@ -10,27 +10,17 @@ type ImageFullscreenModalProps = {
   title?: string;
 };
 
-/**
- * Fullscreen pinch-zoom viewer for inline tool images (such as base64 MCP image blocks) that do
- * not have a managed FileEntry record for the route-based FileImageViewer.
- */
+/** Fullscreen pinch-zoom viewer for inline tool images without a managed FileEntry record. */
 export function ImageFullscreenModal({ onClose, open, source, title }: ImageFullscreenModalProps) {
   const { t } = useTranslation();
-  const exportActions = useFullscreenExportActions({
-    filenameBase: 'tool-image',
-  });
+  const viewerProps = useFullscreenExportActions({ filenameBase: 'tool-image' });
   const resolvedTitle = title ?? t('chat.fullscreen.imageTitle');
 
   return (
     <FullscreenContentViewer
-      captureRef={exportActions.stageRef}
+      {...viewerProps}
       interaction="zoom-pan"
-      isSavingImage={exportActions.isSavingImage}
-      isSharing={exportActions.isSharing}
-      labels={exportActions.labels}
       onClose={onClose}
-      onSaveImage={exportActions.onSaveImage}
-      onShare={exportActions.onShare}
       open={open}
       testID="image-fullscreen-viewer"
       title={resolvedTitle}

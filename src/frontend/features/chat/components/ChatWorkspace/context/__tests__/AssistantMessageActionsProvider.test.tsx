@@ -276,11 +276,11 @@ describe('AssistantMessageActionsProvider', () => {
     expect(probeRef.current!.state.toolbarConfig.pinned).toEqual(['share']);
     expect(probeRef.current!.state.toolbarConfig.overflow).toEqual([
       'copy',
-      'selectText',
       'readAloud',
       'retry',
       'answerWith',
       'fork',
+      'selectText',
       'edit',
       'translate',
       'delete',
@@ -359,11 +359,11 @@ describe('AssistantMessageActionsProvider', () => {
       pinned: ['share'],
       overflow: [
         'copy',
-        'selectText',
         'readAloud',
         'retry',
         'answerWith',
         'fork',
+        'selectText',
         'edit',
         'translate',
         'delete',

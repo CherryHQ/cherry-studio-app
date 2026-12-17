@@ -270,21 +270,48 @@ describe('AssistantMessageToolbar', () => {
     expect(onRender).not.toHaveBeenCalled();
   });
 
-  test('opens the dedicated text selection sheet from the pinned select text button', () => {
+  test('opens the dedicated text selection sheet from the default overflow menu and when pinned', () => {
     renderToolbar(createMessage('success', 'Selectable answer'));
     expect(renderer!.root.findAllByType('MessageTextSelectionSheet' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-select-text' })).toHaveLength(
+      0,
+    );
 
+    const overflowAction = menuItem('selectText');
+    expect(overflowAction).toMatchObject({
+      id: 'selectText',
+      label: 'chat.messageActions.selectText',
+    });
+    act(() => overflowAction?.onPress());
+    expect(renderer!.root.findByType('MessageTextSelectionSheet' as never).props).toMatchObject({
+      open: true,
+      text: 'Selectable answer',
+    });
+
+    mockToolbarConfig = {
+      pinned: ['copy', 'selectText'],
+      overflow: [
+        'readAloud',
+        'retry',
+        'answerWith',
+        'fork',
+        'edit',
+        'translate',
+        'share',
+        'delete',
+      ],
+    };
+    renderToolbar(createMessage('success', 'Pinned selectable answer'));
     const selectButton = renderer!.root.findByProps({ testID: 'assistant-message-select-text' });
     expect(selectButton.props).toMatchObject({
       accessibilityLabel: 'chat.messageActions.selectText',
       size: 'xs',
       variant: 'ghost',
     });
-
     act(() => selectButton.props.onPress());
     expect(renderer!.root.findByType('MessageTextSelectionSheet' as never).props).toMatchObject({
       open: true,
-      text: 'Selectable answer',
+      text: 'Pinned selectable answer',
     });
   });
 
@@ -292,9 +319,7 @@ describe('AssistantMessageToolbar', () => {
     renderToolbar(createMessage('success', '   '));
 
     expect(renderer?.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(0);
-    expect(renderer?.root.findAllByProps({ testID: 'assistant-message-select-text' })).toHaveLength(
-      0,
-    );
+    expect(menuItem('selectText')).toBeUndefined();
     expect(
       renderer?.root.findAllByProps({ testID: 'assistant-message-toolbar' }).length,
     ).toBeGreaterThan(0);
@@ -466,7 +491,9 @@ describe('AssistantMessageToolbar', () => {
     renderToolbar(createMessage('error', 'Answer'));
     expect(renderer?.root.findAllByType('ModelPickerDrawer' as never)).toHaveLength(0);
 
-    act(() => menuItem('answerWith')!.onPress());
+    act(() =>
+      renderer!.root.findByProps({ testID: 'assistant-message-answer-with' }).props.onPress(),
+    );
     const picker = renderer!.root.findByType('ModelPickerDrawer' as never);
     expect(picker.props).toMatchObject({
       modelType: 'text',
@@ -486,7 +513,9 @@ describe('AssistantMessageToolbar', () => {
     renderToolbar(createMessage('success', 'Old answer'), true, ['openai::gpt-5']);
 
     expect(renderer?.root.findAllByProps({ testID: 'assistant-message-retry' })).toHaveLength(0);
-    act(() => menuItem('answerWith')!.onPress());
+    act(() => {
+      renderer!.root.findByProps({ testID: 'assistant-message-answer-with' }).props.onPress();
+    });
     const picker = renderer!.root.findByType('ModelPickerDrawer' as never);
     expect(picker.props.title).toBe('chat.messageActions.answerWith');
     await act(async () => picker.props.onSelect({ modelId: 'openai::gpt-5' }));
@@ -498,9 +527,9 @@ describe('AssistantMessageToolbar', () => {
     mockIsSessionBusy = true;
     renderToolbar(createMessage('success', 'Answer'));
 
-    const answerWith = menuItem('answerWith');
-    expect(answerWith?.disabled).toBe(true);
-    act(() => answerWith?.onPress());
+    const answerWith = renderer!.root.findByProps({ testID: 'assistant-message-answer-with' });
+    expect(answerWith.props.disabled).toBe(true);
+    act(() => answerWith.props.onPress());
     expect(renderer?.root.findAllByType('ModelPickerDrawer' as never)).toHaveLength(0);
   });
 

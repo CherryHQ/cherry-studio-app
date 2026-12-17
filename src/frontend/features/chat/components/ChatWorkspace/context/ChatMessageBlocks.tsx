@@ -2,7 +2,7 @@ import type { MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import { normalizeLatexDelimiters, splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
 import { createContext, lazy, Suspense, use, useMemo, type PropsWithChildren } from 'react';
 
-import { HtmlPreviewBlock } from '@/frontend/components/FullscreenContent';
+import { HtmlCodeFullscreenBlock } from '@/frontend/components/FullscreenContent';
 import {
   MessageBlockContext,
   type MessageBlockFactory,
@@ -102,7 +102,7 @@ function NativeCard({
 }
 
 const htmlBlockRenderer: MarkdownBlockRenderer = ({ fallback, isStreaming, source }) =>
-  isStreaming ? fallback : <HtmlPreviewBlock fallback={fallback} source={source} />;
+  isStreaming ? fallback : <HtmlCodeFullscreenBlock fallback={fallback} source={source} />;
 
 const sharedHtmlBlocks: MessageBlockFactory = () => ({ html: htmlBlockRenderer });
 

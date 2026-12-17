@@ -84,10 +84,11 @@ scrolling:
      (`testID="user-message-select-text"`) directly after `Copy` whenever copyable text exists
      (maximum 4 concise buttons: Copy, Select text, Edit, Share).
    - **Assistant messages (`AssistantMessageToolbar`)**: Registers `'selectText'` as a first-class
-     `AssistantMessageActionId` in `src/shared/data/types/assistantMessageToolbar.ts`, pinned by
-     default directly beside `copy` (`['copy', 'selectText', 'readAloud', 'retry', 'fork']`,
-     moving `answerWith` to the top of `overflow`) and fully configurable in
-     `AssistantToolbarManageSheet`.
+     `AssistantMessageActionId` in `src/shared/data/types/assistantMessageToolbar.ts`, preserving
+     the baseline 5 pinned resting actions untouched (`['copy', 'readAloud', 'retry', 'answerWith', 'fork']`)
+     and placing `'selectText'` first in `overflow` (`['selectText', 'edit', 'translate', 'share', 'delete']`)
+     so the resting toolbar stays calm while `"Select text"` is immediately available in `...` and
+     can be pinned/reordered in `AssistantToolbarManageSheet`.
 2. **CherryUI `TextSelectionSheet` Primitive (`packages/ui/src/components/text-selection-sheet/`)**:
    - Presented inside CherryUI's modal `BottomSheet` (`size="large"`, `dismissible`), completely
      isolated from the drawer horizontal pan and transcript list.
@@ -163,11 +164,12 @@ A reusable, theme-tokenized, i18n-free fullscreen stage primitive exported from
    - Opens `ChartFullscreenModal` with expanded `BarChart` / `LineChart` stage, pinch-zoom, 2D pan,
      landscape toggle, Copy as Markdown (2-column data table), Copy as CSV, Save image, and Share.
 3. **Interactive HTML Viewer (Zero Inline Chat WebView Sandbox)**:
-   - `src/frontend/components/FullscreenContent/HtmlPreviewBlock.tsx` keeps settled ```` ```html ````
-     fences in chat rendered as the standard native code block `fallback` inline — **never**
-     mounting an inline `WebView` sandbox in chat bubbles (preserving `GenerativeUI` as the sole
-     inline interactive card surface) — with a quiet monochrome `FullscreenContentViewer.Trigger`
-     above the code block that mounts `HtmlFullscreenModal` only on explicit user tap.
+   - `HtmlCodeFullscreenBlock` (`src/frontend/components/FullscreenContent/HtmlFullscreenModal.tsx`)
+     keeps settled ```` ```html ```` fences in chat rendered as the standard native code block
+     `fallback` inline — **never** mounting an inline `WebView` sandbox in chat bubbles (preserving
+     `GenerativeUI` as the sole inline interactive card surface) — with a quiet monochrome
+     `FullscreenContentViewer.Trigger` above the code block that mounts `HtmlFullscreenModal` only
+     on explicit user tap.
    - `FileTextViewer.tsx` (`FileHtmlBody`) shares `SandboxedHtmlSurface` (`htmlNavigationAction`
      sandbox policy) and exposes a fullscreen toggle action when viewing HTML files, opening the
      same `HtmlFullscreenModal` with landscape viewing, Copy HTML, Save image, and Share (`.html`).

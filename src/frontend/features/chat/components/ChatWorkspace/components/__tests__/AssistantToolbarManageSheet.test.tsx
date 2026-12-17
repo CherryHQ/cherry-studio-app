@@ -171,8 +171,8 @@ describe('AssistantToolbarManageSheet', () => {
     render();
     act(() => renderer.root.findByProps({ testID: 'toolbar-manage-unpin-copy' }).props.onPress());
     const next = onChange.mock.lastCall![0];
-    expect(next.pinned).toEqual(['selectText', 'readAloud', 'retry', 'fork']);
-    expect(next.overflow).toEqual(['copy', 'answerWith', 'edit', 'translate', 'share', 'delete']);
+    expect(next.pinned).toEqual(['readAloud', 'retry', 'answerWith', 'fork']);
+    expect(next.overflow).toEqual(['copy', 'selectText', 'edit', 'translate', 'share', 'delete']);
     act(() =>
       renderer.update(
         <AssistantToolbarManageSheet config={next} onChange={onChange} onClose={onClose} open />,
@@ -182,8 +182,8 @@ describe('AssistantToolbarManageSheet', () => {
     expect(plus.props.disabled).toBe(false);
     act(() => plus.props.onPress());
     expect(onChange.mock.lastCall![0]).toEqual({
-      pinned: ['selectText', 'readAloud', 'retry', 'fork', 'share'],
-      overflow: ['copy', 'answerWith', 'edit', 'translate', 'delete'],
+      pinned: ['readAloud', 'retry', 'answerWith', 'fork', 'share'],
+      overflow: ['copy', 'selectText', 'edit', 'translate', 'delete'],
     });
     expect(onChange).toHaveBeenCalledTimes(2);
   });
@@ -214,8 +214,8 @@ describe('AssistantToolbarManageSheet', () => {
     act(() => group.props.onReorder({ fromIndex: 1, toIndex: 0 }));
     expect(onChange.mock.lastCall![0][zone]).toEqual(
       zone === 'pinned'
-        ? ['selectText', 'copy', 'readAloud', 'retry', 'fork']
-        : ['edit', 'answerWith', 'translate', 'share', 'delete'],
+        ? ['readAloud', 'copy', 'retry', 'answerWith', 'fork']
+        : ['edit', 'selectText', 'translate', 'share', 'delete'],
     );
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -250,7 +250,7 @@ describe('AssistantToolbarManageSheet', () => {
     render();
     const groups = renderer.root.findAllByType('SortableGroup');
     expect(groups.find((group) => group.props.groupId === 'overflow')!.props.itemIds).toEqual([
-      'answerWith',
+      'selectText',
       'edit',
       'translate',
       'share',

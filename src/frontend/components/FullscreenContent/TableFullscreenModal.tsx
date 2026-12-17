@@ -12,10 +12,7 @@ type TableFullscreenModalProps = {
   title?: string;
 };
 
-/**
- * Fullscreen pinch-zoomable, 2D-pannable, landscape-capable viewer for Markdown GFM tables.
- * Supports Copy as Markdown, Copy as CSV, Save image, and Share.
- */
+/** Fullscreen pinch-zoom, 2D-pan, landscape-capable viewer for Markdown GFM tables. */
 export function TableFullscreenModal({
   markdown,
   onClose,
@@ -29,15 +26,10 @@ export function TableFullscreenModal({
     [parsedTable],
   );
   const shareFallbackText = useMemo(
-    () => ({
-      filename: 'table.md',
-      mediaType: 'text/markdown',
-      text: markdown,
-    }),
+    () => ({ filename: 'table.md', mediaType: 'text/markdown', text: markdown }),
     [markdown],
   );
-
-  const exportActions = useFullscreenExportActions({
+  const viewerProps = useFullscreenExportActions({
     csvText,
     filenameBase: 'table',
     markdownText: markdown,
@@ -46,16 +38,9 @@ export function TableFullscreenModal({
 
   return (
     <FullscreenContentViewer
-      captureRef={exportActions.stageRef}
+      {...viewerProps}
       interaction="zoom-pan"
-      isSavingImage={exportActions.isSavingImage}
-      isSharing={exportActions.isSharing}
-      labels={exportActions.labels}
       onClose={onClose}
-      onCopyCsv={exportActions.onCopyCsv}
-      onCopyMarkdown={exportActions.onCopyMarkdown}
-      onSaveImage={exportActions.onSaveImage}
-      onShare={exportActions.onShare}
       open={open}
       testID="table-fullscreen-viewer"
       title={title ?? t('chat.fullscreen.tableTitle')}

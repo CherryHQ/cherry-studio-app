@@ -1,9 +1,12 @@
 import { FullscreenContentViewer } from '@cherrystudio/ui/components';
-import { useMemo } from 'react';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { type ReactElement, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SandboxedHtmlSurface } from './SandboxedHtmlSurface';
 import { useFullscreenExportActions } from './useFullscreenExportActions';
+
+const HTML_MARKUP_RE = /<[a-z][\s\S]*>/i;
 
 type HtmlFullscreenModalProps = {
   html: string;
@@ -12,23 +15,14 @@ type HtmlFullscreenModalProps = {
   title?: string;
 };
 
-/**
- * Fullscreen interactive viewer for sandboxed HTML documents and chat HTML blocks.
- * Gives full touch/scroll ownership to the WebSurface while offering landscape rotation,
- * Copy HTML, Save image, and Share (.html).
- */
+/** Fullscreen interactive viewer for sandboxed HTML files and on-demand HTML code inspection. */
 export function HtmlFullscreenModal({ html, onClose, open, title }: HtmlFullscreenModalProps) {
   const { t } = useTranslation();
   const shareFallbackText = useMemo(
-    () => ({
-      filename: 'preview.html',
-      mediaType: 'text/html',
-      text: html,
-    }),
+    () => ({ filename: 'preview.html', mediaType: 'text/html', text: html }),
     [html],
   );
-
-  const exportActions = useFullscreenExportActions({
+  const viewerProps = useFullscreenExportActions({
     copyPrimaryLabel: t('chat.fullscreen.copyHtml'),
     copyPrimarySuccessLabel: t('chat.fullscreen.copiedHtml'),
     filenameBase: 'html-preview',
@@ -39,20 +33,47 @@ export function HtmlFullscreenModal({ html, onClose, open, title }: HtmlFullscre
 
   return (
     <FullscreenContentViewer
-      captureRef={exportActions.stageRef}
+      {...viewerProps}
       interaction="interactive"
-      isSavingImage={exportActions.isSavingImage}
-      isSharing={exportActions.isSharing}
-      labels={exportActions.labels}
       onClose={onClose}
-      onCopyMarkdown={exportActions.onCopyMarkdown}
-      onSaveImage={exportActions.onSaveImage}
-      onShare={exportActions.onShare}
       open={open}
       testID="html-fullscreen-viewer"
       title={title ?? t('chat.fullscreen.htmlTitle')}
     >
       <SandboxedHtmlSurface html={html} />
     </FullscreenContentViewer>
+  );
+}
+
+/**
+ * Keeps settled `html` Markdown fences rendered as standard native code blocks inline (zero
+ * inline WebView sandbox in chat bubbles) with a lightweight trigger for fullscreen viewing.
+ */
+export function HtmlCodeFullscreenBlock({
+  fallback,
+  source,
+}: {
+  fallback: ReactElement;
+  source: string;
+}) {
+  const { t } = useTranslation();
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  if (!HTML_MARKUP_RE.test(source.trim())) return fallback;
+
+  return (
+    <ContentStack gap="tight">
+      <Inline align="center" justify="end">
+        <FullscreenContentViewer.Trigger
+          accessibilityLabel={t('chat.fullscreen.expandHtml')}
+          onPress={() => setIsFullscreen(true)}
+          testID="html-block-expand"
+        />
+      </Inline>
+      {fallback}
+      {isFullscreen ? (
+        <HtmlFullscreenModal html={source} onClose={() => setIsFullscreen(false)} open />
+      ) : null}
+    </ContentStack>
   );
 }

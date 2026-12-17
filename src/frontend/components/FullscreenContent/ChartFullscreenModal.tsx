@@ -11,24 +11,15 @@ import { useTranslation } from 'react-i18next';
 
 import { useFullscreenExportActions } from './useFullscreenExportActions';
 
-export type FullscreenChartPoint = {
-  key: string;
-  label: string;
-  value: number;
-};
-
 type ChartFullscreenModalProps = {
   kind: 'BarChart' | 'LineChart';
   onClose: () => void;
   open: boolean;
-  points: readonly FullscreenChartPoint[];
+  points: readonly { key: string; label: string; value: number }[];
   title: string;
 };
 
-/**
- * Fullscreen pinch-zoomable, landscape-capable viewer for GenerativeUI BarChart and LineChart
- * outputs with Markdown/CSV data export, Save image, and Share.
- */
+/** Fullscreen pinch-zoom, landscape-capable viewer for GenerativeUI BarChart and LineChart. */
 export function ChartFullscreenModal({
   kind,
   onClose,
@@ -53,15 +44,10 @@ export function ChartFullscreenModal({
   );
   const csvText = useMemo(() => formatSeriesAsCsv(headers, points), [headers, points]);
   const shareFallbackText = useMemo(
-    () => ({
-      filename: 'chart.csv',
-      mediaType: 'text/csv',
-      text: csvText,
-    }),
+    () => ({ filename: 'chart.csv', mediaType: 'text/csv', text: csvText }),
     [csvText],
   );
-
-  const exportActions = useFullscreenExportActions({
+  const viewerProps = useFullscreenExportActions({
     csvText,
     filenameBase: 'chart',
     markdownText,
@@ -70,16 +56,9 @@ export function ChartFullscreenModal({
 
   return (
     <FullscreenContentViewer
-      captureRef={exportActions.stageRef}
+      {...viewerProps}
       interaction="zoom-pan"
-      isSavingImage={exportActions.isSavingImage}
-      isSharing={exportActions.isSharing}
-      labels={exportActions.labels}
       onClose={onClose}
-      onCopyCsv={exportActions.onCopyCsv}
-      onCopyMarkdown={exportActions.onCopyMarkdown}
-      onSaveImage={exportActions.onSaveImage}
-      onShare={exportActions.onShare}
       open={open}
       testID="chart-fullscreen-viewer"
       title={title || t('chat.fullscreen.chartTitle')}
