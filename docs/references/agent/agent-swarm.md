@@ -253,7 +253,7 @@ replay math, audit aggregation, or controller hooks:
      `rounded-2xl` with a crisp 2nd line only when a member is genuinely `blocked` awaiting user
      decision.
    - **3 Swappable Honeycomb / Group-Chat / Task-Board Workbench Views (`SwarmWorkbenchSheet`)**:
-     CherryUI `BottomSheet` (`sizes={['medium', 'large']}`) with CherryUI segmented `Tabs`
+     CherryUI `BottomSheet` (`size="large"`) with CherryUI segmented `Tabs`
      (**`Stage`** | **`Board`** | **`Audit`**):
      - `Swarm.StageView` + internal `SwarmHoneycombCanvas`: airy `react-native-svg` + `useThemeColor`
        honeycomb topology stage (faint hexagonal lattice, rounded-hexagon member tiles with corner
