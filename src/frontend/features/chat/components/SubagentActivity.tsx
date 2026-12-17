@@ -19,6 +19,7 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
 import { useAgentAnswers, useAgentChatClient, useAgentSessionState } from '../runtime';
 import { createLocalConversationProjector } from '../runtime/localConversationView';
+import { SwarmDecisionBannerOverlay } from '../swarm';
 import { ConversationInteractionHost } from './ConversationInteractionDock';
 
 // Keep the parent composer mounted. Only the decision card switches session and responder.
@@ -56,6 +57,9 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
   return (
     <ConversationInteractionHost
       {...props}
+      overlayHeader={
+        owner?.id ? <SwarmDecisionBannerOverlay workerSessionId={owner.id} /> : undefined
+      }
       sessionId={owner?.id ?? props.sessionId}
       snapshot={snapshot}
     />

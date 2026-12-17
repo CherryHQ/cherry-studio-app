@@ -282,6 +282,7 @@ export type {
   ProviderSignInInteraction,
   ProviderSignInPrompt,
 } from './providerAccounts';
+export type { SwarmModule, SwarmPostUserMessageInput, SwarmResolveDecisionInput } from './swarm';
 export type {
   PendingSystemShare,
   SystemAction,

@@ -1,0 +1,61 @@
+import { Swarm } from '@cherrystudio/ui/components';
+import { memo, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { AgentAvatar } from '@/frontend/components/Avatar';
+import { findSwarmDecisionForSession } from '@/frontend/hooks/swarm';
+
+import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
+import { useSwarm } from './SwarmProvider';
+
+/**
+ * Attributes a pending approval or question inside the centralized interaction dock
+ * to the exact Swarm worker that requested it, with a one-tap shortcut into the Workbench.
+ */
+export const SwarmDecisionBannerOverlay = memo(function SwarmDecisionBannerOverlay({
+  workerSessionId,
+}: {
+  readonly workerSessionId?: string;
+}) {
+  const { t } = useTranslation();
+  const { coordinator, openWorkbench, swarms } = useSwarm();
+
+  const match = useMemo(
+    () => findSwarmDecisionForSession(swarms, workerSessionId),
+    [swarms, workerSessionId],
+  );
+
+  if (!match) return null;
+
+  const avatarConfig = resolveSwarmAvatarConfig(
+    match.member.name,
+    coordinator,
+    match.member.status,
+  );
+  const title = match.decision?.title || t('chat.swarm.decision.waitingPrompt');
+  const queueLabel =
+    match.queueCount > 1
+      ? t('chat.swarm.decision.queueCount', { count: match.queueCount })
+      : undefined;
+
+  return (
+    <Swarm.DecisionBanner
+      memberLabel={`@${match.member.name}`}
+      onOpenSwarm={() => openWorkbench({ swarmId: match.swarm.id, tab: 'overview' })}
+      openLabel={t('chat.swarm.decision.openWorkbench')}
+      queueLabel={queueLabel}
+      renderAvatar={(size) => (
+        <AgentAvatar
+          animated={false}
+          avatar={avatarConfig.avatar}
+          cherryState={avatarConfig.cherryState}
+          name={avatarConfig.name}
+          size={size}
+          uri={avatarConfig.uri}
+        />
+      )}
+      testID="swarm-decision-banner"
+      title={title}
+    />
+  );
+});

@@ -8,6 +8,7 @@ import {
 } from '@/backend/core/lifecycle';
 import type { BackgroundReplyLifecycle } from '@/backend/services/backgroundReply';
 import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { SwarmService } from '@/backend/services/swarm';
 import type { AgentEvent, AgentProtocol } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -59,6 +60,11 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   /** Bootstrap supplies the same workflow used by the library UI before accepting turns. */
   configureSkills(workflow: AgentSkillWorkflow): void {
     this.host.configureSkills(workflow);
+  }
+
+  /** Bootstrap binds the Swarm orchestrator so workers execute on SubagentCoordinator. */
+  configureSwarm(swarm: SwarmService): void {
+    this.host.configureSwarm(swarm);
   }
 
   hasPendingStorageWork() {

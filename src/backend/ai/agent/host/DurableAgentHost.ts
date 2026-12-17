@@ -9,6 +9,7 @@ import type {
 } from '@/backend/services/backgroundReply';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import type { AgentSkillWorkflow } from '@/backend/services/skill';
+import type { SwarmService, SwarmWorkerExecutor } from '@/backend/services/swarm';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
@@ -352,9 +353,100 @@ export class DurableAgentHost implements AgentProtocol {
   private readonly screenSuppressedRequests = new Set<string>();
 
   private skillWorkflow: AgentSkillWorkflow | undefined;
+  private swarm: SwarmService | undefined;
 
   configureSkills(workflow: AgentSkillWorkflow): void {
     this.skillWorkflow = workflow;
+  }
+
+  configureSwarm(swarm: SwarmService): void {
+    this.swarm = swarm;
+    swarm.configureExecutor(this.createSwarmWorkerExecutor());
+    if (this.accepting) {
+      void swarm
+        .reconcileInterrupted()
+        .catch((error: unknown) =>
+          logger.warn('Failed to reconcile interrupted swarms', error as Error),
+        );
+    }
+  }
+
+  private createSwarmWorkerExecutor(): SwarmWorkerExecutor {
+    return {
+      dispatchWorker: async (input, signal, onSessionBound) => {
+        if (!this.subagents) {
+          throw new Error('Subagent delegation is unavailable.');
+        }
+        const activeOrigin = this.liveStates(input.parentSessionId).find((state) => state.active)
+          ?.active?.assistantMessageId;
+        const originId =
+          input.originMessageId ??
+          activeOrigin ??
+          (await this.store.getSession(input.parentSessionId))?.activeNodeId ??
+          undefined;
+        if (!originId) {
+          throw new Error('Missing parent assistant message for swarm worker dispatch.');
+        }
+        const sessionId = input.existingSessionId ?? uuidv7();
+        const userId = uuidv7();
+        const answerId = uuidv7();
+        const callId = `swarm:${input.swarmId}:${input.memberName}:${answerId}`;
+        await onSessionBound?.({ sessionId, answerId });
+
+        const command = input.existingSessionId
+          ? ({ action: 'message', id: input.existingSessionId, message: input.prompt } as const)
+          : ({
+              action: 'start',
+              description: `@${input.memberName}`,
+              prompt: input.prompt,
+              fork: input.contextMode === 'fork',
+              ...(input.modelId ? { model: input.modelId } : {}),
+            } as const);
+
+        const summary = await this.subagents.invoke(
+          {
+            parentId: input.parentSessionId,
+            originId,
+            sessionId,
+            userId,
+            answerId,
+            callId,
+            workspaceFolderId: input.workspaceFolderId ?? null,
+          },
+          command,
+          signal,
+        );
+        if (Array.isArray(summary)) {
+          throw new Error('Unexpected list response from subagent worker dispatch.');
+        }
+        const lastRun = summary.runs.at(-1);
+        const state =
+          lastRun?.state === 'completed'
+            ? 'completed'
+            : lastRun?.state === 'stopped'
+              ? 'stopped'
+              : lastRun?.state === 'failed'
+                ? 'failed'
+                : 'interrupted';
+        return {
+          sessionId: summary.id,
+          answerId: lastRun?.answerId ?? answerId,
+          state,
+          ...(summary.report ? { report: summary.report } : {}),
+          ...(lastRun?.error ? { error: lastRun.error } : {}),
+          files: summary.files,
+        };
+      },
+      stopWorker: async (parentSessionId, sessionId, answerId) => {
+        if (!this.subagents) return;
+        const resolvedAnswerId = answerId ?? this.subagents.get(sessionId)?.runs.at(-1)?.answerId;
+        if (!resolvedAnswerId) return;
+        await this.subagents.stopTask(parentSessionId, sessionId, resolvedAnswerId);
+      },
+      getSessionStatus: (sessionId) => this.getSessionStatus(sessionId)?.status ?? null,
+      subscribeSessionStatus: (sessionId, listener) =>
+        this.subscribeSessionStatus(sessionId, listener),
+    };
   }
 
   get isReady() {
@@ -884,6 +976,7 @@ export class DurableAgentHost implements AgentProtocol {
   private async closeGeneration() {
     this.accepting = false;
     this.controller.abort(new Error('The Agent Host generation is closing.'));
+    this.swarm?.configureExecutor(undefined);
     this.subagents?.suspend();
     this.publishAccepting();
     if (this.autoReopen) this.autoReopen.cancelled = true;
@@ -2646,6 +2739,7 @@ export class DurableAgentHost implements AgentProtocol {
 
       const lockedChildren = new Set<string>();
       try {
+        await this.swarm?.stopSwarmsForSession(sessionId, 'Parent conversation deleted.');
         await this.subagents?.stopOwned(sessionId);
         await this.teardownSessionExecution(sessionId);
         for (;;) {

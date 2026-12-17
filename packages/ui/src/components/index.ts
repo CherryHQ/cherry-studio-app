@@ -575,6 +575,27 @@ export { InlineMention } from './typography/inline-mention';
 export type { MentionIcon } from './typography/inline-mention';
 export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
+export { Swarm } from './swarm';
+export type {
+  SwarmAvatarStackItem,
+  SwarmAvatarStackProps,
+  SwarmBoardArtifactChip,
+  SwarmBoardMarkerBadge,
+  SwarmBoardPostProps,
+  SwarmBoardSegment,
+  SwarmCapsuleProps,
+  SwarmDecisionBannerProps,
+  SwarmLaunchCardProps,
+  SwarmLaunchTemplateOption,
+  SwarmLaunchWorkerPreview,
+  SwarmMemberVisualStatus,
+  SwarmOverviewArtifactItem,
+  SwarmOverviewDecisionItem,
+  SwarmOverviewPanelProps,
+  SwarmOverviewStat,
+  SwarmRosterRowProps,
+  SwarmVisualStatus,
+} from './swarm';
 export { TaskCard } from './message-part/components/task-card';
 export type { TaskCardProps } from './message-part/components/task-card';
 export { DocumentReader } from './document-reader/document-reader';

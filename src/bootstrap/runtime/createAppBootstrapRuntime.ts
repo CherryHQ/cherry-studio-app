@@ -379,6 +379,7 @@ export function createAppBootstrapRuntime(
     disposeAgentTemplates,
     disposeUuRemote,
     disposeSkills,
+    disposeSwarm,
     disposeVoice,
     disposeDiagnostics,
     initializeSkills,
@@ -598,6 +599,7 @@ export function createAppBootstrapRuntime(
         await Promise.all([
           disposeSystemEntry(),
           disposeSkills(),
+          disposeSwarm(),
           disposeVoice(),
           disposeAppUpdate(),
           disposeAgentTemplates(),

@@ -65,6 +65,7 @@ import {
   type useAgentChatControls,
   useAgentChatImageResult,
 } from '../../runtime';
+import { parseSwarmSlashCommand, useSwarm } from '../../swarm';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {
@@ -503,8 +504,13 @@ const TextChatInput = memo(function TextChatInput({
     controls;
   const { editing, submitEdit } = edit;
   const mcpApps = useMcpAppConversation();
+  const swarm = useSwarm();
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
   const isParallel = replyModels !== null;
+  const canLaunchSwarm = swarm.canLaunch && mode === 'standard' && !isParallel && !editing;
+  const handleOpenSwarm = useCallback(() => {
+    swarm.openLauncher();
+  }, [swarm]);
   const compatibleUsage = useMemo(
     () =>
       !isParallel &&
@@ -603,6 +609,13 @@ const TextChatInput = memo(function TextChatInput({
             }),
           ),
         );
+      if (canLaunchSwarm && attachments.length === 0) {
+        const swarmCommand = parseSwarmSlashCommand(text);
+        if (swarmCommand) {
+          swarm.openLauncher(swarmCommand.goal);
+          return;
+        }
+      }
       const attempt = quoteActions?.capture(text);
       try {
         const plugins =
@@ -690,6 +703,7 @@ const TextChatInput = memo(function TextChatInput({
       }
     },
     [
+      canLaunchSwarm,
       draftModelId,
       editMessage,
       editing,
@@ -712,6 +726,7 @@ const TextChatInput = memo(function TextChatInput({
       sshContextId,
       sshPickerContext,
       submitEdit,
+      swarm,
     ],
   );
   const getSendErrorLabel = useCallback(
@@ -782,6 +797,7 @@ const TextChatInput = memo(function TextChatInput({
                   media="all"
                   mediaDisabled={Boolean(editing)}
                   mode={mode}
+                  onOpenSwarm={canLaunchSwarm ? handleOpenSwarm : undefined}
                   onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
                   promptAgentId={mode === 'standard' ? agentId : undefined}
                   showPlugins={mode === 'standard' && !isParallel && !editing}

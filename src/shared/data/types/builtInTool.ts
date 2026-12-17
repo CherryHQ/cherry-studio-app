@@ -99,6 +99,12 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'mcp_get_server',
   'mcp_create_server',
   'mcp_update_server',
+  'swarm_create',
+  'swarm_spawn',
+  'swarm_post',
+  'swarm_status',
+  'swarm_complete',
+  'swarm_stop',
 ] as const;
 
 export type BuiltInToolCapabilityId = (typeof BUILT_IN_TOOL_CAPABILITY_IDS)[number];
@@ -296,6 +302,12 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('mcp_get_server', 'auto', { effect: 'read' }),
   describe('mcp_create_server', 'ask', { autoApprovalEligible: false }),
   describe('mcp_update_server', 'ask', { autoApprovalEligible: false }),
+  describe('swarm_create', 'auto'),
+  describe('swarm_spawn', 'auto'),
+  describe('swarm_post', 'auto'),
+  describe('swarm_status', 'auto', { effect: 'read' }),
+  describe('swarm_complete', 'auto'),
+  describe('swarm_stop', 'auto'),
 ];
 
 const HEALTH_TOOL_IDS = new Set<string>(

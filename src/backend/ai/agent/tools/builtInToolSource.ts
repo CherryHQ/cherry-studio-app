@@ -91,6 +91,7 @@ import { createRunJsTool } from './runJsTool';
 import { createSkillInventoryTool } from './skill/skillInventoryTool';
 import { createSshFileTools } from './sshFileTools';
 import { createSshListConnectionsTool, createSshTool, type SshToolAccess } from './sshTool';
+import { createSwarmTools, type SwarmToolAccess } from './swarm';
 import { createTranscribeAudioTool } from './transcribeAudioTool';
 import { createDownloadFileTool, createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
@@ -165,6 +166,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  */
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
+  swarm?: SwarmToolAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
@@ -268,6 +270,21 @@ export function createSystemCapabilitySource(
             { devices, availableFiles: resources.availableFiles, localSessionId: sessionId },
           ))
             catalog.set(tool.providerName, tool);
+        }
+      }
+      if (sessionId && services.swarm) {
+        const workerContext = await services.swarm
+          .resolveWorkerContext(sessionId)
+          .catch(() => null);
+        const messageRef = resolveUsageAttribution?.().messageRef;
+        const originMessageId = messageRef?.kind === 'agent-session' ? messageRef.id : undefined;
+        for (const tool of createSwarmTools(services.swarm, {
+          sessionId,
+          originMessageId,
+          workspaceFolderId: fileAccess.folderId,
+          workerContext,
+        })) {
+          catalog.set(tool.providerName, tool);
         }
       }
       if (sessionId && services.ssh?.isAvailable()) {

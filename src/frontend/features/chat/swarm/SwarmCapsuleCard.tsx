@@ -1,0 +1,96 @@
+import {
+  Swarm,
+  type SwarmAvatarStackItem,
+  type SwarmVisualStatus,
+} from '@cherrystudio/ui/components';
+import { memo, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { AgentAvatar } from '@/frontend/components/Avatar';
+import { selectSwarmCapsule } from '@/shared/swarm';
+
+import { resolveSwarmAvatarConfig } from './swarmAvatarPreset';
+import { getSwarmStatusLabel } from './swarmLabels';
+import { useSwarm } from './SwarmProvider';
+
+/**
+ * Compact inline progress capsule rendered directly above the chat composer whenever
+ * the current conversation has a live or recently completed Agent Swarm.
+ */
+export const SwarmCapsuleCard = memo(function SwarmCapsuleCard() {
+  const { t } = useTranslation();
+  const { coordinator, openWorkbench, primarySwarm } = useSwarm();
+
+  const capsule = useMemo(
+    () => (primarySwarm ? selectSwarmCapsule(primarySwarm) : undefined),
+    [primarySwarm],
+  );
+
+  const avatars = useMemo<readonly SwarmAvatarStackItem[]>(() => {
+    if (!primarySwarm) return [];
+    return primarySwarm.members.map((member) => {
+      const avatarConfig = resolveSwarmAvatarConfig(member.name, coordinator, member.status);
+      return {
+        key: member.name,
+        render: (size) => (
+          <AgentAvatar
+            animated={false}
+            avatar={avatarConfig.avatar}
+            cherryState={avatarConfig.cherryState}
+            name={avatarConfig.name}
+            size={size}
+            uri={avatarConfig.uri}
+          />
+        ),
+      };
+    });
+  }, [coordinator, primarySwarm]);
+
+  if (!primarySwarm || !capsule) return null;
+
+  const visualStatus: SwarmVisualStatus =
+    capsule.status === 'active' && capsule.pendingDecisionCount > 0 ? 'blocked' : capsule.status;
+  const statusLabel = getSwarmStatusLabel(visualStatus, t);
+  const summaryText =
+    capsule.totalWorkers === 0
+      ? t('chat.swarm.capsule.preparing')
+      : capsule.status === 'completed'
+        ? t('chat.swarm.capsule.completedSummary', {
+            done: capsule.doneCount,
+            total: capsule.totalWorkers,
+          })
+        : t('chat.swarm.capsule.progressSummary', {
+            working: capsule.workingCount,
+            done: capsule.doneCount,
+            total: capsule.totalWorkers,
+          });
+
+  const attentionText = capsule.leadingDecision
+    ? capsule.pendingDecisionCount > 1
+      ? t('chat.swarm.capsule.waitingMultiple', {
+          member: capsule.leadingDecision.memberName,
+          count: capsule.pendingDecisionCount,
+        })
+      : t('chat.swarm.capsule.waitingSingle', {
+          member: capsule.leadingDecision.memberName,
+        })
+    : undefined;
+
+  return (
+    <Swarm.Capsule
+      accessibilityLabel={t('chat.swarm.capsule.accessibilityLabel', {
+        title: capsule.title,
+        status: statusLabel,
+      })}
+      attentionText={attentionText}
+      avatars={avatars}
+      onPress={() => openWorkbench({ swarmId: capsule.swarmId, tab: 'overview' })}
+      progressRatio={capsule.progressRatio}
+      status={visualStatus}
+      statusLabel={statusLabel}
+      summaryText={summaryText}
+      testID="chat-swarm-capsule"
+      title={capsule.title}
+    />
+  );
+});

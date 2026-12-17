@@ -1,0 +1,150 @@
+import { MemorySwarmStore, SwarmService } from '@/backend/services/swarm';
+
+import { createSwarmTools } from '../swarmTools';
+
+function abortSignal(): AbortSignal {
+  return new AbortController().signal;
+}
+
+describe('swarmTools', () => {
+  test('exposes all 6 tools to coordinator and runs full create -> spawn -> post -> status -> complete flow', async () => {
+    const service = new SwarmService(new MemorySwarmStore());
+    const tools = createSwarmTools(service, {
+      sessionId: 'session-1',
+      originMessageId: 'msg-1',
+    });
+
+    expect(tools.map((tool) => tool.providerName)).toEqual([
+      'swarm_create',
+      'swarm_spawn',
+      'swarm_post',
+      'swarm_status',
+      'swarm_complete',
+      'swarm_stop',
+    ]);
+
+    const byName = new Map(tools.map((tool) => [tool.providerName, tool]));
+
+    const createRes = await byName.get('swarm_create')!.execute({
+      callId: 'c1',
+      input: {
+        title: 'Comparison',
+        goal: 'Compare options',
+        templateId: 'red-blue-review',
+      },
+      signal: abortSignal(),
+    });
+    const createdValue = createRes.value as { status: string; swarmId: string };
+    expect(createdValue.status).toBe('ok');
+    expect(createdValue.swarmId).toBeTruthy();
+
+    const spawnRes = await byName.get('swarm_spawn')!.execute({
+      callId: 'c2',
+      input: {
+        swarmId: createdValue.swarmId,
+        name: 'builder',
+        brief: 'Draft proposal',
+      },
+      signal: abortSignal(),
+    });
+    expect((spawnRes.value as { status: string; workers: unknown[] }).status).toBe('ok');
+    expect((spawnRes.value as { workers: unknown[] }).workers).toHaveLength(1);
+
+    const postRes = await byName.get('swarm_post')!.execute({
+      callId: 'c3',
+      input: {
+        swarmId: createdValue.swarmId,
+        text: '@builder prioritize mobile UX',
+        readSince: 0,
+      },
+      signal: abortSignal(),
+    });
+    const postValue = postRes.value as { status: string; seq: number; mentions: string[] };
+    expect(postValue.status).toBe('ok');
+    expect(postValue.seq).toBe(2);
+    expect(postValue.mentions).toEqual(['builder']);
+
+    const statusRes = await byName.get('swarm_status')!.execute({
+      callId: 'c4',
+      input: { swarmId: createdValue.swarmId, since: 0 },
+      signal: abortSignal(),
+    });
+    const statusValue = statusRes.value as { status: string; messages: unknown[] };
+    expect(statusValue.status).toBe('ok');
+    expect(statusValue.messages).toHaveLength(2);
+
+    const completeRes = await byName.get('swarm_complete')!.execute({
+      callId: 'c5',
+      input: {
+        swarmId: createdValue.swarmId,
+        summary: 'Final synthesis delivered.',
+      },
+      signal: abortSignal(),
+    });
+    expect((completeRes.value as { status: string; swarmStatus: string }).swarmStatus).toBe(
+      'completed',
+    );
+  });
+
+  test('scopes worker tools to assigned swarm and blocks worker full-swarm stop', async () => {
+    const service = new SwarmService(new MemorySwarmStore());
+    const run = await service.createSwarm({
+      parentSessionId: 'session-1',
+      title: 'Worker Scope Test',
+      goal: 'Test isolation',
+    });
+    await service.spawnWorkers({
+      swarmId: run.id,
+      name: 'reviewer',
+      brief: 'Review changes',
+    });
+
+    const workerTools = createSwarmTools(service, {
+      sessionId: 'child-session-1',
+      workerContext: {
+        swarmId: run.id,
+        memberName: 'reviewer',
+        parentSessionId: 'session-1',
+      },
+    });
+
+    expect(workerTools.map((tool) => tool.providerName)).toEqual([
+      'swarm_spawn',
+      'swarm_post',
+      'swarm_status',
+      'swarm_stop',
+    ]);
+
+    const byName = new Map(workerTools.map((tool) => [tool.providerName, tool]));
+
+    // Cross-swarm access is rejected
+    const wrongSwarmRes = await byName.get('swarm_post')!.execute({
+      callId: 'w1',
+      input: { swarmId: 'other-swarm', text: 'Should fail' },
+      signal: abortSignal(),
+    });
+    expect((wrongSwarmRes.value as { status: string; error: { code: string } }).error.code).toBe(
+      'SWARM_NOT_ACTIVE',
+    );
+
+    // Full-swarm stop is rejected for workers
+    const stopAllRes = await byName.get('swarm_stop')!.execute({
+      callId: 'w2',
+      input: { swarmId: run.id },
+      signal: abortSignal(),
+    });
+    expect((stopAllRes.value as { status: string; error: { code: string } }).error.code).toBe(
+      'CYCLIC_OR_FORBIDDEN_STOP',
+    );
+
+    // Self-stop is also rejected for workers
+    const selfStopRes = await byName.get('swarm_stop')!.execute({
+      callId: 'w3',
+      input: { swarmId: run.id, memberName: 'reviewer' },
+      signal: abortSignal(),
+    });
+    expect((selfStopRes.value as { status: string; error: { code: string } }).error.code).toBe(
+      'CYCLIC_OR_FORBIDDEN_STOP',
+    );
+  });
+});

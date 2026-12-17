@@ -14,7 +14,8 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 import type { RuntimeSubagentCall } from '../runtime';
 import type { AgentSessionStore, SubagentStore } from '../sessionStore/AgentSessionStore';
 
-type Context = RuntimeSubagentCall & {
+type Context = Omit<RuntimeSubagentCall, 'taskId'> & {
+  taskId?: number;
   parentId: string;
   originId: string;
   workspaceFolderId?: string | null;
@@ -78,7 +79,7 @@ export class SubagentCoordinator implements SubagentProtocol {
   private readonly tasks = new Map<string, SubagentTask>();
   private readonly admissions = new Map<
     string,
-    { taskId: number; answerId: string; controller: AbortController; done: Promise<void> }
+    { taskId?: number; answerId: string; controller: AbortController; done: Promise<void> }
   >();
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly listeners = new Set<(parentId: string) => void>();
