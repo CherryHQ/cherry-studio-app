@@ -119,6 +119,7 @@ export function CompactRow({
             pressSurface.list.itemRadiusClassName,
             pressed && 'bg-foreground/5',
           )}
+          collapsable={false}
         >
           <SelectionIndicator
             disabled={selection.isDisabled}

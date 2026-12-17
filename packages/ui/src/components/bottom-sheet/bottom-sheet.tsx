@@ -508,6 +508,7 @@ export function BottomSheet(props: BottomSheetProps) {
       >
         <View
           className={cn('h-1 w-9 rounded-full', isDraggable && 'bg-border-strong')}
+          collapsable={false}
           testID={isDraggable ? 'bottom-sheet-handle' : undefined}
         />
       </View>

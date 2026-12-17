@@ -695,7 +695,9 @@ describe('Section', () => {
       (node) => node.props.testID === 'grouped-row' && typeof node.props.children === 'function',
     );
     expect(groupedPressable.props.className).toContain('px-1.5 py-0.5');
+    expect(groupedPressable.props.children({ pressed: false }).props.collapsable).toBe(false);
     const groupedPressed = groupedPressable.props.children({ pressed: true });
+    expect(groupedPressed.props.collapsable).toBe(false);
     expect(groupedPressed.props.className).toContain('min-h-9');
     expect(groupedPressed.props.className).toContain('rounded-lg');
     expect(groupedPressed.props.className).toContain('border-continuous');

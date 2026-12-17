@@ -53,6 +53,7 @@ const namespaces: Record<string, readonly string[]> = {
     'no-numeric-font-weight',
     'no-identical-ternary-style',
     'no-square-press-background',
+    'no-flattenable-rounded-view',
   ],
 };
 
