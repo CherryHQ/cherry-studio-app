@@ -201,7 +201,7 @@ describe('useRegisterMainNavigator', () => {
       expectedIndex: { name: 'index' },
     },
     {
-      id: 'marketplace',
+      id: 'skills',
       entry: 'library → index',
       tab: 'skills',
       href: '/skills',
@@ -210,7 +210,7 @@ describe('useRegisterMainNavigator', () => {
       expectedIndex: marketplaceIndex,
     },
     {
-      id: 'marketplace',
+      id: 'skills',
       entry: 'library → [skillId]',
       tab: 'skills',
       href: '/skills',
@@ -222,7 +222,7 @@ describe('useRegisterMainNavigator', () => {
       expectedIndex: { name: 'index' },
     },
   ] satisfies {
-    id: 'agents' | 'marketplace';
+    id: 'agents' | 'skills';
     entry: string;
     tab: string;
     href: Href;
@@ -368,7 +368,7 @@ describe('useRegisterMainNavigator', () => {
     });
 
     mockDispatch.mockClear();
-    expect(registeredHandler?.('marketplace', mockRouter, '/skills' as Href)).toBe(true);
+    expect(registeredHandler?.('skills', mockRouter, '/skills' as Href)).toBe(true);
     expect(mockDispatch).toHaveBeenCalledWith({
       ...TabActions.replace('skills'),
       target: 'tabs-main',

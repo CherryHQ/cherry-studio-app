@@ -5,6 +5,11 @@ export {
   type AvatarMirrorProps,
 } from './avatar-mirror';
 export {
+  AvatarNamePill,
+  type AvatarNamePillProps,
+  type AvatarNamePillStackProps,
+} from './avatar-name-pill';
+export {
   AvatarPresetPickerSheet,
   type AvatarPresetColorOption,
   type AvatarPresetOutfitOption,

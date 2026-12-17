@@ -1,11 +1,14 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { haptics } from '../../haptics';
+import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
+import { useTactilePress } from '../button/use-tactile-press';
 import { DisclosureChevron } from '../disclosure/disclosure-chevron';
 import { DisclosureContent } from '../disclosure/disclosure-content';
-import { Surface } from '../surface';
 import type {
   AccordionContentProps,
   AccordionItemProps,
@@ -140,22 +143,15 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
   if (variant === 'pills') {
     return (
       <AccordionItemContext value={itemContext}>
-        {/* Keep one stable host View around children so toggling glass pills never remounts triggers or DisclosureContent. */}
+        {/* Keep one stable host View around children so toggling pills never remounts triggers or DisclosureContent. */}
         <View
           className={cn(
-            'relative overflow-hidden border border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
-            expanded
-              ? 'rounded-3xl border-border-strong bg-card'
-              : 'rounded-2xl border-transparent',
+            'relative overflow-hidden border bg-card border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
+            expanded ? 'rounded-3xl border-border-strong' : 'rounded-2xl border-border-subtle',
             disabled && 'opacity-45',
           )}
           testID={testID}
         >
-          {!expanded ? (
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <Surface shape="rounded" style={StyleSheet.absoluteFill} tone="chrome" />
-            </View>
-          ) : null}
           {children}
         </View>
       </AccordionItemContext>
@@ -181,31 +177,50 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
 AccordionItem.displayName = 'Accordion.Item';
 
 function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps) {
-  const { toggleItem } = useAccordionContext();
+  const { toggleItem, variant } = useAccordionContext();
   const { disabled, expanded, value } = useAccordionItemContext();
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.subtleScale,
+  });
+  const highlightRadiusClassName =
+    variant === 'pills' && expanded
+      ? pressSurface.panel.itemRadiusClassName
+      : pressSurface.card.itemRadiusClassName;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || undefined, expanded }}
-      className="min-h-12 flex-row items-center justify-between gap-3 px-4 py-3 active:bg-secondary/60"
+      className={cn('min-h-12', pressSurface.card.containerPaddingClassName)}
       disabled={disabled}
       onPress={() => toggleItem(value)}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       testID={testID}
     >
-      <View className="min-w-0 flex-1 gap-0.5">
-        {typeof children === 'string' || typeof children === 'number' ? (
-          <Text className="font-medium text-base text-foreground">{children}</Text>
-        ) : (
-          children
-        )}
-        {subtitle ? (
-          <Text className="text-xs text-muted-foreground" numberOfLines={2}>
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      <DisclosureChevron expanded={expanded} />
+      {({ pressed }) => (
+        <View className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}>
+          <Animated.View
+            className="min-h-9 flex-row items-center justify-between gap-3 px-2.5 py-1.5"
+            style={animatedStyle}
+          >
+            <View className="min-w-0 flex-1 gap-0.5">
+              {typeof children === 'string' || typeof children === 'number' ? (
+                <Text className="font-medium text-base text-foreground">{children}</Text>
+              ) : (
+                children
+              )}
+              {subtitle ? (
+                <Text className="text-xs text-muted-foreground" numberOfLines={2}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <DisclosureChevron expanded={expanded} />
+          </Animated.View>
+        </View>
+      )}
     </Pressable>
   );
 }

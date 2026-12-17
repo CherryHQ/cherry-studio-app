@@ -14,15 +14,19 @@ import {
 import { useBackendModule } from '@/frontend/data';
 import type { SubagentActivity } from '@/shared/contracts/agent';
 
-import { pendingSubagent } from './subagentStatus';
+import { countPendingSubagentApprovals, pendingSubagent } from './subagentStatus';
 
 type SubagentContextValue = {
   tasks: readonly SubagentActivity[];
   waiting?: SubagentActivity;
+  otherPendingApprovalCount?: number;
   open?: (task: SubagentActivity) => void;
 };
 const EMPTY: readonly SubagentActivity[] = [];
-const Subagents = createContext<SubagentContextValue>({ tasks: EMPTY });
+const Subagents = createContext<SubagentContextValue>({
+  tasks: EMPTY,
+  otherPendingApprovalCount: 0,
+});
 export function useSubagents() {
   return use(Subagents);
 }
@@ -80,14 +84,22 @@ export function SubagentProvider({
   const readWaiting = () =>
     pendingSubagent(running, currentAnswerId, (id) => agent.getSessionStatus(id)?.status);
   const waiting = useSyncExternalStore(subscribe, readWaiting, readWaiting);
+  const readOtherPendingApprovals = () =>
+    countPendingSubagentApprovals(running, (id) => agent.getSessionStatus(id), waiting?.id);
+  const otherPendingApprovalCount = useSyncExternalStore(
+    subscribe,
+    readOtherPendingApprovals,
+    readOtherPendingApprovals,
+  );
   if (waiting?.answerId !== currentAnswerId) setCurrentAnswerId(waiting?.answerId);
   const value = useMemo<SubagentContextValue>(
     () => ({
       tasks,
       waiting,
+      otherPendingApprovalCount,
       open: (task) => setSelected(task.answerId),
     }),
-    [tasks, waiting],
+    [tasks, waiting, otherPendingApprovalCount],
   );
   const detail = selected ? tasks.find((task) => task.answerId === selected) : undefined;
   return (

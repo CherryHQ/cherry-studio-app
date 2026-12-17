@@ -8,6 +8,7 @@ import type {
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
@@ -60,12 +61,11 @@ import {
   type QuoteAuthor,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import type { PluginTextReference } from '@/shared/data/types/plugin';
 import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
 import type { SkillTextReference } from '@/shared/data/types/skill';
@@ -183,6 +183,8 @@ type LiveSession = {
   lane: RuntimeLane;
   /** Private conversations surface decisions through the parent's single background reply. */
   parentSessionId?: string;
+  /** Persisted task description (`agent_session.name`) for child approval attribution across restarts. */
+  subagentDescription?: string;
   waiters: Set<{ requestId: string; resolve: () => void; reject: (error: unknown) => void }>;
   users: Set<string>;
   /** Steered queued assistant placeholders already announced to live listeners. */
@@ -276,7 +278,14 @@ export class DurableAgentHost implements AgentProtocol {
   >();
   private readonly admissions = new Map<string, Admission>();
   private readonly prepared = new Map<string, PreparedInput>();
-  private readonly admittedArtifactFiles = new Map<string, Set<FileEntryId>>();
+  // Request-local facts survive a permission refresh. Never retain tool closures or a readable scope.
+  private readonly admittedResources = new Map<
+    string,
+    {
+      files?: Set<FileEntryId>;
+      skills?: TurnPlan['skills']['live'];
+    }
+  >();
   /** Branch alternatives by {@link siblingKey}, refreshed when a sibling set changes. */
   private readonly branchSiblings = new Map<string, AgentMessageSibling[]>();
   /** Approval waits are app-observed; they join the turn's timing and its settled message. */
@@ -344,9 +353,9 @@ export class DurableAgentHost implements AgentProtocol {
   /** Cancelling is published before Pi updates its stored running turn. */
   private readonly screenSuppressedRequests = new Set<string>();
 
-  private skillWorkflow: SkillsModule | undefined;
+  private skillWorkflow: AgentSkillWorkflow | undefined;
 
-  configureSkills(workflow: SkillsModule): void {
+  configureSkills(workflow: AgentSkillWorkflow): void {
     this.skillWorkflow = workflow;
   }
 
@@ -514,12 +523,73 @@ export class DurableAgentHost implements AgentProtocol {
         store,
         tasks: store.subagents,
         enabled: () => ports.subagentsEnabled!(),
-        resolveModel: (name) => ports.resolveSubagentModel!(name),
+        resolveModel: (name, context) => this.resolveSubagentModel(name, context),
         status: (id) => this.getSessionStatus(id),
         isIsolated: (id) => this.recoveryFailures.has(id),
         submit: (task, run, steer, signal) => this.submitSubagent(task, run, steer, signal),
         stop: (sessionId, turnId) => this.cancelTurn({ sessionId, turnId }),
       });
+    }
+  }
+
+  private async resolveSubagentModel(
+    name: string,
+    { agentId, fallbackModelId }: { agentId: string; fallbackModelId: UniqueModelId },
+  ): Promise<UniqueModelId> {
+    const agent = await this.ports.agents.getAgent(agentId, fallbackModelId);
+    if (!agent) fail('AGENT_NOT_FOUND', `Agent does not exist: ${agentId}`);
+    const resolved = await this.ports.resolveSubagentModel!(name, {
+      allowedModelIds: agent.allowedModelIds ?? null,
+    });
+    if (agent.allowedModelIds && !agent.allowedModelIds.includes(resolved)) {
+      fail('CAPABILITY_UNSUPPORTED', `Model is not in the Agent's allowed pool: ${resolved}`);
+    }
+    try {
+      await this.conversations.preflightModel(parseUniqueModelId(resolved));
+    } catch {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        'The selected model or provider endpoint cannot execute this turn.',
+      );
+    }
+    return resolved;
+  }
+
+  private async authorizeSubagentFiles(
+    identity: RuntimeExecutionIdentity,
+    fileEntryIds: readonly string[],
+    workspaceFolderId: string | null,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const uniqueIds = [...new Set(fileEntryIds)].map((id) => FileEntryIdSchema.parse(id));
+    if (!uniqueIds.length) return;
+    const key = executionKey(identity, identity.requestId);
+    const authorized = new Set<string>([
+      ...(await this.conversations.resourceFileEntryIds(identity)),
+      ...(this.prepared.get(key)?.plan.resources.fileEntryIds ?? []),
+      ...(this.admittedResources.get(key)?.files ?? []),
+    ]);
+    for (const id of uniqueIds) {
+      signal.throwIfAborted();
+      if (authorized.has(id)) continue;
+      if (workspaceFolderId && (await this.ports.workspaceContainsFile?.(workspaceFolderId, id)))
+        continue;
+      throw new Error(
+        'Only files authorized in this conversation or workspace can be shared with a subagent.',
+      );
+    }
+    const available = await raceAbort(this.ports.files.resolveAvailable(uniqueIds), signal);
+    if (uniqueIds.some((id) => !available.has(id))) {
+      throw new Error('One or more shared files are no longer available.');
+    }
+  }
+
+  private async assertPublicSession(sessionId: string): Promise<void> {
+    if (await this.store.subagents?.parentId(sessionId)) {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        'Delegated task sessions can only be continued through the parent conversation.',
+      );
     }
   }
 
@@ -538,11 +608,16 @@ export class DurableAgentHost implements AgentProtocol {
       modelId: task.modelId,
       parts: [{ type: 'text', text: run.prompt }],
     };
-    const result = await this.submitNative(
-      AgentSubmitMessageInputSchema.parse(input),
-      signal,
-      run.workspaceFolderId,
-    );
+    const result = await this.submitNative(AgentSubmitMessageInputSchema.parse(input), signal, {
+      workspaceFolderId: run.workspaceFolderId,
+      delegated: true,
+      readOnlyTools: task.readOnly,
+      authorizedFileEntryIds: task.fileEntryIds,
+      inheritedFileEntryIds: task.inheritedFileEntryIds,
+      inheritedSkillIds: task.inheritedSkillIds,
+      inheritedWorkflowIds: task.inheritedWorkflowIds,
+      primedTools: task.primedTools,
+    });
     signal.throwIfAborted();
     if (steer) await this.steerQueuedInput({ sessionId: task.id, turnId: result.turnId });
   }
@@ -575,13 +650,43 @@ export class DurableAgentHost implements AgentProtocol {
       subagent: this.subagents
         ? async (identity, call, command, signal) => {
             const turn = await this.loadOwningTurn(identity);
+            const workspaceFolderId =
+              DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null;
+            const key = executionKey(identity, identity.requestId);
+            if (command.action === 'message' || command.action === 'retry') {
+              await this.completedPartWrites.get(key)?.writeChain;
+              signal.throwIfAborted();
+            }
+            let inheritedFileEntryIds = call.inheritedFileEntryIds;
+            if (command.action === 'start' && !(await this.store.getSession(call.sessionId))) {
+              if (command.file_entry_ids?.length) {
+                await this.authorizeSubagentFiles(
+                  identity,
+                  command.file_entry_ids,
+                  workspaceFolderId,
+                  signal,
+                );
+              }
+              if (command.fork) {
+                const parentFiles = [
+                  ...(call.inheritedFileEntryIds ?? []),
+                  ...(await this.conversations.resourceFileEntryIds(identity)),
+                  ...(this.prepared.get(key)?.plan.resources.fileEntryIds ?? []),
+                  ...(this.admittedResources.get(key)?.files ?? []),
+                ];
+                inheritedFileEntryIds = [...new Set(parentFiles)].flatMap((id) => {
+                  const parsed = FileEntryIdSchema.safeParse(id);
+                  return parsed.success ? [parsed.data] : [];
+                });
+              }
+            }
             return this.subagents!.invoke(
               {
                 parentId: identity.sessionId,
                 originId: turn.assistantMessageId,
                 ...call,
-                workspaceFolderId:
-                  DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null,
+                ...(inheritedFileEntryIds ? { inheritedFileEntryIds } : {}),
+                workspaceFolderId,
               },
               command,
               signal,
@@ -597,13 +702,18 @@ export class DurableAgentHost implements AgentProtocol {
             const key = executionKey(identity, identity.requestId);
             const cached = this.prepared.get(key);
             let folderId: string | null;
+            let readOnlyTools = false;
             if (cached && cached.turnId === identity.turnId) {
               folderId = cached.plan.workspaceFolderId ?? null;
+              readOnlyTools = cached.plan.readOnlyTools === true;
             } else {
               const turn = await this.loadOwningTurn(identity);
               signal.throwIfAborted();
-              folderId = DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null;
+              const facts = DurableTurnMetadataSchema.parse(turn.metadata);
+              folderId = facts.workspaceFolderId ?? null;
+              readOnlyTools = facts.readOnlyTools === true;
             }
+            if (readOnlyTools) throw new Error('Read-only turns cannot save files.');
             return this.ports.writeToolOutput!({ ...output, folderId }, signal);
           }
         : undefined,
@@ -683,7 +793,7 @@ export class DurableAgentHost implements AgentProtocol {
         }
         const ids = artifacts.map((artifact) => FileEntryIdSchema.parse(artifact.ref.fileEntryId));
         const available = await raceAbort(this.ports.files.resolveAvailable(ids), signal);
-        let admitted = this.admittedArtifactFiles.get(key);
+        let admitted = this.admittedResources.get(key)?.files;
         const currentPrepared = this.prepared.get(key);
         for (const artifact of artifacts) {
           const fact = available.get(artifact.ref.fileEntryId);
@@ -691,7 +801,10 @@ export class DurableAgentHost implements AgentProtocol {
             throw new Error('A tool artifact has no matching managed file.');
           if (!admitted) {
             admitted = new Set<FileEntryId>();
-            this.admittedArtifactFiles.set(key, admitted);
+            this.admittedResources.set(key, {
+              ...this.admittedResources.get(key),
+              files: admitted,
+            });
           }
           admitted.add(fact.fileEntryId);
           if (currentPrepared?.turnId === identity.turnId) {
@@ -916,7 +1029,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.completedPartWrites.clear();
       this.parentWrites.clear();
       this.settlements.clear();
-      this.admittedArtifactFiles.clear();
+      this.admittedResources.clear();
       this.preparing.clear();
       this.listeners.clear();
       this.acceptingListeners.clear();
@@ -1192,7 +1305,7 @@ export class DurableAgentHost implements AgentProtocol {
         this.live.clear();
         this.prepared.clear();
         this.completedPartWrites.clear();
-        this.admittedArtifactFiles.clear();
+        this.admittedResources.clear();
         this.preparing.clear();
         this.executionLease?.release();
         this.executionLease = undefined;
@@ -1407,12 +1520,23 @@ export class DurableAgentHost implements AgentProtocol {
   private submitNative(
     parsed: AgentSubmitMessageInput,
     ownerSignal?: AbortSignal,
-    workspaceFolderId?: string | null,
+    delegation?: Pick<
+      TurnScope,
+      | 'workspaceFolderId'
+      | 'delegated'
+      | 'readOnlyTools'
+      | 'authorizedFileEntryIds'
+      | 'inheritedFileEntryIds'
+      | 'inheritedSkillIds'
+      | 'inheritedWorkflowIds'
+      | 'primedTools'
+    >,
   ) {
     return this.admit(
       parsed.sessionId,
       'turn',
       async (signal) => {
+        if (!delegation?.delegated) await this.assertPublicSession(parsed.sessionId);
         const current = await this.syncSession(parsed.sessionId);
         const session = await this.requireSession(parsed.sessionId);
         return this.submitAdmitted(
@@ -1420,7 +1544,7 @@ export class DurableAgentHost implements AgentProtocol {
           session.activeNodeId ?? null,
           current,
           signal,
-          workspaceFolderId,
+          delegation,
         );
       },
       ownerSignal,
@@ -1433,7 +1557,17 @@ export class DurableAgentHost implements AgentProtocol {
     parent: string | null,
     current: RuntimeLane[],
     signal: AbortSignal,
-    workspaceFolderId?: string | null,
+    delegation?: Pick<
+      TurnScope,
+      | 'workspaceFolderId'
+      | 'delegated'
+      | 'readOnlyTools'
+      | 'authorizedFileEntryIds'
+      | 'inheritedFileEntryIds'
+      | 'inheritedSkillIds'
+      | 'inheritedWorkflowIds'
+      | 'primedTools'
+    >,
   ) {
     const quote = parsed.parts.find((part) => part.type === 'text' && part.quotes);
     if (quote?.type === 'text' && quote.quotes) {
@@ -1455,7 +1589,27 @@ export class DurableAgentHost implements AgentProtocol {
       (first.mode !== 'native' || busy.length > 1 || !sameLane(busy[0], first.lane))
     )
       fail('SESSION_BUSY', 'Wait for the current answer before continuing another branch.');
-    const scope = { through: parent, readOnlyTools: answers.length > 1, workspaceFolderId };
+    const delegated =
+      delegation?.delegated ?? Boolean(await this.store.subagents?.parentId(parsed.sessionId));
+    const scope: TurnScope = {
+      through: parent,
+      readOnlyTools: delegation?.readOnlyTools === true || answers.length > 1,
+      workspaceFolderId: delegation?.workspaceFolderId,
+      ...(delegated ? { delegated: true } : {}),
+      ...(delegation?.authorizedFileEntryIds?.length
+        ? { authorizedFileEntryIds: delegation.authorizedFileEntryIds }
+        : {}),
+      ...(delegation?.inheritedFileEntryIds?.length
+        ? { inheritedFileEntryIds: delegation.inheritedFileEntryIds }
+        : {}),
+      ...(delegation?.inheritedSkillIds?.length
+        ? { inheritedSkillIds: delegation.inheritedSkillIds }
+        : {}),
+      ...(delegation?.inheritedWorkflowIds?.length
+        ? { inheritedWorkflowIds: delegation.inheritedWorkflowIds }
+        : {}),
+      ...(delegation?.primedTools?.length ? { primedTools: delegation.primedTools } : {}),
+    };
     const targets = await eachAnswer(
       answers,
       signal,
@@ -1484,6 +1638,12 @@ export class DurableAgentHost implements AgentProtocol {
         activeConfiguration,
         signal,
         scope.workspaceFolderId,
+        {
+          delegated: scope.delegated,
+          readOnlyTools: scope.readOnlyTools,
+          authorizedFileEntryIds: scope.authorizedFileEntryIds,
+          inheritedFileEntryIds: scope.inheritedFileEntryIds,
+        },
       );
       return { ...choice, reuseActiveConfiguration: true, plan, input };
     }
@@ -1870,16 +2030,13 @@ export class DurableAgentHost implements AgentProtocol {
     reserve?: () => Promise<ReserveSubmissionResult>,
   ) {
     const { sessionId } = input;
-    const child = await this.store.subagents?.parentId(sessionId);
+    const child =
+      targets.some(({ plan }) => plan.delegated === true) ||
+      Boolean(await this.store.subagents?.parentId(sessionId));
     if (child) {
       for (const { plan } of targets) {
+        plan.delegated = true;
         plan.subagents = false;
-        plan.agent = {
-          ...plan.agent,
-          instructions:
-            plan.agent.instructions +
-            '\nYou are handling one delegated task. Stay within its scope, respect existing changes, and return a self-contained final report with findings, sources, files and limitations to the parent.',
-        };
       }
     }
     for (const { plan } of targets)
@@ -1986,6 +2143,9 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
+        if (!target.reuseActiveConfiguration && plan.skills.live) {
+          this.admittedResources.set(key, { skills: plan.skills.live });
+        }
         if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
         } else {
@@ -2036,11 +2196,18 @@ export class DurableAgentHost implements AgentProtocol {
               userParts: plan.userParts as unknown as RuntimeJsonValue[],
               inferenceSnapshot: plan.inferenceSnapshot,
               workspaceFolderId: plan.workspaceFolderId ?? null,
-              referencedFileEntryIds: [...plan.resources.inputFiles.keys()],
+              referencedFileEntryIds: [
+                ...new Set([
+                  ...plan.resources.inputFiles.keys(),
+                  ...(plan.authorizedFileEntryIds ?? []),
+                  ...(plan.inheritedFileEntryIds ?? []),
+                ]),
+              ],
               hasHistoryBeforeActiveTurn: plan.hasMessages,
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
-              ...(targets.length > 1 ? { readOnlyTools: true } : {}),
+              ...(plan.delegated ? { delegated: true } : {}),
+              ...(targets.length > 1 || plan.readOnlyTools ? { readOnlyTools: true } : {}),
             },
           });
           state.lastAnswerId = assistant.id;
@@ -2151,7 +2318,9 @@ export class DurableAgentHost implements AgentProtocol {
           ownerTaskId: this.subagents?.ownerTaskId(sessionId),
           revision,
           configuration,
-          ...(plan.history.length > 0 || plan.runtimeContextCheckpoint
+          ...(plan.history.length > 0 ||
+          plan.runtimeContextCheckpoint ||
+          Boolean(plan.authorizedFileEntryIds?.length || plan.inheritedFileEntryIds?.length)
             ? {
                 history: {
                   history: toRuntimeHistory(
@@ -2210,6 +2379,9 @@ export class DurableAgentHost implements AgentProtocol {
         kind,
         agentInstructions: plan.agent.instructions,
         mode: plan.agent.mode,
+        delegated: plan.delegated,
+        readOnly: plan.readOnlyTools,
+        sharedFiles: plan.sharedFiles,
         appLanguage: this.ports.appLanguage(),
         tools: plan.tools,
         pluginGuides: plan.pluginGuides,
@@ -2223,6 +2395,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentForkSessionInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async () => {
+      await this.assertPublicSession(parsed.sessionId);
       await this.syncSession(parsed.sessionId, true);
       return this.copySession(parsed);
     });
@@ -2281,6 +2454,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentRetryMessageInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'turn', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const source = await this.requireSession(parsed.sessionId);
       const assistant = await this.store.getMessage(source.id, parsed.messageId);
@@ -2428,6 +2602,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentEditUserMessageInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'turn', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const edited = await this.store.getMessage(session.id, parsed.messageId);
@@ -2467,6 +2642,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentEditMessageInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const message = await this.store.getMessage(session.id, parsed.messageId);
@@ -2562,6 +2738,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentDeleteTurnInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async () => {
+      await this.assertPublicSession(parsed.sessionId);
       await this.syncSession(parsed.sessionId, true, { retireObsolete: false });
       const removed = await this.store.listTurnMessages(parsed.sessionId, parsed.turnId);
       const affectedParents = new Set(removed.map((row) => row.parentId ?? null));
@@ -3253,7 +3430,7 @@ export class DurableAgentHost implements AgentProtocol {
 
   private clearPrepared(key: string): void {
     this.prepared.delete(key);
-    this.admittedArtifactFiles.delete(key);
+    this.admittedResources.delete(key);
   }
 
   private async writeInOrder<T>(
@@ -3314,7 +3491,8 @@ export class DurableAgentHost implements AgentProtocol {
     if (cached) return cached;
     const existing = this.preparing.get(key);
     if (existing) return raceAbort(existing, signal);
-    const inheritedFiles = [...(this.admittedArtifactFiles.get(key) ?? [])];
+    const admitted = this.admittedResources.get(key);
+    const inheritedFiles = [...(admitted?.files ?? [])];
     const operation = this.traceOperation(
       'ai.prepare',
       identity,
@@ -3331,6 +3509,8 @@ export class DurableAgentHost implements AgentProtocol {
         const { sessionId } = identity;
         const question = await this.store.getMessage(sessionId, turn.userMessageId);
         const runtimeFiles = await this.conversations.resourceFileEntryIds(identity);
+        const delegated =
+          facts.delegated === true || Boolean(await this.store.subagents?.parentId(sessionId));
         const plan = await prepareDurableTurn(
           this.preparation,
           {
@@ -3347,7 +3527,12 @@ export class DurableAgentHost implements AgentProtocol {
           },
           [...new Set([...runtimeFiles, ...inheritedFiles])],
           signal,
-          { through: question?.parentId ?? null, readOnlyTools: facts.readOnlyTools === true },
+          {
+            through: question?.parentId ?? null,
+            delegated,
+            readOnlyTools: facts.readOnlyTools === true,
+            liveSkills: admitted?.skills,
+          },
           facts.workspaceFolderId,
           {
             hasMessages: facts.hasHistoryBeforeActiveTurn,
@@ -3358,7 +3543,7 @@ export class DurableAgentHost implements AgentProtocol {
         for (const part of turn.parts)
           if (part.type === 'file')
             plan.resources.grantFile(FileEntryIdSchema.parse(part.ref.fileEntryId));
-        for (const fileEntryId of this.admittedArtifactFiles.get(key) ?? []) {
+        for (const fileEntryId of this.admittedResources.get(key)?.files ?? []) {
           plan.resources.grantFile(fileEntryId);
         }
         const prepared = { sessionId, turnId: identity.turnId, plan };
@@ -3508,10 +3693,17 @@ export class DurableAgentHost implements AgentProtocol {
     const waiting = states.find((state) => state.durableQuestion || state.question);
     const pending = waiting?.durableQuestion ?? waiting?.question;
     if (approval) {
+      const taskDescription =
+        approval.sessionId !== ownerId
+          ? (this.subagents?.get(approval.sessionId)?.description ??
+            this.liveStates(approval.sessionId)[0]?.subagentDescription)
+          : undefined;
       background.setInteraction({
         kind: 'approval',
         id: approval.id,
-        title: approval.displayName,
+        title: taskDescription
+          ? `${taskDescription} · ${approval.displayName}`
+          : approval.displayName,
         requiresApp:
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
@@ -4052,9 +4244,14 @@ export class DurableAgentHost implements AgentProtocol {
       'ai.observe',
       { sessionId: lane.sessionId },
       async () => {
+        const parentSessionId = (await this.store.subagents?.parentId(lane.sessionId)) ?? undefined;
+        const subagentDescription = parentSessionId
+          ? (await this.store.getSession(lane.sessionId))?.name || undefined
+          : undefined;
         const state: LiveSession = {
           lane,
-          parentSessionId: (await this.store.subagents?.parentId(lane.sessionId)) ?? undefined,
+          parentSessionId,
+          subagentDescription,
           waiters: new Set(),
           users: new Set(),
           queuedAssistants: new Set(),
@@ -4160,6 +4357,8 @@ export class DurableAgentHost implements AgentProtocol {
     for (const [key, input] of this.prepared)
       if (input.sessionId === lane.sessionId) this.clearPrepared(key);
     const approvalPrefixes = sessionExecutionPrefixes(lane.sessionId);
+    for (const key of this.admittedResources.keys())
+      if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) this.clearPrepared(key);
     for (const [key, entry] of this.completedPartWrites) {
       if (!approvalPrefixes.some((prefix) => key.startsWith(prefix))) continue;
       entry.committedParts.clear();
@@ -4849,7 +5048,12 @@ export class DurableAgentHost implements AgentProtocol {
       return;
     if (state) state.turn = turn.endedAt === null ? turn : null;
     this.publish(sessionId, { type: 'turn.updated', turn });
-    this.setStatus(sessionId, { turnId: turn.id, status: turn.status });
+    const pendingApprovalCount = state ? pendingApprovals(state).length : 0;
+    this.setStatus(sessionId, {
+      turnId: turn.id,
+      status: turn.status,
+      ...(pendingApprovalCount > 0 ? { pendingApprovalCount } : {}),
+    });
   }
 
   private async waitForOwner(lane: RuntimeLane, requestId: string, signal: AbortSignal) {
@@ -4915,7 +5119,12 @@ export class DurableAgentHost implements AgentProtocol {
   }
   private setStatus(sessionId: string, status: AgentSessionStatus | null) {
     const previous = this.statuses.get(sessionId);
-    if (previous?.turnId === status?.turnId && previous?.status === status?.status) return;
+    if (
+      previous?.turnId === status?.turnId &&
+      previous?.status === status?.status &&
+      previous?.pendingApprovalCount === status?.pendingApprovalCount
+    )
+      return;
     // Terminal outcomes are recorded by persistence, independently of the current UI status.
     if (
       status &&

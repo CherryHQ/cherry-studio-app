@@ -23,7 +23,14 @@ export type {
 export { AnchoredDrawer } from './anchored-drawer';
 export type { AnchoredDrawerProps } from './anchored-drawer';
 export { Avatar } from './avatar';
-export { AvatarMirror, type AvatarMirrorContentKind, type AvatarMirrorProps } from './avatar';
+export {
+  AvatarMirror,
+  AvatarNamePill,
+  type AvatarMirrorContentKind,
+  type AvatarMirrorProps,
+  type AvatarNamePillProps,
+  type AvatarNamePillStackProps,
+} from './avatar';
 export type {
   AvatarBadgePlacement,
   AvatarBadgeProps,

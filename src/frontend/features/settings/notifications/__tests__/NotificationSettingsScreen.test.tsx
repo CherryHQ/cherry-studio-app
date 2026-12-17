@@ -12,13 +12,19 @@ const titleKey = 'settings.notifications.continuedProcessing.title';
 const originalVersion = Object.getOwnPropertyDescriptor(Platform, 'Version')!;
 const mockShowToast = jest.fn();
 
-jest.mock('@cherrystudio/ui/components', () => ({
-  Section: Object.assign(({ children }: PropsWithChildren) => children, {
-    Item: () => null,
-    SwitchItem: 'SwitchItem',
-  }),
-  useToast: () => ({ toast: { show: mockShowToast } }),
-}));
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  return {
+    Section: Object.assign(
+      (props: PropsWithChildren<{ footer?: string }>) => createElement('Section', props),
+      {
+        Item: () => null,
+        SwitchItem: 'SwitchItem',
+      },
+    ),
+    useToast: () => ({ toast: { show: mockShowToast } }),
+  };
+});
 jest.mock('../../components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: PropsWithChildren) => children,
 }));
@@ -69,6 +75,10 @@ function continuedProcessingSwitches() {
     .filter((row) => row.props.label === titleKey);
 }
 
+function sectionFooters() {
+  return renderer.root.findAllByType('Section' as never).map((section) => section.props.footer);
+}
+
 beforeEach(() => {
   saved = undefined;
   jest.clearAllMocks();
@@ -93,11 +103,21 @@ test.each([
   render(os, version);
   expect(continuedProcessingSwitches()).toHaveLength(0);
   expect(listeners.size).toBe(0);
+  if (os === 'ios') {
+    expect(sectionFooters()).toContain('settings.notifications.liveActivity.description');
+    expect(sectionFooters()).not.toContain(
+      'settings.notifications.liveActivity.descriptionWithContinuedProcessing',
+    );
+  }
 });
 
 test.each(['26.0', '27.1'])('shows the switch and persists changes on iOS %s', async (version) => {
   render('ios', version);
   expect(continuedProcessingSwitches()).toHaveLength(1);
+  expect(sectionFooters()).toContain(
+    'settings.notifications.liveActivity.descriptionWithContinuedProcessing',
+  );
+  expect(sectionFooters()).not.toContain('settings.notifications.liveActivity.description');
   const row = continuedProcessingSwitches()[0]!;
   expect(row.props.value).toBe(true);
   expect(row.props.accessibilityLabel).toBe(titleKey);

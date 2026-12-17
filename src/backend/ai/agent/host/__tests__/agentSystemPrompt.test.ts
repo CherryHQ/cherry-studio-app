@@ -73,6 +73,16 @@ describe('buildAgentSystemPrompt', () => {
     ]);
   });
 
+  test('an ordinary task without a Skill continues without asking about installation', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('find_skills'), tool('write_file')],
+    });
+    expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
+    expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',
@@ -277,6 +287,7 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
     expect(scripted).toContain('`run_office_script`');
+    expect(scripted).toContain('custom slide layouts, editable charts');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
@@ -423,7 +434,45 @@ test('local standard language replies advertise the native catalog even without 
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);
   expect(prompt).toContain(generativeUIPrompt);
+  expect(prompt).toContain('Keep interactive answers in chat');
+  expect(prompt).toContain('Create HTML files only on explicit request');
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
+});
+
+test('delegated subagents omit generative UI instructions and get dedicated task rules', () => {
+  const prompt = buildAgentSystemPrompt({
+    agentInstructions: 'Be thorough.',
+    appLanguage: 'en-US',
+    delegated: true,
+    tools: [tool('read_file'), tool('write_file')],
+  });
+  expect(prompt).not.toContain('openui-lang');
+  expect(prompt).toContain('## Delegated Task');
+  expect(prompt).toContain('You cannot ask the user questions directly');
+  expect(prompt).toContain('<agent_instructions>\nBe thorough.\n</agent_instructions>');
+  expect(prompt).not.toContain('This task is read-only');
+
+  const readOnly = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    delegated: true,
+    readOnly: true,
+    sharedFiles: [
+      {
+        fileEntryId: '00000000-0000-7000-8000-000000000010',
+        name: 'budget.xlsx',
+        mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        size: 4096,
+      },
+    ],
+    tools: [tool('read_file'), tool('inspect_office_file')],
+  });
+  expect(readOnly).toContain('This task is read-only');
+  expect(readOnly).toContain('## Shared Files');
+  expect(readOnly).toContain('00000000-0000-7000-8000-000000000010');
+  expect(readOnly).toContain('budget.xlsx');
+  expect(readOnly).toContain('Use Office tools for Office packages');
+  expect(readOnly).not.toContain('Write only when the user explicitly asks');
 });

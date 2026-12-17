@@ -1,12 +1,23 @@
 import { Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { supportsLiquidGlass } from '../materials/glass-capability';
+import { avatarMetrics } from './avatar-metrics';
+
+const TOOLBAR_ROW_HEIGHT = 56;
+const IOS_NATIVE_BAR_HEIGHT = 44;
+
 export const toolbarMetrics = {
-  rowHeight: 56,
+  rowHeight: TOOLBAR_ROW_HEIGHT,
   identityGap: 4,
   accessoryGap: 8,
   selectionHeight: 48,
   selectionGap: 8,
+  hangingTitlePaddingTop: Math.max(0, avatarMetrics.mirror.height - IOS_NATIVE_BAR_HEIGHT),
+  hangingCenterTopOffset: Math.max(
+    0,
+    Math.round((TOOLBAR_ROW_HEIGHT - avatarMetrics.mirror.height) / 2),
+  ),
 } as const;
 
 export function getSelectionListInset(bottomInset: number, dockClearance: number) {
@@ -18,10 +29,13 @@ export function getSelectionListInset(bottomInset: number, dockClearance: number
 /** Native iOS headers report their full height. On Android only a custom overlay covers content. */
 export function useHeaderInset(
   reportedHeight: number,
-  mode: 'native' | 'overlay' | 'selection' = 'native',
+  mode: 'native' | 'overlay' | 'selection' | 'moduleStack' = 'native',
 ) {
   const { top } = useSafeAreaInsets();
   const overlayHeight = top + toolbarMetrics.rowHeight;
+  if (mode === 'moduleStack') {
+    return Platform.OS === 'ios' && supportsLiquidGlass() ? reportedHeight || overlayHeight : 0;
+  }
   const inset = Platform.OS === 'ios' ? reportedHeight : mode === 'native' ? 0 : overlayHeight;
   return mode === 'selection' ? Math.max(inset, overlayHeight) : inset;
 }

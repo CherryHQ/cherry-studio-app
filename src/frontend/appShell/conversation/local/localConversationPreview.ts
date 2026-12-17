@@ -36,18 +36,21 @@ export function createLocalConversationPreview(input: {
   readMarks?: ConversationReadMarks;
   status?: Readable<ConversationListStatus | undefined>;
   assertSource(): void;
-  onChanged(sessionId: string): void;
+  onChanged(sessionId: string, action: 'rename' | 'remove'): void;
 }): ConversationPreview {
   const { agent, address, readMarks } = input;
   input.assertSource();
   if (address.source.kind !== 'local')
     throw new ConversationReadError({ code: 'invalid-input', retry: 'none' });
   const sessionId = address.sessionId;
-  const execute = async (work: () => Promise<unknown>): Promise<OperationOutcome<void>> => {
+  const execute = async (
+    action: 'rename' | 'remove',
+    work: () => Promise<unknown>,
+  ): Promise<OperationOutcome<void>> => {
     try {
       input.assertSource();
       await work();
-      input.onChanged(sessionId);
+      input.onChanged(sessionId, action);
       return { state: 'applied', value: undefined };
     } catch (error) {
       return {
@@ -72,11 +75,12 @@ export function createLocalConversationPreview(input: {
     },
     rename: {
       availability: { state: 'enabled' },
-      execute: ({ title }) => execute(() => agent.renameSession({ sessionId, name: title.trim() })),
+      execute: ({ title }) =>
+        execute('rename', () => agent.renameSession({ sessionId, name: title.trim() })),
     },
     remove: {
       availability: { state: 'enabled' },
-      execute: () => execute(() => agent.deleteSession({ sessionId })),
+      execute: () => execute('remove', () => agent.deleteSession({ sessionId })),
     },
   };
 }
