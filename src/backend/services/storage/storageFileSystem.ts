@@ -36,10 +36,34 @@ export function safeByteCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-function basenameFromUri(uri: string): string {
+function entryName(name: string, uri: string): string {
+  if (name) return name;
   const trimmed = uri.replace(/\/+$/, '');
   const slash = trimmed.lastIndexOf('/');
   return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+}
+
+function emptyMeasurement(exists: boolean, skippedBoundaryViolations = 0): TreeMeasurement {
+  return { bytes: 0, itemCount: 0, exists, skippedBoundaryViolations };
+}
+
+/**
+ * Validates that an adapter-supplied canonical URI stays strictly inside `allowedRoot`.
+ * Returns `undefined` when the adapter does not report canonical paths, `null` when escaping.
+ */
+function resolveContainedCanonicalUri(
+  fs: StorageFileSystem,
+  entry: StorageFsEntry,
+  normalizedUri: string,
+  allowedRoot: string,
+): string | null | undefined {
+  const rawCanonical = entry.canonicalUri ?? fs.resolveCanonicalUri?.(normalizedUri);
+  if (rawCanonical === undefined) return undefined;
+  const normalizedCanonical = rawCanonical ? normalizeFileUri(rawCanonical) : null;
+  if (!normalizedCanonical || !isUriWithinRoot(normalizedCanonical, allowedRoot)) {
+    return null;
+  }
+  return normalizedCanonical;
 }
 
 /** Default Expo FileSystem adapter for local sandbox inspection and safe deletion. */
@@ -54,14 +78,14 @@ export function createExpoStorageFileSystem(): StorageFileSystem {
           const directory = new Directory(uri);
           return {
             uri: directory.uri,
-            name: directory.name || basenameFromUri(directory.uri),
+            name: entryName(directory.name, directory.uri),
             kind: 'directory',
           };
         }
         const file = new File(uri);
         return {
           uri: file.uri,
-          name: file.name || basenameFromUri(file.uri),
+          name: entryName(file.name, file.uri),
           kind: 'file',
           size: safeByteCount(file.size),
         };
@@ -73,36 +97,23 @@ export function createExpoStorageFileSystem(): StorageFileSystem {
       try {
         const directory = new Directory(directoryUri);
         if (!directory.exists) return [];
-        const entries: StorageFsEntry[] = [];
-        for (const item of directory.list()) {
-          if (item instanceof Directory) {
-            entries.push({
-              uri: item.uri,
-              name: item.name || basenameFromUri(item.uri),
-              kind: 'directory',
-            });
-          } else {
-            entries.push({
-              uri: item.uri,
-              name: item.name || basenameFromUri(item.uri),
-              kind: 'file',
-              size: safeByteCount(item.size),
-            });
-          }
-        }
-        return entries;
+        return directory.list().map((item) =>
+          item instanceof Directory
+            ? { uri: item.uri, name: entryName(item.name, item.uri), kind: 'directory' }
+            : {
+                uri: item.uri,
+                name: entryName(item.name, item.uri),
+                kind: 'file',
+                size: safeByteCount(item.size),
+              },
+        );
       } catch {
         return [];
       }
     },
     delete(uri: string, kind: StorageFsNodeKind): void {
-      if (kind === 'directory') {
-        const directory = new Directory(uri);
-        if (directory.exists) directory.delete();
-        return;
-      }
-      const file = new File(uri);
-      if (file.exists) file.delete();
+      const target = kind === 'directory' ? new Directory(uri) : new File(uri);
+      if (target.exists) target.delete();
     },
   };
 }
@@ -113,23 +124,20 @@ export function measureSingleFile(
   fileUri: string,
   allowedRootUri: string,
 ): TreeMeasurement {
-  if (!isUriWithinRoot(fileUri, allowedRootUri, { allowEqual: false })) {
-    return { bytes: 0, itemCount: 0, exists: false, skippedBoundaryViolations: 1 };
+  const normalizedFile = normalizeFileUri(fileUri);
+  const normalizedRoot = normalizeFileUri(allowedRootUri);
+  if (!normalizedFile || !normalizedRoot || !isUriWithinRoot(normalizedFile, normalizedRoot)) {
+    return emptyMeasurement(false, 1);
   }
-  const entry = fs.stat(fileUri);
-  if (!entry) return { bytes: 0, itemCount: 0, exists: false, skippedBoundaryViolations: 0 };
-  if (entry.isSymbolicLink) {
-    return { bytes: 0, itemCount: 0, exists: true, skippedBoundaryViolations: 1 };
+  const entry = fs.stat(normalizedFile);
+  if (!entry) return emptyMeasurement(false);
+  if (
+    entry.isSymbolicLink ||
+    resolveContainedCanonicalUri(fs, entry, normalizedFile, normalizedRoot) === null
+  ) {
+    return emptyMeasurement(true, 1);
   }
-  const canonical = entry.canonicalUri ?? fs.resolveCanonicalUri?.(entry.uri);
-  if (canonical !== undefined) {
-    if (!canonical || !isUriWithinRoot(canonical, allowedRootUri, { allowEqual: false })) {
-      return { bytes: 0, itemCount: 0, exists: true, skippedBoundaryViolations: 1 };
-    }
-  }
-  if (entry.kind !== 'file') {
-    return { bytes: 0, itemCount: 0, exists: true, skippedBoundaryViolations: 0 };
-  }
+  if (entry.kind !== 'file') return emptyMeasurement(true);
   return {
     bytes: safeByteCount(entry.size),
     itemCount: 1,
@@ -146,27 +154,17 @@ export function measureSingleFile(
 export async function measureDirectoryTree(
   fs: StorageFileSystem,
   rootUri: string,
-  options?: {
-    signal?: AbortSignal;
-    maxDepth?: number;
-    excludeChildUris?: readonly string[];
-  },
+  options?: { signal?: AbortSignal; maxDepth?: number },
 ): Promise<TreeMeasurement> {
   const signal = options?.signal;
   signal?.throwIfAborted();
 
   const normalizedRoot = normalizeFileUri(rootUri);
-  if (!normalizedRoot) {
-    return { bytes: 0, itemCount: 0, exists: false, skippedBoundaryViolations: 1 };
-  }
+  if (!normalizedRoot) return emptyMeasurement(false, 1);
 
   const rootStat = fs.stat(normalizedRoot);
-  if (!rootStat) {
-    return { bytes: 0, itemCount: 0, exists: false, skippedBoundaryViolations: 0 };
-  }
-  if (rootStat.isSymbolicLink) {
-    return { bytes: 0, itemCount: 0, exists: true, skippedBoundaryViolations: 1 };
-  }
+  if (!rootStat) return emptyMeasurement(false);
+  if (rootStat.isSymbolicLink) return emptyMeasurement(true, 1);
   if (rootStat.kind === 'file') {
     return {
       bytes: safeByteCount(rootStat.size),
@@ -177,17 +175,10 @@ export async function measureDirectoryTree(
   }
 
   const maxDepth = options?.maxDepth ?? MAX_STORAGE_TRAVERSAL_DEPTH;
-  const excluded = new Set(
-    (options?.excludeChildUris ?? [])
-      .map((uri) => normalizeFileUri(uri))
-      .filter((uri): uri is string => uri !== null),
-  );
   const visitedDirectories = new Set<string>([normalizedRoot]);
   const rootCanonical = rootStat.canonicalUri ?? fs.resolveCanonicalUri?.(normalizedRoot);
-  if (rootCanonical) {
-    const normalizedCanonical = normalizeFileUri(rootCanonical);
-    if (normalizedCanonical) visitedDirectories.add(normalizedCanonical);
-  }
+  const normalizedRootCanonical = rootCanonical ? normalizeFileUri(rootCanonical) : null;
+  if (normalizedRootCanonical) visitedDirectories.add(normalizedRootCanonical);
 
   const stack: { uri: string; depth: number }[] = [{ uri: normalizedRoot, depth: 0 }];
   let bytes = 0;
@@ -212,55 +203,35 @@ export async function measureDirectoryTree(
         signal?.throwIfAborted();
       }
 
-      if (child.isSymbolicLink) {
+      const normalizedChild = child.isSymbolicLink ? null : normalizeFileUri(child.uri);
+      if (!normalizedChild || !isUriWithinRoot(normalizedChild, normalizedRoot)) {
         skippedBoundaryViolations++;
         continue;
       }
 
-      const normalizedChild = normalizeFileUri(child.uri);
-      if (
-        !normalizedChild ||
-        !isUriWithinRoot(normalizedChild, normalizedRoot, { allowEqual: false })
-      ) {
+      const canonical = resolveContainedCanonicalUri(fs, child, normalizedChild, normalizedRoot);
+      if (canonical === null) {
         skippedBoundaryViolations++;
         continue;
       }
 
-      if (excluded.has(normalizedChild)) continue;
-
-      const resolvedCanonical = child.canonicalUri ?? fs.resolveCanonicalUri?.(normalizedChild);
-      if (resolvedCanonical !== undefined) {
-        const normalizedCanonical = resolvedCanonical ? normalizeFileUri(resolvedCanonical) : null;
+      if (child.kind === 'directory') {
         if (
-          !normalizedCanonical ||
-          !isUriWithinRoot(normalizedCanonical, normalizedRoot, { allowEqual: false })
+          current.depth >= maxDepth ||
+          visitedDirectories.has(normalizedChild) ||
+          (canonical !== undefined && visitedDirectories.has(canonical))
         ) {
           skippedBoundaryViolations++;
           continue;
         }
-        if (child.kind === 'directory' && visitedDirectories.has(normalizedCanonical)) {
-          skippedBoundaryViolations++;
-          continue;
-        }
-      }
-
-      if (child.kind === 'directory') {
-        if (current.depth >= maxDepth || visitedDirectories.has(normalizedChild)) {
-          skippedBoundaryViolations++;
-          continue;
-        }
         visitedDirectories.add(normalizedChild);
-        if (resolvedCanonical) {
-          const normalizedCanonical = normalizeFileUri(resolvedCanonical);
-          if (normalizedCanonical) visitedDirectories.add(normalizedCanonical);
-        }
+        if (canonical) visitedDirectories.add(canonical);
         stack.push({ uri: normalizedChild, depth: current.depth + 1 });
       } else {
-        const size =
+        bytes +=
           child.size !== undefined
             ? safeByteCount(child.size)
             : safeByteCount(fs.stat(normalizedChild)?.size);
-        bytes += size;
         itemCount++;
       }
     }

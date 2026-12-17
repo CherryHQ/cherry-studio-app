@@ -512,6 +512,35 @@ describe('createStorageModule', () => {
     expect(fs.stat('file:///cache/Diagnostics/run-new/trace.jsonl')).not.toBeNull();
   });
 
+  test('preserves Diagnostics directory if a diagnostic root is created after clearing its stale children', async () => {
+    const fs = new FakeStorageFileSystem();
+    fs.addFile('file:///cache/Diagnostics/run-stale/trace.jsonl', 500);
+
+    let activeDiagnosticRoot: string | undefined;
+    const originalDelete = fs.delete.bind(fs);
+    fs.delete = (uri: string, kind: StorageFsNodeKind) => {
+      originalDelete(uri, kind);
+      // Simulate a new diagnostic run starting right after the only stale child is unlinked.
+      if (uri === 'file:///cache/Diagnostics/run-stale') {
+        activeDiagnosticRoot = 'file:///cache/Diagnostics/run-late';
+        fs.addFile('file:///cache/Diagnostics/run-late/trace.jsonl', 300);
+      }
+    };
+
+    const { storage } = createHarness({
+      fs,
+      leases: {
+        getActiveDiagnosticTemporaryRootUri: () => activeDiagnosticRoot,
+      },
+    });
+
+    const result = await storage.clearTempCache();
+
+    expect(result.skippedLeases).toContain('diagnostics');
+    expect(fs.stat('file:///cache/Diagnostics/run-stale')).toBeNull();
+    expect(fs.stat('file:///cache/Diagnostics/run-late/trace.jsonl')).not.toBeNull();
+  });
+
   test('blocks symlink traversal and canonical sandbox escapes during measurement and deletion', async () => {
     const fs = new FakeStorageFileSystem();
     fs.addFile('file:///documents/Data/Files/secret.pdf', 99_000);

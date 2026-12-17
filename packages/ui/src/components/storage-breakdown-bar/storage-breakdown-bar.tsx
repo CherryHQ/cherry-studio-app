@@ -71,45 +71,32 @@ export type StorageBreakdownBarProps = {
 export function computeSegmentShares(
   segments: readonly Pick<StorageBreakdownSegment, 'id' | 'tone' | 'value'>[],
 ): StorageBreakdownShare[] {
-  const positive = segments
-    .filter((segment) => Number.isFinite(segment.value) && segment.value > 0)
-    .map((segment) => ({
-      id: segment.id,
-      tone: segment.tone,
-      value: segment.value,
-    }));
-
+  const positive = segments.filter(
+    (segment) => Number.isFinite(segment.value) && segment.value > 0,
+  );
   if (positive.length === 0) return [];
 
   const total = positive.reduce((sum, segment) => sum + segment.value, 0);
   if (total <= 0) return [];
 
   const floor = Math.min(MIN_VISIBLE_SHARE, 1 / positive.length);
-  const raw = positive.map((segment) => ({
-    ...segment,
-    ratio: segment.value / total,
-  }));
+  let belowFloorCount = 0;
+  let aboveFloorTotal = 0;
 
-  const belowFloor = raw.filter((segment) => segment.ratio < floor);
-  if (belowFloor.length === 0) {
-    return raw.map((segment) => ({
-      id: segment.id,
-      tone: segment.tone,
-      share: segment.ratio,
-      ratio: segment.ratio,
-    }));
+  const ratios = positive.map((segment) => {
+    const ratio = segment.value / total;
+    if (ratio < floor) belowFloorCount++;
+    else aboveFloorTotal += ratio;
+    return { id: segment.id, tone: segment.tone, ratio };
+  });
+
+  if (belowFloorCount === 0) {
+    return ratios.map((segment) => ({ ...segment, share: segment.ratio }));
   }
 
-  const floorPool = belowFloor.length * floor;
-  const remainingPool = Math.max(0, 1 - floorPool);
-  const aboveFloorTotal = raw
-    .filter((segment) => segment.ratio >= floor)
-    .reduce((sum, segment) => sum + segment.ratio, 0);
-
-  return raw.map((segment) => ({
-    id: segment.id,
-    tone: segment.tone,
-    ratio: segment.ratio,
+  const remainingPool = Math.max(0, 1 - belowFloorCount * floor);
+  return ratios.map((segment) => ({
+    ...segment,
     share:
       segment.ratio < floor
         ? floor
@@ -147,13 +134,12 @@ function StorageBreakdownBarRoot({
   testID,
 }: StorageBreakdownBarProps) {
   const shares = loading ? [] : computeSegmentShares(segments);
-  const hasUsage = shares.length > 0;
   const summaryLabel =
     accessibilityLabel ??
     segments.map((segment) => `${segment.label} ${segment.formattedValue}`).join(', ');
 
   return (
-    <ContentStack gap="item" testID={testID}>
+    <ContentStack gap="compact" testID={testID}>
       {totalLabel !== undefined || totalValue !== undefined ? (
         <Inline align="baseline" gap="item" justify="between">
           {totalLabel !== undefined ? (
@@ -165,13 +151,13 @@ function StorageBreakdownBarRoot({
               {loadingLabel ? <Typography.Caption>{loadingLabel}</Typography.Caption> : null}
             </Inline>
           ) : totalValue !== undefined ? (
-            <Typography.SectionTitle
+            <Typography.SubsectionTitle
               accessibilityLabel={totalAccessibilityLabel}
               format="numeric"
               testID={testID ? `${testID}-total` : 'storage-breakdown-total'}
             >
               {totalValue}
-            </Typography.SectionTitle>
+            </Typography.SubsectionTitle>
           ) : null}
         </Inline>
       ) : null}
@@ -180,7 +166,7 @@ function StorageBreakdownBarRoot({
         accessible
         accessibilityLabel={loading ? (loadingLabel ?? summaryLabel) : summaryLabel}
         accessibilityRole={loading ? 'progressbar' : 'summary'}
-        className="h-2.5 flex-row gap-0.5 overflow-hidden rounded-full bg-secondary"
+        className="h-2 flex-row gap-0.5 overflow-hidden rounded-full bg-secondary"
         testID={testID ? `${testID}-track` : 'storage-breakdown-track'}
       >
         {shares.map((segment) => (
@@ -195,13 +181,13 @@ function StorageBreakdownBarRoot({
         ))}
       </View>
 
-      {!loading && !hasUsage && emptyLabel ? (
+      {!loading && shares.length === 0 && emptyLabel ? (
         <Typography.Caption testID="storage-breakdown-empty">{emptyLabel}</Typography.Caption>
       ) : null}
 
       {showLegend && segments.length > 0 ? (
         <View
-          className="flex-row flex-wrap gap-x-4 gap-y-2"
+          className="flex-row flex-wrap gap-x-4 gap-y-1.5"
           testID={testID ? `${testID}-legend` : 'storage-breakdown-legend'}
         >
           {segments.map((segment) => (

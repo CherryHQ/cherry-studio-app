@@ -81,8 +81,9 @@ One-Tap Clear Cache operates strictly on an explicit allowlist rather than blank
 | Skill staging | `{Paths.cache}/SkillStaging` | `hasPendingSkillStorageWork()` OR `storageMutationGate.isFrozen` | Skipped with `'skill-staging'` / `'storage-gate'`. |
 
 All lease probes (`getActiveDownloadDestinations`, `getActiveDiagnosticTemporaryRootUri`, and per-spec
-blocking leases) are re-evaluated live right before each file or directory deletion across
-cooperative `yieldToRuntime()` boundaries so work that starts mid-sweep is never disrupted.
+blocking leases) are re-evaluated live right before each file or directory deletion—including a
+post-children re-check before unlinking an emptied directory—across cooperative `yieldToRuntime()`
+boundaries so work that starts mid-sweep is never disrupted.
 
 ### Voice Model Per-Item Deletion Lease
 

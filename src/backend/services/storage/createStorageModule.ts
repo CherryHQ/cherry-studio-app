@@ -9,7 +9,6 @@ import {
 import { getActiveDownloadDestinations } from '@/backend/services/download';
 import { SENSE_VOICE_DIRECTORY } from '@/backend/services/voice/senseVoiceAssets';
 import { getActiveDiagnosticTemporaryRootUri } from '@/backend/utils/diagnosticTemporaryFiles';
-import { BackupError } from '@/shared/contracts/backup';
 import {
   type ClearTempCacheResult,
   type DeleteVoiceModelResult,
@@ -39,6 +38,7 @@ import {
 import {
   assertDeletableCacheUri,
   isUriHeldByActiveLease,
+  isUriWithinRoot,
   joinFileUri,
   normalizeFileUri,
 } from './storagePathGuard';
@@ -47,7 +47,11 @@ import {
   createDefaultMiniAppsProvider,
   type StorageExtensionProviders,
 } from './storageProviders';
-import { TEMP_CACHE_DIRECTORY_SPECS, TEMP_CACHE_ROOT_ENTRY_SPECS } from './tempCacheTargets';
+import {
+  TEMP_CACHE_DIRECTORY_SPECS,
+  TEMP_CACHE_ROOT_ENTRY_SPECS,
+  type TempCacheRootEntrySpec,
+} from './tempCacheTargets';
 
 const logger = loggerService.withContext('StorageModule');
 
@@ -115,29 +119,24 @@ function defaultPathsConfig(): StoragePathsConfig {
 
 function defaultLeaseProbe(overrides: Partial<StorageLeaseProbe>): StorageLeaseProbe {
   return {
-    isStorageMutationGateFrozen:
-      overrides.isStorageMutationGateFrozen ?? (() => storageMutationGate.isFrozen),
-    isBackupActive: overrides.isBackupActive ?? (() => false),
-    hasPendingAgentWork: overrides.hasPendingAgentWork ?? (() => false),
-    hasActiveDocumentExport: overrides.hasActiveDocumentExport ?? (() => false),
-    getActiveDownloadDestinations:
-      overrides.getActiveDownloadDestinations ?? getActiveDownloadDestinations,
-    hasPendingDeepseekImport: overrides.hasPendingDeepseekImport ?? (() => false),
-    hasPendingSkillStorageWork: overrides.hasPendingSkillStorageWork ?? (() => false),
-    isVoiceActive: overrides.isVoiceActive ?? (() => false),
-    getActiveDiagnosticTemporaryRootUri:
-      overrides.getActiveDiagnosticTemporaryRootUri ?? getActiveDiagnosticTemporaryRootUri,
+    isStorageMutationGateFrozen: () => storageMutationGate.isFrozen,
+    isBackupActive: () => false,
+    hasPendingAgentWork: () => false,
+    hasActiveDocumentExport: () => false,
+    getActiveDownloadDestinations,
+    hasPendingDeepseekImport: () => false,
+    hasPendingSkillStorageWork: () => false,
+    isVoiceActive: () => false,
+    getActiveDiagnosticTemporaryRootUri,
+    ...overrides,
   };
 }
 
 function isAbortError(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) return true;
-  return error instanceof Error && error.name === 'AbortError';
+  return Boolean(signal?.aborted) || (error instanceof Error && error.name === 'AbortError');
 }
 
 function isBusyError(error: unknown): boolean {
-  if (error instanceof BackupError && error.code === 'busy') return true;
-  if (error instanceof StorageError && error.code === 'busy') return true;
   return (
     typeof error === 'object' &&
     error !== null &&
@@ -153,6 +152,37 @@ type DeleteTargetOutcome = {
   skippedForPreservedUri: boolean;
   preservedChildren: boolean;
 };
+
+function deleteOutcome(overrides?: Partial<DeleteTargetOutcome>): DeleteTargetOutcome {
+  return {
+    removedEntries: 0,
+    skippedBoundaryViolations: 0,
+    skippedLeases: [],
+    skippedForPreservedUri: false,
+    preservedChildren: true,
+    ...overrides,
+  };
+}
+
+function listMatchingRootCacheEntries(
+  fs: StorageFileSystem,
+  cacheRootUri: string,
+): { entry: StorageFsEntry; spec: TempCacheRootEntrySpec }[] {
+  let rootEntries: readonly StorageFsEntry[];
+  try {
+    rootEntries = fs.list(cacheRootUri);
+  } catch {
+    return [];
+  }
+  const matched: { entry: StorageFsEntry; spec: TempCacheRootEntrySpec }[] = [];
+  for (const entry of rootEntries) {
+    const spec = TEMP_CACHE_ROOT_ENTRY_SPECS.find(
+      (candidate) => candidate.kind === entry.kind && candidate.pattern.test(entry.name),
+    );
+    if (spec) matched.push({ entry, spec });
+  }
+  return matched;
+}
 
 /**
  * Safely deletes a single file or directory strictly inside `cacheRootUri`.
@@ -177,104 +207,39 @@ async function deleteCacheEntrySafely(
   const depth = options.depth ?? 0;
   const visitedDirectories = options.visitedDirectories ?? new Set<string>();
 
-  if (entry.isSymbolicLink) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 1,
-      skippedLeases: [],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
-  }
+  if (entry.isSymbolicLink) return deleteOutcome({ skippedBoundaryViolations: 1 });
 
   const canonical = entry.canonicalUri ?? fs.resolveCanonicalUri?.(entry.uri);
   const guard = assertDeletableCacheUri(entry.uri, cacheRootUri, canonical);
-  if (!guard.ok) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 1,
-      skippedLeases: [],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
-  }
+  if (!guard.ok) return deleteOutcome({ skippedBoundaryViolations: 1 });
 
   const liveBlockingLeases = getBlockingLeases();
-  if (liveBlockingLeases.length > 0) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 0,
-      skippedLeases: [...liveBlockingLeases],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
-  }
+  if (liveBlockingLeases.length > 0)
+    return deleteOutcome({ skippedLeases: [...liveBlockingLeases] });
 
-  const preservedUri = getPreservedUri?.() ?? null;
-  if (preservedUri !== null && guard.uri === preservedUri) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 0,
-      skippedLeases: [],
-      skippedForPreservedUri: true,
-      preservedChildren: true,
-    };
-  }
-
+  if (getPreservedUri?.() === guard.uri) return deleteOutcome({ skippedForPreservedUri: true });
   if (isUriHeldByActiveLease(guard.uri, getActiveDownloadUris())) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 0,
-      skippedLeases: ['download'],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
+    return deleteOutcome({ skippedLeases: ['download'] });
   }
 
   if (entry.kind === 'file') {
     try {
       fs.delete(guard.uri, 'file');
-      return {
-        removedEntries: 1,
-        skippedBoundaryViolations: 0,
-        skippedLeases: [],
-        skippedForPreservedUri: false,
-        preservedChildren: false,
-      };
+      return deleteOutcome({ removedEntries: 1, preservedChildren: false });
     } catch (error) {
       logger.warn('Failed to delete cache file', { error });
-      return {
-        removedEntries: 0,
-        skippedBoundaryViolations: 0,
-        skippedLeases: [],
-        skippedForPreservedUri: false,
-        preservedChildren: true,
-      };
+      return deleteOutcome();
     }
   }
 
-  if (depth >= MAX_STORAGE_TRAVERSAL_DEPTH) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 1,
-      skippedLeases: [],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
-  }
+  if (depth >= MAX_STORAGE_TRAVERSAL_DEPTH) return deleteOutcome({ skippedBoundaryViolations: 1 });
 
   const normalizedCanonical = canonical ? normalizeFileUri(canonical) : guard.uri;
   if (
     visitedDirectories.has(guard.uri) ||
     (normalizedCanonical !== null && visitedDirectories.has(normalizedCanonical))
   ) {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 1,
-      skippedLeases: [],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
+    return deleteOutcome({ skippedBoundaryViolations: 1 });
   }
   visitedDirectories.add(guard.uri);
   if (normalizedCanonical) visitedDirectories.add(normalizedCanonical);
@@ -283,13 +248,7 @@ async function deleteCacheEntrySafely(
   try {
     children = fs.list(guard.uri);
   } catch {
-    return {
-      removedEntries: 0,
-      skippedBoundaryViolations: 0,
-      skippedLeases: [],
-      skippedForPreservedUri: false,
-      preservedChildren: true,
-    };
+    return deleteOutcome();
   }
 
   let removedEntries = 0;
@@ -320,11 +279,19 @@ async function deleteCacheEntrySafely(
 
   if (!preservedChildren) {
     const postChildrenBlocking = getBlockingLeases();
-    const postChildrenDownload = isUriHeldByActiveLease(guard.uri, getActiveDownloadUris());
+    const postPreservedUri = getPreservedUri?.() ?? null;
+    const hasLatePreservedChild =
+      postPreservedUri !== null &&
+      isUriWithinRoot(postPreservedUri, guard.uri, { allowEqual: true }) &&
+      fs.stat(postPreservedUri) !== null;
+
     if (postChildrenBlocking.length > 0) {
       for (const lease of postChildrenBlocking) skippedLeaseSet.add(lease);
       preservedChildren = true;
-    } else if (postChildrenDownload) {
+    } else if (hasLatePreservedChild) {
+      skippedForPreservedUri = true;
+      preservedChildren = true;
+    } else if (isUriHeldByActiveLease(guard.uri, getActiveDownloadUris())) {
       skippedLeaseSet.add('download');
       preservedChildren = true;
     } else {
@@ -337,13 +304,13 @@ async function deleteCacheEntrySafely(
     }
   }
 
-  return {
+  return deleteOutcome({
     removedEntries,
     skippedBoundaryViolations,
     skippedLeases: [...skippedLeaseSet],
     skippedForPreservedUri,
     preservedChildren,
-  };
+  });
 }
 
 /**
@@ -351,16 +318,7 @@ async function deleteCacheEntrySafely(
  */
 export function createStorageModule(deps: StorageModuleDependencies): StorageModule {
   const fs = deps.fs ?? createExpoStorageFileSystem();
-  const basePaths = defaultPathsConfig();
-  const paths: StoragePathsConfig = {
-    getCacheRootUri: deps.paths?.getCacheRootUri ?? basePaths.getCacheRootUri,
-    getDatabaseDirectoryUri:
-      deps.paths?.getDatabaseDirectoryUri ?? basePaths.getDatabaseDirectoryUri,
-    getProfileRootUri: deps.paths?.getProfileRootUri ?? basePaths.getProfileRootUri,
-    getStorageDirectoryUri: deps.paths?.getStorageDirectoryUri ?? basePaths.getStorageDirectoryUri,
-    getVoiceModelBaseDirectoryUri:
-      deps.paths?.getVoiceModelBaseDirectoryUri ?? basePaths.getVoiceModelBaseDirectoryUri,
-  };
+  const paths: StoragePathsConfig = { ...defaultPathsConfig(), ...deps.paths };
   const leases = defaultLeaseProbe(deps.leases);
   const now = deps.now ?? Date.now;
   const miniAppsProvider =
@@ -369,6 +327,22 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     deps.providers?.browserData ?? createDefaultBrowserDataProvider(fs, paths.getCacheRootUri);
 
   let isClearing = false;
+
+  async function sumDirectories(
+    uris: readonly (string | null)[],
+    signal?: AbortSignal,
+  ): Promise<{ bytes: number; itemCount: number }> {
+    let bytes = 0;
+    let itemCount = 0;
+    for (const dirUri of uris) {
+      signal?.throwIfAborted();
+      if (!dirUri) continue;
+      const measured = await measureDirectoryTree(fs, dirUri, { signal });
+      bytes += measured.bytes;
+      itemCount += measured.itemCount;
+    }
+    return { bytes, itemCount };
+  }
 
   async function measureConversations(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     signal?.throwIfAborted();
@@ -385,33 +359,19 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     }
 
     const storageDirUri = paths.getStorageDirectoryUri();
-    for (const segments of CONVERSATION_STORAGE_SUBDIRS) {
-      signal?.throwIfAborted();
-      const dirUri = joinFileUri(storageDirUri, ...segments);
-      if (!dirUri) continue;
-      const measured = await measureDirectoryTree(fs, dirUri, { signal });
-      bytes += measured.bytes;
-      itemCount += measured.itemCount;
-    }
-
-    const backgroundsUri = joinFileUri(paths.getProfileRootUri(), CHAT_BACKGROUND_SUBDIR);
-    if (backgroundsUri) {
-      const measured = await measureDirectoryTree(fs, backgroundsUri, { signal });
-      bytes += measured.bytes;
-      itemCount += measured.itemCount;
-    }
-
-    const previewCacheUri = joinFileUri(paths.getCacheRootUri(), FILE_PREVIEW_CACHE_SUBDIR);
-    if (previewCacheUri) {
-      const measured = await measureDirectoryTree(fs, previewCacheUri, { signal });
-      bytes += measured.bytes;
-      itemCount += measured.itemCount;
-    }
+    const dirs = await sumDirectories(
+      [
+        ...CONVERSATION_STORAGE_SUBDIRS.map((segments) => joinFileUri(storageDirUri, ...segments)),
+        joinFileUri(paths.getProfileRootUri(), CHAT_BACKGROUND_SUBDIR),
+        joinFileUri(paths.getCacheRootUri(), FILE_PREVIEW_CACHE_SUBDIR),
+      ],
+      signal,
+    );
 
     return {
       id: 'conversations',
-      bytes,
-      itemCount,
+      bytes: bytes + dirs.bytes,
+      itemCount: itemCount + dirs.itemCount,
       available: true,
       clearable: false,
     };
@@ -420,14 +380,11 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
   async function measureFiles(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     signal?.throwIfAborted();
     const filesUri = joinFileUri(paths.getStorageDirectoryUri(), ...MANAGED_FILES_SUBDIR);
-    if (!filesUri) {
-      return { id: 'files', bytes: 0, itemCount: 0, available: true, clearable: false };
-    }
-    const measured = await measureDirectoryTree(fs, filesUri, { signal });
+    const measured = filesUri ? await measureDirectoryTree(fs, filesUri, { signal }) : null;
     return {
       id: 'files',
-      bytes: measured.bytes,
-      itemCount: measured.itemCount,
+      bytes: measured?.bytes ?? 0,
+      itemCount: measured?.itemCount ?? 0,
       available: true,
       clearable: false,
     };
@@ -435,22 +392,13 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
 
   async function resolveSenseVoiceDirectoryUri(): Promise<string | null> {
     const base = await paths.getVoiceModelBaseDirectoryUri();
-    if (!base) return null;
-    return joinFileUri(base, SENSE_VOICE_DIRECTORY);
+    return base ? joinFileUri(base, SENSE_VOICE_DIRECTORY) : null;
   }
 
   async function measureVoiceModels(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     signal?.throwIfAborted();
     const modelDirUri = await resolveSenseVoiceDirectoryUri();
     signal?.throwIfAborted();
-    const modelState = deps.getVoiceModelState();
-    const isBusyStatus =
-      modelState.status === 'checking' ||
-      modelState.status === 'downloading' ||
-      modelState.status === 'verifying' ||
-      modelState.status === 'removing';
-    const isInUse = isBusyStatus || leases.isVoiceActive();
-
     if (!modelDirUri) {
       return {
         id: 'voiceModels',
@@ -462,6 +410,13 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
       };
     }
 
+    const modelState = deps.getVoiceModelState();
+    const isBusyStatus =
+      modelState.status === 'checking' ||
+      modelState.status === 'downloading' ||
+      modelState.status === 'verifying' ||
+      modelState.status === 'removing';
+    const isInUse = isBusyStatus || leases.isVoiceActive();
     const measured = await measureDirectoryTree(fs, modelDirUri, { signal });
     const item: StorageVoiceModelItem = {
       id: 'sensevoice',
@@ -497,13 +452,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     } catch (error) {
       if (isAbortError(error, signal)) throw error;
       logger.warn('Failed to measure Mini Apps storage', { error });
-      return {
-        id: 'miniApps',
-        bytes: 0,
-        itemCount: 0,
-        available: false,
-        clearable: false,
-      };
+      return { id: 'miniApps', bytes: 0, itemCount: 0, available: false, clearable: false };
     }
   }
 
@@ -519,11 +468,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
         itemCount: Math.max(0, Math.floor(measured.itemCount)),
         available: measured.available,
         clearable: false,
-        browserData: {
-          cacheBytes,
-          cookieBytes,
-          preservesSessions: true,
-        },
+        browserData: { cacheBytes, cookieBytes, preservesSessions: true },
       };
     } catch (error) {
       if (isAbortError(error, signal)) throw error;
@@ -534,11 +479,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
         itemCount: 0,
         available: false,
         clearable: false,
-        browserData: {
-          cacheBytes: 0,
-          cookieBytes: 0,
-          preservesSessions: true,
-        },
+        browserData: { cacheBytes: 0, cookieBytes: 0, preservesSessions: true },
       };
     }
   }
@@ -560,77 +501,53 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     signal?.throwIfAborted();
     const cacheRootUri = normalizeFileUri(paths.getCacheRootUri());
     if (cacheRootUri) {
-      for (const spec of TEMP_CACHE_DIRECTORY_SPECS) {
+      const dirTotals = await sumDirectories(
+        TEMP_CACHE_DIRECTORY_SPECS.map((spec) => joinFileUri(cacheRootUri, spec.name)),
+        signal,
+      );
+      bytes += dirTotals.bytes;
+      itemCount += dirTotals.itemCount;
+
+      signal?.throwIfAborted();
+      for (const { entry } of listMatchingRootCacheEntries(fs, cacheRootUri)) {
         signal?.throwIfAborted();
-        const dirUri = joinFileUri(cacheRootUri, spec.name);
-        if (!dirUri) continue;
-        const measured = await measureDirectoryTree(fs, dirUri, { signal });
+        if (entry.isSymbolicLink) continue;
+        const measured =
+          entry.kind === 'file'
+            ? measureSingleFile(fs, entry.uri, cacheRootUri)
+            : await measureDirectoryTree(fs, entry.uri, { signal });
         bytes += measured.bytes;
         itemCount += measured.itemCount;
       }
-
-      signal?.throwIfAborted();
-      let rootEntries: readonly StorageFsEntry[] = [];
-      try {
-        rootEntries = fs.list(cacheRootUri);
-      } catch {
-        rootEntries = [];
-      }
-
-      for (const entry of rootEntries) {
-        signal?.throwIfAborted();
-        if (entry.isSymbolicLink) continue;
-        const spec = TEMP_CACHE_ROOT_ENTRY_SPECS.find(
-          (candidate) => candidate.kind === entry.kind && candidate.pattern.test(entry.name),
-        );
-        if (!spec) continue;
-        if (entry.kind === 'file') {
-          const measured = measureSingleFile(fs, entry.uri, cacheRootUri);
-          bytes += measured.bytes;
-          itemCount += measured.itemCount;
-        } else {
-          const measured = await measureDirectoryTree(fs, entry.uri, { signal });
-          bytes += measured.bytes;
-          itemCount += measured.itemCount;
-        }
-      }
     }
 
-    return {
-      id: 'tempCache',
-      bytes,
-      itemCount,
-      available: true,
-      clearable: true,
-    };
+    return { id: 'tempCache', bytes, itemCount, available: true, clearable: true };
   }
 
-  function isLeaseActive(lease: StorageLeaseKind): boolean {
-    switch (lease) {
-      case 'storage-gate':
-        return leases.isStorageMutationGateFrozen();
-      case 'backup':
-        return leases.isBackupActive();
-      case 'document-export':
-        return leases.hasActiveDocumentExport();
-      case 'download':
-        return false; // Evaluated per-path via active download URIs below.
-      case 'deepseek-import':
-        return leases.hasPendingDeepseekImport();
-      case 'skill-staging':
-        return leases.hasPendingSkillStorageWork();
-      case 'voice':
-        return leases.isVoiceActive();
-      case 'diagnostics':
-        return leases.getActiveDiagnosticTemporaryRootUri() !== undefined;
-      case 'agent-working-storage':
-        return leases.hasPendingAgentWork();
-    }
-  }
+  const leaseChecks: Record<StorageLeaseKind, () => boolean> = {
+    'storage-gate': () => leases.isStorageMutationGateFrozen(),
+    backup: () => leases.isBackupActive(),
+    'document-export': () => leases.hasActiveDocumentExport(),
+    download: () => false, // Evaluated per-path via active download URIs.
+    'deepseek-import': () => leases.hasPendingDeepseekImport(),
+    'skill-staging': () => leases.hasPendingSkillStorageWork(),
+    voice: () => leases.isVoiceActive(),
+    diagnostics: () => leases.getActiveDiagnosticTemporaryRootUri() !== undefined,
+    'agent-working-storage': () => leases.hasPendingAgentWork(),
+  };
 
   function activeBlockingLeases(requiredLeases: readonly StorageLeaseKind[]): StorageLeaseKind[] {
-    return requiredLeases.filter((lease) => isLeaseActive(lease));
+    return requiredLeases.filter((lease) => leaseChecks[lease]());
   }
+
+  const categoryMeasurers = [
+    measureConversations,
+    measureFiles,
+    measureVoiceModels,
+    measureMiniApps,
+    measureBrowserData,
+    measureTempCache,
+  ] as const;
 
   return {
     async inspect(options?: StorageRequestOptions): Promise<StorageBreakdownSnapshot> {
@@ -638,29 +555,17 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
       signal?.throwIfAborted();
 
       const categories: StorageCategoryBreakdown[] = [];
-      categories.push(await measureConversations(signal));
-      await yieldToRuntime();
-      categories.push(await measureFiles(signal));
-      await yieldToRuntime();
-      categories.push(await measureVoiceModels(signal));
-      await yieldToRuntime();
-      categories.push(await measureMiniApps(signal));
-      await yieldToRuntime();
-      categories.push(await measureBrowserData(signal));
-      await yieldToRuntime();
-      categories.push(await measureTempCache(signal));
+      for (let index = 0; index < categoryMeasurers.length; index++) {
+        if (index > 0) await yieldToRuntime();
+        categories.push(await categoryMeasurers[index]!(signal));
+      }
 
       const totalBytes = categories.reduce((sum, category) => sum + category.bytes, 0);
       const clearableBytes = categories
         .filter((category) => category.clearable)
         .reduce((sum, category) => sum + category.bytes, 0);
 
-      return {
-        measuredAt: now(),
-        totalBytes,
-        clearableBytes,
-        categories,
-      };
+      return { measuredAt: now(), totalBytes, clearableBytes, categories };
     },
 
     async clearTempCache(options?: StorageRequestOptions): Promise<ClearTempCacheResult> {
@@ -679,33 +584,32 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
         const workingSizeBefore = safeByteCount(await deps.getWorkingStorageSize().catch(() => 0));
         signal?.throwIfAborted();
         if (workingSizeBefore > 0) {
-          const gateFrozen = leases.isStorageMutationGateFrozen();
-          const backupActive = leases.isBackupActive();
-          const agentBusy = leases.hasPendingAgentWork();
-          if (gateFrozen) skippedLeases.add('storage-gate');
-          if (backupActive) skippedLeases.add('backup');
-          if (agentBusy) skippedLeases.add('agent-working-storage');
-          if (!gateFrozen && !backupActive && !agentBusy) {
+          const workingBlockers = activeBlockingLeases([
+            'storage-gate',
+            'backup',
+            'agent-working-storage',
+          ]);
+          if (workingBlockers.length > 0) {
+            for (const lease of workingBlockers) skippedLeases.add(lease);
+          } else {
             try {
               await deps.clearWorkingStorage();
               removedEntries++;
             } catch (error) {
               if (isAbortError(error, signal)) throw error;
-              if (isBusyError(error)) {
-                skippedLeases.add('agent-working-storage');
-              } else {
+              if (!isBusyError(error)) {
                 logger.warn('Failed to clear Agent working storage during cache cleanup', {
                   error,
                 });
-                skippedLeases.add('agent-working-storage');
               }
+              skippedLeases.add('agent-working-storage');
             }
           }
         }
 
         signal?.throwIfAborted();
 
-        // 2. Clear allowlisted cache directories and top-level scratch entries strictly inside cacheRootUri.
+        // 2. Clear allowlisted cache directories and root scratch entries strictly inside cacheRootUri.
         const cacheRootUri = normalizeFileUri(paths.getCacheRootUri());
         if (cacheRootUri) {
           const getActiveDownloadUris = () => leases.getActiveDownloadDestinations();
@@ -714,66 +618,43 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
             return uri ? normalizeFileUri(uri) : null;
           };
 
+          const clearTarget = async (
+            entry: StorageFsEntry,
+            requiredLeases: readonly StorageLeaseKind[],
+            preserveDiagnosticRoot = false,
+          ) => {
+            const getBlockingLeases = () => activeBlockingLeases(requiredLeases);
+            const blocking = getBlockingLeases();
+            if (blocking.length > 0) {
+              for (const lease of blocking) skippedLeases.add(lease);
+              return;
+            }
+            const outcome = await deleteCacheEntrySafely(fs, entry, cacheRootUri, {
+              getActiveDownloadUris,
+              getPreservedUri: preserveDiagnosticRoot ? getActiveDiagnosticUri : undefined,
+              getBlockingLeases,
+              signal,
+            });
+            removedEntries += outcome.removedEntries;
+            skippedBoundaryViolations += outcome.skippedBoundaryViolations;
+            for (const lease of outcome.skippedLeases) skippedLeases.add(lease);
+            if (preserveDiagnosticRoot && outcome.skippedForPreservedUri) {
+              skippedLeases.add('diagnostics');
+            }
+          };
+
           for (const spec of TEMP_CACHE_DIRECTORY_SPECS) {
             signal?.throwIfAborted();
             const targetUri = joinFileUri(cacheRootUri, spec.name);
-            if (!targetUri) continue;
-            const stat = fs.stat(targetUri);
+            const stat = targetUri ? fs.stat(targetUri) : null;
             if (!stat) continue;
-
-            const getBlockingLeases = () => activeBlockingLeases(spec.leases);
-            const blocking = getBlockingLeases();
-            if (blocking.length > 0) {
-              for (const lease of blocking) skippedLeases.add(lease);
-              continue;
-            }
-
-            const outcome = await deleteCacheEntrySafely(fs, stat, cacheRootUri, {
-              getActiveDownloadUris,
-              getPreservedUri: spec.preserveActiveDiagnosticRoot
-                ? getActiveDiagnosticUri
-                : undefined,
-              getBlockingLeases,
-              signal,
-            });
-            removedEntries += outcome.removedEntries;
-            skippedBoundaryViolations += outcome.skippedBoundaryViolations;
-            for (const lease of outcome.skippedLeases) skippedLeases.add(lease);
-            if (spec.preserveActiveDiagnosticRoot && outcome.skippedForPreservedUri) {
-              skippedLeases.add('diagnostics');
-            }
+            await clearTarget(stat, spec.leases, Boolean(spec.preserveActiveDiagnosticRoot));
             await yieldToRuntime();
           }
 
-          let rootEntries: readonly StorageFsEntry[] = [];
-          try {
-            rootEntries = fs.list(cacheRootUri);
-          } catch {
-            rootEntries = [];
-          }
-
-          for (const entry of rootEntries) {
+          for (const { entry, spec } of listMatchingRootCacheEntries(fs, cacheRootUri)) {
             signal?.throwIfAborted();
-            const spec = TEMP_CACHE_ROOT_ENTRY_SPECS.find(
-              (candidate) => candidate.kind === entry.kind && candidate.pattern.test(entry.name),
-            );
-            if (!spec) continue;
-
-            const getBlockingLeases = () => activeBlockingLeases(spec.leases);
-            const blocking = getBlockingLeases();
-            if (blocking.length > 0) {
-              for (const lease of blocking) skippedLeases.add(lease);
-              continue;
-            }
-
-            const outcome = await deleteCacheEntrySafely(fs, entry, cacheRootUri, {
-              getActiveDownloadUris,
-              getBlockingLeases,
-              signal,
-            });
-            removedEntries += outcome.removedEntries;
-            skippedBoundaryViolations += outcome.skippedBoundaryViolations;
-            for (const lease of outcome.skippedLeases) skippedLeases.add(lease);
+            await clearTarget(entry, spec.leases);
           }
         }
 

@@ -1,10 +1,14 @@
+import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import {
+  Badge,
   Button,
+  Glyph,
   Section,
   Spinner,
   StorageBreakdownBar,
   type StorageBreakdownSegment,
   type StorageBreakdownTone,
+  Typography,
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
@@ -17,7 +21,6 @@ import { useTranslation } from 'react-i18next';
 import { useBackendModule } from '@/frontend/data';
 import {
   STORAGE_CATEGORY_IDS,
-  type StorageBreakdownSnapshot,
   type StorageCategoryBreakdown,
   type StorageCategoryId,
   StorageError,
@@ -51,11 +54,20 @@ function useVoiceModelState(model: VoiceModelModule) {
   return useSyncExternalStore(model.subscribe, model.getState, model.getState);
 }
 
-function findCategory(
-  snapshot: StorageBreakdownSnapshot | undefined,
-  id: StorageCategoryId,
-): StorageCategoryBreakdown | undefined {
-  return snapshot?.categories.find((category) => category.id === id);
+function CategorySwatch({ id }: { id: StorageCategoryId }) {
+  return (
+    <Badge.Slot>
+      <StorageBreakdownBar.Swatch tone={CATEGORY_TONES[id]} />
+    </Badge.Slot>
+  );
+}
+
+function CategorySize({ value }: { value: string }) {
+  return (
+    <Typography.Description align="right" fit="compress" format="numeric" numberOfLines={1}>
+      {value}
+    </Typography.Description>
+  );
 }
 
 export function LocalStorageSection({
@@ -101,12 +113,14 @@ export function LocalStorageSection({
 
   const language = i18n.resolvedLanguage ?? i18n.language;
   const formatBytes = (bytes: number) => formatLocalStorageSize(bytes, t, language);
-  const totalBytes = breakdown?.totalBytes ?? 0;
-  const formattedTotal = formatBytes(totalBytes);
+  const byCategory = new Map<StorageCategoryId, StorageCategoryBreakdown>(
+    breakdown?.categories.map((category) => [category.id, category]),
+  );
+  const bytesFor = (id: StorageCategoryId) => byCategory.get(id)?.bytes ?? 0;
 
+  const formattedTotal = formatBytes(breakdown?.totalBytes ?? 0);
   const segments: StorageBreakdownSegment[] = STORAGE_CATEGORY_IDS.map((id) => {
-    const category = findCategory(breakdown, id);
-    const bytes = category?.bytes ?? 0;
+    const bytes = bytesFor(id);
     const label = t(CATEGORY_LABEL_KEYS[id]);
     const formattedValue = formatBytes(bytes);
     return {
@@ -119,14 +133,8 @@ export function LocalStorageSection({
     };
   });
 
-  const conversations = findCategory(breakdown, 'conversations');
-  const files = findCategory(breakdown, 'files');
-  const voiceModels = findCategory(breakdown, 'voiceModels');
-  const miniApps = findCategory(breakdown, 'miniApps');
-  const browserData = findCategory(breakdown, 'browserData');
-  const tempCache = findCategory(breakdown, 'tempCache');
-
-  const senseVoiceItem: StorageVoiceModelItem | undefined = voiceModels?.voiceModels?.[0];
+  const senseVoiceItem: StorageVoiceModelItem | undefined =
+    byCategory.get('voiceModels')?.voiceModels?.[0];
   const isVoiceTransferring =
     voiceModelState.status === 'checking' ||
     voiceModelState.status === 'downloading' ||
@@ -137,7 +145,7 @@ export function LocalStorageSection({
   const canDeleteVoiceModel =
     Boolean(senseVoiceItem) && hasVoiceModelBytes && !isVoiceInUse && deletingVoiceModelId === null;
 
-  const tempCacheBytes = tempCache?.bytes ?? 0;
+  const tempCacheBytes = bytesFor('tempCache');
   const sectionBusy = disabled || clearingCache || deletingVoiceModelId !== null;
 
   const handleClearCache = async () => {
@@ -275,29 +283,29 @@ export function LocalStorageSection({
         description={t('settings.data.localStorage.category.conversationsDescription')}
         disabled={sectionBusy}
         label={t('settings.data.localStorage.category.conversations')}
-        leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.conversations} />}
+        leading={<CategorySwatch id="conversations" />}
         onPress={() => router.push('/settings/trash')}
         showChevron
         testID="settings-data-category-conversations"
-        trailing={<Section.Value>{formatBytes(conversations?.bytes ?? 0)}</Section.Value>}
+        trailing={<CategorySize value={formatBytes(bytesFor('conversations'))} />}
       />
 
       <Section.Item
         description={t('settings.data.localStorage.category.filesDescription')}
         disabled={sectionBusy}
         label={t('settings.data.localStorage.category.files')}
-        leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.files} />}
+        leading={<CategorySwatch id="files" />}
         onPress={() => router.push('/library')}
         showChevron
         testID="settings-data-category-files"
-        trailing={<Section.Value>{formatBytes(files?.bytes ?? 0)}</Section.Value>}
+        trailing={<CategorySize value={formatBytes(bytesFor('files'))} />}
       />
 
       {senseVoiceItem && hasVoiceModelBytes ? (
         <Section.Item
           description={voiceDescription}
           label={t('settings.data.localStorage.category.voiceModels')}
-          leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.voiceModels} />}
+          leading={<CategorySwatch id="voiceModels" />}
           testID="settings-data-category-voice-models"
           trailing={
             <Button
@@ -317,41 +325,49 @@ export function LocalStorageSection({
           description={voiceDescription}
           disabled={sectionBusy}
           label={t('settings.data.localStorage.category.voiceModels')}
-          leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.voiceModels} />}
+          leading={<CategorySwatch id="voiceModels" />}
           onPress={() => router.push('/settings/voice')}
           showChevron
           testID="settings-data-category-voice-models"
-          trailing={<Section.Value>{formatBytes(voiceModels?.bytes ?? 0)}</Section.Value>}
+          trailing={<CategorySize value={formatBytes(bytesFor('voiceModels'))} />}
         />
       )}
 
       <Section.Item
+        accessibilityValue={{ text: formatBytes(bytesFor('miniApps')) }}
         description={t('settings.data.localStorage.category.miniAppsDescription')}
         label={t('settings.data.localStorage.category.miniApps')}
-        leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.miniApps} />}
+        leading={<CategorySwatch id="miniApps" />}
         testID="settings-data-category-mini-apps"
-        trailing={<Section.Value>{formatBytes(miniApps?.bytes ?? 0)}</Section.Value>}
+        trailing={<CategorySize value={formatBytes(bytesFor('miniApps'))} />}
       />
 
       <Section.Item
+        accessibilityValue={{ text: formatBytes(bytesFor('browserData')) }}
         description={t('settings.data.localStorage.category.browserDataDescription')}
         label={t('settings.data.localStorage.category.browserData')}
-        leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.browserData} />}
+        leading={<CategorySwatch id="browserData" />}
         testID="settings-data-category-browser-data"
-        trailing={<Section.Value>{formatBytes(browserData?.bytes ?? 0)}</Section.Value>}
+        trailing={<CategorySize value={formatBytes(bytesFor('browserData'))} />}
       />
 
       <Section.Item
+        accessibilityValue={{ text: formatBytes(tempCacheBytes) }}
         description={t('settings.data.localStorage.category.tempCacheDescription')}
         label={t('settings.data.localStorage.category.tempCache')}
-        leading={<StorageBreakdownBar.Swatch tone={CATEGORY_TONES.tempCache} />}
+        leading={<CategorySwatch id="tempCache" />}
         testID="settings-data-category-temp-cache"
-        trailing={<Section.Value>{formatBytes(tempCacheBytes)}</Section.Value>}
+        trailing={<CategorySize value={formatBytes(tempCacheBytes)} />}
       />
 
       <Section.Item
         disabled={sectionBusy || isLoading || tempCacheBytes <= 0}
         label={t('settings.data.localStorage.clearCache')}
+        leading={
+          <Badge.Slot>
+            <Glyph icon={Trash2Icon} tone="muted" />
+          </Badge.Slot>
+        }
         onPress={confirmClearCache}
         showChevron={false}
         testID="settings-data-clear-cache"
