@@ -1,5 +1,6 @@
 import { Pressable, type GestureResponderEvent } from 'react-native';
 
+import { haptics } from '../../haptics';
 import { useLocked } from '../locked/locked-context';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from './switch-indicator';
@@ -27,6 +28,7 @@ export function Switch({
 
   const handlePress = (event: GestureResponderEvent) => {
     event.stopPropagation();
+    haptics.selection();
     onValueChange(!value);
   };
 

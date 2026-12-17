@@ -2512,6 +2512,8 @@
   "settings.fontSize.sliderLabel": "Nivel de dimensiune a fontului",
   "settings.fontSize.title": "Dimensiunea fontului",
   "settings.general.title": "Setări generale",
+  "settings.haptics.saveFailed": "Nu s-a putut salva setarea de feedback haptic. Încearcă din nou.",
+  "settings.haptics.title": "Feedback haptic",
   "settings.items.aboutUs": "Despre noi",
   "settings.items.appLanguage": "Limba aplicației",
   "settings.items.appearance": "Aspect",

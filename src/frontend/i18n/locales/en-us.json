@@ -2485,6 +2485,8 @@
   "settings.fontSize.sliderLabel": "Font size level",
   "settings.fontSize.title": "Font size",
   "settings.general.title": "General",
+  "settings.haptics.saveFailed": "Couldn't save the haptic feedback setting. Please try again.",
+  "settings.haptics.title": "Haptic feedback",
   "settings.items.aboutUs": "About us",
   "settings.items.appLanguage": "App language",
   "settings.items.appearance": "Appearance",

@@ -2458,6 +2458,8 @@
   "settings.fontSize.sliderLabel": "Mức cỡ chữ",
   "settings.fontSize.title": "Cỡ chữ",
   "settings.general.title": "Cài đặt chung",
+  "settings.haptics.saveFailed": "Không thể lưu cài đặt phản hồi xúc giác. Vui lòng thử lại.",
+  "settings.haptics.title": "Phản hồi xúc giác",
   "settings.items.aboutUs": "Về chúng tôi",
   "settings.items.appLanguage": "Ngôn ngữ ứng dụng",
   "settings.items.appearance": "Vẻ ngoài",

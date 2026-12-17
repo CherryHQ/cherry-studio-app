@@ -1,4 +1,5 @@
 import { Composer, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import { cancelHaptics, haptics } from '@cherrystudio/ui/haptics';
 import {
   type ComponentProps,
   createContext,
@@ -182,6 +183,8 @@ export function ComposerSurface({
         return;
       }
 
+      haptics.send();
+
       const draftSnapshot = nativeDraft ?? draft;
 
       if (sendPolicy === 'optimistic') {
@@ -246,7 +249,11 @@ export function ComposerSurface({
     },
     [getState, handleSend],
   );
-  const handleStop = useCallback(() => latest.current.onStop(), []);
+  const handleStop = useCallback(() => {
+    cancelHaptics();
+    haptics.light();
+    latest.current.onStop();
+  }, []);
   const sendLabel = labels?.send ?? t('chat.input.action.sendMessage');
   const stopLabel = labels?.stop ?? t('chat.input.action.stopGenerating');
   const composerLabels = useMemo(

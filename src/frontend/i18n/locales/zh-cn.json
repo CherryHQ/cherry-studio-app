@@ -2458,6 +2458,8 @@
   "settings.fontSize.sliderLabel": "字体大小档位",
   "settings.fontSize.title": "字体大小",
   "settings.general.title": "通用设置",
+  "settings.haptics.saveFailed": "无法保存触感反馈设置，请重试。",
+  "settings.haptics.title": "触感反馈",
   "settings.items.aboutUs": "关于我们",
   "settings.items.appLanguage": "应用语言",
   "settings.items.appearance": "外观",

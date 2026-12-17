@@ -2485,6 +2485,8 @@
   "settings.fontSize.sliderLabel": "Yazı tipi boyutu düzeyi",
   "settings.fontSize.title": "Yazı tipi boyutu",
   "settings.general.title": "Genel",
+  "settings.haptics.saveFailed": "Dokunsal geri bildirim ayarı kaydedilemedi. Lütfen tekrar deneyin.",
+  "settings.haptics.title": "Dokunsal geri bildirim",
   "settings.items.aboutUs": "Hakkımızda",
   "settings.items.appLanguage": "Uygulama dili",
   "settings.items.appearance": "Görünüm",

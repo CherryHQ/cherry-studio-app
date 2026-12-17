@@ -2512,6 +2512,8 @@
   "settings.fontSize.sliderLabel": "Nivel de tamaño de fuente",
   "settings.fontSize.title": "Tamaño de fuente",
   "settings.general.title": "General",
+  "settings.haptics.saveFailed": "No se pudo guardar el ajuste de respuesta háptica. Inténtalo de nuevo.",
+  "settings.haptics.title": "Respuesta háptica",
   "settings.items.aboutUs": "Sobre nosotros",
   "settings.items.appLanguage": "Idioma de la aplicación",
   "settings.items.appearance": "Apariencia",
