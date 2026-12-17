@@ -37,6 +37,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
             const { messages } = data;
             const options: ChatExportOptions = {
               title: data.title?.trim() || t('chat.share.documentTitle'),
+              assistantAvatar: data.assistantAvatar,
               translations: target.translations,
               labels: {
                 user: t('chat.share.user'),
