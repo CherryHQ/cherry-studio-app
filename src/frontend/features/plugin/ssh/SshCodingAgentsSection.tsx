@@ -299,7 +299,11 @@ export function SshCodingAgentsSection({
                   isActive ? (
                     <Badge
                       label={session.supervisor}
-                      tone={session.state === 'running' ? 'positive' : 'warning'}
+                      tone={
+                        session.state === 'running' || session.state === 'starting'
+                          ? 'positive'
+                          : 'warning'
+                      }
                     />
                   ) : undefined
                 }

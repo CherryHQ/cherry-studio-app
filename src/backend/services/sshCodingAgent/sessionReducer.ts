@@ -196,7 +196,7 @@ function applyNormalizedEvent(
           event.events[index],
           timestamp,
           seq,
-          `${seq}:${index}`,
+          `${idSeed}:${index}`,
         );
       }
       return current;

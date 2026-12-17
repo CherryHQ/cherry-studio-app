@@ -493,7 +493,7 @@ function normalizeClaudeStreamEvent(
     const resultBlock =
       type === 'tool_result'
         ? parsed
-        : Array.isArray(parsed.message.content)
+        : isRecord(parsed.message) && Array.isArray(parsed.message.content)
           ? parsed.message.content.find((entry) => isRecord(entry) && entry.type === 'tool_result')
           : undefined;
     if (isRecord(resultBlock)) {

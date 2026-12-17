@@ -578,17 +578,16 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     >,
   ): void {
     const existing = this.hosts.get(profile.id);
-    const sameRevision = existing?.profileRevision === profile.revision;
-    const errorCode =
-      'errorCode' in patch ? patch.errorCode : sameRevision ? existing?.errorCode : undefined;
+    const previous = existing?.profileRevision === profile.revision ? existing : undefined;
+    const errorCode = 'errorCode' in patch ? patch.errorCode : previous?.errorCode;
     this.setHostSnapshot({
       profileId: profile.id,
       profileRevision: profile.revision,
       profileName: profile.name,
       hostLabel: formatHostLabel(profile),
-      probeState: patch.probeState ?? (sameRevision ? existing.probeState : 'idle'),
-      report: 'report' in patch ? (patch.report ?? null) : sameRevision ? existing.report : null,
-      sessions: patch.sessions ?? (sameRevision ? existing.sessions : []),
+      probeState: patch.probeState ?? previous?.probeState ?? 'idle',
+      report: 'report' in patch ? (patch.report ?? null) : (previous?.report ?? null),
+      sessions: patch.sessions ?? previous?.sessions ?? [],
       ...(errorCode ? { errorCode } : {}),
     });
   }
