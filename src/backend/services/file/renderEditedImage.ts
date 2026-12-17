@@ -10,8 +10,11 @@ import {
   getAnnotationTextPalette,
   MOSAIC_FALLBACK_FILL,
   resolveLengthInOutput,
+  resolveMosaicBlockPx,
+  resolveRectCornerRadius,
   type ImageAnnotationItem,
   type OutputPixelRect,
+  type PixelPoint,
 } from '@cherrystudio/ui/image-annotations';
 import {
   ClipOp,
@@ -26,6 +29,7 @@ import {
   TextAlign,
   type SkCanvas,
   type SkImage,
+  type SkPaint,
   type SkParagraph,
   type SkSurface,
 } from '@shopify/react-native-skia';
@@ -127,6 +131,55 @@ export async function renderEditedImage(
   }
 }
 
+function setFillPaint(paint: SkPaint, color: string): void {
+  paint.setStyle(PaintStyle.Fill);
+  paint.setColor(Skia.Color(color));
+  paint.setAlphaf(1);
+}
+
+function setStrokePaint(paint: SkPaint, color: string, strokeWidth: number): void {
+  paint.setStyle(PaintStyle.Stroke);
+  paint.setStrokeWidth(strokeWidth);
+  paint.setStrokeCap(StrokeCap.Round);
+  paint.setStrokeJoin(StrokeJoin.Round);
+  paint.setColor(Skia.Color(color));
+  paint.setAlphaf(1);
+}
+
+function drawBrushStroke(
+  canvas: SkCanvas,
+  paint: SkPaint,
+  pxPoints: readonly PixelPoint[],
+  strokeWidth: number,
+  color: string,
+  keep: KeepResource,
+): void {
+  if (pxPoints.length === 1) {
+    setFillPaint(paint, color);
+    canvas.drawCircle(pxPoints[0].x, pxPoints[0].y, strokeWidth / 2, paint);
+    return;
+  }
+  const path = Skia.Path.MakeFromSVGString(buildSmoothPolylineSvgPath(pxPoints));
+  if (!path) return;
+  keep(path);
+  setStrokePaint(paint, color, strokeWidth);
+  canvas.drawPath(path, paint);
+}
+
+function drawPixelatedImage(
+  canvas: SkCanvas,
+  mosaicImage: SkImage,
+  outputRect: OutputPixelRect,
+): void {
+  canvas.drawImageRectOptions(
+    mosaicImage,
+    Skia.XYWHRect(0, 0, mosaicImage.width(), mosaicImage.height()),
+    Skia.XYWHRect(0, 0, outputRect.width, outputRect.height),
+    FilterMode.Nearest,
+    MipmapMode.None,
+  );
+}
+
 function renderAnnotationsToSurface({
   annotations,
   canvas,
@@ -162,24 +215,14 @@ function renderAnnotationsToSurface({
         framePointToOutputPixel(point, frameWidth, frameHeight, outputRect),
       );
       const strokeWidth = resolveLengthInOutput(item.strokeWidth, frameWidth, frameHeight, 2);
-      const color = Skia.Color(getAnnotationInkColor(item.color));
-      if (pxPoints.length === 1) {
-        paint.setStyle(PaintStyle.Fill);
-        paint.setColor(color);
-        paint.setAlphaf(1);
-        canvas.drawCircle(pxPoints[0].x, pxPoints[0].y, strokeWidth / 2, paint);
-      } else {
-        const path = Skia.Path.MakeFromSVGString(buildSmoothPolylineSvgPath(pxPoints));
-        if (!path) continue;
-        keep(path);
-        paint.setStyle(PaintStyle.Stroke);
-        paint.setStrokeWidth(strokeWidth);
-        paint.setStrokeCap(StrokeCap.Round);
-        paint.setStrokeJoin(StrokeJoin.Round);
-        paint.setColor(color);
-        paint.setAlphaf(1);
-        canvas.drawPath(path, paint);
-      }
+      drawBrushStroke(
+        canvas,
+        paint,
+        pxPoints,
+        strokeWidth,
+        getAnnotationInkColor(item.color),
+        keep,
+      );
       continue;
     }
 
@@ -189,13 +232,8 @@ function renderAnnotationsToSurface({
       const strokeWidth = resolveLengthInOutput(item.strokeWidth, frameWidth, frameHeight, 2);
       const arrow = computeArrowGeometry(start, end, strokeWidth);
       if (!arrow) continue;
-      const color = Skia.Color(getAnnotationInkColor(item.color));
-      paint.setStyle(PaintStyle.Stroke);
-      paint.setStrokeWidth(strokeWidth);
-      paint.setStrokeCap(StrokeCap.Round);
-      paint.setStrokeJoin(StrokeJoin.Round);
-      paint.setColor(color);
-      paint.setAlphaf(1);
+      const color = getAnnotationInkColor(item.color);
+      setStrokePaint(paint, color, strokeWidth);
       canvas.drawLine(
         arrow.shaftStart.x,
         arrow.shaftStart.y,
@@ -215,13 +253,8 @@ function renderAnnotationsToSurface({
     if (item.kind === 'rect') {
       const rect = frameRectToOutputPixelRect(item.rect, frameWidth, frameHeight, outputRect);
       const strokeWidth = resolveLengthInOutput(item.strokeWidth, frameWidth, frameHeight, 2);
-      const cornerRadius = Math.min(strokeWidth * 1.2, rect.width / 4, rect.height / 4);
-      paint.setStyle(PaintStyle.Stroke);
-      paint.setStrokeWidth(strokeWidth);
-      paint.setStrokeCap(StrokeCap.Round);
-      paint.setStrokeJoin(StrokeJoin.Round);
-      paint.setColor(Skia.Color(getAnnotationInkColor(item.color)));
-      paint.setAlphaf(1);
+      const cornerRadius = resolveRectCornerRadius(strokeWidth, rect.width, rect.height);
+      setStrokePaint(paint, getAnnotationInkColor(item.color), strokeWidth);
       canvas.drawRRect(
         Skia.RRectXY(
           Skia.XYWHRect(rect.x, rect.y, rect.width, rect.height),
@@ -235,42 +268,24 @@ function renderAnnotationsToSurface({
 
     if (item.kind === 'mosaic') {
       if (item.style === 'solid') {
-        const color = Skia.Color(getAnnotationInkColor(item.color));
-        paint.setColor(color);
-        paint.setAlphaf(1);
+        const color = getAnnotationInkColor(item.color);
         if (item.shape === 'rect') {
           const rect = frameRectToOutputPixelRect(item.rect, frameWidth, frameHeight, outputRect);
-          paint.setStyle(PaintStyle.Fill);
+          setFillPaint(paint, color);
           canvas.drawRect(Skia.XYWHRect(rect.x, rect.y, rect.width, rect.height), paint);
         } else {
           const pxPoints = item.points.map((point) =>
             framePointToOutputPixel(point, frameWidth, frameHeight, outputRect),
           );
           const brushWidth = resolveLengthInOutput(item.strokeWidth, frameWidth, frameHeight, 6);
-          if (pxPoints.length === 1) {
-            paint.setStyle(PaintStyle.Fill);
-            canvas.drawCircle(pxPoints[0].x, pxPoints[0].y, brushWidth / 2, paint);
-          } else {
-            const path = Skia.Path.MakeFromSVGString(buildSmoothPolylineSvgPath(pxPoints));
-            if (path) {
-              keep(path);
-              paint.setStyle(PaintStyle.Stroke);
-              paint.setStrokeWidth(brushWidth);
-              paint.setStrokeCap(StrokeCap.Round);
-              paint.setStrokeJoin(StrokeJoin.Round);
-              canvas.drawPath(path, paint);
-            }
-          }
+          drawBrushStroke(canvas, paint, pxPoints, brushWidth, color, keep);
         }
         continue;
       }
 
       // Pixelated redaction: clip to rect or stroked brush contour, then sample the destructively
       // downsampled bitmap with FilterMode.Nearest so original high-frequency pixels cannot survive.
-      const blockSizePx = Math.max(
-        6,
-        Math.round(resolveLengthInOutput(item.blockSize, frameWidth, frameHeight, 6)),
-      );
+      const blockSizePx = resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight);
       const mosaicImage = pixelateCache.get(blockSizePx);
 
       if (item.shape === 'rect') {
@@ -279,18 +294,10 @@ function renderAnnotationsToSurface({
         if (mosaicImage) {
           canvas.save();
           canvas.clipRect(skRect, ClipOp.Intersect, false);
-          canvas.drawImageRectOptions(
-            mosaicImage,
-            Skia.XYWHRect(0, 0, mosaicImage.width(), mosaicImage.height()),
-            Skia.XYWHRect(0, 0, outputRect.width, outputRect.height),
-            FilterMode.Nearest,
-            MipmapMode.None,
-          );
+          drawPixelatedImage(canvas, mosaicImage, outputRect);
           canvas.restore();
         } else {
-          paint.setStyle(PaintStyle.Fill);
-          paint.setColor(Skia.Color(MOSAIC_FALLBACK_FILL));
-          paint.setAlphaf(1);
+          setFillPaint(paint, MOSAIC_FALLBACK_FILL);
           canvas.drawRect(skRect, paint);
         }
         continue;
@@ -319,19 +326,11 @@ function renderAnnotationsToSurface({
       if (mosaicImage && clipPath) {
         canvas.save();
         canvas.clipPath(clipPath, ClipOp.Intersect, true);
-        canvas.drawImageRectOptions(
-          mosaicImage,
-          Skia.XYWHRect(0, 0, mosaicImage.width(), mosaicImage.height()),
-          Skia.XYWHRect(0, 0, outputRect.width, outputRect.height),
-          FilterMode.Nearest,
-          MipmapMode.None,
-        );
+        drawPixelatedImage(canvas, mosaicImage, outputRect);
         canvas.restore();
       } else {
         // Privacy fail-safe: if stroke contour generation fails on a degenerate path, paint opaque cover.
-        paint.setStyle(PaintStyle.Fill);
-        paint.setColor(Skia.Color(MOSAIC_FALLBACK_FILL));
-        paint.setAlphaf(1);
+        setFillPaint(paint, MOSAIC_FALLBACK_FILL);
         for (const point of pxPoints) {
           canvas.drawCircle(point.x, point.y, brushWidth / 2, paint);
         }
@@ -368,17 +367,10 @@ function renderAnnotationsToSurface({
         badge.radius,
         badge.radius,
       );
-      paint.setStyle(PaintStyle.Fill);
-      paint.setColor(Skia.Color(palette.backgroundColor));
-      paint.setAlphaf(1);
+      setFillPaint(paint, palette.backgroundColor);
       canvas.drawRRect(pillRRect, paint);
-
-      paint.setStyle(PaintStyle.Stroke);
-      paint.setStrokeWidth(badge.borderWidth);
-      paint.setColor(Skia.Color(palette.borderColor));
-      paint.setAlphaf(1);
+      setStrokePaint(paint, palette.borderColor, badge.borderWidth);
       canvas.drawRRect(pillRRect, paint);
-
       paragraph.paint(canvas, badge.textX, badge.textY);
     }
   }
@@ -402,9 +394,7 @@ function buildPixelatedMosaicCache({
   const neededBlockSizes = new Set<number>();
   for (const item of annotations) {
     if (item.kind === 'mosaic' && item.style === 'pixelate') {
-      neededBlockSizes.add(
-        Math.max(6, Math.round(resolveLengthInOutput(item.blockSize, frameWidth, frameHeight, 6))),
-      );
+      neededBlockSizes.add(resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight));
     }
   }
   const cache = new Map<number, SkImage>();

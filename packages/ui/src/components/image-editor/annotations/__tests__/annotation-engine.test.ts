@@ -29,8 +29,11 @@ import {
   pushAnnotation,
   redoAnnotation,
   removeAnnotation,
+  resolveCanvasTextBadge,
   resolveLengthInCanvas,
   resolveLengthInOutput,
+  resolveMosaicBlockPx,
+  resolveRectCornerRadius,
   rotateAnnotationsCw,
   scaleStrokeRatioForCrop,
   simplifyPolyline,
@@ -257,10 +260,20 @@ describe('annotation geometry helpers', () => {
     expect(arrow!.headSvgPath).toContain('Z');
   });
 
-  test('computes destructive mosaic grid dimensions clamped to valid output bounds', () => {
+  test('computes destructive mosaic grid dimensions and shared block/corner/badge helpers', () => {
+    expect(resolveMosaicBlockPx(0.032, 1000, 800)).toBe(26);
+    expect(resolveMosaicBlockPx(0.001, 100, 100)).toBe(6);
+    expect(resolveRectCornerRadius(10, 100, 80)).toBe(12);
+    expect(resolveRectCornerRadius(10, 20, 16)).toBe(4);
     expect(computeMosaicGridSize(1000, 800, 25)).toEqual({ width: 40, height: 32 });
     expect(computeMosaicGridSize(100, 100, 2)).toEqual({ width: 17, height: 17 });
     expect(computeMosaicGridSize(20, 20, 200)).toEqual({ width: 1, height: 1 });
+    const textItem = sampleAnnotations[5];
+    if (textItem.kind === 'text') {
+      const resolved = resolveCanvasTextBadge(textItem, FULL_CROP, 400, 400, 400, 400);
+      expect(resolved.fontSize).toBeCloseTo(19.2, 6);
+      expect(resolved.badge.pillWidth).toBeGreaterThan(0);
+    }
   });
 
   test('clamps text badge geometry inside canvas edges and weights CJK wider than Latin', () => {

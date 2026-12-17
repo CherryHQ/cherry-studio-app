@@ -122,6 +122,20 @@ export function ImageAnnotateCanvas({
     onDrawingStateChange(false);
   };
 
+  const toFramePoint = (x: number, y: number) =>
+    cropViewportToFramePoint(x, y, canvasWidth, canvasHeight, edit.crop);
+
+  const hitTestText = (point: NormalizedPoint) =>
+    hitTestTextAnnotation(
+      annotations,
+      point,
+      edit.crop,
+      canvasWidth,
+      canvasHeight,
+      geometry.width,
+      geometry.height,
+    );
+
   /* eslint-disable react-hooks/refs -- Gesture Handler stores callbacks for touch events without invoking them during render. */
   const pan = Gesture.Pan()
     .enabled(!disabled)
@@ -130,23 +144,9 @@ export function ImageAnnotateCanvas({
     .maxPointers(1)
     .onBegin((event) => {
       if (disabled) return;
-      const start = cropViewportToFramePoint(
-        event.x,
-        event.y,
-        canvasWidth,
-        canvasHeight,
-        edit.crop,
-      );
+      const start = toFramePoint(event.x, event.y);
       if (activeTool === 'text') {
-        const hit = hitTestTextAnnotation(
-          annotations,
-          start,
-          edit.crop,
-          canvasWidth,
-          canvasHeight,
-          geometry.width,
-          geometry.height,
-        );
+        const hit = hitTestText(start);
         if (!hit) return;
         activeRef.current = { kind: 'move-text', original: hit, draft: hit, cancelled: false };
         setMovingTextId(hit.id);
@@ -240,13 +240,7 @@ export function ImageAnnotateCanvas({
       }
       const active = activeRef.current;
       if (!active || active.cancelled) return;
-      const point = cropViewportToFramePoint(
-        event.x,
-        event.y,
-        canvasWidth,
-        canvasHeight,
-        edit.crop,
-      );
+      const point = toFramePoint(event.x, event.y);
 
       if (active.kind === 'move-text') {
         const nextDraft: TextAnnotation = { ...active.draft, position: point };
@@ -257,22 +251,17 @@ export function ImageAnnotateCanvas({
 
       const current = active.item;
       let nextItem: ImageAnnotationItem = current;
-      if (current.kind === 'freehand') {
+      if (current.kind === 'freehand' || (current.kind === 'mosaic' && current.shape === 'brush')) {
         const nextPoints = appendFreehandPoint(current.points, point);
         if (nextPoints === current.points) return;
         nextItem = { ...current, points: nextPoints };
       } else if (current.kind === 'arrow') {
         nextItem = { ...current, end: point };
-      } else if (current.kind === 'rect') {
+      } else if (
+        current.kind === 'rect' ||
+        (current.kind === 'mosaic' && current.shape === 'rect')
+      ) {
         nextItem = { ...current, rect: normalizeRectFromPoints(active.start, point) };
-      } else if (current.kind === 'mosaic') {
-        if (current.shape === 'brush') {
-          const nextPoints = appendFreehandPoint(current.points, point);
-          if (nextPoints === current.points) return;
-          nextItem = { ...current, points: nextPoints };
-        } else {
-          nextItem = { ...current, rect: normalizeRectFromPoints(active.start, point) };
-        }
       }
       active.item = nextItem;
       setDraft(nextItem);
@@ -287,12 +276,11 @@ export function ImageAnnotateCanvas({
         return;
       }
 
-      let finalized = active.item;
-      if (finalized.kind === 'freehand') {
-        finalized = { ...finalized, points: simplifyPolyline(finalized.points) };
-      } else if (finalized.kind === 'mosaic' && finalized.shape === 'brush') {
-        finalized = { ...finalized, points: simplifyPolyline(finalized.points) };
-      }
+      const finalized =
+        active.item.kind === 'freehand' ||
+        (active.item.kind === 'mosaic' && active.item.shape === 'brush')
+          ? { ...active.item, points: simplifyPolyline(active.item.points) }
+          : active.item;
       if (isMeaningfulAnnotation(finalized)) {
         onAddAnnotation(finalized);
         haptics.selection();
@@ -311,22 +299,8 @@ export function ImageAnnotateCanvas({
     .runOnJS(true)
     .onEnd((event, success) => {
       if (!success || disabled) return;
-      const point = cropViewportToFramePoint(
-        event.x,
-        event.y,
-        canvasWidth,
-        canvasHeight,
-        edit.crop,
-      );
-      const hit = hitTestTextAnnotation(
-        annotations,
-        point,
-        edit.crop,
-        canvasWidth,
-        canvasHeight,
-        geometry.width,
-        geometry.height,
-      );
+      const point = toFramePoint(event.x, event.y);
+      const hit = hitTestText(point);
       if (hit) {
         onSelectTextAnnotation(hit);
       } else {

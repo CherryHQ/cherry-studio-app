@@ -180,9 +180,11 @@ Hard schema bounds (shared between `annotation-types.ts` and `FileImageEditSchem
    - Original source bytes on disk are never overwritten; only the newly created derivative enters
      the composer draft or library.
 5. **Live Preview parity (`image-annotation-overlay.tsx`)**:
-   - Uses the exact same `computeMosaicGridSize` + offscreen downsampled `SkImage` +
-     `FilterMode.Nearest` inside Skia `<Mask>` when `pixelate` annotations exist, and mounts zero
-     Skia canvases when there are no annotations (Zero-Cost Default).
+   - Uses the exact same `resolveMosaicBlockPx`, `computeMosaicGridSize`, `resolveRectCornerRadius`,
+     and `resolveCanvasTextBadge` helpers shared with `renderEditedImage.ts` and hit-testing, plus
+     offscreen downsampled `SkImage` + `FilterMode.Nearest` inside Skia `<Mask>` when `pixelate`
+     annotations exist, and mounts zero Skia canvases when there are no annotations (Zero-Cost
+     Default).
    - Mosaic preview bitmaps are cached exclusively on primitive geometry, source, and sorted
      block-size scalars so 60–120Hz touch-move frames and text typing never re-rasterize or churn
      `SkImage` handles.
@@ -211,10 +213,12 @@ All annotation ink hex constants live in **one single file**:
 | `black` | `#000000` (Constant black) | `#000000` | `#FFFFFF` | `#FFFFFF` | `21.0:1` |
 
 - `MOSAIC_FALLBACK_FILL = '#1F1F1F'` lives in the same registered `annotation-palette.ts` file.
-- All editor chrome (backgrounds, secondary capsules, tabs, text, disabled opacity, borders) uses
-  standard CherryUI semantic classes (`bg-background`, `bg-secondary`, `bg-popover`,
-  `text-foreground`, `text-muted-foreground`, `text-primary`, `border-border`,
-  `border-border-strong`, `border-foreground`).
+- All editor chrome (backgrounds, monochrome capsule pills, tabs, text composer bar, disabled
+  opacity, swatch hairlines) uses standard CherryUI semantic classes (`bg-background`,
+  `bg-secondary`, `bg-foreground`, `text-background`, `text-foreground`, `text-muted-foreground`,
+  `text-primary`, `text-destructive`, `border-border-strong`, `border-foreground`).
+- Mosaic sub-controls (`Pixelate | Solid`, `Brush | Box`) mount only while Mosaic is active, and
+  all toolbar rows follow strict 4pt/8pt spacing with zero nested bordered cards.
 - Color swatches pair selection color with a non-color cue (outer contrast ring + checkmark glyph
   inside the selected swatch) and maintain `>= 44pt` touch targets with localized accessibility
   labels.

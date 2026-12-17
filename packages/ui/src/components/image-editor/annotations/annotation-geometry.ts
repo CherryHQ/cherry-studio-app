@@ -42,10 +42,7 @@ function formatCoord(value: number): string {
   return Number.isFinite(value) ? (Math.round(value * 100) / 100).toString() : '0';
 }
 
-/**
- * Appends a pointer sample while deduplicating dense points on high-refresh displays and
- * respecting `MAX_FREEHAND_POINTS`.
- */
+/** Appends a pointer sample while deduplicating dense 120Hz points and capping at `MAX_FREEHAND_POINTS`. */
 export function appendFreehandPoint(
   points: readonly NormalizedPoint[],
   next: NormalizedPoint,
@@ -54,13 +51,8 @@ export function appendFreehandPoint(
 ): readonly NormalizedPoint[] {
   if (points.length === 0) return [next];
   const last = points[points.length - 1];
-  if (Math.hypot(next.x - last.x, next.y - last.y) < minDistance) {
-    return points;
-  }
-  if (points.length >= maxPoints) {
-    // Replace the trailing point so the live stroke still reaches the user's current finger.
-    return [...points.slice(0, maxPoints - 1), next];
-  }
+  if (Math.hypot(next.x - last.x, next.y - last.y) < minDistance) return points;
+  if (points.length >= maxPoints) return [...points.slice(0, maxPoints - 1), next];
   return [...points, next];
 }
 
@@ -72,9 +64,7 @@ function perpendicularDistance(
   const dx = lineEnd.x - lineStart.x;
   const dy = lineEnd.y - lineStart.y;
   const lengthSq = dx * dx + dy * dy;
-  if (lengthSq <= 1e-12) {
-    return Math.hypot(point.x - lineStart.x, point.y - lineStart.y);
-  }
+  if (lengthSq <= 1e-12) return Math.hypot(point.x - lineStart.x, point.y - lineStart.y);
   return (
     Math.abs(dy * point.x - dx * point.y + lineEnd.x * lineStart.y - lineEnd.y * lineStart.x) /
     Math.sqrt(lengthSq)
@@ -94,12 +84,10 @@ function rdpSimplify(points: readonly NormalizedPoint[], epsilon: number): Norma
       splitIndex = index;
     }
   }
-  if (maxDistance > epsilon) {
-    const left = rdpSimplify(points.slice(0, splitIndex + 1), epsilon);
-    const right = rdpSimplify(points.slice(splitIndex), epsilon);
-    return [...left.slice(0, -1), ...right];
-  }
-  return [first, last];
+  if (maxDistance <= epsilon) return [first, last];
+  const left = rdpSimplify(points.slice(0, splitIndex + 1), epsilon);
+  const right = rdpSimplify(points.slice(splitIndex), epsilon);
+  return [...left.slice(0, -1), ...right];
 }
 
 /** Simplifies a completed freehand/mosaic stroke while preserving endpoints and bounded point count. */
@@ -115,40 +103,28 @@ export function simplifyPolyline(
     currentEpsilon = currentEpsilon === 0 ? 0.002 : currentEpsilon * 1.5;
     simplified = rdpSimplify(points, currentEpsilon);
   }
-  if (simplified.length > maxPoints) {
-    const stride = (simplified.length - 1) / (maxPoints - 1);
-    const decimated: NormalizedPoint[] = [];
-    for (let index = 0; index < maxPoints - 1; index += 1) {
-      decimated.push(simplified[Math.round(index * stride)]);
-    }
-    decimated.push(simplified[simplified.length - 1]);
-    return decimated;
-  }
-  return simplified;
+  if (simplified.length <= maxPoints) return simplified;
+  const stride = (simplified.length - 1) / (maxPoints - 1);
+  return Array.from({ length: maxPoints }, (_, index) =>
+    index === maxPoints - 1
+      ? simplified[simplified.length - 1]
+      : simplified[Math.round(index * stride)],
+  );
 }
 
-/**
- * Builds a smooth quadratic midpoint SVG path from pixel points. Shared between declarative Skia
- * preview and imperative CPU Skia export.
- */
+/** Builds a smooth quadratic midpoint SVG path shared between Skia preview and CPU Skia export. */
 export function buildSmoothPolylineSvgPath(points: readonly PixelPoint[]): string {
   if (points.length === 0) return '';
   const first = points[0];
   if (points.length === 1) {
     return `M ${formatCoord(first.x)} ${formatCoord(first.y)} L ${formatCoord(first.x + 0.01)} ${formatCoord(first.y)}`;
   }
-  if (points.length === 2) {
-    const second = points[1];
-    return `M ${formatCoord(first.x)} ${formatCoord(first.y)} L ${formatCoord(second.x)} ${formatCoord(second.y)}`;
-  }
-  const commands: string[] = [`M ${formatCoord(first.x)} ${formatCoord(first.y)}`];
+  const commands = [`M ${formatCoord(first.x)} ${formatCoord(first.y)}`];
   for (let index = 1; index < points.length - 1; index += 1) {
     const current = points[index];
     const next = points[index + 1];
-    const midX = (current.x + next.x) / 2;
-    const midY = (current.y + next.y) / 2;
     commands.push(
-      `Q ${formatCoord(current.x)} ${formatCoord(current.y)} ${formatCoord(midX)} ${formatCoord(midY)}`,
+      `Q ${formatCoord(current.x)} ${formatCoord(current.y)} ${formatCoord((current.x + next.x) / 2)} ${formatCoord((current.y + next.y) / 2)}`,
     );
   }
   const last = points[points.length - 1];
@@ -173,13 +149,11 @@ export function computeArrowGeometry(
     Math.min(length * 0.45, Math.max(8, strokeWidthPx * 2.5)),
     Math.min(length * 0.55, Math.max(12, strokeWidthPx * 5.5)),
   );
-  // Shorten the stroked shaft slightly inside the filled triangle so round line caps never poke past the tip.
+  // Shorten the stroked shaft inside the filled triangle so round line caps never poke past the tip.
   const shaftRetract = Math.min(length * 0.5, headLength * 0.72);
-  const ux = dx / length;
-  const uy = dy / length;
   const shaftEnd: PixelPoint = {
-    x: end.x - ux * shaftRetract,
-    y: end.y - uy * shaftRetract,
+    x: end.x - (dx / length) * shaftRetract,
+    y: end.y - (dy / length) * shaftRetract,
   };
   const wingLeft: PixelPoint = {
     x: end.x - headLength * Math.cos(angle - ARROW_HEAD_HALF_ANGLE_RAD),
@@ -194,14 +168,16 @@ export function computeArrowGeometry(
     `L ${formatCoord(wingLeft.x)} ${formatCoord(wingLeft.y)} ` +
     `L ${formatCoord(wingRight.x)} ${formatCoord(wingRight.y)} Z`;
 
-  return {
-    shaftStart: start,
-    shaftEnd,
-    tip: end,
-    wingLeft,
-    wingRight,
-    headSvgPath,
-  };
+  return { shaftStart: start, shaftEnd, tip: end, wingLeft, wingRight, headSvgPath };
+}
+
+/** Shared rounded rectangle corner radius between live preview and full-res Skia export. */
+export function resolveRectCornerRadius(
+  strokeWidthPx: number,
+  width: number,
+  height: number,
+): number {
+  return Math.min(strokeWidthPx * 1.2, width / 4, height / 4);
 }
 
 /**
@@ -235,13 +211,7 @@ export function estimateAnnotationTextWidth(
   let units = 0;
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
-    if (code >= 0x2e80 || code > 0xffff) {
-      units += 1;
-    } else if (char === ' ') {
-      units += 0.34;
-    } else {
-      units += 0.6;
-    }
+    units += code >= 0x2e80 || code > 0xffff ? 1 : char === ' ' ? 0.34 : 0.6;
   }
   return Math.min(maxWidth, Math.max(fontSizePx * 1.6, units * fontSizePx));
 }
@@ -262,10 +232,16 @@ export function computeTextBadgeGeometry(
   const margin = Math.max(4, fontSizePx * 0.2);
   const pillWidth = Math.min(Math.max(1, boundsWidth - margin * 2), textWidth + paddingX * 2);
   const pillHeight = Math.min(Math.max(1, boundsHeight - margin * 2), textHeight + paddingY * 2);
-  const maxX = Math.max(margin, boundsWidth - pillWidth - margin);
-  const maxY = Math.max(margin, boundsHeight - pillHeight - margin);
-  const pillX = clampNumber(anchor.x - pillWidth / 2, margin, maxX);
-  const pillY = clampNumber(anchor.y - pillHeight / 2, margin, maxY);
+  const pillX = clampNumber(
+    anchor.x - pillWidth / 2,
+    margin,
+    Math.max(margin, boundsWidth - pillWidth - margin),
+  );
+  const pillY = clampNumber(
+    anchor.y - pillHeight / 2,
+    margin,
+    Math.max(margin, boundsHeight - pillHeight - margin),
+  );
 
   return {
     pillX,
@@ -279,6 +255,37 @@ export function computeTextBadgeGeometry(
     textY: pillY + (pillHeight - textHeight) / 2,
     borderWidth,
   };
+}
+
+/** Shared canvas layout for text pills used by both `ImageAnnotationOverlay` and `hitTestTextAnnotation`. */
+export function resolveCanvasTextBadge(
+  item: TextAnnotation,
+  crop: NormalizedRect,
+  canvasWidth: number,
+  canvasHeight: number,
+  frameWidth: number,
+  frameHeight: number,
+): { readonly badge: TextBadgeGeometry; readonly fontSize: number } {
+  const anchor = framePointToCanvasPoint(item.position, crop, canvasWidth, canvasHeight);
+  const fontSize = resolveLengthInCanvas(
+    item.fontSize,
+    frameWidth,
+    frameHeight,
+    crop,
+    canvasWidth,
+    canvasHeight,
+    12,
+  );
+  const estimatedWidth = estimateAnnotationTextWidth(item.text, fontSize, canvasWidth * 0.82);
+  const badge = computeTextBadgeGeometry(
+    anchor,
+    estimatedWidth,
+    fontSize * 1.3,
+    fontSize,
+    canvasWidth,
+    canvasHeight,
+  );
+  return { badge, fontSize };
 }
 
 /** Filters accidental zero-length drags while allowing intentional single-tap brush dots. */
@@ -314,34 +321,18 @@ export function hitTestTextAnnotation(
   frameHeight: number,
 ): TextAnnotation | null {
   const tapPx = framePointToCanvasPoint(framePoint, crop, canvasWidth, canvasHeight);
+  const slop = 10;
   for (let index = annotations.length - 1; index >= 0; index -= 1) {
     const item = annotations[index];
     if (item.kind !== 'text') continue;
-    const anchorPx = framePointToCanvasPoint(item.position, crop, canvasWidth, canvasHeight);
-    const fontSizePx = resolveLengthInCanvas(
-      item.fontSize,
-      frameWidth,
-      frameHeight,
+    const { badge } = resolveCanvasTextBadge(
+      item,
       crop,
       canvasWidth,
       canvasHeight,
-      12,
+      frameWidth,
+      frameHeight,
     );
-    const estimatedTextWidth = estimateAnnotationTextWidth(
-      item.text,
-      fontSizePx,
-      canvasWidth * 0.82,
-    );
-    const estimatedTextHeight = fontSizePx * 1.3;
-    const badge = computeTextBadgeGeometry(
-      anchorPx,
-      estimatedTextWidth,
-      estimatedTextHeight,
-      fontSizePx,
-      canvasWidth,
-      canvasHeight,
-    );
-    const slop = 10;
     if (
       tapPx.x >= badge.pillX - slop &&
       tapPx.x <= badge.pillX + badge.pillWidth + slop &&

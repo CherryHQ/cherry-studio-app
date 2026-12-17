@@ -47,17 +47,15 @@ export function normalizeRectFromPoints(
   start: NormalizedPoint,
   end: NormalizedPoint,
 ): NormalizedRect {
-  const clampedStart = clampPoint(start);
-  const clampedEnd = clampPoint(end);
-  const left = Math.min(clampedStart.x, clampedEnd.x);
-  const top = Math.min(clampedStart.y, clampedEnd.y);
-  const right = Math.max(clampedStart.x, clampedEnd.x);
-  const bottom = Math.max(clampedStart.y, clampedEnd.y);
+  const a = clampPoint(start);
+  const b = clampPoint(end);
+  const left = Math.min(a.x, b.x);
+  const top = Math.min(a.y, b.y);
   return {
     x: left,
     y: top,
-    width: Math.max(0, right - left),
-    height: Math.max(0, bottom - top),
+    width: Math.max(0, Math.max(a.x, b.x) - left),
+    height: Math.max(0, Math.max(a.y, b.y) - top),
   };
 }
 
@@ -75,11 +73,23 @@ export function cropViewportToFramePoint(
   if (canvasWidth <= 0 || canvasHeight <= 0) {
     return { x: clampUnit(crop.x), y: clampUnit(crop.y) };
   }
-  const cx = clampUnit(px / canvasWidth);
-  const cy = clampUnit(py / canvasHeight);
   return {
-    x: clampUnit(crop.x + cx * crop.width),
-    y: clampUnit(crop.y + cy * crop.height),
+    x: clampUnit(crop.x + clampUnit(px / canvasWidth) * crop.width),
+    y: clampUnit(crop.y + clampUnit(py / canvasHeight) * crop.height),
+  };
+}
+
+function mapRectCorners(
+  rect: NormalizedRect,
+  project: (point: NormalizedPoint) => PixelPoint,
+): PixelRect {
+  const topLeft = project({ x: rect.x, y: rect.y });
+  const bottomRight = project({ x: rect.x + rect.width, y: rect.y + rect.height });
+  return {
+    x: topLeft.x,
+    y: topLeft.y,
+    width: Math.max(0, bottomRight.x - topLeft.x),
+    height: Math.max(0, bottomRight.y - topLeft.y),
   };
 }
 
@@ -93,11 +103,9 @@ export function framePointToCanvasPoint(
   canvasWidth: number,
   canvasHeight: number,
 ): PixelPoint {
-  const safeCropWidth = Math.max(1e-6, crop.width);
-  const safeCropHeight = Math.max(1e-6, crop.height);
   return {
-    x: ((point.x - crop.x) / safeCropWidth) * canvasWidth,
-    y: ((point.y - crop.y) / safeCropHeight) * canvasHeight,
+    x: ((point.x - crop.x) / Math.max(1e-6, crop.width)) * canvasWidth,
+    y: ((point.y - crop.y) / Math.max(1e-6, crop.height)) * canvasHeight,
   };
 }
 
@@ -107,24 +115,9 @@ export function frameRectToCanvasRect(
   canvasWidth: number,
   canvasHeight: number,
 ): PixelRect {
-  const topLeft = framePointToCanvasPoint(
-    { x: rect.x, y: rect.y },
-    crop,
-    canvasWidth,
-    canvasHeight,
+  return mapRectCorners(rect, (point) =>
+    framePointToCanvasPoint(point, crop, canvasWidth, canvasHeight),
   );
-  const bottomRight = framePointToCanvasPoint(
-    { x: rect.x + rect.width, y: rect.y + rect.height },
-    crop,
-    canvasWidth,
-    canvasHeight,
-  );
-  return {
-    x: topLeft.x,
-    y: topLeft.y,
-    width: Math.max(0, bottomRight.x - topLeft.x),
-    height: Math.max(0, bottomRight.y - topLeft.y),
-  };
 }
 
 /**
@@ -146,12 +139,7 @@ export function computeOutputPixelRect(
     frameHeight,
     Math.max(originY + 1, Math.round((crop.y + crop.height) * frameHeight)),
   );
-  return {
-    originX,
-    originY,
-    width: right - originX,
-    height: bottom - originY,
-  };
+  return { originX, originY, width: right - originX, height: bottom - originY };
 }
 
 export function framePointToOutputPixel(
@@ -172,24 +160,9 @@ export function frameRectToOutputPixelRect(
   frameHeight: number,
   outputRect: OutputPixelRect,
 ): PixelRect {
-  const topLeft = framePointToOutputPixel(
-    { x: rect.x, y: rect.y },
-    frameWidth,
-    frameHeight,
-    outputRect,
+  return mapRectCorners(rect, (point) =>
+    framePointToOutputPixel(point, frameWidth, frameHeight, outputRect),
   );
-  const bottomRight = framePointToOutputPixel(
-    { x: rect.x + rect.width, y: rect.y + rect.height },
-    frameWidth,
-    frameHeight,
-    outputRect,
-  );
-  return {
-    x: topLeft.x,
-    y: topLeft.y,
-    width: Math.max(0, bottomRight.x - topLeft.x),
-    height: Math.max(0, bottomRight.y - topLeft.y),
-  };
 }
 
 /** Ratio of the visible cropped region's minor axis to the full transformed frame's minor axis. */
@@ -203,14 +176,32 @@ export function resolveVisibleMinorAxisScale(
   return cropMin / frameMin;
 }
 
+function scaleRatioForCrop(
+  presetRatio: number,
+  crop: NormalizedRect,
+  frameWidth: number,
+  frameHeight: number,
+  min: number,
+  max: number,
+): number {
+  return clampNumber(
+    presetRatio * resolveVisibleMinorAxisScale(crop, frameWidth, frameHeight),
+    min,
+    max,
+  );
+}
+
 export function scaleStrokeRatioForCrop(
   presetRatio: number,
   crop: NormalizedRect,
   frameWidth: number,
   frameHeight: number,
 ): number {
-  return clampNumber(
-    presetRatio * resolveVisibleMinorAxisScale(crop, frameWidth, frameHeight),
+  return scaleRatioForCrop(
+    presetRatio,
+    crop,
+    frameWidth,
+    frameHeight,
     MIN_STROKE_WIDTH_RATIO,
     MAX_STROKE_WIDTH_RATIO,
   );
@@ -222,8 +213,11 @@ export function scaleMosaicBlockRatioForCrop(
   frameWidth: number,
   frameHeight: number,
 ): number {
-  return clampNumber(
-    presetRatio * resolveVisibleMinorAxisScale(crop, frameWidth, frameHeight),
+  return scaleRatioForCrop(
+    presetRatio,
+    crop,
+    frameWidth,
+    frameHeight,
     MIN_MOSAIC_BLOCK_RATIO,
     MAX_MOSAIC_BLOCK_RATIO,
   );
@@ -235,8 +229,11 @@ export function scaleTextFontRatioForCrop(
   frameWidth: number,
   frameHeight: number,
 ): number {
-  return clampNumber(
-    presetRatio * resolveVisibleMinorAxisScale(crop, frameWidth, frameHeight),
+  return scaleRatioForCrop(
+    presetRatio,
+    crop,
+    frameWidth,
+    frameHeight,
     MIN_TEXT_FONT_RATIO,
     MAX_TEXT_FONT_RATIO,
   );
@@ -252,11 +249,11 @@ export function resolveLengthInCanvas(
   canvasHeight: number,
   minPx = 1,
 ): number {
-  const cropFrameWidth = Math.max(1e-6, crop.width * frameWidth);
-  const cropFrameHeight = Math.max(1e-6, crop.height * frameHeight);
-  const scale = Math.min(canvasWidth / cropFrameWidth, canvasHeight / cropFrameHeight);
-  const frameMin = Math.min(frameWidth, frameHeight);
-  return Math.max(minPx, ratio * frameMin * scale);
+  const scale = Math.min(
+    canvasWidth / Math.max(1e-6, crop.width * frameWidth),
+    canvasHeight / Math.max(1e-6, crop.height * frameHeight),
+  );
+  return Math.max(minPx, ratio * Math.min(frameWidth, frameHeight) * scale);
 }
 
 /** Converts a frame-minor-axis ratio into full-resolution output pixels. */
@@ -266,16 +263,21 @@ export function resolveLengthInOutput(
   frameHeight: number,
   minPx = 1,
 ): number {
-  const frameMin = Math.min(frameWidth, frameHeight);
-  return Math.max(minPx, ratio * frameMin);
+  return Math.max(minPx, ratio * Math.min(frameWidth, frameHeight));
+}
+
+/** Shared output-pixel block size for pixelated mosaic preview caching and CPU Skia export. */
+export function resolveMosaicBlockPx(
+  blockSize: number,
+  frameWidth: number,
+  frameHeight: number,
+): number {
+  return Math.max(6, Math.round(resolveLengthInOutput(blockSize, frameWidth, frameHeight, 6)));
 }
 
 /** Clockwise 90-degree point transform matching `rotateImageEdit` in `crop-geometry.ts`. */
 export function rotatePointCw(point: NormalizedPoint): NormalizedPoint {
-  return {
-    x: clampUnit(1 - point.y),
-    y: clampUnit(point.x),
-  };
+  return { x: clampUnit(1 - point.y), y: clampUnit(point.x) };
 }
 
 /** Axis mirror point transform matching `mirrorImageEdit` in `crop-geometry.ts`. */
@@ -288,66 +290,51 @@ export function mirrorPoint(
     : { x: clampUnit(point.x), y: clampUnit(1 - point.y) };
 }
 
-function rotateRectCw(rect: NormalizedRect): NormalizedRect {
-  return {
-    x: clampUnit(1 - rect.y - rect.height),
-    y: clampUnit(rect.x),
-    width: rect.height,
-    height: rect.width,
-  };
-}
-
-function mirrorRect(rect: NormalizedRect, axis: 'horizontal' | 'vertical'): NormalizedRect {
-  return axis === 'horizontal'
-    ? { ...rect, x: clampUnit(1 - rect.x - rect.width) }
-    : { ...rect, y: clampUnit(1 - rect.y - rect.height) };
-}
-
-export function rotateAnnotationsCw(
+function mapAnnotations(
   annotations: readonly ImageAnnotationItem[],
+  mapPoint: (point: NormalizedPoint) => NormalizedPoint,
+  mapRect: (rect: NormalizedRect) => NormalizedRect,
 ): readonly ImageAnnotationItem[] {
   if (annotations.length === 0) return annotations;
   return annotations.map((item) => {
     switch (item.kind) {
       case 'freehand':
-        return { ...item, points: item.points.map(rotatePointCw) };
+        return { ...item, points: item.points.map(mapPoint) };
       case 'arrow':
-        return { ...item, start: rotatePointCw(item.start), end: rotatePointCw(item.end) };
+        return { ...item, start: mapPoint(item.start), end: mapPoint(item.end) };
       case 'rect':
-        return { ...item, rect: rotateRectCw(item.rect) };
+        return { ...item, rect: mapRect(item.rect) };
       case 'mosaic':
         return item.shape === 'brush'
-          ? { ...item, points: item.points.map(rotatePointCw) }
-          : { ...item, rect: rotateRectCw(item.rect) };
+          ? { ...item, points: item.points.map(mapPoint) }
+          : { ...item, rect: mapRect(item.rect) };
       case 'text':
-        return { ...item, position: rotatePointCw(item.position) };
+        return { ...item, position: mapPoint(item.position) };
     }
   });
+}
+
+export function rotateAnnotationsCw(
+  annotations: readonly ImageAnnotationItem[],
+): readonly ImageAnnotationItem[] {
+  return mapAnnotations(annotations, rotatePointCw, (rect) => ({
+    x: clampUnit(1 - rect.y - rect.height),
+    y: clampUnit(rect.x),
+    width: rect.height,
+    height: rect.width,
+  }));
 }
 
 export function mirrorAnnotations(
   annotations: readonly ImageAnnotationItem[],
   axis: 'horizontal' | 'vertical',
 ): readonly ImageAnnotationItem[] {
-  if (annotations.length === 0) return annotations;
-  return annotations.map((item) => {
-    switch (item.kind) {
-      case 'freehand':
-        return { ...item, points: item.points.map((point) => mirrorPoint(point, axis)) };
-      case 'arrow':
-        return {
-          ...item,
-          start: mirrorPoint(item.start, axis),
-          end: mirrorPoint(item.end, axis),
-        };
-      case 'rect':
-        return { ...item, rect: mirrorRect(item.rect, axis) };
-      case 'mosaic':
-        return item.shape === 'brush'
-          ? { ...item, points: item.points.map((point) => mirrorPoint(point, axis)) }
-          : { ...item, rect: mirrorRect(item.rect, axis) };
-      case 'text':
-        return { ...item, position: mirrorPoint(item.position, axis) };
-    }
-  });
+  return mapAnnotations(
+    annotations,
+    (point) => mirrorPoint(point, axis),
+    (rect) =>
+      axis === 'horizontal'
+        ? { ...rect, x: clampUnit(1 - rect.x - rect.width) }
+        : { ...rect, y: clampUnit(1 - rect.y - rect.height) },
+  );
 }

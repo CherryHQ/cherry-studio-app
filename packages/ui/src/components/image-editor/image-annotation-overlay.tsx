@@ -19,7 +19,7 @@ import {
   type SkImage,
   type SkPaint,
 } from '@shopify/react-native-skia';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -27,49 +27,72 @@ import {
   computeArrowGeometry,
   computeMosaicGridSize,
   computeOutputPixelRect,
-  computeTextBadgeGeometry,
-  estimateAnnotationTextWidth,
   framePointToCanvasPoint,
   frameRectToCanvasRect,
   getAnnotationInkColor,
   getAnnotationTextPalette,
   MOSAIC_FALLBACK_FILL,
+  resolveCanvasTextBadge,
   resolveLengthInCanvas,
-  resolveLengthInOutput,
+  resolveMosaicBlockPx,
+  resolveRectCornerRadius,
   type ImageAnnotationItem,
   type MosaicAnnotation,
+  type NormalizedPoint,
+  type NormalizedRect,
   type TextAnnotation,
 } from './annotations';
 import type { ImageCrop } from './image-editor.types';
+
+type CanvasFrame = {
+  readonly crop: ImageCrop;
+  readonly frameWidth: number;
+  readonly frameHeight: number;
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+};
+
+type RegisterPaint = (paint: SkPaint | undefined) => SkPaint | undefined;
 
 const useOptionalSkiaImage: (uri: string) => SkImage | null =
   typeof useImage === 'function' ? useImage : () => null;
 
 const EMPTY_MOSAIC_MAP: ReadonlyMap<number, SkImage> = new Map();
 
-function createStrokePaint(color: string, strokeWidth: number): SkPaint | undefined {
+function createPaint(color: string, strokeWidth?: number): SkPaint | undefined {
   if (typeof Skia.Paint !== 'function') return undefined;
   const paint = Skia.Paint();
   paint.setAntiAlias(true);
-  paint.setStyle(PaintStyle.Stroke);
-  paint.setStrokeCap(StrokeCap.Round);
-  paint.setStrokeJoin(StrokeJoin.Round);
-  paint.setStrokeWidth(strokeWidth);
+  if (strokeWidth === undefined) {
+    paint.setStyle(PaintStyle.Fill);
+  } else {
+    paint.setStyle(PaintStyle.Stroke);
+    paint.setStrokeCap(StrokeCap.Round);
+    paint.setStrokeJoin(StrokeJoin.Round);
+    paint.setStrokeWidth(strokeWidth);
+  }
   paint.setColor(Skia.Color(color));
   return paint;
 }
 
-function createFillPaint(color: string): SkPaint | undefined {
-  if (typeof Skia.Paint !== 'function') return undefined;
-  const paint = Skia.Paint();
-  paint.setAntiAlias(true);
-  paint.setStyle(PaintStyle.Fill);
-  paint.setColor(Skia.Color(color));
-  return paint;
+function projectPoint(frame: CanvasFrame, point: NormalizedPoint) {
+  return framePointToCanvasPoint(point, frame.crop, frame.canvasWidth, frame.canvasHeight);
 }
 
-function resolveMosaicBlockPx(blockSize: number, frameWidth: number, frameHeight: number): number {
-  return Math.max(6, Math.round(resolveLengthInOutput(blockSize, frameWidth, frameHeight, 6)));
+function projectRect(frame: CanvasFrame, rect: NormalizedRect) {
+  return frameRectToCanvasRect(rect, frame.crop, frame.canvasWidth, frame.canvasHeight);
+}
+
+function projectLength(frame: CanvasFrame, ratio: number, minPx: number) {
+  return resolveLengthInCanvas(
+    ratio,
+    frame.frameWidth,
+    frame.frameHeight,
+    frame.crop,
+    frame.canvasWidth,
+    frame.canvasHeight,
+    minPx,
+  );
 }
 
 /**
@@ -194,10 +217,14 @@ export function ImageAnnotationOverlay({
   selectedTextId?: string | null;
   onSelectText?: (annotation: TextAnnotation) => void;
 }) {
-  const allItems = useMemo(() => {
-    if (!draftAnnotation) return annotations;
-    return [...annotations, draftAnnotation];
-  }, [annotations, draftAnnotation]);
+  const allItems = useMemo(
+    () => (draftAnnotation ? [...annotations, draftAnnotation] : annotations),
+    [annotations, draftAnnotation],
+  );
+  const frame = useMemo<CanvasFrame>(
+    () => ({ crop, frameWidth, frameHeight, canvasWidth, canvasHeight }),
+    [canvasHeight, canvasWidth, crop, frameHeight, frameWidth],
+  );
 
   const hasSkiaItems = allItems.some((item) => item.kind !== 'text');
   const textItems = allItems.filter((item): item is TextAnnotation => item.kind === 'text');
@@ -209,37 +236,16 @@ export function ImageAnnotationOverlay({
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {hasSkiaItems ? (
-        <SkiaAnnotationLayer
-          items={allItems}
-          crop={crop}
-          frameWidth={frameWidth}
-          frameHeight={frameHeight}
-          canvasWidth={canvasWidth}
-          canvasHeight={canvasHeight}
-          matrix={matrix}
-          source={source}
-        />
+        <SkiaAnnotationLayer items={allItems} frame={frame} matrix={matrix} source={source} />
       ) : null}
       {textItems.map((item) => {
-        const anchor = framePointToCanvasPoint(item.position, crop, canvasWidth, canvasHeight);
-        const fontSize = resolveLengthInCanvas(
-          item.fontSize,
-          frameWidth,
-          frameHeight,
+        const { badge, fontSize } = resolveCanvasTextBadge(
+          item,
           crop,
           canvasWidth,
           canvasHeight,
-          12,
-        );
-        const estimatedWidth = estimateAnnotationTextWidth(item.text, fontSize, canvasWidth * 0.82);
-        const estimatedHeight = fontSize * 1.3;
-        const badge = computeTextBadgeGeometry(
-          anchor,
-          estimatedWidth,
-          estimatedHeight,
-          fontSize,
-          canvasWidth,
-          canvasHeight,
+          frameWidth,
+          frameHeight,
         );
         const palette = getAnnotationTextPalette(item.color);
         const isSelected = interactiveText && selectedTextId === item.id;
@@ -274,11 +280,7 @@ export function ImageAnnotationOverlay({
           >
             <Text
               className="text-center font-semibold"
-              style={{
-                color: palette.textColor,
-                fontSize,
-                lineHeight: fontSize * 1.25,
-              }}
+              style={{ color: palette.textColor, fontSize, lineHeight: fontSize * 1.25 }}
             >
               {item.text}
             </Text>
@@ -291,27 +293,19 @@ export function ImageAnnotationOverlay({
 
 function SkiaAnnotationLayer({
   items,
-  crop,
-  frameWidth,
-  frameHeight,
-  canvasWidth,
-  canvasHeight,
+  frame,
   matrix,
   source,
 }: {
   items: readonly ImageAnnotationItem[];
-  crop: ImageCrop;
-  frameWidth: number;
-  frameHeight: number;
-  canvasWidth: number;
-  canvasHeight: number;
+  frame: CanvasFrame;
   matrix?: number[];
   source?: { uri: string; width: number; height: number };
 }) {
   const sizes = new Set<number>();
   for (const item of items) {
     if (item.kind === 'mosaic' && item.style === 'pixelate') {
-      sizes.add(resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight));
+      sizes.add(resolveMosaicBlockPx(item.blockSize, frame.frameWidth, frame.frameHeight));
     }
   }
   const blockSizesKey = [...sizes].sort((a, b) => a - b).join(',');
@@ -320,50 +314,30 @@ function SkiaAnnotationLayer({
   return blockSizesKey.length > 0 && source && matrixKey.length > 0 ? (
     <SkiaAnnotationCanvasWithMosaic
       items={items}
+      frame={frame}
       blockSizesKey={blockSizesKey}
-      crop={crop}
-      frameWidth={frameWidth}
-      frameHeight={frameHeight}
-      canvasWidth={canvasWidth}
-      canvasHeight={canvasHeight}
       matrixKey={matrixKey}
       sourceUri={source.uri}
       sourceWidth={source.width}
       sourceHeight={source.height}
     />
   ) : (
-    <SkiaAnnotationCanvas
-      items={items}
-      mosaicImages={EMPTY_MOSAIC_MAP}
-      crop={crop}
-      frameWidth={frameWidth}
-      frameHeight={frameHeight}
-      canvasWidth={canvasWidth}
-      canvasHeight={canvasHeight}
-    />
+    <SkiaAnnotationCanvas items={items} frame={frame} mosaicImages={EMPTY_MOSAIC_MAP} />
   );
 }
 
 function SkiaAnnotationCanvasWithMosaic({
   items,
+  frame,
   blockSizesKey,
-  crop,
-  frameWidth,
-  frameHeight,
-  canvasWidth,
-  canvasHeight,
   matrixKey,
   sourceUri,
   sourceWidth,
   sourceHeight,
 }: {
   items: readonly ImageAnnotationItem[];
+  frame: CanvasFrame;
   blockSizesKey: string;
-  crop: ImageCrop;
-  frameWidth: number;
-  frameHeight: number;
-  canvasWidth: number;
-  canvasHeight: number;
   matrixKey: string;
   sourceUri: string;
   sourceWidth: number;
@@ -371,51 +345,33 @@ function SkiaAnnotationCanvasWithMosaic({
 }) {
   const mosaicImages = usePixelatedPreviewImages({
     blockSizesKey,
-    cropX: crop.x,
-    cropY: crop.y,
-    cropWidth: crop.width,
-    cropHeight: crop.height,
-    frameHeight,
-    frameWidth,
+    cropX: frame.crop.x,
+    cropY: frame.crop.y,
+    cropWidth: frame.crop.width,
+    cropHeight: frame.crop.height,
+    frameHeight: frame.frameHeight,
+    frameWidth: frame.frameWidth,
     matrixKey,
     sourceUri,
     sourceWidth,
     sourceHeight,
   });
 
-  return (
-    <SkiaAnnotationCanvas
-      items={items}
-      mosaicImages={mosaicImages}
-      crop={crop}
-      frameWidth={frameWidth}
-      frameHeight={frameHeight}
-      canvasWidth={canvasWidth}
-      canvasHeight={canvasHeight}
-    />
-  );
+  return <SkiaAnnotationCanvas items={items} frame={frame} mosaicImages={mosaicImages} />;
 }
 
 function SkiaAnnotationCanvas({
   items,
+  frame,
   mosaicImages,
-  crop,
-  frameWidth,
-  frameHeight,
-  canvasWidth,
-  canvasHeight,
 }: {
   items: readonly ImageAnnotationItem[];
+  frame: CanvasFrame;
   mosaicImages: ReadonlyMap<number, SkImage>;
-  crop: ImageCrop;
-  frameWidth: number;
-  frameHeight: number;
-  canvasWidth: number;
-  canvasHeight: number;
 }) {
   const { elements, paints } = useMemo(() => {
     const allocatedPaints: SkPaint[] = [];
-    const registerPaint = (paint: SkPaint | undefined): SkPaint | undefined => {
+    const registerPaint: RegisterPaint = (paint) => {
       if (paint) allocatedPaints.push(paint);
       return paint;
     };
@@ -424,52 +380,24 @@ function SkiaAnnotationCanvas({
       if (item.kind === 'text') return null;
 
       if (item.kind === 'freehand') {
-        const pxPoints = item.points.map((point) =>
-          framePointToCanvasPoint(point, crop, canvasWidth, canvasHeight),
-        );
-        const strokeWidth = resolveLengthInCanvas(
+        return renderPolylineShape(
+          item.points,
           item.strokeWidth,
-          frameWidth,
-          frameHeight,
-          crop,
-          canvasWidth,
-          canvasHeight,
           2,
-        );
-        const ink = getAnnotationInkColor(item.color);
-        if (pxPoints.length === 1) {
-          return (
-            <Circle
-              key={item.id}
-              cx={pxPoints[0].x}
-              cy={pxPoints[0].y}
-              r={strokeWidth / 2}
-              paint={registerPaint(createFillPaint(ink))}
-            />
-          );
-        }
-        return (
-          <Path
-            key={item.id}
-            path={buildSmoothPolylineSvgPath(pxPoints)}
-            paint={registerPaint(createStrokePaint(ink, strokeWidth))}
-          />
+          getAnnotationInkColor(item.color),
+          frame,
+          registerPaint,
+          item.id,
         );
       }
 
       if (item.kind === 'arrow') {
-        const start = framePointToCanvasPoint(item.start, crop, canvasWidth, canvasHeight);
-        const end = framePointToCanvasPoint(item.end, crop, canvasWidth, canvasHeight);
-        const strokeWidth = resolveLengthInCanvas(
-          item.strokeWidth,
-          frameWidth,
-          frameHeight,
-          crop,
-          canvasWidth,
-          canvasHeight,
-          2,
+        const strokeWidth = projectLength(frame, item.strokeWidth, 2);
+        const arrow = computeArrowGeometry(
+          projectPoint(frame, item.start),
+          projectPoint(frame, item.end),
+          strokeWidth,
         );
-        const arrow = computeArrowGeometry(start, end, strokeWidth);
         if (!arrow) return null;
         const ink = getAnnotationInkColor(item.color);
         return (
@@ -477,26 +405,16 @@ function SkiaAnnotationCanvas({
             <Line
               p1={vec(arrow.shaftStart.x, arrow.shaftStart.y)}
               p2={vec(arrow.shaftEnd.x, arrow.shaftEnd.y)}
-              paint={registerPaint(createStrokePaint(ink, strokeWidth))}
+              paint={registerPaint(createPaint(ink, strokeWidth))}
             />
-            <Path path={arrow.headSvgPath} paint={registerPaint(createFillPaint(ink))} />
+            <Path path={arrow.headSvgPath} paint={registerPaint(createPaint(ink))} />
           </Group>
         );
       }
 
       if (item.kind === 'rect') {
-        const rect = frameRectToCanvasRect(item.rect, crop, canvasWidth, canvasHeight);
-        const strokeWidth = resolveLengthInCanvas(
-          item.strokeWidth,
-          frameWidth,
-          frameHeight,
-          crop,
-          canvasWidth,
-          canvasHeight,
-          2,
-        );
-        const cornerRadius = Math.min(strokeWidth * 1.2, rect.width / 4, rect.height / 4);
-        const ink = getAnnotationInkColor(item.color);
+        const rect = projectRect(frame, item.rect);
+        const strokeWidth = projectLength(frame, item.strokeWidth, 2);
         return (
           <RoundedRect
             key={item.id}
@@ -504,26 +422,17 @@ function SkiaAnnotationCanvas({
             y={rect.y}
             width={rect.width}
             height={rect.height}
-            r={cornerRadius}
-            paint={registerPaint(createStrokePaint(ink, strokeWidth))}
+            r={resolveRectCornerRadius(strokeWidth, rect.width, rect.height)}
+            paint={registerPaint(createPaint(getAnnotationInkColor(item.color), strokeWidth))}
           />
         );
       }
 
-      return renderMosaicElement(
-        item,
-        mosaicImages,
-        crop,
-        frameWidth,
-        frameHeight,
-        canvasWidth,
-        canvasHeight,
-        registerPaint,
-      );
+      return renderMosaicElement(item, mosaicImages, frame, registerPaint);
     });
 
     return { elements: rendered, paints: allocatedPaints };
-  }, [canvasHeight, canvasWidth, crop, frameHeight, frameWidth, items, mosaicImages]);
+  }, [frame, items, mosaicImages]);
 
   useEffect(
     () => () => {
@@ -541,120 +450,86 @@ function SkiaAnnotationCanvas({
   );
 }
 
+function renderPolylineShape(
+  points: readonly NormalizedPoint[],
+  strokeWidthRatio: number,
+  minPx: number,
+  color: string,
+  frame: CanvasFrame,
+  registerPaint: RegisterPaint,
+  key: string,
+): ReactNode {
+  const pxPoints = points.map((point) => projectPoint(frame, point));
+  const strokeWidth = projectLength(frame, strokeWidthRatio, minPx);
+  if (pxPoints.length === 1) {
+    return (
+      <Circle
+        key={key}
+        cx={pxPoints[0].x}
+        cy={pxPoints[0].y}
+        r={strokeWidth / 2}
+        paint={registerPaint(createPaint(color))}
+      />
+    );
+  }
+  return (
+    <Path
+      key={key}
+      path={buildSmoothPolylineSvgPath(pxPoints)}
+      paint={registerPaint(createPaint(color, strokeWidth))}
+    />
+  );
+}
+
+function renderFilledRect(
+  normalizedRect: NormalizedRect,
+  color: string,
+  frame: CanvasFrame,
+  registerPaint: RegisterPaint,
+  key: string,
+): ReactNode {
+  const rect = projectRect(frame, normalizedRect);
+  return (
+    <Rect
+      key={key}
+      x={rect.x}
+      y={rect.y}
+      width={rect.width}
+      height={rect.height}
+      paint={registerPaint(createPaint(color))}
+    />
+  );
+}
+
 function renderMosaicElement(
   item: MosaicAnnotation,
   mosaicImages: ReadonlyMap<number, SkImage>,
-  crop: ImageCrop,
-  frameWidth: number,
-  frameHeight: number,
-  canvasWidth: number,
-  canvasHeight: number,
-  registerPaint: (paint: SkPaint | undefined) => SkPaint | undefined,
-) {
-  if (item.style === 'solid') {
-    const ink = getAnnotationInkColor(item.color);
-    if (item.shape === 'rect') {
-      const rect = frameRectToCanvasRect(item.rect, crop, canvasWidth, canvasHeight);
-      return (
-        <Rect
-          key={item.id}
-          x={rect.x}
-          y={rect.y}
-          width={rect.width}
-          height={rect.height}
-          paint={registerPaint(createFillPaint(ink))}
-        />
-      );
-    }
-    const pxPoints = item.points.map((point) =>
-      framePointToCanvasPoint(point, crop, canvasWidth, canvasHeight),
-    );
-    const brushWidth = resolveLengthInCanvas(
-      item.strokeWidth,
-      frameWidth,
-      frameHeight,
-      crop,
-      canvasWidth,
-      canvasHeight,
-      6,
-    );
-    if (pxPoints.length === 1) {
-      return (
-        <Circle
-          key={item.id}
-          cx={pxPoints[0].x}
-          cy={pxPoints[0].y}
-          r={brushWidth / 2}
-          paint={registerPaint(createFillPaint(ink))}
-        />
-      );
-    }
-    return (
-      <Path
-        key={item.id}
-        path={buildSmoothPolylineSvgPath(pxPoints)}
-        paint={registerPaint(createStrokePaint(ink, brushWidth))}
-      />
-    );
-  }
+  frame: CanvasFrame,
+  registerPaint: RegisterPaint,
+): ReactNode {
+  const fill = item.style === 'solid' ? getAnnotationInkColor(item.color) : MOSAIC_FALLBACK_FILL;
+  const shapeNode =
+    item.shape === 'rect'
+      ? renderFilledRect(item.rect, fill, frame, registerPaint, item.id)
+      : renderPolylineShape(item.points, item.strokeWidth, 6, fill, frame, registerPaint, item.id);
 
-  const blockSizePx = resolveMosaicBlockPx(item.blockSize, frameWidth, frameHeight);
-  const mosaicImage = mosaicImages.get(blockSizePx) ?? null;
+  if (item.style === 'solid') return shapeNode;
 
-  let maskNode: React.ReactNode;
-  if (item.shape === 'rect') {
-    const rect = frameRectToCanvasRect(item.rect, crop, canvasWidth, canvasHeight);
-    maskNode = (
-      <Rect
-        x={rect.x}
-        y={rect.y}
-        width={rect.width}
-        height={rect.height}
-        paint={registerPaint(createFillPaint(MOSAIC_FALLBACK_FILL))}
-      />
-    );
-  } else {
-    const pxPoints = item.points.map((point) =>
-      framePointToCanvasPoint(point, crop, canvasWidth, canvasHeight),
-    );
-    const brushWidth = resolveLengthInCanvas(
-      item.strokeWidth,
-      frameWidth,
-      frameHeight,
-      crop,
-      canvasWidth,
-      canvasHeight,
-      6,
-    );
-    maskNode =
-      pxPoints.length === 1 ? (
-        <Circle
-          cx={pxPoints[0].x}
-          cy={pxPoints[0].y}
-          r={brushWidth / 2}
-          paint={registerPaint(createFillPaint(MOSAIC_FALLBACK_FILL))}
-        />
-      ) : (
-        <Path
-          path={buildSmoothPolylineSvgPath(pxPoints)}
-          paint={registerPaint(createStrokePaint(MOSAIC_FALLBACK_FILL, brushWidth))}
-        />
-      );
-  }
-
+  const blockSizePx = resolveMosaicBlockPx(item.blockSize, frame.frameWidth, frame.frameHeight);
+  const mosaicImage = mosaicImages.get(blockSizePx);
   if (!mosaicImage) {
     // Immediate opaque fallback while the downsampled mosaic bitmap decodes so sensitive content stays covered.
-    return <Group key={item.id}>{maskNode}</Group>;
+    return shapeNode;
   }
 
   return (
-    <Mask key={item.id} mode="alpha" mask={maskNode}>
+    <Mask key={item.id} mode="alpha" mask={shapeNode}>
       <SkiaImage
         image={mosaicImage}
         x={0}
         y={0}
-        width={canvasWidth}
-        height={canvasHeight}
+        width={frame.canvasWidth}
+        height={frame.canvasHeight}
         fit="fill"
         sampling={{ filter: FilterMode.Nearest, mipmap: MipmapMode.None }}
       />

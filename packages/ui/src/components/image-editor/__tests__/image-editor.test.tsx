@@ -432,6 +432,10 @@ test('default edit mode exposes Crop, Adjust (Rotate/Perspective), and Annotate 
 test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations with undo/redo/clear/compare', () => {
   loadEditor(undefined, 'annotate');
   expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
+  // Mosaic sub-controls only mount when the Mosaic tool is active.
+  expect(renderer.root.findAllByProps({ accessibilityLabel: labels.mosaicPixelate })).toHaveLength(
+    0,
+  );
 
   // 1. Freehand stroke in red.
   act(() => {

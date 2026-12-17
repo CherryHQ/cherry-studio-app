@@ -56,6 +56,7 @@ type Aspect =
   | '9:16'
   | '16:9';
 type Snapshot = { edit: ImageEdit; aspect: Aspect };
+type HistoryState = { past: Snapshot[]; present: Snapshot; future: Snapshot[] };
 type TextDraft = { id?: string; position: NormalizedPoint; text: string };
 
 const INITIAL_SNAPSHOT: Snapshot = { edit: INITIAL_IMAGE_EDIT, aspect: 'free' };
@@ -87,6 +88,11 @@ const ROTATED_ASPECTS: Record<Aspect, Aspect> = {
   '9:16': '16:9',
   '16:9': '9:16',
 };
+
+function pushHistory(current: HistoryState, next: Snapshot): HistoryState {
+  if (JSON.stringify(next) === JSON.stringify(current.present)) return current;
+  return { past: [...current.past.slice(-49), current.present], present: next, future: [] };
+}
 
 function withAnnotations(
   baseEdit: ImageEdit,
@@ -124,10 +130,10 @@ export function ImageEditor({
 }) {
   const [sourceSize, setSourceSize] = useState<{ width: number; height: number } | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [history, setHistory] = useState({
-    past: [] as Snapshot[],
+  const [history, setHistory] = useState<HistoryState>({
+    past: [],
     present: INITIAL_SNAPSHOT,
-    future: [] as Snapshot[],
+    future: [],
   });
   const [preview, setPreview] = useState<ImageEdit | null>(null);
   const [tab, setTab] = useState<ImageEditorTab>(mode === 'crop' ? 'crop' : initialTab);
@@ -201,23 +207,41 @@ export function ImageEditor({
   const commit = useCallback(
     (nextEdit: ImageEdit, nextAspect = aspect) => {
       setPreview(null);
-      setHistory((current) => {
-        const next = { edit: nextEdit, aspect: nextAspect };
-        if (JSON.stringify(next) === JSON.stringify(current.present)) return current;
-        return { past: [...current.past.slice(-49), current.present], present: next, future: [] };
-      });
+      setHistory((current) => pushHistory(current, { edit: nextEdit, aspect: nextAspect }));
     },
     [aspect],
   );
   const commitEdit = useCallback((transform: (currentEdit: ImageEdit) => ImageEdit) => {
     setPreview(null);
-    setHistory((current) => {
-      const nextEdit = transform(current.present.edit);
-      const next = { edit: nextEdit, aspect: current.present.aspect };
-      if (JSON.stringify(next) === JSON.stringify(current.present)) return current;
-      return { past: [...current.past.slice(-49), current.present], present: next, future: [] };
-    });
+    setHistory((current) =>
+      pushHistory(current, {
+        edit: transform(current.present.edit),
+        aspect: current.present.aspect,
+      }),
+    );
   }, []);
+  const stepHistory = (direction: 'undo' | 'redo') => {
+    setPreview(null);
+    setTextDraft(null);
+    setHistory((current) => {
+      if (direction === 'undo') {
+        return current.past.length
+          ? {
+              past: current.past.slice(0, -1),
+              present: current.past.at(-1)!,
+              future: [current.present, ...current.future],
+            }
+          : current;
+      }
+      return current.future.length
+        ? {
+            past: [...current.past, current.present],
+            present: current.future[0],
+            future: current.future.slice(1),
+          }
+        : current;
+    });
+  };
   const commitCrop = useCallback((crop: ImageCrop) => commit({ ...edit, crop }), [commit, edit]);
 
   const handleAddAnnotation = useCallback(
@@ -455,38 +479,14 @@ export function ImageEditor({
           <UtilityAction
             label={labels.undo}
             disabled={actionDisabled || history.past.length === 0}
-            onPress={() => {
-              setPreview(null);
-              setTextDraft(null);
-              setHistory((current) =>
-                current.past.length
-                  ? {
-                      past: current.past.slice(0, -1),
-                      present: current.past.at(-1)!,
-                      future: [current.present, ...current.future],
-                    }
-                  : current,
-              );
-            }}
+            onPress={() => stepHistory('undo')}
           >
             <UndoIcon className="size-5 text-foreground" />
           </UtilityAction>
           <UtilityAction
             label={labels.redo}
             disabled={actionDisabled || history.future.length === 0}
-            onPress={() => {
-              setPreview(null);
-              setTextDraft(null);
-              setHistory((current) =>
-                current.future.length
-                  ? {
-                      past: [...current.past, current.present],
-                      present: current.future[0],
-                      future: current.future.slice(1),
-                    }
-                  : current,
-              );
-            }}
+            onPress={() => stepHistory('redo')}
           >
             <RedoIcon className="size-5 text-foreground" />
           </UtilityAction>
@@ -502,7 +502,7 @@ export function ImageEditor({
             className={
               isComparing
                 ? 'size-11 items-center justify-center rounded-full bg-secondary active:opacity-70 disabled:opacity-40'
-                : 'size-11 items-center justify-center active:opacity-70 disabled:opacity-40'
+                : 'size-11 items-center justify-center rounded-full active:opacity-70 disabled:opacity-40'
             }
           >
             <EyeIcon className="size-5 text-muted-foreground" />
@@ -533,8 +533,8 @@ export function ImageEditor({
                 disabled={actionDisabled}
                 className={
                   aspect === value
-                    ? 'min-h-11 min-w-11 shrink items-center justify-center rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
-                    : 'min-h-11 min-w-11 shrink items-center justify-center rounded-xl px-2 active:opacity-70 disabled:opacity-40'
+                    ? 'min-h-11 min-w-11 shrink items-center justify-center rounded-full bg-secondary px-3 active:opacity-70 disabled:opacity-40'
+                    : 'min-h-11 min-w-11 shrink items-center justify-center rounded-full px-3 active:opacity-70 disabled:opacity-40'
                 }
                 onPress={() => commit(constrain(edit, value, value !== 'free'), value)}
               >
@@ -567,7 +567,7 @@ export function ImageEditor({
                 accessibilityRole="button"
                 accessibilityState={{ disabled: actionDisabled }}
                 disabled={actionDisabled}
-                className="size-11 items-center justify-center active:opacity-70 disabled:opacity-40"
+                className="size-11 items-center justify-center rounded-full active:opacity-70 disabled:opacity-40"
               >
                 <ChevronDownIcon className="size-4 text-muted-foreground" />
               </Pressable>
@@ -596,8 +596,8 @@ export function ImageEditor({
                     }}
                     className={
                       selected
-                        ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
-                        : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-2 active:opacity-70 disabled:opacity-40'
+                        ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-full bg-secondary px-2 active:opacity-70 disabled:opacity-40'
+                        : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-full px-2 active:opacity-70 disabled:opacity-40'
                     }
                   >
                     <Icon
@@ -669,7 +669,7 @@ export function ImageEditor({
             ))}
           </>
         ) : (
-          <View className="gap-1.5">
+          <View className="gap-2">
             {textDraft ? (
               <AnnotationTextComposer
                 value={textDraft.text}
@@ -690,6 +690,7 @@ export function ImageEditor({
               mosaicStyle={mosaicStyle}
               mosaicShape={mosaicShape}
               hasAnnotations={annotations.length > 0}
+              isEditingText={Boolean(textDraft)}
               disabled={actionDisabled}
               labels={labels}
               onSelectTool={(nextTool) => {
@@ -720,8 +721,8 @@ export function ImageEditor({
               disabled={actionDisabled}
               className={
                 tab === value
-                  ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
-                  : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-2 active:opacity-70 disabled:opacity-40'
+                  ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-secondary px-2 active:opacity-70 disabled:opacity-40'
+                  : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-2 rounded-full px-2 active:opacity-70 disabled:opacity-40'
               }
               onPress={() => {
                 haptics.selection();
@@ -779,8 +780,8 @@ function DirectionAction({
       onPress={onPress}
       className={
         selected
-          ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-lg bg-secondary px-1 active:opacity-70 disabled:opacity-40'
-          : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-lg px-1 active:opacity-70 disabled:opacity-40'
+          ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-full bg-secondary px-2 active:opacity-70 disabled:opacity-40'
+          : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-full px-2 active:opacity-70 disabled:opacity-40'
       }
     >
       <Icon className="size-5 text-foreground" />
@@ -807,7 +808,7 @@ function UtilityAction({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      className="size-11 items-center justify-center active:opacity-70 disabled:opacity-40"
+      className="size-11 items-center justify-center rounded-full active:opacity-70 disabled:opacity-40"
     >
       {children}
     </Pressable>
