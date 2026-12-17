@@ -356,9 +356,18 @@ export async function materializeRuntimeAttachments(input: {
   resources: TurnResourceLedger;
   signal: AbortSignal;
   contentAttachments: RuntimeAttachmentContents;
+  mode?: AgentMode;
 }): Promise<RuntimeAttachmentContents> {
-  const { files, history, inputParts, modelPreflight, resources, signal, contentAttachments } =
-    input;
+  const {
+    files,
+    history,
+    inputParts,
+    modelPreflight,
+    resources,
+    signal,
+    contentAttachments,
+    mode = 'standard',
+  } = input;
   const attachments = new Map(contentAttachments);
   if (modelPreflight.inputModalities.includes('image')) {
     const images = await resolveRuntimeImages(files, resources, signal);
@@ -370,10 +379,16 @@ export async function materializeRuntimeAttachments(input: {
 
   const omitImage = (fileEntryId: string, mediaType: string) => {
     if (attachments.has(fileEntryId)) return;
-    const text = unsupportedMediaNote(mediaType, NO_IMAGE_MEDIA_CAPABILITIES, {
-      fileEntryId,
-      name: resources.availableFiles.get(fileEntryId)?.name,
-    });
+    const text = unsupportedMediaNote(
+      mediaType,
+      NO_IMAGE_MEDIA_CAPABILITIES,
+      mode === 'pure'
+        ? undefined
+        : {
+            fileEntryId,
+            name: resources.availableFiles.get(fileEntryId)?.name,
+          },
+    );
     if (text) attachments.set(fileEntryId, { type: 'text', text });
   };
   for (const part of inputParts) {

@@ -192,7 +192,9 @@ function collectUserContent(
       const note = unsupportedMediaNote(
         part.mediaType,
         mediaCapabilities,
-        part.fileEntryId ? { fileEntryId: part.fileEntryId, name: part.name } : undefined,
+        !rawMedia && part.fileEntryId
+          ? { fileEntryId: part.fileEntryId, name: part.name }
+          : undefined,
       );
       if (note) return [{ type: 'text' as const, text: note }];
       return [

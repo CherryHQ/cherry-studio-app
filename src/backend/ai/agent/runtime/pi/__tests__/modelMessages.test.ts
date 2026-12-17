@@ -151,6 +151,15 @@ test('an image omitted for a text-only model still names its managed file', () =
   expect(conversation.prompt.content).toBe(
     '[image attachment omitted: this model does not accept image input] Cherry managed file: {"fileEntryId":"00000000-0000-7000-8000-000000000001","name":"chart.png"}',
   );
+
+  const rawConversation = toPiConversation(
+    request({ input: [image] }),
+    { input: ['text'] } as unknown as Model<Api>,
+    { rawMedia: true },
+  );
+  expect(rawConversation.prompt.content).toBe(
+    '[image attachment omitted: this model does not accept image input]',
+  );
 });
 
 test('OCR content is visible to non-tool text models with an explicit image-reading limitation', () => {

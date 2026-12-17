@@ -460,9 +460,15 @@ export interface DurableAgentRuntime {
   estimateStoredContextUsage(input: {
     model: RuntimeModel;
     instructions: string;
+    promptMode?: 'managed' | 'raw';
     history: RuntimeHistoryTurn[];
     contextCheckpoint: RuntimeContextCheckpoint | null;
   }): number;
+  /** True when an opaque context checkpoint can rebuild cleanly under the target prompt mode. */
+  isContextCheckpointCompatible?(
+    checkpoint: RuntimeContextCheckpoint,
+    promptMode: 'managed' | 'raw',
+  ): boolean;
   initialize(
     database: RuntimeSqlDatabase,
     ports: RuntimeExecutionPorts,

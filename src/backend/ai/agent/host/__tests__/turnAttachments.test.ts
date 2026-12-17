@@ -593,6 +593,21 @@ describe('turn attachments', () => {
       code: 'CAPABILITY_UNSUPPORTED',
       attachmentIssue: { code: 'pure-images-only', fileEntryId: SECOND_ID, name: 'notes.txt' },
     });
+
+    const omitted = await materializeRuntimeAttachments({
+      files,
+      history: [messageWithFile(image)],
+      inputParts: [],
+      modelPreflight: TEXT_MODEL,
+      resources: createTurnResourceLedger(new Map(), [FIRST_ID], facts),
+      signal: new AbortController().signal,
+      contentAttachments: new Map(),
+      mode: 'pure',
+    });
+    expect(omitted.get(FIRST_ID)).toEqual({
+      type: 'text',
+      text: '[image attachment omitted: this model does not accept image input]',
+    });
   });
 });
 

@@ -55,7 +55,12 @@ import {
   type RuntimeUnfinishedWork,
   type RuntimeUsageOwner,
 } from '../durableTypes';
-import type { RuntimeDescriptor, RuntimeTool, RuntimeUsageReport } from '../types';
+import type {
+  RuntimeContextCheckpoint,
+  RuntimeDescriptor,
+  RuntimeTool,
+  RuntimeUsageReport,
+} from '../types';
 import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
@@ -110,6 +115,7 @@ import {
   createPiContextCheckpointFromView,
   createWorkingPiEntries,
   fitWorkingPiEntries,
+  isPiContextCheckpointCompatible,
 } from './piWorkingHistory';
 
 const DESCRIPTOR: RuntimeDescriptor = {
@@ -248,6 +254,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         provider: input.model.providerId,
         input: ['text', 'image'],
       },
+      { rawMedia: input.promptMode === 'raw' },
     );
     const estimate = estimatePiContextUsage(entries.flatMap((entry) => entry.model ?? []));
     // A measured prefix already includes its system prompt. Content-only recovery needs one.
@@ -255,6 +262,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       estimate.tokens +
       (estimate.lastUsageIndex === null ? estimateTextTokens(input.instructions) : 0)
     );
+  }
+
+  isContextCheckpointCompatible(
+    checkpoint: RuntimeContextCheckpoint,
+    promptMode: 'managed' | 'raw',
+  ): boolean {
+    return isPiContextCheckpointCompatible(checkpoint, promptMode);
   }
 
   async drainUsage() {
@@ -943,7 +957,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         if (boundedAt === undefined) return { contextCheckpoint: null };
         view = await conversation.context(BACKGROUND_CONTEXT, { at: boundedAt });
       }
-      const contextCheckpoint = createPiContextCheckpointFromView(stored.turnId, view);
+      const storedConfig =
+        this.configurations.get(key) ??
+        PiConfigurationSchema.parse(await runtime.configuration(key));
+      const contextCheckpoint = createPiContextCheckpointFromView(stored.turnId, view, {
+        promptMode: storedConfig.promptMode,
+      });
       return { contextCheckpoint };
     } catch (error) {
       throw this.wrapCorruptLaneError(error, lane);
@@ -986,7 +1005,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       }),
     );
     const updated = await conversation.context(BACKGROUND_CONTEXT);
-    const checkpoint = createPiContextCheckpointFromView(latest.identity.turnId, updated);
+    const storedConfig =
+      this.configurations.get(key) ?? PiConfigurationSchema.parse(await runtime.configuration(key));
+    const checkpoint = createPiContextCheckpointFromView(latest.identity.turnId, updated, {
+      promptMode: storedConfig.promptMode,
+    });
     return {
       contextCheckpoint: checkpoint
         ? { assistantMessageId: latest.assistantMessageId, checkpoint }

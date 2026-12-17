@@ -1406,6 +1406,7 @@ describe('turn preparation', () => {
     const pureConfiguration: RuntimeConversationConfiguration = {
       ...ACTIVE_CONFIGURATION,
       promptMode: 'raw',
+      instructions: AGENT.instructions,
       tools: [],
       webTools: {
         modelTools: 'preferred',
@@ -1423,10 +1424,40 @@ describe('turn preparation', () => {
     expect(queued.tools).toEqual([]);
     expect(queued.webTools).toBe(pureConfiguration.webTools);
 
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure', instructions: 'Updated prompt.' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+
     harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'standard' });
     await expect(
       prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
     ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+  });
+
+  test('pure mode ignores an incompatible managed checkpoint and replays full history cleanly', async () => {
+    const harness = createHarness();
+    const signal = new AbortController().signal;
+    const managedCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: 'turn-1',
+      payload: { kind: 'pi-durable-context-v1', messages: [] },
+    };
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+    harness.getLatestContextCheckpoint.mockResolvedValue({
+      assistantMessageId: 'assistant-1',
+      checkpoint: managedCheckpoint,
+    });
+    harness.dependencies.runtime = {
+      ...harness.dependencies.runtime,
+      isContextCheckpointCompatible: (_checkpoint, promptMode) => promptMode === 'managed',
+    };
+
+    const plan = await prepareTurn(harness.dependencies, textInput(), signal);
+
+    expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, null, undefined);
+    expect(plan.runtimeContextCheckpoint).toBeNull();
+    expect(plan.contextTokensStale).toBe(true);
   });
 
   test('stops at session admission when the session does not exist', async () => {
