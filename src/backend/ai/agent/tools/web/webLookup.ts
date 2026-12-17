@@ -416,6 +416,7 @@ export async function fetchWeb(
           return {
             ok: false,
             errorMessage: firstFailure?.message ?? 'Empty Tier 1 HTTP fetch result.',
+            errorCode: firstFailure ? firstFailure.code : 'extraction_empty',
             httpStatus: firstFailure?.status,
           };
         } catch (error) {
@@ -431,6 +432,7 @@ export async function fetchWeb(
           return {
             ok: false,
             errorMessage: failure.message,
+            errorCode: failure.code,
             httpStatus: failure.status,
           };
         }

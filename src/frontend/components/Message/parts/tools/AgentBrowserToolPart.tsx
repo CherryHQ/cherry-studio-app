@@ -1,14 +1,10 @@
-import type {
-  AgentBrowserHandoffReason,
-  BrowserHandoffDescriptor,
-  SiteId,
-} from '@cherrystudio/agent-browser';
+import { SUPPORTED_SITE_IDS, type BrowserHandoffDescriptor } from '@cherrystudio/agent-browser';
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import { Badge, Button, MessagePart, NoticeLine, Typography } from '@cherrystudio/ui/components';
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
@@ -50,9 +46,12 @@ function parseHandoff(value: unknown): BrowserHandoffDescriptor | null {
   ) {
     return null;
   }
+  const siteId = SUPPORTED_SITE_IDS.find((site) => site === value.siteId);
+  if (value.siteId !== undefined && !siteId) return null;
   return {
-    reason: reason as AgentBrowserHandoffReason,
-    ...(typeof value.siteId === 'string' ? { siteId: value.siteId as SiteId } : {}),
+    reason,
+    ...(siteId ? { siteId } : {}),
+    ...(typeof value.takeoverId === 'string' ? { takeoverId: value.takeoverId } : {}),
     url,
     ...(typeof value.title === 'string' ? { title: value.title } : {}),
     message,
@@ -81,8 +80,25 @@ export function extractBrowserHandoffs(output: unknown): BrowserHandoffDescripto
 export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoffDescriptor }) {
   const { t } = useTranslation();
   const agentBrowser = useBackendModule('agentBrowser');
+  const active = useSyncExternalStore(
+    agentBrowser.subscribe,
+    () => agentBrowser.getSnapshot().activeTakeover,
+  );
 
   const isPublish = handoff.reason === 'publish_confirmation';
+  const activeDraft =
+    isPublish &&
+    active?.reason === handoff.reason &&
+    active.id === handoff.takeoverId &&
+    active.url === handoff.url &&
+    active.siteId === handoff.siteId;
+  const noticeKey = isPublish
+    ? 'browser.takeover.publishSafetyNotice'
+    : handoff.reason === 'captcha_required'
+      ? 'browser.takeover.captchaNotice'
+      : handoff.reason === 'risk_control_blocked'
+        ? 'browser.takeover.riskNotice'
+        : 'browser.takeover.loginNotice';
   const badgeLabel = isPublish
     ? t('browser.handoff.badge.publish')
     : handoff.reason === 'captcha_required'
@@ -93,6 +109,10 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoffDescrip
 
   const handleOpen = useCallback(() => {
     triggerHaptic('light');
+    if (isPublish) {
+      if (activeDraft && active) agentBrowser.setTakeoverMinimized(active.id, false);
+      return;
+    }
     agentBrowser.openForLogin({
       site: handoff.siteId,
       url: handoff.url,
@@ -100,7 +120,9 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoffDescrip
       title: handoff.title,
       message: handoff.message,
     });
-  }, [agentBrowser, handoff]);
+  }, [active, activeDraft, agentBrowser, handoff, isPublish]);
+
+  if (!agentBrowser.isNavigationAllowed(handoff.url, handoff.siteId, handoff.reason)) return null;
 
   return (
     <CardContainer bordered padding="sm" testID="browser-handoff-card">
@@ -111,16 +133,18 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoffDescrip
             {handoff.url}
           </Typography.Caption>
         </Inline>
-        <NoticeLine tone={isPublish ? 'warning' : 'info'} text={handoff.message} />
-        <Button
-          icon={<ExternalLinkIcon />}
-          onPress={handleOpen}
-          size="sm"
-          variant={isPublish ? 'default' : 'secondary'}
-          testID="browser-handoff-open-button"
-        >
-          {isPublish ? t('browser.handoff.reviewAndPublish') : t('browser.handoff.openBrowser')}
-        </Button>
+        <NoticeLine tone={isPublish ? 'warning' : 'info'} text={t(noticeKey)} />
+        {!isPublish || activeDraft ? (
+          <Button
+            icon={<ExternalLinkIcon />}
+            onPress={handleOpen}
+            size="sm"
+            variant={isPublish ? 'default' : 'secondary'}
+            testID="browser-handoff-open-button"
+          >
+            {isPublish ? t('browser.handoff.reviewAndPublish') : t('browser.handoff.openBrowser')}
+          </Button>
+        ) : null}
       </ContentStack>
     </CardContainer>
   );
@@ -157,7 +181,7 @@ export function AgentBrowserToolPart({ part }: { part: ToolMessagePart }) {
         statusTone={getToolStatusTone(part, isError)}
         title={title}
       >
-        {outputRecord && typeof outputRecord.message === 'string' ? (
+        {handoffs.length === 0 && outputRecord && typeof outputRecord.message === 'string' ? (
           <Typography.Description selectable>{outputRecord.message}</Typography.Description>
         ) : null}
       </MessagePart.Tool>

@@ -17,13 +17,6 @@ import type {
   UserAgentMode,
 } from '@cherrystudio/agent-browser';
 
-export type AgentBrowserTakeoverDraftSummary = {
-  editorTitle: string;
-  filledFields: readonly string[];
-  warnings: readonly string[];
-  draftSaved: boolean;
-};
-
 export type AgentBrowserTakeoverRequest = {
   id: string;
   reason: AgentBrowserHandoffReason;
@@ -31,8 +24,8 @@ export type AgentBrowserTakeoverRequest = {
   url: string;
   title: string;
   message: string;
-  draftSummary?: AgentBrowserTakeoverDraftSummary;
-  /** Validated draft-only script replayed in the visible preview WebView so filled fields persist. */
+  minimized?: boolean;
+  /** Drafts run once, only in the visible editor for this takeover. */
   draftFillScript?: string;
   draftFillWaitMs?: number;
   createdAt: number;
@@ -46,7 +39,6 @@ export type AgentBrowserBridgeCommand = {
   siteId?: SiteId;
   userAgentMode: UserAgentMode;
   waitAfterLoadMs: number;
-  visible: boolean;
 };
 
 export type AgentBrowserStateSnapshot = {
@@ -71,6 +63,11 @@ export interface AgentBrowserModule {
   getSnapshot(): AgentBrowserStateSnapshot;
   subscribe(listener: () => void): () => void;
   isBridgeReady(): boolean;
+  isNavigationAllowed(
+    url: string,
+    siteId?: SiteId,
+    handoffReason?: AgentBrowserHandoffReason,
+  ): boolean;
   registerBridge(ownerId: string): () => void;
   resolveBridgeMessage(rawMessage: string): void;
   failPendingCommand(requestId: string, code: BrowserActionErrorCode, message: string): void;
@@ -94,12 +91,13 @@ export interface AgentBrowserModule {
   setTabUaMode(tabId: string, mode: UserAgentMode): void;
   addBookmark(bookmark: Omit<BrowserBookmark, 'id'>): BrowserBookmark;
   removeBookmark(id: string): void;
-  clearChannelSession(siteId: SiteId, signal?: AbortSignal): Promise<void>;
+  clearChannelSession(siteId: SiteId, signal?: AbortSignal): Promise<'cleared' | 'partial'>;
   markChannelSignedIn(siteId: SiteId, accountLabel?: string): void;
   requestTakeover(
     request: Omit<AgentBrowserTakeoverRequest, 'id' | 'createdAt'>,
   ): AgentBrowserTakeoverRequest;
   resolveTakeover(takeoverId: string, outcome: 'completed' | 'cancelled'): void;
+  setTakeoverMinimized(takeoverId: string, minimized: boolean): void;
   matchSocialUrl(url: string): SiteId | undefined;
   searchSocial(
     site: SiteId,

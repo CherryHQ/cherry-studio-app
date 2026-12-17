@@ -33,6 +33,14 @@ describe('AgentBrowserRuntime', () => {
     expect(afterLinkClick.sourceUri).toBe('https://mp.weixin.qq.com');
     expect(afterLinkClick.navigationSequence).toBe(1);
 
+    runtime.selectTab(initial.activeTabId);
+    runtime.selectTab(newTab.id);
+    expect(runtime.getSnapshot().tabs.find((tab) => tab.id === newTab.id)).toMatchObject({
+      sourceUri: 'https://mp.weixin.qq.com/s/article-1',
+      canGoBack: false,
+      canGoForward: false,
+    });
+
     // Explicit navigateTab updates sourceUri and bumps navigationSequence.
     runtime.navigateTab(newTab.id, 'https://mp.weixin.qq.com/cgi-bin/home');
     const afterCommanded = runtime.getSnapshot().tabs.find((t) => t.id === newTab.id)!;
@@ -63,31 +71,11 @@ describe('AgentBrowserRuntime', () => {
     runtime.dispose();
   });
 
-  it('executes in-page commands via registered WebView bridge and triggers publish takeover gate', async () => {
-    const runtime = new AgentBrowserRuntime({ queueOptions: { sleep: async () => {} } });
+  it('keeps one draft takeover through minimize, resume and queued login requests', async () => {
+    const runtime = new AgentBrowserRuntime();
     const unregister = runtime.registerBridge('test-webview');
-
-    const unsubscribe = runtime.subscribe(() => {
-      const cmd = runtime.getSnapshot().pendingCommand;
-      if (!cmd) return;
-      runtime.resolveBridgeMessage(
-        JSON.stringify({
-          channel: BRIDGE_MESSAGE_CHANNEL,
-          type: 'eval_result',
-          requestId: cmd.requestId,
-          ok: true,
-          finalUrl: cmd.url,
-          title: 'Xiaohongshu Creator',
-          data: {
-            editorTitle: 'Xiaohongshu Creator',
-            filledFields: ['title', 'body', 'tags'],
-            draftSaved: false,
-            warnings: [],
-            notes: 'Review draft and tap Publish manually.',
-          },
-        }),
-      );
-    });
+    const observer = jest.fn(() => runtime.getSnapshot().pendingCommand);
+    const unsubscribe = runtime.subscribe(observer);
 
     const result = await runtime.prepareSocialPublish({
       site: 'xiaohongshu',
@@ -109,7 +97,24 @@ describe('AgentBrowserRuntime', () => {
     expect(takeover?.draftFillScript).toContain('旅行攻略');
     expect(takeover?.draftFillWaitMs).toBeGreaterThan(0);
 
+    expect(result.takeoverId).toBe(takeover!.id);
+    expect(result.filledFields).toEqual([]);
+    expect(runtime.getSnapshot().tabs).toHaveLength(1);
+    expect(observer.mock.results.every(({ value }) => value === null)).toBe(true);
+
+    const login = runtime.openForLogin({ site: 'x' });
+    const next = runtime.openForLogin({ site: 'weibo' });
+    runtime.setTakeoverMinimized(takeover!.id, true);
+    expect(runtime.getSnapshot().activeTakeover?.minimized).toBe(true);
+    runtime.setTakeoverMinimized(takeover!.id, false);
+    expect(runtime.getSnapshot().activeTakeover?.id).toBe(takeover!.id);
     runtime.resolveTakeover(takeover!.id, 'completed');
+    expect(runtime.getSnapshot().activeTakeover?.id).toBe(login.id);
+    runtime.resolveTakeover(takeover!.id, 'completed');
+    expect(runtime.getSnapshot().activeTakeover?.id).toBe(login.id);
+    runtime.resolveTakeover(login.id, 'cancelled');
+    expect(runtime.getSnapshot().activeTakeover?.id).toBe(next.id);
+    runtime.resolveTakeover(next.id, 'completed');
     expect(runtime.getSnapshot().activeTakeover).toBeNull();
 
     unsubscribe();
@@ -147,7 +152,7 @@ describe('AgentBrowserRuntime', () => {
 
     runtime.resolveTakeover(snap.activeTakeover!.id, 'completed');
     expect(runtime.getSnapshot().channels.find((c) => c.siteId === 'xiaohongshu')?.state).toBe(
-      'signed_in',
+      'unknown',
     );
 
     unsubscribe();
@@ -170,7 +175,7 @@ describe('AgentBrowserRuntime', () => {
           channel: BRIDGE_MESSAGE_CHANNEL,
           type: 'storage_cleared',
           requestId: cmd.requestId,
-          origin: 'https://xiaohongshu.com',
+          origin: new URL(cmd.url).origin,
           ok: true,
         }),
       );
@@ -180,7 +185,7 @@ describe('AgentBrowserRuntime', () => {
     expect(
       runtime.getSnapshot().channels.find((c) => c.siteId === 'xiaohongshu')?.accountLabel,
     ).toBe('@alice');
-    await runtime.clearChannelSession('xiaohongshu');
+    await expect(runtime.clearChannelSession('xiaohongshu')).resolves.toBe('cleared');
 
     expect(onClearNativeCookies).toHaveBeenCalledWith('xiaohongshu.com');
     const cleared = runtime.getSnapshot().channels.find((c) => c.siteId === 'xiaohongshu');
@@ -190,6 +195,117 @@ describe('AgentBrowserRuntime', () => {
     unsubscribe();
     unregister();
     runtime.dispose();
+  });
+
+  it('reports partial clearing without native cookies and rejects failed JS clearing', async () => {
+    const runtime = new AgentBrowserRuntime();
+    runtime.registerBridge('test-webview');
+    runtime.markChannelSignedIn('x');
+    let ok = true;
+    runtime.subscribe(() => {
+      const command = runtime.getSnapshot().pendingCommand;
+      if (!command) return;
+      runtime.resolveBridgeMessage(
+        JSON.stringify({
+          channel: BRIDGE_MESSAGE_CHANNEL,
+          type: 'storage_cleared',
+          requestId: command.requestId,
+          origin: new URL(command.url).origin,
+          ok,
+        }),
+      );
+    });
+    await expect(runtime.clearChannelSession('x')).resolves.toBe('partial');
+    expect(runtime.getSnapshot().channels.find((c) => c.siteId === 'x')?.state).toBe('unknown');
+    ok = false;
+    await expect(runtime.clearChannelSession('x')).rejects.toMatchObject({ code: 'script_error' });
+    runtime.dispose();
+  });
+
+  it('blocks non-public navigation, cross-site reads and untrusted redirects', async () => {
+    const runtime = new AgentBrowserRuntime();
+    runtime.registerBridge('test-webview');
+    for (const url of [
+      'http://127.0.0.1/',
+      'https://user@example.com/',
+      'https://test.local/',
+      'intent://example.com',
+    ]) {
+      await expect(runtime.extractReadablePage(url)).rejects.toMatchObject({
+        code: 'navigation_blocked',
+      });
+    }
+    await expect(
+      runtime.readSocialPost({ site: 'x', url: 'https://example.com/' }),
+    ).rejects.toMatchObject({ code: 'navigation_blocked' });
+    expect(() => runtime.openForLogin({ site: 'x', url: 'https://example.com/' })).toThrow();
+    expect(runtime.getSnapshot().pendingCommand).toBeNull();
+
+    runtime.subscribe(() => {
+      const command = runtime.getSnapshot().pendingCommand;
+      if (!command) return;
+      runtime.resolveBridgeMessage(
+        JSON.stringify({
+          channel: BRIDGE_MESSAGE_CHANNEL,
+          type: 'eval_result',
+          requestId: command.requestId,
+          finalUrl: 'https://other.example.com/',
+          ok: true,
+          data: { items: [] },
+        }),
+      );
+    });
+    await expect(runtime.searchSocial('x', { query: 'food' })).rejects.toMatchObject({
+      code: 'navigation_blocked',
+    });
+    runtime.dispose();
+  });
+
+  it('settles synchronous replies once and does not infer authentication from a public read', async () => {
+    const runtime = new AgentBrowserRuntime();
+    runtime.registerBridge('test-webview');
+    let replies = 0;
+    runtime.subscribe(() => {
+      const command = runtime.getSnapshot().pendingCommand;
+      if (!command) return;
+      replies++;
+      runtime.resolveBridgeMessage(
+        JSON.stringify({
+          channel: BRIDGE_MESSAGE_CHANNEL,
+          type: 'eval_result',
+          requestId: command.requestId,
+          finalUrl: command.url,
+          ok: true,
+          data: { id: '123', content: 'public' },
+        }),
+      );
+    });
+    await runtime.readSocialPost({ url: 'https://x.com/user/status/123' });
+    expect(replies).toBe(1);
+    expect(runtime.getSnapshot().channels.find((c) => c.siteId === 'x')?.state).toBe('unknown');
+    runtime.dispose();
+  });
+
+  it('rejects every queued read on disposal without dispatching another command', async () => {
+    const runtime = new AgentBrowserRuntime();
+    runtime.registerBridge('test-webview');
+    const seen: string[] = [];
+    runtime.subscribe(() => {
+      const command = runtime.getSnapshot().pendingCommand;
+      if (command) seen.push(command.url);
+    });
+    const pending = ['a', 'b', 'c'].map((path) =>
+      runtime.extractReadablePage('https://example.com/' + path),
+    );
+    runtime.dispose();
+    await Promise.all(
+      pending.map((read) => expect(read).rejects.toMatchObject({ code: 'bridge_unavailable' })),
+    );
+    expect(seen).toEqual(['https://example.com/a']);
+    expect(runtime.getSnapshot()).toMatchObject({ pendingCommand: null, bridgeReady: false });
+    await expect(runtime.extractReadablePage('https://example.com/d')).rejects.toMatchObject({
+      code: 'bridge_unavailable',
+    });
   });
 
   it('preserves per-command timeoutMs across queued commands even when an earlier command aborts', async () => {

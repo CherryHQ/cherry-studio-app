@@ -49,6 +49,7 @@ export {
 export {
   assertDraftOnlyScript,
   assertPublishGateCompliance,
+  isDraftEditorUrl,
   validateSocialPost,
   validateSocialSearchResult,
   validateSocialTrendingResult,
@@ -64,6 +65,7 @@ export {
 } from './serialQueue';
 export {
   BrowserActionError,
+  DRAFT_WARNING_CODES,
   isBrowserActionError,
   isTakeoverErrorCode,
   P0_SITE_IDS,
@@ -83,6 +85,7 @@ export {
   type BrowserPlatform,
   type BrowserTab,
   type ChannelSessionStatus,
+  type DraftWarningCode,
   type EffectiveUserAgentKind,
   type GeneralPageExtractionResult,
   type P0SiteId,

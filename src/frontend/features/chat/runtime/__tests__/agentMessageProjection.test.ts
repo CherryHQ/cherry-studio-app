@@ -720,6 +720,14 @@ describe('agentMessageProjection', () => {
 
   test('keeps successful sources citable when the same web call also failed', () => {
     const error = { code: 'web_lookup_failed', message: 'Page B not found', retryable: false };
+    const handoffs = [
+      {
+        reason: 'login_required',
+        url: 'https://example.com/b',
+        message: 'Sign in',
+        requiresUserTakeover: true,
+      },
+    ];
     const item = toAgentMessageListItem(
       message('partial-web', {
         status: 'success',
@@ -739,6 +747,7 @@ describe('agentMessageProjection', () => {
                 error,
                 details: {
                   status: 'partial',
+                  handoffs,
                   results: [
                     {
                       id: 'source-1',
@@ -758,7 +767,11 @@ describe('agentMessageProjection', () => {
     );
 
     expect(item?.data.parts).toEqual([
-      expect.objectContaining({ state: 'output-error', errorText: 'Page B not found' }),
+      expect.objectContaining({
+        state: 'output-error',
+        errorText: 'Page B not found',
+        output: expect.objectContaining({ details: expect.objectContaining({ handoffs }) }),
+      }),
       { type: 'source-url', sourceId: 'source-1', title: 'Page A', url: 'https://example.com/a' },
     ]);
   });

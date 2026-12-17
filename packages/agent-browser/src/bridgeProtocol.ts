@@ -91,16 +91,13 @@ ${scriptBody}
  * WebView so the user sees the pre-filled editor fields before personally tapping Publish.
  * Always re-validates the hard draft-only invariant before wrapping.
  */
-export function buildDraftReplayScript(site: SiteId, scriptBody: string): string {
+export function buildDraftReplayScript(
+  site: SiteId,
+  scriptBody: string,
+  takeoverId: string,
+): string {
   assertDraftOnlyScript(site, scriptBody);
-  return `(function(){
-  Promise.resolve().then(function() {
-    return (async function() {
-${scriptBody}
-    })();
-  }).catch(function() {});
-  true;
-})();`;
+  return buildEvalWrapperScript(takeoverId, scriptBody);
 }
 
 /**
@@ -142,13 +139,15 @@ export function buildGeneralPageExtractScript(maxChars = 24_000): string {
  * Clears origin-scoped web storage (localStorage, sessionStorage, client-accessible cookies)
  * inside the active WebView origin for per-domain session reset.
  */
-export function buildDomainStorageClearScript(requestId: string): string {
+export function buildDomainStorageClearScript(requestId: string, expectedOrigin: string): string {
   const safeId = JSON.stringify(requestId);
   const safeChannel = JSON.stringify(BRIDGE_MESSAGE_CHANNEL);
   return `(function(){
-  try { window.localStorage && window.localStorage.clear(); } catch (_e) {}
-  try { window.sessionStorage && window.sessionStorage.clear(); } catch (_e) {}
+  var ok = false;
   try {
+    if (location.origin !== ${JSON.stringify(expectedOrigin)}) throw new Error('Unexpected origin');
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     var names = String(document.cookie || '').split(';');
     for (var i = 0; i < names.length; i++) {
       var eq = names[i].indexOf('=');
@@ -161,18 +160,15 @@ export function buildDomainStorageClearScript(requestId: string): string {
         document.cookie = key + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=' + domain;
       }
     }
-  } catch (_e) {}
-  try {
-    if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
-      window.ReactNativeWebView.postMessage(JSON.stringify({
+    ok = !document.cookie && !window.localStorage.length && !window.sessionStorage.length;
+  } catch (_e) { ok = false; }
+  window.ReactNativeWebView.postMessage(JSON.stringify({
         channel: ${safeChannel},
         type: 'storage_cleared',
         requestId: ${safeId},
         origin: String(location.origin || ''),
-        ok: true
-      }));
-    }
-  } catch (_e) {}
+        ok: ok
+  }));
   true;
 })();`;
 }

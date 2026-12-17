@@ -1,9 +1,10 @@
-import { resolveUserAgentPolicy } from '@cherrystudio/agent-browser';
+import { resolveUserAgentPolicy, type DraftWarningCode } from '@cherrystudio/agent-browser';
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import {
   Badge,
   BottomSheet,
+  type BottomSheetSize,
   Button,
   NoticeLine,
   Typography,
@@ -11,8 +12,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { ContentStack, Inline, PageContainer } from '@cherrystudio/ui/layout';
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WebView } from 'react-native-webview';
 
@@ -25,11 +25,17 @@ import {
 } from '@/frontend/hooks/agentBrowser';
 import type { AgentBrowserTakeoverRequest } from '@/shared/contracts/agentBrowser';
 
-const ORIGIN_WHITELIST = ['https://*', 'http://*'];
+const DRAFT_WARNING_KEYS = {
+  title_missing: 'browser.takeover.warning.title',
+  body_missing: 'browser.takeover.warning.body',
+  tags_missing: 'browser.takeover.warning.tags',
+  attach_media: 'browser.takeover.warning.media',
+  fill_failed: 'browser.takeover.warning.failed',
+} as const satisfies Record<DraftWarningCode, string>;
 
 function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequest }) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const [size, setSize] = useState<BottomSheetSize>('large');
   const agentBrowser = useBackendModule('agentBrowser');
   const previewWebViewRef = useRef<WebView>(null);
   const platform = resolveBrowserPlatform();
@@ -43,7 +49,10 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
     [platform, takeover.reason, takeover.url],
   );
   const previewSource = useMemo(() => ({ uri: takeover.url }), [takeover.url]);
-  const handlePreviewLoadEnd = useTakeoverDraftReplay(previewWebViewRef, takeover);
+  const { navigation, handleMessage, warnings, pageUrl } = useTakeoverDraftReplay(
+    previewWebViewRef,
+    takeover,
+  );
 
   const isPublishGate = takeover.reason === 'publish_confirmation';
   const titleKey = isPublishGate
@@ -63,7 +72,7 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
         : t('browser.takeover.loginNotice');
 
   const handleComplete = useCallback(() => {
-    triggerHaptic('success');
+    triggerHaptic('selection');
     agentBrowser.resolveTakeover(takeover.id, 'completed');
   }, [agentBrowser, takeover.id]);
 
@@ -74,36 +83,33 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
 
   const handleOpenFullBrowser = useCallback(() => {
     triggerHaptic('light');
-    agentBrowser.openTab(takeover.url, {
-      uaMode: isPublishGate ? 'desktop' : 'auto',
-      title: takeover.title,
-      activate: true,
-    });
-    agentBrowser.resolveTakeover(takeover.id, 'completed');
-    router.push('/browser');
-  }, [agentBrowser, isPublishGate, router, takeover.id, takeover.title, takeover.url]);
+    setSize('full');
+  }, []);
 
   return (
     <BottomSheet
-      open
-      size="large"
+      open={!takeover.minimized}
+      size={size}
+      onSizeChange={setSize}
       sizes={['large', 'full']}
       title={t(titleKey)}
       closeAction={{ accessibilityLabel: t('common.close') }}
-      onClose={handleCancel}
+      onClose={() => agentBrowser.setTakeoverMinimized(takeover.id, true)}
       testID="agent-browser-takeover-sheet"
       footer={
         <PageContainer gutter="default">
-          <Inline gap="compact" justify="between">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<ExternalLinkIcon />}
-              onPress={handleOpenFullBrowser}
-              testID="agent-browser-takeover-open-full"
-            >
-              {t('browser.takeover.openFullBrowser')}
-            </Button>
+          <Inline gap="compact" justify="between" wrap>
+            {size !== 'full' ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<ExternalLinkIcon />}
+                onPress={handleOpenFullBrowser}
+                testID="agent-browser-takeover-open-full"
+              >
+                {t('browser.takeover.openFullBrowser')}
+              </Button>
+            ) : null}
             <Inline gap="compact">
               <Button
                 size="sm"
@@ -150,27 +156,26 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
                 />
               )}
               <Typography.Caption fit="remaining" numberOfLines={1} tone="subtle">
-                {takeover.url}
+                {pageUrl ?? takeover.url}
               </Typography.Caption>
             </Inline>
             <NoticeLine tone={isPublishGate ? 'warning' : 'info'} text={noticeText} />
-            {takeover.draftSummary?.warnings.map((warning) => (
-              <NoticeLine key={warning} tone="warning" text={warning} />
+            {warnings.map((warning) => (
+              <NoticeLine key={warning} tone="warning" text={t(DRAFT_WARNING_KEYS[warning])} />
             ))}
           </ContentStack>
         </PageContainer>
 
         <ContentStack size="viewport">
           <WebSurface
-            key={takeover.id}
+            {...navigation}
             ref={previewWebViewRef}
             surface="page"
             contentMode={uaPolicy.effectiveKind === 'desktop' ? 'desktop' : 'mobile'}
             domStorageEnabled
             incognito={false}
             javaScriptEnabled
-            onLoadEnd={handlePreviewLoadEnd}
-            originWhitelist={ORIGIN_WHITELIST}
+            onMessage={isPublishGate ? handleMessage : undefined}
             sharedCookiesEnabled
             source={previewSource}
             thirdPartyCookiesEnabled
@@ -189,7 +194,7 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
 export function AgentBrowserRunnerHost() {
   const state = useAgentBrowserState();
   const hiddenWebViewRef = useRef<WebView>(null);
-  const { handleError, handleLoadEnd, handleMessage, resolvedUa } = useAgentBrowserBridge(
+  const { navigation, handleError, handleMessage, resolvedUa } = useAgentBrowserBridge(
     'app-shell-host',
     hiddenWebViewRef,
     state.pendingCommand,
@@ -201,17 +206,15 @@ export function AgentBrowserRunnerHost() {
 
   return (
     <WebSurface.Renderer
+      {...navigation}
       key={state.pendingCommand.requestId}
       ref={hiddenWebViewRef}
       contentMode={resolvedUa.effectiveKind === 'desktop' ? 'desktop' : 'mobile'}
       domStorageEnabled
       incognito={false}
       javaScriptEnabled
-      onError={handleError}
       onHttpError={handleError}
-      onLoadEnd={handleLoadEnd}
       onMessage={handleMessage}
-      originWhitelist={ORIGIN_WHITELIST}
       sharedCookiesEnabled
       source={runnerSource}
       thirdPartyCookiesEnabled
@@ -226,5 +229,7 @@ export function AgentBrowserRunnerHost() {
  */
 export function AgentBrowserTakeoverHost() {
   const state = useAgentBrowserState();
-  return state.activeTakeover ? <TakeoverOverlaySheet takeover={state.activeTakeover} /> : null;
+  return state.activeTakeover ? (
+    <TakeoverOverlaySheet key={state.activeTakeover.id} takeover={state.activeTakeover} />
+  ) : null;
 }

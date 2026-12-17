@@ -23,17 +23,19 @@ export function WebSearchToolPart({
   store,
 }: WebSearchSource & { part: ToolMessagePart }) {
   const { t } = useTranslation();
-  const output = part.state === 'output-available' ? part.output : undefined;
+  const receipt =
+    part.state === 'output-available' || part.state === 'output-error' ? part.output : undefined;
+  const output = isRecord(receipt) && isRecord(receipt.details) ? receipt.details : receipt;
   const handoffs = useMemo(() => extractBrowserHandoffs(output), [output]);
   const resultCount = useMemo(() => countWebSources(output), [output]);
   const outputError =
-    part.state === 'output-available' && isRecord(part.output) && part.output.status === 'error'
-      ? typeof part.output.message === 'string'
-        ? part.output.message
+    part.state === 'output-available' && isRecord(output) && output.status === 'error'
+      ? typeof output.message === 'string'
+        ? output.message
         : t('chat.tool.callError')
       : undefined;
   const statusText =
-    outputError !== undefined
+    outputError !== undefined || (part.state === 'output-error' && handoffs.length > 0)
       ? t('chat.tool.callError')
       : getWebSearchStatusText(part, resultCount, t);
   const isFetch = getToolName(part) === 'web_fetch';

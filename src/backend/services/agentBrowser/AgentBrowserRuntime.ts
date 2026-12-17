@@ -1,4 +1,6 @@
 import {
+  assertPublishGateCompliance,
+  type AgentBrowserHandoffReason,
   BROWSER_START_PAGE_URL,
   BrowserActionError,
   type BrowserActionErrorCode,
@@ -8,7 +10,6 @@ import {
   type BrowserPageEvalResult,
   type BrowserTab,
   buildDomainStorageClearScript,
-  buildDraftReplayScript,
   buildEvalWrapperScript,
   buildGeneralPageExtractScript,
   type ChannelSessionStatus,
@@ -19,8 +20,10 @@ import {
   type GeneralPageExtractionResult,
   isBrowserActionError,
   isBrowserStartPageUrl,
+  isDraftEditorUrl,
   parseBridgeMessage,
   PerSiteSerialQueue,
+  PUBLISH_CONFIRMATION_STATUS,
   type SerialQueueOptions,
   SiteAdapterEngine,
   type SiteCommand,
@@ -39,7 +42,10 @@ import {
   type SocialTrendingResult,
   type UserAgentMode,
 } from '@cherrystudio/agent-browser';
+import { randomUUID } from 'expo-crypto';
 
+import { isPublicWebUrl } from '@/backend/services/http';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type {
   AgentBrowserBridgeCommand,
   AgentBrowserModule,
@@ -47,9 +53,6 @@ import type {
   AgentBrowserTakeoverRequest,
   OpenForLoginInput,
 } from '@/shared/contracts/agentBrowser';
-import { loggerService } from '@/shared/core/logger/LoggerService';
-
-const logger = loggerService.withContext('AgentBrowserRuntime');
 
 const DEFAULT_EVAL_TIMEOUT_MS = 25_000;
 const MAX_TABS = 12;
@@ -93,6 +96,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   private readonly listeners = new Set<() => void>();
   private readonly bridgeOwners = new Set<string>();
   private readonly pendingQueue: PendingEvalEntry[] = [];
+  private readonly takeoverQueue: AgentBrowserTakeoverRequest[] = [];
+  private readonly lifetime = new AbortController();
   private activePending: PendingEvalEntry | null = null;
   private readonly registry = createDefaultSiteAdapterRegistry();
   private readonly engine: SiteAdapterEngine;
@@ -141,21 +146,56 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     };
   };
 
-  isBridgeReady = (): boolean => this.bridge.isReady();
+  isBridgeReady = (): boolean => !this.lifetime.signal.aborted && this.bridge.isReady();
+
+  isNavigationAllowed = (
+    url: string,
+    siteId?: SiteId,
+    handoffReason?: AgentBrowserHandoffReason,
+  ): boolean => {
+    try {
+      if (!isPublicWebUrl(new URL(url))) return false;
+      const adapter = siteId && this.registry.get(siteId);
+      if (handoffReason === 'publish_confirmation') {
+        return (
+          adapter?.matchUrl(url) === true &&
+          adapter.draftEditorUrls?.some((editor) => isDraftEditorUrl(url, editor)) === true
+        );
+      }
+      // The registry may explicitly name a separate sign-in provider (e.g. YouTube).
+      return (
+        siteId === undefined ||
+        adapter?.matchUrl(url) === true ||
+        (handoffReason !== undefined && adapter?.loginUrl === url)
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  private assertNavigationAllowed(
+    url: string,
+    siteId?: SiteId,
+    handoffReason?: AgentBrowserHandoffReason,
+  ): void {
+    if (!this.isNavigationAllowed(url, siteId, handoffReason)) {
+      throw new BrowserActionError(
+        'navigation_blocked',
+        'URL is not a public web address owned by the requested site.',
+        { url, siteId },
+      );
+    }
+  }
 
   registerBridge = (ownerId: string): (() => void) => {
+    this.lifetime.signal.throwIfAborted();
     this.bridgeOwners.add(ownerId);
     this.publish();
     return () => {
       this.bridgeOwners.delete(ownerId);
-      if (this.bridgeOwners.size === 0 && this.activePending) {
-        this.settleActiveError(
-          'bridge_unavailable',
-          'Agent Browser WebView unmounted before the operation completed.',
-        );
-      } else {
-        this.publish();
-      }
+      if (this.bridgeOwners.size === 0)
+        this.rejectPendingCommands('Agent Browser WebView unmounted.');
+      this.publish();
     };
   };
 
@@ -165,7 +205,12 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       return;
 
     const entry = this.activePending;
+    if ((parsed.type === 'storage_cleared') !== (entry.command.kind === 'clear_storage')) return;
     if (parsed.type === 'storage_cleared') {
+      if (!parsed.ok || parsed.origin !== new URL(entry.command.url).origin) {
+        this.settleActiveError('script_error', 'Failed to clear storage for the requested origin.');
+        return;
+      }
       this.completeActiveEntry(entry, {
         ok: true,
         finalUrl: parsed.origin,
@@ -175,11 +220,14 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       return;
     }
 
+    if (!this.isNavigationAllowed(parsed.finalUrl, entry.command.siteId)) {
+      this.settleActiveError('navigation_blocked', 'Unexpected browser destination.');
+      return;
+    }
     if (parsed.ok) {
-      if (entry.command.siteId) this.updateChannelState(entry.command.siteId, 'signed_in');
       this.completeActiveEntry(entry, {
         ok: true,
-        finalUrl: parsed.finalUrl || entry.command.url,
+        finalUrl: parsed.finalUrl,
         title: parsed.title,
         data: parsed.data,
       });
@@ -187,17 +235,10 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     }
 
     const code: BrowserActionErrorCode = parsed.errorCode ?? 'script_error';
-    if (entry.command.siteId) {
-      if (code === 'login_required')
-        this.updateChannelState(entry.command.siteId, 'login_required');
-      else if (code === 'captcha_required' || code === 'risk_control_blocked') {
-        this.updateChannelState(entry.command.siteId, 'captcha_required');
-      }
-    }
     this.settleActiveError(
       code,
       parsed.errorMessage || `Browser script failed (${code}).`,
-      parsed.finalUrl || entry.command.url,
+      parsed.finalUrl,
     );
   };
 
@@ -224,7 +265,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   selectTab = (tabId: string): void => {
     if (!this.tabs.some((tab) => tab.id === tabId) || this.activeTabId === tabId) return;
-    this.activeTabId = tabId;
+    this.restoreTab(tabId);
     this.publish();
   };
 
@@ -239,7 +280,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     this.tabs = nextTabs;
     if (this.activeTabId === tabId) {
       const fallback = nextTabs[Math.max(0, index - 1)] ?? nextTabs[0];
-      if (fallback) this.activeTabId = fallback.id;
+      if (fallback) this.restoreTab(fallback.id);
     }
     this.publish();
   };
@@ -259,8 +300,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       url: nextUrl,
       ...(options?.title !== undefined ? { title: options.title } : startPage ? { title: '' } : {}),
       ...(options?.uaMode !== undefined ? { uaMode: options.uaMode } : {}),
-      canGoBack: startPage ? false : tab.canGoBack,
-      canGoForward: startPage ? false : tab.canGoForward,
+      canGoBack: false,
+      canGoForward: false,
       isLoading: !startPage,
       siteId,
     }));
@@ -288,6 +329,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       ...tab,
       sourceUri: tab.url,
       uaMode: mode,
+      canGoBack: false,
+      canGoForward: false,
     }));
   };
 
@@ -313,43 +356,72 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     this.publish();
   };
 
-  clearChannelSession = async (siteId: SiteId, signal?: AbortSignal): Promise<void> => {
+  clearChannelSession = async (
+    siteId: SiteId,
+    signal?: AbortSignal,
+  ): Promise<'cleared' | 'partial'> => {
     const channel = findChannel(siteId);
     if (!channel) {
       throw new BrowserActionError('adapter_unavailable', `Unknown social channel: ${siteId}`, {
         siteId,
       });
     }
-    if (this.bridge.isReady()) {
-      try {
-        await this.bridge.clearDomainSession(channel.domain, signal);
-      } catch (error) {
-        logger.warn('In-page storage clear failed; continuing with channel reset', {
-          siteId,
-          error,
-        });
-      }
+    if (!this.isBridgeReady()) {
+      throw new BrowserActionError(
+        'bridge_unavailable',
+        'Cannot clear site storage without the browser.',
+        { siteId },
+      );
     }
-    await this.onClearNativeCookies?.(channel.domain);
-    this.updateChannelState(siteId, 'login_required', null);
+    // Storage is origin-scoped. Never clear a third-party identity provider's storage.
+    const hosts = new Set<string>();
+    const editors = this.registry.get(siteId)?.draftEditorUrls ?? [];
+    for (const url of [channel.loginUrl, channel.creatorPortalUrl, ...editors]) {
+      if (url && this.isNavigationAllowed(url, siteId)) hosts.add(new URL(url).hostname);
+    }
+    if (!hosts.size) hosts.add(channel.domain);
+    this.updateChannelState(siteId, 'unknown', null);
+    try {
+      for (const host of hosts) {
+        await this.bridge.clearDomainSession(host, signal);
+      }
+      signal?.throwIfAborted();
+      this.lifetime.signal.throwIfAborted();
+      if (!this.onClearNativeCookies) return 'partial';
+      await this.onClearNativeCookies(channel.domain);
+      this.updateChannelState(siteId, 'login_required', null);
+      return 'cleared';
+    } finally {
+      this.publish();
+    }
   };
 
   markChannelSignedIn = (siteId: SiteId, accountLabel?: string): void => {
     this.updateChannelState(siteId, 'signed_in', accountLabel);
+    this.publish();
   };
 
   requestTakeover = (
     request: Omit<AgentBrowserTakeoverRequest, 'id' | 'createdAt'>,
   ): AgentBrowserTakeoverRequest => {
-    const url = normalizeBrowserUrl(request.url);
+    this.lifetime.signal.throwIfAborted();
+    const url = request.url.trim();
+    this.assertNavigationAllowed(url, request.siteId, request.reason);
+    if ((request.reason === 'publish_confirmation') !== Boolean(request.draftFillScript)) {
+      throw new BrowserActionError('navigation_blocked', 'Missing approved draft editor.');
+    }
     const siteId = request.siteId ?? this.matchSocialUrl(url);
     const takeover: AgentBrowserTakeoverRequest = {
       ...request,
-      id: `takeover-${++this.sequence}`,
+      id: randomUUID(),
       url,
       ...(siteId ? { siteId } : {}),
       createdAt: Date.now(),
     };
+    if (this.activeTakeover) {
+      this.takeoverQueue.push(takeover);
+      return takeover;
+    }
     this.activeTakeover = takeover;
     this.publish();
     return takeover;
@@ -358,14 +430,17 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   resolveTakeover = (takeoverId: string, outcome: 'completed' | 'cancelled'): void => {
     if (!this.activeTakeover || this.activeTakeover.id !== takeoverId) return;
     const { reason, siteId } = this.activeTakeover;
-    if (
-      outcome === 'completed' &&
-      siteId &&
-      (reason === 'login_required' || reason === 'captcha_required')
-    ) {
-      this.updateChannelState(siteId, 'signed_in');
+    if (outcome === 'completed' && siteId && reason !== 'publish_confirmation') {
+      this.updateChannelState(siteId, 'unknown', null);
     }
-    this.activeTakeover = null;
+    this.activeTakeover = this.takeoverQueue.shift() ?? null;
+    this.publish();
+  };
+
+  setTakeoverMinimized = (takeoverId: string, minimized: boolean): void => {
+    const current = this.activeTakeover;
+    if (!current || current.id !== takeoverId || Boolean(current.minimized) === minimized) return;
+    this.activeTakeover = { ...current, minimized };
     this.publish();
   };
 
@@ -405,45 +480,68 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     payload: SocialDraftPayload,
     signal?: AbortSignal,
   ): Promise<SocialDraftPreparationResult> => {
-    try {
-      const draftPlan = this.engine.buildDraftFillPlan(payload);
-      const draftFillScript = buildDraftReplayScript(payload.site, draftPlan.script);
-      const prepared = await this.engine.run(payload.site, 'prepare_publish', payload, signal);
-      this.openTab(prepared.handoffUrl, {
-        uaMode: 'desktop',
-        title: prepared.editorTitle,
-        activate: true,
-      });
-      this.requestTakeover({
-        reason: 'publish_confirmation',
+    const plan = this.engine.buildDraftFillPlan(payload);
+    this.assertNavigationAllowed(plan.targetUrl, payload.site);
+    if (!this.isBridgeReady()) {
+      throw new BrowserActionError('bridge_unavailable', 'The browser is not mounted.', {
         siteId: payload.site,
-        url: prepared.handoffUrl,
-        title: prepared.editorTitle,
-        message:
-          prepared.notes ??
-          'Draft filled in the creator editor. Review it and tap Publish yourself if ready.',
-        draftSummary: {
-          editorTitle: prepared.editorTitle,
-          filledFields: prepared.filledFields,
-          warnings: prepared.warnings,
-          draftSaved: prepared.draftSaved,
-        },
-        draftFillScript,
-        draftFillWaitMs: draftPlan.waitAfterLoadMs ?? 800,
       });
-      return prepared;
-    } catch (error) {
-      this.maybeTriggerTakeoverOnError(error, payload.site, payload.targetUrl);
-      throw error;
+    }
+    const linked = linkAbortSignals(
+      signal ? [signal, this.lifetime.signal] : [this.lifetime.signal],
+    );
+    try {
+      return await this.engine.queue.enqueue(
+        payload.site,
+        async () => {
+          const title = findChannel(payload.site)?.name ?? payload.site;
+          const takeover = this.requestTakeover({
+            reason: 'publish_confirmation',
+            siteId: payload.site,
+            url: plan.targetUrl,
+            title,
+            message: 'Review the draft in the visible editor. Only the user can publish it.',
+            draftFillScript: plan.script,
+            draftFillWaitMs: plan.waitAfterLoadMs,
+          });
+          // The visible editor has not run yet. Do not claim any fields were filled or saved.
+          return assertPublishGateCompliance({
+            status: PUBLISH_CONFIRMATION_STATUS,
+            takeoverId: takeover.id,
+            site: payload.site,
+            handoffUrl: takeover.url,
+            editorTitle: title,
+            filledFields: [],
+            draftSaved: false,
+            autoPublished: false,
+            requiresUserConfirmation: true,
+            warnings: [],
+            notes: takeover.message,
+          });
+        },
+        linked.signal,
+      );
+    } finally {
+      linked.dispose();
     }
   };
 
   openForLogin = (input: OpenForLoginInput): AgentBrowserTakeoverRequest => {
     const channel = findChannel(input.site);
-    const url = normalizeBrowserUrl(input.url || channel?.loginUrl || DEFAULT_BROWSER_HOME_URL);
+    const url = (input.url ?? channel?.loginUrl ?? DEFAULT_BROWSER_HOME_URL).trim();
     const siteId = input.site ?? this.matchSocialUrl(url);
     const title = input.title || channel?.name || url;
-    this.openTab(url, { uaMode: 'auto', title, activate: true });
+    const existing = [this.activeTakeover, ...this.takeoverQueue].find(
+      (item) =>
+        item &&
+        item.reason === (input.reason ?? 'login_required') &&
+        item.siteId === siteId &&
+        item.url === url,
+    );
+    if (existing) {
+      this.setTakeoverMinimized(existing.id, false);
+      return existing;
+    }
     return this.requestTakeover({
       reason: input.reason ?? 'login_required',
       ...(siteId ? { siteId } : {}),
@@ -460,7 +558,9 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     options?: { userAgentMode?: UserAgentMode; timeoutMs?: number },
     signal?: AbortSignal,
   ): Promise<GeneralPageExtractionResult> => {
-    if (!this.bridge.isReady()) {
+    const siteId = this.matchSocialUrl(url);
+    this.assertNavigationAllowed(url, siteId);
+    if (!this.isBridgeReady()) {
       throw new BrowserActionError(
         'bridge_unavailable',
         'Persistent Agent Browser is not mounted yet.',
@@ -475,6 +575,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     }>(
       {
         url,
+        siteId,
         script: buildGeneralPageExtractScript(),
         userAgentMode: options?.userAgentMode ?? 'auto',
         waitAfterLoadMs: 900,
@@ -482,6 +583,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       },
       signal,
     );
+    this.assertNavigationAllowed(evalResult.finalUrl, siteId);
     const raw = evalResult.data ?? {};
     const content = typeof raw.content === 'string' ? raw.content.trim() : '';
     if (!content) {
@@ -493,7 +595,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     }
     return {
       url,
-      finalUrl: evalResult.finalUrl || raw.url || url,
+      finalUrl: evalResult.finalUrl,
       title: raw.title || evalResult.title || url,
       content,
       ...(raw.truncated ? { truncated: true } : {}),
@@ -501,21 +603,47 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   };
 
   dispose(): void {
-    if (this.activePending) {
-      this.settleActiveError('bridge_unavailable', 'Agent Browser runtime stopped.');
-    }
-    while (this.pendingQueue.length > 0) {
-      const queued = this.pendingQueue.shift()!;
-      queued.cleanupAbort?.();
-      queued.reject(
-        new BrowserActionError('bridge_unavailable', 'Agent Browser runtime stopped.', {
-          siteId: queued.command.siteId,
-          url: queued.command.url,
+    if (this.lifetime.signal.aborted) return;
+    this.lifetime.abort(
+      new BrowserActionError('bridge_unavailable', 'Agent Browser runtime stopped.'),
+    );
+    this.bridgeOwners.clear();
+    this.rejectPendingCommands('Agent Browser runtime stopped.');
+    this.activeTakeover = null;
+    this.takeoverQueue.length = 0;
+    this.publish();
+    this.listeners.clear();
+  }
+
+  private rejectPendingCommands(message: string): void {
+    const pending = this.pendingQueue.splice(0);
+    if (this.activePending) pending.unshift(this.activePending);
+    this.activePending = null;
+    for (const entry of pending) {
+      this.cleanupEntry(entry);
+      entry.reject(
+        new BrowserActionError('bridge_unavailable', message, {
+          siteId: entry.command.siteId,
+          url: entry.command.url,
         }),
       );
     }
-    this.bridgeOwners.clear();
-    this.listeners.clear();
+  }
+
+  private restoreTab(tabId: string): void {
+    // Switching tabs remounts the native WebView. Its old navigation stack is gone.
+    this.activeTabId = tabId;
+    this.tabs = this.tabs.map((tab) =>
+      tab.id === tabId
+        ? {
+            ...tab,
+            sourceUri: tab.url,
+            canGoBack: false,
+            canGoForward: false,
+            isLoading: !isBrowserStartPageUrl(tab.url),
+          }
+        : tab,
+    );
   }
 
   private createTab(
@@ -558,11 +686,17 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     fallbackUrl: string | undefined,
     signal?: AbortSignal,
   ): Promise<SiteCommandOutputMap[TCommand]> {
+    if (fallbackUrl !== undefined) this.assertNavigationAllowed(fallbackUrl, site);
+    const linked = linkAbortSignals(
+      signal ? [signal, this.lifetime.signal] : [this.lifetime.signal],
+    );
     try {
-      return await this.engine.run(site, command, input, signal);
+      return await this.engine.run(site, command, input, linked.signal);
     } catch (error) {
-      this.maybeTriggerTakeoverOnError(error, site, fallbackUrl);
+      if (!linked.signal.aborted) this.maybeTriggerTakeoverOnError(error, site, fallbackUrl);
       throw error;
+    } finally {
+      linked.dispose();
     }
   }
 
@@ -584,6 +718,14 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     signal?: AbortSignal,
   ): Promise<BrowserPageEvalResult<TData>> {
     if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'));
+    if (request.visible) {
+      return Promise.reject(
+        new BrowserActionError(
+          'navigation_blocked',
+          'A visible command cannot execute in the background.',
+        ),
+      );
+    }
     if (this.bridgeOwners.size === 0) {
       return Promise.reject(
         new BrowserActionError(
@@ -603,7 +745,6 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         ...(request.siteId ? { siteId: request.siteId } : {}),
         userAgentMode: request.userAgentMode ?? 'auto',
         waitAfterLoadMs: request.waitAfterLoadMs ?? 800,
-        visible: request.visible === true,
       },
       request.timeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS,
       signal,
@@ -617,10 +758,9 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         requestId,
         kind: 'clear_storage',
         url: `https://${domain}/`,
-        script: buildDomainStorageClearScript(requestId),
+        script: buildDomainStorageClearScript(requestId, `https://${domain}`),
         userAgentMode: 'auto',
         waitAfterLoadMs: 300,
-        visible: false,
       },
       10_000,
       signal,
@@ -633,6 +773,9 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     signal?: AbortSignal,
   ): Promise<BrowserPageEvalResult<TData>> {
     return new Promise((resolve, reject) => {
+      this.lifetime.signal.throwIfAborted();
+      signal?.throwIfAborted();
+      this.assertNavigationAllowed(command.url, command.siteId);
       const entry: PendingEvalEntry = {
         command,
         timeoutMs,
@@ -664,6 +807,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   }
 
   private pumpNextCommand(): void {
+    if (this.lifetime.signal.aborted) return;
     if (this.activePending || this.pendingQueue.length === 0) {
       this.publish();
       return;
@@ -697,6 +841,12 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     if (!entry) return;
     this.cleanupEntry(entry);
     this.activePending = null;
+    const siteId = entry.command.siteId;
+    if (siteId && code === 'login_required')
+      this.updateChannelState(siteId, 'login_required', null);
+    if (siteId && (code === 'captcha_required' || code === 'risk_control_blocked')) {
+      this.updateChannelState(siteId, 'captcha_required', null);
+    }
     entry.reject(
       new BrowserActionError(code, message, {
         siteId: entry.command.siteId,
@@ -731,12 +881,11 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
         lastCheckedAt: Date.now(),
       };
     });
-    this.publish();
   }
 
   private buildSnapshot(): AgentBrowserStateSnapshot {
     return {
-      bridgeReady: this.bridge.isReady(),
+      bridgeReady: this.isBridgeReady(),
       tabs: this.tabs,
       activeTabId: this.activeTabId,
       bookmarks: this.bookmarks,

@@ -1,3 +1,5 @@
+import { Script } from 'node:vm';
+
 import { createDefaultSiteAdapterRegistry, SiteAdapterEngine } from '../adapters/registry';
 import { buildDraftReplayScript } from '../bridgeProtocol';
 import { assertDraftOnlyScript, assertPublishGateCompliance } from '../publishGate';
@@ -21,6 +23,15 @@ function createMockBridge(
     extractReadablePage: jest.fn(),
     clearDomainSession: jest.fn(),
   };
+}
+
+function runPageScript(script: string, url: string, rows: unknown[] = [], state = {}) {
+  return new Script(`(function() { ${script}\n})()`).runInNewContext({
+    URL,
+    location: new URL(url),
+    window: { __INITIAL_STATE__: state },
+    document: { querySelector: () => null, querySelectorAll: () => rows },
+  });
 }
 
 describe('SiteAdapterRegistry & Hard Publish Safety Invariant', () => {
@@ -247,8 +258,79 @@ describe('SiteAdapterRegistry & Hard Publish Safety Invariant', () => {
       body: 'Valid body',
       targetUrl: 'https://creator.xiaohongshu.com/publish/publish',
     });
-    const replayScript = buildDraftReplayScript('xiaohongshu', plan.script);
+    const replayScript = buildDraftReplayScript('xiaohongshu', plan.script, 'draft-id');
     expect(replayScript).toContain('async function()');
     expect(() => assertDraftOnlyScript('xiaohongshu', replayScript)).not.toThrow();
+    for (const url of [
+      'http://creator.xiaohongshu.com/publish/publish',
+      'https://creator.xiaohongshu.com/login',
+      'https://www.xiaohongshu.com/publish/publish',
+    ]) {
+      expect(() =>
+        engine.buildDraftFillPlan({ site: 'xiaohongshu', body: 'Draft', targetUrl: url }),
+      ).toThrow(BrowserActionError);
+      expect(runPageScript(plan.script, url)).toMatchObject({
+        __cherryGateError: 'navigation_blocked',
+      });
+    }
+    expect(runPageScript(plan.script, plan.targetUrl)).toMatchObject({
+      warnings: ['title_missing', 'body_missing'],
+    });
+  });
+
+  it('selects only the requested note and status and fails on missing IDs', () => {
+    const noteUrl = 'https://www.xiaohongshu.com/explore/target';
+    const note = registry
+      .get('xiaohongshu')!
+      .buildCommand('read_post', { url: noteUrl, includeComments: false });
+    const noteDetailMap = {
+      first: { note: { noteId: 'first', desc: 'wrong' } },
+      target: { note: { noteId: 'target', desc: 'right' } },
+    };
+    expect(runPageScript(note.script, noteUrl, [], { note: { noteDetailMap } })).toMatchObject({
+      id: 'target',
+      content: 'right',
+    });
+    expect(
+      runPageScript(note.script, noteUrl, [], {
+        note: { noteDetailMap: { first: noteDetailMap.first } },
+      }),
+    ).toMatchObject({ __cherryGateError: 'script_error' });
+
+    const url = 'https://x.com/user/status/12';
+    const post = registry.get('x')!.buildCommand('read_post', { url, includeComments: false });
+    const tweets = ['123', '12'].map((id) => ({
+      querySelector(selector: string): unknown {
+        return selector.includes('time')
+          ? { closest: () => ({ pathname: '/user/status/' + id, closest: () => this }) }
+          : { textContent: id };
+      },
+      querySelectorAll: () => [],
+    }));
+    expect(runPageScript(post.script, url, tweets)).toMatchObject({ id: '12', content: '12' });
+    expect(runPageScript(post.script, url, tweets.slice(0, 1))).toMatchObject({
+      __cherryGateError: 'script_error',
+    });
+  });
+
+  it('accepts media-only notes but rejects the page URL as media', () => {
+    const url = 'https://www.xiaohongshu.com/explore/target';
+    const adapter = registry.get('xiaohongshu')!;
+    const normalize = (mediaUrl: string) =>
+      adapter.normalizeResult('read_post', { id: 'target', mediaUrls: [mediaUrl] }, url, { url });
+    expect(() => normalize(url)).toThrow(BrowserActionError);
+    const image = 'https://img.example.com/photo.jpg';
+    expect(normalize(image)).toMatchObject({ content: '', mediaUrls: [image] });
+  });
+
+  it('filters V2EX hot links before applying the result limit', () => {
+    const plan = registry.get('v2ex')!.buildCommand('search', { query: 'match', limit: 1 });
+    const links = ['other', 'Match'].map((textContent, i) => ({
+      textContent,
+      getAttribute: () => '/t/' + i,
+    }));
+    expect(runPageScript(plan.script, plan.targetUrl, links)).toMatchObject({
+      items: [{ title: 'Match' }],
+    });
   });
 });

@@ -16,6 +16,8 @@ import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { AgentBrowserModule } from '@/shared/contracts/agentBrowser';
+
 function ChannelStatusBadge({ state }: { state: ChannelSessionStatus['state'] }) {
   const { t } = useTranslation();
   if (state === 'signed_in') {
@@ -41,7 +43,7 @@ export function BrowserChannelsSheet({
   channels: readonly ChannelSessionStatus[];
   onClose: () => void;
   onOpenChannelUrl: (url: string, title: string, desktop: boolean) => void;
-  onClearChannel: (siteId: SiteId) => Promise<void>;
+  onClearChannel: AgentBrowserModule['clearChannelSession'];
 }) {
   const { t } = useTranslation();
   const { alert } = useAlert();
@@ -59,7 +61,15 @@ export function BrowserChannelsSheet({
         onConfirm: () => {
           setClearingSiteId(channel.siteId);
           void onClearChannel(channel.siteId)
-            .then(() => {
+            .then((status) => {
+              if (status === 'partial') {
+                triggerHaptic('warning');
+                toast.show({
+                  label: t('browser.channels.clearPartialToast', { name: channel.name }),
+                  variant: 'warning',
+                });
+                return;
+              }
               triggerHaptic('success');
               toast.show({
                 label: t('browser.channels.clearedToast', { name: channel.name }),

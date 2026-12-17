@@ -1,6 +1,7 @@
 import {
   assertDraftOnlyScript,
   assertPublishGateCompliance,
+  isDraftEditorUrl,
   validateSocialPost,
   validateSocialSearchResult,
   validateSocialTrendingResult,
@@ -118,9 +119,18 @@ export class SiteAdapterEngine {
         { siteId: payload.site },
       );
     }
-    this.assertSameSitePublishTarget(adapter, payload.targetUrl);
     const plan = adapter.buildCommand('prepare_publish', payload);
-    this.assertSameSitePublishTarget(adapter, plan.targetUrl);
+    this.assertSiteTarget(adapter, plan.targetUrl);
+    if (
+      !plan.requiresVisibleSurface ||
+      !isDraftEditorUrl(plan.targetUrl, payload.targetUrl ?? plan.targetUrl)
+    ) {
+      throw new BrowserActionError(
+        'navigation_blocked',
+        'Draft requires the expected HTTPS editor.',
+        { siteId: payload.site },
+      );
+    }
     assertDraftOnlyScript(payload.site, plan.script);
     return plan;
   }
@@ -140,16 +150,11 @@ export class SiteAdapterEngine {
       );
     }
 
-    if (command === 'prepare_publish') {
-      const draftInput = input as SiteCommandInputMap['prepare_publish'];
-      this.assertSameSitePublishTarget(adapter, draftInput.targetUrl);
-    }
-
-    const plan = adapter.buildCommand(command, input);
-    if (command === 'prepare_publish') {
-      this.assertSameSitePublishTarget(adapter, plan.targetUrl);
-      assertDraftOnlyScript(site, plan.script);
-    }
+    const plan =
+      command === 'prepare_publish'
+        ? this.buildDraftFillPlan(input as SocialDraftPayload)
+        : adapter.buildCommand(command, input);
+    this.assertSiteTarget(adapter, plan.targetUrl);
 
     if (!this.bridge.isReady()) {
       throw new BrowserActionError(
@@ -177,10 +182,18 @@ export class SiteAdapterEngine {
       signal,
     );
 
+    this.assertSiteTarget(adapter, evalResult.finalUrl);
+    if (command === 'prepare_publish' && !isDraftEditorUrl(evalResult.finalUrl, plan.targetUrl)) {
+      throw new BrowserActionError(
+        'navigation_blocked',
+        'Draft editor changed during navigation.',
+        { siteId: site },
+      );
+    }
     const normalized = adapter.normalizeResult(
       command,
       evalResult.data,
-      evalResult.finalUrl || plan.targetUrl,
+      evalResult.finalUrl,
       input,
     );
 
@@ -195,15 +208,19 @@ export class SiteAdapterEngine {
         return validateSocialTrendingResult(
           normalized as SocialTrendingResult,
         ) as SiteCommandOutputMap[TCommand];
-      case 'prepare_publish':
-        return assertPublishGateCompliance(
-          normalized as SocialDraftPreparationResult,
-        ) as SiteCommandOutputMap[TCommand];
+      case 'prepare_publish': {
+        const draft = assertPublishGateCompliance(normalized as SocialDraftPreparationResult);
+        if (draft.site !== site || !isDraftEditorUrl(draft.handoffUrl, plan.targetUrl)) {
+          throw new BrowserActionError('navigation_blocked', 'Unexpected draft handoff.', {
+            siteId: site,
+          });
+        }
+        return draft as SiteCommandOutputMap[TCommand];
+      }
     }
   }
 
-  private assertSameSitePublishTarget(adapter: SiteAdapter, targetUrl?: string): void {
-    if (!targetUrl) return;
+  private assertSiteTarget(adapter: SiteAdapter, targetUrl: string): void {
     const trimmed = targetUrl.trim();
     if (!/^https?:\/\//i.test(trimmed) || !adapter.matchUrl(trimmed)) {
       throw new BrowserActionError(

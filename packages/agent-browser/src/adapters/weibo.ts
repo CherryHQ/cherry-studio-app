@@ -109,12 +109,7 @@ export const weiboAdapter = createSiteAdapter({
       script: buildDraftFillScript({
         siteLabel: 'Weibo Composer',
         loginSelectors: '.login_box, .LoginCard, input[type="password"]',
-        bodySelectors: [
-          'textarea[placeholder*="新鲜事"]',
-          'textarea.Form_input_2gtXx',
-          'textarea',
-          '[contenteditable="true"]',
-        ],
+        bodySelectors: ['textarea[placeholder*="新鲜事"]', 'textarea.Form_input_2gtXx'],
         payload,
       }),
     };

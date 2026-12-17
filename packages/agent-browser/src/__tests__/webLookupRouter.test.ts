@@ -5,6 +5,52 @@ import { routeWebFetch, shouldEscalateTier1Outcome } from '../webLookupRouter';
 describe('3-tier webLookupRouter', () => {
   const registry = createDefaultSiteAdapterRegistry();
 
+  it('escalates empty extraction by code without treating arbitrary diagnostics as retry cues', () => {
+    expect(
+      shouldEscalateTier1Outcome({
+        ok: false,
+        errorCode: 'extraction_empty',
+        errorMessage: 'No text',
+      }),
+    ).toBe(true);
+    expect(
+      shouldEscalateTier1Outcome({
+        ok: false,
+        errorCode: 'page_unsupported_url',
+        errorMessage: 'blocked',
+      }),
+    ).toBe(false);
+  });
+
+  it('falls back on URL-only posts even when a title and comments are available', async () => {
+    const url = 'https://x.com/user/status/123';
+    const result = await routeWebFetch([url], {
+      fetchTier1Http: jest.fn(),
+      adapterEngine: {
+        isBridgeReady: () => true,
+        matchUrl: (link) => registry.matchUrl(link),
+        run: async () => ({
+          site: 'x',
+          id: '123',
+          url,
+          title: 'Title',
+          content: url,
+          tags: [],
+          mediaUrls: [url],
+          comments: [{ id: '1', author: 'A', content: 'Reply' }],
+          extractedAt: '',
+        }),
+      },
+      browserBridge: {
+        isReady: () => true,
+        extractReadablePage: async () => ({ url, finalUrl: url, title: 'Post', content: 'Body' }),
+      },
+    });
+    expect(result.documents).toEqual([
+      expect.objectContaining({ tier: 'tier3_webview', content: 'Body' }),
+    ]);
+  });
+
   it('serves ordinary readable pages via Tier 1 fast HTTP without touching WebView', async () => {
     const extractReadablePage = jest.fn();
     const result = await routeWebFetch(['https://example.com/docs/intro'], {

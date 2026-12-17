@@ -7,6 +7,7 @@ export const bilibiliAdapter = createSiteAdapter({
   domains: ['bilibili.com', 'b23.tv'],
   loginUrl: 'https://passport.bilibili.com/login',
   creatorPortalUrl: 'https://member.bilibili.com/platform/home',
+  draftEditorUrls: ['https://t.bilibili.com/'],
   supportedCommands: ['search', 'read_post', 'trending', 'prepare_publish'],
   buildSearch({ query, limit = 15 }) {
     const targetUrl = `https://search.bilibili.com/all?keyword=${encodeURIComponent(query)}`;
@@ -90,14 +91,17 @@ export const bilibiliAdapter = createSiteAdapter({
   try {
     var cid = videoData.cid;
     if (bvid && cid) {
-      var playerResp = await fetch('https://api.bilibili.com/x/player/wbi/v2?bvid=' + encodeURIComponent(bvid) + '&cid=' + encodeURIComponent(cid), { credentials: 'include' });
+      var playerResp = await fetch('https://api.bilibili.com/x/player/wbi/v2?bvid=' + encodeURIComponent(bvid) + '&cid=' + encodeURIComponent(cid), { credentials: 'include', redirect: 'error' });
       if (playerResp.ok) {
         var playerJson = await playerResp.json();
         var subList = playerJson && playerJson.data && playerJson.data.subtitle && playerJson.data.subtitle.subtitles;
         if (Array.isArray(subList) && subList.length > 0 && subList[0].subtitle_url) {
           var subUrl = String(subList[0].subtitle_url);
           if (subUrl.startsWith('//')) subUrl = 'https:' + subUrl;
-          var subResp = await fetch(subUrl);
+          var subtitle = new URL(subUrl);
+          if (subtitle.protocol !== 'https:' || subtitle.username || subtitle.password ||
+              !/(^|[.])(bilibili|hdslb|bilivideo)[.]com$/.test(subtitle.hostname)) throw new Error('Invalid subtitle URL');
+          var subResp = await fetch(subtitle.href, { redirect: 'error' });
           if (subResp.ok) {
             var subJson = await subResp.json();
             if (Array.isArray(subJson.body)) {
@@ -151,11 +155,7 @@ export const bilibiliAdapter = createSiteAdapter({
         siteLabel: 'Bilibili Dynamic Draft',
         loginSelectors: '.bili-mini-login-wrapper, input[type="password"]',
         titleSelectors: ['.bili-dyn-publishing__title input', 'input[placeholder*="标题"]'],
-        bodySelectors: [
-          '.bili-rich-textarea__inner[contenteditable="true"]',
-          '[contenteditable="true"]',
-          'textarea',
-        ],
+        bodySelectors: ['.bili-rich-textarea__inner[contenteditable="true"]'],
         payload,
       }),
     };

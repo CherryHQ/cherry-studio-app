@@ -1,3 +1,4 @@
+import { validateSocialPost } from './publishGate';
 import {
   type BrowserHandoffDescriptor,
   type BrowserPageBridge,
@@ -32,6 +33,7 @@ export type Tier1FetchOutcome = {
   ok: boolean;
   document?: { url: string; title: string; content: string; truncated?: boolean };
   errorMessage?: string;
+  errorCode?: string;
   httpStatus?: number;
   shouldEscalate?: boolean;
 };
@@ -68,13 +70,7 @@ export function shouldEscalateTier1Outcome(outcome: Tier1FetchOutcome): boolean 
     if (outcome.httpStatus && [401, 403, 412, 429, 451].includes(outcome.httpStatus)) {
       return true;
     }
-    if (
-      outcome.errorMessage &&
-      /empty extraction|403|401|412|javascript|login|captcha|blocked/i.test(outcome.errorMessage)
-    ) {
-      return true;
-    }
-    return false;
+    return outcome.errorCode === 'extraction_empty' || outcome.errorCode === 'page_empty';
   }
   const content = outcome.document?.content.trim() ?? '';
   if (content.length < 40) return true;
@@ -82,11 +78,12 @@ export function shouldEscalateTier1Outcome(outcome: Tier1FetchOutcome): boolean 
   return false;
 }
 
-export function formatSocialPostAsDocument(post: SocialPost): {
+export function formatSocialPostAsDocument(input: SocialPost): {
   url: string;
   title: string;
   content: string;
 } {
+  const post = validateSocialPost(input);
   const sections: string[] = [];
   if (post.author?.name) {
     sections.push(`Author: ${post.author.name}`);
@@ -96,6 +93,8 @@ export function formatSocialPostAsDocument(post: SocialPost): {
   }
   if (post.content) {
     sections.push(post.content);
+  } else {
+    sections.push(`Media:\n${post.mediaUrls.join('\n')}`);
   }
   if (post.tags.length > 0) {
     sections.push(`Tags: ${post.tags.map((tag) => `#${tag}`).join(' ')}`);
@@ -109,8 +108,8 @@ export function formatSocialPostAsDocument(post: SocialPost): {
   }
   return {
     url: post.url,
-    title: post.title || post.url,
-    content: sections.join('\n\n').trim() || post.title || post.url,
+    title: post.title || post.content.slice(0, 80),
+    content: sections.join('\n\n').trim(),
   };
 }
 
@@ -176,6 +175,15 @@ export async function routeWebFetch(
         if (recordTakeoverHandoff(error, url, 'tier2_site_adapter', handoffs, failures)) {
           continue;
         }
+        if (isBrowserActionError(error) && error.code === 'navigation_blocked') {
+          failures.push({
+            url,
+            message: error.message,
+            tier: 'tier2_site_adapter',
+            code: error.code,
+          });
+          continue;
+        }
         // Fall through to Tier 3 general persistent WebView if the structured adapter missed.
       }
     } else {
@@ -191,6 +199,7 @@ export async function routeWebFetch(
           url,
           message: tier1.errorMessage ?? 'Tier 1 HTTP fetch failed and browser fallback is idle.',
           tier: 'tier1_http',
+          ...(tier1.errorCode ? { code: tier1.errorCode } : {}),
         });
         continue;
       }

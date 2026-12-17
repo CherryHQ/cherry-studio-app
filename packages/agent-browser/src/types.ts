@@ -43,6 +43,7 @@ export type AgentBrowserHandoffReason =
   | 'publish_confirmation';
 
 export type BrowserHandoffDescriptor = {
+  takeoverId?: string;
   reason: AgentBrowserHandoffReason;
   siteId?: SiteId;
   url: string;
@@ -179,8 +180,18 @@ export type SocialDraftPayload = {
 
 export const PUBLISH_CONFIRMATION_STATUS = 'awaiting_user_publish_confirmation' as const;
 
+export const DRAFT_WARNING_CODES = [
+  'title_missing',
+  'body_missing',
+  'tags_missing',
+  'attach_media',
+  'fill_failed',
+] as const;
+export type DraftWarningCode = (typeof DRAFT_WARNING_CODES)[number];
+
 export type SocialDraftPreparationResult = {
   status: typeof PUBLISH_CONFIRMATION_STATUS;
+  takeoverId?: string;
   site: SiteId;
   handoffUrl: string;
   editorTitle: string;
@@ -189,7 +200,7 @@ export type SocialDraftPreparationResult = {
   /** Hard invariant: automated adapters MUST NEVER click public Publish/Send. */
   autoPublished: false;
   requiresUserConfirmation: true;
-  warnings: readonly string[];
+  warnings: readonly DraftWarningCode[];
   notes?: string;
 };
 
@@ -232,7 +243,7 @@ export type SiteScriptPlan = {
   userAgentMode?: UserAgentMode;
   waitAfterLoadMs?: number;
   timeoutMs?: number;
-  /** Draft/compose plans open in a user-visible takeover surface after filling. */
+  /** These plans must only execute in a user-visible takeover surface. */
   requiresVisibleSurface?: boolean;
 };
 
@@ -285,6 +296,7 @@ export interface SiteAdapter {
   readonly domains: readonly string[];
   readonly loginUrl: string;
   readonly creatorPortalUrl?: string;
+  readonly draftEditorUrls?: readonly string[];
   readonly supportedCommands: readonly SiteCommand[];
   readonly supportsDraftPublish: boolean;
   matchUrl(url: string): boolean;
@@ -302,7 +314,7 @@ export interface SiteAdapter {
 
 export type BrowserTab = {
   id: string;
-  /** Commanded navigation URI fed to the WebView source; only updated on explicit navigation. */
+  /** Stable while browsing. Explicit navigation and tab restoration set a new WebView source. */
   sourceUri: string;
   /** Monotonic counter incremented on explicit commanded navigations to support reloading the same URI. */
   navigationSequence: number;

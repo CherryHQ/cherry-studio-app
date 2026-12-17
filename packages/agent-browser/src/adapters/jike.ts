@@ -74,7 +74,7 @@ export const jikeAdapter = createSiteAdapter({
       script: `${IN_PAGE_ADAPTER_HELPERS}
   var gate = __detectGate('[class*="LoginModal"]');
   if (gate) return gate;
-  var main = document.querySelector('article, main') || document.body;
+  var main = document.querySelector('article, main');
   var content = __clean(main ? main.innerText : '').slice(0, 12000);
   var comments = [];
   if (${includeComments ? 'true' : 'false'}) {
@@ -108,7 +108,10 @@ export const jikeAdapter = createSiteAdapter({
       script: buildDraftFillScript({
         siteLabel: 'Jike Composer',
         loginSelectors: '[class*="LoginModal"], input[type="password"]',
-        bodySelectors: ['textarea[placeholder*="分享"]', 'textarea', '[contenteditable="true"]'],
+        bodySelectors: [
+          'textarea[placeholder*="分享"]',
+          '[contenteditable="true"][data-placeholder*="分享"]',
+        ],
         payload,
       }),
     };

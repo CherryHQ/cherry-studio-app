@@ -115,7 +115,12 @@ export function extractHostname(url: string): string | null {
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (
+      parsed.username ||
+      parsed.password ||
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+    )
+      return null;
     return parsed.hostname.toLowerCase();
   } catch {
     return null;

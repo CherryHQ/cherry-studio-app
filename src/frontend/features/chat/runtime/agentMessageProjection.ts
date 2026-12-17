@@ -154,6 +154,14 @@ function toToolPart(
       } satisfies ToolMessagePart;
       // Keep the app's error receipt alongside the SDK's output-error state.
       if (deferred) Object.assign(failedPart, { output: { ...deferred.summary } });
+      else if (
+        part.toolRef.source === 'builtin' &&
+        part.toolRef.capabilityId === WEB_FETCH_TOOL_NAME &&
+        result
+      ) {
+        // runtimeProjection keeps partial sources and takeover descriptors under value.details.
+        Object.assign(failedPart, { output: result.value });
+      }
       return failedPart;
     }
     case 'interrupted':

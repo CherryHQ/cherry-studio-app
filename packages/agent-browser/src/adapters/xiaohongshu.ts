@@ -73,17 +73,23 @@ export const xiaohongshuAdapter = createSiteAdapter({
   if (gate) return gate;
   var state = window.__INITIAL_STATE__;
   var detailMap = state && state.note && state.note.noteDetailMap;
-  var note = null;
-  if (detailMap && typeof detailMap === 'object') {
-    var keys = Object.keys(detailMap);
-    if (keys.length > 0 && detailMap[keys[0]] && detailMap[keys[0]].note) {
-      note = detailMap[keys[0]].note;
-    }
+  var noteId = function(path) {
+    return (path.match(/^\\/(?:explore|discovery\\/item|search_result)\\/([a-zA-Z0-9_-]+)(?:\\/|$)/) || [])[1];
+  };
+  var requested = new URL(${JSON.stringify(url)});
+  var currentId = noteId(location.pathname);
+  var targetId = /(^|[.])xhslink[.]com$/.test(requested.hostname) ? currentId : noteId(requested.pathname);
+  var entry = detailMap && (detailMap[targetId] || Object.values(detailMap).find(function(item) {
+    return item && item.note && item.note.noteId === targetId;
+  }));
+  var note = entry && entry.note;
+  if (!targetId || currentId !== targetId || !note || (note.noteId && String(note.noteId) !== targetId)) {
+    return { __cherryGateError: 'script_error', message: 'Target note not found.' };
   }
-  var title = note ? __clean(note.title) : __clean((document.querySelector('#detail-title, .title, h1') || {}).textContent || document.title);
-  var content = note ? __clean(note.desc) : __clean((document.querySelector('#detail-desc, .desc, .note-text') || {}).textContent);
-  var author = note && note.user ? { name: __clean(note.user.nickname), handle: __clean(note.user.userId) } : { name: __clean((document.querySelector('.author-wrapper .username, .username') || {}).textContent) };
-  var tags = note && Array.isArray(note.tagList) ? note.tagList.map(function(t) { return __clean(t.name); }).filter(Boolean) : Array.from(document.querySelectorAll('a.tag, #hash-tag')).map(function(el) { return __clean(el.textContent).replace(/^#/, ''); }).filter(Boolean);
+  var title = __clean(note.title);
+  var content = __clean(note.desc);
+  var author = note.user ? { name: __clean(note.user.nickname), handle: __clean(note.user.userId) } : undefined;
+  var tags = Array.isArray(note.tagList) ? note.tagList.map(function(t) { return __clean(t.name); }).filter(Boolean) : [];
   var mediaUrls = note && Array.isArray(note.imageList) ? note.imageList.map(function(img) { return String(img.urlDefault || img.url || ''); }).filter(Boolean) : [];
   var metrics = note && note.interactInfo ? {
     likes: __num(note.interactInfo.likedCount),
@@ -107,7 +113,7 @@ export const xiaohongshuAdapter = createSiteAdapter({
     }
   }
   return {
-    id: (note && note.noteId) || location.pathname.split('/').filter(Boolean).pop() || 'xhs-note',
+    id: targetId,
     url: location.href,
     title: title,
     content: content,
@@ -159,18 +165,8 @@ export const xiaohongshuAdapter = createSiteAdapter({
       script: buildDraftFillScript({
         siteLabel: 'Xiaohongshu Creator',
         loginSelectors: '.login-box, .login-container, input[type="password"]',
-        titleSelectors: [
-          'input[placeholder*="填写标题"]',
-          'input.d-text',
-          '.titleInput input',
-          'input[maxlength="20"]',
-        ],
-        bodySelectors: [
-          '.ql-editor[contenteditable="true"]',
-          '#post-textarea',
-          '[contenteditable="true"][role="textbox"]',
-          'textarea',
-        ],
+        titleSelectors: ['input[placeholder*="填写标题"]', 'input.d-text', '.titleInput input'],
+        bodySelectors: ['.ql-editor[contenteditable="true"]', '#post-textarea'],
         payload,
       }),
     };

@@ -27,7 +27,7 @@ export const wechatMpAdapter = createSiteAdapter({
   var title = __clean((document.querySelector('#activity-name, h1.rich_media_title') || {}).textContent || document.title);
   var author = __clean((document.querySelector('#js_name, .rich_media_meta_nickname') || {}).textContent);
   var publishedAt = __clean((document.querySelector('#publish_time') || {}).textContent);
-  var content = __clean((document.querySelector('#js_content, .rich_media_content') || document.body).innerText).slice(0, 24000);
+  var content = __clean((document.querySelector('#js_content, .rich_media_content') || {}).innerText).slice(0, 24000);
   var mediaUrls = Array.from(document.querySelectorAll('#js_content img')).map(function(img) {
     return String(img.getAttribute('data-src') || img.getAttribute('src') || '');
   }).filter(function(u) { return /^https?:\\/\\//.test(u); }).slice(0, 20);
@@ -60,7 +60,6 @@ export const wechatMpAdapter = createSiteAdapter({
         bodySelectors: [
           '.ProseMirror[contenteditable="true"]',
           '#edui1_iframeholder [contenteditable="true"]',
-          '[contenteditable="true"]',
         ],
         payload,
       }),
@@ -148,7 +147,7 @@ export const redditAdapter = createSiteAdapter({
     id: (postEl && postEl.getAttribute('id')) || location.pathname.split('/').filter(Boolean).pop() || 'reddit-post',
     url: location.href,
     title: title,
-    content: body || title,
+    content: body,
     author: author ? { name: author } : undefined,
     tags: [],
     mediaUrls: [],
@@ -380,7 +379,10 @@ export const youtubeAdapter = createSiteAdapter({
     if (Array.isArray(tracks) && tracks.length > 0 && tracks[0].baseUrl) {
       var capUrl = String(tracks[0].baseUrl);
       if (capUrl.indexOf('fmt=') === -1) capUrl += '&fmt=json3';
-      var resp = await fetch(capUrl);
+      var caption = new URL(capUrl);
+      if (caption.protocol !== 'https:' || caption.username || caption.password ||
+          !/(^|[.])youtube[.]com$/.test(caption.hostname)) throw new Error('Invalid caption URL');
+      var resp = await fetch(caption.href, { redirect: 'error' });
       if (resp.ok) {
         var json = await resp.json();
         if (Array.isArray(json.events)) {

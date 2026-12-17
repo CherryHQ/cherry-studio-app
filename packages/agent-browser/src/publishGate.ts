@@ -57,7 +57,25 @@ export function assertDraftOnlyScript(site: SiteId, script: string): void {
 function isHttpUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    return (
+      !parsed.username &&
+      !parsed.password &&
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isDraftEditorUrl(url: string, expectedUrl: string): boolean {
+  try {
+    const current = new URL(url);
+    return (
+      current.protocol === 'https:' &&
+      !current.username &&
+      !current.password &&
+      current.href === new URL(expectedUrl).href
+    );
   } catch {
     return false;
   }
@@ -66,7 +84,7 @@ function isHttpUrl(url: string): boolean {
 /**
  * Hard Publish Safety Invariant (Result Gate):
  * Every `prepare_publish` result MUST return `awaiting_user_publish_confirmation`,
- * `autoPublished: false`, `requiresUserConfirmation: true`, and a valid HTTP(S) `handoffUrl`.
+ * `autoPublished: false`, `requiresUserConfirmation: true`, and a valid HTTPS `handoffUrl`.
  */
 export function assertPublishGateCompliance(
   result: SocialDraftPreparationResult,
@@ -85,10 +103,10 @@ export function assertPublishGateCompliance(
       { siteId: result.site, url: result.handoffUrl },
     );
   }
-  if (!isHttpUrl(result.handoffUrl)) {
+  if (!isHttpUrl(result.handoffUrl) || new URL(result.handoffUrl).protocol !== 'https:') {
     throw new BrowserActionError(
       'publish_gate_violation',
-      'Publish preparation MUST include a valid HTTP(S) handoffUrl for user preview.',
+      'Publish preparation MUST include a valid HTTPS handoffUrl for user preview.',
       { siteId: result.site },
     );
   }
@@ -96,7 +114,12 @@ export function assertPublishGateCompliance(
 }
 
 export function validateSocialPost(post: SocialPost): SocialPost {
-  if (!post.id.trim() || !isHttpUrl(post.url)) {
+  const content = post.content.trim();
+  const pageUrl = isHttpUrl(post.url) ? new URL(post.url).href : undefined;
+  const mediaUrls = post.mediaUrls.filter((url) => isHttpUrl(url) && new URL(url).href !== pageUrl);
+  const hasText =
+    content.length > 0 && content !== post.url && !/^(?:https?:\/\/\S+\s*)+$/i.test(content);
+  if (!post.id.trim() || !pageUrl || (!hasText && mediaUrls.length === 0)) {
     throw new BrowserActionError(
       'script_error',
       `Adapter returned malformed post payload for ${post.site}.`,
@@ -106,9 +129,9 @@ export function validateSocialPost(post: SocialPost): SocialPost {
   return {
     ...post,
     title: post.title.trim(),
-    content: post.content.trim(),
+    content: hasText ? content : '',
     tags: post.tags.filter((tag) => tag.trim().length > 0),
-    mediaUrls: post.mediaUrls.filter(isHttpUrl),
+    mediaUrls,
     comments: post.comments.filter((comment) => comment.content.trim().length > 0),
   };
 }

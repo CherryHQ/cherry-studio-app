@@ -7,6 +7,7 @@ export const zhihuAdapter = createSiteAdapter({
   domains: ['zhihu.com'],
   loginUrl: 'https://www.zhihu.com/signin',
   creatorPortalUrl: 'https://www.zhihu.com/pin',
+  draftEditorUrls: ['https://www.zhihu.com/pin', 'https://zhuanlan.zhihu.com/write'],
   supportedCommands: ['search', 'read_post', 'trending', 'prepare_publish'],
   buildTrending({ limit = 20 }) {
     return {
@@ -123,11 +124,7 @@ export const zhihuAdapter = createSiteAdapter({
         siteLabel: 'Zhihu Pin Draft',
         loginSelectors: '.SignFlow-submitButton, input[type="password"]',
         titleSelectors: ['textarea[placeholder*="标题"]', 'input[placeholder*="标题"]'],
-        bodySelectors: [
-          '.public-DraftEditor-content[contenteditable="true"]',
-          '[contenteditable="true"][role="textbox"]',
-          'textarea',
-        ],
+        bodySelectors: ['.public-DraftEditor-content[contenteditable="true"]'],
         payload,
       }),
     };

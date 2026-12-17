@@ -15,6 +15,7 @@ import {
 } from '@cherrystudio/agent-browser';
 import * as z from 'zod';
 
+import { isPublicWebUrl } from '@/backend/services/http';
 import type { AgentBrowserModule } from '@/shared/contracts/agentBrowser';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -60,7 +61,7 @@ const PUBLISHABLE_SITE_IDS = [
 function isHttpUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    return isPublicWebUrl(parsed);
   } catch {
     return false;
   }
@@ -71,7 +72,7 @@ const httpUrlSchema = z
   .trim()
   .min(1)
   .max(4096)
-  .refine(isHttpUrl, 'must be an absolute http(s) URL');
+  .refine(isHttpUrl, 'must be a public HTTP(S) URL');
 
 export const socialSearchInputSchema = z.strictObject({
   site: z.enum(SEARCHABLE_SITE_IDS).describe('Target social platform to search.'),
@@ -329,11 +330,14 @@ export function createSocialBrowserTools(deps: SocialBrowserToolDependencies): R
           return {
             value: {
               ...prepared,
+              filledFields: [...prepared.filledFields],
+              warnings: [...prepared.warnings],
               status: PUBLISH_CONFIRMATION_STATUS,
               autoPublished: false,
               requiresUserConfirmation: true,
               handoff: {
                 reason: 'publish_confirmation',
+                ...(prepared.takeoverId ? { takeoverId: prepared.takeoverId } : {}),
                 siteId: prepared.site,
                 url: prepared.handoffUrl,
                 title: prepared.editorTitle,
@@ -362,12 +366,17 @@ export function createSocialBrowserTools(deps: SocialBrowserToolDependencies): R
       execute: async ({ input }) => {
         const parsed = browserOpenForLoginInputSchema.safeParse(input);
         if (!parsed.success) return invalidToolInput(parsed.error);
-        const takeover = deps.openForLogin({
-          site: parsed.data.site,
-          url: parsed.data.url,
-          reason: parsed.data.reason,
-          message: parsed.data.message,
-        });
+        let takeover: ReturnType<SocialBrowserToolDependencies['openForLogin']>;
+        try {
+          takeover = deps.openForLogin({
+            site: parsed.data.site,
+            url: parsed.data.url,
+            reason: parsed.data.reason,
+            message: parsed.data.message,
+          });
+        } catch (error) {
+          return browserErrorResult(error, parsed.data.site, parsed.data.url);
+        }
         return {
           value: {
             status: 'takeover_opened',
@@ -376,6 +385,7 @@ export function createSocialBrowserTools(deps: SocialBrowserToolDependencies): R
             url: takeover.url,
             reason: takeover.reason,
             handoff: {
+              takeoverId: takeover.id,
               reason: takeover.reason,
               ...(takeover.siteId ? { siteId: takeover.siteId } : {}),
               url: takeover.url,

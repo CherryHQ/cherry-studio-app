@@ -125,7 +125,6 @@ export type {
   AgentBrowserBridgeCommand,
   AgentBrowserModule,
   AgentBrowserStateSnapshot,
-  AgentBrowserTakeoverDraftSummary,
   AgentBrowserTakeoverRequest,
   OpenForLoginInput,
 } from './agentBrowser';

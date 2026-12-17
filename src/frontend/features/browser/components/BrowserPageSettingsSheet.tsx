@@ -16,6 +16,8 @@ import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { AgentBrowserModule } from '@/shared/contracts/agentBrowser';
+
 /**
  * Page & Site Settings BottomSheet opened from the `AA` button in the Omni-bar:
  * User-Agent selection (Auto / Desktop / Mobile), current channel login state & cookie reset,
@@ -43,7 +45,7 @@ export function BrowserPageSettingsSheet({
   onClose: () => void;
   onSelectUaMode: (mode: UserAgentMode) => void;
   onMarkSignedIn: (siteId: SiteId) => void;
-  onClearChannel: (siteId: SiteId) => Promise<void>;
+  onClearChannel: AgentBrowserModule['clearChannelSession'];
   onToggleBookmark: () => void;
 }) {
   const { t } = useTranslation();
@@ -70,7 +72,15 @@ export function BrowserPageSettingsSheet({
       onConfirm: () => {
         setClearing(true);
         void onClearChannel(activeChannel.siteId)
-          .then(() => {
+          .then((status) => {
+            if (status === 'partial') {
+              triggerHaptic('warning');
+              toast.show({
+                label: t('browser.channels.clearPartialToast', { name: activeChannel.name }),
+                variant: 'warning',
+              });
+              return;
+            }
             triggerHaptic('success');
             toast.show({
               label: t('browser.channels.clearedToast', { name: activeChannel.name }),

@@ -1,6 +1,9 @@
+import { isDraftEditorUrl, validateSocialPost } from '../publishGate';
 import {
   BrowserActionError,
+  DRAFT_WARNING_CODES,
   PUBLISH_CONFIRMATION_STATUS,
+  type DraftWarningCode,
   type SiteAdapter,
   type SiteCommand,
   type SiteCommandInputMap,
@@ -70,11 +73,13 @@ export const IN_PAGE_ADAPTER_HELPERS = `
     }
     return null;
   };
+  var __editorUrl = location.href;
   var __fillEditable = function(selectorList, value) {
-    if (!value) return false;
+    if (!value || location.href !== __editorUrl) return false;
     for (var i = 0; i < selectorList.length; i++) {
       var el = document.querySelector(selectorList[i]);
-      if (!el) continue;
+      if (!el || el.disabled || el.readOnly || !el.getClientRects().length) continue;
+      if (el.value || (el.isContentEditable && __clean(el.textContent))) return false;
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
         var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
         var descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
@@ -129,31 +134,31 @@ export function buildDraftFillScript(options: {
   if (titleText && __fillEditable(${safeTitleSelectors}, titleText)) {
     filled.push('title');
   } else if (titleText && ${safeTitleSelectors}.length > 0) {
-    warnings.push('Title field was not located automatically; review in the editor.');
+    warnings.push('title_missing');
   }
   var bodyToFill = tagText && ${safeTagSelectors}.length === 0 ? (bodyText + '\\n\\n' + tagText).trim() : bodyText;
   if (__fillEditable(${safeBodySelectors}, bodyToFill)) {
     filled.push('body');
     if (tagText && ${safeTagSelectors}.length === 0) filled.push('tags');
   } else {
-    warnings.push('Body editor was not located automatically; paste or edit directly in the preview.');
+    warnings.push('body_missing');
   }
   if (tagText && ${safeTagSelectors}.length > 0) {
     if (__fillEditable(${safeTagSelectors}, tagText)) {
       filled.push('tags');
     } else {
-      warnings.push('Tag input was not located automatically; add tags manually before publishing.');
+      warnings.push('tags_missing');
     }
   }
   if (${safeMediaCount} > 0) {
-    warnings.push('Attach ' + ${safeMediaCount} + ' local media file(s) manually in the creator editor before publishing.');
+    warnings.push('attach_media');
   }
   return {
     editorTitle: __clean(document.title) || ${JSON.stringify(`${options.siteLabel} Draft Editor`)},
     filledFields: filled,
     draftSaved: false,
     warnings: warnings,
-    notes: 'Draft prepared in the editor. Review the preview and tap the platform Publish button manually if you want to publish.'
+    notes: 'Review the editor and publish manually only if ready.'
   };
 `;
 }
@@ -194,7 +199,7 @@ export function buildDomLinkListScript(options: {
     if (${options.dedupeByUrl ? 'true' : 'false'} && seen[url]) continue;
     var title = __clean(link.textContent);
     if (!title) continue;
-    if (needle && title.toLowerCase().indexOf(needle) === -1 && items.length >= 5) continue;
+    if (needle && title.toLowerCase().indexOf(needle) === -1) continue;
     seen[url] = true;
     var snippet = ${safeSnippetSel} ? __clean((row.querySelector(${safeSnippetSel}) || {}).textContent).slice(0, 280) : title;
     items.push(${pushExpr});
@@ -323,6 +328,7 @@ export type SiteAdapterDefinition = {
   domains: readonly string[];
   loginUrl: string;
   creatorPortalUrl?: string;
+  draftEditorUrls?: readonly string[];
   supportedCommands: readonly SiteCommand[];
   buildSearch?: (input: SiteCommandInputMap['search']) => SiteScriptPlan;
   buildReadPost?: (input: SiteCommandInputMap['read_post']) => SiteScriptPlan;
@@ -332,6 +338,9 @@ export type SiteAdapterDefinition = {
 
 export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapter {
   const supportsDraftPublish = definition.supportedCommands.includes('prepare_publish');
+  const draftEditorUrls =
+    definition.draftEditorUrls ??
+    (supportsDraftPublish && definition.creatorPortalUrl ? [definition.creatorPortalUrl] : []);
   const builders: {
     [K in SiteCommand]?: (input: SiteCommandInputMap[K]) => SiteScriptPlan;
   } = {
@@ -352,6 +361,7 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
     domains: definition.domains,
     loginUrl: definition.loginUrl,
     creatorPortalUrl: definition.creatorPortalUrl,
+    draftEditorUrls,
     supportedCommands: definition.supportedCommands,
     supportsDraftPublish,
     matchUrl: matchesSiteUrl,
@@ -364,21 +374,22 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
           { siteId: definition.site },
         );
       }
-      if (command === 'prepare_publish') {
-        const draftInput = input as SiteCommandInputMap['prepare_publish'];
-        if (
-          draftInput.targetUrl &&
-          (!/^https?:\/\//i.test(draftInput.targetUrl.trim()) ||
-            !matchesSiteUrl(draftInput.targetUrl))
-        ) {
-          throw new BrowserActionError(
-            'navigation_blocked',
-            `Cross-site targetUrl "${draftInput.targetUrl}" is not allowed for ${definition.site}.`,
-            { siteId: definition.site, url: draftInput.targetUrl },
-          );
-        }
+      const plan = builder(input);
+      if (command !== 'prepare_publish') return plan;
+      if (
+        !matchesSiteUrl(plan.targetUrl) ||
+        !draftEditorUrls.some((url) => isDraftEditorUrl(plan.targetUrl, url))
+      ) {
+        throw new BrowserActionError('navigation_blocked', 'Unrecognized draft editor URL.', {
+          siteId: definition.site,
+          url: plan.targetUrl,
+        });
       }
-      return builder(input);
+      // Check the page again inside the WebView in case a navigation won the native dispatch race.
+      return {
+        ...plan,
+        script: `if (location.href !== ${JSON.stringify(new URL(plan.targetUrl).href)}) return { __cherryGateError: 'navigation_blocked' };\n${plan.script}`,
+      };
     },
     normalizeResult<TCommand extends SiteCommand>(
       command: TCommand,
@@ -414,9 +425,9 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
           const transcript = asOptionalString(rec.transcript);
           const post: SocialPost = {
             site: definition.site,
-            id: asString(rec.id) || `${definition.site}-post`,
-            url: asString(rec.url) || finalUrl || readInput.url,
-            title: asString(rec.title) || asString(rec.content).slice(0, 80) || finalUrl,
+            id: asString(rec.id),
+            url: finalUrl || readInput.url,
+            title: asString(rec.title) || asString(rec.content).slice(0, 80),
             content: asString(rec.content),
             ...(authorName
               ? {
@@ -442,7 +453,7 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
             ...(transcript ? { transcript } : {}),
             extractedAt,
           };
-          return post as SiteCommandOutputMap[TCommand];
+          return validateSocialPost(post) as SiteCommandOutputMap[TCommand];
         }
         case 'trending': {
           const trendingInput = input as SiteCommandInputMap['trending'];
@@ -458,21 +469,28 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
           return result as SiteCommandOutputMap[TCommand];
         }
         case 'prepare_publish': {
-          const draftInput = input as SiteCommandInputMap['prepare_publish'];
+          if (!draftEditorUrls.some((url) => isDraftEditorUrl(finalUrl, url))) {
+            throw new BrowserActionError(
+              'navigation_blocked',
+              'Unexpected draft editor destination.',
+              {
+                siteId: definition.site,
+                url: finalUrl,
+              },
+            );
+          }
           const result: SocialDraftPreparationResult = {
             status: PUBLISH_CONFIRMATION_STATUS,
             site: definition.site,
-            handoffUrl:
-              finalUrl ||
-              draftInput.targetUrl ||
-              definition.creatorPortalUrl ||
-              definition.loginUrl,
+            handoffUrl: finalUrl,
             editorTitle: asString(rec.editorTitle) || `${definition.name} Draft`,
             filledFields: asStringArray(rec.filledFields),
             draftSaved: rec.draftSaved === true,
             autoPublished: false,
             requiresUserConfirmation: true,
-            warnings: asStringArray(rec.warnings),
+            warnings: asStringArray(rec.warnings).filter((code): code is DraftWarningCode =>
+              DRAFT_WARNING_CODES.some((warning) => warning === code),
+            ),
             ...(asOptionalString(rec.notes) ? { notes: asOptionalString(rec.notes) } : {}),
           };
           return result as SiteCommandOutputMap[TCommand];

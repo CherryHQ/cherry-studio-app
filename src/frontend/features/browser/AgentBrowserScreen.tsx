@@ -212,7 +212,7 @@ export function AgentBrowserScreen() {
 
   const handleNavigationStateChange = useCallback(
     (navState: WebViewNavigation) => {
-      if (!navState.url || isBrowserStartPageUrl(navState.url)) return;
+      if (navState.loading || !navState.url || isBrowserStartPageUrl(navState.url)) return;
       agentBrowser.updateTab(activeTab.id, {
         url: navState.url,
         title: navState.title || activeTab.title,
@@ -331,14 +331,9 @@ export function AgentBrowserScreen() {
     return {
       title: takeover.title,
       actionLabel: t('browser.takeover.resumeAction'),
-      onPress: () => {
-        agentBrowser.navigateTab(activeTab.id, takeover.url, {
-          title: takeover.title,
-          uaMode: takeover.reason === 'publish_confirmation' ? 'desktop' : 'auto',
-        });
-      },
+      onPress: () => agentBrowser.setTakeoverMinimized(takeover.id, false),
     };
-  }, [activeTab.id, agentBrowser, state.activeTakeover, t]);
+  }, [agentBrowser, state.activeTakeover, t]);
 
   return (
     <>

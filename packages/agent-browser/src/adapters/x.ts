@@ -76,12 +76,20 @@ export const xAdapter = createSiteAdapter({
   var gate = __detectGate('[data-testid="loginButton"]');
   if (gate) return gate;
   var tweets = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
-  var primary = tweets[0];
+  var statusId = function(path) { return (path.match(/\\/status\\/(\\d+)(?:\\/|$)/) || [])[1]; };
+  var targetId = statusId(new URL(${JSON.stringify(url)}).pathname);
+  var primary = tweets.find(function(tweet) {
+    var link = tweet.querySelector('a[href*="/status/"] time')?.closest('a');
+    return link && link.closest('article') === tweet && statusId(link.pathname) === targetId;
+  });
+  if (!targetId || statusId(location.pathname) !== targetId || !primary) {
+    return { __cherryGateError: 'script_error', message: 'Target status not found.' };
+  }
   var primaryText = __clean((primary && primary.querySelector('[data-testid="tweetText"]') || {}).textContent);
   var primaryAuthor = __clean((primary && primary.querySelector('[data-testid="User-Name"]') || {}).textContent);
   var comments = [];
   if (${includeComments ? 'true' : 'false'}) {
-    for (var i = 1; i < tweets.length && comments.length < ${maxComments}; i++) {
+    for (var i = tweets.indexOf(primary) + 1; i < tweets.length && comments.length < ${maxComments}; i++) {
       var replyText = __clean((tweets[i].querySelector('[data-testid="tweetText"]') || {}).textContent);
       if (!replyText) continue;
       comments.push({
@@ -92,13 +100,13 @@ export const xAdapter = createSiteAdapter({
     }
   }
   return {
-    id: location.pathname.split('/').filter(Boolean).pop() || 'x-post',
+    id: targetId,
     url: location.href,
     title: primaryText.slice(0, 80) || __clean(document.title),
     content: primaryText,
     author: primaryAuthor ? { name: primaryAuthor } : undefined,
     tags: [],
-    mediaUrls: [],
+    mediaUrls: Array.from(primary.querySelectorAll('[data-testid="tweetPhoto"] img')).map(function(img) { return img.src; }),
     comments: comments
   };
 `,
@@ -117,8 +125,7 @@ export const xAdapter = createSiteAdapter({
         loginSelectors: '[data-testid="loginButton"], input[type="password"]',
         bodySelectors: [
           '[data-testid="tweetTextarea_0"][contenteditable="true"]',
-          '[role="textbox"][contenteditable="true"]',
-          'textarea',
+          '[data-testid="tweetTextarea_0"] [contenteditable="true"]',
         ],
         payload,
       }),
