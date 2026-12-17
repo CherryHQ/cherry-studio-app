@@ -177,23 +177,6 @@ export function buildDomainStorageClearScript(requestId: string): string {
 })();`;
 }
 
-/**
- * Wraps a draft-only fill script body for replay inside the visible User Preview & Takeover
- * WebView so the user sees the pre-filled editor fields before personally tapping Publish.
- * Always re-validates the hard draft-only invariant before wrapping.
- */
-export function buildDraftReplayScript(site: SiteId, scriptBody: string): string {
-  assertDraftOnlyScript(site, scriptBody);
-  return `(function(){
-  Promise.resolve().then(function() {
-    return (async function() {
-${scriptBody}
-    })();
-  }).catch(function() {});
-  true;
-})();`;
-}
-
 export function parseBridgeMessage(rawData: string): BridgeInboundMessage | null {
   let parsed: unknown;
   try {
