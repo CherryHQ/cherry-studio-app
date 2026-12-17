@@ -106,4 +106,57 @@ describe('createTabBarNavigationCoordinator', () => {
     expect(coordinator.getEffectiveValue()).toBe('agents');
     coordinator.cancel();
   });
+
+  it('does not reset an elapsed deferred rollback when the pending tab is tapped again', () => {
+    const onReconcile = jest.fn();
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat', {
+      onReconcile,
+      reconcileMs: 320,
+    });
+    const run = jest.fn();
+
+    coordinator.scheduleNavigation('agents', run, { immediate: true, isTabSwitch: true });
+    coordinator.setTransitionPending(true);
+    jest.advanceTimersByTime(350);
+    expect(onReconcile).not.toHaveBeenCalled();
+
+    // Tapping the same pending tab after 320ms must keep the deferred rollback armed.
+    coordinator.scheduleNavigation('agents', run, { immediate: true, isTabSwitch: false });
+    coordinator.setTransitionPending(false);
+    expect(onReconcile).toHaveBeenCalledTimes(1);
+    expect(onReconcile).toHaveBeenCalledWith('chat');
+    expect(coordinator.getEffectiveValue()).toBe('chat');
+    coordinator.cancel();
+  });
+
+  it('clears superseded markers when a scrub ends without replacement navigation so late commits stay synced', () => {
+    const onReconcile = jest.fn();
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat', {
+      onReconcile,
+      reconcileMs: 320,
+    });
+    const runAgents = jest.fn();
+    const runMore = jest.fn();
+
+    // Tap Chat -> Agents, then scrub back to Chat (no replacement navigation dispatched).
+    coordinator.scheduleNavigation('agents', runAgents, { immediate: true, isTabSwitch: true });
+    coordinator.beginScrub();
+    coordinator.endScrub(false);
+
+    // Late commit of the in-flight Agents navigation must NOT be discarded as stale.
+    coordinator.syncCommittedValue('agents');
+    expect(coordinator.isStaleCommit()).toBe(false);
+    expect(coordinator.getEffectiveValue()).toBe('agents');
+
+    // When scrub DOES commit a replacement target, the superseded navigation stays stale.
+    coordinator.scheduleNavigation('chat', runAgents, { immediate: true, isTabSwitch: true });
+    coordinator.beginScrub();
+    coordinator.endScrub(true);
+    coordinator.scheduleNavigation('more', runMore, { immediate: true, isTabSwitch: true });
+
+    coordinator.syncCommittedValue('chat');
+    expect(coordinator.isStaleCommit()).toBe(true);
+    expect(coordinator.getEffectiveValue()).toBe('more');
+    coordinator.cancel();
+  });
 });

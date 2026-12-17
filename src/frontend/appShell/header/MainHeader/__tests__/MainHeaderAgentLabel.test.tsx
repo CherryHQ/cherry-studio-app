@@ -21,7 +21,7 @@ let mockAgentId: string | undefined;
 let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
-let mockChatFocused = true;
+let mockScreenFocused = true;
 let mockChatSource: {
   source: 'local' | 'remote' | 'team';
   openLocal: jest.Mock;
@@ -45,6 +45,7 @@ const mockUseConversationAgents = jest.fn((_enabled?: boolean) => ({
 }));
 
 jest.mock('expo-router', () => ({
+  useIsFocused: () => mockScreenFocused,
   useLocalSearchParams: () => ({
     agentId: mockAgentId,
     sessionId: mockSessionId,
@@ -126,7 +127,6 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
         ? { status: 'ready', target: { agentId: params.agentId, kind: 'draft' } }
         : { status: 'empty' },
   createChatComposerHandoff: (value: unknown) => mockCreateHandoff(value),
-  useIsChatFocused: () => mockChatFocused,
   useOptionalChatSource: () => mockChatSource,
   createNewConversationHref: jest.requireActual(
     '@/frontend/appShell/navigation/chat/conversationRoute',
@@ -256,7 +256,7 @@ describe('MainHeaderAgentLabel', () => {
     mockLastAgentId = null;
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
-    mockChatFocused = true;
+    mockScreenFocused = true;
     mockChatSource = null;
     mockTeamOverlay = null;
   });
@@ -408,16 +408,15 @@ describe('MainHeaderAgentLabel', () => {
     ).toHaveLength(1);
   });
 
-  it('pauses MainHeaderAgentLabel mirror animation when the chat tab loses focus', async () => {
-    mockChatSource = { source: 'local', openLocal: mockOpenLocal, openTeam: mockOpenTeam };
-    mockChatFocused = true;
+  it('pauses MainHeaderAgentLabel mirror animation when its hosting screen loses focus', async () => {
+    mockScreenFocused = true;
 
     await act(async () => {
       renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
     });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
 
-    mockChatFocused = false;
+    mockScreenFocused = false;
     await act(async () => {
       renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
     });
@@ -425,7 +424,7 @@ describe('MainHeaderAgentLabel', () => {
       false,
     );
 
-    mockChatSource = null;
+    mockScreenFocused = true;
     await act(async () => {
       renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
     });

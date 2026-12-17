@@ -129,7 +129,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
           dispatch();
         } else if (pendingTargetValue === nextValue && dispatchedTargetValue === nextValue) {
           // Preserve or ensure active rollback timing if the host rejects repeat taps on the pending tab.
-          if (reconcileTimeout === null) {
+          if (reconcileTimeout === null && deferredReconcileTarget === undefined) {
             scheduleReconcile(nextValue);
           }
         }
@@ -191,8 +191,12 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     setOnReconcile: (listener: ((committedValue: TValue | undefined) => void) | undefined) => {
       onReconcile = listener;
     },
-    setScrubActive: (active: boolean) => {
-      scrubActive = active;
+    endScrub: (willNavigate = false) => {
+      scrubActive = false;
+      if (!willNavigate && pendingTargetValue === undefined) {
+        supersededValues.clear();
+        staleCommit = false;
+      }
     },
     setTransitionPending: (pending: boolean) => {
       transitionPending = pending;
@@ -210,7 +214,11 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
           dispatchedTargetValue = undefined;
         }
         staleCommit = true;
-        if (pendingTargetValue !== undefined && reconcileTimeout === null) {
+        if (
+          pendingTargetValue !== undefined &&
+          reconcileTimeout === null &&
+          deferredReconcileTarget === undefined
+        ) {
           scheduleReconcile(pendingTargetValue);
         }
         return;

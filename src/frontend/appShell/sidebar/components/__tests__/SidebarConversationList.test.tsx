@@ -1535,3 +1535,59 @@ it('drops deferred pagination if the group collapses while a background refetch 
   });
   expect(fetchNextPage).not.toHaveBeenCalled();
 });
+
+it('retains the last visible selected session while closed and syncs when reopened', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockSelectedSessionId = 'session-1';
+  mockSidebarPresence = 'open';
+  const secondSession = {
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: 'session-2' },
+    title: 'Second session',
+  };
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [mockSession, secondSession],
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+
+  let viewport: { renderItem?: unknown; extraData?: unknown } = {};
+  const renderViewport: RenderDrawerViewport = (header, list) => {
+    viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
+    return header;
+  };
+  const registerEndReachedHandler = jest.fn();
+  const updateList = () =>
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={registerEndReachedHandler}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+
+  updateList();
+  mockSidebarPresence = 'closed';
+  updateList();
+  const closedViewport = viewport;
+  expect(closedViewport.renderItem).toEqual(expect.any(Function));
+  expect(closedViewport.extraData).toBeDefined();
+
+  // Switching to another tab clears the chat session route param while the drawer stays closed.
+  mockSelectedSessionId = undefined;
+  updateList();
+  expect(viewport.renderItem).toBe(closedViewport.renderItem);
+  expect(viewport.extraData).toBe(closedViewport.extraData);
+
+  // Returning to another session and reopening the drawer immediately syncs selection.
+  mockSelectedSessionId = 'session-2';
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(viewport.extraData).not.toBe(closedViewport.extraData);
+});

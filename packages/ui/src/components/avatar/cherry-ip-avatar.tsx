@@ -409,6 +409,23 @@ function IdleBreathingCherryIpAvatar({
   );
 }
 
+function computeInitialAnimatedCherryIpFrame(
+  outfit: CherryIpOutfitId,
+  state: CherryIpState,
+  size: number,
+  palette: ReturnType<typeof resolveCherryIpPalette>,
+): CherryIpFrame {
+  const rig = createCherryIpRig({
+    outfit,
+    state,
+    numericSize: size,
+    trackMouse: false,
+    animated: true,
+    random: () => 0,
+  });
+  return computeCherryIpFrame(rig, palette, false);
+}
+
 function AnimatedCherryIpAvatar({
   reactionTrigger,
   safeColor,
@@ -433,12 +450,14 @@ function AnimatedCherryIpAvatar({
     [safeOutfit, safeColor, state, size, isDark],
   );
 
-  const [animatedFrame, setAnimatedFrame] = useState<CherryIpFrame>(() => staticFrame);
+  const [animatedFrame, setAnimatedFrame] = useState<CherryIpFrame>(() =>
+    computeInitialAnimatedCherryIpFrame(safeOutfit, state, size, palette),
+  );
   const [prevEffectiveAnimated, setPrevEffectiveAnimated] = useState(effectiveAnimated);
   if (effectiveAnimated !== prevEffectiveAnimated) {
     setPrevEffectiveAnimated(effectiveAnimated);
     if (effectiveAnimated) {
-      setAnimatedFrame(staticFrame);
+      setAnimatedFrame(computeInitialAnimatedCherryIpFrame(safeOutfit, state, size, palette));
     }
   }
   const rigRef = useRef<CherryIpRig | null>(null);

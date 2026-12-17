@@ -496,9 +496,15 @@ function SidebarSessions(props: SidebarSessionsProps) {
 function SidebarCurrentSessionList(props: SidebarSessionsProps) {
   const source = useConversationSource();
   const chatSource = useOptionalChatSource();
-  const { sessionId: selectedSessionId } = useConversationTarget(source.ref);
+  const { sessionId: liveSelectedSessionId } = useConversationTarget(source.ref);
   const [isSessionTreeEnabled] = usePreference('ui.sidebar.session_tree_enabled');
   const visible = useSidebarPresence() !== 'closed';
+  // Hold the last visible selection while the drawer is closed so tab switches do not churn the hidden list.
+  const [retainedSelectedSessionId, setRetainedSelectedSessionId] = useState(liveSelectedSessionId);
+  if (visible && retainedSelectedSessionId !== liveSelectedSessionId) {
+    setRetainedSelectedSessionId(liveSelectedSessionId);
+  }
+  const selectedSessionId = visible ? liveSelectedSessionId : retainedSelectedSessionId;
   const path = useConversationSessionPath(
     isSessionTreeEnabled ? selectedSessionId : undefined,
     visible,

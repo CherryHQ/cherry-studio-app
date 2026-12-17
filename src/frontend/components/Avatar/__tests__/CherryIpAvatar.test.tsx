@@ -192,10 +192,11 @@ describe('CherryIpAvatar', () => {
     expect(rafSpy).not.toHaveBeenCalled();
     expect(mockWithRepeat).toHaveBeenCalledTimes(1);
 
+    const cancelsBeforeReduceMotion = mockCancelAnimation.mock.calls.length;
     await act(async () => {
       reduceMotionListener?.(true);
     });
-    expect(mockCancelAnimation).toHaveBeenCalled();
+    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeReduceMotion);
 
     const repeatsBeforeResume = mockWithRepeat.mock.calls.length;
     await act(async () => {
@@ -210,6 +211,22 @@ describe('CherryIpAvatar', () => {
     });
     expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeBackground);
     expect(rafSpy).not.toHaveBeenCalled();
+  });
+
+  it('initializes animated expressive states from t=0 rather than the mid-cycle static showcase frame', async () => {
+    let staticTree: ReactTestRenderer | undefined;
+    try {
+      await act(async () => {
+        staticTree = create(<CherryIpAvatar outfit="mochi" size={64} state="thinking" />);
+        tree = create(<CherryIpAvatar animated outfit="mochi" size={64} state="thinking" />);
+      });
+      // Static thinking showcase renders the mid-cycle thinking dots; animated mount starts at t=0 before dots appear.
+      const staticCircles = staticTree!.root.findAllByType('circle' as never);
+      const animatedCircles = tree!.root.findAllByType('circle' as never);
+      expect(staticCircles.length).toBeGreaterThan(animatedCircles.length);
+    } finally {
+      act(() => staticTree?.unmount());
+    }
   });
 
   it('pauses rAF for expressive states when OS reduce motion is enabled or the app moves to background', async () => {
