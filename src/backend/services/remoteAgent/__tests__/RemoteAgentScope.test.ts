@@ -177,22 +177,44 @@ function fixture(
   };
 }
 
-it('reads avatars only on a capable session and leaves the catalog usable when the optional read fails', async () => {
+it('enforces emoji fallback on incapable sessions, serves disk cache offline, bounds avatar RPC concurrency, and isolates optional read failures', async () => {
   const test = fixture();
   const digest = 'a'.repeat(64);
   const uri = `file:///cache/${digest}.webp`;
+  const pendingReads: { digest: string; finish: () => void }[] = [];
+  const peek = jest.spyOn(remoteAvatarCache, 'peekCachedRemoteAvatarUri').mockReturnValue(uri);
   const resolve = jest
     .spyOn(remoteAvatarCache, 'resolveRemoteAvatarUri')
     .mockImplementation(async (digest, fetchAvatar) => {
-      await fetchAvatar(digest);
-      return uri;
+      const fetched = await fetchAvatar(digest);
+      return fetched ? uri : undefined;
     });
   try {
     await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+    test.setState({ status: 'ready' });
     test.connection.agentAvatarsVersion = 2;
     await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
     expect(resolve).not.toHaveBeenCalled();
+    expect(test.request).not.toHaveBeenCalledWith(
+      'agent.avatars.read',
+      expect.anything(),
+      expect.anything(),
+    );
 
+    test.setState({ status: 'offline' });
+    jest.mocked(test.lease.ready).mockClear();
+    resolve.mockResolvedValueOnce(uri);
+    jest.mocked(test.lease.ready).mockRejectedValueOnce(new DesktopUnreachableError(['offline']));
+    await expect(test.source.readAvatar(digest)).resolves.toBe(uri);
+    expect(test.lease.ready).not.toHaveBeenCalled();
+
+    test.setState({ status: 'ready' });
+    jest
+      .mocked(test.lease.ready)
+      .mockReset()
+      .mockImplementation(async () => test.connection as never);
     test.connection.agentAvatarsVersion = 1;
     test.request.mockResolvedValueOnce({
       digest,
@@ -201,8 +223,76 @@ it('reads avatars only on a capable session and leaves the catalog usable when t
       byteLength: 1,
     });
     await expect(test.source.readAvatar(digest)).resolves.toBe(uri);
-    expect(test.request).toHaveBeenCalledWith('agent.avatars.read', { digest }, test.lease.signal);
+    expect(test.source.peekAvatarUri(digest)).toBe(uri);
+    expect(resolve).toHaveBeenCalledWith(digest, expect.any(Function), expect.any(AbortSignal), {
+      dedupe: false,
+    });
+    expect(test.request).toHaveBeenCalledWith(
+      'agent.avatars.read',
+      { digest },
+      expect.any(AbortSignal),
+    );
 
+    // Concurrent avatar reads share RemoteReadCoordinator's 4-slot budget, and cancelling
+    // the last consumer dequeues queued reads before they issue an RPC.
+    let activeReads = 0;
+    let maxActiveReads = 0;
+    const digests = Array.from({ length: 6 }, (_, index) => `${index}`.repeat(64));
+    const cancelledDigest = '9'.repeat(64);
+    const cancelledController = new AbortController();
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.avatars.read') {
+        activeReads++;
+        maxActiveReads = Math.max(maxActiveReads, activeReads);
+        const requestedDigest = (params as { digest: string }).digest;
+        return new Promise((resolveRequest) => {
+          pendingReads.push({
+            digest: requestedDigest,
+            finish: () => {
+              activeReads--;
+              resolveRequest({
+                digest: requestedDigest,
+                mediaType: 'image/webp',
+                dataBase64: 'YQ==',
+                byteLength: 1,
+              });
+            },
+          });
+        });
+      }
+      return { items: [{ agentId: 'a', name: 'Agent' }], nextCursor: null };
+    });
+    const batch = Promise.all(digests.map((item) => test.source.readAvatar(item)));
+    const cancelled = test.source.readAvatar(cancelledDigest, cancelledController.signal);
+    await settle();
+    expect(maxActiveReads).toBe(4);
+    expect(pendingReads).toHaveLength(4);
+    cancelledController.abort();
+    await expect(cancelled).resolves.toBeUndefined();
+    while (pendingReads.length) {
+      pendingReads.shift()!.finish();
+      await settle();
+    }
+    await expect(batch).resolves.toEqual(digests.map(() => uri));
+    expect(maxActiveReads).toBe(4);
+    expect(test.request).not.toHaveBeenCalledWith(
+      'agent.avatars.read',
+      { digest: cancelledDigest },
+      expect.anything(),
+    );
+
+    // Reconnecting from a v1 desktop to an offline state keeps cache, then a non-v1 reconnect
+    // withholds cached URIs until capability is confirmed.
+    test.setState({ status: 'offline' });
+    expect(test.source.peekAvatarUri(digest)).toBe(uri);
+    test.setState({ status: 'ready' });
+    test.connection.agentAvatarsVersion = undefined;
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+
+    test.setState({ status: 'ready' });
+    test.connection.agentAvatarsVersion = 1;
     test.request.mockRejectedValueOnce(
       new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Avatar unavailable' }),
     );
@@ -212,8 +302,10 @@ it('reads avatars only on a capable session and leaves the catalog usable when t
       items: [{ id: 'a' }],
     });
   } finally {
-    resolve.mockRestore();
     test.source.dispose();
+    while (pendingReads.length) pendingReads.shift()!.finish();
+    peek.mockRestore();
+    resolve.mockRestore();
     await test.source.drain();
   }
 });

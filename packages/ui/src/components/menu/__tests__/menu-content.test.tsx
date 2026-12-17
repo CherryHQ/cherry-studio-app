@@ -312,14 +312,17 @@ describe.each([false, true])('MenuContent (native presses: %s)', (shouldUseNativ
     );
 
     const item = renderer!.root.findByProps({ accessibilityLabel: 'Rename' });
-    const rowSurfaceClassName = shouldUseNativePresses
-      ? String(item.props.children({ pressed: true }).props.className)
-      : String(item.props.className);
+    const rowSurface = shouldUseNativePresses ? item.props.children({ pressed: true }) : item;
+    const rowSurfaceClassName = String(rowSurface.props.className);
     expect(rowSurfaceClassName).toContain('rounded-2xl');
     expect(rowSurfaceClassName).toContain('border-continuous');
     expect(rowSurfaceClassName).toContain(
       shouldUseNativePresses ? 'bg-secondary-active' : 'active:bg-secondary-active',
     );
+    if (shouldUseNativePresses) {
+      expect(item.props.children({ pressed: false }).props.collapsable).toBe(false);
+      expect(rowSurface.props.collapsable).toBe(false);
+    }
   });
 });
 

@@ -271,6 +271,7 @@ function Result({
             selected && 'bg-secondary',
             pressed && 'bg-secondary-active dark:bg-secondary-active/50',
           )}
+          collapsable={false}
           style={innerRightPadding === undefined ? undefined : { paddingRight: innerRightPadding }}
         >
           <View className={cn('h-6 justify-center', compact ? 'w-6' : 'w-7')}>

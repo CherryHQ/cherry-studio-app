@@ -78,6 +78,7 @@ function Group({
               pressSurface.list.itemRadiusClassName,
               pressed && 'bg-secondary',
             )}
+            collapsable={false}
           >
             <View className="w-7 items-center">
               <ClockIcon className="size-4.75 text-foreground" />
@@ -131,6 +132,7 @@ function Item({ title, timestamp, selected, ...linkProps }: ItemProps) {
             pressSurface.list.itemRadiusClassName,
             (pressed || selected) && 'bg-secondary',
           )}
+          collapsable={false}
         >
           <View className="w-7" />
           <Typography.Body fit="remaining" numberOfLines={1}>

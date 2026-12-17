@@ -1,3 +1,4 @@
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import {
   BackgroundPressExclusion,
   Button,
@@ -402,6 +403,17 @@ export const ChatInput = memo(function ChatInput({
     !skillAction,
   );
   const canResendEdit = editing?.canSaveAndResend !== false;
+  const canAttachInPureMode =
+    mode === 'pure' &&
+    Boolean(
+      replyModels
+        ? replyModels.every((id) =>
+            modelPickerData
+              .getModelItem(id)
+              ?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
+          )
+        : selectedModelItem?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
+    );
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -479,6 +491,7 @@ export const ChatInput = memo(function ChatInput({
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
             mode={mode}
+            canAttachInPureMode={canAttachInPureMode}
             contextUsage={contextUsage}
             canSendEdit={canSendEdit && canResendEdit && !isSavingEdit}
             edit={edit}
@@ -507,7 +520,7 @@ export const ChatInput = memo(function ChatInput({
             sessionId={sessionId}
             modelId={selectedModelId}
             replyModels={replyModels}
-            modelType={mode === 'minimal' ? 'text' : 'all'}
+            modelType={mode === 'standard' ? 'all' : 'text'}
             onSelect={(modelId) => {
               setReplyModels(null);
               selectModel(modelId);
@@ -524,6 +537,7 @@ const TextChatInput = memo(function TextChatInput({
   defaultFolderId,
   draftModelId,
   mode,
+  canAttachInPureMode,
   agentId,
   contextUsage,
   sshDraftId,
@@ -548,6 +562,7 @@ const TextChatInput = memo(function TextChatInput({
   defaultFolderId: string | null;
   draftModelId?: UniqueModelId;
   mode: AgentMode;
+  canAttachInPureMode: boolean;
   canSendEdit: boolean;
   canClearDefaultSsh: boolean;
   /** Edit-session ownership lifted above the text/image presentation switch. */
@@ -847,7 +862,9 @@ const TextChatInput = memo(function TextChatInput({
               </ContentStack>
             </ChatInputAccessories>
             <ChatInputSurface
-              attachmentMode={editing ? 'text-only' : undefined}
+              attachmentMode={
+                editing || (mode === 'pure' && !canAttachInPureMode) ? 'text-only' : undefined
+              }
               contextUsage={compatibleUsage}
               contextUsageSessionId={sessionId}
               contextUsageMessageId={contextUsage?.messageId}
@@ -863,21 +880,23 @@ const TextChatInput = memo(function TextChatInput({
               }
               onStop={handleStop}
               leadingAction={
-                <ChatInputMenu
-                  key={`${agentId}:${mode}`}
-                  agentId={agentId}
-                  defaultFolderId={defaultFolderId}
-                  enabled={!isApprovalPending}
-                  media="all"
-                  mediaDisabled={Boolean(editing)}
-                  mode={mode}
-                  onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
-                  promptAgentId={mode === 'standard' ? agentId : undefined}
-                  showPlugins={mode === 'standard' && !isParallel && !editing}
-                  skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
-                  sshContextId={sshPickerContext ?? sshContextId}
-                  canClearDefaultSsh={canClearDefaultSsh}
-                />
+                mode !== 'pure' || canAttachInPureMode ? (
+                  <ChatInputMenu
+                    key={`${agentId}:${mode}`}
+                    agentId={agentId}
+                    defaultFolderId={defaultFolderId}
+                    enabled={!isApprovalPending}
+                    media={mode === 'pure' ? 'images' : 'all'}
+                    mediaDisabled={Boolean(editing)}
+                    mode={mode}
+                    onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
+                    promptAgentId={mode === 'standard' ? agentId : undefined}
+                    showPlugins={mode === 'standard' && !isParallel && !editing}
+                    skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
+                    sshContextId={sshPickerContext ?? sshContextId}
+                    canClearDefaultSsh={canClearDefaultSsh}
+                  />
+                ) : undefined
               }
               secondaryAction={
                 <ChatInputModelPill
@@ -932,7 +951,7 @@ const TextChatInput = memo(function TextChatInput({
       ) : null}
       <ModelPickerDrawer
         // Parallel answers refuse image generation, so several models are chosen among text ones.
-        modelType={mode === 'minimal' || modelPicker.multiSelect?.enabled ? 'text' : 'all'}
+        modelType={mode !== 'standard' || modelPicker.multiSelect?.enabled ? 'text' : 'all'}
         multiSelect={modelPicker.multiSelect}
         open={modelPicker.isOpen}
         onAddProvider={handleAddProvider}

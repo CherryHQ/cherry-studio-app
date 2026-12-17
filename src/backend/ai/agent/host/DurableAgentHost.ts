@@ -130,8 +130,9 @@ import { SubagentCoordinator } from './SubagentCoordinator';
 import { toolResultDiagnostics } from './toolResultDiagnostics';
 import { materializeRuntimeAttachments } from './turnAttachments';
 import {
-  prepareDurableTurn,
+  loadTurnAgent,
   loadTurnContext,
+  prepareDurableTurn,
   prepareInitialTurn,
   prepareQueuedTurn,
   prepareTurn,
@@ -1647,18 +1648,46 @@ export class DurableAgentHost implements AgentProtocol {
       );
       return { ...choice, reuseActiveConfiguration: true, plan, input };
     }
-    const plan =
-      choice.mode === 'rebuild'
-        ? await prepareTurn(this.preparation, input, signal, undefined, scope)
-        : await prepareDurableTurn(
-            this.preparation,
-            input,
-            choice.mode === 'fork'
-              ? await this.store.listReferencedFileEntryIds(input.sessionId, scope.through)
-              : await this.conversations.resourceFileEntryIds(choice.lane),
-            signal,
-            scope,
-          );
+    if (choice.mode === 'rebuild') {
+      const plan = await prepareTurn(this.preparation, input, signal, undefined, scope);
+      return { ...choice, plan, input };
+    }
+    const sourceLane = choice.mode === 'fork' ? choice.from.lane : choice.lane;
+    const [existingConfiguration, preloadedAgent] = await Promise.all([
+      this.conversations.configuration(sourceLane),
+      loadTurnAgent(this.preparation, input, signal, scope.workspaceFolderId),
+    ]);
+    const previousPromptMode = existingConfiguration.promptMode ?? 'managed';
+    const nextPromptMode = preloadedAgent.configuredAgent.mode === 'pure' ? 'raw' : 'managed';
+    const rawInstructionsChanged =
+      nextPromptMode === 'raw' &&
+      existingConfiguration.instructions !== preloadedAgent.configuredAgent.instructions.trim();
+    if (previousPromptMode !== nextPromptMode || rawInstructionsChanged) {
+      // Rebuild when crossing managed/raw boundaries or changing raw instructions so prior
+      // runtime sections, mid-conversation section-update framing, and managed labels drop cleanly.
+      const rebuilt = await prepareTurn(
+        this.preparation,
+        input,
+        signal,
+        undefined,
+        scope,
+        preloadedAgent,
+      );
+      return { lane: choice.lane, mode: 'rebuild', plan: rebuilt, input };
+    }
+    const referencedFileEntryIds =
+      choice.mode === 'fork'
+        ? await this.store.listReferencedFileEntryIds(input.sessionId, scope.through)
+        : await this.conversations.resourceFileEntryIds(choice.lane);
+    const plan = await prepareDurableTurn(
+      this.preparation,
+      input,
+      referencedFileEntryIds,
+      signal,
+      scope,
+      scope.workspaceFolderId,
+      { preloadedAgent },
+    );
     return { ...choice, plan, input };
   }
 
@@ -1949,6 +1978,7 @@ export class DurableAgentHost implements AgentProtocol {
         this.storedContextUsages.set(session.id, cached.usage);
         return true;
       }
+      const promptMode = input.agent.mode === 'pure' ? ('raw' as const) : ('managed' as const);
       const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
         await loadTurnContext(
           this.preparation,
@@ -1956,7 +1986,7 @@ export class DurableAgentHost implements AgentProtocol {
           effectiveSignal,
           undefined,
           input.answer.id,
-          { includeReferencedFiles: false },
+          { includeReferencedFiles: false, promptMode },
         );
       if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
       const tokens = this.conversations.estimateStoredContextUsage({
@@ -1967,6 +1997,7 @@ export class DurableAgentHost implements AgentProtocol {
           contextTokensStale ? undefined : input.model.uniqueModelId,
         ),
         contextCheckpoint: runtimeContextCheckpoint,
+        ...(promptMode === 'raw' ? { promptMode } : {}),
         instructions: buildAgentSystemPrompt({
           agentInstructions: input.agent.instructions,
           mode: input.agent.mode,
@@ -2057,6 +2088,7 @@ export class DurableAgentHost implements AgentProtocol {
               resources: plan.resources,
               signal,
               contentAttachments: plan.runtimeContentAttachments,
+              mode: plan.agent.mode,
             }),
     );
     await this.prepareLanes(sessionId, targets, attachments, signal);
@@ -2361,6 +2393,7 @@ export class DurableAgentHost implements AgentProtocol {
     const kind = plan.imageGeneration ? 'image' : 'language';
     return {
       kind,
+      ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
       model: plan.agent.model,
       options: plan.agent.options,
       tools: plan.imageGeneration
@@ -2561,7 +2594,7 @@ export class DurableAgentHost implements AgentProtocol {
         }
       }
       const retained =
-        lastTool < 0
+        lastTool < 0 || plan.agent.mode === 'pure'
           ? []
           : assistant.parts.filter((part, index) => {
               if (part.type === 'dynamic-tool') return retainedTools.has(part);
