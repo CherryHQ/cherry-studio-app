@@ -582,6 +582,13 @@ const SidebarSessionList = memo(function SidebarSessionList({
     () => includePathSession(sessions.slice(0, limit), includedRoot),
     [includedRoot, limit, sessions],
   );
+  const hasUnshownSessions = useMemo(() => {
+    if (sessions.length <= limit) return false;
+    const hiddenCount = sessions.length - limit;
+    if (hiddenCount > 1 || !includedRoot) return true;
+    const lastLoaded = sessions[limit];
+    return !lastLoaded || sidebarSessionKey(lastLoaded) !== sidebarSessionKey(includedRoot);
+  }, [includedRoot, limit, sessions]);
   const [retainedRoots, setRetainedRoots] = useState<ReadonlyMap<string, number>>(() => new Map());
   const retainSessionRoot = useCallback<RetainSessionRoot>((id) => {
     const changeCount = (by: number) => {
@@ -707,7 +714,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
     [shownSessions],
   );
   const loadMore = useCallback(() => {
-    if (isFetchingNextPage || isError || (limit >= sessions.length && !hasNextPage)) return;
+    if (isFetchingNextPage || isError || (!hasUnshownSessions && !hasNextPage)) return;
     const next = limit + appSidebar.recentSessionLimit;
     setShowAll(true);
     setLimit(next);
@@ -715,11 +722,11 @@ const SidebarSessionList = memo(function SidebarSessionList({
   }, [
     fetchNextPage,
     hasNextPage,
+    hasUnshownSessions,
     isFetchingNextPage,
     isError,
     limit,
     query.items.length,
-    sessions.length,
   ]);
   useEffect(() => {
     registerEndReachedHandler?.(showAll ? loadMore : undefined);
@@ -787,7 +794,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
           label={t('common.retry')}
           onPress={() => void query.refetch()}
         />
-      ) : (!showAll || !registerEndReachedHandler) && (sessions.length > limit || hasNextPage) ? (
+      ) : (!showAll || !registerEndReachedHandler) && (hasUnshownSessions || hasNextPage) ? (
         <LoadMore
           onPress={loadMore}
           testID="sidebar-sessions-view-all"

@@ -1408,3 +1408,44 @@ it('shows 5 sessions initially per expanded Agent group while keeping 10 in top-
   expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-9' })).toBeDefined();
   expect(renderer.root.findAllByProps({ testID: 'sidebar-session-limit-10' })).toHaveLength(0);
 });
+
+it('hides load more when an Agent group has 6 sessions and the 6th is already shown via activePath', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const sixSessions = Array.from({ length: 6 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `six-${index}` },
+  }));
+  mockSelectedSessionId = 'six-5';
+  mockPath.mockReturnValue({ items: [sixSessions[5]] });
+  mockSessions.mockReturnValue({
+    data: {},
+    items: sixSessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-six-4' })).toBeDefined();
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-six-5' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-sessions-view-all' })).toHaveLength(0);
+
+  // Adding a 7th session leaves 1 genuinely hidden session, so load more reappears.
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [...sixSessions, { ...mockSession, ref: { ...mockSession.ref, sessionId: 'six-6' } }],
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+  press('sidebar-agent-agent-1');
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-sessions-view-all' })).toBeDefined();
+});

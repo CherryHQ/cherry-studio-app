@@ -370,3 +370,44 @@ test('only active catalog consumers retain the local change subscription', () =>
   expect(f.changes.size).toBe(0);
   f.source.dispose();
 });
+
+test('scopes known session changes to their Agent, keeps bulk/unknown changes broad, and refreshes agents on model changes', async () => {
+  const f = fixture();
+  const changed = jest.fn();
+  const release = f.source.catalog.subscribe!(changed);
+  const agents = await f.source.catalog.listAgents(undefined, f.signal);
+  const agentRef = agents.items[0]!.ref;
+  const leafSession = { ...session, id: 'leaf', hasChildren: false };
+  f.api.get.mockResolvedValueOnce({ items: [session, leafSession], nextCursor: null });
+  await f.source.catalog.listSessions({ agent: agentRef }, undefined, f.signal);
+
+  for (const listener of f.changes) listener(['/agent-sessions', '/agent-sessions/session']);
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  const preview = f.source.catalog.previewSession!({ source: f.source.ref, sessionId: 'session' });
+  await preview.rename!.execute({ title: 'Renamed' });
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  const leafPreview = f.source.catalog.previewSession!({ source: f.source.ref, sessionId: 'leaf' });
+  await leafPreview.remove!.execute(undefined);
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  // Unknown session ID or bulk root-only change falls back to unscoped invalidation.
+  for (const listener of f.changes) listener(['/agent-sessions', '/agent-sessions/unseen']);
+  expect(changed).toHaveBeenLastCalledWith('sessions');
+  changed.mockClear();
+
+  for (const listener of f.changes) listener(['/agent-sessions']);
+  expect(changed).toHaveBeenLastCalledWith('sessions');
+  changed.mockClear();
+
+  // Model changes refresh the local Agent catalog (modelName / configuration).
+  for (const listener of f.changes) listener(['/models', '/models/openai::gpt-5']);
+  expect(changed).toHaveBeenLastCalledWith('agents');
+
+  release();
+  f.source.dispose();
+});

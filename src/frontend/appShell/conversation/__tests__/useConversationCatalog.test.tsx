@@ -10,7 +10,13 @@ import type {
   ConversationSummary,
 } from '../contracts';
 import { createConversationState } from '../conversationState';
-import { useConversationAgents, useConversationSessions } from '../useConversationCatalog';
+import {
+  retainLocalCatalogSubscription,
+  useConversationAgents,
+  useConversationSessionChildren,
+  useConversationSessionPath,
+  useConversationSessions,
+} from '../useConversationCatalog';
 
 let mockSource: ConversationSource;
 jest.mock('../ConversationSourceBoundary', () => ({
@@ -248,6 +254,223 @@ describe('catalog consumer ownership', () => {
       query.clear();
       jest.useRealTimers();
     }
+  });
+
+  it('retains local catalog updates across source switches when observed by a provider-owned subscription', async () => {
+    jest.useFakeTimers();
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const listSessions = jest.fn(async () => ({
+      items: [{ ref: { source: mockSource.ref, sessionId: 's1' }, title: 'Before import' }],
+    }));
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    const releaseProvider = retainLocalCatalogSubscription(query, mockSource);
+    const renderLocal = (mounted: boolean) => (
+      <QueryClientProvider client={query}>{mounted ? <Sessions /> : null}</QueryClientProvider>
+    );
+
+    try {
+      await act(async () => {
+        tree = create(renderLocal(true));
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(sessions.items[0]?.title).toBe('Before import');
+      expect(listSessions).toHaveBeenCalledTimes(1);
+
+      // Unmount all local UI consumers (e.g. switch sidebar to Desktop) and import sessions.
+      await act(async () => tree.update(renderLocal(false)));
+      expect(listeners.size).toBe(1);
+      listSessions.mockResolvedValue({
+        items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: 'Imported' }],
+      });
+      await act(async () => {
+        for (const listener of listeners) listener('sessions');
+        await jest.advanceTimersByTimeAsync(350);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(1);
+
+      // Switch back to Phone: invalidated cache refetches once with the imported session.
+      await act(async () => tree.update(renderLocal(true)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(2);
+      expect(sessions.items[0]?.title).toBe('Imported');
+    } finally {
+      releaseProvider();
+      await act(async () => tree?.unmount());
+      query.clear();
+      jest.useRealTimers();
+    }
+  });
+
+  it('flushes queued invalidations and restores 30s staleness after an unobserved gap without a provider', async () => {
+    jest.useFakeTimers();
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const listSessions = jest.fn(async () => ({
+      items: [{ ref: { source: mockSource.ref, sessionId: 's1' }, title: 'V1' }],
+    }));
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    const renderLocal = (mounted: boolean) => (
+      <QueryClientProvider client={query}>{mounted ? <Sessions /> : null}</QueryClientProvider>
+    );
+
+    try {
+      await act(async () => {
+        tree = create(renderLocal(true));
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(1);
+
+      // Emit change and unmount before the 300ms debounce fires: pending invalidation must flush.
+      listSessions.mockResolvedValue({
+        items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: 'V2' }],
+      });
+      await act(async () => {
+        for (const listener of listeners) listener('sessions');
+        await jest.advanceTimersByTimeAsync(100);
+        tree.update(renderLocal(false));
+      });
+      expect(listeners.size).toBe(0);
+
+      await act(async () => tree.update(renderLocal(true)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(2);
+      expect(sessions.items[0]?.title).toBe('V2');
+
+      // Unmount with no pending change and wait >30s unobserved: remount must recover via 30s staleTime.
+      listSessions.mockResolvedValue({
+        items: [{ ref: { source: mockSource.ref, sessionId: 's3' }, title: 'V3' }],
+      });
+      await act(async () => tree.update(renderLocal(false)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(31_000);
+      });
+      await act(async () => tree.update(renderLocal(true)));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(listSessions).toHaveBeenCalledTimes(3);
+      expect(sessions.items[0]?.title).toBe('V3');
+    } finally {
+      await act(async () => tree?.unmount());
+      query.clear();
+      jest.useRealTimers();
+    }
+  });
+
+  it('preserves in-flight local pagination and applies concurrent changes once pagination settles', async () => {
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    const page2 = Promise.withResolvers<CatalogPage<ConversationSummary>>();
+    let page2Signal!: AbortSignal;
+    let version = 1;
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const listSessions = jest.fn(
+      async (_filter: { agent?: AgentRef }, cursor: unknown, signal: AbortSignal) => {
+        if (!cursor) {
+          return {
+            items: [
+              { ref: { source: mockSource.ref, sessionId: 's1' }, title: `Page1-v${version}` },
+            ],
+            next: 'cursor-2' as never,
+          };
+        }
+        if (version === 1) {
+          page2Signal = signal;
+          return page2.promise;
+        }
+        return {
+          items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: `Page2-v${version}` }],
+        };
+      },
+    );
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+
+    await act(async () => {
+      tree = create(
+        <QueryClientProvider client={query}>
+          <Sessions />
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 20 && sessions.items.length !== 1; i++) await act(tick);
+    expect(sessions.items.map((item) => item.title)).toEqual(['Page1-v1']);
+
+    const pagination = sessions.fetchNextPage();
+    for (let i = 0; i < 20 && !page2Signal; i++) await act(tick);
+    expect(page2Signal.aborted).toBe(false);
+
+    // A mutation arrives while page 2 is still in flight: page 2 must NOT be cancelled.
+    version = 2;
+    await act(async () => {
+      for (const listener of listeners) listener('sessions');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(page2Signal.aborted).toBe(false);
+
+    // Page 2 finishes, then the follow-up invalidation refreshes both pages to v2.
+    await act(async () => {
+      page2.resolve({
+        items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: 'Page2-v1' }],
+      });
+      await pagination;
+      await tick();
+    });
+    for (let i = 0; i < 40 && sessions.items[0]?.title !== 'Page1-v2'; i++) await act(tick);
+    expect(sessions.items.map((item) => item.title)).toEqual(['Page1-v2', 'Page2-v2']);
+  });
+
+  it('keeps finite gcTime bounds on local catalog queries, with 5-minute GC for path and child queries', async () => {
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    mockSource.catalog.listSessions = jest.fn(async () => ({ items: [] }));
+    mockSource.catalog.listSessionChildren = jest.fn(async () => ({ items: [] }));
+    mockSource.catalog.readSessionPath = jest.fn(async () => []);
+    mockSource.catalog.subscribe = () => () => {};
+
+    function LocalQueries() {
+      useConversationSessions();
+      useConversationSessionChildren({ source: mockSource.ref, sessionId: 'root' });
+      useConversationSessionPath('root');
+      return null;
+    }
+
+    await act(async () => {
+      tree = create(
+        <QueryClientProvider client={query}>
+          <LocalQueries />
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 20 && query.getQueryCache().getAll().length < 3; i++) await act(tick);
+
+    const byKind = new Map(
+      query
+        .getQueryCache()
+        .getAll()
+        .map((entry) => [String(entry.queryKey[3]), entry.gcTime]),
+    );
+    expect(byKind.get('sessions')).toBe(30 * 60_000);
+    expect(byKind.get('session-children')).toBe(5 * 60_000);
+    expect(byKind.get('session-path')).toBe(5 * 60_000);
   });
 
   it.each([

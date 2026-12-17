@@ -12,15 +12,24 @@ import type {
 import { useConversationSource, useConversationSourceState } from './ConversationSourceBoundary';
 
 const CATALOG_INVALIDATION_DELAY_MS = 300;
+const LOCAL_CATALOG_GC_TIME_MS = 30 * 60_000;
+const SHARED_CATALOG_GC_TIME_MS = 5 * 60_000;
+const SHARED_CATALOG_STALE_TIME_MS = 30_000;
 
 function catalogEventKind(keyKind: unknown): string | undefined {
   if (typeof keyKind !== 'string') return undefined;
   return keyKind === 'session-children' || keyKind === 'session-path' ? 'sessions' : keyKind;
 }
 
+type PendingInvalidation = {
+  timer: ReturnType<typeof setTimeout>;
+  flush: (refetchType?: 'active' | 'none') => void;
+};
+
 type LocalCatalogSubscription = {
   refs: number;
-  timers: Map<string, ReturnType<typeof setTimeout>>;
+  disposed: boolean;
+  timers: Map<string, PendingInvalidation>;
   unsubscribe?: () => void;
 };
 
@@ -30,43 +39,97 @@ const localCatalogSubscriptions = new WeakMap<
 >();
 
 /**
- * Shares one catalog-change subscription per local source so collapsed/unmounted queries stay
- * fresh indefinitely (`staleTime: Infinity`) until a real mutation marks them stale for next open.
+ * Tracks cached local query snapshots that survived an unobserved window (`refs === 0`) so
+ * standalone consumers without `ConversationProvider` fall back to the 30s staleness window.
  */
-function retainLocalCatalogSubscription(queryClient: QueryClient, source: ConversationSource) {
+const unobservedCatalogSnapshots = new WeakMap<object, number>();
+
+function matchesLocalCatalogQuery(
+  query: { queryKey: readonly unknown[] },
+  scopeKey: string,
+  changed?: 'agents' | 'sessions',
+  changedAgent?: AgentRef,
+) {
+  const key = query.queryKey;
+  if (key[0] !== 'conversation-catalog' || key[2] !== scopeKey) return false;
+  const ref = key[1] as ConversationSource['ref'] | undefined;
+  if (ref?.kind !== 'local') return false;
+  if (changed && catalogEventKind(key[3]) !== changed) return false;
+  if (changed === 'sessions' && changedAgent && key[3] === 'sessions' && key[4]) {
+    return key[4] === changedAgent;
+  }
+  return true;
+}
+
+/**
+ * Shares one catalog-change subscription per local source so collapsed/unmounted queries stay
+ * fresh indefinitely (`staleTime: Infinity`) while observed, without cancelling in-flight
+ * pagination or losing pending invalidations when the last subscriber releases.
+ */
+export function retainLocalCatalogSubscription(
+  queryClient: QueryClient,
+  source: ConversationSource,
+) {
+  if (source.ref.kind !== 'local' || !source.catalog.subscribe) return () => {};
   let bySource = localCatalogSubscriptions.get(queryClient);
   if (!bySource) {
     bySource = new WeakMap();
     localCatalogSubscriptions.set(queryClient, bySource);
   }
+  const scopeKey = source.catalog.cacheScope ?? source.scope;
   let entry = bySource.get(source);
   if (!entry) {
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    const scopeKey = source.catalog.cacheScope ?? source.scope;
-    const unsubscribe = source.catalog.subscribe?.((changed, changedAgent) => {
+    const timers = new Map<string, PendingInvalidation>();
+    const created: LocalCatalogSubscription = { refs: 0, disposed: false, timers };
+    const invalidateMatched = (
+      changed: 'agents' | 'sessions',
+      changedAgent: AgentRef | undefined,
+      refetchType?: 'active' | 'none',
+    ) => {
+      const predicate = (query: { queryKey: readonly unknown[] }) =>
+        matchesLocalCatalogQuery(query, scopeKey, changed, changedAgent);
+      if (refetchType === 'none') {
+        void queryClient.invalidateQueries({ predicate, refetchType: 'none' });
+        return;
+      }
+      const inFlightKeys = queryClient
+        .getQueryCache()
+        .findAll({ predicate })
+        .filter((query) => query.isActive() && query.state.fetchStatus !== 'idle')
+        .map((query) => query.queryKey);
+      const pending = queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+      if (inFlightKeys.length > 0) {
+        void pending.finally(() => {
+          if (created.disposed) return;
+          for (const queryKey of inFlightKeys) {
+            void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+          }
+        });
+      }
+    };
+    created.unsubscribe = source.catalog.subscribe((changed, changedAgent) => {
+      const broadKey = `${changed}:`;
+      if (changedAgent && timers.has(broadKey)) return;
+      if (!changedAgent) {
+        for (const [key, pending] of timers) {
+          if (key.startsWith(broadKey) && key !== broadKey) {
+            clearTimeout(pending.timer);
+            timers.delete(key);
+          }
+        }
+      }
       const timerKey = `${changed}:${changedAgent ?? ''}`;
       if (timers.has(timerKey)) return;
-      timers.set(
-        timerKey,
-        setTimeout(() => {
-          timers.delete(timerKey);
-          void queryClient.invalidateQueries({
-            predicate: (query) => {
-              const key = query.queryKey;
-              if (key[0] !== 'conversation-catalog' || key[2] !== scopeKey) return false;
-              const ref = key[1] as ConversationSource['ref'] | undefined;
-              if (ref?.kind !== 'local') return false;
-              if (catalogEventKind(key[3]) !== changed) return false;
-              if (changed === 'sessions' && changedAgent && key[3] === 'sessions' && key[4]) {
-                return key[4] === changedAgent;
-              }
-              return true;
-            },
-          });
-        }, CATALOG_INVALIDATION_DELAY_MS),
-      );
+      const flush = (refetchType?: 'active' | 'none') => {
+        invalidateMatched(changed, changedAgent, refetchType);
+      };
+      const timer = setTimeout(() => {
+        timers.delete(timerKey);
+        flush();
+      }, CATALOG_INVALIDATION_DELAY_MS);
+      timers.set(timerKey, { timer, flush });
     });
-    entry = { refs: 0, timers, unsubscribe };
+    entry = created;
     bySource.set(source, entry);
   }
   entry.refs += 1;
@@ -77,9 +140,21 @@ function retainLocalCatalogSubscription(queryClient: QueryClient, source: Conver
     released = true;
     entry.refs -= 1;
     if (entry.refs > 0) return;
+    entry.disposed = true;
     entry.unsubscribe?.();
-    for (const timer of entry.timers.values()) clearTimeout(timer);
+    const pendingInvalidations = [...entry.timers.values()];
     entry.timers.clear();
+    for (const pending of pendingInvalidations) {
+      clearTimeout(pending.timer);
+      pending.flush('none');
+    }
+    for (const query of queryClient
+      .getQueryCache()
+      .findAll({ predicate: (item) => matchesLocalCatalogQuery(item, scopeKey) })) {
+      if (query.state.dataUpdatedAt > 0) {
+        unobservedCatalogSnapshots.set(query, query.state.dataUpdatedAt);
+      }
+    }
     if (bySource.get(source) === entry) bySource.delete(source);
   };
 }
@@ -112,6 +187,7 @@ export function useCatalog<T>(
   const refetchInterval =
     options.refetchInterval ??
     (source.ref.kind === 'desktop' && key[0] === 'sessions' ? 15_000 : false);
+  const retainLongLocalCache = isEventDrivenLocal && (key[0] === 'agents' || key[0] === 'sessions');
   const query = useInfiniteQuery({
     queryKey,
     initialPageParam: undefined as CatalogCursor | undefined,
@@ -119,8 +195,21 @@ export function useCatalog<T>(
     getNextPageParam: (page) => page.next,
     enabled: active,
     retry: false,
-    gcTime: isEventDrivenLocal ? Infinity : shared ? 5 * 60_000 : 0,
-    staleTime: refetchInterval ? 0 : isEventDrivenLocal ? Infinity : shared ? 30_000 : 0,
+    gcTime: retainLongLocalCache
+      ? LOCAL_CATALOG_GC_TIME_MS
+      : shared
+        ? SHARED_CATALOG_GC_TIME_MS
+        : 0,
+    staleTime: refetchInterval
+      ? 0
+      : isEventDrivenLocal
+        ? (cachedQuery) =>
+            unobservedCatalogSnapshots.get(cachedQuery) === cachedQuery.state.dataUpdatedAt
+              ? SHARED_CATALOG_STALE_TIME_MS
+              : Infinity
+        : shared
+          ? SHARED_CATALOG_STALE_TIME_MS
+          : 0,
     refetchInterval,
     refetchOnMount: isEventDrivenLocal ? true : 'always',
   });
