@@ -1017,7 +1017,6 @@
   "cloud.alipay.reopenAlipay": "Alipay’i tekrar aç",
   "cloud.alipay.resumeNotice": "Bu plan için bekleyen Alipay siparişinize devam edin.",
   "cloud.alipay.resumeOrder": "Bekleyen siparişe devam et",
-  "cloud.alipay.resumeWebNotice": "Bu plan için bekleyen siparişinize web hesap merkezinde devam edin.",
   "cloud.alipay.waitingForPayment": "Ödemeyi Alipay’de tamamlayın",
   "cloud.alipay.waitingForPaymentHint": "Alipay’de ödeme yapıp buraya döndüğünüzde abonelik durumunuz otomatik olarak güncellenecektir.",
   "cloud.amd.accessDenied": "Hesabınızın bu AMD modeline erişimi yok. CherryAI’da AMD hesabınızın durumunu kontrol edin veya başka bir model seçin.",

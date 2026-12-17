@@ -2650,6 +2650,8 @@ const cnIntroOffer = {
   offer_version: '2026-12-cn-v1',
 };
 
+const pendingOrderUuid = '11111111-2222-4333-8444-555555555555';
+
 test('shows intro offer badge, first-month CTA, and renewal footnote for Android CN alipay_app', async () => {
   const cloud = setupAlipayHost({ web: true });
   mockSnapshot = {
@@ -2720,26 +2722,8 @@ test('shows intro offer badge, first-month CTA, and renewal footnote for Android
   expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/checkout');
 });
 
-const pendingOrderUuid1 = '11111111-2222-4333-8444-555555555555';
-const pendingOrderUuid2 = '22222222-2222-4333-8444-555555555555';
-const pendingOrderUuid3 = '33333333-2222-4333-8444-555555555555';
-const pendingOrderUuid4 = '44444444-2222-4333-8444-555555555555';
-
-test('resumes pending_purchase_id directly on Android CN alipay_app without quote call, consent gate, or duplicate web CTA', async () => {
+test('shows resumeOrder CTA for pending_purchase_id on Android CN alipay_app via existing quote flow', async () => {
   const cloud = setupAlipayHost({ web: true });
-  const createWebCheckout = jest.fn(async () => ({
-    url: 'https://cloud.example/checkout',
-    provider: 'alipay_web',
-  }));
-  Object.assign(mockStore.cloud, { createWebCheckout });
-  const pendingOrder = CloudAlipayPurchaseSchema.parse({
-    ...alipayPurchase,
-    purchase_id: pendingOrderUuid1,
-    plan_id: 'plus',
-    first_cycle_amount_fen: 990,
-    recurring_amount_fen: 1990,
-  });
-  cloud.getAlipayPurchase.mockResolvedValueOnce(pendingOrder);
   mockSnapshot = {
     ...mockSnapshot,
     plans: {
@@ -2749,7 +2733,7 @@ test('resumes pending_purchase_id directly on Android CN alipay_app without quot
           ...plusPlan,
           purchase_available: false,
           intro_offer: cnIntroOffer,
-          pending_purchase_id: pendingOrderUuid1,
+          pending_purchase_id: pendingOrderUuid,
         },
       ],
       entitlements: [],
@@ -2766,13 +2750,10 @@ test('resumes pending_purchase_id directly on Android CN alipay_app without quot
   expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
 
   await act(async () => primary.props.onPress());
-  expect(cloud.getAlipayPurchase).toHaveBeenCalledWith(pendingOrderUuid1);
-  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
-  expect(allTextStrings(root)).toContain(en['cloud.alipay.resumeNotice']);
-  expect(root.findByProps({ testID: 'alipay-checkout-confirm' }).props.disabled).toBe(false);
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
 });
 
-test('allows pending_purchase_id resume on Android CN alipay_web with web-specific footnote even when purchase_available is false', async () => {
+test('allows pending_purchase_id resume on Android CN alipay_web even when purchase_available is false', async () => {
   setupAlipayHost({ web: true });
   const createWebCheckout = jest.fn(async () => ({
     url: 'https://cloud.example/resume-web',
@@ -2787,7 +2768,7 @@ test('allows pending_purchase_id resume on Android CN alipay_web with web-specif
         {
           ...plusPlan,
           purchase_available: false,
-          pending_purchase_id: pendingOrderUuid2,
+          pending_purchase_id: pendingOrderUuid,
         },
       ],
       entitlements: [],
@@ -2812,7 +2793,7 @@ test('allows pending_purchase_id resume on Android CN alipay_web with web-specif
   expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
   expect(primary.props.disabled).toBe(false);
   expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
-  expect(allTextStrings(root)).toContain(en['cloud.alipay.resumeWebNotice']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeNotice']);
   expect(allTextStrings(root)).not.toContain(en['cloud.billing.planUnavailable']);
 
   await act(async () => primary.props.onPress());
@@ -2820,128 +2801,15 @@ test('allows pending_purchase_id resume on Android CN alipay_web with web-specif
   expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/resume-web');
 });
 
-test('keeps native Alipay pending_purchase_id resumable when new_purchase_available is false', async () => {
-  const cloud = setupAlipayHost({ web: true });
-  const pendingOrder = CloudAlipayPurchaseSchema.parse({
-    ...alipayPurchase,
-    purchase_id: pendingOrderUuid3,
-    plan_id: 'plus',
-    first_cycle_amount_fen: 990,
-    recurring_amount_fen: 1990,
-  });
-  cloud.getAlipayPurchase.mockResolvedValueOnce(pendingOrder);
-  mockSnapshot = {
-    ...mockSnapshot,
-    plans: {
-      measured_at: '2026-01-01T00:00:00Z',
-      available_plans: [
-        {
-          ...plusPlan,
-          purchase_available: false,
-          pending_purchase_id: pendingOrderUuid3,
-        },
-      ],
-      entitlements: [],
-    },
-    billing: {
-      phase: 'ready',
-      data: {
-        client_platform: 'android',
-        distribution_channel: 'production-apk',
-        region: 'cn',
-        channel_status: 'recognized',
-        new_purchase_available: false,
-        payment_methods: [
-          { method: 'alipay_app', provider: 'alipay', available_for_session: false },
-          { method: 'alipay_web', provider: 'alipay', available_for_session: false },
-        ],
-      },
-    },
-  };
-
-  const root = await renderHost();
-  expect(getSubscriptionSheetState().open).toBe(true);
-  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
-  expect(primary.props.disabled).toBe(false);
-  expect(allTextStrings(root)).not.toContain(en['cloud.billing.purchasesDisabled']);
-  expect(root.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(0);
-
-  await act(async () => primary.props.onPress());
-  expect(cloud.getAlipayPurchase).toHaveBeenCalledWith(pendingOrderUuid3);
-  expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
-
-  const confirm = root.findByProps({ testID: 'alipay-checkout-confirm' });
-  expect(confirm.props.disabled).toBe(false);
-  await act(async () => confirm.props.onPress());
-  expect(openAlipayAppUrl).toHaveBeenCalledWith(pendingOrder.alipay_launch_link);
-});
-
-test('refreshes account state when pending order check settles as paid and falls back to consented quote when closed', async () => {
-  const cloud = setupAlipayHost();
-  cloud.getAlipayPurchase.mockResolvedValueOnce({
-    ...alipayPurchase,
-    purchase_id: pendingOrderUuid4,
-    plan_id: 'plus',
-    status: 'paid',
-  });
-  mockSnapshot = {
-    ...mockSnapshot,
-    plans: {
-      measured_at: '2026-01-01T00:00:00Z',
-      available_plans: [
-        { ...plusPlan, purchase_available: true, pending_purchase_id: pendingOrderUuid4 },
-      ],
-      entitlements: [],
-    },
-  };
-
-  const root = await renderHost();
-  await act(async () =>
-    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
-  );
-  expect(mockStore.cloud.refreshProvider).toHaveBeenCalledTimes(1);
-  expect(mockShowToast).toHaveBeenCalledWith({
-    label: en['cloud.billing.purchaseSuccess'],
-    variant: 'success',
-  });
-
-  // Closed pending order falls back to quote panel with explicit agreement checkbox required.
-  cloud.getAlipayPurchase.mockResolvedValueOnce({
-    ...alipayPurchase,
-    purchase_id: pendingOrderUuid4,
-    plan_id: 'plus',
-    status: 'closed',
-  });
-  await act(async () =>
-    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
-  );
-  expect(mockStore.cloud.refresh).toHaveBeenCalledWith('manual');
-  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
-  expect(root.findByProps({ testID: 'alipay-checkout-confirm' }).props.disabled).toBe(true);
-});
-
-test('hides intro_offer badge and first-month CTA while billing is loading or account has an issue', async () => {
+test('falls back to unavailable state on Android CN alipay_web when purchase_available is false without pending order', async () => {
   setupAlipayHost();
   mockSnapshot = {
     ...mockSnapshot,
-    billing: { phase: 'loading' },
     plans: {
       measured_at: '2026-01-01T00:00:00Z',
-      available_plans: [{ ...plusPlan, purchase_available: true, intro_offer: cnIntroOffer }],
+      available_plans: [{ ...plusPlan, purchase_available: false, intro_offer: cnIntroOffer }],
       entitlements: [],
     },
-  };
-
-  const root = await renderHost();
-  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
-  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
-    'Subscribe to Cherry Plus',
-  );
-
-  mockSnapshot = {
-    ...mockSnapshot,
-    accountIssue: 'account_disabled',
     billing: {
       phase: 'ready',
       data: {
@@ -2951,23 +2819,23 @@ test('hides intro_offer badge and first-month CTA while billing is loading or ac
         channel_status: 'recognized',
         new_purchase_available: true,
         payment_methods: [
-          { method: 'alipay_app', provider: 'alipay', available_for_session: true },
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
         ],
       },
     },
   };
-  await updateHost();
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
+  expect(primary.props.disabled).toBe(true);
+  expect(allTextStrings(root)).toContain(en['cloud.billing.planUnavailable']);
   expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
-  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(true);
 });
 
 test.each([
-  { name: 'App Store', provider: 'app_store' as const, channel: 'production-ios' as const },
-  {
-    name: 'Google Play',
-    provider: 'google_play' as const,
-    channel: 'production-google-play' as const,
-  },
+  { name: 'App Store', provider: 'app_store' as const },
+  { name: 'Google Play', provider: 'google_play' as const },
 ])('ignores intro_offer and pending_purchase_id on $name store channels', async ({ provider }) => {
   setupHost(provider);
   mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
@@ -2980,7 +2848,7 @@ test.each([
           ...plusPlan,
           purchase_available: true,
           intro_offer: cnIntroOffer,
-          pending_purchase_id: pendingOrderUuid1,
+          pending_purchase_id: pendingOrderUuid,
         },
       ],
       entitlements: [],
@@ -2990,45 +2858,6 @@ test.each([
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(primary.props.children).toBe('Subscribe · 8,49 €');
-  expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
-  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
-  expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeOrder']);
-});
-
-test('ignores intro_offer and pending_purchase_id on global stripe_web channel', async () => {
-  setupAlipayHost();
-  mockSnapshot = {
-    ...mockSnapshot,
-    plans: {
-      measured_at: '2026-01-01T00:00:00Z',
-      available_plans: [
-        {
-          ...plusPlan,
-          purchase_available: true,
-          intro_offer: cnIntroOffer,
-          pending_purchase_id: pendingOrderUuid1,
-        },
-      ],
-      entitlements: [],
-    },
-    billing: {
-      phase: 'ready',
-      data: {
-        client_platform: 'android',
-        distribution_channel: 'production-apk',
-        region: 'global',
-        channel_status: 'recognized',
-        new_purchase_available: true,
-        payment_methods: [
-          { method: 'stripe_web', provider: 'stripe', available_for_session: true },
-        ],
-      },
-    },
-  };
-
-  const root = await renderHost();
-  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
   expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
   expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeOrder']);

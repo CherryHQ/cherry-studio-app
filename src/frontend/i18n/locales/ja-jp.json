@@ -1007,7 +1007,6 @@
   "cloud.alipay.reopenAlipay": "Alipay をもう一度開く",
   "cloud.alipay.resumeNotice": "このプランの未払い Alipay 注文の支払いを続行します。",
   "cloud.alipay.resumeOrder": "未完了の注文を続行",
-  "cloud.alipay.resumeWebNotice": "Webアカウントセンターでこのプランの未完了の注文を続行します。",
   "cloud.alipay.waitingForPayment": "Alipay でお支払いを完了してください",
   "cloud.alipay.waitingForPaymentHint": "Alipay でお支払い後にこの画面へ戻ると、サブスクリプションの状態が自動的に更新されます。",
   "cloud.amd.accessDenied": "お使いのアカウントでは、この AMD モデルを利用できません。CherryAI で AMD アカウントの状態を確認するか、別のモデルを選択してください。",

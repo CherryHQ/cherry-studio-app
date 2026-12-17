@@ -30,7 +30,6 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   type CloudDefaultModelSwitch,
   type CloudModule,
-  type CloudState,
   getActiveCloudEntitlements,
 } from '@/shared/contracts/cloud';
 
@@ -49,7 +48,6 @@ import {
 } from './alipayReturnTracker';
 import {
   canShowCloudUpgradeEntries,
-  type CloudBillingResolution,
   type CloudBillingUnavailableReason,
   getPublicAppStorePlanProducts,
   getStoreProductMappings,
@@ -201,42 +199,6 @@ export function CloudSubscriptionSheetHost() {
   );
 }
 
-function canResumeNativeAlipayOrders({
-  platform,
-  cloudState,
-  resolution,
-  supportsAlipay,
-  alipayOrigin,
-  accountId,
-  cloud,
-}: {
-  platform: string;
-  cloudState: CloudState;
-  resolution: CloudBillingResolution;
-  supportsAlipay: boolean;
-  alipayOrigin?: string;
-  accountId?: string;
-  cloud: Pick<CloudModule, 'getAlipayPurchase'>;
-}): boolean {
-  const billingState = cloudState.billing;
-  const hasReportedAlipayApp =
-    billingState?.phase === 'ready' &&
-    billingState.data.payment_methods.some((item) => item.method === 'alipay_app');
-  return Boolean(
-    platform === 'android' &&
-    supportsAlipay &&
-    alipayOrigin &&
-    accountId &&
-    !resolution.storeChannel &&
-    resolution.region === 'cn' &&
-    resolution.unavailableReason !== 'invalid_channel' &&
-    resolution.unavailableReason !== 'legacy_session' &&
-    hasReportedAlipayApp &&
-    !cloudState.accountIssue &&
-    cloud.getAlipayPurchase,
-  );
-}
-
 function CloudSubscriptionLoginReturnObserver({
   loginReturnRequestRef,
   reSignInRef,
@@ -245,7 +207,7 @@ function CloudSubscriptionLoginReturnObserver({
   reSignInRef: RefObject<ReSignIn | null>;
 }) {
   const sheet = useSubscriptionSheetState();
-  const { cloud, state: cloudState } = useCloud();
+  const { state: cloudState } = useCloud();
   const { state: account } = useAccount();
   const router = useRouter();
   const pathname = usePathname();
@@ -268,34 +230,8 @@ function CloudSubscriptionLoginReturnObserver({
   const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
   const sawAccountRoute = useRef(false);
   const isSubscribed = getActiveCloudEntitlements(cloudState).length > 0;
-  const resolution = resolveCloudBillingResolution({
-    platform: Platform.OS,
-    distributionChannel: cloudState.distributionChannel ?? null,
-    billingState: cloudState.billing,
-  });
-  const supportsAlipay =
-    resolution.distributionChannel === 'production-apk' ||
-    resolution.distributionChannel === 'production-domestic-stores';
-  const alipayOrigin =
-    supportsAlipay && isSignedIn && !isEnterprise ? cloudState.apiOrigin : undefined;
-  const hasResumablePendingOrder =
-    canResumeNativeAlipayOrders({
-      platform: Platform.OS,
-      cloudState,
-      resolution,
-      supportsAlipay,
-      alipayOrigin,
-      accountId: cloudState.account?.account.id,
-      cloud,
-    }) &&
-    Boolean(
-      cloudState.plans?.available_plans.some(
-        (plan) => !plan.is_free && Boolean(plan.pending_purchase_id),
-      ),
-    );
   const hideUpgradeSheet =
     !isSubscribed &&
-    !hasResumablePendingOrder &&
     !canShowCloudUpgradeEntries({
       platform: Platform.OS,
       distributionChannel: cloudState.distributionChannel ?? null,
@@ -590,17 +526,6 @@ function CloudSubscriptionSheetContent({
     cloud.getAlipayQuote &&
     cloud.createAlipayPurchase,
   );
-  const canResumeAlipay = canResumeNativeAlipayOrders({
-    platform: Platform.OS,
-    cloudState,
-    resolution,
-    supportsAlipay,
-    alipayOrigin,
-    accountId,
-    cloud,
-  });
-  const hasResumablePendingOrder =
-    canResumeAlipay && summary.availablePaidPlans.some((plan) => Boolean(plan.pending_purchase_id));
 
   const canCheckAlipayReturn = Boolean(
     alipayOrigin &&
@@ -631,9 +556,6 @@ function CloudSubscriptionSheetContent({
       case 'paid':
         haptics.success();
         toast.show({ label: t('cloud.billing.purchaseSuccess'), variant: 'success' });
-        if (getActiveCloudEntitlements(cloud.getState()).length === 0) {
-          void refreshCloudBillingAccount(cloud).catch(() => {});
-        }
         break;
       case 'already_active':
         if (getActiveCloudEntitlements(cloud.getState()).length > 0) {
@@ -667,7 +589,6 @@ function CloudSubscriptionSheetContent({
     planId: selectedPlan?.id,
     sheetOpen: sheet.open,
     canStart: canStartAlipay,
-    canResume: canResumeAlipay,
     markReturnPending: (purchase, selection) => {
       if (!alipayOrigin || !accountId) return undefined;
       return alipayReturnTracker.markLaunched({
@@ -700,11 +621,7 @@ function CloudSubscriptionSheetContent({
     (resolution.unavailableReason === 'legacy_session' &&
       cloudState.accountIssue !== 'account_disabled');
   const hideUpgradeSheet =
-    !summary.isSubscribed &&
-    !canShowUpgrade &&
-    !activeTrackedReturn &&
-    !requiresSignIn &&
-    !hasResumablePendingOrder;
+    !summary.isSubscribed && !canShowUpgrade && !activeTrackedReturn && !requiresSignIn;
 
   useEffect(() => {
     if (!sheet.open) return;
@@ -930,14 +847,10 @@ function CloudSubscriptionSheetContent({
     }
   }
 
-  function beginAlipay(plan?: CloudPlanSummary, pendingPurchaseId?: string) {
+  function beginAlipay(plan?: CloudPlanSummary) {
     if (!plan || kind) return;
     alipayReturnTracker.clearIdlePanel();
-    alipay.begin({
-      planId: plan.id,
-      planTitle: plan.display_name,
-      ...(pendingPurchaseId ? { pendingPurchaseId } : {}),
-    });
+    alipay.begin({ planId: plan.id, planTitle: plan.display_name });
   }
 
   function dismissAlipayPanel() {
@@ -1044,7 +957,7 @@ function CloudSubscriptionSheetContent({
         ) : alipayView.type === 'resume' ? (
           <AlipayResumeFooter
             busy={alipay.busy}
-            canConfirm={(canStartAlipay || canResumeAlipay) && !summary.isSubscribed}
+            canConfirm={canStartAlipay && !summary.isSubscribed}
             onConfirm={() => alipay.submit(true)}
           />
         ) : alipayView.type === 'awaiting_return' && activeTrackedReturn ? (
@@ -1108,20 +1021,11 @@ function CloudSubscriptionSheetContent({
       !storeChannel &&
       resolution.region === 'cn' &&
       (primaryMethod === 'alipay_app' || primaryMethod === 'alipay_web');
-    const canResumeNativeOrder = Boolean(
-      canResumeAlipay && primaryMethod !== 'alipay_web' && plan?.pending_purchase_id,
+    const hasPendingPurchase = Boolean(
+      isAndroidCnAlipayCheckout && !cloudState.accountIssue && plan?.pending_purchase_id,
     );
-    const canResumeWebOrder = Boolean(
-      isAndroidCnAlipayCheckout &&
-      primaryMethod === 'alipay_web' &&
-      !cloudState.accountIssue &&
-      plan?.pending_purchase_id,
-    );
-    const pendingPurchaseId =
-      canResumeNativeOrder || canResumeWebOrder ? plan?.pending_purchase_id : undefined;
-    const hasPendingPurchase = Boolean(pendingPurchaseId);
     const planUnavailable =
-      primarySurface === 'web' && plan?.purchase_available === false && !canResumeWebOrder;
+      primarySurface === 'web' && plan?.purchase_available === false && !hasPendingPurchase;
     const introOffer =
       isAndroidCnAlipayCheckout &&
       !cloudState.accountIssue &&
@@ -1140,17 +1044,16 @@ function CloudSubscriptionSheetContent({
     const loadingStoreProduct = isStorePurchase && Boolean(storeProductsKey) && !storeProducts;
     const isBillingLoading = unavailableReason === 'loading' || loadingStoreProduct;
     const isPrimaryDisabled =
+      !resolution.canPurchase ||
       Boolean(cloudState.accountIssue) ||
+      planUnavailable ||
       !plan ||
-      (!canResumeNativeOrder &&
-        (!resolution.canPurchase ||
-          planUnavailable ||
-          (primaryMethod === 'alipay_app' && !canStartAlipay) ||
-          (isStorePurchase && !storeProduct)));
+      (primaryMethod === 'alipay_app' && !canStartAlipay) ||
+      (isStorePurchase && !storeProduct);
     let unavailableNotice: string | undefined;
     if (cloudState.accountIssue === 'account_disabled') {
       unavailableNotice = t('cloud.accountDisabled');
-    } else if (unavailableReason && !canResumeNativeOrder) {
+    } else if (unavailableReason) {
       const errorKey =
         billingState?.phase === 'error' ? billingErrorKey(billingState.code) : undefined;
       unavailableNotice = t(errorKey ?? UNAVAILABLE_NOTICE_KEYS[unavailableReason]);
@@ -1169,7 +1072,7 @@ function CloudSubscriptionSheetContent({
     const secondaryWebPlanId =
       supportsAlipay &&
       !isBillingLoading &&
-      !canResumeNativeOrder &&
+      !hasPendingPurchase &&
       primarySurface === 'native' &&
       hasSecondaryWebCheckoutMethod &&
       !cloudState.accountIssue &&
@@ -1189,7 +1092,9 @@ function CloudSubscriptionSheetContent({
     const legalFootnote = storeChannel
       ? t('cloud.billing.managePlatformNote')
       : canResumePendingOrder
-        ? t(canResumeWebOrder ? 'cloud.alipay.resumeWebNotice' : 'cloud.alipay.resumeNotice')
+        ? primaryMethod === 'alipay_app'
+          ? t('cloud.alipay.resumeNotice')
+          : undefined
         : !isBillingLoading && formattedIntroOffer
           ? formattedIntroOffer.renewalFootnote
           : undefined;
@@ -1222,20 +1127,18 @@ function CloudSubscriptionSheetContent({
         ? retryStoreProducts
         : isPrimaryDisabled
           ? undefined
-          : canResumeNativeOrder
-            ? (selectedPlan) => beginAlipay(selectedPlan, pendingPurchaseId)
-            : primaryMethod === 'alipay_app'
-              ? (selectedPlan) => beginAlipay(selectedPlan)
-              : (selectedPlan) => {
-                  void runBillingAction('submitting', () =>
-                    createCheckoutAdapter().startPurchase({
-                      planId: selectedPlan?.id,
-                      resolution,
-                      billingState,
-                      storeProduct,
-                    }),
-                  );
-                },
+          : primaryMethod === 'alipay_app'
+            ? beginAlipay
+            : (selectedPlan) => {
+                void runBillingAction('submitting', () =>
+                  createCheckoutAdapter().startPurchase({
+                    planId: selectedPlan?.id,
+                    resolution,
+                    billingState,
+                    storeProduct,
+                  }),
+                );
+              },
     };
   }
 

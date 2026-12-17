@@ -1017,7 +1017,6 @@
   "cloud.alipay.reopenAlipay": "Open Alipay again",
   "cloud.alipay.resumeNotice": "Continue your pending Alipay order for this plan.",
   "cloud.alipay.resumeOrder": "Continue pending order",
-  "cloud.alipay.resumeWebNotice": "Continue your pending order for this plan in the web account center.",
   "cloud.alipay.waitingForPayment": "Complete payment in Alipay",
   "cloud.alipay.waitingForPaymentHint": "After you pay in Alipay and return here, your subscription status will update automatically.",
   "cloud.amd.accessDenied": "Your account does not have access to this AMD model. Check your AMD status in CherryAI or choose another model.",

@@ -775,77 +775,6 @@ export function createAlipayCheckoutController({
     }
   }
 
-  async function loadPendingPurchaseAttempt(
-    planId: string,
-    purchaseId: string,
-    flowId: string,
-    signal: AbortSignal | undefined,
-  ): Promise<AlipayLoadQuoteResult> {
-    signal?.throwIfAborted();
-    if (!cloud.getAlipayPurchase) {
-      return loadQuoteAttempt(planId, flowId, signal, true);
-    }
-    let existing: CloudAlipayPurchase;
-    try {
-      existing = await cloud.getAlipayPurchase(purchaseId);
-    } catch (error) {
-      signal?.throwIfAborted();
-      const http = readAlipayHttpError(error);
-      if (http.status === 404 && http.code === 'ALIPAY_PURCHASE_NOT_FOUND') {
-        void cloud.refresh('manual').catch(() => {});
-        return loadQuoteAttempt(planId, flowId, signal, true);
-      }
-      return {
-        status: 'outcome',
-        result: await mapCaughtAlipayError(error, {
-          operation: 'alipay.resume',
-          phase: 'resume_purchase',
-        }),
-      };
-    }
-    signal?.throwIfAborted();
-
-    const settled = await settleConflictedPurchase(existing, {
-      fallbackCode: 'ALIPAY_PURCHASE_CONFLICT',
-      signal,
-      operation: 'alipay.resume',
-    });
-    if (settled.kind === 'outcome') {
-      return { status: 'outcome', result: settled.result };
-    }
-    if (settled.kind === 'retry') {
-      void cloud.refresh('manual').catch(() => {});
-      return loadQuoteAttempt(planId, flowId, signal, true);
-    }
-
-    const activePurchase = settled.purchase;
-    if (canResumePurchase(activePurchase, planId)) {
-      return { status: 'resume', purchase: activePurchase, flowId };
-    }
-    if (activePurchase.reason === 'contact_required') {
-      logAlipayFailure({
-        operation: 'alipay.resume',
-        phase: 'resume_purchase',
-        reasonCode: 'contact_required',
-        code: 'ALIPAY_CONTACT_REQUIRED',
-        outcome: activePurchase.status,
-      });
-      return { status: 'outcome', result: { status: 'failed', code: 'ALIPAY_CONTACT_REQUIRED' } };
-    }
-    logAlipayFailure({
-      operation: 'alipay.resume',
-      phase: 'resume_purchase',
-      reasonCode: activePurchase.support_required
-        ? 'support_required'
-        : activePurchase.plan_id && activePurchase.plan_id !== planId
-          ? 'plan_mismatch'
-          : classifyNonLaunchablePurchase(activePurchase),
-      code: 'ALIPAY_PURCHASE_CONFLICT',
-      outcome: activePurchase.status,
-    });
-    return { status: 'outcome', result: { status: 'failed', code: 'ALIPAY_PURCHASE_CONFLICT' } };
-  }
-
   async function submitPurchaseAttempt(
     {
       planId,
@@ -1030,13 +959,6 @@ export function createAlipayCheckoutController({
       { flowId = newFlowId(), signal }: { flowId?: string; signal?: AbortSignal } = {},
     ): Promise<AlipayLoadQuoteResult> {
       return loadQuoteAttempt(planId, flowId, signal, true);
-    },
-    loadPendingPurchase(
-      planId: string,
-      purchaseId: string,
-      { flowId = newFlowId(), signal }: { flowId?: string; signal?: AbortSignal } = {},
-    ): Promise<AlipayLoadQuoteResult> {
-      return loadPendingPurchaseAttempt(planId, purchaseId, flowId, signal);
     },
     submitPurchase(params: {
       planId: string;

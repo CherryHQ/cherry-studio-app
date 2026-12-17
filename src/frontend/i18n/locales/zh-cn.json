@@ -1007,7 +1007,6 @@
   "cloud.alipay.reopenAlipay": "重新打开支付宝",
   "cloud.alipay.resumeNotice": "将继续支付该套餐的待付款订单。",
   "cloud.alipay.resumeOrder": "继续未完成订单",
-  "cloud.alipay.resumeWebNotice": "将前往网页账号中心继续该套餐的待付款订单。",
   "cloud.alipay.waitingForPayment": "请在支付宝中完成付款",
   "cloud.alipay.waitingForPaymentHint": "完成付款后返回此处，系统会自动同步您的订阅状态。",
   "cloud.amd.accessDenied": "当前账号无权使用此 AMD 模型，请在 CherryAI 查看 AMD 状态或切换其他模型。",

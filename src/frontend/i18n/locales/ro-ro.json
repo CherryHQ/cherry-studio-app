@@ -1027,7 +1027,6 @@
   "cloud.alipay.reopenAlipay": "Deschide din nou Alipay",
   "cloud.alipay.resumeNotice": "Continuă comanda Alipay în așteptare pentru acest plan.",
   "cloud.alipay.resumeOrder": "Continuă comanda în așteptare",
-  "cloud.alipay.resumeWebNotice": "Continuă comanda în așteptare pentru acest plan în centrul de cont web.",
   "cloud.alipay.waitingForPayment": "Finalizează plata în Alipay",
   "cloud.alipay.waitingForPaymentHint": "După ce plătești în Alipay și revii aici, starea abonamentului se va actualiza automat.",
   "cloud.amd.accessDenied": "Contul tău nu are acces la acest model AMD. Verifică starea contului tău AMD în CherryAI sau alege alt model.",

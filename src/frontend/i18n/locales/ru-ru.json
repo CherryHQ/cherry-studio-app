@@ -1037,7 +1037,6 @@
   "cloud.alipay.reopenAlipay": "Снова открыть Alipay",
   "cloud.alipay.resumeNotice": "Продолжите оплату незавершённого заказа Alipay для этого тарифа.",
   "cloud.alipay.resumeOrder": "Продолжить незавершённый заказ",
-  "cloud.alipay.resumeWebNotice": "Продолжите незавершённый заказ для этого тарифа в веб-центре аккаунта.",
   "cloud.alipay.waitingForPayment": "Завершите оплату в Alipay",
   "cloud.alipay.waitingForPaymentHint": "После оплаты в Alipay и возврата сюда статус вашей подписки обновится автоматически.",
   "cloud.amd.accessDenied": "У вашего аккаунта нет доступа к этой модели AMD. Проверьте статус своего аккаунта AMD в CherryAI или выберите другую модель.",

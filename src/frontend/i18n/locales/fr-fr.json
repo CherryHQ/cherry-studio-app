@@ -1027,7 +1027,6 @@
   "cloud.alipay.reopenAlipay": "Rouvrir Alipay",
   "cloud.alipay.resumeNotice": "Poursuivre votre commande Alipay en attente pour cette offre.",
   "cloud.alipay.resumeOrder": "Reprendre la commande en attente",
-  "cloud.alipay.resumeWebNotice": "Reprenez votre commande en attente pour cette offre dans le centre de compte web.",
   "cloud.alipay.waitingForPayment": "Finalisez le paiement dans Alipay",
   "cloud.alipay.waitingForPaymentHint": "Une fois le paiement effectué dans Alipay et de retour ici, l’état de votre abonnement sera mis à jour automatiquement.",
   "cloud.amd.accessDenied": "Votre compte n’a pas accès à ce modèle AMD. Vérifiez l’état de votre compte AMD dans CherryAI ou choisissez un autre modèle.",

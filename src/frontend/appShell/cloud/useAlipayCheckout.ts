@@ -9,12 +9,7 @@ import {
   readAlipayHttpError,
 } from './alipayCheckoutController';
 
-export type AlipayQuoteSelection = {
-  planId: string;
-  planTitle: string;
-  flowId?: string;
-  pendingPurchaseId?: string;
-};
+export type AlipayQuoteSelection = { planId: string; planTitle: string; flowId?: string };
 
 export type AlipayCheckoutView =
   | { type: 'loading' }
@@ -68,7 +63,6 @@ export function useAlipayCheckout({
   planId,
   sheetOpen,
   canStart,
-  canResume = canStart,
   markReturnPending,
   clearReturnPending,
   onResult,
@@ -79,7 +73,6 @@ export function useAlipayCheckout({
   planId: string | undefined;
   sheetOpen: boolean;
   canStart: boolean;
-  canResume?: boolean;
   markReturnPending?: (purchase: CloudAlipayPurchase, selection: AlipayQuoteSelection) => unknown;
   clearReturnPending?: (token?: unknown) => void;
   onResult: (result: AlipayLaunchResult) => void;
@@ -116,10 +109,9 @@ export function useAlipayCheckout({
 
   function run(
     initial: AlipayCheckoutView | undefined,
-    allowed: boolean,
     operation: (signal: AbortSignal, targetScopeKey: string) => Promise<RunOutcome>,
   ) {
-    if (!activeScopeKey || !allowed) return;
+    if (!activeScopeKey || !canStart) return;
     if (active.current?.scopeKey === activeScopeKey) return;
     active.current?.abort.abort();
     const targetScopeKey = activeScopeKey;
@@ -206,34 +198,23 @@ export function useAlipayCheckout({
   }
 
   function begin(selection: AlipayQuoteSelection) {
-    const isPendingResume = Boolean(selection.pendingPurchaseId && cloud.getAlipayPurchase);
-    const allowed = isPendingResume ? canStart || canResume : canStart;
-    if (!allowed) return;
-    run({ type: 'loading' }, allowed, async (signal) => {
-      const controller = createScopedController();
-      const result =
-        isPendingResume && selection.pendingPurchaseId
-          ? await controller.loadPendingPurchase(selection.planId, selection.pendingPurchaseId, {
-              flowId: selection.flowId,
-              signal,
-            })
-          : await controller.loadQuote(selection.planId, {
-              flowId: selection.flowId,
-              signal,
-            });
+    if (!canStart) return;
+    run({ type: 'loading' }, async (signal) => {
+      const result = await createScopedController().loadQuote(selection.planId, {
+        flowId: selection.flowId,
+        signal,
+      });
       signal.throwIfAborted();
       return toQuoteOutcome(result, selection);
     });
   }
 
   function submit(agreementsAccepted = true) {
-    if (!view || view.type === 'loading') return;
-    const allowed = view.type === 'resume' ? canStart || canResume : canStart;
-    if (!allowed) return;
+    if (!view || view.type === 'loading' || !canStart) return;
     if (view.type === 'quote' && !agreementsAccepted) return;
     const currentView = view;
     const { selection } = currentView;
-    run(currentView, allowed, async (signal, targetScopeKey) => {
+    run(currentView, async (signal, targetScopeKey) => {
       const launchController = createScopedController(selection);
       const result =
         currentView.type === 'resume'
@@ -266,9 +247,8 @@ export function useAlipayCheckout({
     purchase: CloudAlipayPurchase;
     selection: AlipayQuoteSelection;
   }) {
-    const allowed = canStart || canResume;
-    if (!allowed) return;
-    run(undefined, allowed, async (signal, targetScopeKey) => {
+    if (!canStart) return;
+    run(undefined, async (signal, targetScopeKey) => {
       const result = await createScopedController(selection).resumePurchase({
         planId: selection.planId,
         purchase,
