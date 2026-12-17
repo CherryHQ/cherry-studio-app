@@ -232,7 +232,7 @@ it('skips source state subscriptions and aborts pending reads when disabled or w
     subscribe,
   };
   const pending = Promise.withResolvers<string | undefined>();
-  const readAgentAvatar = jest.fn(() => pending.promise);
+  const readAgentAvatar = jest.fn((_digest: string, _signal: AbortSignal) => pending.promise);
   const catalog: ConversationCatalog = {
     ...catalogQueries,
     readAgentAvatar,

@@ -22,11 +22,13 @@ export function peekCachedRemoteAvatarUri(digest: string): string | undefined {
   return cachedUris.get(digest);
 }
 
+const avatarDirectory = () => new Directory(Paths.cache, 'RemoteAgentAvatars');
+
 function readVerifiedDiskAvatar(digest: string): Promise<string | undefined> {
   let pending = pendingDiskReads.get(digest);
   if (!pending) {
     pending = (async () => {
-      const directory = new Directory(Paths.cache, 'RemoteAgentAvatars');
+      const directory = avatarDirectory();
       for (const ext of Object.values(extensions)) {
         const file = new File(directory, `${digest}.${ext}`);
         if (!file.exists) continue;
@@ -65,6 +67,7 @@ async function readOrFetchAvatar(digest: string, fetchAvatar: FetchAvatar) {
   )
     return undefined;
 
+  const directory = avatarDirectory();
   directory.create({ intermediates: true, idempotent: true });
   const file = new File(directory, `${digest}.${extensions[result.mediaType]}`);
   const temporary = new File(directory, `${randomUUID()}.part`);
