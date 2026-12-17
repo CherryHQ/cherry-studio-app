@@ -1,11 +1,8 @@
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { Pressable, ScrollView, View } from 'react-native';
 
 import { triggerHaptic } from '../../haptics';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { cn } from '../../utils';
-import { Button } from '../button';
 import { CardStack } from '../card-stack';
 import { Badge } from '../chip/badge';
 import { Typography } from '../typography';
@@ -64,11 +61,11 @@ function SlideSurface({ slide }: { slide: ReportStorySlideItem }) {
   return (
     <View className="flex-1 overflow-hidden rounded-3xl border border-border-subtle border-continuous bg-card">
       <ScrollView
-        contentContainerClassName="flex-grow justify-between gap-5 p-6"
+        contentContainerClassName="flex-grow justify-between gap-4 p-5"
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
       >
-        <ContentStack gap="item">
+        <ContentStack gap="compact">
           <ContentStack gap="compact">
             <Inline gap="compact">
               <View
@@ -100,7 +97,7 @@ function SlideSurface({ slide }: { slide: ReportStorySlideItem }) {
           </ContentStack>
 
           {slide.metrics.length > 0 ? (
-            <View className="flex-row flex-wrap gap-x-4 gap-y-3 border-t border-border-subtle pt-4">
+            <View className="flex-row flex-wrap gap-x-4 gap-y-2.5 border-t border-border-subtle pt-3.5">
               {slide.metrics.map((metric) => (
                 <View className="min-w-0 flex-1 basis-[42%] gap-0.5" key={metric.id}>
                   <Typography.Caption numberOfLines={1}>{metric.label}</Typography.Caption>
@@ -116,7 +113,7 @@ function SlideSurface({ slide }: { slide: ReportStorySlideItem }) {
           ) : null}
         </ContentStack>
 
-        <View className="gap-1.5 border-t border-border-subtle pt-4">
+        <View className="gap-1.5 border-t border-border-subtle pt-3.5">
           <Typography.Compact>{slide.body}</Typography.Compact>
           {slide.footnote ? <Typography.Caption>{slide.footnote}</Typography.Caption> : null}
         </View>
@@ -136,14 +133,8 @@ function ReportStoryCardRoot({
   const count = slides.length;
   const activeIndex = count > 0 ? ((index % count) + count) % count : 0;
 
-  const step = (delta: number) => {
-    if (count <= 1) return;
-    triggerHaptic('selection');
-    onIndexChange((activeIndex + delta + count) % count);
-  };
-
   return (
-    <ContentStack gap="item" size="fill" testID={testID}>
+    <ContentStack gap="compact" size="viewport" testID={testID}>
       {count > 1 ? (
         <View
           accessibilityLabel={labels.page(activeIndex + 1, count)}
@@ -176,7 +167,7 @@ function ReportStoryCardRoot({
         </View>
       ) : null}
 
-      <View className="min-h-96 flex-1">
+      <View className="min-h-0 flex-1 pb-2">
         <CardStack
           index={activeIndex}
           items={slides}
@@ -190,30 +181,6 @@ function ReportStoryCardRoot({
           surface="none"
         />
       </View>
-
-      {count > 1 ? (
-        <Inline gap="item" justify="between">
-          <Button
-            accessibilityLabel={labels.previous}
-            icon={<ChevronLeftIcon />}
-            onPress={() => step(-1)}
-            size="sm"
-            variant="secondary"
-            testID={testID ? `${testID}-previous` : undefined}
-          />
-          <Typography.Caption format="numeric">
-            {labels.page(activeIndex + 1, count)}
-          </Typography.Caption>
-          <Button
-            accessibilityLabel={labels.next}
-            icon={<ChevronRightIcon />}
-            onPress={() => step(1)}
-            size="sm"
-            variant="secondary"
-            testID={testID ? `${testID}-next` : undefined}
-          />
-        </Inline>
-      ) : null}
     </ContentStack>
   );
 }

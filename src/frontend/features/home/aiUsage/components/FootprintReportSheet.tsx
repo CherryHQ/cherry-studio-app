@@ -77,7 +77,7 @@ export function FootprintReportSheet({
       }
     >
       <PageContainer flex gutter="default">
-        <ContentStack gap="group" size="fill">
+        <ContentStack gap="item" size="viewport">
           <Tabs
             accessibilityLabel={t('aiUsage.footprint.reportSheetTitle')}
             items={[
