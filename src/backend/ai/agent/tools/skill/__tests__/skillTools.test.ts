@@ -1,4 +1,5 @@
 import { validateSkillPackage } from '@/backend/services/skill';
+import { cherryHtmlFiles } from '@/backend/services/skill/cherryHtml';
 import { cherryOfficeFiles } from '@/backend/services/skill/cherryOffice';
 import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
 import {
@@ -266,7 +267,10 @@ describe('skill tools', () => {
     });
   });
 
-  it.each([{ name: 'cherry-office', bundle: cherryOfficeFiles }])(
+  it.each([
+    { name: 'cherry-office', bundle: cherryOfficeFiles },
+    { name: 'cherry-html', bundle: cherryHtmlFiles },
+  ])(
     'returns each $name resource in full with the default read window',
     async ({ name, bundle }) => {
       const files = bundle();

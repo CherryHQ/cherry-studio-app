@@ -48,9 +48,15 @@ script job in tests. They demonstrate theme-aware layouts, editable charts, Word
 formulas with cached values. They never execute on install or load. Only permitted tools can
 access files. Package checks cannot verify rendered layout or recalculate a workbook.
 
-Cherry HTML covers explicitly requested standalone pages. Its references cover visual layout,
-filtered reports, interactive tools, web presentations and file delivery. A portable page uses
-inline assets and works without an app bridge or access to local files. The [viewer](../../../src/frontend/utils/readFileText.ts)
+Cherry HTML covers explicitly requested standalone pages. It packages Anthropic's
+[Frontend Design](https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/frontend-design/SKILL.md),
+[Playground](https://github.com/anthropics/claude-plugins-official/blob/03ee161f621d745fa84a4b88e935cebdbf446fd3/plugins/playground/skills/playground/SKILL.md) and
+[Build Dashboard](https://github.com/anthropics/knowledge-work-plugins/blob/f25a35d97b8f776bae5361a19172c4d23b7694d6/data/skills/build-dashboard/SKILL.md)
+guides with their Apache 2.0 license. The Skill links to the relevant guide. `read_skill_file`
+can then load the selected playground template or the dashboard's chart, filter or CSS section.
+Simple calculators, HTML slides and file delivery have separate mobile examples and guidance.
+A portable page embeds essential assets and works without an app bridge or access to local files.
+The [viewer](../../../src/frontend/utils/readFileText.ts)
 and [conversion](../html-conversion.md) retain the 1 MiB preview limit. In-chat interaction stays with OpenUI or
 Markdown. Even when the Skill is active, a question about code, a chart or an unsupported card
 does not request a file. All file access and generation still use the turn's permitted tools.

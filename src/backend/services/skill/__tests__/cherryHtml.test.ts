@@ -78,11 +78,18 @@ function interactive(name: string) {
   };
 }
 
-test('the Skill entry links every packaged reference, without loading the examples inline', () => {
-  const entry = read('SKILL.md');
-  const references = entry.match(/references\/[a-z-]+\.md/g) ?? [];
-  expect(references.sort()).toEqual([...files.keys()].filter((path) => path !== 'SKILL.md').sort());
-  expect(entry).not.toContain('<!doctype');
+test('the entry reaches all guides through on-demand reads, including the six playground templates', () => {
+  const paths = new Set(['SKILL.md']);
+  for (const path of paths) {
+    const guide = read(path).replace(/<!--[^]*?-->/g, '');
+    for (const link of guide.match(/(?:references|templates)\/[a-z-]+\.md/g) ?? []) paths.add(link);
+  }
+  expect([...paths].sort()).toEqual(
+    [...files.keys()].filter((path) => path.endsWith('.md')).sort(),
+  );
+  expect([...paths].filter((path) => path.startsWith('templates/'))).toHaveLength(6);
+  expect(read('SKILL.md')).not.toContain('<!doctype');
+  expect(read('SKILL.md')).not.toContain('templates/');
 });
 
 test.each(['visual-design', 'dashboard', 'interactive', 'presentation'])(
@@ -118,6 +125,40 @@ test('the summary and month bars follow the same station filter and reset togeth
   element('station').value = 'All';
   emit('station:change');
   expectRepairs(125, [35, 41, 49]);
+});
+
+test('filtering clears obsolete comparisons and every series with no remaining data', () => {
+  const scripts = read('references/dashboard-charts.md')
+    .split('```javascript\n')
+    .slice(1)
+    .map((block) => block.split('```')[0])
+    .join('\n');
+  const change = { textContent: '', className: '' };
+  const document = { getElementById: (id: string) => (id === 'sales-change' ? change : {}) };
+  const chart = {
+    data: { labels: ['Q1'], datasets: [{ data: [4] }, { data: [7] }] },
+    update: jest.fn(),
+  };
+  runInNewContext(`${scripts}\nrenderKPI('sales', 11, 10);`, { document });
+  expect(change.textContent).toBe('+10.0% vs prior period');
+  runInNewContext(`${scripts}\nrenderKPI('sales', 0, 0); updateChart(chart, [], []);`, {
+    document,
+    chart,
+  });
+  expect(change).toEqual({ textContent: '', className: 'kpi-change' });
+  expect(chart.data).toEqual({ labels: [], datasets: [{ data: [] }, { data: [] }] });
+  expect(chart.update).toHaveBeenCalledWith('none');
+});
+
+test('the data explorer highlights SQL without interpreting input as HTML', () => {
+  const sql = "SELECT * FROM users WHERE name = '<img src=x>'";
+  const script = read('templates/data-explorer.md').split('```javascript\n')[1].split('```')[0];
+  const preview = { replaceChildren: jest.fn(), append: jest.fn() };
+  const document = { getElementById: () => preview, createElement: () => ({}) };
+  runInNewContext(`${script}\nrenderPreview();`, { document, sql });
+  const parts = preview.append.mock.calls.map(([part]) => part);
+  expect(parts).toContainEqual({ className: 'str', textContent: "'<img src=x>'" });
+  expect(parts.map((part) => part.textContent ?? part).join('')).toBe(sql);
 });
 
 test('trip budget handles both endpoints and restores the initial figures', () => {
