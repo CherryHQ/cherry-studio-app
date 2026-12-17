@@ -3228,6 +3228,7 @@
   "skills.approval.hideDetails": "Ayrıntıları gizle",
   "skills.approval.installDescription": "Beceriyi aşağıdaki kaynaktan indirin, kitaplığınıza kaydedin ve mevcut ajan için etkinleştirin.",
   "skills.approval.showDetails": "Tüm ayrıntıları görüntüle",
+  "skills.builtIn.avatar": "Özel animasyonlu ajan avatarları oluşturmak ve paketlemek için Cherry Studio’ya yerleşik beceri.",
   "skills.builtIn.html": "Bağımsız HTML sayfaları oluşturmak ve düzenlemek için Cherry Studio’ya yerleşik beceri.",
   "skills.builtIn.office": "Cherry Studio ile birlikte gelir. Düzenlenebilir PowerPoint, Word ve Excel dosyaları oluşturur ve iyileştirir.",
   "skills.candidate.install": "Yükle",

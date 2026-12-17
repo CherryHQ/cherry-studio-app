@@ -6,7 +6,6 @@ import {
   decodeAvatarArchive,
   isAvatarMotionStoredName,
   parseAvatarMotionStoredName,
-  tagAvatarMotionAvatar,
   type AvatarFrameStyle,
 } from '@cherrystudio/avatar-motion/schema';
 import { loggerService } from '@logger';
@@ -16,7 +15,7 @@ import { Directory, File } from 'expo-file-system';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
 
 const logger = loggerService.withContext('AgentAvatarMotionStorage');
-const AGENT_AVATARS_DIRECTORY = 'agent-avatars';
+export const AGENT_AVATARS_DIRECTORY = 'agent-avatars';
 
 export type AgentAvatarMotionStorage = {
   /** Validates and stores a `.cavatar` archive, returning `{agentId}.{uuid}.cavatar`. */
@@ -110,28 +109,5 @@ export async function removeAgentMotionAvatar(
       ...(agentId ? { agentId } : {}),
       storedName,
     });
-  }
-}
-
-export async function replaceAgentMotionAvatar<TPersisted>(
-  motion: Pick<AgentAvatarMotionStorage, 'create' | 'remove'>,
-  agentId: string,
-  sourceUri: string,
-  persistAvatar: (avatar: string) => Promise<TPersisted>,
-): Promise<TPersisted> {
-  const nextName = await motion.create(sourceUri, agentId);
-  try {
-    return await persistAvatar(tagAvatarMotionAvatar(nextName));
-  } catch (error) {
-    try {
-      await motion.remove(nextName);
-    } catch (cleanupError) {
-      logger.error(
-        'Failed to delete a new agent motion avatar after the column write failed',
-        cleanupError as Error,
-        { agentId, storedName: nextName },
-      );
-    }
-    throw error;
   }
 }

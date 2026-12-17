@@ -2,7 +2,6 @@ import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import {
-  AVATAR_PACK_TOOL_NAME,
   OFFICE_AUTHORING_TOOL_NAMES,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
@@ -18,7 +17,6 @@ import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
 import { LOAD_SKILL_TOOL_NAME, LIST_LOCAL_SKILLS_TOOL_NAME } from '../tools/skill';
 import { getPluginWorkflows, LOAD_WORKFLOW_TOOL_NAME } from '../tools/workflowTool';
 import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
-import { AVATAR_CREATOR_INSTRUCTIONS } from './avatarCreatorInstructions';
 import { FIND_SKILLS_INSTRUCTIONS } from './findSkillsInstructions';
 import { generativeUIPrompt } from './generativeUIPrompt';
 import { skillInstructionSection } from './skillInstructions';
@@ -267,14 +265,6 @@ Before updates, read relevant current state and preserve unrelated fields. Resol
 ${getPluginWorkflows(pluginGuides)
   .map((workflow) => `- ${workflow.id}: ${workflow.description}`)
   .join('\n')}`);
-  }
-
-  if (
-    tools.some(
-      (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === AVATAR_PACK_TOOL_NAME,
-    )
-  ) {
-    sections.push(AVATAR_CREATOR_INSTRUCTIONS);
   }
 
   if (

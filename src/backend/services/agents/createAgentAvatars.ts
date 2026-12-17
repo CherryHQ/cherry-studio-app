@@ -7,12 +7,13 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { SetAgentAvatarDto } from '@/shared/data/api/schemas/agents';
 import type { Agent } from '@/shared/data/types/agent';
 
+import { agentAvatarMotions, type AgentAvatarMotionStorage } from './agentAvatarMotionStorage';
 import {
-  agentAvatarMotions,
+  removeAgentAvatar,
+  replaceAgentAvatar,
   replaceAgentMotionAvatar,
-  type AgentAvatarMotionStorage,
-} from './agentAvatarMotionStorage';
-import { removeAgentAvatar, replaceAgentAvatar, resolveAgentAvatarUri } from './agentAvatarStorage';
+  resolveAgentAvatarUri,
+} from './agentAvatarStorage';
 
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
 
@@ -97,12 +98,13 @@ export function createAgentAvatars(dependencies: {
 
       if ('motionSourceUri' in input) {
         const updated = await replaceAgentMotionAvatar(
+          images,
           motion,
           id,
           input.motionSourceUri,
+          current.avatar,
           (avatar) => agents.setAvatar(id, avatar, options),
         );
-        await removeAgentAvatar(images, current.avatar, id, motion);
         return withUri(updated);
       }
 

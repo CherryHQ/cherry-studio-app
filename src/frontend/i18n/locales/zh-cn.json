@@ -3198,6 +3198,7 @@
   "skills.approval.hideDetails": "收起详情",
   "skills.approval.installDescription": "将从下面的来源下载技能，保存到技能库，并为当前智能体启用。",
   "skills.approval.showDetails": "查看全部详情",
+  "skills.builtIn.avatar": "Cherry Studio 官方内置技能，可创作并打包自定义动态头像。",
   "skills.builtIn.html": "Cherry Studio 官方内置技能，可制作和修改独立的 HTML 网页文件。",
   "skills.builtIn.office": "Cherry Studio 官方内置技能，可制作和优化可编辑的演示文稿、文档和表格。",
   "skills.candidate.install": "安装",

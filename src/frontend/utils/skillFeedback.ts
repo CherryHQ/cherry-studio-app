@@ -1,4 +1,5 @@
 import {
+  BUILT_IN_AVATAR_SKILL_NAME,
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
@@ -11,6 +12,7 @@ import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/t
 function builtInDescription(name: string, t: TFunction) {
   if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
   if (name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
+  if (name === BUILT_IN_AVATAR_SKILL_NAME) return t('skills.builtIn.avatar');
 }
 
 export function formatSkillDescription(

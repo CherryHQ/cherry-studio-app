@@ -3228,6 +3228,7 @@
   "skills.approval.hideDetails": "Details ausblenden",
   "skills.approval.installDescription": "Den Skill von der folgenden Quelle herunterladen, in deiner Bibliothek speichern und für den aktuellen Agent aktivieren.",
   "skills.approval.showDetails": "Alle Details ansehen",
+  "skills.builtIn.avatar": "In Cherry Studio integriert. Individuelle animierte Agenten-Avatare erstellen und packen.",
   "skills.builtIn.html": "In Cherry Studio integriert. Eigenständige HTML-Seiten erstellen und bearbeiten.",
   "skills.builtIn.office": "In Cherry Studio integriert. Erstellt und überarbeitet bearbeitbare PowerPoint-, Word- und Excel-Dateien.",
   "skills.candidate.install": "Installieren",

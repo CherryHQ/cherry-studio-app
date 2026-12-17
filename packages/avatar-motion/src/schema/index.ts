@@ -23,6 +23,7 @@ export {
   type AvatarPackWarningCode,
 } from './container';
 export {
+  AVATAR_BREATH_PERIOD_SEC,
   AVATAR_CELL_ROLES,
   AVATAR_FRAME_STYLES,
   AVATAR_MOTION_PRESETS,

@@ -3258,6 +3258,7 @@
   "skills.approval.hideDetails": "Masquer les détails",
   "skills.approval.installDescription": "Télécharger la compétence depuis la source ci-dessous, l’enregistrer dans votre bibliothèque et l’activer pour l’agent actuel.",
   "skills.approval.showDetails": "Voir tous les détails",
+  "skills.builtIn.avatar": "Compétence intégrée à Cherry Studio pour créer et empaqueter des avatars animés personnalisés.",
   "skills.builtIn.html": "Compétence intégrée à Cherry Studio pour créer et modifier des pages HTML autonomes.",
   "skills.builtIn.office": "Compétence intégrée à Cherry Studio pour créer et améliorer des fichiers PowerPoint, Word et Excel modifiables.",
   "skills.candidate.install": "Installer",

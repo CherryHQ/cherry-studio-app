@@ -17,15 +17,15 @@ export type ExtractedAvatarAssets = {
 
 const extractInFlight = new Map<string, Promise<ExtractedAvatarAssets>>();
 
+/**
+ * Derives a stable cache key from the `.cavatar` filename rather than the full device path.
+ * Managed and draft `.cavatar` archives carry unique UUID filenames, so basename keying
+ * avoids orphan caches when iOS relocates the app container between launches.
+ */
 export function cacheKeyForAvatarUri(uri: string): string {
-  const segment = uri.split('/').pop() ?? 'avatar';
-  const safeBase = segment.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
-  let hash = 2166136261;
-  for (let i = 0; i < uri.length; i += 1) {
-    hash ^= uri.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${safeBase}_${(hash >>> 0).toString(16)}`;
+  const segment = uri.split(/[\\/]/).pop() ?? 'avatar';
+  const stem = segment.replace(/\.cavatar$/i, '');
+  return stem.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'avatar';
 }
 
 function cacheDirectoryForKey(cacheKey: string): Directory {

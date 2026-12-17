@@ -44,6 +44,7 @@
     "zod": "4.6.6"
   },
   "peerDependencies": {
+    "@cherrystudio/cherry-avatar": "*",
     "@shopify/react-native-skia": "*",
     "expo-file-system": "*",
     "expo-image": "*",

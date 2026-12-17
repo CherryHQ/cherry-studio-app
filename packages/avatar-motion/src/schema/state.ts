@@ -1,23 +1,17 @@
+import { CHERRY_IP_STATES } from '@cherrystudio/cherry-avatar';
 import * as z from 'zod';
 
 /**
- * Semantic avatar activity states. Strictly a superset of `@cherrystudio/cherry-avatar`'s
- * `CherryIpState` so existing message/mirror activity stores feed both engines directly.
+ * Semantic avatar activity states derived from `@cherrystudio/cherry-avatar`'s
+ * `CHERRY_IP_STATES`, extended with `speaking` so both avatar engines share one state protocol.
  */
-export const AVATAR_MOTION_STATES = [
-  'idle',
-  'thinking',
-  'searching',
-  'running',
-  'paused',
-  'success',
-  'error',
-  'sleeping',
-  'speaking',
-] as const;
+export const AVATAR_MOTION_STATES = [...CHERRY_IP_STATES, 'speaking'] as const;
 
 export type AvatarMotionState = (typeof AVATAR_MOTION_STATES)[number];
 export const AvatarMotionStateSchema = z.enum(AVATAR_MOTION_STATES);
+
+/** Shared resting breath cycle (seconds) used by both Cherry IP and AI motion avatars. */
+export const AVATAR_BREATH_PERIOD_SEC = 3.85;
 
 export const AVATAR_MOTION_PRESETS = ['calm', 'lively', 'bouncy'] as const;
 export type AvatarMotionPreset = (typeof AVATAR_MOTION_PRESETS)[number];

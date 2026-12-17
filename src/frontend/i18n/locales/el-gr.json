@@ -3228,6 +3228,7 @@
   "skills.approval.hideDetails": "Απόκρυψη λεπτομερειών",
   "skills.approval.installDescription": "Λήψη της δεξιότητας από την παρακάτω πηγή, αποθήκευση στη βιβλιοθήκη και ενεργοποίηση για τον τρέχοντα πράκτορα.",
   "skills.approval.showDetails": "Προβολή όλων των λεπτομερειών",
+  "skills.builtIn.avatar": "Ενσωματωμένη δεξιότητα του Cherry Studio για δημιουργία και συσκευασία προσαρμοσμένων κινούμενων άβαταρ.",
   "skills.builtIn.html": "Ενσωματωμένη δεξιότητα του Cherry Studio για δημιουργία και επεξεργασία αυτόνομων σελίδων HTML.",
   "skills.builtIn.office": "Ενσωματωμένη δεξιότητα του Cherry Studio. Δημιουργεί και βελτιώνει επεξεργάσιμα αρχεία PowerPoint, Word και Excel.",
   "skills.candidate.install": "Εγκατάσταση",

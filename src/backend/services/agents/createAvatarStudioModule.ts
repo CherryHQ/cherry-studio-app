@@ -6,12 +6,13 @@ import {
   type AvatarMotionPreset,
 } from '@cherrystudio/avatar-motion/schema';
 import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-registry';
-import { fromByteArray, toByteArray } from 'base64-js';
+import { toByteArray } from 'base64-js';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { ModelService } from '@/backend/data/services/ModelService';
+import { imageUriToDataUrl } from '@/backend/services/file/fileStorage';
 import type { ScreenAwakePort } from '@/backend/services/screenAwake';
 import type {
   AvatarStudioCapabilitySnapshot,
@@ -26,6 +27,10 @@ import {
   type UniqueModelId,
 } from '@/shared/data/types/model';
 import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
+import {
+  generatedImageExtension,
+  imageMediaTypeFromExtension,
+} from '@/shared/utils/imageFileTypes';
 import { createPaintingGenerationStrategy } from '@/shared/utils/paintingGenerationStrategy';
 
 const DRAFTS_DIRECTORY = 'avatar-studio-drafts';
@@ -127,21 +132,9 @@ function buildImageParams(
   return params;
 }
 
-async function readImageDataUrl(uri: string, signal?: AbortSignal): Promise<string> {
-  signal?.throwIfAborted();
-  const file = new File(uri);
-  if (!file.exists) {
-    throw new Error('Reference image is unavailable.');
-  }
-  const bytes = await file.bytes();
-  signal?.throwIfAborted();
-  const lower = uri.toLowerCase();
-  const mediaType = lower.endsWith('.webp')
-    ? 'image/webp'
-    : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
-      ? 'image/jpeg'
-      : 'image/png';
-  return `data:${mediaType};base64,${fromByteArray(bytes)}`;
+function imageDataUrl(uri: string, signal?: AbortSignal): Promise<string> {
+  const mediaType = imageMediaTypeFromExtension(uri.split('.').pop());
+  return imageUriToDataUrl(uri, mediaType === 'image/*' ? 'image/png' : mediaType, signal);
 }
 
 export function createAvatarStudioModule(dependencies: {
@@ -198,7 +191,7 @@ export function createAvatarStudioModule(dependencies: {
         const mode = hasReference ? (strategy.resolveMode(1) ?? 'generate') : 'generate';
         const inputImages =
           hasReference && input.referenceImageUri
-            ? [await readImageDataUrl(input.referenceImageUri, signal)]
+            ? [await imageDataUrl(input.referenceImageUri, signal)]
             : undefined;
 
         const generated = await dependencies.ai.generateImage({
@@ -217,7 +210,7 @@ export function createAvatarStudioModule(dependencies: {
         }
 
         const draftId = randomUUID();
-        const baseExt = first.mediaType === 'image/webp' ? 'webp' : 'png';
+        const baseExt = generatedImageExtension(first.mediaType);
         const baseImageUri = writeDraftFile(
           `${draftId}.base.${baseExt}`,
           toByteArray(first.base64),
@@ -263,7 +256,7 @@ export function createAvatarStudioModule(dependencies: {
       try {
         const strategy = createPaintingGenerationStrategy(model);
         const mode = strategy.resolveMode(1) ?? 'edit';
-        const baseDataUrl = await readImageDataUrl(input.baseImageUri, signal);
+        const baseDataUrl = await imageDataUrl(input.baseImageUri, signal);
 
         const generated = await dependencies.ai.generateImage({
           mode,
@@ -281,7 +274,7 @@ export function createAvatarStudioModule(dependencies: {
         }
 
         const draftId = randomUUID();
-        const sheetExt = first.mediaType === 'image/webp' ? 'webp' : 'png';
+        const sheetExt = generatedImageExtension(first.mediaType);
         const sheetUri = writeDraftFile(`${draftId}.sheet.${sheetExt}`, toByteArray(first.base64));
 
         const packed = await packAvatarMotion({

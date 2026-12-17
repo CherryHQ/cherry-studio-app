@@ -1,4 +1,9 @@
-import type { AvatarCellRole, AvatarMotionPreset, AvatarMotionState } from '../schema';
+import {
+  AVATAR_BREATH_PERIOD_SEC,
+  type AvatarCellRole,
+  type AvatarMotionPreset,
+  type AvatarMotionState,
+} from '../schema';
 
 export const STATE_CODE = {
   idle: 0,
@@ -25,8 +30,7 @@ export const CELL_ROLE_INDEX = {
   active: 3,
 } as const satisfies Record<AvatarCellRole, number>;
 
-/** Matches `@cherrystudio/cherry-avatar`'s 3.85s resting breath cycle for cohesive app rhythm. */
-export const AVATAR_BREATH_PERIOD_SEC = 3.85;
+export { AVATAR_BREATH_PERIOD_SEC };
 export const AVATAR_TAP_DURATION_SEC = 0.56;
 export const AVATAR_BLINK_DURATION_SEC = 0.16;
 

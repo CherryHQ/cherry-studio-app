@@ -899,6 +899,9 @@ importers:
 
   packages/avatar-motion:
     dependencies:
+      '@cherrystudio/cherry-avatar':
+        specifier: '*'
+        version: 0.1.0
       '@shopify/react-native-skia':
         specifier: '*'
         version: 2.14.0(patch_hash=fccd4a5f19ecfe38622c0dd39c1a7df451dfccd136bce3803e6e958679a31872)(f774f817d439623ca1abf483e1ee5a7f)
