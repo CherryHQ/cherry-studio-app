@@ -395,7 +395,15 @@ test('scopes known session changes to their Agent, keeps bulk/unknown changes br
   expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
   changed.mockClear();
 
-  // Unknown session ID or bulk root-only change falls back to unscoped invalidation.
+  // Explicit agent-scoped session path (e.g. forkSession) scopes without invalidating agents.
+  for (const listener of f.changes) {
+    listener(['/agent-sessions', '/agent-sessions/fork-1', '/agents/agent/sessions']);
+  }
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  // Unknown session ID without an agent scope or bulk root-only change falls back to unscoped invalidation.
   for (const listener of f.changes) listener(['/agent-sessions', '/agent-sessions/unseen']);
   expect(changed).toHaveBeenLastCalledWith('sessions');
   changed.mockClear();
@@ -404,8 +412,14 @@ test('scopes known session changes to their Agent, keeps bulk/unknown changes br
   expect(changed).toHaveBeenLastCalledWith('sessions');
   changed.mockClear();
 
-  // Model changes refresh the local Agent catalog (modelName / configuration).
-  for (const listener of f.changes) listener(['/models', '/models/openai::gpt-5']);
+  // Unrelated /models or /agents/:id/tool-bindings updates do not refresh the local Agent catalog.
+  for (const listener of f.changes) {
+    listener(['/models', '/models/openai::gpt-5', '/agents/agent/tool-bindings']);
+  }
+  expect(changed).not.toHaveBeenCalled();
+
+  // Model name/removal changes publish /agents and refresh the local Agent catalog.
+  for (const listener of f.changes) listener(['/models', '/agents']);
   expect(changed).toHaveBeenLastCalledWith('agents');
 
   release();

@@ -570,7 +570,8 @@ const SidebarSessionList = memo(function SidebarSessionList({
   if (query.isLoading && !wasLoading) setWasLoading(true);
   else if (!query.isPending && wasLoading) setWasLoading(false);
   const leading = useMemo(() => (agentRef ? <Drawer.IconSlot /> : undefined), [agentRef]);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage, isError } = query;
+  const { hasNextPage, isFetching, isFetchingNextPage, fetchNextPage, isError } = query;
+  const pendingFetchNextPageRef = useRef(false);
   const sessions = useMemo(
     () => (overlaySessions ? mergeCatalogSessions(query.items, overlaySessions) : query.items),
     [overlaySessions, query.items],
@@ -718,16 +719,30 @@ const SidebarSessionList = memo(function SidebarSessionList({
     const next = limit + appSidebar.recentSessionLimit;
     setShowAll(true);
     setLimit(next);
-    if (next > query.items.length && hasNextPage) void fetchNextPage();
+    if (next > query.items.length && hasNextPage) {
+      if (isFetching) pendingFetchNextPageRef.current = true;
+      else void fetchNextPage({ cancelRefetch: false });
+    }
   }, [
     fetchNextPage,
     hasNextPage,
     hasUnshownSessions,
+    isFetching,
     isFetchingNextPage,
     isError,
     limit,
     query.items.length,
   ]);
+  useEffect(() => {
+    if (!pendingFetchNextPageRef.current) return;
+    if (isError || !hasNextPage || limit <= query.items.length) {
+      pendingFetchNextPageRef.current = false;
+      return;
+    }
+    if (isFetching) return;
+    pendingFetchNextPageRef.current = false;
+    void fetchNextPage({ cancelRefetch: false });
+  }, [fetchNextPage, hasNextPage, isError, isFetching, limit, query.items.length]);
   useEffect(() => {
     registerEndReachedHandler?.(showAll ? loadMore : undefined);
     return () => registerEndReachedHandler?.();

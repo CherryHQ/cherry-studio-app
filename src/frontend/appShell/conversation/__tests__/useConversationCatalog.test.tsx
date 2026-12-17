@@ -439,6 +439,76 @@ describe('catalog consumer ownership', () => {
     expect(sessions.items.map((item) => item.title)).toEqual(['Page1-v2', 'Page2-v2']);
   });
 
+  it('keeps a collapsed group marked stale when an in-flight pagination settles after invalidation', async () => {
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    const page2 = Promise.withResolvers<CatalogPage<ConversationSummary>>();
+    let page2Started = false;
+    let version = 1;
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const listSessions = jest.fn(async (_filter: { agent?: AgentRef }, cursor: unknown) => {
+      if (!cursor) {
+        return {
+          items: [{ ref: { source: mockSource.ref, sessionId: 's1' }, title: `Page1-v${version}` }],
+          next: 'cursor-2' as never,
+        };
+      }
+      if (version === 1) {
+        page2Started = true;
+        return page2.promise;
+      }
+      return {
+        items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: `Page2-v${version}` }],
+      };
+    });
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    const releaseProvider = retainLocalCatalogSubscription(query, mockSource);
+    const renderSessions = (enabled: boolean) => (
+      <QueryClientProvider client={query}>
+        <Sessions enabled={enabled} />
+      </QueryClientProvider>
+    );
+
+    try {
+      await act(async () => {
+        tree = create(renderSessions(true));
+      });
+      for (let i = 0; i < 20 && sessions.items.length !== 1; i++) await act(tick);
+
+      const pagination = sessions.fetchNextPage({ cancelRefetch: false });
+      for (let i = 0; i < 20 && !page2Started; i++) await act(tick);
+
+      // Begin collapsing the group (`enabled: false`) while page 2 is still in flight, then emit a change.
+      await act(async () => tree.update(renderSessions(false)));
+      version = 2;
+      await act(async () => {
+        for (const listener of listeners) listener('sessions');
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+
+      // Page 2 finishes while collapsed: no eager refetch while collapsed, but cache must remain stale.
+      const callsBeforeResolve = listSessions.mock.calls.length;
+      await act(async () => {
+        page2.resolve({
+          items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: 'Page2-v1' }],
+        });
+        await pagination;
+        await tick();
+      });
+      expect(listSessions).toHaveBeenCalledTimes(callsBeforeResolve);
+
+      // Re-expanding the group refetches fresh v2 data instead of sticking on Page1-v1.
+      await act(async () => tree.update(renderSessions(true)));
+      for (let i = 0; i < 40 && sessions.items[0]?.title !== 'Page1-v2'; i++) await act(tick);
+      expect(sessions.items.map((item) => item.title)).toEqual(['Page1-v2', 'Page2-v2']);
+    } finally {
+      releaseProvider();
+    }
+  });
+
   it('keeps finite gcTime bounds on local catalog queries, with 5-minute GC for path and child queries', async () => {
     mockSource = { ...mockSource, ref: { kind: 'local' } };
     mockSource.catalog.listSessions = jest.fn(async () => ({ items: [] }));

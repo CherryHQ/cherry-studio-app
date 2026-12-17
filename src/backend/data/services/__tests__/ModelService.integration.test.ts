@@ -623,6 +623,10 @@ describe('ModelService limit provenance', () => {
       published.push(paths);
     });
     try {
+      await models.update('openrouter', 'custom-model', { maxOutputTokens: 4096 });
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model']]);
+
+      published.length = 0;
       await models.update('openrouter', 'custom-model', { name: 'New Name' });
       expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
 

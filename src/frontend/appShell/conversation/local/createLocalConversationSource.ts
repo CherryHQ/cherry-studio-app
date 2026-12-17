@@ -67,40 +67,44 @@ export function createLocalConversationSource(input: {
   let unchanges: (() => void) | undefined;
   const observeChanges = () =>
     input.api.subscribeChanges?.((paths) => {
-      const affectsAgents = paths.some(
-        (path) =>
-          path === '/agents' ||
-          path.startsWith('/agents/') ||
-          path === '/models' ||
-          path.startsWith('/models/'),
-      );
+      const affectsAgents = paths.some((path) => /^\/agents(?:\/[^/]+)?$/.test(path));
       if (affectsAgents) publishCatalog('agents');
       // A Session's message paths change with usage, not with its catalog row.
       let hasSessionRoot = false;
       const changedSessionIds: string[] = [];
+      const scopedAgentIds = new Set<string>();
       for (const path of paths) {
         if (path === '/agent-sessions') {
           hasSessionRoot = true;
         } else {
-          const match = /^\/agent-sessions\/([^/]+)$/.exec(path);
-          if (match?.[1]) changedSessionIds.push(match[1]);
+          const sessionMatch = /^\/agent-sessions\/([^/]+)$/.exec(path);
+          if (sessionMatch?.[1]) {
+            changedSessionIds.push(sessionMatch[1]);
+          } else {
+            const agentSessionsMatch = /^\/agents\/([^/]+)\/sessions$/.exec(path);
+            if (agentSessionsMatch?.[1]) scopedAgentIds.add(agentSessionsMatch[1]);
+          }
         }
       }
-      if (!hasSessionRoot && changedSessionIds.length === 0) return;
+      if (!hasSessionRoot && changedSessionIds.length === 0 && scopedAgentIds.size === 0) return;
       const hasBroadMutation =
         affectsAgents || paths.some((path) => path === '/trash' || path.startsWith('/trash/'));
-      if (
-        !hasBroadMutation &&
-        changedSessionIds.length > 0 &&
-        changedSessionIds.every((id) => sessionMeta.has(id))
-      ) {
-        const affectedAgentIds = new Set(
-          changedSessionIds.map((id) => sessionMeta.get(id)!.agentId),
-        );
-        for (const agentId of affectedAgentIds) {
-          publishCatalog('sessions', refs.issue<AgentRef>('agent', agentId));
+      if (!hasBroadMutation) {
+        if (scopedAgentIds.size > 0) {
+          for (const agentId of scopedAgentIds) {
+            publishCatalog('sessions', refs.issue<AgentRef>('agent', agentId));
+          }
+          return;
         }
-        return;
+        if (changedSessionIds.length > 0 && changedSessionIds.every((id) => sessionMeta.has(id))) {
+          const affectedAgentIds = new Set(
+            changedSessionIds.map((id) => sessionMeta.get(id)!.agentId),
+          );
+          for (const agentId of affectedAgentIds) {
+            publishCatalog('sessions', refs.issue<AgentRef>('agent', agentId));
+          }
+          return;
+        }
       }
       publishCatalog('sessions');
     });

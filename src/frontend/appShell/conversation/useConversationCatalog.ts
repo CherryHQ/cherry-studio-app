@@ -30,7 +30,9 @@ type LocalCatalogSubscription = {
   refs: number;
   disposed: boolean;
   timers: Map<string, PendingInvalidation>;
+  pendingInFlight: Set<string>;
   unsubscribe?: () => void;
+  unsubscribeCache?: () => void;
 };
 
 const localCatalogSubscriptions = new WeakMap<
@@ -80,7 +82,24 @@ export function retainLocalCatalogSubscription(
   let entry = bySource.get(source);
   if (!entry) {
     const timers = new Map<string, PendingInvalidation>();
-    const created: LocalCatalogSubscription = { refs: 0, disposed: false, timers };
+    const pendingInFlight = new Set<string>();
+    const created: LocalCatalogSubscription = { refs: 0, disposed: false, timers, pendingInFlight };
+    created.unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
+      if (pendingInFlight.size === 0) return;
+      if (event.type === 'removed') {
+        pendingInFlight.delete(event.query.queryHash);
+        return;
+      }
+      if (event.type !== 'updated') return;
+      const hash = event.query.queryHash;
+      if (!pendingInFlight.has(hash) || event.query.state.fetchStatus !== 'idle') return;
+      pendingInFlight.delete(hash);
+      if (created.disposed || event.action.type === 'error') return;
+      void queryClient.invalidateQueries(
+        { queryKey: event.query.queryKey, exact: true },
+        { cancelRefetch: false },
+      );
+    });
     const invalidateMatched = (
       changed: 'agents' | 'sessions',
       changedAgent: AgentRef | undefined,
@@ -92,20 +111,12 @@ export function retainLocalCatalogSubscription(
         void queryClient.invalidateQueries({ predicate, refetchType: 'none' });
         return;
       }
-      const inFlightKeys = queryClient
-        .getQueryCache()
-        .findAll({ predicate })
-        .filter((query) => query.isActive() && query.state.fetchStatus !== 'idle')
-        .map((query) => query.queryKey);
-      const pending = queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
-      if (inFlightKeys.length > 0) {
-        void pending.finally(() => {
-          if (created.disposed) return;
-          for (const queryKey of inFlightKeys) {
-            void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
-          }
-        });
+      for (const query of queryClient.getQueryCache().findAll({ predicate })) {
+        if (query.state.fetchStatus !== 'idle') {
+          pendingInFlight.add(query.queryHash);
+        }
       }
+      void queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
     };
     created.unsubscribe = source.catalog.subscribe((changed, changedAgent) => {
       const broadKey = `${changed}:`;
@@ -142,6 +153,8 @@ export function retainLocalCatalogSubscription(
     if (entry.refs > 0) return;
     entry.disposed = true;
     entry.unsubscribe?.();
+    entry.unsubscribeCache?.();
+    entry.pendingInFlight.clear();
     const pendingInvalidations = [...entry.timers.values()];
     entry.timers.clear();
     for (const pending of pendingInvalidations) {

@@ -1449,3 +1449,45 @@ it('hides load more when an Agent group has 6 sessions and the 6th is already sh
   press('sidebar-agent-agent-1');
   expect(renderer.root.findByProps({ testID: 'sidebar-sessions-view-all' })).toBeDefined();
 });
+
+it('defers fetchNextPage while a background refetch is in flight and resumes with cancelRefetch false', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const fetchNextPage = jest.fn(async () => {});
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `bg-${index}` },
+  }));
+  const queryResult = {
+    data: {},
+    items: sessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isFetching: true,
+    isFetchingNextPage: false,
+    hasNextPage: true,
+    fetchNextPage,
+  };
+  mockSessions.mockImplementation(() => queryResult);
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  // Limit increases 5 -> 15 (> 12 loaded), but isFetching is true so background refetch is not cancelled.
+  press('sidebar-sessions-view-all');
+  expect(fetchNextPage).not.toHaveBeenCalled();
+
+  // Once the background refetch finishes (isFetching -> false), pagination resumes without cancelRefetch.
+  queryResult.isFetching = false;
+  mockSelectedSessionId = 'bg-0';
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+});
