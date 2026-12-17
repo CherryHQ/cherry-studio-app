@@ -55,6 +55,7 @@ it('reaches the deployment before asking for its sign-in method', async () => {
   mockAccount.inspectPrivateServer.mockResolvedValue({
     address: 'https://private.example.com',
     sso: true,
+    canUsePassword: true,
   });
   await render();
   act(() => current().switchMethod());
@@ -64,7 +65,11 @@ it('reaches the deployment before asking for its sign-in method', async () => {
 
   await act(() => current().inspect());
   expect(mockAccount.inspectPrivateServer).toHaveBeenCalledWith('private.example.com');
-  expect(current().server).toEqual({ address: 'https://private.example.com', sso: true });
+  expect(current().server).toEqual({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: true,
+  });
 
   await act(() => current().signInSso());
   expect(mockAccount.signIn).toHaveBeenCalledWith({
@@ -77,6 +82,7 @@ it('signs in with a password at the reached address and returns to address entry
   mockAccount.inspectPrivateServer.mockResolvedValue({
     address: 'https://private.example.com',
     sso: false,
+    canUsePassword: true,
   });
   await render();
   act(() => current().switchMethod());
@@ -102,6 +108,31 @@ it('signs in with a password at the reached address and returns to address entry
   expect(current().address).toBe('private.example.com');
 });
 
+it('offers only single sign-on at a deployment that requires it', async () => {
+  mockAccount.inspectPrivateServer.mockResolvedValue({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: false,
+  });
+  await render();
+  act(() => current().switchMethod());
+  act(() => current().setAddress('private.example.com'));
+  await act(() => current().inspect());
+  act(() => {
+    current().setUsername('Ada');
+    current().setPassword('secret');
+  });
+  expect(current().canSignIn).toBe(false);
+  await expect(current().signIn()).resolves.toBe(false);
+  expect(mockAccount.signIn).not.toHaveBeenCalled();
+
+  await act(() => current().signInSso());
+  expect(mockAccount.signIn).toHaveBeenCalledWith({
+    method: 'sso',
+    address: 'https://private.example.com',
+  });
+});
+
 it('drops a server check that returns after leaving address entry', async () => {
   let finish!: (server: PrivateServer) => void;
   mockAccount.inspectPrivateServer.mockReturnValue(
@@ -121,7 +152,7 @@ it('drops a server check that returns after leaving address entry', async () => 
   act(() => current().switchMethod());
   expect(current().isBusy).toBe(false);
   await act(async () => {
-    finish({ address: 'https://private.example.com', sso: true });
+    finish({ address: 'https://private.example.com', sso: true, canUsePassword: true });
     await pending;
   });
   expect(current()).toMatchObject({ isPrivate: false, server: null, isBusy: false });
@@ -151,6 +182,7 @@ it('keeps an expired deployment locked and offers its single sign-on once read',
   mockAccount.inspectPrivateServer.mockResolvedValue({
     address: 'https://private.example.com',
     sso: true,
+    canUsePassword: true,
   });
   await render(true);
   expect(mockAccount.inspectPrivateServer).toHaveBeenCalledWith('https://private.example.com');
@@ -159,17 +191,42 @@ it('keeps an expired deployment locked and offers its single sign-on once read',
     isAddressLocked: true,
     isUsernameLocked: true,
     username: 'Ada',
-    server: { address: 'https://private.example.com', sso: true },
+    server: { address: 'https://private.example.com', sso: true, canUsePassword: true },
   });
 
   act(() => current().changeServer());
   expect(current().server).not.toBeNull();
 });
 
+it('drops the password form of an expired deployment once it reads as requiring single sign-on', async () => {
+  mockState = {
+    isBusy: false,
+    privateAddress: 'https://private.example.com',
+    privateUsername: 'Ada',
+  };
+  mockAccount.inspectPrivateServer.mockResolvedValue({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: false,
+  });
+  await render(true);
+  expect(current().server).toEqual({
+    address: 'https://private.example.com',
+    sso: true,
+    canUsePassword: false,
+  });
+  act(() => current().setPassword('secret'));
+  expect(current().canSignIn).toBe(false);
+});
+
 it('keeps password sign-in for an expired deployment that cannot be reached', async () => {
   mockState = { isBusy: false, privateAddress: 'https://private.example.com' };
   mockAccount.inspectPrivateServer.mockRejectedValue(new Error('offline'));
   await render(true);
-  expect(current().server).toEqual({ address: 'https://private.example.com', sso: false });
+  expect(current().server).toEqual({
+    address: 'https://private.example.com',
+    sso: false,
+    canUsePassword: true,
+  });
   expect(mockReportError).not.toHaveBeenCalled();
 });

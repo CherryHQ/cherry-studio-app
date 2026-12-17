@@ -26,6 +26,8 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
+  offerBadge?: string;
+  canResumePendingOrder?: boolean;
   checkoutScopeKey?: string;
   checkoutPanel?: {
     title: string;
@@ -103,7 +105,7 @@ export function SubscriptionSheet({
     (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
       ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
       : undefined;
-  const badge = display?.badge;
+  const badge = (!isSubscribed ? actionProps?.offerBadge : undefined) ?? display?.badge;
   const highlights = display?.highlights ?? [];
   const price =
     (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
@@ -445,7 +447,8 @@ function SubscriptionSheetFooter({
   const { t } = useTranslation();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
   const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
-  const showAgreement = !isSubscribed && !actionProps?.requiresSignIn;
+  const showAgreement =
+    !isSubscribed && !actionProps?.requiresSignIn && !actionProps?.canResumePendingOrder;
   const requiresAgreement = showAgreement && !actionProps?.canRetryStoreProducts;
   const isPrimaryDisabled = Boolean(
     inert ||

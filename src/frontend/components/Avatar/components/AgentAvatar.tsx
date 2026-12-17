@@ -15,13 +15,15 @@ import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useTransientValue } from '@cherrystudio/ui/utils';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 
-import { AgentEmojiAvatarSchema, DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
+import {
+  AgentEmojiAvatarSchema,
+  DEEPSEEK_AGENT_AVATAR,
+  DEFAULT_EMPTY_AGENT_AVATAR,
+} from '@/shared/data/types/agent';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
 const AGENT_AVATAR_SIZE = 40;
 const MIRROR_VECTOR_SCALE = 1.12;
-const DEFAULT_EMPTY_AVATAR_OUTFIT: CherryIpOutfitId = 'mochi';
-const DEFAULT_EMPTY_AVATAR_COLOR: CherryIpColorId = 'cherry';
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
   'success',
   'thinking',
@@ -171,7 +173,10 @@ export const AgentAvatar = memo(function AgentAvatar({
   const cherrySpec =
     explicitCherrySpec ??
     (!source && !avatarEmoji
-      ? { color: DEFAULT_EMPTY_AVATAR_COLOR, outfit: DEFAULT_EMPTY_AVATAR_OUTFIT }
+      ? {
+          color: DEFAULT_EMPTY_AGENT_AVATAR.color,
+          outfit: DEFAULT_EMPTY_AGENT_AVATAR.outfit,
+        }
       : undefined);
 
   if (variant === 'mirror') {

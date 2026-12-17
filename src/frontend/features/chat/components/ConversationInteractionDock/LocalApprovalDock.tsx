@@ -25,6 +25,7 @@ export type LocalApprovalDockProps = {
   onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
   onRetry?: () => void;
   pendingCount?: number;
+  subtitle?: string;
 };
 
 export function LocalApprovalDock({
@@ -43,6 +44,7 @@ export function LocalApprovalDock({
   onRespond,
   onRetry,
   pendingCount = 0,
+  subtitle,
 }: LocalApprovalDockProps) {
   const { t } = useTranslation();
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
@@ -133,6 +135,7 @@ export function LocalApprovalDock({
               : undefined
           }
           onCollapse={onCollapse}
+          subtitle={subtitle}
           title={title}
         />
       }

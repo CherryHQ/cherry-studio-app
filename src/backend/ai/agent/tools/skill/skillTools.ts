@@ -246,6 +246,7 @@ export function createSkillTools(
         'List this Agent’s enabled, bound, readable Skills with full descriptions, without keyword filtering. For this Agent’s complete inventory/counts use include_manual: true and total; otherwise manual-only packages are excluded. To list the app’s entire installed library, including disabled or unbound Skills, discover list_installed_skills instead. automaticTotal counts model-invocable Skills; returned counts this page. Follow nextCursor with the same include_manual until null before reporting completeness or no match. Compare task fit across languages, then call load_skill. Listing manual-only metadata does not authorize loading it.',
       inputSchema: toRuntimeInputSchema(listInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute({ input }) {
         const parsed = listInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
@@ -274,6 +275,7 @@ export function createSkillTools(
         'Load a matching Skill’s full SKILL.md into system context; the reply is a receipt with resource paths. Call directly with skill_id, without tool search or filesystem paths. Follow the loaded workflow. Already active or explicitly selected instructions need no reload; repeat only to recover missing instructions, at no extra active-instruction budget. Grants no tools or permissions.',
       inputSchema: toRuntimeInputSchema(loadInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute(call) {
         const { input, signal } = call;
         const parsed = loadInputSchema.safeParse(input);
@@ -303,6 +305,7 @@ export function createSkillTools(
         'List references and other files inside a loaded Skill package. Read them with read_skill_file.',
       inputSchema: toRuntimeInputSchema(listFilesInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute({ input }) {
         const parsed = listFilesInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
@@ -322,6 +325,7 @@ export function createSkillTools(
         'Read a loaded Skill’s package-local text by one-based lines; continue truncation at startLine + lineCount. Binary files return metadata only.',
       inputSchema: toRuntimeInputSchema(readFileInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute({ input, signal }): Promise<RuntimeToolResult> {
         const parsed = readFileInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);

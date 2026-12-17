@@ -82,7 +82,7 @@ import {
   readPiSubmission,
   type PiStoredConfiguration,
 } from './piDurableProjection';
-import { hasRunnablePiTasks, PiDurableRuntime } from './PiDurableRuntime';
+import { hasRunnablePiTasks, PiDurableRuntime, ResourceScope } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
@@ -99,6 +99,7 @@ import { createPiReplyEdits } from './piReplyEditing';
 import { isPiResponsesFileRejection } from './piResponsesFiles';
 import { createPiSubagentTools } from './piSubagent';
 import { PiToolBudget } from './piToolBudget';
+import { ToolInstructions } from './piToolInstructions';
 import {
   PI_WEB_FAILURE_GROUP,
   resolvePiWebToolRoutes,
@@ -1409,13 +1410,37 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           const ports = this.requirePorts();
           await ports.assertExecutionAllowed(identity, signal);
           // A replay can land on either side of the Cherry message reservation.
-          // The memo belongs to this Pi task, even if a provider reuses a tool call ID.
+          // The memo belongs to this Pi task, even if a provider reuses a tool call ID,
+          // and freezes fork-time parent instructions and file grants at delegation time.
+          const inherited =
+            command.action === 'start' && command.fork
+              ? await (async () => {
+                  const [instructionsDoc, resourceDoc] = await Promise.all([
+                    api.snapshot(ToolInstructions, api.conversationId, context),
+                    api.snapshot(ResourceScope, api.conversationId, context),
+                  ]);
+                  const sections = instructionsDoc?.sections ?? [];
+                  const inheritedSkillIds = sections.flatMap(({ key }) =>
+                    key.startsWith('skill:') ? [key.slice('skill:'.length)] : [],
+                  );
+                  const inheritedWorkflowIds = sections.flatMap(({ key }) =>
+                    key.startsWith('workflow:') ? [key.slice('workflow:'.length)] : [],
+                  );
+                  const inheritedFileEntryIds = resourceDoc?.fileEntryIds ?? [];
+                  return {
+                    ...(inheritedFileEntryIds.length ? { inheritedFileEntryIds } : {}),
+                    ...(inheritedSkillIds.length ? { inheritedSkillIds } : {}),
+                    ...(inheritedWorkflowIds.length ? { inheritedWorkflowIds } : {}),
+                  };
+                })()
+              : undefined;
           const ids = await api.memo(
             'cherry.subagent',
             {
               sessionId: 'id' in command ? command.id : uuid(),
               userId: uuid(),
               answerId: uuid(),
+              ...inherited,
             },
             context,
           );
