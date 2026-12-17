@@ -1,5 +1,3 @@
-import type { VoiceModelState } from './voice';
-
 export const STORAGE_CATEGORY_IDS = [
   'conversations',
   'files',
@@ -17,28 +15,12 @@ export type StorageLeaseKind =
   | 'agent-working-storage'
   | 'document-export'
   | 'download'
+  | 'ssh'
+  | 'file-import'
   | 'deepseek-import'
   | 'skill-staging'
   | 'voice'
   | 'diagnostics';
-
-export type StorageVoiceModelId = 'sensevoice';
-
-export type StorageVoiceModelItem = {
-  id: StorageVoiceModelId;
-  name: string;
-  bytes: number;
-  status: VoiceModelState['status'];
-  isDeletable: boolean;
-  isInUse: boolean;
-};
-
-/** Built-in browser storage keeps cache separate from persistent cookies/login sessions. */
-export type StorageBrowserDataDetails = {
-  cacheBytes: number;
-  cookieBytes: number;
-  preservesSessions: true;
-};
 
 export type StorageCategoryBreakdown = {
   id: StorageCategoryId;
@@ -46,8 +28,6 @@ export type StorageCategoryBreakdown = {
   itemCount: number;
   available: boolean;
   clearable: boolean;
-  voiceModels?: readonly StorageVoiceModelItem[];
-  browserData?: StorageBrowserDataDetails;
 };
 
 export type StorageBreakdownSnapshot = {
@@ -59,15 +39,12 @@ export type StorageBreakdownSnapshot = {
 
 export type ClearTempCacheResult = {
   reclaimedBytes: number;
-  beforeBytes: number;
-  afterBytes: number;
   removedEntries: number;
+  failedEntries: number;
+  /** Each blocked file, subtree or Agent working copy counts once. */
+  skippedBusyEntries: number;
   skippedLeases: readonly StorageLeaseKind[];
   skippedBoundaryViolations: number;
-};
-
-export type DeleteVoiceModelResult = {
-  reclaimedBytes: number;
 };
 
 export type StorageRequestOptions = {
@@ -97,5 +74,4 @@ export class StorageError extends Error {
 export interface StorageModule {
   inspect(options?: StorageRequestOptions): Promise<StorageBreakdownSnapshot>;
   clearTempCache(options?: StorageRequestOptions): Promise<ClearTempCacheResult>;
-  deleteVoiceModel(modelId: StorageVoiceModelId): Promise<DeleteVoiceModelResult>;
 }

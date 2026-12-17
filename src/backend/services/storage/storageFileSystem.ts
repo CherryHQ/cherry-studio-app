@@ -1,27 +1,28 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Paths } from 'expo-file-system';
+import { getInfoAsync, readDirectoryAsync } from 'expo-file-system/legacy';
 
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
-import { isUriWithinRoot, normalizeFileUri } from './storagePathGuard';
+import { getBackupStorage } from '../../../../modules/backup-storage';
+import { isUriWithinRoot, joinFileUri, normalizeFileUri } from './storagePathGuard';
 
 export const MAX_STORAGE_TRAVERSAL_DEPTH = 16;
-const YIELD_EVERY_ENTRIES = 64;
+const SIZE_BATCH = 16;
 
 export type StorageFsNodeKind = 'file' | 'directory';
 
 export type StorageFsEntry = {
-  uri: string;
-  name: string;
   kind: StorageFsNodeKind;
-  size?: number;
   isSymbolicLink?: boolean;
   canonicalUri?: string;
 };
 
 export interface StorageFileSystem {
   stat(uri: string): StorageFsEntry | null;
-  list(directoryUri: string): readonly StorageFsEntry[];
-  delete(uri: string, kind: StorageFsNodeKind): void;
+  list(directoryUri: string): Promise<readonly string[]>;
+  fileSize(uri: string): Promise<number | null>;
+  /** Return bytes unlinked, or null if the file has already disappeared. */
+  deleteFile?(uri: string): number | null;
   resolveCanonicalUri?(uri: string): string | null;
 }
 
@@ -36,121 +37,70 @@ export function safeByteCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-function entryName(name: string, uri: string): string {
-  if (name) return name;
-  const trimmed = uri.replace(/\/+$/, '');
-  const slash = trimmed.lastIndexOf('/');
-  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
-}
-
 function emptyMeasurement(exists: boolean, skippedBoundaryViolations = 0): TreeMeasurement {
   return { bytes: 0, itemCount: 0, exists, skippedBoundaryViolations };
 }
 
-/**
- * Validates that an adapter-supplied canonical URI stays strictly inside `allowedRoot`.
- * Returns `undefined` when the adapter does not report canonical paths, `null` when escaping.
- */
-function resolveContainedCanonicalUri(
-  fs: StorageFileSystem,
-  entry: StorageFsEntry,
-  normalizedUri: string,
-  allowedRoot: string,
-): string | null | undefined {
-  const rawCanonical = entry.canonicalUri ?? fs.resolveCanonicalUri?.(normalizedUri);
-  if (rawCanonical === undefined) return undefined;
-  const normalizedCanonical = rawCanonical ? normalizeFileUri(rawCanonical) : null;
-  if (!normalizedCanonical || !isUriWithinRoot(normalizedCanonical, allowedRoot)) {
-    return null;
-  }
-  return normalizedCanonical;
+/** Names returned by readDirectoryAsync are raw single path components, including spaces and '#'. */
+export function childFileUri(parent: string, name: string): string | null {
+  return joinFileUri(parent, encodeURIComponent(name));
 }
 
-/** Default Expo FileSystem adapter for local sandbox inspection and safe deletion. */
+export function isStorageLink(fs: StorageFileSystem, uri: string, entry: StorageFsEntry): boolean {
+  const canonical = entry.canonicalUri ?? fs.resolveCanonicalUri?.(uri);
+  return (
+    Boolean(entry.isSymbolicLink) ||
+    (canonical !== undefined && (!canonical || normalizeFileUri(canonical) !== uri))
+  );
+}
+
 export function createExpoStorageFileSystem(): StorageFileSystem {
+  const unlinkCacheFile = getBackupStorage()?.unlinkCacheFile;
+  const cache = normalizeFileUri(Paths.cache.uri);
   return {
-    stat(uri: string): StorageFsEntry | null {
-      try {
-        const info = Paths.info(uri);
-        if (!info.exists) return null;
-        if (info.isDirectory) {
-          // Avoid `directory.info()`, which synchronously walks and sums the full subtree on JS.
-          const directory = new Directory(uri);
-          return {
-            uri: directory.uri,
-            name: entryName(directory.name, directory.uri),
-            kind: 'directory',
-          };
-        }
-        const file = new File(uri);
-        return {
-          uri: file.uri,
-          name: entryName(file.name, file.uri),
-          kind: 'file',
-          size: safeByteCount(file.size),
-        };
-      } catch {
-        return null;
-      }
+    stat(uri) {
+      // Legacy getInfoAsync recursively sizes directories. Check the type before requesting sizes.
+      const info = Paths.info(uri);
+      if (!info.exists) return null;
+      if (typeof info.isDirectory !== 'boolean') throw new Error('Unknown storage entry type');
+      return { kind: info.isDirectory ? 'directory' : 'file' };
     },
-    list(directoryUri: string): readonly StorageFsEntry[] {
-      try {
-        const directory = new Directory(directoryUri);
-        if (!directory.exists) return [];
-        return directory.list().map((item) =>
-          item instanceof Directory
-            ? { uri: item.uri, name: entryName(item.name, item.uri), kind: 'directory' }
-            : {
-                uri: item.uri,
-                name: entryName(item.name, item.uri),
-                kind: 'file',
-                size: safeByteCount(item.size),
-              },
-        );
-      } catch {
-        return [];
-      }
+    list: readDirectoryAsync,
+    async fileSize(uri) {
+      const info = await getInfoAsync(uri);
+      return info.exists && !info.isDirectory ? info.size : null;
     },
-    delete(uri: string, kind: StorageFsNodeKind): void {
-      const target = kind === 'directory' ? new Directory(uri) : new File(uri);
-      if (target.exists) target.delete();
-    },
+    // Expo's File.delete() can recurse if the path becomes a directory. Only the
+    // native file-only operation can report a successful unlink and its byte count.
+    deleteFile:
+      unlinkCacheFile && cache
+        ? (uri) => {
+            if (!isUriWithinRoot(uri, cache)) throw new Error('Invalid cache file');
+            const components = uri
+              .slice(cache.length + 1)
+              .split('/')
+              .map(decodeURIComponent);
+            return unlinkCacheFile(components);
+          }
+        : undefined,
   };
 }
 
-/** Measures a single file without following symlinks or crossing `allowedRootUri`. */
-export function measureSingleFile(
+export async function measureSingleFile(
   fs: StorageFileSystem,
   fileUri: string,
   allowedRootUri: string,
-): TreeMeasurement {
-  const normalizedFile = normalizeFileUri(fileUri);
-  const normalizedRoot = normalizeFileUri(allowedRootUri);
-  if (!normalizedFile || !normalizedRoot || !isUriWithinRoot(normalizedFile, normalizedRoot)) {
-    return emptyMeasurement(false, 1);
-  }
-  const entry = fs.stat(normalizedFile);
+): Promise<TreeMeasurement> {
+  const uri = normalizeFileUri(fileUri);
+  if (!uri || !isUriWithinRoot(uri, allowedRootUri)) return emptyMeasurement(false, 1);
+  const entry = fs.stat(uri);
   if (!entry) return emptyMeasurement(false);
-  if (
-    entry.isSymbolicLink ||
-    resolveContainedCanonicalUri(fs, entry, normalizedFile, normalizedRoot) === null
-  ) {
-    return emptyMeasurement(true, 1);
-  }
-  if (entry.kind !== 'file') return emptyMeasurement(true);
-  return {
-    bytes: safeByteCount(entry.size),
-    itemCount: 1,
-    exists: true,
-    skippedBoundaryViolations: 0,
-  };
+  if (entry.kind !== 'file' || isStorageLink(fs, uri, entry)) return emptyMeasurement(true, 1);
+  const size = await fs.fileSize(uri);
+  if (size === null) return emptyMeasurement(false);
+  return { bytes: safeByteCount(size), itemCount: 1, exists: true, skippedBoundaryViolations: 0 };
 }
 
-/**
- * Asynchronously and cancellably sums all regular file bytes inside `rootUri`.
- * Never traverses symlinks, never leaves `rootUri`, guards against cycles, and yields
- * cooperatively so large file libraries never block UI frames.
- */
 export async function measureDirectoryTree(
   fs: StorageFileSystem,
   rootUri: string,
@@ -159,83 +109,58 @@ export async function measureDirectoryTree(
   const signal = options?.signal;
   signal?.throwIfAborted();
 
-  const normalizedRoot = normalizeFileUri(rootUri);
-  if (!normalizedRoot) return emptyMeasurement(false, 1);
-
-  const rootStat = fs.stat(normalizedRoot);
+  const root = normalizeFileUri(rootUri);
+  if (!root) return emptyMeasurement(false, 1);
+  const rootStat = fs.stat(root);
   if (!rootStat) return emptyMeasurement(false);
-  if (rootStat.isSymbolicLink) return emptyMeasurement(true, 1);
-  if (rootStat.kind === 'file') {
-    return {
-      bytes: safeByteCount(rootStat.size),
-      itemCount: 1,
-      exists: true,
-      skippedBoundaryViolations: 0,
-    };
+  if (rootStat.kind !== 'directory' || isStorageLink(fs, root, rootStat)) {
+    return emptyMeasurement(true, 1);
   }
 
   const maxDepth = options?.maxDepth ?? MAX_STORAGE_TRAVERSAL_DEPTH;
-  const visitedDirectories = new Set<string>([normalizedRoot]);
-  const rootCanonical = rootStat.canonicalUri ?? fs.resolveCanonicalUri?.(normalizedRoot);
-  const normalizedRootCanonical = rootCanonical ? normalizeFileUri(rootCanonical) : null;
-  if (normalizedRootCanonical) visitedDirectories.add(normalizedRootCanonical);
-
-  const stack: { uri: string; depth: number }[] = [{ uri: normalizedRoot, depth: 0 }];
-  let bytes = 0;
-  let itemCount = 0;
-  let skippedBoundaryViolations = 0;
-  let processed = 0;
+  const visited = new Set([root]);
+  const stack = [{ uri: root, depth: 0 }];
+  const result = emptyMeasurement(true);
 
   while (stack.length > 0) {
     signal?.throwIfAborted();
     const current = stack.pop()!;
-    let children: readonly StorageFsEntry[];
-    try {
-      children = fs.list(current.uri);
-    } catch {
-      continue;
-    }
-
-    for (const child of children) {
-      processed++;
-      if (processed % YIELD_EVERY_ENTRIES === 0) {
-        await yieldToRuntime();
-        signal?.throwIfAborted();
-      }
-
-      const normalizedChild = child.isSymbolicLink ? null : normalizeFileUri(child.uri);
-      if (!normalizedChild || !isUriWithinRoot(normalizedChild, normalizedRoot)) {
-        skippedBoundaryViolations++;
-        continue;
-      }
-
-      const canonical = resolveContainedCanonicalUri(fs, child, normalizedChild, normalizedRoot);
-      if (canonical === null) {
-        skippedBoundaryViolations++;
-        continue;
-      }
-
-      if (child.kind === 'directory') {
-        if (
-          current.depth >= maxDepth ||
-          visitedDirectories.has(normalizedChild) ||
-          (canonical !== undefined && visitedDirectories.has(canonical))
-        ) {
-          skippedBoundaryViolations++;
-          continue;
-        }
-        visitedDirectories.add(normalizedChild);
-        if (canonical) visitedDirectories.add(canonical);
-        stack.push({ uri: normalizedChild, depth: current.depth + 1 });
-      } else {
-        bytes +=
-          child.size !== undefined
-            ? safeByteCount(child.size)
-            : safeByteCount(fs.stat(normalizedChild)?.size);
-        itemCount++;
+    const names = await fs.list(current.uri);
+    signal?.throwIfAborted();
+    for (let start = 0; start < names.length; start += SIZE_BATCH) {
+      if (start > 0) await yieldToRuntime();
+      signal?.throwIfAborted();
+      const sizes = await Promise.all(
+        names.slice(start, start + SIZE_BATCH).map((name) => {
+          const uri = childFileUri(current.uri, name);
+          if (!uri || !isUriWithinRoot(uri, root)) {
+            result.skippedBoundaryViolations++;
+            return null;
+          }
+          const entry = fs.stat(uri);
+          if (!entry) return null;
+          if (isStorageLink(fs, uri, entry)) {
+            result.skippedBoundaryViolations++;
+            return null;
+          }
+          if (entry.kind === 'file') return fs.fileSize(uri);
+          if (current.depth >= maxDepth || visited.has(uri)) {
+            result.skippedBoundaryViolations++;
+            return null;
+          }
+          visited.add(uri);
+          stack.push({ uri, depth: current.depth + 1 });
+          return null;
+        }),
+      );
+      signal?.throwIfAborted();
+      for (const size of sizes) {
+        if (size === null) continue;
+        result.bytes += safeByteCount(size);
+        result.itemCount++;
       }
     }
   }
 
-  return { bytes, itemCount, exists: true, skippedBoundaryViolations };
+  return result;
 }

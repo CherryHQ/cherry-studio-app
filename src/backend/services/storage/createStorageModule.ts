@@ -11,29 +11,27 @@ import { SENSE_VOICE_DIRECTORY } from '@/backend/services/voice/senseVoiceAssets
 import { getActiveDiagnosticTemporaryRootUri } from '@/backend/utils/diagnosticTemporaryFiles';
 import {
   type ClearTempCacheResult,
-  type DeleteVoiceModelResult,
   type StorageBreakdownSnapshot,
   type StorageCategoryBreakdown,
   StorageError,
   type StorageLeaseKind,
   type StorageModule,
   type StorageRequestOptions,
-  type StorageVoiceModelId,
-  type StorageVoiceModelItem,
 } from '@/shared/contracts/storage';
-import type { VoiceModelState } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
 import {
+  childFileUri,
   createExpoStorageFileSystem,
+  isStorageLink,
   MAX_STORAGE_TRAVERSAL_DEPTH,
   measureDirectoryTree,
   measureSingleFile,
   safeByteCount,
   type StorageFileSystem,
-  type StorageFsEntry,
+  type StorageFsNodeKind,
 } from './storageFileSystem';
 import {
   assertDeletableCacheUri,
@@ -42,16 +40,7 @@ import {
   joinFileUri,
   normalizeFileUri,
 } from './storagePathGuard';
-import {
-  createDefaultBrowserDataProvider,
-  createDefaultMiniAppsProvider,
-  type StorageExtensionProviders,
-} from './storageProviders';
-import {
-  TEMP_CACHE_DIRECTORY_SPECS,
-  TEMP_CACHE_ROOT_ENTRY_SPECS,
-  type TempCacheRootEntrySpec,
-} from './tempCacheTargets';
+import { TEMP_CACHE_DIRECTORY_SPECS, TEMP_CACHE_ROOT_ENTRY_SPECS } from './tempCacheTargets';
 
 const logger = loggerService.withContext('StorageModule');
 
@@ -62,9 +51,7 @@ const CONVERSATION_STORAGE_SUBDIRS = [
   ['provider-avatars'],
 ] as const;
 const CHAT_BACKGROUND_SUBDIR = 'chat-backgrounds';
-const FILE_PREVIEW_CACHE_SUBDIR = 'FilePreviewImages';
 const MANAGED_FILES_SUBDIR = ['Data', 'Files'] as const;
-const SENSE_VOICE_DISPLAY_NAME = 'SenseVoiceSmall';
 const DELETE_YIELD_EVERY = 32;
 
 export type StoragePathsConfig = {
@@ -79,6 +66,8 @@ export type StorageLeaseProbe = {
   isStorageMutationGateFrozen(): boolean;
   isBackupActive(): boolean;
   hasPendingAgentWork(): boolean;
+  hasPendingSshStorageWork(): boolean;
+  hasPendingFileImport(): boolean;
   hasActiveDocumentExport(): boolean;
   getActiveDownloadDestinations(): readonly string[];
   hasPendingDeepseekImport(): boolean;
@@ -90,12 +79,10 @@ export type StorageLeaseProbe = {
 export type StorageModuleDependencies = {
   getWorkingStorageSize(): Promise<number>;
   clearWorkingStorage(): Promise<void>;
-  getVoiceModelState(): VoiceModelState;
-  removeVoiceModel(): Promise<void>;
-  leases: Partial<StorageLeaseProbe>;
+  leases: Pick<StorageLeaseProbe, 'hasPendingSshStorageWork' | 'hasPendingFileImport'> &
+    Partial<StorageLeaseProbe>;
   fs?: StorageFileSystem;
   paths?: Partial<StoragePathsConfig>;
-  providers?: StorageExtensionProviders;
   now?: () => number;
 };
 
@@ -117,7 +104,7 @@ function defaultPathsConfig(): StoragePathsConfig {
   };
 }
 
-function defaultLeaseProbe(overrides: Partial<StorageLeaseProbe>): StorageLeaseProbe {
+function defaultLeaseProbe(overrides: StorageModuleDependencies['leases']): StorageLeaseProbe {
   return {
     isStorageMutationGateFrozen: () => storageMutationGate.isFrozen,
     isBackupActive: () => false,
@@ -145,172 +132,38 @@ function isBusyError(error: unknown): boolean {
   );
 }
 
-type DeleteTargetOutcome = {
-  removedEntries: number;
-  skippedBoundaryViolations: number;
-  skippedLeases: StorageLeaseKind[];
-  skippedForPreservedUri: boolean;
-  preservedChildren: boolean;
+type CacheTarget = {
+  uri: string;
+  kind: StorageFsNodeKind;
+  leases: readonly StorageLeaseKind[];
+  preserveActiveDiagnosticRoot?: boolean;
 };
 
-function deleteOutcome(overrides?: Partial<DeleteTargetOutcome>): DeleteTargetOutcome {
-  return {
-    removedEntries: 0,
-    skippedBoundaryViolations: 0,
-    skippedLeases: [],
-    skippedForPreservedUri: false,
-    preservedChildren: true,
-    ...overrides,
-  };
-}
-
-function listMatchingRootCacheEntries(
+/** Inspection and cleanup use the same allowlist. A failed root listing admits no targets. */
+async function listCacheTargets(
   fs: StorageFileSystem,
   cacheRootUri: string,
-): { entry: StorageFsEntry; spec: TempCacheRootEntrySpec }[] {
-  let rootEntries: readonly StorageFsEntry[];
-  try {
-    rootEntries = fs.list(cacheRootUri);
-  } catch {
-    return [];
-  }
-  const matched: { entry: StorageFsEntry; spec: TempCacheRootEntrySpec }[] = [];
-  for (const entry of rootEntries) {
-    const spec = TEMP_CACHE_ROOT_ENTRY_SPECS.find(
-      (candidate) => candidate.kind === entry.kind && candidate.pattern.test(entry.name),
-    );
-    if (spec) matched.push({ entry, spec });
-  }
-  return matched;
-}
-
-/**
- * Safely deletes a single file or directory strictly inside `cacheRootUri`.
- * Never follows symlinks, never deletes `cacheRootUri` itself, and re-evaluates live leases
- * right before every deletion check so work starting mid-sweep across cooperative yields is safe.
- */
-async function deleteCacheEntrySafely(
-  fs: StorageFileSystem,
-  entry: StorageFsEntry,
-  cacheRootUri: string,
-  options: {
-    getActiveDownloadUris: () => readonly string[];
-    getPreservedUri?: () => string | null;
-    getBlockingLeases: () => readonly StorageLeaseKind[];
-    signal?: AbortSignal;
-    depth?: number;
-    visitedDirectories?: Set<string>;
-  },
-): Promise<DeleteTargetOutcome> {
-  const { signal, getActiveDownloadUris, getPreservedUri, getBlockingLeases } = options;
-  signal?.throwIfAborted();
-  const depth = options.depth ?? 0;
-  const visitedDirectories = options.visitedDirectories ?? new Set<string>();
-
-  if (entry.isSymbolicLink) return deleteOutcome({ skippedBoundaryViolations: 1 });
-
-  const canonical = entry.canonicalUri ?? fs.resolveCanonicalUri?.(entry.uri);
-  const guard = assertDeletableCacheUri(entry.uri, cacheRootUri, canonical);
-  if (!guard.ok) return deleteOutcome({ skippedBoundaryViolations: 1 });
-
-  const liveBlockingLeases = getBlockingLeases();
-  if (liveBlockingLeases.length > 0)
-    return deleteOutcome({ skippedLeases: [...liveBlockingLeases] });
-
-  if (getPreservedUri?.() === guard.uri) return deleteOutcome({ skippedForPreservedUri: true });
-  if (isUriHeldByActiveLease(guard.uri, getActiveDownloadUris())) {
-    return deleteOutcome({ skippedLeases: ['download'] });
-  }
-
-  if (entry.kind === 'file') {
-    try {
-      fs.delete(guard.uri, 'file');
-      return deleteOutcome({ removedEntries: 1, preservedChildren: false });
-    } catch (error) {
-      logger.warn('Failed to delete cache file', { error });
-      return deleteOutcome();
-    }
-  }
-
-  if (depth >= MAX_STORAGE_TRAVERSAL_DEPTH) return deleteOutcome({ skippedBoundaryViolations: 1 });
-
-  const normalizedCanonical = canonical ? normalizeFileUri(canonical) : guard.uri;
-  if (
-    visitedDirectories.has(guard.uri) ||
-    (normalizedCanonical !== null && visitedDirectories.has(normalizedCanonical))
-  ) {
-    return deleteOutcome({ skippedBoundaryViolations: 1 });
-  }
-  visitedDirectories.add(guard.uri);
-  if (normalizedCanonical) visitedDirectories.add(normalizedCanonical);
-
-  let children: readonly StorageFsEntry[];
-  try {
-    children = fs.list(guard.uri);
-  } catch {
-    return deleteOutcome();
-  }
-
-  let removedEntries = 0;
-  let skippedBoundaryViolations = 0;
-  const skippedLeaseSet = new Set<StorageLeaseKind>();
-  let skippedForPreservedUri = false;
-  let preservedChildren = false;
-
-  for (let index = 0; index < children.length; index++) {
-    if (index > 0 && index % DELETE_YIELD_EVERY === 0) {
-      await yieldToRuntime();
-      signal?.throwIfAborted();
-    }
-    const childResult = await deleteCacheEntrySafely(fs, children[index]!, cacheRootUri, {
-      getActiveDownloadUris,
-      getPreservedUri,
-      getBlockingLeases,
-      signal,
-      depth: depth + 1,
-      visitedDirectories,
+  signal?: AbortSignal,
+): Promise<CacheTarget[]> {
+  const names = await fs.list(cacheRootUri);
+  const targets: CacheTarget[] = [];
+  for (let index = 0; index < names.length; index++) {
+    if (index > 0 && index % DELETE_YIELD_EVERY === 0) await yieldToRuntime();
+    signal?.throwIfAborted();
+    const name = names[index]!;
+    const directory = TEMP_CACHE_DIRECTORY_SPECS.find((spec) => spec.name === name);
+    const spec = directory ?? TEMP_CACHE_ROOT_ENTRY_SPECS.find((item) => item.pattern.test(name));
+    if (!spec) continue;
+    const uri = childFileUri(cacheRootUri, name);
+    if (!uri) continue;
+    targets.push({
+      uri,
+      kind: 'kind' in spec ? spec.kind : 'directory',
+      leases: spec.leases,
+      preserveActiveDiagnosticRoot: directory?.preserveActiveDiagnosticRoot,
     });
-    removedEntries += childResult.removedEntries;
-    skippedBoundaryViolations += childResult.skippedBoundaryViolations;
-    for (const lease of childResult.skippedLeases) skippedLeaseSet.add(lease);
-    if (childResult.skippedForPreservedUri) skippedForPreservedUri = true;
-    if (childResult.preservedChildren) preservedChildren = true;
   }
-
-  if (!preservedChildren) {
-    const postChildrenBlocking = getBlockingLeases();
-    const postPreservedUri = getPreservedUri?.() ?? null;
-    const hasLatePreservedChild =
-      postPreservedUri !== null &&
-      isUriWithinRoot(postPreservedUri, guard.uri, { allowEqual: true }) &&
-      fs.stat(postPreservedUri) !== null;
-
-    if (postChildrenBlocking.length > 0) {
-      for (const lease of postChildrenBlocking) skippedLeaseSet.add(lease);
-      preservedChildren = true;
-    } else if (hasLatePreservedChild) {
-      skippedForPreservedUri = true;
-      preservedChildren = true;
-    } else if (isUriHeldByActiveLease(guard.uri, getActiveDownloadUris())) {
-      skippedLeaseSet.add('download');
-      preservedChildren = true;
-    } else {
-      try {
-        fs.delete(guard.uri, 'directory');
-      } catch (error) {
-        logger.warn('Failed to remove emptied cache directory', { error });
-        preservedChildren = true;
-      }
-    }
-  }
-
-  return deleteOutcome({
-    removedEntries,
-    skippedBoundaryViolations,
-    skippedLeases: [...skippedLeaseSet],
-    skippedForPreservedUri,
-    preservedChildren,
-  });
+  return targets;
 }
 
 /**
@@ -321,11 +174,6 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
   const paths: StoragePathsConfig = { ...defaultPathsConfig(), ...deps.paths };
   const leases = defaultLeaseProbe(deps.leases);
   const now = deps.now ?? Date.now;
-  const miniAppsProvider =
-    deps.providers?.miniApps ?? createDefaultMiniAppsProvider(fs, paths.getStorageDirectoryUri);
-  const browserDataProvider =
-    deps.providers?.browserData ?? createDefaultBrowserDataProvider(fs, paths.getCacheRootUri);
-
   let isClearing = false;
 
   async function sumDirectories(
@@ -353,7 +201,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     for (const filename of CHERRY_DATABASE_FILES) {
       const fileUri = joinFileUri(dbDirUri, filename);
       if (!fileUri) continue;
-      const measured = measureSingleFile(fs, fileUri, dbDirUri);
+      const measured = await measureSingleFile(fs, fileUri, dbDirUri);
       bytes += measured.bytes;
       itemCount += measured.itemCount;
     }
@@ -363,7 +211,9 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
       [
         ...CONVERSATION_STORAGE_SUBDIRS.map((segments) => joinFileUri(storageDirUri, ...segments)),
         joinFileUri(paths.getProfileRootUri(), CHAT_BACKGROUND_SUBDIR),
-        joinFileUri(paths.getCacheRootUri(), FILE_PREVIEW_CACHE_SUBDIR),
+        joinFileUri(paths.getCacheRootUri(), 'FilePreviewImages'),
+        joinFileUri(paths.getCacheRootUri(), 'FilePreview'),
+        joinFileUri(paths.getCacheRootUri(), 'RemoteAgentAvatars'),
       ],
       signal,
     );
@@ -379,109 +229,41 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
 
   async function measureFiles(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     signal?.throwIfAborted();
-    const filesUri = joinFileUri(paths.getStorageDirectoryUri(), ...MANAGED_FILES_SUBDIR);
-    const measured = filesUri ? await measureDirectoryTree(fs, filesUri, { signal }) : null;
-    return {
-      id: 'files',
-      bytes: measured?.bytes ?? 0,
-      itemCount: measured?.itemCount ?? 0,
-      available: true,
-      clearable: false,
-    };
+    const storageDirUri = paths.getStorageDirectoryUri();
+    const totals = await sumDirectories(
+      [
+        joinFileUri(storageDirUri, ...MANAGED_FILES_SUBDIR),
+        joinFileUri(storageDirUri, 'Data', 'Skills'),
+        joinFileUri(paths.getCacheRootUri(), 'RemoteAttachments'),
+        joinFileUri(paths.getCacheRootUri(), 'SshPreviews'),
+      ],
+      signal,
+    );
+    return { id: 'files', ...totals, available: true, clearable: false };
   }
 
-  async function resolveSenseVoiceDirectoryUri(): Promise<string | null> {
-    const base = await paths.getVoiceModelBaseDirectoryUri();
-    return base ? joinFileUri(base, SENSE_VOICE_DIRECTORY) : null;
+  async function measureReadOnlyDirectory(
+    id: 'voiceModels' | 'miniApps' | 'browserData',
+    uri: string | null,
+    signal?: AbortSignal,
+  ): Promise<StorageCategoryBreakdown> {
+    const measured = uri ? await measureDirectoryTree(fs, uri, { signal }) : null;
+    return {
+      id,
+      bytes: measured?.bytes ?? 0,
+      itemCount: measured?.itemCount ?? 0,
+      available: measured?.exists ?? false,
+      clearable: false,
+    };
   }
 
   async function measureVoiceModels(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
-    signal?.throwIfAborted();
-    const modelDirUri = await resolveSenseVoiceDirectoryUri();
-    signal?.throwIfAborted();
-    if (!modelDirUri) {
-      return {
-        id: 'voiceModels',
-        bytes: 0,
-        itemCount: 0,
-        available: false,
-        clearable: false,
-        voiceModels: [],
-      };
-    }
-
-    const modelState = deps.getVoiceModelState();
-    const isBusyStatus =
-      modelState.status === 'checking' ||
-      modelState.status === 'downloading' ||
-      modelState.status === 'verifying' ||
-      modelState.status === 'removing';
-    const isInUse = isBusyStatus || leases.isVoiceActive();
-    const measured = await measureDirectoryTree(fs, modelDirUri, { signal });
-    const item: StorageVoiceModelItem = {
-      id: 'sensevoice',
-      name: SENSE_VOICE_DISPLAY_NAME,
-      bytes: measured.bytes,
-      status:
-        measured.bytes > 0 && modelState.status === 'not-downloaded' ? 'ready' : modelState.status,
-      isDeletable: measured.bytes > 0 && !isInUse,
-      isInUse,
-    };
-
-    return {
-      id: 'voiceModels',
-      bytes: measured.bytes,
-      itemCount: measured.bytes > 0 ? 1 : 0,
-      available: true,
-      clearable: false,
-      voiceModels: [item],
-    };
-  }
-
-  async function measureMiniApps(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
-    signal?.throwIfAborted();
-    try {
-      const measured = await miniAppsProvider.measure({ signal });
-      return {
-        id: 'miniApps',
-        bytes: safeByteCount(measured.bytes),
-        itemCount: Math.max(0, Math.floor(measured.itemCount)),
-        available: measured.available,
-        clearable: false,
-      };
-    } catch (error) {
-      if (isAbortError(error, signal)) throw error;
-      logger.warn('Failed to measure Mini Apps storage', { error });
-      return { id: 'miniApps', bytes: 0, itemCount: 0, available: false, clearable: false };
-    }
-  }
-
-  async function measureBrowserData(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
-    signal?.throwIfAborted();
-    try {
-      const measured = await browserDataProvider.measure({ signal });
-      const cacheBytes = safeByteCount(measured.cacheBytes);
-      const cookieBytes = safeByteCount(measured.cookieBytes);
-      return {
-        id: 'browserData',
-        bytes: cacheBytes + cookieBytes,
-        itemCount: Math.max(0, Math.floor(measured.itemCount)),
-        available: measured.available,
-        clearable: false,
-        browserData: { cacheBytes, cookieBytes, preservesSessions: true },
-      };
-    } catch (error) {
-      if (isAbortError(error, signal)) throw error;
-      logger.warn('Failed to measure browser storage', { error });
-      return {
-        id: 'browserData',
-        bytes: 0,
-        itemCount: 0,
-        available: false,
-        clearable: false,
-        browserData: { cacheBytes: 0, cookieBytes: 0, preservesSessions: true },
-      };
-    }
+    const base = await paths.getVoiceModelBaseDirectoryUri();
+    return measureReadOnlyDirectory(
+      'voiceModels',
+      base ? joinFileUri(base, SENSE_VOICE_DIRECTORY) : null,
+      signal,
+    );
   }
 
   async function measureTempCache(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
@@ -501,21 +283,12 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     signal?.throwIfAborted();
     const cacheRootUri = normalizeFileUri(paths.getCacheRootUri());
     if (cacheRootUri) {
-      const dirTotals = await sumDirectories(
-        TEMP_CACHE_DIRECTORY_SPECS.map((spec) => joinFileUri(cacheRootUri, spec.name)),
-        signal,
-      );
-      bytes += dirTotals.bytes;
-      itemCount += dirTotals.itemCount;
-
-      signal?.throwIfAborted();
-      for (const { entry } of listMatchingRootCacheEntries(fs, cacheRootUri)) {
+      for (const target of await listCacheTargets(fs, cacheRootUri, signal)) {
         signal?.throwIfAborted();
-        if (entry.isSymbolicLink) continue;
         const measured =
-          entry.kind === 'file'
-            ? measureSingleFile(fs, entry.uri, cacheRootUri)
-            : await measureDirectoryTree(fs, entry.uri, { signal });
+          target.kind === 'file'
+            ? await measureSingleFile(fs, target.uri, cacheRootUri)
+            : await measureDirectoryTree(fs, target.uri, { signal });
         bytes += measured.bytes;
         itemCount += measured.itemCount;
       }
@@ -527,6 +300,8 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
   const leaseChecks: Record<StorageLeaseKind, () => boolean> = {
     'storage-gate': () => leases.isStorageMutationGateFrozen(),
     backup: () => leases.isBackupActive(),
+    ssh: () => leases.hasPendingSshStorageWork(),
+    'file-import': () => leases.hasPendingFileImport(),
     'document-export': () => leases.hasActiveDocumentExport(),
     download: () => false, // Evaluated per-path via active download URIs.
     'deepseek-import': () => leases.hasPendingDeepseekImport(),
@@ -536,16 +311,22 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     'agent-working-storage': () => leases.hasPendingAgentWork(),
   };
 
-  function activeBlockingLeases(requiredLeases: readonly StorageLeaseKind[]): StorageLeaseKind[] {
-    return requiredLeases.filter((lease) => leaseChecks[lease]());
-  }
-
   const categoryMeasurers = [
     measureConversations,
     measureFiles,
     measureVoiceModels,
-    measureMiniApps,
-    measureBrowserData,
+    (signal?: AbortSignal) =>
+      measureReadOnlyDirectory(
+        'miniApps',
+        joinFileUri(paths.getStorageDirectoryUri(), 'Data', 'MiniApps'),
+        signal,
+      ),
+    (signal?: AbortSignal) =>
+      measureReadOnlyDirectory(
+        'browserData',
+        joinFileUri(paths.getCacheRootUri(), 'AgentBrowserCache'),
+        signal,
+      ),
     measureTempCache,
   ] as const;
 
@@ -557,6 +338,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
       const categories: StorageCategoryBreakdown[] = [];
       for (let index = 0; index < categoryMeasurers.length; index++) {
         if (index > 0) await yieldToRuntime();
+        signal?.throwIfAborted();
         categories.push(await categoryMeasurers[index]!(signal));
       }
 
@@ -575,112 +357,132 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
 
       isClearing = true;
       try {
-        const before = await measureTempCache(signal);
         const skippedLeases = new Set<StorageLeaseKind>();
+        let reclaimedBytes = 0;
         let removedEntries = 0;
+        let failedEntries = 0;
+        let skippedBusyEntries = 0;
         let skippedBoundaryViolations = 0;
 
-        // 1. Clear rebuildable Pi working storage only when neither frozen nor backed up nor active.
-        const workingSizeBefore = safeByteCount(await deps.getWorkingStorageSize().catch(() => 0));
-        signal?.throwIfAborted();
-        if (workingSizeBefore > 0) {
-          const workingBlockers = activeBlockingLeases([
-            'storage-gate',
-            'backup',
-            'agent-working-storage',
-          ]);
-          if (workingBlockers.length > 0) {
-            for (const lease of workingBlockers) skippedLeases.add(lease);
-          } else {
-            try {
-              await deps.clearWorkingStorage();
-              removedEntries++;
-            } catch (error) {
-              if (isAbortError(error, signal)) throw error;
-              if (!isBusyError(error)) {
-                logger.warn('Failed to clear Agent working storage during cache cleanup', {
-                  error,
-                });
-              }
-              skippedLeases.add('agent-working-storage');
-            }
-          }
+        function recordFailure(error: unknown) {
+          if (isAbortError(error, signal)) throw error;
+          failedEntries++;
+          logger.warn('Failed to clear cache entry', { error });
         }
 
-        signal?.throwIfAborted();
+        function skipBusy(reasons: readonly StorageLeaseKind[]) {
+          skippedBusyEntries++;
+          for (const reason of reasons) skippedLeases.add(reason);
+        }
 
-        // 2. Clear allowlisted cache directories and root scratch entries strictly inside cacheRootUri.
-        const cacheRootUri = normalizeFileUri(paths.getCacheRootUri());
-        if (cacheRootUri) {
-          const getActiveDownloadUris = () => leases.getActiveDownloadDestinations();
-          const getActiveDiagnosticUri = () => {
-            const uri = leases.getActiveDiagnosticTemporaryRootUri();
-            return uri ? normalizeFileUri(uri) : null;
-          };
+        function isBlocked(required: readonly StorageLeaseKind[]) {
+          const active = required.filter((lease) => leaseChecks[lease]());
+          if (!active.length) return false;
+          skipBusy(active);
+          return true;
+        }
 
-          const clearTarget = async (
-            entry: StorageFsEntry,
-            requiredLeases: readonly StorageLeaseKind[],
-            preserveDiagnosticRoot = false,
-          ) => {
-            const getBlockingLeases = () => activeBlockingLeases(requiredLeases);
-            const blocking = getBlockingLeases();
-            if (blocking.length > 0) {
-              for (const lease of blocking) skippedLeases.add(lease);
+        // The Agent owns suspend/discard/reopen. Only compare its own working copy,
+        // which can already have been recreated by the time the command resolves.
+        try {
+          const before = safeByteCount(await deps.getWorkingStorageSize());
+          signal?.throwIfAborted();
+          if (before > 0 && !isBlocked(['storage-gate', 'backup', 'agent-working-storage'])) {
+            await deps.clearWorkingStorage();
+            const after = safeByteCount(await deps.getWorkingStorageSize());
+            reclaimedBytes += Math.max(0, before - after);
+            removedEntries++;
+          }
+        } catch (error) {
+          if (isBusyError(error)) skipBusy(['agent-working-storage']);
+          else recordFailure(error);
+        }
+
+        async function clearEntry(target: CacheTarget, uri: string, parent: string, depth: number) {
+          signal?.throwIfAborted();
+          try {
+            const guard = assertDeletableCacheUri(uri, parent);
+            if (!guard.ok) {
+              skippedBoundaryViolations++;
               return;
             }
-            const outcome = await deleteCacheEntrySafely(fs, entry, cacheRootUri, {
-              getActiveDownloadUris,
-              getPreservedUri: preserveDiagnosticRoot ? getActiveDiagnosticUri : undefined,
-              getBlockingLeases,
-              signal,
-            });
-            removedEntries += outcome.removedEntries;
-            skippedBoundaryViolations += outcome.skippedBoundaryViolations;
-            for (const lease of outcome.skippedLeases) skippedLeases.add(lease);
-            if (preserveDiagnosticRoot && outcome.skippedForPreservedUri) {
-              skippedLeases.add('diagnostics');
+            const entry = fs.stat(guard.uri);
+            if (!entry || (depth === 0 && entry.kind !== target.kind)) return;
+            if (isStorageLink(fs, guard.uri, entry)) {
+              skippedBoundaryViolations++;
+              return;
             }
-          };
+            if (isBlocked(target.leases)) return;
+            if (isUriHeldByActiveLease(target.uri, leases.getActiveDownloadDestinations())) {
+              skipBusy(['download']);
+              return;
+            }
+            if (target.preserveActiveDiagnosticRoot) {
+              const active = leases.getActiveDiagnosticTemporaryRootUri();
+              if (active && isUriWithinRoot(guard.uri, active, { allowEqual: true })) {
+                skipBusy(['diagnostics']);
+                return;
+              }
+            }
 
-          for (const spec of TEMP_CACHE_DIRECTORY_SPECS) {
-            signal?.throwIfAborted();
-            const targetUri = joinFileUri(cacheRootUri, spec.name);
-            const stat = targetUri ? fs.stat(targetUri) : null;
-            if (!stat) continue;
-            await clearTarget(stat, spec.leases, Boolean(spec.preserveActiveDiagnosticRoot));
-            await yieldToRuntime();
-          }
+            if (entry.kind === 'file') {
+              if (!fs.deleteFile) {
+                failedEntries++;
+                return;
+              }
+              const bytes = fs.deleteFile(guard.uri);
+              if (typeof bytes === 'number') {
+                reclaimedBytes += safeByteCount(bytes);
+                removedEntries++;
+              }
+              return;
+            }
 
-          for (const { entry, spec } of listMatchingRootCacheEntries(fs, cacheRootUri)) {
-            signal?.throwIfAborted();
-            await clearTarget(entry, spec.leases);
+            // Expo directory deletion is recursive. Leave directories in place even
+            // after a successful listing: new children may arrive during the sweep.
+            if (depth >= MAX_STORAGE_TRAVERSAL_DEPTH) {
+              skippedBoundaryViolations++;
+              return;
+            }
+            const names = await fs.list(guard.uri);
+            for (let index = 0; index < names.length; index++) {
+              if (index > 0 && index % DELETE_YIELD_EVERY === 0) await yieldToRuntime();
+              const child = childFileUri(guard.uri, names[index]!);
+              if (child) await clearEntry(target, child, guard.uri, depth + 1);
+              else skippedBoundaryViolations++;
+            }
+          } catch (error) {
+            recordFailure(error);
           }
         }
 
-        const after = await measureTempCache(signal);
+        signal?.throwIfAborted();
+        const root = normalizeFileUri(paths.getCacheRootUri());
+        if (!root) {
+          skippedBoundaryViolations++;
+        } else {
+          try {
+            const targets = await listCacheTargets(fs, root, signal);
+            for (const target of targets) {
+              await clearEntry(target, target.uri, root, 0);
+              await yieldToRuntime();
+            }
+          } catch (error) {
+            recordFailure(error);
+          }
+        }
+        signal?.throwIfAborted();
         return {
-          reclaimedBytes: Math.max(before.bytes - after.bytes, 0),
-          beforeBytes: before.bytes,
-          afterBytes: after.bytes,
+          reclaimedBytes,
           removedEntries,
+          failedEntries,
+          skippedBusyEntries,
           skippedLeases: [...skippedLeases],
           skippedBoundaryViolations,
         };
       } finally {
         isClearing = false;
       }
-    },
-
-    async deleteVoiceModel(modelId: StorageVoiceModelId): Promise<DeleteVoiceModelResult> {
-      if (modelId !== 'sensevoice') {
-        throw new StorageError('unavailable', `Unknown offline voice model: ${String(modelId)}`);
-      }
-      const modelDirUri = await resolveSenseVoiceDirectoryUri();
-      const beforeBytes = modelDirUri ? (await measureDirectoryTree(fs, modelDirUri)).bytes : 0;
-      await deps.removeVoiceModel();
-      const afterBytes = modelDirUri ? (await measureDirectoryTree(fs, modelDirUri)).bytes : 0;
-      return { reclaimedBytes: Math.max(beforeBytes - afterBytes, 0) };
     },
   };
 }

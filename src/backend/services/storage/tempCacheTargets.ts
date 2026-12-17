@@ -14,12 +14,6 @@ export type TempCacheRootEntrySpec = {
 };
 
 /**
- * Cache directories explicitly excluded from `tempCache` and owned by other categories.
- * Listed here so audits and tests can verify zero overlap with One-Tap Clear Cache.
- */
-export const PROTECTED_CACHE_DIRECTORIES = ['FilePreviewImages'] as const;
-
-/**
  * Explicit allowlist of rebuildable directories under `Paths.cache` eligible for One-Tap Clear Cache.
  * Any directory not listed here (or held by one of its active leases) is never touched.
  */
@@ -33,21 +27,18 @@ export const TEMP_CACHE_DIRECTORY_SPECS: readonly TempCacheDirectorySpec[] = [
   { name: 'OfficeJobs', leases: ['document-export', 'agent-working-storage', 'storage-gate'] },
   { name: 'WecomFiles', leases: ['document-export', 'agent-working-storage', 'download'] },
 
-  // Download & remote transfer scratch
-  { name: 'app-updates', leases: ['download'] },
-  { name: 'RemoteAttachments', leases: ['download'] },
-  { name: 'SshTransfers', leases: ['download', 'storage-gate'] },
-  { name: 'SshPreviews', leases: [] },
+  // Only transfer staging is covered by SshRuntime. Preview and remote attachment
+  // consumers can hold paths beyond the transfer, as can the updater and avatar cache.
+  { name: 'SshTransfers', leases: ['ssh', 'storage-gate'] },
 
   // Image decode, picker scratch, OCR text, and catalog caches
   { name: 'ModelImages', leases: ['agent-working-storage', 'storage-gate'] },
   { name: 'ImageEdits', leases: ['storage-gate'] },
-  { name: 'ImagePicker', leases: [] },
-  { name: 'DocumentPicker', leases: ['backup'] },
+  { name: 'ImagePicker', leases: ['file-import'] },
+  { name: 'DocumentPicker', leases: ['backup', 'file-import'] },
   { name: 'ImageManipulator', leases: [] },
   { name: 'PdfText', leases: [] },
   { name: 'DeepseekFiles', leases: ['agent-working-storage'] },
-  { name: 'RemoteAgentAvatars', leases: [] },
   { name: 'mcp-tool-catalog', leases: [] },
 
   // Staging & scratch guarded by dedicated leases
@@ -71,9 +62,9 @@ export const TEMP_CACHE_ROOT_ENTRY_SPECS: readonly TempCacheRootEntrySpec[] = [
     leases: ['voice'],
   },
   {
-    pattern: /^mcp-[\da-f-]{36}$/i,
-    kind: 'directory',
-    leases: ['download', 'storage-gate'],
+    pattern: /^mcp-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i,
+    kind: 'file',
+    leases: ['file-import', 'storage-gate'],
   },
   {
     pattern: /^backup-schema-[\da-f-]{36}$/i,

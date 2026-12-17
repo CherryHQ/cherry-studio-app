@@ -647,6 +647,7 @@ export function createBackend(
     });
   });
 
+  let pendingFileImports = 0;
   const getStorage = deferModule(() => {
     const {
       createStorageModule,
@@ -654,16 +655,11 @@ export function createBackend(
     return createStorageModule({
       getWorkingStorageSize: () => agent.getWorkingStorageSize(),
       clearWorkingStorage: () => agent.clearWorkingStorage(),
-      getVoiceModelState: () =>
-        getVoice.peek()?.module.localModel.getState() ?? {
-          status: 'not-downloaded',
-          receivedBytes: 0,
-          totalBytes: 0,
-        },
-      removeVoiceModel: () => voice.localModel.remove(),
       leases: {
         isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
         hasPendingAgentWork: () => configuredAgent?.hasPendingStorageWork() ?? false,
+        hasPendingSshStorageWork: () => infrastructure.ssh.hasPendingStorageWork(),
+        hasPendingFileImport: () => pendingFileImports > 0,
         hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
         hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
         hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
@@ -677,7 +673,15 @@ export function createBackend(
 
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
-    createInternalEntry: services.fileContent.createInternalEntry,
+    async createInternalEntry(input) {
+      // Picker and MCP sources stay live until the managed copy is complete.
+      pendingFileImports++;
+      try {
+        return await services.fileContent.createInternalEntry(input);
+      } finally {
+        pendingFileImports--;
+      }
+    },
     prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
     editImage: services.fileContent.editImage,
     delete: services.fileContent.delete,

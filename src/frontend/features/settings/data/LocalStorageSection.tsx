@@ -1,7 +1,7 @@
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import {
   Badge,
-  Button,
+  ContentState,
   Glyph,
   Section,
   Spinner,
@@ -15,7 +15,7 @@ import {
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
@@ -24,9 +24,7 @@ import {
   type StorageCategoryBreakdown,
   type StorageCategoryId,
   StorageError,
-  type StorageVoiceModelItem,
 } from '@/shared/contracts/storage';
-import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
 
 import { formatLocalStorageSize } from './formatLocalStorageSize';
 
@@ -49,10 +47,6 @@ const CATEGORY_LABEL_KEYS = {
   browserData: 'settings.data.localStorage.category.browserData',
   tempCache: 'settings.data.localStorage.category.tempCache',
 } as const;
-
-function useVoiceModelState(model: VoiceModelModule) {
-  return useSyncExternalStore(model.subscribe, model.getState, model.getState);
-}
 
 function CategorySwatch({ id }: { id: StorageCategoryId }) {
   return (
@@ -82,15 +76,13 @@ export function LocalStorageSection({
   const { alert } = useAlert();
   const { toast } = useToast();
   const storage = useBackendModule('storage');
-  const voice = useBackendModule('voice');
-  const voiceModelState = useVoiceModelState(voice.localModel);
   const queryClient = useQueryClient();
   const [clearingCache, setClearingCache] = useState(false);
-  const [deletingVoiceModelId, setDeletingVoiceModelId] = useState<string | null>(null);
 
   const {
     data: breakdown,
     isLoading,
+    isError,
     refetch,
   } = useQuery({
     queryKey: LOCAL_STORAGE_BREAKDOWN_KEY,
@@ -110,6 +102,17 @@ export function LocalStorageSection({
       void queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
     }, [queryClient]),
   );
+
+  if (isError) {
+    return (
+      <Section testID="settings-data-local-storage" title={t('settings.data.localStorage.title')}>
+        <ContentState.Error
+          primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
+          title={t('settings.data.localStorage.loadFailed')}
+        />
+      </Section>
+    );
+  }
 
   const language = i18n.resolvedLanguage ?? i18n.language;
   const formatBytes = (bytes: number) => formatLocalStorageSize(bytes, t, language);
@@ -133,20 +136,8 @@ export function LocalStorageSection({
     };
   });
 
-  const senseVoiceItem: StorageVoiceModelItem | undefined =
-    byCategory.get('voiceModels')?.voiceModels?.[0];
-  const isVoiceTransferring =
-    voiceModelState.status === 'checking' ||
-    voiceModelState.status === 'downloading' ||
-    voiceModelState.status === 'verifying' ||
-    voiceModelState.status === 'removing';
-  const isVoiceInUse = Boolean(senseVoiceItem?.isInUse) || isVoiceTransferring;
-  const hasVoiceModelBytes = (senseVoiceItem?.bytes ?? 0) > 0;
-  const canDeleteVoiceModel =
-    Boolean(senseVoiceItem) && hasVoiceModelBytes && !isVoiceInUse && deletingVoiceModelId === null;
-
   const tempCacheBytes = bytesFor('tempCache');
-  const sectionBusy = disabled || clearingCache || deletingVoiceModelId !== null;
+  const sectionBusy = disabled || clearingCache;
 
   const handleClearCache = async () => {
     setClearingCache(true);
@@ -155,22 +146,28 @@ export function LocalStorageSection({
       await queryClient.cancelQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
       const result = await storage.clearTempCache();
       await queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
-      const formattedReclaimed = formatBytes(result.reclaimedBytes);
-      if (result.reclaimedBytes > 0) {
-        triggerHaptic('success');
+      const size = formatBytes(result.reclaimedBytes);
+      const skippedBusy = result.skippedBusyEntries > 0;
+      if (result.failedEntries > 0 || result.skippedBoundaryViolations > 0) {
         toast.show({
           label: t(
-            result.skippedLeases.length > 0
-              ? 'settings.data.localStorage.clearCachePartial'
-              : 'settings.data.localStorage.clearCacheReclaimed',
-            { size: formattedReclaimed },
+            skippedBusy
+              ? 'settings.data.localStorage.clearCacheIncompleteBusy'
+              : 'settings.data.localStorage.clearCacheIncomplete',
+            { size },
           ),
-          variant: 'success',
+          variant: 'danger',
         });
-      } else if (result.skippedLeases.length > 0) {
+      } else if (skippedBusy) {
         toast.show({
-          label: t('settings.data.localStorage.clearCachePartial', { size: formattedReclaimed }),
+          label: t('settings.data.localStorage.clearCachePartial', { size }),
           variant: 'default',
+        });
+      } else if (result.removedEntries > 0) {
+        triggerHaptic('success');
+        toast.show({
+          label: t('settings.data.localStorage.clearCacheReclaimed', { size }),
+          variant: 'success',
         });
       } else {
         toast.show({
@@ -203,59 +200,6 @@ export function LocalStorageSection({
       onConfirm: () => void handleClearCache(),
     });
   };
-
-  const handleDeleteVoiceModel = async (item: StorageVoiceModelItem) => {
-    setDeletingVoiceModelId(item.id);
-    onClearingChange(true);
-    try {
-      const result = await storage.deleteVoiceModel(item.id);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY }),
-        queryClient.invalidateQueries({ queryKey: ['voice'] }),
-      ]);
-      triggerHaptic('success');
-      toast.show({
-        label: t('settings.data.localStorage.voiceModelDeleted', {
-          name: item.name,
-          size: formatBytes(result.reclaimedBytes),
-        }),
-        variant: 'success',
-      });
-    } catch (error) {
-      toast.show({
-        label: t(
-          error instanceof VoiceError && error.code === 'busy'
-            ? 'voice.error.busy'
-            : 'settings.voice.model.storageFailed',
-        ),
-        variant: 'danger',
-      });
-      void refetch();
-    } finally {
-      setDeletingVoiceModelId(null);
-      onClearingChange(false);
-    }
-  };
-
-  const confirmDeleteVoiceModel = (item: StorageVoiceModelItem) => {
-    alert.confirm({
-      confirmLabel: t('common.delete'),
-      description: t('settings.data.localStorage.voiceModelDeleteDescription'),
-      role: 'destructive',
-      title: t('settings.data.localStorage.voiceModelDeleteTitle', { name: item.name }),
-      onConfirm: () => void handleDeleteVoiceModel(item),
-    });
-  };
-
-  const voiceDescription =
-    senseVoiceItem && hasVoiceModelBytes
-      ? t(
-          isVoiceInUse
-            ? 'settings.data.localStorage.category.voiceModelsInUse'
-            : 'settings.data.localStorage.category.voiceModelsDownloaded',
-          { name: senseVoiceItem.name, size: formatBytes(senseVoiceItem.bytes) },
-        )
-      : t('settings.data.localStorage.category.voiceModelsDescription');
 
   return (
     <Section
@@ -301,55 +245,38 @@ export function LocalStorageSection({
         trailing={<CategorySize value={formatBytes(bytesFor('files'))} />}
       />
 
-      {senseVoiceItem && hasVoiceModelBytes ? (
+      <Section.Item
+        description={t('settings.data.localStorage.category.voiceModelsDescription')}
+        disabled={sectionBusy}
+        label={t('settings.data.localStorage.category.voiceModels')}
+        leading={<CategorySwatch id="voiceModels" />}
+        onPress={() => router.push('/settings/voice')}
+        showChevron
+        testID="settings-data-category-voice-models"
+        trailing={<CategorySize value={formatBytes(bytesFor('voiceModels'))} />}
+      />
+
+      {byCategory.get('miniApps')?.available && (
         <Section.Item
-          description={voiceDescription}
-          label={t('settings.data.localStorage.category.voiceModels')}
-          leading={<CategorySwatch id="voiceModels" />}
-          testID="settings-data-category-voice-models"
-          trailing={
-            <Button
-              disabled={sectionBusy || !canDeleteVoiceModel}
-              loading={deletingVoiceModelId === senseVoiceItem.id}
-              onPress={() => confirmDeleteVoiceModel(senseVoiceItem)}
-              size="sm"
-              testID="settings-data-delete-voice-model"
-              variant="secondary"
-            >
-              {t('common.delete')}
-            </Button>
-          }
-        />
-      ) : (
-        <Section.Item
-          description={voiceDescription}
-          disabled={sectionBusy}
-          label={t('settings.data.localStorage.category.voiceModels')}
-          leading={<CategorySwatch id="voiceModels" />}
-          onPress={() => router.push('/settings/voice')}
-          showChevron
-          testID="settings-data-category-voice-models"
-          trailing={<CategorySize value={formatBytes(bytesFor('voiceModels'))} />}
+          accessibilityValue={{ text: formatBytes(bytesFor('miniApps')) }}
+          description={t('settings.data.localStorage.category.miniAppsDescription')}
+          label={t('settings.data.localStorage.category.miniApps')}
+          leading={<CategorySwatch id="miniApps" />}
+          testID="settings-data-category-mini-apps"
+          trailing={<CategorySize value={formatBytes(bytesFor('miniApps'))} />}
         />
       )}
 
-      <Section.Item
-        accessibilityValue={{ text: formatBytes(bytesFor('miniApps')) }}
-        description={t('settings.data.localStorage.category.miniAppsDescription')}
-        label={t('settings.data.localStorage.category.miniApps')}
-        leading={<CategorySwatch id="miniApps" />}
-        testID="settings-data-category-mini-apps"
-        trailing={<CategorySize value={formatBytes(bytesFor('miniApps'))} />}
-      />
-
-      <Section.Item
-        accessibilityValue={{ text: formatBytes(bytesFor('browserData')) }}
-        description={t('settings.data.localStorage.category.browserDataDescription')}
-        label={t('settings.data.localStorage.category.browserData')}
-        leading={<CategorySwatch id="browserData" />}
-        testID="settings-data-category-browser-data"
-        trailing={<CategorySize value={formatBytes(bytesFor('browserData'))} />}
-      />
+      {byCategory.get('browserData')?.available && (
+        <Section.Item
+          accessibilityValue={{ text: formatBytes(bytesFor('browserData')) }}
+          description={t('settings.data.localStorage.category.browserDataDescription')}
+          label={t('settings.data.localStorage.category.browserData')}
+          leading={<CategorySwatch id="browserData" />}
+          testID="settings-data-category-browser-data"
+          trailing={<CategorySize value={formatBytes(bytesFor('browserData'))} />}
+        />
+      )}
 
       <Section.Item
         accessibilityValue={{ text: formatBytes(tempCacheBytes) }}

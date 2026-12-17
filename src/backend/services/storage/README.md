@@ -1,17 +1,12 @@
 # Local Storage Service
 
-`createStorageModule` implements `Backend.storage` (`StorageModule`), providing asynchronous,
-cancellable 6-category storage inspection and lease-safe One-Tap Clear Cache.
+`createStorageModule` implements the inspection and cleanup methods of `Backend.storage`.
 
-- `storagePathGuard.ts` normalizes `file://` URIs, rejects path traversal and non-`file://` schemes,
-  enforces strict child-of-cache containment, and checks active download URI overlaps.
-- `storageFileSystem.ts` wraps `expo-file-system` behind `StorageFileSystem` and walks directory
-  trees non-blockingly (`yieldToRuntime`, `AbortSignal`, cycle/depth bounds, symlink non-traversal).
-- `tempCacheTargets.ts` holds the explicit allowlist of rebuildable `Paths.cache` directories and
-  root entries with their active lease kinds.
-- `storageProviders.ts` defines extensible hooks for Mini Apps (M1) and Built-in Browser (M3),
-  gracefully reporting `0 B` when absent.
-- `createStorageModule.ts` composes inspection, serialized lease-safe cleanup, and `VoiceModel`
-  delegation.
+- `tempCacheTargets.ts` lists eligible cache names, entry types and work that blocks cleanup.
+- `storagePathGuard.ts` checks local file URIs, containment and active download paths.
+- `storageFileSystem.ts` lists raw names asynchronously, sizes files in bounded batches and
+  delegates individual cache file removal to the [private storage module](../../../../modules/backup-storage/README.md).
+- `createStorageModule.ts` measures the active profile and selected cache locations, serializes
+  cleanup, rechecks active work and reports successful deletions, skips and failures.
 
-See [Local Storage Management & Safe Cleanup](../../../../docs/references/data/storage-management.md).
+See [Local Storage Management](../../../../docs/references/data/storage-management.md).
