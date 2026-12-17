@@ -2,13 +2,19 @@ export { aggregateFootprintPeriod } from './aggregator';
 export {
   addCalendarDays,
   diffCalendarDays,
+  getIsoWeekNumber,
   normalizeLocalDate,
   parseLocalDateKey,
   resolvePeriodWindow,
   resolveTrailingYearWindow,
   toLocalDateKey,
 } from './calendar';
-export { buildActivityHeatmap, computeIntensityLevel } from './heatmap';
+export {
+  buildActivityHeatmap,
+  buildEditorialCoverMetrics,
+  computeIntensityLevel,
+  type EditorialCoverPeriodMetrics,
+} from './heatmap';
 export {
   REDACTED_OMITTED_FIELDS,
   assertPrivacySafeSummary,

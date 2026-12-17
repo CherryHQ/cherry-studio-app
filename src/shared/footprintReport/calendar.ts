@@ -91,3 +91,12 @@ export function resolveTrailingYearWindow(referenceDate: Date = new Date()): {
   const window = resolvePeriodWindow('yearly', referenceDate);
   return { from: window.fromMs, to: window.toMs };
 }
+
+/** ISO-8601 week number (`1..53`) for a local calendar date. */
+export function getIsoWeekNumber(date: Date): number {
+  const utc = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  return Math.ceil(((utc.getTime() - yearStart.getTime()) / MS_PER_DAY + 1) / 7);
+}

@@ -10,6 +10,8 @@ import type {
   ActivityHeatmapModel,
   ActivityHeatmapWeek,
   BuildActivityHeatmapInput,
+  DailyActivityRecord,
+  FootprintPeriod,
   HeatmapIntensity,
 } from './types';
 
@@ -205,5 +207,89 @@ export function buildActivityHeatmap(input: BuildActivityHeatmapInput): Activity
     peakDay,
     startDate,
     endDate,
+  };
+}
+
+export interface EditorialCoverPeriodMetrics {
+  period: FootprintPeriod;
+  collaborations: number;
+  activeDays: number;
+  sparkline: readonly number[];
+}
+
+/**
+ * Derives lightweight sparkline series and period tallies for all 4 Editorial Cover Shelf issues
+ * (`weekly`, `daily`, `monthly`, `yearly`) in one pass over local daily activity records.
+ */
+export function buildEditorialCoverMetrics(
+  dailyRecords: readonly DailyActivityRecord[],
+  referenceDate: Date = new Date(),
+): Record<FootprintPeriod, EditorialCoverPeriodMetrics> {
+  const today = normalizeLocalDate(referenceDate);
+  const totals = new Map<string, number>();
+  for (const record of dailyRecords) {
+    if (!parseLocalDateKey(record.date)) continue;
+    const req = Number.isFinite(record.requests) ? Math.max(0, Math.round(record.requests)) : 0;
+    totals.set(record.date, (totals.get(record.date) ?? 0) + req);
+  }
+
+  const trailingDayCounts = (days: number): number[] => {
+    const start = addCalendarDays(today, -(days - 1));
+    const series: number[] = [];
+    for (let offset = 0; offset < days; offset += 1) {
+      series.push(totals.get(toLocalDateKey(addCalendarDays(start, offset))) ?? 0);
+    }
+    return series;
+  };
+
+  const sumAndActive = (series: readonly number[]) => {
+    let collaborations = 0;
+    let activeDays = 0;
+    for (const value of series) {
+      collaborations += value;
+      if (value > 0) activeDays += 1;
+    }
+    return { collaborations, activeDays };
+  };
+
+  const daily14 = trailingDayCounts(14);
+  const todayCount = daily14[daily14.length - 1] ?? 0;
+
+  const weekly7 = daily14.slice(-7);
+  const weeklyTotals = sumAndActive(weekly7);
+
+  const monthly30 = trailingDayCounts(30);
+  const monthlyTotals = sumAndActive(monthly30);
+  const monthly15: number[] = [];
+  for (let index = 0; index < monthly30.length; index += 2) {
+    monthly15.push((monthly30[index] ?? 0) + (monthly30[index + 1] ?? 0));
+  }
+
+  const yearly365 = trailingDayCounts(365);
+  const yearlyTotals = sumAndActive(yearly365);
+  const monthBuckets = new Map<string, number>();
+  const start365 = addCalendarDays(today, -364);
+  for (let offset = 0; offset < 365; offset += 1) {
+    const day = addCalendarDays(start365, offset);
+    const monthKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}`;
+    monthBuckets.set(monthKey, (monthBuckets.get(monthKey) ?? 0) + (yearly365[offset] ?? 0));
+  }
+  const yearly12: number[] = [];
+  for (let delta = 11; delta >= 0; delta -= 1) {
+    const monthDate = new Date(today.getFullYear(), today.getMonth() - delta, 15, 12);
+    const monthKey = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, '0')}`;
+    yearly12.push(monthBuckets.get(monthKey) ?? 0);
+  }
+
+  return {
+    weekly: { period: 'weekly', ...weeklyTotals, sparkline: weekly7 },
+    daily: {
+      period: 'daily',
+      collaborations: todayCount,
+      activeDays: todayCount > 0 ? 1 : 0,
+      sparkline: daily14,
+    },
+    monthly: { period: 'monthly', ...monthlyTotals, sparkline: monthly15 },
+    yearly: { period: 'yearly', ...yearlyTotals, sparkline: yearly12 },
   };
 }

@@ -14,6 +14,7 @@ import {
   adaptStatsBucketsToRankings,
   adaptTimelineBucketsToDailyRecords,
   adaptUsageEntriesToSamples,
+  buildEditorialCoverIssueCodes,
   buildFootprintExportDocument,
   localizeHeatmapWeeks,
   localizedWeekdayLabels,
@@ -156,5 +157,11 @@ describe('footprintAdapter', () => {
     expect(doc.header?.date).toBe(report.dateRangeLabel);
     expect(doc.sections).toHaveLength(3);
     expect(doc.sections[0]?.metadata?.length).toBe(report.heroStats.length);
+
+    const codes = buildEditorialCoverIssueCodes(ref, 'en-US');
+    expect(codes.weekly).toBe('W51');
+    expect(codes.yearly).toBe('2026');
+    expect(codes.daily.length).toBeGreaterThan(0);
+    expect(codes.monthly.length).toBeGreaterThan(0);
   });
 });

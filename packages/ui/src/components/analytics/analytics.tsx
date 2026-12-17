@@ -10,10 +10,11 @@ import { Glyph } from '../typography/glyph';
 import { Composition } from './composition';
 import { Amount, Column, Columns, Figure, PairTrack, Value } from './details';
 import {
-  FootprintHero,
+  FootprintAnalyticsSurface,
+  FootprintBreakdownCard,
+  FootprintFilterBar,
+  FootprintPulseHeader,
   FootprintQuietLink,
-  FootprintReportStudio,
-  FootprintSummaryGrid,
 } from './footprint';
 import { Ranking, Samples } from './ranking';
 import { Records, RecordHeader, RecordFooter, RecordRow, DisclosureRow } from './records';
@@ -108,8 +109,9 @@ export const Analytics = {
   Column,
   Value,
   Amount,
-  FootprintHero,
-  FootprintSummaryGrid,
-  FootprintReportStudio,
+  FootprintPulseHeader,
+  FootprintFilterBar,
+  FootprintAnalyticsSurface,
+  FootprintBreakdownCard,
   FootprintQuietLink,
 } as const;

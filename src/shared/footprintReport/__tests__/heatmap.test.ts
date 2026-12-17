@@ -1,4 +1,9 @@
-import { buildActivityHeatmap, computeIntensityLevel } from '../heatmap';
+import { getIsoWeekNumber } from '../calendar';
+import {
+  buildActivityHeatmap,
+  buildEditorialCoverMetrics,
+  computeIntensityLevel,
+} from '../heatmap';
 
 describe('computeIntensityLevel', () => {
   it('maps zero and non-positive values to level 0', () => {
@@ -116,5 +121,42 @@ describe('buildActivityHeatmap', () => {
 
     expect(model.totalCollaborations).toBe(7);
     expect(model.peakDay).toEqual({ date: '2026-12-17', count: 7 });
+  });
+});
+
+describe('getIsoWeekNumber & buildEditorialCoverMetrics', () => {
+  it('computes ISO-8601 week numbers accurately across year boundaries', () => {
+    expect(getIsoWeekNumber(new Date(2026, 0, 1, 12))).toBe(1);
+    expect(getIsoWeekNumber(new Date(2026, 11, 17, 12))).toBe(51);
+  });
+
+  it('derives sparkline series and period tallies for all 4 editorial cover issues', () => {
+    const referenceDate = new Date(2026, 11, 17, 12, 0, 0);
+    const metrics = buildEditorialCoverMetrics(
+      [
+        { date: '2026-12-17', requests: 8 },
+        { date: '2026-12-15', requests: 4 },
+        { date: '2026-12-01', requests: 6 },
+        { date: '2026-06-10', requests: 10 },
+      ],
+      referenceDate,
+    );
+
+    expect(metrics.daily.collaborations).toBe(8);
+    expect(metrics.daily.activeDays).toBe(1);
+    expect(metrics.daily.sparkline).toHaveLength(14);
+    expect(metrics.daily.sparkline[13]).toBe(8);
+
+    expect(metrics.weekly.collaborations).toBe(12);
+    expect(metrics.weekly.activeDays).toBe(2);
+    expect(metrics.weekly.sparkline).toHaveLength(7);
+
+    expect(metrics.monthly.collaborations).toBe(18);
+    expect(metrics.monthly.activeDays).toBe(3);
+    expect(metrics.monthly.sparkline).toHaveLength(15);
+
+    expect(metrics.yearly.collaborations).toBe(28);
+    expect(metrics.yearly.activeDays).toBe(4);
+    expect(metrics.yearly.sparkline).toHaveLength(12);
   });
 });

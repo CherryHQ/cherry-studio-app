@@ -1,6 +1,6 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { triggerHaptic } from '../../haptics';
 import { ContentStack, Inline } from '../../layout/content-stack';
@@ -144,6 +144,38 @@ function ReportStoryCardRoot({
 
   return (
     <ContentStack gap="item" size="fill" testID={testID}>
+      {count > 1 ? (
+        <View
+          accessibilityLabel={labels.page(activeIndex + 1, count)}
+          accessibilityRole="progressbar"
+          accessibilityValue={{ min: 1, max: count, now: activeIndex + 1 }}
+          className="flex-row gap-1.5"
+          testID={testID ? `${testID}-progress` : undefined}
+        >
+          {slides.map((slide, slidePosition) => (
+            <Pressable
+              accessibilityLabel={labels.page(slidePosition + 1, count)}
+              accessibilityRole="button"
+              className="flex-1 py-1"
+              hitSlop={6}
+              key={slide.id}
+              onPress={() => {
+                if (slidePosition === activeIndex) return;
+                triggerHaptic('selection');
+                onIndexChange(slidePosition);
+              }}
+            >
+              <View
+                className={cn(
+                  'h-1 rounded-full',
+                  slidePosition <= activeIndex ? 'bg-foreground' : 'bg-secondary',
+                )}
+              />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
       <View className="min-h-96 flex-1">
         <CardStack
           index={activeIndex}

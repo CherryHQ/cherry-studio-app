@@ -146,6 +146,12 @@ export { DateRangePicker } from './date-range-picker';
 export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
+export {
+  EditorialCoverShelf,
+  type EditorialCoverItem,
+  type EditorialCoverShelfProps,
+  type EditorialCoverTone,
+} from './editorial-cover-shelf';
 export { FileBrowserRow } from './file-browser-row';
 export type {
   FileBrowserRowProps,

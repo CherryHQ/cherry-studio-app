@@ -26,39 +26,47 @@ The `/home/ai-usage` screen now serves as the **Footprint & AI Report Center**, 
 raw billing and call-record capability in dedicated secondary routes:
 
 ```text
-/home/ai-usage (Footprint & AI Report Center)
-├── Canvas Hero: "Days together" + trailing-year collaboration total + optional streak badge
-│   └── Quiet Heatmap Surface (52-week scrollable grid over daily timeline, tap day -> tooltip & drill-down)
-├── Unified Monochrome Grouped Inset Surface (3 hairline-divided rows)
-│   ├── Favorite Agent / Model (top Agent + top Model with share)
-│   ├── Peak Rhythm (local peak hours & persona badge, e.g. Night Owl / Morning Maker)
-│   └── Creations Count (images, documents, mini-apps, code & reasoning turns)
-├── Canvas Report Studio
-│   ├── Period Selector: Daily | Weekly | Monthly | Yearly
-│   └── Prominent Full-Width Pill CTA: "Generate My AI Report"
-│       └── FootprintReportSheet (BottomSheet)
-│           ├── Story Cards (borderless editorial ReportStoryCard) / Long Poster toggle
-│           ├── "Save Share Poster" -> existing `useDocumentExport` (/share, image-first)
-│           └── "Share" -> existing `useDocumentExport` (/share, Image / HTML / Markdown)
-└── Quiet Bottom Link: "Raw token & cost details ›"
-    └── /home/ai-usage-details (Preserved full Overview / Breakdown / Performance billing console)
-        └── /home/ai-usage-records (Preserved paginated call log & per-call detail sheet)
+/home/ai-usage (Footprint & Progressive Analytics Center)
+├── Layer 1: Emotional Pulse + Horizontal Snap-Scrolling Editorial Cover Shelf
+│   ├── Compact Canvas Pulse Header ("Days together" + trailing-year collaborations + optional streak badge)
+│   └── EditorialCoverShelf (4 tactile snap-aligned magazine covers peeking on the right)
+│       ├── Weekly · Wxx (inverted `bg-foreground text-background` featured cover + rhythm bars)
+│       ├── Today · MM/DD (`bg-success-subtle` daily pulse cover + SVG sparkline)
+│       ├── Monthly · MMM (`bg-card` editorial cover + bi-daily rhythm bars)
+│       └── Yearly · YYYY (`bg-secondary` monochrome collector cover + 12-month bars)
+│           └── Tap any cover -> FootprintReportSheet (on-demand issue synthesis)
+│               ├── Stories-style top segment progress indicator + borderless editorial ReportStoryCard / Poster toggle
+│               ├── "Save Share Poster" -> `onClosed` handoff to `useDocumentExport` (/share, image-first)
+│               └── "Share" -> `onClosed` handoff to `useDocumentExport` (/share, Image / HTML / Markdown)
+├── Layer 2: Progressive Filterable Usage Analytics (reusing `/ai-usage-records/analytics` + `/timeline`)
+│   ├── Compact Filter Toolbar: Time range pills (Today / 7d / 30d / All + Custom DateRangePicker & `< / >` shift) + Metric toggle (Calls / Tokens / Cost)
+│   ├── Rest=Silent Active Cross-Filter Chip Strip (hidden at rest; appears on breakdown row or day tap, tap chip to clear)
+│   ├── Unified KPI + Rhythm Surface (`bg-card rounded-2xl`, zero nested boxes)
+│   │   ├── 3 tabular-nums KPIs (Calls, Total Tokens, Est. Cost)
+│   │   └── Hairline divider + toggleable Activity Trend Bars (`Analytics.Plot`) / 52-Week Activity Heatmap
+│   └── Interactive Dimension Breakdown (`Model` / `Source` / `Provider`)
+│       └── Unified `bg-card rounded-2xl` inset list with proportional bars, exact value + share %, tap any row to live cross-filter KPIs, charts, and drill-down
+└── Layer 3: Filtered Records Drill-Down & Secondary Deep Billing
+    ├── Quiet Drill-Down Row: "View filtered records" (carries active `range` + `filters` to `/home/ai-usage-records`)
+    └── Quiet Secondary Row: "Raw token & cost details ›" -> `/home/ai-usage-details` (deep latency/composition/API-key console)
 ```
 
 ### Visual Restraint & `DESIGN.md` Alignment
 
-- **Monochrome first with measured semantic intensity**: All surfaces, typography, borders, and
-  heat steps come strictly from `packages/design-tokens` (`bg-card`, `bg-secondary`,
-  `border-border-subtle`, `border-selected`, `bg-usage-level-1..4`, `text-foreground`,
-  `text-muted-foreground`). Zero literal hex/rgb/oklch values are introduced in `src` or
-  `packages/ui/src`.
-- **Anti-clutter & no card-in-card**: The Hero header and Report Studio breathe directly on the
-  page canvas; only the heatmap and the unified 3-row grouped inset summary use quiet tonal
-  `bg-card` surfaces (with crisp `border-t border-border-subtle` hairlines instead of 5 stacked
-  bordered cards). Inside `ReportStoryCard` and `ReportStoryCard.Poster`, editorial typography,
+- **Monochrome first with measured semantic intensity**: All surfaces, typography, borders, SVG
+  sparklines, and heat steps come strictly from `packages/design-tokens` (`bg-foreground`,
+  `text-background`, `bg-success-subtle`, `border-success-border`, `bg-card`, `bg-secondary`,
+  `border-border-subtle`, `border-strong`, `border-selected`, `bg-usage-level-1..4`,
+  `text-foreground`, `text-muted-foreground`). Zero literal hex/rgb/oklch values are introduced in
+  `src` or `packages/ui/src`.
+- **Anti-clutter, progressive disclosure & no card-in-card**: The Layer-1 pulse header and Layer-2
+  filter bar breathe directly on the canvas; the unified KPI + Trend/Heatmap panel and the
+  interactive breakdown list each live in one clean tonal `bg-card rounded-2xl` surface with crisp
+  `border-t border-border-subtle` hairlines. Active cross-filter chips stay strictly silent at rest
+  (`Rest = Silent`). Inside `ReportStoryCard` and `ReportStoryCard.Poster`, editorial typography,
   hairline rules, and borderless `tabular-nums` stat strips replace nested sub-cards.
-- **Consumer-focused & no stock AI decoration**: No developer-facing prompt-copy chrome inside the
-  report sheet, no rainbow gradients, no neon halos, and no decorative icon tiles.
+- **Consumer-focused & no stock AI decoration**: No rigid 4-tab report form, no developer-facing
+  prompt-copy chrome inside the report sheet, no rainbow gradients, and no neon halos.
 
 ## 3. Narrowest-Owner Module Boundaries
 
@@ -71,7 +79,7 @@ creates **no new `packages/*` workspace package** and makes **zero changes to ro
 | Shared pure domain | `src/shared/footprintReport/` | 52-week heatmap matrix, streak & intensity bucketing, peak-hour rhythm classification, period aggregation, privacy redaction, editorial `FootprintReportDocument` schema, deterministic offline report generator, Skill JSON parser, Markdown exporter | Pure TypeScript. Zero imports from `react`, `react-native`, `expo`, `@expo/*`, `app`, `backend`, `bootstrap`, or `frontend`. Hermes-safe (no `Array.prototype.toSorted`). |
 | Backend service adapter | `src/backend/services/footprintReport/` | Collects privacy-redacted summaries from `AiUsageRecordService` (`collectRedactedFootprintSummary`), binds redacted Skill requests (`prepareFootprintSkillRequest`), and synthesizes Skill JSON with deterministic fallback (`synthesizeFootprintReport`) | Depends only on `backend/data`, `shared/footprintReport`, and `@cherrystudio/mobile-skills`. Never reads raw chat transcripts. |
 | Built-in Skill | `packages/mobile-skills/skills/cherry-footprint-report/` | Functional Skill (`SKILL.md`, `LICENSE.txt`, `references/editorial-voice.md`, `references/report-schema.md`) guiding an AI Agent to synthesize magazine/promo-page reports from a redacted local summary | Registered in existing `packages/mobile-skills/src/catalog.ts` & `src/files.ts`; validated by `files.test.ts`, `skillTools.test.ts`, and `cherryFootprintReport.test.ts`; consent & localized copy wired in `builtInSkillQuestion.ts`, `turnPreparation.ts`, and `skillFeedback.ts`. |
-| Reusable UI primitives | `packages/ui/src/components/activity-heatmap/`, `packages/ui/src/components/report-story-card/`, `packages/ui/src/components/analytics/footprint.tsx` | `ActivityHeatmap` (52-week scrollable heatmap with day tooltip & legend), `ReportStoryCard` (swipeable story cards + long-poster preview), and restrained Footprint summary/trigger slots on `Analytics` | Token-backed Uniwind classes only; kebab-case filenames; exported from existing `@cherrystudio/ui/components` and listed in [UI Capabilities](./ui-capabilities.md). |
+| Reusable UI primitives | `packages/ui/src/components/activity-heatmap/`, `packages/ui/src/components/editorial-cover-shelf/`, `packages/ui/src/components/report-story-card/`, `packages/ui/src/components/analytics/footprint.tsx` | `ActivityHeatmap` (52-week scrollable heatmap with hairline day tooltip & legend), `EditorialCoverShelf` (horizontal snap-scrolling magazine cover shelf with inline SVG sparklines/bars), `ReportStoryCard` (Stories progress bar + swipeable story cards + long-poster preview), and progressive Layer-1/2/3 slots on `Analytics` | Token-backed Uniwind classes + `useThemeColor` SVG colors only; kebab-case filenames; exported from existing `@cherrystudio/ui/components` and listed in [UI Capabilities](./ui-capabilities.md). |
 | Feature orchestration | `src/frontend/features/home/aiUsage/` | Reads Data API endpoints (`/ai-usage-records/timeline`, `/ai-usage-records/analytics`, `/ai-usage-records`), aggregates via `@/shared/footprintReport`, manages `FootprintReportSheet`, opens `useDocumentExport` for poster saving/sharing, links quietly to `/home/ai-usage-details` | Imports only CherryUI public entry points, `@/frontend/*`, and `@/shared/*`. Zero raw RN primitives, zero `useEffect`, zero presentation props. |
 | Routes | `src/app/home/ai-usage.tsx`, `src/app/home/ai-usage-details.tsx`, `src/app/home/ai-usage-records.tsx` | Thin Expo Router adapters registered in `src/app/home/_layout.tsx` | No business logic in route adapters. |
 
@@ -185,8 +193,8 @@ or file-sharing implementation is introduced:
 - `src/backend/services/footprintReport/` — backend usage aggregation & Skill synthesis adapter (`footprintReportService.ts`, `index.ts`, `__tests__/footprintReportSkill.test.ts`).
 - `packages/mobile-skills/` — `skills/cherry-footprint-report/{SKILL.md,LICENSE.txt,references/*}`, `src/catalog.ts`, `src/files.ts`, `src/__tests__/files.test.ts`, `README.md`.
 - `src/backend/ai/agent/tools/skill/builtInSkillQuestion.ts`, `src/backend/ai/agent/host/turnPreparation.ts`, `src/frontend/utils/skillFeedback.ts`, `src/backend/services/skill/__tests__/cherryFootprintReport.test.ts` — Skill consent, eligibility, localized library description, and contract tests.
-- `packages/ui/src/components/activity-heatmap/`, `packages/ui/src/components/report-story-card/`, `packages/ui/src/components/analytics/footprint.tsx`, `packages/ui/src/components/analytics/analytics.tsx`, `packages/ui/src/components/index.ts` — reusable CherryUI primitives.
-- `src/app/home/_layout.tsx`, `src/app/home/ai-usage-details.tsx`, `src/frontend/features/home/aiUsage/` — Footprint & AI Report Center overhaul + preserved `AiUsageDetailsScreen` + tests.
+- `packages/ui/src/components/activity-heatmap/`, `packages/ui/src/components/editorial-cover-shelf/`, `packages/ui/src/components/report-story-card/`, `packages/ui/src/components/analytics/footprint.tsx`, `packages/ui/src/components/analytics/analytics.tsx`, `packages/ui/src/components/index.ts` — reusable CherryUI primitives.
+- `src/app/home/_layout.tsx`, `src/app/home/ai-usage-details.tsx`, `src/frontend/features/home/aiUsage/` (`AiUsageScreen.tsx`, `AiUsageDetailsScreen.tsx`, `hooks/useFootprintAnalytics.ts`, `components/FootprintAnalyticsSection.tsx`, `components/FootprintReportSheet.tsx`, `components/AiUsageDateRangeSheet.tsx`, `utils/footprintAdapter.ts`) — 3-layer progressive Footprint & Analytics overhaul + preserved `AiUsageDetailsScreen` + tests.
 - `src/frontend/i18n/locales/*.json` — all 13 locales translated directly and sorted cleanly.
 - `scripts/changedChecks.ts`, `scripts/__tests__/changedChecks.test.ts` — maps `packages/mobile-skills/skills/` changes to `cherryFootprintReport.test.ts`.
 

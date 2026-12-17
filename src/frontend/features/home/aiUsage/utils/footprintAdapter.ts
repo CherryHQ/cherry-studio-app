@@ -11,9 +11,11 @@ import {
   type ActivityHeatmapModel,
   type DailyActivityRecord,
   type FootprintInvocationSample,
+  type FootprintPeriod,
   type FootprintRankedItemInput,
   type FootprintReportDocument,
   type ReportCopyPack,
+  getIsoWeekNumber,
   resolveTrailingYearWindow,
 } from '@/shared/footprintReport';
 
@@ -22,6 +24,25 @@ import { usageTimelineTotals } from './aiUsageAnalytics';
 /** Trailing 365-day local window strictly within `AI_USAGE_RECORD_MAX_RANGE_DAYS` (366). */
 export function trailingYearWindow(now: Date = new Date()): { from: number; to: number } {
   return resolveTrailingYearWindow(now);
+}
+
+/** Formats concise issue codes (`W51`, `12/17`, `Dec`, `2026`) for the 4 Editorial Cover Shelf issues. */
+export function buildEditorialCoverIssueCodes(
+  referenceDate: Date,
+  locale: string,
+): Record<FootprintPeriod, string> {
+  const week = String(getIsoWeekNumber(referenceDate)).padStart(2, '0');
+  const day = new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit' }).format(
+    referenceDate,
+  );
+  const month = new Intl.DateTimeFormat(locale, { month: 'short' }).format(referenceDate);
+  const year = String(referenceDate.getFullYear());
+  return {
+    weekly: `W${week}`,
+    daily: day,
+    monthly: month,
+    yearly: year,
+  };
 }
 
 /** Merges timeline buckets into per-day collaboration records for the annual heatmap. */
