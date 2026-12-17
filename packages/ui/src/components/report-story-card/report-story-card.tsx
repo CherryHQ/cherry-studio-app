@@ -60,69 +60,64 @@ const ACCENT_BAR_BY_KIND: Record<ReportStorySlideItem['kind'], string> = {
   insight: 'bg-foreground',
 };
 
-function SlideSurface({
-  slide,
-  pageCaption,
-}: {
-  slide: ReportStorySlideItem;
-  pageCaption?: string;
-}) {
+function SlideSurface({ slide }: { slide: ReportStorySlideItem }) {
   return (
-    <View className="flex-1 justify-between gap-4 rounded-3xl border border-border-subtle border-continuous bg-card p-5">
-      <ContentStack gap="item">
-        <Inline gap="item" justify="between">
-          <Inline gap="compact" size="remaining">
-            <View className={cn('h-2 w-2 rounded-full', ACCENT_BAR_BY_KIND[slide.kind])} />
-            <Typography.Caption emphasis="medium" numberOfLines={1}>
+    <View className="flex-1 overflow-hidden rounded-3xl border border-border-subtle border-continuous bg-card">
+      <ScrollView
+        contentContainerClassName="flex-grow justify-between gap-3 p-4"
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+      >
+        <ContentStack gap="compact">
+          <Inline gap="compact">
+            <View className={cn('h-2 w-2 shrink-0 rounded-full', ACCENT_BAR_BY_KIND[slide.kind])} />
+            <Typography.Caption emphasis="medium" fit="remaining" numberOfLines={1}>
               {slide.eyebrow}
             </Typography.Caption>
           </Inline>
-          {pageCaption ? (
-            <Typography.Caption format="numeric">{pageCaption}</Typography.Caption>
-          ) : null}
-        </Inline>
 
-        <ContentStack gap="snug">
-          <Typography.SectionTitle numberOfLines={3}>{slide.headline}</Typography.SectionTitle>
-          {slide.subheadline ? (
-            <Typography.Description numberOfLines={2}>{slide.subheadline}</Typography.Description>
+          <ContentStack gap="snug">
+            <Typography.SectionTitle numberOfLines={3}>{slide.headline}</Typography.SectionTitle>
+            {slide.subheadline ? (
+              <Typography.Description numberOfLines={2}>{slide.subheadline}</Typography.Description>
+            ) : null}
+          </ContentStack>
+
+          {slide.badge ? (
+            <Inline>
+              <Badge
+                accessible
+                label={slide.badge}
+                tone={slide.kind === 'cover' ? 'positive' : 'neutral'}
+              />
+            </Inline>
+          ) : null}
+
+          {slide.metrics.length > 0 ? (
+            <View className="flex-row flex-wrap gap-2 pt-1">
+              {slide.metrics.map((metric) => (
+                <View
+                  className="min-w-0 flex-1 basis-[44%] gap-0.5 rounded-2xl border border-border-subtle border-continuous bg-secondary px-2.5 py-2"
+                  key={metric.id}
+                >
+                  <Typography.Caption numberOfLines={1}>{metric.label}</Typography.Caption>
+                  <Typography.Heading format="numeric" numberOfLines={1}>
+                    {metric.value}
+                  </Typography.Heading>
+                  {metric.detail ? (
+                    <Typography.Caption numberOfLines={1}>{metric.detail}</Typography.Caption>
+                  ) : null}
+                </View>
+              ))}
+            </View>
           ) : null}
         </ContentStack>
 
-        {slide.badge ? (
-          <Inline>
-            <Badge
-              accessible
-              label={slide.badge}
-              tone={slide.kind === 'cover' ? 'positive' : 'neutral'}
-            />
-          </Inline>
-        ) : null}
-
-        {slide.metrics.length > 0 ? (
-          <View className="flex-row flex-wrap gap-2.5 pt-1">
-            {slide.metrics.map((metric) => (
-              <View
-                className="min-w-0 flex-1 basis-[44%] gap-1 rounded-2xl border border-border-subtle border-continuous bg-secondary px-3 py-2.5"
-                key={metric.id}
-              >
-                <Typography.Caption numberOfLines={1}>{metric.label}</Typography.Caption>
-                <Typography.Heading format="numeric" numberOfLines={1}>
-                  {metric.value}
-                </Typography.Heading>
-                {metric.detail ? (
-                  <Typography.Caption numberOfLines={1}>{metric.detail}</Typography.Caption>
-                ) : null}
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </ContentStack>
-
-      <ContentStack gap="compact">
-        <Typography.Body>{slide.body}</Typography.Body>
-        {slide.footnote ? <Typography.Caption>{slide.footnote}</Typography.Caption> : null}
-      </ContentStack>
+        <ContentStack gap="snug">
+          <Typography.Compact>{slide.body}</Typography.Compact>
+          {slide.footnote ? <Typography.Caption>{slide.footnote}</Typography.Caption> : null}
+        </ContentStack>
+      </ScrollView>
     </View>
   );
 }
@@ -156,17 +151,7 @@ function ReportStoryCardRoot({
             triggerHaptic('selection');
             onIndexChange(next);
           }}
-          renderItem={(slide) => {
-            const slidePosition = slides.indexOf(slide) + 1;
-            return (
-              <SlideSurface
-                pageCaption={
-                  count > 1 && slidePosition > 0 ? labels.page(slidePosition, count) : undefined
-                }
-                slide={slide}
-              />
-            );
-          }}
+          renderItem={(slide) => <SlideSurface slide={slide} />}
           surface="none"
         />
       </View>

@@ -1,9 +1,10 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { Badge } from '../chip/badge';
+import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 
@@ -133,9 +134,10 @@ export type FootprintQuietLinkProps = {
 /** Quiet secondary link tucking raw token & cost billing away from the primary editorial flow. */
 export function FootprintQuietLink({ label, detail, onPress, testID }: FootprintQuietLinkProps) {
   return (
-    <Pressable
+    <TactilePressable
       accessibilityRole="button"
-      className="min-h-12 flex-row items-center justify-between gap-3 rounded-2xl border-t border-border-subtle px-2 py-3 active:bg-secondary"
+      className="rounded-2xl border-t border-border-subtle active:bg-secondary"
+      contentClassName="min-h-12 flex-row items-center justify-between gap-3 px-2 py-3"
       onPress={onPress}
       testID={testID}
     >
@@ -144,6 +146,6 @@ export function FootprintQuietLink({ label, detail, onPress, testID }: Footprint
         {detail ? <Typography.Caption format="numeric">{detail}</Typography.Caption> : null}
         <Glyph icon={ChevronRightIcon} size="caption" tone="muted" />
       </Inline>
-    </Pressable>
+    </TactilePressable>
   );
 }

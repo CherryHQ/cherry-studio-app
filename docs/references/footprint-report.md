@@ -162,11 +162,15 @@ or file-sharing implementation is introduced:
   - Editorial header (`title`, formatted date range)
   - Hero metrics summary section (metadata key/value rows + Markdown narrative)
   - Structured highlight sections and closing insight / next-period prompt
-- **"Save Share Poster"** calls `documentExport.open({ input, initialFormat: 'image', allowedFormats: ['image'] })`,
-  landing directly on the 3x PNG poster preview where `DocumentShareSheet` owns high-resolution
-  capture, watermarkless Photos saving (`sharing.saveToPhotos`), and system sharing.
-- **"Share"** opens the same pipeline with all three formats (`image`, `html`, `markdown`) available
-  and respects the user's global watermark preference.
+- **"Save Share Poster"** and **"Share"** dismiss `FootprintReportSheet` first and invoke
+  `documentExport.open(...)` from `BottomSheet`'s `onClosed` callback on `AiUsageScreen` so the
+  native modal sheet settles completely before `/share` presents (avoiding modal presentation
+  collisions). `'busy'` and error outcomes surface translated danger toasts via `useToast()`.
+  - **"Save Share Poster"** opens `documentExport.open({ input, initialFormat: 'image', allowedFormats: ['image'] })`,
+    landing directly on the 3x PNG poster preview where `DocumentShareSheet` owns high-resolution
+    capture, watermarkless Photos saving (`sharing.saveToPhotos`), and system sharing.
+  - **"Share"** opens the same pipeline with all three formats (`image`, `html`, `markdown`)
+    available and respects the user's global watermark preference.
 - Users can also copy the privacy-redacted Skill prompt to clipboard (`expo-clipboard`) to generate
   a bespoke AI-authored edition or standalone HTML poster with `cherry-footprint-report` in chat.
 

@@ -6,18 +6,22 @@ import {
   Button,
   ContentState,
   Tabs,
+  useToast,
 } from '@cherrystudio/ui/components';
 import { useHeaderInset } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useDocumentExport } from '@/frontend/appShell/sharing';
 import { useQuery } from '@/frontend/data';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
+import { DocumentExportError } from '@/shared/contracts/documentExport';
 import {
   type FootprintPeriod,
+  type FootprintReportDocument,
   aggregateFootprintPeriod,
   buildActivityHeatmap,
   generateDeterministicFootprintReport,
@@ -25,13 +29,17 @@ import {
   resolvePeriodWindow,
 } from '@/shared/footprintReport';
 
-import { FootprintReportSheet } from './components/FootprintReportSheet';
+import {
+  type FootprintReportExportMode,
+  FootprintReportSheet,
+} from './components/FootprintReportSheet';
 import { customUsageRange, formatUsageNumber } from './utils/aiUsageAnalytics';
 import { buildAiUsageRecordsRouteParams } from './utils/aiUsageRecordsRouteParams';
 import {
   adaptStatsBucketsToRankings,
   adaptTimelineBucketsToDailyRecords,
   adaptUsageEntriesToSamples,
+  buildFootprintExportDocument,
   buildReportCopyPack,
   localizeHeatmapWeeks,
   localizedWeekdayLabels,
@@ -47,12 +55,15 @@ export function AiUsageScreen() {
   const { i18n, t } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
+  const { toast } = useToast();
+  const documentExport = useDocumentExport();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const [referenceDate, setReferenceDate] = useState(() => new Date());
   const [reportPeriod, setReportPeriod] = useState<FootprintPeriod>('weekly');
   const [selectedCell, setSelectedCell] = useState<ActivityHeatmapCellItem>();
   const [reportSheetOpen, setReportSheetOpen] = useState(false);
+  const isExportingRef = useRef(false);
 
   const yearWindow = trailingYearWindow(referenceDate);
   const periodWindow = resolvePeriodWindow(reportPeriod, referenceDate);
@@ -107,7 +118,8 @@ export function AiUsageScreen() {
     timelineQuery.isRefreshing ||
     allTimeQuery.isRefreshing ||
     periodModelQuery.isRefreshing ||
-    periodSourceQuery.isRefreshing;
+    periodSourceQuery.isRefreshing ||
+    periodRecordsQuery.isRefreshing;
   const hasError = timelineQuery.isError && !timelineQuery.data;
 
   const refresh = () => {
@@ -193,18 +205,60 @@ export function AiUsageScreen() {
     ? t('aiUsage.footprint.peakRhythmDetail', { window: periodSummary.rhythm.peakWindowLabel })
     : t('aiUsage.footprint.peakRhythmEmptyDetail');
 
+  const handleExportReport = (mode: FootprintReportExportMode, report: FootprintReportDocument) => {
+    if (isExportingRef.current) return;
+    isExportingRef.current = true;
+    void (async () => {
+      try {
+        const exportDoc = buildFootprintExportDocument(report, {
+          highlightsHeading: t('aiUsage.footprint.exportHighlights'),
+          reflectionHeading: t('aiUsage.footprint.exportReflection'),
+          nextStepLabel: t('aiUsage.footprint.exportNextStep'),
+        });
+        const result = await documentExport.open({
+          input: { kind: 'document', document: exportDoc },
+          initialFormat: 'image',
+          allowedFormats: mode === 'poster' ? ['image'] : ['image', 'html', 'markdown'],
+        });
+        if (result === 'busy') {
+          toast.show({ label: t('documentExport.errors.busy'), variant: 'danger' });
+        }
+      } catch (error) {
+        const label =
+          error instanceof DocumentExportError && error.code === 'size-limit'
+            ? t('documentExport.errors.size-limit')
+            : t('documentExport.errors.storage-failed');
+        toast.show({ label, variant: 'danger' });
+      } finally {
+        isExportingRef.current = false;
+      }
+    })();
+  };
+
   const creationParts = [
     periodSummary.creations.images > 0
-      ? `${t('aiUsage.footprint.imagesLabel')} ${formatUsageNumber(periodSummary.creations.images, locale)}`
+      ? t('aiUsage.footprint.creationItemCount', {
+          label: t('aiUsage.footprint.imagesLabel'),
+          count: formatUsageNumber(periodSummary.creations.images, locale),
+        })
       : null,
     periodSummary.creations.documents > 0
-      ? `${t('aiUsage.footprint.documentsLabel')} ${formatUsageNumber(periodSummary.creations.documents, locale)}`
+      ? t('aiUsage.footprint.creationItemCount', {
+          label: t('aiUsage.footprint.documentsLabel'),
+          count: formatUsageNumber(periodSummary.creations.documents, locale),
+        })
       : null,
     periodSummary.creations.miniApps > 0
-      ? `${t('aiUsage.footprint.miniAppsLabel')} ${formatUsageNumber(periodSummary.creations.miniApps, locale)}`
+      ? t('aiUsage.footprint.creationItemCount', {
+          label: t('aiUsage.footprint.miniAppsLabel'),
+          count: formatUsageNumber(periodSummary.creations.miniApps, locale),
+        })
       : null,
     periodSummary.creations.codeTurns > 0
-      ? `${t('aiUsage.footprint.codeTurnsLabel')} ${formatUsageNumber(periodSummary.creations.codeTurns, locale)}`
+      ? t('aiUsage.footprint.creationItemCount', {
+          label: t('aiUsage.footprint.codeTurnsLabel'),
+          count: formatUsageNumber(periodSummary.creations.codeTurns, locale),
+        })
       : null,
   ].filter(Boolean);
   const creationsDetail =
@@ -215,7 +269,7 @@ export function AiUsageScreen() {
   const periodTokens = periodModelQuery.data?.composition.totalTokens ?? null;
   const rawBillingDetail =
     periodTokens !== null && periodTokens > 0
-      ? `${formatCompactNumber(periodTokens)} ${t('aiUsage.tokens')}`
+      ? t('aiUsage.footprint.rawBillingTokens', { count: formatCompactNumber(periodTokens) })
       : undefined;
 
   return (
@@ -227,11 +281,9 @@ export function AiUsageScreen() {
               title={t('aiUsage.loadError')}
               primaryAction={{ children: t('aiUsage.retry'), onPress: refresh }}
             />
-          ) : null}
-
-          {isLoading ? (
+          ) : isLoading ? (
             <ContentState.Loading title={t('aiUsage.loading')} />
-          ) : (
+          ) : !timelineQuery.data ? null : (
             <>
               <Analytics.FootprintHero
                 eyebrow={t('aiUsage.footprint.heroEyebrow')}
@@ -383,7 +435,8 @@ export function AiUsageScreen() {
       <RouteHeader title={t('aiUsage.footprint.title')} />
       {reportSheetOpen ? (
         <FootprintReportSheet
-          onClose={() => setReportSheetOpen(false)}
+          onClosed={() => setReportSheetOpen(false)}
+          onExport={handleExportReport}
           report={activeReport}
           summary={periodSummary}
         />

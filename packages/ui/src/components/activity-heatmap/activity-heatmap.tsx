@@ -61,7 +61,10 @@ const LEVEL_CLASSES: Record<ActivityHeatmapIntensity, string> = {
   4: 'bg-usage-level-4',
 };
 
-const VISIBLE_WEEKDAY_ROWS = new Set([1, 3, 5]);
+const CELL_SIZE_PX = 12;
+const CELL_GAP_PX = 4;
+const WEEK_STEP_PX = CELL_SIZE_PX + CELL_GAP_PX;
+const VISIBLE_WEEKDAY_INDICES = [1, 3, 5] as const;
 const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 const LEGEND_LEVELS: readonly ActivityHeatmapIntensity[] = [0, 1, 2, 3, 4];
 
@@ -83,8 +86,8 @@ export function ActivityHeatmap({
   const scrollRef = useRef<ScrollView>(null);
   const hasScrolledToEndRef = useRef(false);
 
-  const handleContentSizeChange = () => {
-    if (hasScrolledToEndRef.current) return;
+  const handleContentSizeChange = (contentWidth: number) => {
+    if (weeks.length === 0 || contentWidth <= 0 || hasScrolledToEndRef.current) return;
     hasScrolledToEndRef.current = true;
     scrollRef.current?.scrollToEnd({ animated: false });
   };
@@ -92,14 +95,14 @@ export function ActivityHeatmap({
   return (
     <ContentStack gap="item" testID={testID}>
       <View accessibilityLabel={accessibilityLabel} className="flex-row items-start gap-2">
-        <View className="gap-1 pt-5" importantForAccessibility="no-hide-descendants">
-          {WEEKDAY_KEYS.map((dayKey, dayIndex) => (
-            <View className="h-3 justify-center" key={dayKey}>
-              {VISIBLE_WEEKDAY_ROWS.has(dayIndex) ? (
+        <View className="pt-6" importantForAccessibility="no-hide-descendants">
+          <View className="gap-2 py-2.5">
+            {VISIBLE_WEEKDAY_INDICES.map((dayIndex) => (
+              <View className="h-6 justify-center" key={WEEKDAY_KEYS[dayIndex]}>
                 <Typography.Caption numberOfLines={1}>{weekdayLabels[dayIndex]}</Typography.Caption>
-              ) : null}
-            </View>
-          ))}
+              </View>
+            ))}
+          </View>
         </View>
 
         <ScrollView
@@ -108,52 +111,67 @@ export function ActivityHeatmap({
           nestedScrollEnabled
           showsHorizontalScrollIndicator={false}
           onContentSizeChange={handleContentSizeChange}
-          contentContainerClassName="flex-row gap-1 pb-1 pr-1"
+          contentContainerClassName="pb-1 pr-8"
         >
-          {weeks.map((week) => (
-            <View className="gap-1" key={week.weekIndex}>
-              <View className="h-4 justify-center">
-                {week.monthLabel ? (
-                  <Typography.Caption numberOfLines={1}>{week.monthLabel}</Typography.Caption>
-                ) : null}
-              </View>
-              {week.cells.map((cell) => {
-                if (!cell.isInRange) {
-                  return (
-                    <View
-                      className="size-3 rounded-xs opacity-0"
-                      key={cell.date}
-                      pointerEvents="none"
-                    />
-                  );
-                }
-                const isSelected = selectedDate === cell.date;
+          <View className="gap-1">
+            <View className="relative h-5" importantForAccessibility="no-hide-descendants">
+              {weeks.map((week, colIndex) => {
+                if (!week.monthLabel) return null;
+                if (colIndex === 0 && (weeks[1]?.monthLabel || weeks[2]?.monthLabel)) return null;
                 return (
-                  <Pressable
-                    accessibilityLabel={formatCellAccessibilityLabel(cell)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                    className={cn(
-                      'size-3 rounded-xs border-continuous',
-                      LEVEL_CLASSES[cell.level],
-                      isSelected
-                        ? 'border border-foreground'
-                        : cell.isToday
-                          ? 'border border-border-selected'
-                          : undefined,
-                    )}
-                    hitSlop={4}
-                    key={cell.date}
-                    onPress={() => {
-                      triggerHaptic('selection');
-                      onSelectDate(isSelected ? undefined : cell);
-                    }}
-                    testID={testID ? `${testID}-cell-${cell.date}` : undefined}
-                  />
+                  <View
+                    className="absolute inset-y-0 justify-center"
+                    key={week.weekIndex}
+                    pointerEvents="none"
+                    style={{ left: colIndex * WEEK_STEP_PX }}
+                  >
+                    <Typography.Caption numberOfLines={1}>{week.monthLabel}</Typography.Caption>
+                  </View>
                 );
               })}
             </View>
-          ))}
+            <View className="flex-row gap-1">
+              {weeks.map((week) => (
+                <View className="w-3 gap-1" key={week.weekIndex}>
+                  {week.cells.map((cell) => {
+                    if (!cell.isInRange) {
+                      return (
+                        <View
+                          className="size-3 rounded-xs opacity-0"
+                          key={cell.date}
+                          pointerEvents="none"
+                        />
+                      );
+                    }
+                    const isSelected = selectedDate === cell.date;
+                    return (
+                      <Pressable
+                        accessibilityLabel={formatCellAccessibilityLabel(cell)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        className={cn(
+                          'size-3 rounded-xs border-continuous',
+                          LEVEL_CLASSES[cell.level],
+                          isSelected
+                            ? 'border border-foreground'
+                            : cell.isToday
+                              ? 'border border-border-selected'
+                              : undefined,
+                        )}
+                        hitSlop={4}
+                        key={cell.date}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          onSelectDate(isSelected ? undefined : cell);
+                        }}
+                        testID={testID ? `${testID}-cell-${cell.date}` : undefined}
+                      />
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </View>
         </ScrollView>
       </View>
 
