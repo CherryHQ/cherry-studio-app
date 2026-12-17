@@ -922,6 +922,19 @@ describe('AccountRuntime', () => {
       expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
     });
 
+    it('reads the returned token without a fragment left by the sign-in page', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      options.openBrowser.mockResolvedValue(`${callbackUrl}#_=_`);
+      const runtime = new AccountRuntime({ ...options, portal: null });
+
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).resolves.toBe(false);
+      const session = options.createApi.mock.calls.at(-1)![1]!;
+      await expect(session.getProductToken()).resolves.toBe('sso-token');
+    });
+
     it('keeps the open private profile when its user signs in again', async () => {
       const { runtime, options } = setup({ _tag: 'signedOut' }, privateProfile);
       options.profiles.resolve.mockReturnValue(privateProfile);
@@ -1097,6 +1110,28 @@ describe('AccountRuntime', () => {
         await expect(signIn).resolves.toBe(false);
         expect(api.exchangeSsoCode).toHaveBeenCalledTimes(1);
         expect(options.credentials.write).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['a fragment left by the sign-in page', `${codeCallback}#_=_`, 'code-1'],
+        [
+          'a question mark inside its query',
+          `${redirectUri}?code=code-1?2&state=state-1`,
+          'code-1?2',
+        ],
+      ])('redeems a callback with %s', async (_case, url, code) => {
+        const { runtime, options, api } = codeSetup();
+        options.openBrowser.mockResolvedValue(url);
+        await expect(
+          runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+        ).resolves.toBe(false);
+        expect(api.exchangeSsoCode).toHaveBeenCalledWith({
+          code,
+          state: 'state-1',
+          redirectUri,
+          codeVerifier: 'verifier-1',
+        });
+        expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
       });
 
       it.each([

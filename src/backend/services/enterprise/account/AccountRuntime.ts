@@ -793,9 +793,15 @@ export class AccountRuntime implements AccountModule {
     return callback !== undefined && url.startsWith(`${callback}/`);
   }
 
+  /** A fragment the auth browser carried over from a sign-in page is not part of the callback. */
   private parsePrivateSsoCallback(url: string): { state: string; params: URLSearchParams } {
-    const [state, query = ''] = url.slice(this.options.privateSsoCallback!.length + 1).split('?');
-    return { state, params: new URLSearchParams(query) };
+    const [rest] = url.slice(this.options.privateSsoCallback!.length + 1).split('#', 1);
+    const queryAt = rest.indexOf('?');
+    if (queryAt === -1) return { state: rest, params: new URLSearchParams() };
+    return {
+      state: rest.slice(0, queryAt),
+      params: new URLSearchParams(rest.slice(queryAt + 1)),
+    };
   }
 
   /**
